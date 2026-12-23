@@ -110,15 +110,4 @@ struct ServiceKeyIdentityTests {
         #expect(rows.holds(Self.byKey.keyed(MaerSyncSession.queueKey)), "the window's queue stayed under the address")
         #expect(!rows.holds(Self.byAddress.keyed(MaerSyncSession.queueKey)))
     }
-
-    @Test("Fence: no reader asks the pin the old way; the settings page says when the held key cannot be read", .needsTheSources)
-    func noOldReader() throws {
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            #expect(!text.contains("ServiceKeyPin.held("), "\(file.lastPathComponent) reads an unreadable pin as none")
-        }
-        let page = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Views/MaerSyncSettingsView.swift"), encoding: .utf8))
-        #expect(page.contains("Text(\"The stored key cannot be read right now.\")"))
-    }
 }

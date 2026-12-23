@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import Synchronization
 @testable import Maer
 
 /// What the car starts and shows: the list as it stands, an answer of the
@@ -17,16 +18,6 @@ struct CarPlayShowTests {
         try FetchAnswerTests.squeezedSource("Sources/CarPlay/CarPlaySceneDelegate.swift")
     }
 
-    // MARK: A list starts as it stands
-
-    @Test("every list the car starts is read from the store at the tap", .needsTheSources)
-    func aListStartsAsItStands() throws {
-        let code = try car()
-        #expect(code.components(separatedBy: "RoutinePlayback.start(").count - 1 == 1,
-                "a list starts from a copy taken when the tabs were built")
-        #expect(code.contains("guard let list = store.playlist(id: id) else"), "the one start does not read the store")
-    }
-
     // MARK: The answer of a cancelled rebuild
 
     @Test("a cancelled rebuild keeps no answer for the newer one")
@@ -35,37 +26,27 @@ struct CarPlayShowTests {
         #expect(CarPlayRebuild.keepsAnswer(cancelled: false))
     }
 
-    @Test("the recent albums keep their answer only for a rebuild that was not cancelled", .needsTheSources)
-    func theRecentAlbumsAskTheRule() throws {
-        #expect(try car().contains("if CarPlayRebuild.keepsAnswer(cancelled: Task.isCancelled) { recentAnswer = answer }"))
-    }
-
     // MARK: The stations as they change
 
     @Test("a change of the device's stations is announced")
-    func aChangeOfStationsIsAnnounced() async throws {
-        let suite = "carplay-radio-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+    @MainActor
+    func aChangeOfStationsIsAnnounced() {
+        let own = OwnDefaults()
+        defer { own.remove() }
         let station = RadioStation(id: "radio:manual:zz-\(UUID().uuidString)", name: "Probe", streamURL: "https://stream.example/live")
-        var heard = 0
+        // The case runs on the main thread without a pause, so a post on
+        // the main thread between here and its end is its own.
+        let heard = Mutex(0)
         let token = NotificationCenter.default.addObserver(forName: .radioStationsChanged, object: nil, queue: nil) { _ in
-            heard += 1
+            if Thread.isMainThread { heard.withLock { $0 += 1 } }
         }
         defer { NotificationCenter.default.removeObserver(token) }
-        RadioStore.toggleFavorite(station, defaults: defaults)
-        #expect(heard >= 1, "a new favourite reaches the car only at a rebuild for another reason")
-        let before = heard
-        RadioStore.recordRecent(station, defaults: defaults)
-        #expect(heard > before, "a station heard is not announced")
-    }
-
-    @Test("the car rebuilds on a change of the stations", .needsTheSources)
-    func theCarFollowsTheStations() throws {
-        let code = try car()
-        let observe = code.components(separatedBy: "private func observe() {").dropFirst().first?
-            .components(separatedBy: "Publishers.MergeMany").first ?? ""
-        #expect(observe.contains(".radioStationsChanged"), "the car does not hear a change of the stations")
+        RadioStore.toggleFavorite(station, defaults: own.defaults)
+        let favourite = heard.withLock { $0 }
+        #expect(favourite >= 1, "a new favourite reaches the car only at a rebuild for another reason")
+        RadioStore.recordRecent(station, defaults: own.defaults)
+        let both = heard.withLock { $0 }
+        #expect(both > favourite, "a station heard is not announced")
     }
 
     // MARK: Before the first unlock
@@ -80,16 +61,6 @@ struct CarPlayShowTests {
                 "the audiobooks tab is gone before the first unlock")
         #expect(CarPlayLayout.storesRead(read: true, accessUnknown: false))
         #expect(!CarPlayLayout.audiobooksSetUp(signedIn: false, accessUnknown: false))
-    }
-
-    @Test("the car asks the rules for its tabs and rebuilds after the first unlock", .needsTheSources)
-    func theCarFollowsTheUnlock() throws {
-        let code = try car()
-        #expect(code.contains("CarPlayLayout.storesRead(read: read, accessUnknown:"))
-        #expect(code.contains("CarPlayLayout.audiobooksSetUp(signedIn: signedIn, accessUnknown:"))
-        let observe = code.components(separatedBy: "private func observe() {").dropFirst().first?
-            .components(separatedBy: "Publishers.MergeMany").first ?? ""
-        #expect(observe.contains("protectedDataDidBecomeAvailableNotification"), "the car does not rebuild after the first unlock")
     }
 
     // MARK: An empty page says so
@@ -148,32 +119,6 @@ struct CarPlayShowTests {
         #expect(CarPlayLayout.fit(counts: [], maxItems: 12, maxSections: 5) == [])
     }
 
-    @Test("the radio tab fits its sections through the rule", .needsTheSources)
-    func theRadioTabFits() throws {
-        let code = try car()
-        let radio = code.components(separatedBy: "private func radioSections() async -> [CPListSection] {").dropFirst().first?
-            .components(separatedBy: "private func stationSection").first ?? ""
-        #expect(radio.contains("CarPlayLayout.fit(counts:"), "the radio tab cuts each section by itself")
-        #expect(code.contains("CPListTemplate.maximumSectionCount"))
-    }
-
-    // MARK: The gate of a station's picture
-
-    @Test("a station's picture comes only through the gate", .needsTheSources)
-    func theStationPictureKeepsTheGate() throws {
-        let code = try car()
-        // The squeezed text has no line breaks: the body ends where the
-        // next function begins.
-        let image = code.components(separatedBy: "private func stationImage(_ station: RadioStation) async -> UIImage {").dropFirst().first?
-            .components(separatedBy: "private static func isWide").first ?? ""
-        #expect(!image.contains("artwork("), "a wide logo loads the icon past the gate")
-    }
-
     // MARK: The log of a failure
-
-    @Test("the car logs a title's id masked", .needsTheSources)
-    func theCarLogsIdsMasked() throws {
-        #expect(!(try car()).contains("\\(id, privacy: .public)"), "a title's id stands in the log in clear")
-    }
 }
 #endif

@@ -224,7 +224,7 @@ final class LibraryViewModel: ObservableObject {
     private var librarySeed = LibrarySeed()
     /// Signature of the last written disk cache. Avoids redundant JSON writes
     /// when items/progress have not changed.
-    private var lastSavedSignature: Int?
+    private(set) var lastSavedSignature: Int?
     /// Entries last loaded via the local provider. Cached so `rebuild`
     /// (synchronous, many callers) can append them without another async fetch.
     /// Updated in loadLibrary/refresh (always via the provider, never directly
@@ -925,9 +925,13 @@ final class LibraryViewModel: ObservableObject {
     /// offer; the fast way over the stored library never did.
     private func finishLoad(full: Set<String>?, bookLibraries: Int?) {
         cleanUpPerBook(full: full, bookLibraries: bookLibraries)
-        if full != nil, #available(iOS 27, *) {
-            Task { await SpotlightIndex.reconcile() }
-        }
+        if full != nil { fullListLoaded() }
+    }
+
+    /// What follows a full list: the pass of the device's search. A witness
+    /// stands in for it.
+    var fullListLoaded: @MainActor () -> Void = {
+        if #available(iOS 27, *) { Task { await SpotlightIndex.reconcile() } }
     }
 
     /// The keys and rows of books that left the library go, only with a
@@ -980,9 +984,10 @@ final class LibraryViewModel: ObservableObject {
         // The rows live on the main actor; their entries leave here.
         CarrierRowStores.cleanupPerBookRows(where: gone)
         if owners.drop(where: gone) { changed = true }
+        let settings = AppStorageKeys.storeOfThisTask
         // detached because a store sweep after the load must not die with the load's task; off the MainActor
         let sweep = Task.detached(priority: .utility) {
-            AppStorageKeys.cleanupPerBookKeys(where: gone)
+            AppStorageKeys.cleanupPerBookKeys(where: gone, in: settings())
         }
         #if DEBUG
         keySweep = sweep
@@ -1521,6 +1526,12 @@ final class LibraryViewModel: ObservableObject {
     private var rebuildRunning = false
     private var pendingRebuild: (items: [LibraryItem], progress: [String: BookProgress])?
 
+    #if DEBUG
+    /// Witness only: runs while a rebuild is under way, where a load and a
+    /// listening event meet it in the app.
+    var _testDuringRebuild: (@MainActor () async -> Void)?
+    #endif
+
     private func rebuild(items: [LibraryItem], progress: [String: BookProgress]) async {
         if rebuildRunning {
             pendingRebuild = (items, progress)
@@ -1542,6 +1553,9 @@ final class LibraryViewModel: ObservableObject {
             #endif
             return Self.computeRebuild(input)
         }.value
+        #if DEBUG
+        await _testDuringRebuild?()
+        #endif
         // Layout-shift fix: a progressive page landing mid-scroll used to grow
         // the grid under the finger. Non-initial applies wait for the shared
         // calm gate (BottomBarState). The initial fill (empty library) applies
@@ -1637,13 +1651,14 @@ final class LibraryViewModel: ObservableObject {
     /// Query the local source ONLY via its provider (items + progress). The
     /// core knows neither LocalLibrary nor the `local:` prefix. Called at the
     /// start of every load (in-memory, never an error).
-    private func reloadLocalCache() async {
+    private func reloadLocalCache(from providers: [any AudioProvider]? = nil) async {
         // Generalized (Booksonic): EVERY secondary audiobook-typed source
         // merges here via its provider. Local files and a Subsonic source the
         // user set to audiobooks. The core still knows no concrete provider
         // and no id namespace; the main (ABS) provider stays the primary path.
         let session = AppSession.shared
-        let sources = session.allProviders
+        let providers = providers ?? session.allProviders
+        let sources = providers
             .filter { provider in
                 Self.mixesIn(isMain: provider === session.provider,
                              servesBooks: provider.mediaTypes.contains(.audiobooks), available: provider.isAvailable)
@@ -1657,7 +1672,7 @@ final class LibraryViewModel: ObservableObject {
         let owners = Dictionary(localCache.map { ($0.id, session.provider(for: $0.id).providerId) },
                                 uniquingKeysWith: { first, _ in first })
         localCache = await SecondaryShelf.entries(of: sources, previous: localCache, owners: owners)
-        secondarySignature = Self.signature(of: session.allProviders)
+        secondarySignature = Self.signature(of: providers)
     }
 
     /// Which sources feed the audiobook shelf besides the main one, and out
@@ -1717,7 +1732,7 @@ final class LibraryViewModel: ObservableObject {
         defer { secondaryRefreshRunning = false }
         repeat {
             secondaryRefreshPending = false
-            await reloadLocalCache()
+            await reloadLocalCache(from: providers)
             await rebuild(items: cachedItems, progress: lastProgress)
         } while secondaryRefreshPending
     }
@@ -1876,7 +1891,7 @@ final class LibraryViewModel: ObservableObject {
     /// scroll via `CachedAsyncImage`. This saves hundreds of unnecessary
     /// requests with large libraries. Already-cached covers are skipped (see
     /// `ImageCache.preload`), so repeats are cheap.
-    private func prefetchAllCovers() async {
+    func prefetchAllCovers() async {
         var ids: [String] = []
         var seen = Set<String>()
         func add(_ id: String) { if seen.insert(id).inserted { ids.append(id) } }

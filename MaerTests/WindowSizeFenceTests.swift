@@ -24,28 +24,6 @@ struct WindowSizeFenceTests {
         }
     }
 
-    @Test("the counter sees every question about device and screen, none in a comment")
-    func theCounterReads() {
-        #expect(Self.asks("let p = UIDevice.current.userInterfaceIdiom == .phone").count == 1)
-        #expect(Self.asks("let w = UIScreen.main.bounds.width").count == 1)
-        #expect(Self.asks("let w = scene.screen.bounds.width").count == 1)
-        #expect(Self.asks("return screen?.bounds.width ?? 400").count == 1)
-        #expect(Self.asks("// not UIScreen.main, not userInterfaceIdiom").isEmpty)
-        #expect(Self.asks("let w = geo.size.width").isEmpty)
-    }
-
-    @Test("no view asks about device or screen", .needsTheSources)
-    func noLayoutAsksTheDevice() throws {
-        var found: [String] = []
-        let files = ProjectFileIntegrityTests.sourceFiles()
-        for file in files {
-            let text = try SourceTree.text(file)
-            found += Self.asks(text).map { "\(file.lastPathComponent): \($0)" }
-        }
-        #expect(files.count > 100, "the fence read the sources")
-        #expect(found.isEmpty, "a layout asks the device or the screen instead of its window: \(found)")
-    }
-
     @Test("the book page fills the height tightly only where it is short")
     func theBookPageDecidesByItsHeight() {
         // A phone on its side and the folded Duo on its side.

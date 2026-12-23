@@ -119,7 +119,7 @@ struct ArchiveItemFormTests {
     /// only the radio-play row remembered what an item was, so the same item
     /// was a bundle from that row and an ordinary item from search.
     @MainActor
-    @Test("The provider answers the form after any intake")
+    @Test("The provider answers the form after any intake", .ownCatalog)
     func providerRemembersForm() throws {
         let provider = FreeCatalogProvider.shared
         let doc = ArchivePopularDoc(

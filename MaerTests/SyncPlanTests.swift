@@ -16,10 +16,12 @@ struct SyncPlanTests {
 
     static func state(resolved: Bool = true, at currentTime: Double = 110, last: Double = 100,
                       suppress: Bool = false, pending: Bool = false, progressSync: Bool = true,
-                      podcast: Bool = false, pot: Bool = false) -> SyncState {
-        SyncState(startSourceResolved: resolved, currentTime: currentTime, lastSyncedTime: last,
+                      podcast: Bool = false, pot: Bool = false, owes: Bool = true) -> SyncState {
+        var state = SyncState(startSourceResolved: resolved, currentTime: currentTime, lastSyncedTime: last,
                   suspiciousDropThreshold: 120, suppressConflict: suppress, conflictPending: pending,
                   progressSync: progressSync, podcastEpisode: podcast, potCarries: pot)
+        state.owesStand = owes
+        return state
     }
 
     /// Every state the rule tells apart: the start answered or not; six
@@ -195,40 +197,95 @@ struct SyncPlanTests {
         }
     }
 
-    /// `performSync` carries the plan out and decides nothing of its own:
-    /// each branch reads the plan, or the outcome of the write (the item
-    /// exists, the refresh read answered, the status changed, the error was
-    /// an offline one). Named here, one line each.
-    nonisolated static let outcomeBranches = [
-        "guard let item else { return false }",
-        "if raise {",
-        "guard await queue.enqueue(",
-        "if let fresh = try? await provider.fetchItemDetail(itemId: item.id),",
-        "if syncStatus != .synced {",
-        "if NetworkStatus.isOfflineError(error) {",
-        "if syncStatus != .queued { showSourceHint(.queued) }",
-        "if syncStatus != .failed { showSourceHint(.syncFailed) }",
-    ]
-
-    nonisolated static func ownDecisions(in body: String) -> [String] {
-        body.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { line in
-                ["if ", "guard ", "switch ", "} else if ", "else if ", "while "].contains { line.hasPrefix($0) }
-                    || line.contains(" ? ")
-            }
-            .filter { !$0.contains("plan.") && !outcomeBranches.contains($0) }
+    /// What an occasion meets at the real player, and how many writes reach
+    /// the server for it.
+    nonisolated struct Occasion: Sendable, CustomTestStringConvertible {
+        let origin: SyncOrigin
+        /// The place now, and the last written stand.
+        let at: Double
+        var last: Double = 20
+        var plays = true
+        var answered = true
+        var episode = false
+        let writes: Int
+        /// Whether the round asks the person about a lower place.
+        var asks = false
+        var testDescription: String {
+            "\(origin) at \(at) after \(last)\(plays ? "" : ", silent")\(answered ? "" : ", start unanswered")\(episode ? ", an episode" : "")"
+        }
     }
 
-    @Test("the execution decides nothing itself", .needsTheSources)
-    func theExecutionDecidesNothing() throws {
-        let text = try String(contentsOf: SourceTree.root.appendingPathComponent(
-            "Sources/ViewModels/PlayerViewModel+Sync.swift"), encoding: .utf8)
-        let body = try #require(functionBody(of: "private func performSync(_ origin: SyncOrigin, restoredAt: Double?) async -> Bool {", in: text))
-        #expect(body.contains("SyncRules.plan(origin: origin"), "die Ausfuehrung fragt den Plan nicht mehr")
-        #expect(Self.ownDecisions(in: body).isEmpty, "eigene Entscheidungen: \(Self.ownDecisions(in: body))")
-        #expect(Self.ownDecisions(in: "        if provider.capabilities.contains(.progressSync) {").count == 1,
-                "der Zaun sieht eine Entscheidung nach Art der Quelle")
-        #expect(Self.ownDecisions(in: "        guard force || abs(currentTime - lastSyncedTime) >= 5 else { return }").count == 1)
+    nonisolated static let occasions: [Occasion] = [
+        Occasion(origin: .tick, at: 22, writes: 0),
+        Occasion(origin: .tick, at: 26, writes: 1),
+        Occasion(origin: .pause, at: 22, writes: 1),
+        Occasion(origin: .pause, at: 22, plays: false, writes: 0),
+        Occasion(origin: .background, at: 40, plays: false, writes: 0),
+        Occasion(origin: .seek, at: 5, plays: false, writes: 1),
+        Occasion(origin: .tick, at: 26, answered: false, writes: 0),
+        Occasion(origin: .pause, at: 26, answered: false, writes: 0),
+        Occasion(origin: .seek, at: 26, answered: false, writes: 0),
+        Occasion(origin: .stop, at: 22, writes: 1),
+        Occasion(origin: .interruption, at: 22, writes: 1),
+        Occasion(origin: .bookEnd, at: 60, writes: 1),
+        Occasion(origin: .pause, at: 22, episode: true, writes: 1),
+        Occasion(origin: .tick, at: 26, episode: true, writes: 1),
+        // Far below the last stand and not asked for: a question, no write.
+        Occasion(origin: .tick, at: 5, last: 500, writes: 0, asks: true),
+    ]
+
+    /// The rows are samples; that no branch of the round reads anything but
+    /// the plan is held over its whole body by `PlayerDoorsFenceTests`.
+    @Test("the player writes exactly what the plan says for its occasion and its state", .heldTrack, .ownStores, arguments: occasions)
+    @MainActor
+    func theExecutionDecidesNothing(occasion: Occasion) async throws {
+        let id = occasion.episode ? "rss:plan-\(UUID().uuidString):ep" : "plan-\(UUID().uuidString)"
+        let server = CutOffServer(file: try HeldTrack.address(), position: 20)
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { model.stop() }
+        await model.load(item: try await server.fetchItemDetail(itemId: id))
+        await model.reconcileWithServer()
+        try #require(model.startSourceResolved, "the precondition: the server answered the start")
+        // The stand is set by hand; the player's own ticks would write theirs.
+        model.player = nil
+        model.lastSyncedTime = occasion.last
+        model.startSourceResolved = occasion.answered
+        model.isPlaying = occasion.plays
+        model.currentTime = occasion.at
+        let gate = SyncRules.plan(origin: occasion.origin, state: Self.state(resolved: occasion.answered, at: occasion.at, last: occasion.last,
+                                                                             podcast: occasion.episode, owes: occasion.plays)).gate
+        #expect((gate == .write) == (occasion.writes == 1), "the precondition: the plan says what this row says")
+        #expect((gate == .conflict(raise: true)) == occasion.asks, "the precondition: the plan says what this row says")
+        let before = server.writes, positionBefore = server.position
+        await model.syncProgress(occasion.origin)
+        #expect(server.writes - before == occasion.writes)
+        #expect(server.position == (occasion.writes == 1 ? occasion.at : positionBefore))
+        #expect((model.pendingServerConflict != nil) == occasion.asks)
+        model.stop()
+        // may be nil: a stop of a silent player keeps no round, nothing is asked of it here
+        await model.stopRound?.value
+        await SyncQueue.shared.remove(itemId: id, ifStill: SyncQueue.shared.pendingUpdate(itemId: id))
+        ListeningStore.clearBackup(id)
+        ListeningStore.forgetUserDeleted(id)
+    }
+
+    @Test("a source without a progress server gets the stand of a pause as well, and a tick below the threshold gets nothing there either", .ownStores)
+    @MainActor
+    func aSourceWithoutAProgressServerIsWritten() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        #expect(!host.capabilities.contains(.progressSync), "the precondition: this source has no progress server")
+        let model = try await host.player("plain-\(UUID().uuidString)")
+        defer { model.stop() }
+        model.player = nil
+        model.startSourceResolved = true
+        model.lastSyncedTime = 20
+        model.isPlaying = true
+        model.currentTime = 22
+        await model.syncProgress(.tick)
+        #expect(host.written.isEmpty, "a tick two seconds on wrote")
+        await model.syncProgress(.pause)
+        #expect(host.written == [22])
     }
 
     @Test("the end of a book without an answer waits in the queue like a pause")
@@ -240,14 +297,30 @@ struct SyncPlanTests {
                 == .unresolvedStart, "a source without a progress server has no queue to wait in")
     }
 
-    @Test("the queue carries the end by the same rule as the write", .needsTheSources)
-    func theQueueCarriesTheEnd() throws {
-        let sync = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel+Sync.swift")
-        #expect(sync.contains("await queue.enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: reportsFinishedNow)"),
-                "the queue lays down a fixed false")
-        #expect(!sync.contains("duration: duration, isFinished: false)"))
-        #expect(sync.ranges(of: "isFinished: reportsFinishedNow").count >= 2,
-                "the write does not ask the same rule")
+    @Test("a stand that waits in the queue carries the end as the write does", .heldTrack, .ownStores, arguments: [(20.0, false), (60.0, true)])
+    @MainActor
+    func theQueueCarriesTheEnd(at: Double, finished: Bool) async throws {
+        let id = "queue-end-\(UUID().uuidString)"
+        let server = CutOffServer(file: try HeldTrack.address(), position: 5)
+        var sent: [Bool] = []
+        server.write = { _, _, _, isFinished in sent.append(isFinished); throw URLError(.notConnectedToInternet) }
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { model.stop() }
+        await model.load(item: try await server.fetchItemDetail(itemId: id))
+        await model.reconcileWithServer()
+        model.player = nil
+        model.isPlaying = true
+        model.currentTime = at
+        await model.syncProgress(.pause)
+        let queued = SyncQueue.shared.pendingUpdate(itemId: id)
+        #expect(sent.first == finished, "the write says \(sent)")
+        #expect(queued?.isFinished == finished && queued?.currentTime == at, "the queue lays down another end: \(String(describing: queued))")
+        model.stop()
+        // may be nil: a stop of a silent player keeps no round, nothing is asked of it here
+        await model.stopRound?.value
+        await SyncQueue.shared.remove(itemId: id, ifStill: SyncQueue.shared.pendingUpdate(itemId: id))
+        ListeningStore.clearBackup(id)
+        ListeningStore.forgetUserDeleted(id)
     }
 
     @Test("a queued finish always goes out, and an entry's end finishes nothing")

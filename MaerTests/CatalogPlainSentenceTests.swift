@@ -15,35 +15,22 @@ struct CatalogPlainSentenceTests {
         SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
     }
 
-    /// Every catalog page reaches the sentence through the one door that
-    /// also writes the log line; nobody asks the bare sentence beside it.
-    @Test("every catalog page takes the sentence through the one door that also writes the log line", .needsTheSources)
-    func everyPageGoesThroughTheDoor() throws {
-        var beside: [String] = []
-        var doors = 0
-        for (name, text) in ProjectFileIntegrityTests.sourceTexts(in: ["Sources"]) {
-            let code = SyncContractFenceTests.stripped(text)
-            if name != "FreeCatalog.swift", name != "CatalogPageFailure.swift", code.contains("FreeCatalog.failureReason(") {
-                beside.append(name)
-            }
-            doors += code.components(separatedBy: "CatalogPageFailure.sentence(for:").count - 1
-        }
-        #expect(beside.isEmpty, "a page asks the sentence without the log line: \(beside.sorted())")
-        #expect(doors == 11, "the pages that show a catalog failure are not the eleven measured: \(doors)")
-        let door = try code("Sources/ViewModels/CatalogPageFailure.swift")
-        #expect(door.contains("FreeCatalog.failureReason(error, online: online)") && door.contains("FreeCatalog.logReason(error)"),
-                "the door does not give the sentence and log the measured reason")
-        #expect(door.contains("await Reachability.isConnected()"), "the door does not ask the device's reach")
-        // The cell that only logs asks the log reason.
-        let cell = try code("Sources/Views/CatalogTrackCell.swift")
-        #expect(cell.contains("FreeCatalog.logReason(error)"), "the cell logs the page sentence")
-    }
-
     @Test("the door gives the sentence of the page and stays silent on a cancellation")
     func theDoorGivesTheSentence() async {
         let error = APIError.http(429, "slow down")
         #expect(await CatalogPageFailure.sentence(for: error, at: "witness") == FreeCatalog.failureReason(error, online: true))
         #expect(await CatalogPageFailure.sentence(for: CancellationError(), at: "witness") == nil)
+    }
+
+    @Test("the door writes the measured reason of the failure and the place to the log")
+    func theDoorLogsTheReason() async throws {
+        let place = "witness-\(UUID().uuidString)"
+        let error = URLError(.timedOut)
+        let since = Date()
+        _ = await CatalogPageFailure.sentence(for: error, at: place)
+        let lines = try AppLogLines.library(since: since, prefix: "FREECAT page \(place) failed")
+        let reason = try #require(FreeCatalog.logReason(error))
+        #expect(lines.count == 1 && lines.first?.contains("reason=\(reason)") == true, "the lines: \(lines)")
     }
 
     /// A transport failure is worded by the device's reach, not by its
@@ -84,12 +71,10 @@ struct CatalogPlainSentenceTests {
     }
 
     /// The server side of a subscribe: a refusal is worded by its meaning,
-    /// the status goes to the log line; a missing podcast library has its
-    /// own sentence.
-    /// Since the form of the error codes (28.11.2026) the status stands
-    /// behind the sentence, never in it; the server's text never.
-    @Test("Subscription on the server: the status behind the sentence, the status in the log line, a sentence of its own without a podcast library", .needsTheSources)
-    func theServerRefusalCarriesItsStatusBehind() throws {
+    /// the status goes to the log line. The status stands behind the
+    /// sentence, never in it; the server's text never.
+    @Test("Subscription on the server: the status behind the sentence, the status in the log line")
+    func theServerRefusalCarriesItsStatusBehind() {
         for status in [400, 403, 404, 409, 429, 500, 503] {
             let sentence = ABSPodcastProvider.serverSentence(APIError.http(status, "detail"))
             #expect(sentence.hasSuffix(". (\(status))") && !sentence.contains("detail"), "the sentence carries the refusal: \(sentence)")
@@ -101,23 +86,51 @@ struct CatalogPlainSentenceTests {
         let offline = URLError(.notConnectedToInternet)
         #expect(ABSPodcastProvider.serverSentence(offline) == ErrorSentence.of(offline), "a failure without an answer keeps its sentence")
         #expect(ABSPodcastProvider.logReason(offline) == FailureReason.of(offline))
-        let provider = try code("Sources/Providers/ABSPodcastProvider.swift")
-        #expect(provider.contains("return String(localized: \"This server has no podcast library.\")"),
-                "a server without a podcast library is not said in its own sentence")
     }
 
-    /// The server branch of a subscribe hands back the sentence alone; the
-    /// step and the measured reason are in its log lines.
-    @Test("the subscription on the server returns only the sentence, step and reason are in the log line", .needsTheSources)
-    func theServerSubscribeSaysASentence() throws {
-        let provider = try code("Sources/Providers/ABSPodcastProvider.swift")
-        let start = try #require(provider.range(of: "func subscribeOnServer("), "the server subscribe is gone")
-        let end = try #require(provider.range(of: "func updateShowCover(", range: start.upperBound..<provider.endIndex))
-        let body = String(provider[start.upperBound..<end.lowerBound])
-        #expect(!body.contains("return \""), "a step or a raw text reaches the person")
-        for step in ["step=libraries", "step=podcasts/feed", "step=libraries/id", "step=folders", "step=POST podcasts"] {
-            #expect(body.contains(step), "the log line does not name the step \(step)")
+    /// A step of the server subscribe that fails: how the server answers,
+    /// what the person reads and what the log line says.
+    nonisolated struct FailingStep: Sendable, CustomTestStringConvertible {
+        let step: String
+        /// The request refused with 418, as "METHOD path"; nil refuses none.
+        var refused: String?
+        var libraries = #"{"libraries": [{"id": "l1", "name": "P", "mediaType": "podcast", "folders": [{"id": "f1", "fullPath": "/p"}]}]}"#
+        /// The own sentence of the step; nil for the one of a refusal.
+        var sentence: String?
+        var testDescription: String { step }
+
+        static let withoutFolders = #"{"libraries": [{"id": "l1", "name": "P", "mediaType": "podcast"}]}"#
+        static let all = [
+            FailingStep(step: "libraries failed", refused: "GET /api/libraries"),
+            FailingStep(step: "libraries: no podcast library", libraries: #"{"libraries": [{"id": "b1", "name": "B", "mediaType": "book"}]}"#,
+                        sentence: String(localized: "This server has no podcast library.")),
+            FailingStep(step: "podcasts/feed failed", refused: "POST /api/podcasts/feed"),
+            FailingStep(step: "libraries/id failed", refused: "GET /api/libraries/l1", libraries: withoutFolders),
+            FailingStep(step: "folders: no folder", libraries: withoutFolders,
+                        sentence: String(localized: "This library has no folder to import into.")),
+            FailingStep(step: "POST podcasts failed", refused: "POST /api/podcasts"),
+        ]
+    }
+
+    @Test("the subscription on the server returns only the sentence, step and reason are in the log line", arguments: FailingStep.all)
+    @MainActor func theServerSubscribeSaysASentence(_ failing: FailingStep) async throws {
+        let server = try await LoopbackServer.start { request in
+            if "\(request.method) \(request.path)" == failing.refused { return .answer(.json(#"{"error": "detail"}"#, status: 418)) }
+            switch request.path {
+            case "/api/libraries": return .answer(.json(failing.libraries))
+            case "/api/libraries/l1": return .answer(.json(#"{"id": "l1", "folders": []}"#))
+            case "/api/podcasts/feed": return .answer(.json(#"{"podcast": {"metadata": {"title": "Show"}}}"#))
+            default: return .answer(.status(500))
+            }
         }
+        defer { server.stop() }
+        let since = Date()
+        let provider = ABSPodcastProvider.witness(client: APIClient(baseURL: server.url(), token: Secret("witness")))
+        let said = await provider.subscribeOnServer(feedURL: "https://feeds.example/show.xml")
+        #expect(said == failing.sentence ?? ABSPodcastProvider.serverSentence(APIError.http(418, "")), "a step or a raw text reaches the person")
+        let lines = try AppLogLines.library(since: since, prefix: "ABSPOD new show step=\(failing.step)")
+        #expect(!lines.isEmpty, "the log does not name the step")
+        if failing.refused != nil { #expect(lines.contains { $0.hasSuffix("HTTP 418") }, "the log does not name the status: \(lines)") }
     }
 }
 #endif

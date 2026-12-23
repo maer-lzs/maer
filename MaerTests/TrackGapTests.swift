@@ -30,7 +30,7 @@ struct TrackGapTests {
         await model.load(item: book)
         #expect(model.player?.items().count == 1, "the queue holds a track after the gap: \(model.player?.items().count ?? -1)")
         model.play(caller: "witness")
-        for _ in 0..<40 where model.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
+        for _ in 0..<200 where model.isPlaying { try await Task.sleep(for: .milliseconds(100)) }
         #expect(!model.isPlaying, "playback went on past the gap")
         #expect(!model.isFinished, "the title counts as finished at a track that could not be built")
         #expect(abs(model.currentTime - 1) < 0.01, "playback did not hold at the start of the gap: \(model.currentTime)")

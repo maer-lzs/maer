@@ -251,6 +251,13 @@ nonisolated struct MaerSyncRefusal: Equatable, Sendable {
     var kind: String
     var reason: String
     var at: Date
+
+    /// The line the page shows: when, in the language of the person. The
+    /// reason is the service's own English text; it stays in the log line,
+    /// the footer says what follows.
+    var sentence: String {
+        String(localized: "The service refused a write on \(at.formatted(date: .abbreviated, time: .shortened)).")
+    }
 }
 
 /// Whether a kind rests: the service holds its document in a form newer
@@ -272,6 +279,17 @@ nonisolated enum MaerSyncRefusalFooter: Equatable {
 
     static func of(kind: String, formatHolds: [String: Int]) -> MaerSyncRefusalFooter {
         formatHolds[kind] == nil ? .triesAgain : .waitsForUpdate
+    }
+
+    /// The sentence itself. A kind that rests writes again only after an
+    /// update of this app, so it does not say that it tries again.
+    var sentence: String {
+        switch self {
+        case .triesAgain:
+            String(localized: "Nothing was lost: the device keeps what it wrote and tries again at the next occasion. A pot that shrank or a format the service holds newer is not something this device decides on its own.")
+        case .waitsForUpdate:
+            String(localized: "Nothing was lost. This device syncs again once Mär is updated.")
+        }
     }
 }
 

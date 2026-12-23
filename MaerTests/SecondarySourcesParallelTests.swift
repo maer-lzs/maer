@@ -12,24 +12,23 @@ import Foundation
 /// shown library waited for all of them: an unreachable one held the rest
 /// up to its time limit. They are asked at once now, in their order.
 struct SecondarySourcesParallelTests {
-    @MainActor
-    private func source(_ key: String, delay: Double) -> SecondaryShelf.Source {
-        let item = ABSServerSwitchTests.Server.book("\(key)-1")
-        return SecondaryShelf.Source(key: key, items: {
-            try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-            return [item]
-        }, progress: { [:] })
-    }
-
-    @Test("two slow sources take as long as one, and keep their order")
+    /// The first source answers only after the second was asked and has
+    /// answered: asked one after the other, the round never ends.
+    @Test("a slow source holds no other up, and the entries keep the order of the sources", .timeLimit(.minutes(1)))
     @MainActor
     func slowSourcesAtOnce() async {
-        let started = Date()
-        let entries = await SecondaryShelf.entries(of: [source("a", delay: 0.4), source("b", delay: 0.4)],
-                                                   previous: [], owners: [:])
-        let took = Date().timeIntervalSince(started)
+        let second = AsyncStream.makeStream(of: Void.self)
+        let books = (ABSServerSwitchTests.Server.book("a-1"), ABSServerSwitchTests.Server.book("b-1"))
+        let slow = SecondaryShelf.Source(key: "a", items: {
+            for await _ in second.stream { break }
+            return [books.0]
+        }, progress: { [:] })
+        let quick = SecondaryShelf.Source(key: "b", items: { [books.1] }, progress: {
+            second.continuation.finish()
+            return [:]
+        })
+        let entries = await SecondaryShelf.entries(of: [slow, quick], previous: [], owners: [:])
         #expect(entries.map(\.id) == ["a-1", "b-1"])
-        #expect(took < 0.7, "the sources were asked one after the other: \(took) s")
     }
 }
 #endif

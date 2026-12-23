@@ -50,10 +50,20 @@ nonisolated enum PocketCastsClient {
     /// The reads' rule as a guard of the session.
     private static var readRedirects: RedirectGuard { RedirectGuard(allows: { followsTo($0) }) }
 
+    /// Sends one request with the redirects it may follow and answers body
+    /// and response.
+    typealias Sender = (URLRequest, RedirectGuard) async throws -> (Data, HTTPURLResponse?)
+
+    private static func sendLive(_ request: URLRequest, _ redirects: RedirectGuard) async throws -> (Data, HTTPURLResponse?) {
+        try await RequestRetryPolicy.fetch(request, redirects: redirects)
+    }
+
+    /// `sending` is the way out of both steps; a witness answers in its place.
     static func readLibrary(email: String, password: String,
-                            progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in }) async throws -> ForeignLibrary {
-        let token = try await signIn(email: email, password: password)
-        return try await readLibrary(token: token, progress: progress)
+                            progress: @escaping @Sendable (Int, Int) -> Void = { _, _ in },
+                            sending: Sender = { try await sendLive($0, $1) }) async throws -> ForeignLibrary {
+        let token = try await signIn(email: email, password: password, sending: sending)
+        return try await readLibrary(token: token, progress: progress, wire: { try await sendOrUnreachable($0, sending: sending) })
     }
 
     /// The read behind any sign-in. The password door above is one way
@@ -206,14 +216,14 @@ nonisolated enum PocketCastsClient {
         return outcome
     }
 
-    private static func signIn(email: String, password: String) async throws -> String {
+    private static func signIn(email: String, password: String, sending: Sender) async throws -> String {
         let data: Data
         let status: Int
         do {
             (data, status) = try await send(request("https://\(apiHost)/user/login",
                                                     json: ["email": email, "password": password, "scope": "webplayer"],
                                                     token: nil),
-                                            redirects: .followingNone())
+                                            redirects: .followingNone(), sending: sending)
         } catch {
             throw PocketCastsError.unreachable
         }
@@ -255,9 +265,10 @@ nonisolated enum PocketCastsClient {
         return request
     }
 
-    private static func sendOrUnreachable(_ request: URLRequest) async throws -> (Data, Int) {
+    private static func sendOrUnreachable(_ request: URLRequest,
+                                          sending: Sender = { try await sendLive($0, $1) }) async throws -> (Data, Int) {
         do {
-            return try await send(request, redirects: readRedirects)
+            return try await send(request, redirects: readRedirects, sending: sending)
         } catch {
             Logger.rss.error("POCKETCASTS unreachable: \(request.url?.host ?? "?", privacy: .public)")
             throw PocketCastsError.unreachable
@@ -265,8 +276,8 @@ nonisolated enum PocketCastsClient {
     }
 
     /// The last response with its status; a URL-level failure throws.
-    private static func send(_ request: URLRequest, redirects: RedirectGuard) async throws -> (Data, Int) {
-        let (data, response) = try await RequestRetryPolicy.fetch(request, redirects: redirects)
+    private static func send(_ request: URLRequest, redirects: RedirectGuard, sending: Sender) async throws -> (Data, Int) {
+        let (data, response) = try await sending(request, redirects)
         return (data, response?.statusCode ?? 0)
     }
 }

@@ -12,6 +12,7 @@ import Testing
 /// „Download“ again, not „Resume“. A start by hand and a finished download
 /// end the pause; a download an automatism starts does not.
 @MainActor
+@Suite(.ownStores)
 struct PausedByHandAfterTests {
     private static func manager(in directory: URL) async -> DownloadManager {
         let database = MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path)
@@ -26,8 +27,6 @@ struct PausedByHandAfterTests {
 
     @Test("a finished download ends the pause: the record goes")
     func aFinishedDownloadEndsThePause() async throws {
-        let kept = DownloadManager.pausedByHand
-        defer { DownloadManager.pausedByHand = kept }
         let directory = folder("paused-finished")
         defer { try? FileManager.default.removeItem(at: directory) }
         let host = try TrackFileSizeTests.FixedAnswerHost(head: TrackFileSizeTests.withLength(20_000),
@@ -45,8 +44,6 @@ struct PausedByHandAfterTests {
 
     @Test("a start by hand ends the pause, also when the download fails; an automatism's failed start keeps it")
     func aStartByHandEndsThePause() async throws {
-        let kept = DownloadManager.pausedByHand
-        defer { DownloadManager.pausedByHand = kept }
         let directory = folder("paused-by-hand-start")
         defer { try? FileManager.default.removeItem(at: directory) }
         let missing = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\nConnection: close\r\n\r\n"
@@ -67,8 +64,6 @@ struct PausedByHandAfterTests {
 
     @Test("a button's start ends the pause also when the fetch of the details fails, and says the failure")
     func aButtonEndsThePauseWhenTheFetchFails() async throws {
-        let kept = DownloadManager.pausedByHand
-        defer { DownloadManager.pausedByHand = kept }
         let directory = folder("paused-fetch-fails")
         defer { try? FileManager.default.removeItem(at: directory) }
         let manager = await Self.manager(in: directory)
@@ -92,25 +87,53 @@ struct PausedByHandAfterTests {
                 "a download by hand stays the person's")
     }
 
-    @Test("every button that starts a download goes the way by hand", .needsTheSources)
-    func theButtonsStartByHand() throws {
-        let manager = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"))
-        let start = try #require(manager.range(of: "    func startDownload(itemId: String, kind: DownloadKind, provider: (any AudioProvider)? = nil) async {"))
-        let end = try #require(manager[start.upperBound...].range(of: "\n    }\n"))
-        #expect(manager[start.upperBound..<end.lowerBound].contains("downloadByHand(item:"), "the button's start keeps the pause")
-        for file in ["Sources/Views/BookDetailScreen.swift", "Sources/Views/Music/MusicAlbumView.swift"] {
-            let text = try SourceTree.text(SourceTree.root.appendingPathComponent(file))
-            #expect(text.contains("downloadManager.downloadByHand(item: detail"), "\(file) starts its download as an automatism")
-            #expect(!text.contains("downloadManager.download(item: detail"), "\(file) keeps an automatism's start")
+    /// A source that names its one file. `onAddress` runs when a download
+    /// asks for the address of a track.
+    final class OneBookSource: AudioProvider {
+        let book: LibraryItemDetail
+        var onAddress: (() -> Void)?
+        init(_ book: LibraryItemDetail) { self.book = book }
+        var providerId: String { "one-book" }
+        var keepsMarksOnDevice: Bool { true }
+        var capabilities: ProviderCapabilities { [.downloadable] }
+        var streamAuthHeaders: [String: String] { [:] }
+        func fetchLibraries() async throws -> [ABSLibrary] { [] }
+        func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] { [] }
+        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail { book }
+        func coverURL(forItemId itemId: String) -> URL? { nil }
+        func streamURL(forContentPath contentPath: String) -> URL? {
+            onAddress?()
+            return URL(string: contentPath)
         }
+        func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
+        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
+        func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
+        func createBookmark(itemId: String, time: Double, title: String) async throws {}
+        func deleteBookmark(itemId: String, time: Double) async throws {}
+    }
+
+    /// The server refuses the file, so every way ends in a failure: the
+    /// pause is over and the failure is one by hand.
+    @Test("a button's start that reached the download goes the way by hand: the pause ends and a refused file leaves the mark")
+    func theButtonsStartByHand() async throws {
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let server = try await LoopbackServer.start { _ in .answer(.status(404)) }
+        defer { server.stop() }
+        let manager = await Self.manager(in: folder.url)
+        let id = "button-\(UUID().uuidString)"
+        let source = OneBookSource(TrackFileSizeTests.book(id, path: server.url("/a.mp3").absoluteString, size: 9))
+        DownloadManager.pausedByHand.insert(id)
+        await manager.startDownload(itemId: id, kind: .podcasts, provider: source)
+        #expect(server.requests.contains { $0.path == "/a.mp3" }, "the precondition: the file was asked for")
+        #expect(!DownloadManager.pausedByHand.contains(id), "the button's start keeps the pause")
+        #expect(DownloadManager.failedByHand.contains(id), "the button's failed download left no mark")
     }
 
     // MARK: - The mark of a download by hand that failed
 
     @Test("a download by hand that fails leaves its mark, by the button offline and by a refused file; a failed start of the run leaves none")
     func aFailureByHandIsMarked() async throws {
-        let kept = DownloadManager.failedByHand
-        defer { DownloadManager.failedByHand = kept }
         let directory = folder("failed-by-hand")
         defer { try? FileManager.default.removeItem(at: directory) }
         let missing = "HTTP/1.1 404 Not Found\r\nContent-Type: text/plain\r\nContent-Length: 9\r\nConnection: close\r\n\r\n"
@@ -135,8 +158,6 @@ struct PausedByHandAfterTests {
 
     @Test("the mark goes with a finished download, a new start, a pause, a cancel and a delete")
     func theMarkGoes() async throws {
-        let kept = DownloadManager.failedByHand
-        defer { DownloadManager.failedByHand = kept }
         let directory = folder("failed-mark-goes")
         defer { try? FileManager.default.removeItem(at: directory) }
         let host = try TrackFileSizeTests.FixedAnswerHost(head: TrackFileSizeTests.withLength(20_000),
@@ -172,16 +193,28 @@ struct PausedByHandAfterTests {
         #expect(!DownloadManager.failedByHand.contains(deleted), "a delete kept the mark")
     }
 
-    @Test("every way by hand notes its outcome, so a failure leaves the mark", .needsTheSources)
-    func everyWayByHandNotesItsOutcome() throws {
-        let manager = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"))
-        for head in ["    func downloadByHand(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool {",
-                     "    func startDownload(itemId: String, kind: DownloadKind, provider: (any AudioProvider)? = nil) async {",
-                     "    func resumeDownload(itemId: String) -> Task<Void, Never>? {"] {
-            let start = try #require(manager.range(of: head), "missing: \(head)")
-            let end = try #require(manager[start.upperBound...].range(of: "\n    }\n"))
-            #expect(manager[start.upperBound..<end.lowerBound].contains("noteOutcomeByHand("), "a way by hand notes no outcome: \(head)")
+    /// The two other ways by hand: `aFailureByHandIsMarked` and
+    /// `theButtonsStartByHand`.
+    @Test("a resume by hand that fails leaves the mark")
+    func everyWayByHandNotesItsOutcome() async throws {
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let server = try await LoopbackServer.start { _ in .answer(.status(404)) }
+        defer { server.stop() }
+        let manager = await Self.manager(in: folder.url)
+        let id = "resume-\(UUID().uuidString)"
+        let book = TrackFileSizeTests.book(id, path: server.url("/a.mp3").absoluteString, size: 9)
+        let source = OneBookSource(book)
+        // The control holds its source weakly.
+        defer { withExtendedLifetime(source) {} }
+        manager._testHoldAsPaused(book, provider: source)
+        // may be nil: a title that is not held resumes nothing, and the check of its phase follows
+        await manager.resumeDownload(itemId: id)?.value
+        guard case .failed = manager.downloadPhase(itemId: id) else {
+            Issue.record("the precondition: the resume failed, not \(String(describing: manager.downloadPhase(itemId: id)))")
+            return
         }
+        #expect(DownloadManager.failedByHand.contains(id), "a failed resume left no mark")
     }
 }
 #endif

@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import UIKit
 @testable import Maer
 
 /// A show's sort holds, an episode without a picture shows the show's, and
@@ -43,20 +44,6 @@ struct PodcastSortCoverTests {
         }
     }
 
-    @Test("Episode cover: no reader picks the image with ?? any more, and the PodcastIndex import stores no empty one", .needsTheSources)
-    func everyReaderAsksTheRule() throws {
-        var all = ""
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            all += SyncContractFenceTests.stripped(try SourceTree.text(file)) + "\n"
-        }
-        #expect(all.contains("PodcastCover.source("), "the precondition: the sources were read")
-        #expect(all.components(separatedBy: "imageURL ?? ").count - 1 == 0,
-                "a reader picks the episode image with ?? and an empty one wins again")
-        let subscriptions = try Self.source("Sources/Providers/PodcastSubscriptions.swift")
-        #expect(subscriptions.contains("imageURL: PodcastCover.present(pi.image)"))
-        #expect(!subscriptions.contains("imageURL: pi.image"))
-    }
-
     // MARK: - The sort
 
     @Test("Sorting: stored and read under the same identifier; the state decides whether it is read")
@@ -79,38 +66,23 @@ struct PodcastSortCoverTests {
                                             defaults: defaults).newestFirst == PodcastShowPreferences.default.newestFirst)
     }
 
-    @Test("Sorting: the show page reads and writes only under preferencesId and re-reads at every change", .needsTheSources)
-    func theShowPageUsesOneId() throws {
-        let page = try Self.source("Sources/Views/Podcasts/PodcastShowView.swift")
-        #expect(page.components(separatedBy: "PodcastShowPreferences.load(").count - 1 == 1)
-        #expect(page.contains("PodcastShowPreferences.load(showId: preferencesId, mode: mode)"))
-        // Two writes: the filter button directly, the sheet's choices through
-        // the shared binding rule, both under the one id and both through
-        // `store`, which says the change to the choice family. A bare `save`
-        // on the page would keep the choice on this device. The filter button
-        // names its one choice, so it writes nothing else.
-        #expect(page.components(separatedBy: "preferences.store(\\.unplayedOnly, showId: preferencesId, mode: mode)").count - 1 == 1)
-        #expect(page.contains("PodcastShowPreferences.binding(path, of: $preferences, showId: preferencesId, mode: mode)"))
-        #expect(page.components(separatedBy: ".store(").count - 1 == 1, "no write under another id")
-        #expect(page.components(separatedBy: ".save(showId:").count - 1 == 0, "no write that stays on the device")
-        #expect(page.components(separatedBy: "PodcastShowPreferences.binding(").count - 1 == 1, "no binding under another id")
-        #expect(page.contains(".task(id: preferencesSlot)"), "read again when the id or the state changes")
-        #expect(!page.contains("seedShow?.id ?? feedURL"), "the old read key")
-    }
-
     // MARK: - The image of a previous address
 
-    @Test("Image: a load whose address has changed no longer writes its image", .needsTheSources)
-    func aCancelledLoadWritesNothing() throws {
-        let view = try Self.source("Sources/Views/CachedAsyncImage.swift")
-        let call = try #require(view.range(of: "await Artwork.image("))
-        let after = view[call.upperBound...].split(separator: "\n").dropFirst()
-            .first { !$0.trimmingCharacters(in: .whitespaces).isEmpty }
-        #expect(after?.contains("guard !Task.isCancelled else { return }") == true,
-                "the first line after the answer asks whether this load still counts")
-        let guardAt = try #require(view.range(of: "guard !Task.isCancelled else { return }"))
-        let write = try #require(view.range(of: "uiImage = answer.image"))
-        #expect(guardAt.lowerBound < write.lowerBound, "before anything is written")
+    @Test("Image: a load whose address has changed writes nothing, neither a picture nor that there is none")
+    func aCancelledLoadWritesNothing() {
+        let picture = Artwork.Answer(image: UIImage(), pot: "net")
+        func lands(_ answer: Artwork.Answer?, left: Bool, absent: Bool = false) -> String {
+            switch CoverLanding.of(answer, isCancelled: left, isAbsent: absent) {
+            case .left: "nothing"
+            case .missing(let pot): "none:\(pot)"
+            case .shown(let shown): shown.image === picture.image ? "picture:\(shown.pot)" : "another picture"
+            }
+        }
+        #expect(lands(picture, left: true) == "nothing")
+        #expect(lands(nil, left: true, absent: true) == "nothing")
+        #expect(lands(picture, left: false) == "picture:net")
+        #expect(lands(nil, left: false, absent: true) == "none:memo")
+        #expect(lands(nil, left: false) == "none:")
     }
 }
 #endif

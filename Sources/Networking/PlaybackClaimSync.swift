@@ -77,6 +77,14 @@ final class PlaybackClaimSync: ObservableObject {
     /// Whether the last poll gave no verdict for want of the lasting id,
     /// so that each state is said once and not at every poll.
     private var verdictHeld = false
+    /// The line of each of the two states; a witness counts them.
+    var saysHeld: (Bool) -> Void = { held in
+        if held {
+            Logger.player.notice("CLAIM verdict held: no lasting device id")
+        } else {
+            Logger.player.notice("CLAIM verdict under the lasting id")
+        }
+    }
     /// The highest foreign claim this device has seen of each title, for
     /// the hybrid stamp of its own stands and claims.
     private var seenForeignMs: [String: Double] = [:]
@@ -284,11 +292,11 @@ final class PlaybackClaimSync: ObservableObject {
         // this device cannot be told from another device's: no verdict,
         // nothing noted as seen, the hint stays. The arrival polls again.
         guard let own = deviceId() else {
-            if !verdictHeld { Logger.player.notice("CLAIM verdict held: no lasting device id") }
+            if !verdictHeld { saysHeld(true) }
             verdictHeld = true
             return
         }
-        if verdictHeld { Logger.player.notice("CLAIM verdict under the lasting id") }
+        if verdictHeld { saysHeld(false) }
         verdictHeld = false
         note(seen: claims, at: now())
         let foreign = PlaybackClaimRules.dominantForeign(

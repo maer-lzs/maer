@@ -24,41 +24,30 @@ struct RadioCatalogSwitchTests {
         #expect(RadioSearchRule.scope(tabOn: true, catalogOn: true) == .withCatalog)
     }
 
-    @Test("with the catalog off a search finds an own station and asks no directory")
+    @Test("with the catalog off a search finds an own station and a favourite, and asks no directory; without the radio tab it finds none")
     func ownStationWithCatalogOff() async throws {
-        let name = "Hofsender \(UUID().uuidString.prefix(6))"
-        let station = try #require(RadioMapping.manualStation(name: name, urlString: "https://stream.example/hof"))
-        RadioStore.addManual(station)
-        defer { RadioStore.removeManual(station.id) }
-        let found = try await RadioProvider.shared.searchStations(query: name, scope: .ownStations)
-        #expect(found.map(\.id) == [station.id])
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let station = try #require(RadioMapping.manualStation(name: "Hofsender", urlString: "https://stream.example/hof"))
+        RadioStore.addManual(station, defaults: own.defaults)
+        RadioStore.replaceFavorites([RadioStation(id: "radio:rb:hof", name: "Radio Hof", streamURL: "https://stream.example/b"),
+                                     RadioStation(id: "radio:rb:other", name: "Andere", streamURL: "https://stream.example/c")],
+                                    defaults: own.defaults)
+        let provider = RadioProvider(defaults: own.defaults)
+        #expect(try await provider.searchStations(query: "hof", scope: .ownStations).map(\.id) == ["radio:rb:hof", station.id])
+        #expect(provider.sessionStations.isEmpty, "the directory was asked")
+        #expect(try await provider.searchStations(query: "hof", scope: .off).isEmpty)
     }
 
-    @Test("Fence: one switch, on the card, named Radio Catalog; the page has none and names its list Your Own Stations; the search asks the rule", .needsTheSources)
-    func oneSwitchOnTheCard() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let card = try code("Sources/Views/SourceMapCard.swift")
-        #expect(card.contains("sourceToggle(\"Radio Catalog\", isOn: $radioOn)"))
-        let page = try code("Sources/Views/RadioSourceView.swift")
-        #expect(!page.contains("AppSwitch("), "the radio page carries a switch of its own")
-        #expect(page.contains("Text(\"Your Own Stations\")"))
-        #expect(try code("Sources/ViewModels/SearchDoor.swift").contains("RadioProvider.searchScope"), "the bar does not ask the rule")
-        #expect(try code("Sources/ViewModels/GlobalSearchModel.swift").contains("RadioProvider.searchScope"), "the search does not ask the rule")
-        #expect(try code("Sources/Providers/RadioProvider.swift").contains("RadioSearchRule.scope("))
-        let catalog = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"), encoding: .utf8)
-        let json = try #require(try JSONSerialization.jsonObject(with: Data(catalog.utf8)) as? [String: Any])
-        let strings = try #require(json["strings"] as? [String: Any])
-        func german(_ key: String) -> String? {
-            let entry = strings[key] as? [String: Any]
-            return (((entry?["localizations"] as? [String: Any])?["de"] as? [String: Any])?["stringUnit"] as? [String: Any])?["value"] as? String
-        }
-        #expect(german("Radio Catalog") == "Radio-Katalog")
-        #expect(german("Your Own Stations") == "Eigene Radiosender")
-        for gone in ["Show Radio tab", "Internet radio", "My Streams"] {
-            #expect(strings[gone] == nil, "\(gone) stays in the catalogue")
-        }
+    /// The app's provider is made once and lives as long as the app: it
+    /// asks for the settings at every read and keeps none.
+    @Test("a provider without settings of its own reads the stations from the app's one door", .ownStores)
+    func theProviderAsksTheDoor() async throws {
+        let provider = RadioProvider()
+        let station = try #require(RadioMapping.manualStation(name: "Hofsender", urlString: "https://stream.example/hof"))
+        #expect(try await provider.fetchLibraryItems(libraryId: "radio").isEmpty, "stations from other settings")
+        RadioStore.addManual(station, defaults: AppStorageKeys.store)
+        #expect(try await provider.fetchLibraryItems(libraryId: "radio").map(\.id) == [station.id], "the station written through the door is not found")
     }
 }
 #endif

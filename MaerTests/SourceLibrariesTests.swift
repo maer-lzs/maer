@@ -96,15 +96,10 @@ struct SourceLibrariesTests {
 
     /// An unreadable stored list is not silently "none": its bytes rest
     /// under `CorruptStore.asideKey`, it reads as not fetched yet, and only once.
-    @Test("an unreadable library list is set aside and reads as not fetched yet")
+    @Test("an unreadable library list is set aside and reads as not fetched yet", .ownStores)
     func anUnreadableListIsKeptAside() {
         let key = AppStorageKeys.subsonicLibraries
-        let defaults = UserDefaults.standard
-        let was = defaults.object(forKey: key), aside = defaults.object(forKey: CorruptStore.asideKey(key))
-        defer {
-            if let was { defaults.set(was, forKey: key) } else { defaults.removeObject(forKey: key) }
-            if let aside { defaults.set(aside, forKey: CorruptStore.asideKey(key)) } else { defaults.removeObject(forKey: CorruptStore.asideKey(key)) }
-        }
+        let defaults = AppStorageKeys.store
         let broken = Data("not a list".utf8)
         defaults.set(broken, forKey: key)
         #expect(AppStorageKeys.subsonicKnownLibraries.isEmpty)
@@ -164,48 +159,34 @@ struct SourceLibrariesTests {
 
     // MARK: - The migration is none
 
-    @Test("the pair reads the old store without writing anything")
+    @Test("the pair reads the old store without writing anything", .ownStores)
     func pairReadsLegacyStockWithoutWriting() {
-        // A store nobody ever touched: ONLY the old content type
-        // is there, the pair keys are missing entirely.
-        let suite = UserDefaults(suiteName: "source-libraries-\(UUID().uuidString)")!
-        defer { suite.removeSuite(named: suite.description) }
-        suite.set("audiobooks", forKey: AppStorageKeys.subsonicContentType)
-
-        // Exactly the presence check the storage performs: a key never
-        // written answers false, and false twice would mean
-        // feeds nothing. The silent opposite of the stored wish.
-        let pairWasWritten = suite.object(forKey: AppStorageKeys.subsonicServesMusicKey) != nil
-            || suite.object(forKey: AppStorageKeys.subsonicServesAudiobooksKey) != nil
-        #expect(!pairWasWritten)
-        let effective = pairWasWritten
-            ? SourceModes(servesMusic: suite.bool(forKey: AppStorageKeys.subsonicServesMusicKey),
-                          servesAudiobooks: suite.bool(forKey: AppStorageKeys.subsonicServesAudiobooksKey))
-            : SourceModes.fromLegacyContentType(suite.string(forKey: AppStorageKeys.subsonicContentType))
-        #expect(effective == booksOnly)
+        // A store nobody ever touched: only the old content type is there,
+        // the pair keys are missing entirely. A key never written answers
+        // false, and false twice would mean feeds nothing, the silent
+        // opposite of the stored wish.
+        let store = AppStorageKeys.store
+        store.set("audiobooks", forKey: AppStorageKeys.subsonicContentType)
+        #expect(AppStorageKeys.subsonicModes == booksOnly)
 
         // And the reading wrote nothing. The second run is the same.
-        #expect(suite.object(forKey: AppStorageKeys.subsonicServesMusicKey) == nil)
-        #expect(suite.object(forKey: AppStorageKeys.subsonicServesAudiobooksKey) == nil)
+        #expect(store.object(forKey: AppStorageKeys.subsonicServesMusicKey) == nil)
+        #expect(store.object(forKey: AppStorageKeys.subsonicServesAudiobooksKey) == nil)
+        #expect(AppStorageKeys.subsonicModes == booksOnly)
     }
 
-    @Test("a written pair beats the old value, also the empty state")
+    @Test("a written pair beats the old value, also the empty state", .ownStores)
     func writtenPairWinsOverLegacy() {
-        let suite = UserDefaults(suiteName: "source-libraries-\(UUID().uuidString)")!
-        defer { suite.removeSuite(named: suite.description) }
-        // The old value names a mode, the pair names none. And the
-        // pair wins,
-        // otherwise the server keeps feeding the music tab.
-        suite.set("music", forKey: AppStorageKeys.subsonicContentType)
-        suite.set(false, forKey: AppStorageKeys.subsonicServesMusicKey)
-        suite.set(false, forKey: AppStorageKeys.subsonicServesAudiobooksKey)
-
-        let pairWasWritten = suite.object(forKey: AppStorageKeys.subsonicServesMusicKey) != nil
-        #expect(pairWasWritten)
-        let effective = SourceModes(
-            servesMusic: suite.bool(forKey: AppStorageKeys.subsonicServesMusicKey),
-            servesAudiobooks: suite.bool(forKey: AppStorageKeys.subsonicServesAudiobooksKey))
-        #expect(effective.isEmpty)
+        // The old value names a mode, the pair names none. And the pair
+        // wins, otherwise the server keeps feeding the music tab.
+        let store = AppStorageKeys.store
+        store.set("music", forKey: AppStorageKeys.subsonicContentType)
+        store.set(false, forKey: AppStorageKeys.subsonicServesMusicKey)
+        store.set(false, forKey: AppStorageKeys.subsonicServesAudiobooksKey)
+        #expect(AppStorageKeys.subsonicModes.isEmpty)
+        // What is written is read back, both halves at once.
+        AppStorageKeys.subsonicModes = both
+        #expect(AppStorageKeys.subsonicModes == both)
     }
 
     @Test("Import case: many libraries at once, empty delta")
@@ -230,10 +211,12 @@ struct SourceLibrariesTests {
         #expect(full.pruned(toKnown: [SourceLibrary(id: "1", name: "Musik")]).byLibrary == ["1": .music])
     }
 
-    @Test("the folders ask the same rule as the library", .needsTheSources)
-    func theFoldersAskTheSameRule() throws {
-        let rule = try FetchAnswerTests.squeezedSource("Sources/Models/SourceLibraries.swift")
-        #expect(rule.contains("LibraryCompleteness.emptyAnswerHolds("), "the folders judge an empty answer by a rule of their own")
+    @Test("the folders judge an empty answer as the library does", arguments: [0, 2], [0, 1, 2])
+    func theFoldersAskTheSameRule(listed: Int, assigned: Int) {
+        let known = (0..<listed).map { SourceLibrary(id: "new-\($0)", name: "Folder") }
+        let before = SourceLibraryAssignment(byLibrary: Dictionary(uniqueKeysWithValues: (0..<assigned).map { ("old-\($0)", .music) }))
+        let kept = before.pruned(toKnown: known).byLibrary == before.byLibrary
+        #expect(kept == (LibraryCompleteness.emptyAnswerHolds(listed: listed, heldBefore: assigned) || assigned == 0))
     }
 }
 #endif

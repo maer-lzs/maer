@@ -28,32 +28,36 @@ struct StatsLocalPotTests {
         func refresh(by caller: String) async {}
     }
 
-    @Test("the carrier's ceiling never caps the LOCAL pot: more entries than the cap, the carrier flips, after the write all are still there")
-    func theCeilingNeverCutsTheLocalPot() {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
-        #expect(AppStorageKeys.syncAcrossDevicesEnabled, "ohne den Schalter reist nichts")
+    @Test("the carrier's ceiling never caps the LOCAL pot: more entries than the cap, the carrier flips, after the write all are still there", .ownStores)
+    func theCeilingNeverCutsTheLocalPot() async throws {
+        AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
+        #expect(AppStorageKeys.syncAcrossDevicesEnabled, "without the switch nothing travels")
         let carrier = FlippingCarrier()
-        let stats = ListeningStatsStore(carrier: carrier)
-        // More entries than the cap, one second each: under a cut they are
-        // the first to go, whatever else the rows hold from earlier runs.
-        let run = UUID().uuidString
-        let ids = (0..<(ListeningStatsSync.itemPotCap + 100)).map { "cap:probe:\(run):\($0)" }
+        let database = OwnDatabase.make()
+        func store() -> ListeningStatsStore {
+            ListeningStatsStore(carrier: carrier, database: database,
+                                deviceIds: StatsDeviceIds(lasting: { "ceiling-device" }, leave: { false }))
+        }
+        let stats = store()
+        // More entries than the cap, one second each, and one live station
+        // more: under a cut the entries are the first to go.
+        let ids = (0..<(ListeningStatsSync.itemPotCap + 100)).map { "cap:probe:\($0)" }
         for id in ids { stats.addSeconds(1, itemId: id) }
-        let before = ids.filter { stats.ownData.secondsPerItem[$0] == 1 }.count
-        #expect(before == ids.count, "the precondition: every entry is in the pot")
+        stats.addSeconds(5, itemId: "radio:rb:cap")
+        #expect(stats.ownData.secondsPerItem.count == ids.count + 1, "the precondition: every entry is in the pot")
 
         // The account goes away: the carrier now has a ceiling.
         carrier.hasRoomLimit = true
         stats.flush()
-        let after = ids.filter { stats.ownData.secondsPerItem[$0] == 1 }.count
-        #expect(after == ids.count, "the local pot keeps every entry; the ceiling shapes only what travels")
-        // What travelled: the days, and none of these items (none of them is
-        // live). Asked of its own entries only: a live item another suite
-        // played lies in the same rows and may travel.
-        let travelled = Set(carrier.published.last?.secondsPerItem.keys.map { $0 } ?? [])
-        #expect(travelled.isDisjoint(with: ids), "an entry of this case travelled")
-        #expect(carrier.published.last?.secondsPerDay.isEmpty == false)
+        #expect(stats.ownData.secondsPerItem.count == ids.count + 1,
+                "the local pot keeps every entry; the ceiling shapes only what travels")
+        // What travelled: the days and the station, none of the other titles.
+        let travelled = try #require(carrier.published.last, "nothing travelled")
+        #expect(travelled.secondsPerItem == ["radio:rb:cap": 5])
+        #expect(travelled.secondsPerDay.values.reduce(0, +) == ids.count + 5)
+        // And the rows hold what the memory holds: the next start reads all.
+        await stats.awaitPendingWrites()
+        #expect(store().ownData.secondsPerItem == stats.ownData.secondsPerItem, "the write cut the pot in the rows")
     }
 }
 #endif

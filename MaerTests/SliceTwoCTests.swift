@@ -4,8 +4,11 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 #if canImport(Testing)
+import AVKit
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 @testable import Maer
 
 /// What the cross check against the other platforms found in iOS: a
@@ -38,26 +41,13 @@ struct SliceTwoCTests {
         #expect(!afterLate, "an event after the load leaves nothing to catch up")
     }
 
-    @Test("Fence: the books tab keeps an early event, the book page and the history page follow the revision", .needsTheSources)
-    func surfacesFollow() throws {
-        let library = try Self.source("Sources/ViewModels/LibraryViewModel.swift")
-        #expect(library.contains("catchUp.bump(loaded:"), "the books tab still drops an early event")
-        #expect(library.contains("catchUp.loaded()"))
-        let book = try Self.source("Sources/Views/BookDetailScreen.swift")
-        #expect(book.contains("@ObservedObject private var revision = ListeningRevision.shared"))
-        let history = try Self.source("Sources/Views/ListenHistoryScreen.swift")
-        #expect(history.contains("@ObservedObject private var revision = ListeningRevision.shared"))
-        #expect(history.contains(".task(id: revision.value)"), "the history page reads once per opening")
-    }
-
     // MARK: Unreadable is not empty
 
-    @Test("a history whose rows cannot be read says so; the page does not call it empty", .needsTheSources)
+    @Test("a history whose rows cannot be read says so; the page does not call it empty")
     func unreadableHistory() async throws {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("hist-unread-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let database = MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path)
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let database = own.database()
         let connection = try database.connection()
         try await connection.execute("CREATE TABLE listen_history (other TEXT)")
         try await connection.execute("INSERT INTO listen_history (other) VALUES ('x')")
@@ -66,38 +56,46 @@ struct SliceTwoCTests {
         let entries = await history.historyOffMain(.book)
         #expect(entries.isEmpty)
         #expect(history.rowsUnread, "an unreadable history reads as empty")
-        let page = try Self.source("Sources/Views/ListenHistoryScreen.swift")
-        #expect(page.contains("if unread {"), "the page has no state for an unreadable history")
-        #expect(page.contains("Text(\"Your listening history cannot be read on this device right now.\")"))
+        for loaded in [false, true] {
+            for isEmpty in [false, true] {
+                #expect(ListenHistoryScreen.face(unread: true, loaded: loaded, isEmpty: isEmpty) == .unreadable)
+            }
+        }
+        #expect(ListenHistoryScreen.face(unread: false, loaded: true, isEmpty: true) == .empty)
+        #expect(ListenHistoryScreen.face(unread: false, loaded: false, isEmpty: true) == .rows, "called empty before the first read")
+        #expect(ListenHistoryScreen.face(unread: false, loaded: true, isEmpty: false) == .rows)
     }
 
     // MARK: A stamp register of the wrong form
 
-    @Test("a stamp register of the wrong form is not overwritten by the next stamp; one of the right form stamps as before", .needsTheSources)
+    @Test("a stamp register of the wrong form is not overwritten by the next stamp; one of the right form stamps as before")
     func wrongFormStays() throws {
-        let suite = "stamps-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
+        // `OwnStores` keeps its settings object to the end of the run: the
+        // line is said once per object, and none may stand at an address
+        // that said it before.
+        let torn = OwnStores(), whole = OwnStores()
+        defer { torn.remove(); whole.remove() }
+        let defaults = torn.defaults, clean = whole.defaults
         defaults.set("https://music.example", forKey: AppStorageKeys.subsonicServerURL)
         defaults.set(["sub:song:1": 7], forKey: MusicServerStampBook.storageKey)
+        let since = Date()
         MusicServerStampBook.stamp("sub:song:2", kind: .history, in: defaults)
         #expect(defaults.dictionary(forKey: MusicServerStampBook.storageKey) as? [String: Int] == ["sub:song:1": 7],
                 "the next stamp wrote over a register nobody could read")
         #expect(MusicServerStampBook.isUnreadable(in: defaults))
-        let fresh = "stamps-\(UUID().uuidString)"
-        let clean = try #require(UserDefaults(suiteName: fresh))
-        defer { clean.removePersistentDomain(forName: fresh) }
+        // The line names nothing of this case; that it is written is held by
+        // `SurfacePlaceFenceTests` in `tools/fences` too.
+        let said = try AppLogLines.library(since: since, prefix: "MUSICSTAMPS register unreadable")
+        #expect(!said.isEmpty, "the wrong form passes without a line")
         clean.set("https://music.example", forKey: AppStorageKeys.subsonicServerURL)
         MusicServerStampBook.stamp("sub:song:2", kind: .history, in: clean)
         #expect(clean.dictionary(forKey: MusicServerStampBook.storageKey) != nil)
         #expect(!MusicServerStampBook.isUnreadable(in: clean))
-        let book = try Self.source("Sources/Models/MusicServerStamps.swift")
-        #expect(book.contains("MUSICSTAMPS register unreadable"), "the wrong form passes without a line")
     }
 
     // MARK: The lock not readable
 
-    @Test("an unreadable keychain entry is said once per run and key, not at every read", .needsTheSources)
+    @Test("an unreadable keychain entry is said once per run and key, not at every read", .ownStores)
     func onceAKey() throws {
         var once = FailureOnce()
         let first = once.first("premium.a")
@@ -106,8 +104,14 @@ struct SliceTwoCTests {
         #expect(first)
         #expect(!second)
         #expect(other)
-        let keychain = try Self.source("Sources/Networking/KeychainStore.swift")
-        #expect(keychain.contains("failedReads.withLock { $0.first(key) }"), "every read of an unreadable entry still writes its line")
+        let own = try #require(OwnStores.current)
+        let key = "witness.\(UUID().uuidString)"
+        KeychainStore.save("a value", forKey: key)
+        own.keychain.lock()
+        let since = Date()
+        for _ in 0..<3 { #expect(KeychainStore.load(forKey: key) == nil) }
+        let said = try AppLogLines.library(since: since, prefix: "keychain read for \(key) failed")
+        #expect(said.count == 1, "every read of an unreadable entry writes its line: \(said.count)")
     }
 
     // MARK: An answer to another query
@@ -130,21 +134,36 @@ struct SliceTwoCTests {
         #expect(!ScrapeAnswerCheck.foreign(query: shelf, items: []), "an empty answer is a clean answer")
     }
 
-    @Test("Fence: the scrape asks the collection and refuses a foreign answer", .needsTheSources)
+    @Test("the scrape asks for the collection and refuses a foreign answer as a whole, with a line")
     func scrapeWiring() throws {
-        let fetch = try Self.source("Sources/Networking/CatalogStockFetch.swift")
-        #expect(fetch.contains("\"identifier,title,creator,subject,downloads,licenseurl,year,collection\""))
-        #expect(fetch.contains("ScrapeAnswerCheck.foreign(query: query,"))
-        #expect(fetch.contains("CATALOGSTOCK answer refused"))
+        let query = "collection:netlabels AND mediatype:(audio)"
+        let url = try #require(CatalogStockFetch.scrapeURL(query: query, cursor: nil))
+        let fields = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "fields" }?.value
+        #expect(fields?.split(separator: ",").contains("collection") == true, "without its collection no answer can be checked")
+        func answer(_ collection: String) -> Data {
+            Data(#"{"items": [{"identifier": "a", "title": "A", "collection": ["netlabels"]}, {"identifier": "b", "title": "B", "collection": ["\#(collection)"]}], "total": 2}"#.utf8)
+        }
+        #expect(try CatalogStockFetch.slice(from: answer("netlabels"), query: query).entries.count == 2)
+        let since = Date()
+        #expect(throws: URLError.self) { try CatalogStockFetch.slice(from: answer("opensource_audio"), query: query) }
+        let said = try AppLogLines.library(since: since, prefix: "CATALOGSTOCK answer refused")
+        #expect(!said.isEmpty)
     }
 
     // MARK: The large player's AirPlay mark
 
-    @Test("Fence: the large player's AirPlay mark keeps no colour of its own for a route in use", .needsTheSources)
-    func largePlayerAirPlay() throws {
-        let player = try Self.source("Sources/Views/PlayerView.swift")
-        #expect(!player.contains("activeTintColor: AppTheme.accentUIColor"))
-        #expect(player.components(separatedBy: "AirPlayButton(tintColor: .white)").count - 1 == 2)
+    /// That nobody hands the mark a second colour is held by
+    /// `SurfacePlaceFenceTests` in `tools/fences`.
+    @Test("the AirPlay mark keeps its one colour for a route in use")
+    func largePlayerAirPlay() async throws {
+        try await DrawnSurface.inWindow(AirPlayButton(tintColor: .white), size: CGSize(width: 44, height: 44)) { window in
+            await eventually("the mark stands in the window") {
+                window.layoutIfNeeded()
+                return !DrawnSurface.views(AVRoutePickerView.self, in: window).isEmpty
+            }
+            let mark = try #require(DrawnSurface.views(AVRoutePickerView.self, in: window).first)
+            #expect(mark.tintColor == .white && mark.activeTintColor == .white)
+        }
     }
 }
 #endif

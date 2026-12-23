@@ -16,10 +16,9 @@ enum MaerSyncStandingReader {
         let host: String?
     }
 
-    static func current() -> Now {
+    static func current(session: MaerSyncSession = MaerSyncCarriers.session) -> Now {
         PerfSignpost.standingRead()
         let access = MaerSyncAccess.stored()
-        let session = MaerSyncCarriers.session
         let standing = MaerSyncStanding.standing(
             syncAcrossDevices: AppStorageKeys.syncAcrossDevicesEnabled,
             signedIn: access != nil,

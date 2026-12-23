@@ -52,17 +52,25 @@ struct WholeNumberTests {
         #expect(ClockText.position(65) == "1:05")
     }
 
-    @Test("no whole number from a server without the rule", .needsTheSources)
-    func noWholeNumberWithoutTheRule() throws {
-        let files = ["Sources/Models/AudiobookshelfModels.swift": "String(Int(d))",
-                     "Sources/Views/Music/Lyrics.swift": "String(Int(duration))",
-                     "Sources/Networking/ArchiveRuntimeService.swift": "String(Int($0))",
-                     "Sources/Models/ClockText.swift": "let total = Int(seconds)"]
-        for (file, old) in files {
-            let text = try FetchAnswerTests.squeezedSource(file)
-            #expect(!text.contains(old), "\(file) rechnet ohne die Regel")
-            #expect(text.contains("WholeNumber.of("), "\(file) fragt die Regel nicht")
+    /// Each way a number of a server or a file takes to a text, asked with
+    /// one the device cannot count: each gives its word for "none".
+    @Test("no whole number from a server without the rule: the year, the lyrics, the clock and archive.org's lengths",
+          arguments: ["1e30", "-1e30", "9.3e18"])
+    func noWholeNumberWithoutTheRule(huge: String) async throws {
+        let value = try #require(Double(huge))
+        #expect(try JSONDecoder().decode(LenientString.self, from: Data(huge.utf8)).value == "")
+        #expect(LyricsService.durationItem(value) == nil)
+        #expect(ClockText.position(value) == "0:00")
+        let suite = "whole-number-\(UUID().uuidString)"
+        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let wire = RememberedNoneTests.Wire(["huge": .files([(format: "VBR MP3", length: huge)]),
+                                             "next": .files([(format: "VBR MP3", length: "600.4")])])
+        let service = ArchiveRuntimeService(wire: wire.wire, suiteName: suite)
+        await Reachability.$assumed.withValue(true) {
+            #expect(await service.runtimeSeconds(identifier: "huge") == nil, "a length nobody can count became a runtime")
+            #expect(await service.runtimeSeconds(identifier: "next") == 600.4, "the next title stopped with it")
         }
+        #expect(wire.asks("huge") == 1, "the precondition: the length came from the answer")
     }
 }
 #endif

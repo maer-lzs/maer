@@ -160,6 +160,20 @@ struct MiniPlayerBar: View {
         .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).minX } action: { barMinX = $0 }
     }
 
+    /// The AirPlay mark in the bar's own foreground, as the pause beside
+    /// it: SwiftUI draws it, so the glass adapts it. The system's picker
+    /// lies over it unseen and takes the tap. No colour of its own for a
+    /// route in use: the device's picture showed the accent of an active
+    /// route (RGB 56/61/69) nearly lost on dark glass.
+    static func airPlayMark(glyph: Font, height: CGFloat) -> some View {
+        Image(systemName: "airplay.audio")
+            .font(glyph)
+            .foregroundStyle(.primary)
+            .frame(width: 44, height: height)
+            .overlay { AirPlayButton(tintColor: .clear) }
+            .accessibilityElement(children: .contain)
+    }
+
     /// Cover with the observing progress ring child around it.
     private var coverWithProgressRing: some View {
         MiniPlayerRing(viewModel: viewModel, clock: viewModel.clock, itemId: item.id,
@@ -472,18 +486,9 @@ private struct MiniPlayerTransport: View {
         playButton
     }
 
-    /// The AirPlay mark in the bar's own foreground, as the pause beside
-    /// it: SwiftUI draws it, so the glass adapts it. The system's picker
-    /// lies over it unseen and takes the tap. No colour of its own for a
-    /// route in use: the device's picture showed the accent of an active
-    /// route (RGB 56/61/69) nearly lost on dark glass.
+    /// The one AirPlay mark of the bar, narrow and wide.
     private var airPlayButton: some View {
-        Image(systemName: "airplay.audio")
-            .font(glyph)
-            .foregroundStyle(.primary)
-            .frame(width: 44, height: buttonHeight)
-            .overlay { AirPlayButton(tintColor: .clear) }
-            .accessibilityElement(children: .contain)
+        MiniPlayerBar.airPlayMark(glyph: glyph, height: buttonHeight)
     }
 
     /// Play/pause: plain white icon, no own background. Again the same

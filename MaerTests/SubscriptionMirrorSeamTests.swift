@@ -12,17 +12,47 @@ import Testing
 /// server and its local shows from the caller (`reconcile(…server:localShows:)`),
 /// so a witness drives it with a server of its own.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .ownStores)
 struct SubscriptionMirrorSeamTests {
-    @Test("the body of the pass names neither the server's nor the subscriptions' shared object", .needsTheSources)
-    func thePassTakesItsServer() throws {
-        let text = SyncContractFenceTests.stripped(try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Providers/PodcastSubscriptionSync.swift")))
-        let head = try #require(text.range(of: "static func reconcile("))
-        let open = try #require(text[head.upperBound...].range(of: ") async -> Report {"))
-        let body = text[open.upperBound...]
-        #expect(!body.contains("ABSPodcastProvider.shared"), "the pass reaches the server by itself")
-        #expect(!body.contains("PodcastSubscriptions.shared"), "the pass reaches the subscriptions by itself")
-        #expect(!body.contains("PodcastSubscriptions.homeReason("), "the pass asks the device's store, servers and keychain by itself")
+    /// Each step of the pass is asked of the server handed in: the refresh
+    /// before anything is compared, the create, and the listening history at
+    /// the end. A step that reached the app's server instead is missing here.
+    @Test("the pass takes every step at the server handed in: refresh, create without a download of its own, history last")
+    func thePassTakesItsServer() async {
+        let server = Server()
+        let report = await PodcastSubscriptionSync.reconcile(server: server, localShows: { [show("n", "https://feed.example/new.xml")] },
+                                                             reason: Self.free)
+        #expect(server.steps == ["refresh", "create", "history"], "\(server.steps)")
+        #expect(server.created == ["https://feed.example/new.xml"] && report.pushed == 1)
+        #expect(server.autoDownloads == [false], "the server was told to download by itself")
+        let without = Server()
+        without.hasPodcasts = false
+        _ = await PodcastSubscriptionSync.reconcile(server: without, localShows: { [show("n", "https://feed.example/new.xml")] },
+                                                    reason: Self.free)
+        #expect(without.steps.isEmpty, "a server without podcasts was asked: \(without.steps)")
+    }
+
+    /// The pass asks the rule for every feed with the switch of the server
+    /// signed in: what stays home is counted and never created.
+    @Test("a feed that stays home is never created: private ones only with the switch of this server, a login and an own feed never",
+          arguments: [false, true])
+    func whatStaysHomeIsNotCreated(privateFeedsTravel: Bool) async {
+        let address = "https://abs.example"
+        AppStorageKeys.set(address, for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.setAbsPrivateFeeds(privateFeedsTravel, server: address)
+        let reasons: [String: PodcastSubscriptions.HomeReason] = [
+            "https://feed.example/login.xml": .login, "https://feed.example/access.xml": .accessInAddress,
+            "https://feed.example/premium.xml": .premium, "https://feed.example/own.xml": .ownServer,
+            "https://feed.example/mirrored.xml": .mirrored,
+        ]
+        let local = (reasons.keys.sorted() + ["https://feed.example/free.xml"]).map { show($0, $0) }
+        let server = Server()
+        let report = await PodcastSubscriptionSync.reconcile(server: server, localShows: { local }, reason: { reasons[$0] })
+        let free = ["https://feed.example/free.xml"], priced = ["https://feed.example/access.xml", "https://feed.example/premium.xml"]
+        #expect(Set(server.created) == Set(privateFeedsTravel ? priced + free : free), "\(server.created)")
+        #expect(report.keptHome == (privateFeedsTravel ? 3 : 5))
+        #expect(report.keptPrivate == (privateFeedsTravel ? 0 : 3) && report.keptLogin == (privateFeedsTravel ? 1 : 0),
+                "private=\(report.keptPrivate) login=\(report.keptLogin)")
     }
 
     /// The reason of a witness for its feeds: free, set here, so no marking,
@@ -55,16 +85,20 @@ struct SubscriptionMirrorSeamTests {
         var created: [String] = []
         var reactivated: [String] = []
         var covers: [String] = []
-        func refresh() async {}
+        var steps: [String] = []
+        var autoDownloads: [Bool] = []
+        func refresh() async { steps.append("refresh") }
         func setArchived(_ showId: String, _ archived: Bool) {
             if archived { archivedShowIds.insert(showId) } else { archivedShowIds.remove(showId); reactivated.append(showId) }
         }
         func updateShowCover(showId: String, coverURL: String) async { covers.append(showId) }
         func subscribeOnServer(feedURL: String, coverURL: String?, autoDownload: Bool) async -> String? {
+            steps.append("create")
             created.append(feedURL)
+            autoDownloads.append(autoDownload)
             return nil
         }
-        func pushLocalHistoryToServer() async {}
+        func pushLocalHistoryToServer() async { steps.append("history") }
     }
 
     private func show(_ id: String, _ feedURL: String) -> PodcastShow {

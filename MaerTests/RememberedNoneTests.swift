@@ -6,6 +6,8 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import CoreGraphics
+import UIKit
 @testable import Maer
 
 /// What a foreign service does not have is remembered like a
@@ -204,23 +206,41 @@ struct RememberedNoneTests {
         #expect(ArchiveServicePlaceholder.rule.hasSuffix("strip-3"))
     }
 
-    @Test("Cover: the door asks the remembered before every network path and remembers every detected placeholder", .needsTheSources)
-    func theDoorAsksTheMemoryFirst() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let text = try String(contentsOf: root.appendingPathComponent("Sources/Networking/Artwork.swift"), encoding: .utf8)
-        let asked = try #require(text.range(of: "if AbsentCovers.contains(url) {"))
-        let network = try #require(text.range(of: "await CoverFetchCoalescer.fetch(url"))
-        #expect(asked.lowerBound < network.lowerBound, "the memory is asked before the network")
-        let judged = try #require(text.range(of: "if ArchiveServicePlaceholder.isPlaceholder(data: data, url: url) {"))
-        let booked = try #require(text.range(of: "AbsentCovers.insert(url)"))
-        #expect(judged.upperBound < booked.lowerBound)
-        #expect(text.contains("AbsentCovers.forgetAll()"), "clearing the cover cache re-asks")
-        #expect(!text.contains("static var seen"), "the session-only set is gone")
-        let sweep = try #require(text.range(of: "static func sweep() {"))
-        let written = try #require(text.range(of: "AbsentCovers.flush()"))
-        let nextFunction = try #require(text.range(of: "static func sweepIfOverCap("))
-        #expect(sweep.upperBound < written.lowerBound && written.upperBound < nextFunction.lowerBound,
-                "the sweep at start and on going to the background writes the list")
+    @Test("Cover: an address remembered as none answers without a question; one not remembered is asked", .ownStores)
+    func theDoorAsksTheMemoryFirst() async throws {
+        let server = try await LoopbackServer.start { _ in .answer(.status(404)) }
+        defer { server.stop(); AbsentCovers.dropSessionCopy() }
+        let known = server.url("/known-\(UUID().uuidString).jpg"), unknown = server.url("/unknown-\(UUID().uuidString).jpg")
+        AbsentCovers.dropSessionCopy()
+        AbsentCovers.insert(known)
+        guard case .absent = await Artwork.verdict(for: known) else { Issue.record("the remembered address answered otherwise"); return }
+        #expect(server.requests.isEmpty, "the network was asked before the memory")
+        _ = await Artwork.verdict(for: unknown)
+        #expect(server.requests.map(\.path) == [unknown.path()], "the precondition: the door asks what it does not remember")
+    }
+
+    @Test("Cover: a placeholder of the item service is remembered as none, a picture and another host are not")
+    func aPlaceholderIsNoted() throws {
+        let own = OwnDefaults()
+        defer { own.remove(); AbsentCovers.dropSessionCopy() }
+        AbsentCovers.dropSessionCopy()
+        func gray(width: Int, height: Int) throws -> Data {
+            let context = try #require(CGContext(data: nil, width: width, height: height, bitsPerComponent: 8, bytesPerRow: 0,
+                                                 space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+            context.setFillColor(gray: 0.5, alpha: 1)
+            context.fill(CGRect(x: 0, y: 0, width: width, height: height))
+            let drawn = try #require(context.makeImage())
+            return try #require(UIImage(cgImage: drawn).pngData())
+        }
+        let item = try #require(URL(string: "https://archive.org/services/img/WAVEFORM"))
+        let other = try #require(URL(string: "https://example.org/services/img/WAVEFORM"))
+        let strip = try gray(width: 180, height: 20)
+        #expect(!Artwork.notesPlaceholder(data: try gray(width: 180, height: 180), url: item, defaults: own.defaults))
+        #expect(!AbsentCovers.contains(item, defaults: own.defaults), "a picture is remembered as none")
+        #expect(Artwork.notesPlaceholder(data: strip, url: item, defaults: own.defaults), "a waveform strip counts as a cover")
+        #expect(AbsentCovers.contains(item, defaults: own.defaults), "the placeholder is asked again")
+        #expect(!Artwork.notesPlaceholder(data: strip, url: other, defaults: own.defaults))
+        #expect(!AbsentCovers.contains(other, defaults: own.defaults))
     }
 }
 #endif

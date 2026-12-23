@@ -37,45 +37,25 @@ struct EmptyStateViewTests {
         let list = List { row }
             .listStyle(.plain)
             .environment(\.locale, Locale(identifier: "de"))
-        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
-        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
-        window.frame = CGRect(x: 0, y: 0, width: width, height: 600)
         // The ink is black only in the light appearance; the simulator's
         // own setting must not decide the measure.
-        window.overrideUserInterfaceStyle = .light
-        window.rootViewController = UIHostingController(rootView: list)
-        window.isHidden = false
-        defer { window.isHidden = true }
-        // A wait with its reason (row 35): SwiftUI names no moment when a
-        // List hosted in a window has laid out and drawn its first row; the
-        // turns give it that, and drawHierarchy(afterScreenUpdates:) reads
-        // what stands then.
-        for _ in 0..<10 {
-            try await Task.sleep(nanoseconds: 50_000_000)
-            window.layoutIfNeeded()
-        }
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.preferredRange = .standard
-        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
-            window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
-        }
-        let cg = try #require(image.cgImage)
-        let data = try #require(cg.dataProvider?.data)
-        let bytes = try #require(CFDataGetBytePtr(data))
-        let stride = cg.bytesPerRow, pixel = cg.bitsPerPixel / 8
-        var rows = 0
-        for y in 0..<cg.height {
-            for x in 0..<cg.width {
-                let at = y * stride + x * pixel
-                // Black in any byte order: three of the four bytes near zero.
-                if (0..<pixel).filter({ bytes[at + $0] < 30 }).count >= 3 {
-                    rows += 1
-                    break
-                }
+        return await DrawnSurface.inWindow(list, size: CGSize(width: width, height: 600)) { window in
+            @MainActor func ink() throws -> Int {
+                window.layoutIfNeeded()
+                let drawn = try DrawnSurface.pixels(window)
+                return (0..<drawn.height).filter { y in (0..<drawn.width).contains { drawn[$0, y].brightest < 30 } }.count
             }
+            // SwiftUI names no moment when the first row is drawn: the
+            // measure is the picture that stands unchanged three times.
+            var last = 0, same = 0
+            await eventually("the row stands still") {
+                let now = (try? ink()) ?? 0
+                same = now > 0 && now == last ? same + 1 : 0
+                last = now
+                return same >= 3
+            }
+            return last
         }
-        return rows
     }
 
     private var failedPlaylist: some View {
@@ -129,23 +109,6 @@ struct EmptyStateViewTests {
             #expect(height(bare.lineLimit(1), width: 330) < height(failedPlaylist, width: 330),
                     "the bare view keeps two lines under a container line limit")
         }
-    }
-
-    @Test("Every empty state of the app goes through EmptyStateView", .needsTheSources)
-    func everyEmptyStateGoesThroughTheOneView() throws {
-        var direct: [String] = []
-        for file in SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources"))
-        where file.pathExtension == "swift" && file.lastPathComponent != "EmptyStateView.swift" {
-            let text = try SourceTree.text(file)
-            if SearchDoorFenceTests.code(in: text).contains("ContentUnavailableView") {
-                direct.append(SourceTree.relativePath(of: file))
-            }
-        }
-        #expect(direct.isEmpty, "draws the system view directly: \(direct)")
-        // Red probe: the check sees a use, and not a comment.
-        #expect(SearchDoorFenceTests.code(in: "ContentUnavailableView(\"x\", systemImage: \"y\")")
-            .contains("ContentUnavailableView"))
-        #expect(!SearchDoorFenceTests.code(in: "// a ContentUnavailableView").contains("ContentUnavailableView"))
     }
 }
 #endif

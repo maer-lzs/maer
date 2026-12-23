@@ -17,7 +17,7 @@ struct HistoryRow: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 3) {
-            Text(title.isEmpty ? String(localized: "Title unknown") : title)
+            Text(Self.shownTitle(title))
                 .font(.body.weight(.medium))
                 .foregroundStyle(title.isEmpty ? .secondary : .primary)
                 .lineLimit(2)
@@ -33,6 +33,11 @@ struct HistoryRow: View {
             }
         }
         .padding(.vertical, 2)
+    }
+
+    /// The title as the row shows it: a missing one has a name.
+    nonisolated static func shownTitle(_ title: String) -> String {
+        title.isEmpty ? String(localized: "Title unknown") : title
     }
 
     /// The second line: who, then how long ago, joined by a dot; either

@@ -224,4 +224,10 @@ nonisolated enum ChapterModel {
     static func namesItsStart(_ chapter: ABSChapter) -> Bool {
         chapter.title == markTitle(chapter.start)
     }
+
+    /// The time under a chapter's title in its row, nil where the title
+    /// names it already.
+    static func timeLine(_ chapter: ABSChapter) -> String? {
+        namesItsStart(chapter) ? nil : ClockText.position(chapter.start)
+    }
 }

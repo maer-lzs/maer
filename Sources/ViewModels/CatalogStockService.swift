@@ -81,7 +81,7 @@ final class CatalogStockService: ObservableObject {
         self.retryDefaults = retryDefaults
         self.now = now
         self.decode = decode ?? { store.loadDiagnosed(surface: $0) }
-        self.fileStands = fileStands ?? { FileManager.default.fileExists(atPath: CatalogStockStore.fileURL(surface: $0).path) }
+        self.fileStands = fileStands ?? { FileManager.default.fileExists(atPath: store.file(surface: $0).path) }
     }
 
     func state(_ surface: String) -> State { states[surface] ?? .idle }
@@ -252,7 +252,7 @@ final class CatalogStockService: ObservableObject {
     func startRuns(names: [String]? = nil,
                    allowed: (ExternalSource) -> Bool = { ExternalSources.isAllowed($0) }) async {
         // bearable, because a missing directory means no run has stored anything yet
-        let listed = names ?? ((try? FileManager.default.contentsOfDirectory(atPath: CatalogStockStore.directory.path)) ?? [])
+        let listed = names ?? ((try? FileManager.default.contentsOfDirectory(atPath: store.folder.path)) ?? [])
         let surfaces = CatalogStockSurfaces.startOrder(known: CatalogStockSurfaces.known(inDirectoryNamed: listed))
         Logger.library.notice("STOCK start runs surfaces=\(surfaces.count)")
         // The music works of Gutenberg are known before any surface asks.
@@ -451,7 +451,7 @@ final class CatalogStockService: ObservableObject {
             try Task.checkCancellation()
             try await finish(surface: surface, entries: entries, previous: nil)
         } else {
-            let partial = CatalogStockFetch.DumpPartial(surface: surface)
+            let partial = CatalogStockFetch.DumpPartial(surface: surface, directory: store.folder)
             let entries = try await fetch.gutenbergStock(partial: partial)
             states[surface] = .loading(done: entries.count, total: entries.count)
             // The unfinished file goes only once the stock it made is on the
@@ -589,7 +589,7 @@ final class CatalogStockService: ObservableObject {
         let surface = CatalogSource.gutenberg.rawValue
         guard let start = await fileRead(surface).stock else { return }
         guard start.popularityComplete != true else { return }
-        guard await NetworkStatus.isOnWiFi() else { return }
+        guard await onWiFi() else { return }
         var page = start.popularityPage ?? 1
         var counts = start.popularity ?? [:]
         while !Task.isCancelled {

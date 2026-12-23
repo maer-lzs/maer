@@ -69,9 +69,30 @@ struct PocketCastsLookupTests {
         #expect(spent.asked == 0)
     }
 
-    @Test("the cap per import is three hundred")
-    func capIsThreeHundred() {
-        #expect(PocketCastsClient.lookupCap == 300)
+    @Test("one import asks for three hundred episodes by themselves, over all its shows together")
+    func capIsThreeHundred() async throws {
+        func json(_ object: Any) -> Data { try! JSONSerialization.data(withJSONObject: object) }
+        var lookups = 0
+        let library = try await PocketCastsClient.readLibrary(token: "t", wire: { request in
+            let body = request.httpBody.flatMap { try? JSONSerialization.jsonObject(with: $0) as? [String: Any] }
+            let uuid = body?["uuid"] as? String ?? ""
+            switch request.url?.path ?? "" {
+            case "/user/podcast/list":
+                return (json(["podcasts": [["uuid": "p1", "title": "One"], ["uuid": "p2", "title": "Two"]]]), 200)
+            case "/import/export_feed_urls":
+                return (json(["result": ["p1": "https://one.example.invalid/feed", "p2": "https://two.example.invalid/feed"]]), 200)
+            case "/user/podcast/episodes":
+                let states: [[String: Any]] = (0..<200).map { ["uuid": "\(uuid)-\($0)", "playingStatus": 3, "playedUpTo": 1800, "duration": 1800] }
+                return (json(["episodes": states]), 200)
+            case "/user/episode":
+                lookups += 1
+                return (answer(uuid), 200)
+            default:
+                return (json(["podcast": ["title": "", "episodes": [[String: Any]]()]]), 200)
+            }
+        })
+        #expect(lookups == 300)
+        #expect(library.lookupAsked == 300 && library.lookupAnswered == 300)
     }
 
     @Test("one show whose states or cache fail costs only that show; the import goes on with the others")

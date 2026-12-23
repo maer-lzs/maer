@@ -70,34 +70,6 @@ struct EpochUnderLockTests {
         }
     }
 
-    /// The race these close needs two threads; a witness on one cannot make
-    /// it happen. So the shape is fenced: the epoch moves in the lock of the
-    /// swap, every write asks it in the lock of its write, and the gpodder
-    /// round goes through `merge` with the epoch it took before the network.
-    @Test("the epoch stands in the lock of the stock: swap, record, store, merge, and gpodder writes only through merge with its epoch", .needsTheSources)
-    func theEpochLivesInTheStocksLock() throws {
-        let store = try Self.code("Sources/Models/ListeningStore.swift")
-        let replace = try #require(Self.body(of: "static func replaceForNewOwner(", in: store))
-        let swap = try #require(replace.range(of: "withStock(defaults)"))
-        let swapEnd = try #require(replace.range(of: "return (backups, flushed)"))
-        #expect(replace[swap.upperBound..<swapEnd.lowerBound].contains("ownerEpochs.withLock"),
-                "the epoch moves outside the lock of the swap")
-        for name in ["static func record(", "static func store(", "static func merge("] {
-            let body = try #require(Self.body(of: name, in: store), "\(name) is gone")
-            let lock = try #require(body.range(of: "withStock(defaults)"), "\(name) writes past the stock's lock")
-            #expect(body[lock.upperBound...].contains("holds(epoch"), "\(name) asks the epoch outside the lock of its write")
-        }
-        let gpodder = try Self.code("Sources/Networking/GPodderSync.swift")
-        let round = try #require(Self.body(of: "private func syncEpisodeActions(", in: gpodder))
-        #expect(!round.contains("ListeningStore.store("), "the gpodder round writes without its epoch")
-        #expect(round.contains("ListeningStore.merge(play.guid, epoch: epoch)"), "the gpodder round does not merge with its epoch")
-        let taken = try #require(round.range(of: "let epoch = ListeningStore.ownerEpoch()"))
-        let network = try #require(round.range(of: "client.episodeActions("))
-        #expect(taken.lowerBound < network.lowerBound, "the gpodder round takes its epoch after the network")
-        // Red probe on the reader: a body ends where its braces close.
-        #expect(Self.body(of: "func a(", in: "func a() { x { y } }\nfunc b() { z }") == "func a() { x { y } }")
-    }
-
     /// A source file below the repository root, comment lines removed.
     static func code(_ relative: String) throws -> String {
         SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(relative), encoding: .utf8))

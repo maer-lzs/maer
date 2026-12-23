@@ -98,7 +98,7 @@ struct BookmarksSheet: View {
     }
 
     /// The chapter the player names at that time, else the time.
-    private func defaultTitle(for time: Double) -> String {
+    func defaultTitle(for time: Double) -> String {
         BookmarkTitle.suggested(at: time, chapters: viewModel.chapters)
     }
 

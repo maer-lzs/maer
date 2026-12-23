@@ -14,6 +14,7 @@ import Testing
 /// and writes the count in its log line. A tile's long-press Shuffle whose
 /// count fails plays the release as its one title and logs the failure.
 @MainActor
+@Suite(.ownCatalog)
 struct CatalogAlbumSongsTests {
     private static func release(_ names: [String], collection: String? = nil) throws -> ArchiveDecoder.MetadataResponse {
         let files = names.map { "{\"name\": \"\($0).mp3\", \"length\": \"60\", \"title\": \"Song \($0)\", \"format\": \"VBR MP3\"}" }
@@ -108,33 +109,54 @@ struct CatalogAlbumSongsTests {
         #expect(await ArchiveMusicLoader.albumSongs(albumId: Self.freshAlbum()) { _ in meta }.isEmpty)
     }
 
-    @Test("the tile takes the path of the shuffle, a failed answer appears once in the log", .needsTheSources)
-    func theTileTakesTheDrawsWay() throws {
-        let menu = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/MusicView.swift"), encoding: .utf8))
-        let loader = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/ArchiveMusicLoader.swift"), encoding: .utf8))
-        let provider = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/FreeCatalogProvider.swift"), encoding: .utf8))
-        #expect(menu.contains("await CatalogShuffleSongs.songs(of: item, albumSongs: albumSongs)"))
-        #expect(loader.contains("await catalog.releaseSongs(albumId: albumId, metadata: metadata)"))
-        #expect(!loader.contains("fetchItemDetail"), "the count comes from a second answer again")
-        #expect(provider.contains("CATALOG album songs, release answer failed for"))
+    /// The lines that begin with `prefix`, once the log hands out the first.
+    private static func lines(since moment: Date, prefix: String) async -> [String] {
+        var lines: [String] = []
+        await eventually("the line \(prefix)") {
+            do { lines = try AppLogLines.library(since: moment, prefix: prefix) } catch {
+                Issue.record("the log cannot be read: \(error)")
+                return true
+            }
+            return !lines.isEmpty
+        }
+        return lines
     }
 
-    @Test("the catalog page takes the list of the provider through the loader and names missing songs with a count", .needsTheSources)
-    func thePageTakesTheProvidersList() throws {
-        let page = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/CatalogSourcePage.swift"), encoding: .utf8))
-        let loader = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/ArchiveMusicLoader.swift"), encoding: .utf8))
-        #expect(page.contains("ArchiveMusicLoader.albumSongs(albumId: itemId, count: tracks.count)"))
-        #expect(loader.contains("await catalog.albumSongs(albumId: albumId, count: count)"))
-        #expect(loader.contains("CATALOG album songs missing=\\(answer.missing.count)"))
-        #expect(!page.contains("resolveItem(forId: CatalogSongID.make"), "the page resolves the songs one by one again")
-        // The count reaches the line under the buttons.
-        #expect(page.contains("missingSongs = answer.missing"))
-        #expect(page.contains("Self.missingSongsLine(count: missingSongs)"))
+    @Test("the tile takes the path of the shuffle: the songs of its release from one answer; a failed answer appears once in the log")
+    func theTileTakesTheDrawsWay() async throws {
+        func menu(_ album: String, _ answer: @escaping (String) async throws -> ArchiveDecoder.MetadataResponse) -> CollectionMenuItems {
+            CollectionMenuItems.catalog(LibraryItem(id: album, media: nil, addedAt: nil),
+                                        playerCoordinator: CoordinatorRig.make(provider: MockProvider())) {
+                await ArchiveMusicLoader.albumSongs(albumId: $0, metadata: answer)
+            }
+        }
+        let album = Self.freshAlbum()
+        let meta = try Self.release(["a", "b", "c"])
+        var asked = 0
+        let songs = await menu(album) { _ in asked += 1; return meta }.songs().items
+        #expect(songs.map(\.id) == (0..<3).map { CatalogSongID.make(album: album, index: $0) }, "the Shuffle of the tile plays something else")
+        #expect(asked == 1, "the count comes from a second answer")
+
+        let failing = Self.freshAlbum()
+        let began = Date()
+        _ = await menu(failing) { _ in throw URLError(.notConnectedToInternet) }.songs()
+        let lines = await Self.lines(since: began, prefix: "CATALOG album songs, release answer failed for \(failing)")
+        #expect(lines.count == 1)
+    }
+
+    /// That the page hands the count on to its line holds
+    /// `CatalogRuleFenceTests/anAlbumPageSaysWhatIsMissing`.
+    @Test("an album page takes its songs from the provider's list, and what is missing is counted and named in the log")
+    func thePageTakesTheProvidersList() async throws {
+        let album = Self.freshAlbum()
+        let meta = try Self.release(["a", "b", "c"])
+        let missing = Int.random(in: 100...900)
+        let began = Date()
+        let answer = await ArchiveMusicLoader.albumSongs(albumId: album, count: 3 + missing) { _ in meta }
+        #expect(answer.songs.map(\.id) == (0..<3).map { CatalogSongID.make(album: album, index: $0) })
+        #expect(answer.missing == missing)
+        let lines = await Self.lines(since: began, prefix: "CATALOG album songs missing=\(missing) of=\(3 + missing) first=3")
+        #expect(lines.count == 1)
     }
 
     @Test("a visible line names the number of missing songs, German and English in singular and plural")

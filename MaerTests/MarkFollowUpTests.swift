@@ -19,15 +19,44 @@ struct MarkFollowUpTests {
         #expect(MarkFollowUp.origin(asked: String?.none, markedFinished: false) == nil, "nothing asked, nothing runs")
     }
 
-    @Test("both marks run under the one lock that afterwards runs the remembered write", .needsTheSources)
-    func bothMarksRunUnderTheOneGuard() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel+Sync.swift"), encoding: .utf8))
-        #expect(code.components(separatedBy: "await underTheMarkGuard {").count - 1 == 2,
-                "a mark runs past the guard that writes the noted pause after it")
-        #expect(code.components(separatedBy: "syncInFlight = true").count - 1 == 2,
-                "the guard is taken somewhere else than in the sync round and the mark guard")
-        #expect(code.contains("MarkFollowUp.origin(asked:"), "the guard no longer asks the rule")
+    @Test("a pause that comes while the mark is on its way is written after it, unless the mark finished the title",
+          .needsAudio, .ownStores, .ownWidgetFiles, arguments: [true, false], [true, false]) @MainActor
+    func bothMarksRunUnderTheOneGuard(finishes: Bool, byTheBookDoor: Bool) async throws {
+        let file = try TickWorkTests().tone(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let id = "mark-\(UUID().uuidString)"
+        let server = CutOffServer(file: file.path, position: 5)
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { model.stop() }
+        let detail = try await server.fetchItemDetail(itemId: id)
+        await model.load(item: detail)
+        await model.reconcileWithServer()
+        model.isFinished = !finishes
+        model.isPlaying = true
+        model.currentTime = 20
+        let written = server.writes
+        server.holdsNextWrite = true
+        let coordinator = CoordinatorRig.make(provider: server)
+        let mark = Task { @MainActor in
+            if byTheBookDoor {
+                _ = await model.markWithTheBookDoor(LibraryItem(id: id, media: detail.media, addedAt: nil),
+                                                    coordinator: coordinator, libraryViewModel: nil)
+            } else {
+                await model.toggleFinished()
+            }
+        }
+        await server.untilHolding()
+        model.currentTime = 33
+        await model.syncProgress(.pause)
+        #expect(server.writes == written, "the pause overtook the mark on the network")
+        server.release()
+        await mark.value
+        #expect(model.isFinished == finishes, "the precondition: the mark was set")
+        if finishes {
+            #expect(server.writes == written + 1 && server.position == 60, "the pause undid the finished mark: \(server.position)")
+        } else {
+            #expect(server.writes == written + 2 && server.position == 33, "the pause during the mark was never written: \(server.position)")
+        }
     }
 }
 #endif

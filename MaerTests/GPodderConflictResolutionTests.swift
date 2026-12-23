@@ -25,21 +25,30 @@ struct GPodderConflictResolutionTests {
     }
 
     /// The page shows the feeds of `conflictingFeeds`, and the apply decides
-    /// the same feeds: one root for both sets, so a feed can never be
-    /// decided that the page did not show, or shown and then not decided.
-    @Test("the page and the apply take the conflicts from one root", .needsTheSources)
-    func oneRootForTheConflicts() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/GPodderConflictResolution.swift"),
-            encoding: .utf8))
-        let resolve = try #require(code.range(of: "static func resolve("), "the precondition: resolve was read")
-        let body = code[resolve.upperBound...]
-        #expect(body.contains("conflictingFeeds(local: local, server: server)"), "the apply computes its own conflicts")
-        #expect(!code.contains("symmetricDifference"), "a second form of the conflict set is back")
-        let view = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/GPodderConflictResolutionView.swift"),
-            encoding: .utf8))
-        #expect(view.contains("GPodderConflictResolution.conflictingFeeds("), "the page computes its own conflicts")
+    /// the same feeds, so a feed can never be decided that the page did not
+    /// show, or shown and then not decided. Every pair of sets over three
+    /// feeds, with every feed kept and with none.
+    @Test("the apply decides exactly the feeds the page shows")
+    func oneRootForTheConflicts() {
+        let feeds = ["a", "b", "c"]
+        let sets: [Set<String>] = (0..<8).map { bits in Set(feeds.indices.filter { (bits >> $0) & 1 == 1 }.map { feeds[$0] }) }
+        for local in sets {
+            for server in sets {
+                let shown = GPodderConflictResolution.conflictingFeeds(local: local, server: server)
+                for kept in [true, false] {
+                    let keep = Dictionary(uniqueKeysWithValues: feeds.map { ($0, kept) })
+                    let choices = GPodderConflictResolution.choices(keep: keep, local: local, server: server)
+                    let does = GPodderConflictResolution.resolve(local: local, server: server, choices: choices)
+                    let here = does.addToServer.union(does.unsubscribeLocally)
+                    let there = does.subscribeLocally.union(does.removeFromServer)
+                    #expect(here == Set(shown.localOnly) && there == Set(shown.serverOnly),
+                            "local \(local.sorted()) server \(server.sorted()) kept \(kept)")
+                    let leaves = !does.unsubscribeLocally.isEmpty || !does.removeFromServer.isEmpty
+                    let differs = !shown.localOnly.isEmpty || !shown.serverOnly.isEmpty
+                    #expect(leaves == (!kept && differs), "a kept feed leaves, or one not kept stays")
+                }
+            }
+        }
     }
 
     /// The synced set is built from what landed: a feed taken from the
@@ -54,67 +63,43 @@ struct GPodderConflictResolutionTests {
         #expect(GPodderConflictResolution.synced(actions, subscribed: ["z"]) == ["a", "b"], "a feed nobody took counted")
     }
 
-    /// The three ways a feed taken from the server does not land here (set
-    /// out, held on Audiobookshelf, a failed fetch), each through the sheet
-    /// and then three ordinary rounds: the server keeps every feed and gets
-    /// no removal from this device. A set out one is said.
-    @Test("after resolving, the gpodder server gets no removal for a subscription that did not arrive here")
+    /// The three ways a feed taken from the server does not land here, each
+    /// through the sheet and then three ordinary rounds: the server keeps
+    /// the feed and gets no removal from this device. A set out one is said.
+    @Test("after resolving, the gpodder server gets no removal for a subscription that did not arrive here",
+          .ownStores, arguments: NotLanded.allCases)
     @MainActor
-    func aFeedThatDidNotLandHereIsNotRemovedFromTheServer() async throws {
-        let subs = PodcastSubscriptions.shared
-        await subs.ensureLoaded()
-        subs._testSetLoaded(true)
-        let run = UUID().uuidString.prefix(8)
-        let held = "https://resolve-held.example/\(run)/feed.xml"
-        let failed = "https://resolve-failed.example/\(run)/feed.xml"
-        let setOut = "https://resolve-setout.example/\(run)/feed.xml"
-        let keys = [AppStorageKeys.gpodderLastSyncedFeeds, AppStorageKeys.gpodderPendingRemoveLocal,
-                    AppStorageKeys.gpodderPendingRemoveServer, AppStorageKeys.gpodderUserRemovedFeeds]
-        let kept = keys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
-        let shows = subs.serverShows, read = subs.serverShowsRead, reader = subs.readServerShows
-        let notice = subs.serverUnreadNotice
-        defer {
-            subs.serverShows = shows
-            subs.serverShowsRead = read
-            subs.readServerShows = reader
-            subs._testFeedFetcher = nil
-            subs.serverUnreadNotice = notice
-            for (key, value) in kept { UserDefaults.standard.set(value, forKey: key) }
-        }
-        func pass(_ feeds: [String], serverRead: Bool) async throws {
-            for key in keys { UserDefaults.standard.removeObject(forKey: key) }
-            subs.serverShowsRead = { serverRead }
-            subs.serverShows = { [ServerHeldImportTests.serverShow(feedURL: held, title: "Server Show")] }
-            subs.readServerShows = {}
+    func aFeedThatDidNotLandHereIsNotRemovedFromTheServer(_ why: NotLanded) async throws {
+        try await OwnPodcastStore.run { subs in
+            let feed = "https://resolve.example/feed.xml"
+            let norm = PodcastIdentity.normalizeFeedURL(feed)
+            subs.serverShowsRead = { why != .setOut }
+            subs.serverShows = { why == .held ? [ServerHeldImportTests.serverShow(feedURL: feed, title: "Server Show")] : [] }
             subs._testFeedFetcher = { _ in .failed(.timeout) }
-            let raw = Dictionary(uniqueKeysWithValues: feeds.map { (PodcastIdentity.normalizeFeedURL($0), $0) })
-            let snapshot = GPodderSync.ConflictSnapshot(localNorms: [], serverNorms: Set(raw.keys), localRaw: [:], serverRaw: raw)
-            let actions = GPodderConflictResolution.resolve(local: [], server: Set(raw.keys), choices: [:])
-            #expect(actions.subscribeLocally == Set(raw.keys), "the precondition: every feed is taken from the server")
-            let error = await GPodderSync.shared.applyConflictResolution(actions, snapshot: snapshot, rest: .runs) { _, _ in }
+            let snapshot = GPodderSync.ConflictSnapshot(localNorms: [], serverNorms: [norm], localRaw: [:], serverRaw: [norm: feed])
+            let actions = GPodderConflictResolution.resolve(local: [], server: [norm], choices: [:])
+            #expect(actions.subscribeLocally == [norm], "the precondition: the feed is taken from the server")
+            let sync = GPodderSync()
+            let error = await sync.applyConflictResolution(actions, snapshot: snapshot, rest: .runs) { _, _ in }
             #expect(error == nil)
-            let synced = Set(UserDefaults.standard.stringArray(forKey: AppStorageKeys.gpodderLastSyncedFeeds) ?? [])
-            #expect(synced.isDisjoint(with: raw.keys), "a feed that did not land here counts as synced: \(synced)")
+            #expect(AppStorageKeys.stringArray(AppStorageKeys.gpodderLastSyncedFeeds) == [],
+                    "a feed that did not land here counts as synced")
+            // Set out: Audiobookshelf could not be read, and the person hears it.
+            #expect(subs.serverUnreadNotice == (why == .setOut))
             // Three ordinary rounds: a removal toward the server waits for a
             // second confirming round, so only the third could send one.
-            let gpodder = SubscriptionFamilyServerTests.FakeGPodder(Set(feeds))
-            for _ in 0..<3 { _ = try await GPodderSync.shared.syncSubscriptions(gpodder) }
-            // The shared store may push its own shows up; none of these leaves.
-            #expect(Set(feeds).isSubset(of: gpodder.server), "the server lost a feed: \(gpodder.server)")
-            #expect(gpodder.uploads.allSatisfy { $0.remove.isEmpty }, "this device sent the server a removal: \(gpodder.uploads)")
-            #expect(!subs.shows.contains { feeds.contains($0.feedURL) }, "the precondition: none of them landed here")
+            let gpodder = SubscriptionFamilyServerTests.FakeGPodder([feed])
+            for _ in 0..<3 { _ = try await sync.syncSubscriptions(gpodder) }
+            #expect(gpodder.server == [feed], "the server lost the feed")
+            #expect(gpodder.uploads.isEmpty, "this device sent the server a change: \(gpodder.uploads)")
+            #expect(subs.shows.isEmpty, "the precondition: the feed did not land here")
         }
-        // One feed per pass: two removals in one round would be an
-        // implausible mass removal (`removesImplausible`), held by the guard,
-        // and the round could not show the removal this witness is about.
-        // Held on Audiobookshelf, then a failed fetch: the server was read.
-        try await pass([held], serverRead: true)
-        try await pass([failed], serverRead: true)
-        // Set out: Audiobookshelf could not be read, and the person hears it.
-        subs.serverUnreadNotice = false
-        try await pass([setOut], serverRead: false)
-        #expect(subs.serverUnreadNotice, "a set out subscription was silent")
     }
+
+    /// Why a feed taken from the server is not subscribed here: held on
+    /// Audiobookshelf, a failed fetch, or set out because Audiobookshelf
+    /// could not be read.
+    enum NotLanded: CaseIterable { case held, failed, setOut }
 
     @Test("union default (no choices) keeps everything — nothing lost")
     func unionDefault() {
@@ -203,15 +188,76 @@ struct GPodderConflictResolutionTests {
         #expect(GPodderConflictResolution.removedHere(fresh) == 1)
     }
 
-    @Test("Apply loads the state anew and asks with the number before it removes here", .needsTheSources)
-    func applyAsksFirst() throws {
-        let view = try FetchAnswerTests.squeezedSource("Sources/Views/GPodderConflictResolutionView.swift")
-        let apply = try #require(view.range(of: "private func apply() async {"), "the precondition: apply was read")
-        let body = String(view[apply.upperBound...])
-        let loaded = try #require(body.range(of: "await sync.conflictLoad()"), "Apply does not load anew")
-        let resolved = try #require(body.range(of: "GPodderConflictResolution.resolve("))
-        #expect(loaded.lowerBound < resolved.lowerBound, "Apply resolves on the state it had")
-        #expect(body.contains("GPodderConflictResolution.removedHere("), "Apply does not count what leaves")
+    @Test("Apply on the state it loaded asks with the number before subscriptions leave this device, and applies the rest at once")
+    @MainActor
+    func applyAsksFirst() {
+        func load(local: Set<String>, server: Set<String>) -> GPodderSync.ConflictLoad {
+            .ready(.init(localNorms: local, serverNorms: server, localRaw: [:], serverRaw: [:]))
+        }
+        // Two feeds are switched off; the state loaded now has one of them on
+        // the server too, so one leaves this device.
+        let off = ["a": false, "b": false]
+        guard case .asks(let actions, let loaded, removed: let removed) =
+                GPodderSync.applyStep(on: load(local: ["a", "b"], server: ["a"]), keep: off) else {
+            Issue.record("Apply removes subscriptions here without asking")
+            return
+        }
+        #expect(removed == 1 && actions.unsubscribeLocally == ["b"] && loaded.serverNorms == ["a"])
+        // Nothing leaves this device: applied at once, a new feed kept.
+        guard case .applies(let kept, _) = GPodderSync.applyStep(on: load(local: ["n"], server: ["c"]), keep: ["c": false]) else {
+            Issue.record("Apply asks though nothing leaves this device")
+            return
+        }
+        #expect(kept.addToServer == ["n"] && kept.removeFromServer == ["c"] && kept.unsubscribeLocally.isEmpty)
+        let offline = URLError(.notConnectedToInternet)
+        guard case .failed(let sentence) = GPodderSync.applyStep(on: .failed(offline), keep: off) else {
+            Issue.record("Apply goes on without a state")
+            return
+        }
+        #expect(sentence == ErrorSentence.of(offline))
+    }
+
+    /// The page stood open: the server had not known the first feed, the
+    /// person switched it off, and meanwhile the server took it in. On the
+    /// state the page had the subscription would leave this device. The
+    /// second feed is switched off while Apply loads, and that counts.
+    @Test("Apply loads the state again and reads the switches after it", .ownStores)
+    @MainActor
+    func applyLoadsAnew() async throws {
+        let server = try await OwnPodcastStore.gpodder()
+        defer { server.stop() }
+        OwnPodcastStore.signIn(to: server)
+        try await OwnPodcastStore.run { subs in
+            let feed = "https://anew.example/feed.xml", late = "https://late.example/feed.xml"
+            let norm = PodcastIdentity.normalizeFeedURL(feed), lateNorm = PodcastIdentity.normalizeFeedURL(late)
+            for url in [feed, late] {
+                subs._testFeedFetcher = { _ in .show(OwnPodcastStore.show(url)) }
+                let subscribed = await subs.subscribe(urlString: url, notesCloud: false)
+                try #require(subscribed)
+            }
+            let sync = GPodderSync()
+            guard case .ready(let page) = await sync.conflictLoad() else {
+                Issue.record("the precondition: the page loads")
+                return
+            }
+            try #require(page.localNorms == [norm, lateNorm] && page.serverNorms.isEmpty, "the precondition: both feeds are only here")
+            server.reply(OwnPodcastStore.answers(subscriptions: [feed]))
+            let asked = server.requests.count
+            let step = await sync.applyStep(keep: {
+                // The server has answered the load: the second switch is off now.
+                server.requests.count > asked ? [norm: false, lateNorm: false] : [norm: false]
+            })
+            guard case .asks(let actions, let fresh, removed: let removed) = step else {
+                Issue.record("Apply does not ask: it read the switches before the load, or loaded nothing")
+                return
+            }
+            #expect(fresh.serverNorms == [norm], "Apply works on the state the page had")
+            #expect(actions.unsubscribeLocally == [lateNorm] && removed == 1)
+        }
+    }
+
+    @Test("the question before Apply names the number in German, one and more", .needsTheSources)
+    func theQuestionInGerman() throws {
         #expect(try AnswerSentences.german("%lld subscriptions on this device will be removed.", plural: "other")
                 == "%lld Abos auf diesem Gerät werden entfernt.")
         #expect(try AnswerSentences.german("%lld subscriptions on this device will be removed.", plural: "one")

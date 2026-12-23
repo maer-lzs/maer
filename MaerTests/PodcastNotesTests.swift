@@ -248,19 +248,13 @@ struct PodcastNotesTests {
     /// refresh that changes only one episode's text writes it without a
     /// further write. An episode the feed no longer carries stays: no
     /// episode is ever taken from a show.
-    @Test("Subscription and sync: no show notes in the stock, the fresh text in the database, even when only the text changes")
+    @Test("Subscription and sync: no show notes in the stock, the fresh text in the database, even when only the text changes", .ownStores)
     func theStockCarriesNoNotesAndAChangedTextLands() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("notes-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let suite = "notes-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        let closeTheGate = PodcastPublishCountTests.openTheRSSGate()
-        defer {
-            closeTheGate()
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: folder)
-        }
-        try #require(AppStorageKeys.rssActive, "das RSS-Tor ist trotz Setzen zu, der Fall misst nichts")
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let folder = own.url
+        let defaults = AppStorageKeys.store
+        try OwnPodcastStore.openRSS()
         let feed = try #require(URL(string: "https://notes.example/\(UUID().uuidString.prefix(8))/feed.xml"))
         let showId = PodcastIdentity.feedKey(feed.absoluteString)
         func fresh(_ texts: [String: String]) -> PodcastShow {
@@ -343,19 +337,13 @@ struct PodcastNotesTests {
 
     /// The account that leaves at a hand-over keeps its shownotes for its
     /// return; an unsubscribe lets the show's shownotes go.
-    @Test("Show notes stay across a handover and the way back, an unsubscribe lets them go")
+    @Test("Show notes stay across a handover and the way back, an unsubscribe lets them go", .ownStores)
     func theNotesRestWithTheAccountAndGoWithTheShow() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("notes-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let suite = "notes-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        let closeTheGate = PodcastPublishCountTests.openTheRSSGate()
-        defer {
-            closeTheGate()
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: folder)
-        }
-        try #require(AppStorageKeys.rssActive, "das RSS-Tor ist trotz Setzen zu, der Fall misst nichts")
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let folder = own.url
+        let defaults = AppStorageKeys.store
+        try OwnPodcastStore.openRSS()
         let feed = try #require(URL(string: "https://notes.example/\(UUID().uuidString.prefix(8))/feed.xml"))
         let shown = PodcastShow(id: PodcastIdentity.feedKey(feed.absoluteString), title: "Notizen", author: nil,
                                 artworkURL: nil, description: nil, feedURL: feed.absoluteString,
@@ -368,16 +356,11 @@ struct PodcastNotesTests {
         await subs.awaitPendingWrites()
         try #require(try storedNotes(folder, guid: "rss:r:1") == "Eins", "the precondition: the notes stand")
 
-        func handOver(to owner: String) async throws -> Bool {
-            var handed = subs.follow(owner: owner)
-            for _ in 0..<100 where !handed {
-                try await Task.sleep(for: .milliseconds(20))
-                handed = subs.follow(owner: owner)
-            }
+        func handOver(to owner: String) async {
+            await eventually("the subscriptions are handed over") { subs.follow(owner: owner) }
             await subs.awaitPendingWrites()
-            return handed
         }
-        #expect(try await handOver(to: "account-b"))
+        await handOver(to: "account-b")
         #expect(subs.shows.isEmpty, "the precondition: B holds no show")
         #expect(try storedNotes(folder, guid: "rss:r:1") == "Eins", "the hand-over took A's notes")
         // A write under B that removes rows: A's rest still names its episode.
@@ -392,7 +375,7 @@ struct PodcastNotesTests {
         await subs.awaitPendingWrites()
         #expect(try storedNotes(folder, guid: "rss:r:2") == nil, "B's unsubscribed show's notes stayed")
         #expect(try storedNotes(folder, guid: "rss:r:1") == "Eins", "a write under B took the notes A's rest expects back")
-        #expect(try await handOver(to: "account-a"))
+        await handOver(to: "account-a")
         #expect(subs.shows.map(\.id) == [shown.id], "the way back lost A's show")
         #expect(try storedNotes(folder, guid: "rss:r:1") == "Eins", "the way back lost the notes")
 

@@ -27,27 +27,28 @@ struct KeyCensusTests {
         #expect(PodcastIdentity.keyCensus(["https://feeds.test/show.xml", "https://feeds.test/show.xml"]) == Census(),
                 "the same address twice shares no key with another")
     }
-}
 
-struct KeyCensusFenceTests {
-    private static func store() throws -> String {
-        SyncContractFenceTests.stripped(try SourceTree.text(
-            SourceTree.root.appendingPathComponent("Sources/Providers/PodcastSubscriptions.swift")))
-    }
+    @Test("the start of a store writes the census of its rows once: three numbers, nothing of an address or a key")
+    func theStartWritesOneLineOfNumbers() async throws {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        // Two keys: one with a capital in its token, one free feed.
+        let addresses = ["https://feeds.test/show.xml?token=AbC", "https://feeds.test/other.xml"]
+        let shows = addresses.map { address in
+            PodcastShow(id: "feed:\(PodcastIdentity.feedKey(address))", title: "Show", author: nil, artworkURL: nil,
+                        description: nil, feedURL: address, episodes: [])
+        }
+        try await PodcastRowStore(connection: try folder.database().connection()).replaceAll(shows)
 
-    @Test("Fence: the line of the census names numbers only, no address and no key", .needsTheSources)
-    func theLineNamesNumbersOnly() throws {
-        let line = try Self.store().components(separatedBy: "\"SUBKEYS census").dropFirst().first?
-            .components(separatedBy: "\")").first ?? ""
-        #expect(!line.isEmpty && !line.contains("feedURL") && !line.contains("feedKey") && !line.contains("address"),
-                "the census line names an address or a key: \(line)")
-    }
-
-    @Test("Fence: the store counts the census once, when its subscriptions are loaded", .needsTheSources)
-    func theCensusRunsAtLoad() throws {
-        let store = try Self.store()
-        #expect(store.components(separatedBy: "PodcastIdentity.keyCensus(").count - 1 == 1,
-                "the census is counted nowhere or more than once")
+        let subs = PodcastSubscriptions(fileURL: folder.file("podcast_subscriptions.json"), database: folder.database(),
+                                        defaults: own.defaults, isTheApp: false)
+        var lines: [String] = []
+        subs._testCensusLine = { lines.append($0) }
+        await subs.ensureLoaded()
+        await subs.awaitPendingWrites()
+        #expect(lines == ["SUBKEYS census shows=2 withCapitals=1 collisions=0"])
     }
 }
 #endif

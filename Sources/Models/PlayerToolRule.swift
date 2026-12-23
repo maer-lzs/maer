@@ -69,4 +69,66 @@ nonisolated enum PlayerToolRule {
         }
         return set
     }
+
+    /// The buttons of the full player's second row; every other tool stands
+    /// in "…".
+    enum RowButton: CaseIterable, Sendable {
+        case speed, queue, repeats, sleepTimer, sound, more
+    }
+
+    /// Speed and queue never stand together: spoken word has a speed, music
+    /// its queue and its repeat. With the tools at the side the queue, the
+    /// sleep timer and "…" stand in the column.
+    static func rowButtons(isLiveStream: Bool, isMusic: Bool, toolsAtSide: Bool) -> Set<RowButton> {
+        var set: Set<RowButton> = []
+        if !isLiveStream {
+            if isMusic {
+                if !toolsAtSide { set.insert(.queue) }
+                set.insert(.repeats)
+            } else {
+                set.insert(.speed)
+            }
+            set.insert(.sound)
+        }
+        if !toolsAtSide { set.formUnion([.sleepTimer, .more]) }
+        return set
+    }
+
+    /// The queue as a line of "…": for music it is a button of the row.
+    static func menuHoldsQueue(isMusic: Bool, tools: Set<Tool>) -> Bool {
+        isMusic ? false : tools.contains(.queue)
+    }
+
+    /// The tools that are one glyph each, in the order they are drawn: the
+    /// cells of the side column. The source is text and stands beside them.
+    static func glyphTools(_ tools: Set<Tool>) -> [Tool] {
+        let order: [Tool] = [.queue, .bookmarks, .lyrics, .transcript, .driveMode, .markFinished, .playlist]
+        return order.filter { tools.contains($0) }
+    }
+
+    /// The lines of "…" in the same order.
+    static func menuTools(isMusic: Bool, tools: Set<Tool>) -> [Tool] {
+        glyphTools(tools).filter { $0 != .queue || menuHoldsQueue(isMusic: isMusic, tools: tools) }
+    }
+}
+
+/// What the lines under the title in the full player do and say.
+nonisolated enum PlayerHeaderRule {
+    /// A fallback book's line names its part, so it opens the parts; any
+    /// other line leads to its source.
+    static func subtitleOpensParts(isFallback: Bool, hasParts: Bool) -> Bool {
+        isFallback && hasParts
+    }
+
+    /// "N of M" stands only for real chapters: a fallback line already says
+    /// its position.
+    static func showsCounter(isFallback: Bool, hasParts: Bool) -> Bool {
+        !isFallback && hasParts
+    }
+
+    /// Whether the line of the time keeps only the time left: at the
+    /// accessibility sizes, and where no end of the whole is known.
+    static func keepsOnlyTimeLeft(accessibilitySize: Bool, durationsEstimated: Bool) -> Bool {
+        accessibilitySize || durationsEstimated
+    }
 }

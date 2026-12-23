@@ -28,12 +28,13 @@ struct ChapterTimeMarkTests {
         #expect(!ChapterModel.namesItsStart(other))
     }
 
-    @Test("the chapter row asks the rule and has no second time format", .needsTheSources)
-    func theRowAsksTheRule() throws {
-        let page = SyncContractFenceTests.stripped(
-            try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/BookDetailScreen.swift"), encoding: .utf8))
-        #expect(page.contains("if !ChapterModel.namesItsStart(chapter) {"))
-        #expect(!page.contains("private func formatted(_ seconds: Double)"))
+    @Test("the time under a chapter's title: its start, and none under a jump mark that names it already")
+    func theTimeLine() {
+        #expect(ChapterModel.timeLine(ABSChapter(id: 0, start: 900, end: 1800, title: "The Storm")) == ClockText.position(900))
+        #expect(ChapterModel.timeLine(ABSChapter(id: 1, start: 900, end: 1800, title: ChapterModel.markTitle(900))) == nil,
+                "the row says the start twice")
+        #expect(ChapterModel.timeLine(ABSChapter(id: 2, start: 900, end: 1800, title: ChapterModel.markTitle(600))) != nil,
+                "a chapter called like another time lost its own")
     }
 }
 #endif

@@ -263,7 +263,7 @@ struct LibraryView: View {
         // neutral (`SurfaceTint`).
         .tint(SurfaceTint.color(.tab(type), neutral: AppTheme.accent))
         // Only the visible tab's page tells the side column its brightness.
-        .transformPreference(SideColumnSchemeKey.self) { if selectedMediaType != type { $0 = nil } }
+        .transformPreference(SideColumnSchemeKey.self) { $0 = SideColumnStyle.asked($0, visible: selectedMediaType == type) }
         // Every hook pushes into the path of EXACTLY THIS tab, so a push on
         // Home also lands in Home. One value per tab, equal at every switch
         // (`TabPushSet`): as closures they were new at every switch, and
@@ -638,7 +638,7 @@ struct LibraryView: View {
                             searchScopeColumn
                             // With the keyboard up the close button stands
                             // beside the field, as on the iPhone; never both.
-                            if searchFieldFocused {
+                            if SearchClosePlace.of(barsBelow: false, fieldFocused: searchFieldFocused) == .besideField {
                                 Color.clear.frame(height: Self.sideColumnWidth)
                             } else {
                                 SideRoundButton(systemImage: "xmark", label: "Close search") { closeOrClearSearch() }
@@ -751,9 +751,7 @@ struct LibraryView: View {
         // mini-player mount is a REAL composition change and may adjust it.
         // Never `collapsed`/the morph).
         .environment(\.bottomBarInset,
-                     // The mini player always stands (`IdleMiniBar` without a session).
-                     isShowingFullPlayer ? 0 : BottomBarReserve.total(hasMiniPlayer: true,
-                                                                      tabsBelow: !tabBarPlacement.isSide))
+                     BottomBarReserve.underPages(fullPlayerShown: isShowingFullPlayer, tabsBelow: !tabBarPlacement.isSide))
         .task {
             // Series data lives here. Hand the coordinator a lookup for the
             // auto-play-next-in-series setting.
@@ -767,22 +765,20 @@ struct LibraryView: View {
             // The cached library IMMEDIATELY and the mini-player from it,
             // BEFORE the network load, which then replaces everything
             // silently. The car started alone takes the same path.
-            await playerCoordinator.restoreAtColdStart(library: viewModel)
-            // Cold start via quick action / Siri: the request arrived before
-            // the library was loaded. Execute it now. The same holds for a
-            // tap on a new episode's message, which came before the library
-            // listened for it.
-            await handlePendingResumeRequest()
-            await handlePendingPodcastRequest()
-            // If offline progress was left over last time (the app was closed
-            // offline before the sync went through): flush it now.
-            await AppHousekeeping.flushQueues(provider: provider)
-            await playerCoordinator.viewModel?.updateSyncStatusFromQueue()
-            await AppHousekeeping.startServices()
-            // LAST: the housekeeping runs behind the content the person is
-            // waiting for. It used to stand at the TOP of this task, ahead of
-            // the cached library.
-            AppHousekeeping.maintenance()
+            await AppHousekeeping.start(content: {
+                await playerCoordinator.restoreAtColdStart(library: viewModel)
+                // Cold start via quick action / Siri: the request arrived before
+                // the library was loaded. Execute it now. The same holds for a
+                // tap on a new episode's message, which came before the library
+                // listened for it.
+                await handlePendingResumeRequest()
+                await handlePendingPodcastRequest()
+            }, queues: {
+                // If offline progress was left over last time (the app was closed
+                // offline before the sync went through): flush it now.
+                await AppHousekeeping.flushQueues(provider: provider)
+                await playerCoordinator.viewModel?.updateSyncStatusFromQueue()
+            })
             // One-off backfill. The addresses already
             // configured move into the register, so the memory is not empty
             // on the first launch after the update.
@@ -963,28 +959,7 @@ struct LibraryView: View {
             }
             if isShowingSearch { closeSearch() }
             selectedMediaType = target.tab
-            switch target {
-            case .book(let itemId):
-                pushToActive(itemId)
-            case .catalogBook(let itemId):
-                pushToActive(FreeAudiobooksRoute.catalogBook(itemId: itemId))
-            case .podcastShow(let feedURL):
-                pushToActive(PodcastRoute.show(feedURL: feedURL))
-            case .podcastEpisode(let itemId):
-                pushToActive(PodcastRoute.episode(itemId: itemId))
-            case .podcastLatest:
-                pushToActive(PodcastRoute.latestAll)
-            case .musicAlbum(let item):
-                pushToActive(MusicRoute.album(item))
-            case .musicArtist(let artist):
-                pushToActive(MusicRoute.artist(artist))
-            case .radioStation(let station):
-                pushToActive(RadioRoute.station(station))
-            case .radioStationLink(let uuid, let gap):
-                pushToActive(RadioRoute.stationLink(uuid: uuid, gap: gap))
-            case .catalogAlbum(let itemId):
-                pushToActive(MusicRoute.catalogAlbum(itemId))
-            }
+            pushToActive(target.route)
         }
     }
 
@@ -1028,7 +1003,7 @@ struct LibraryView: View {
                 HStack(spacing: 8) {
                     if !searchFieldFocused && barsBelow { homeButton }
                     bottomSearchField
-                    if barsBelow || searchFieldFocused { searchCloseButton() }
+                    if SearchClosePlace.of(barsBelow: barsBelow, fieldFocused: searchFieldFocused) == .besideField { searchCloseButton() }
                 }
             } else {
             let composedCollapsed = barCollapsed
@@ -1155,7 +1130,7 @@ struct LibraryView: View {
                 onSelect: { newValue in
                     // The collapsed column shows only the tab one stands on;
                     // a tap on it opens the column and stays on the page.
-                    if collapsed, newValue == selectedMediaType {
+                    if TabBarCell.tapOnlyOpens(collapsed: collapsed, tapped: newValue, selected: selectedMediaType) {
                         BottomBarState.shared.expand()
                         return
                     }
@@ -1400,10 +1375,10 @@ struct LibraryView: View {
     /// Two honest questions instead of three levels: is the row visible,
     /// and is any of its sources allowed. A row whose every source is off
     /// hides here rather than standing empty.
-    private var freeAudiobooksArea: Bool {
-        catalogRowVisible
-            && (AppStorageKeys.librivoxActive || AppStorageKeys.gutenbergSourceActive
-                || AppStorageKeys.archiveBooksActive)
+    private func showsOffer(_ form: TabBrowse.Form) -> Bool {
+        TabBrowse.showsBooksOffer(form, rowVisible: catalogRowVisible,
+                                  anySourceActive: AppStorageKeys.librivoxActive || AppStorageKeys.gutenbergSourceActive
+                                      || AppStorageKeys.archiveBooksActive)
     }
 
     /// The offer from outside in the form the tab's server decides
@@ -1416,9 +1391,9 @@ struct LibraryView: View {
             for: .audiobooks, absSignedIn: session.authViewModel.isLoggedIn,
             musicServer: false, absPodcasts: false, podcastShows: 0)) {
         case .row:
-            if freeAudiobooksArea { freeAudiobooksSection }
+            if showsOffer(.row) { freeAudiobooksSection }
         case .sections:
-            if catalogRowVisible {
+            if showsOffer(.sections) {
                 OpenCatalogsHeading()
                 // The page's sections are embedded: one parameterised
                 // version, no drifting copy.
@@ -1852,19 +1827,19 @@ struct LibraryView: View {
             return
         }
         // One caller at a time: the request counts as taken before the wait.
-        guard ResumeRequest.take() else { return }
-        defer { ResumeRequest.release() }
-        // Siri "Play <book>" names a title; a quick action, Siri's
-        // "continue" and the widget's link only ask. The decision is the
-        // door's, the same one the widget's command asks.
-        let named = ResumeRequest.pendingItemId
-        let target = await playerCoordinator.resume(namedItemId: named, by: .view, library: viewModel)
-        // A title not found while the library still loads waits for the
-        // call after the load (`.task`) instead of being dropped.
-        guard target != .waitForLibrary else { return }
-        ResumeRequest.pendingItemId = nil
-        ResumeRequest.pending = false
-        if target.findsNothing { playerCoordinator.sayNothingToResume() }
+        await ResumeRequest.whileTaken {
+            // Siri "Play <book>" names a title; a quick action, Siri's
+            // "continue" and the widget's link only ask. The decision is the
+            // door's, the same one the widget's command asks.
+            let named = ResumeRequest.pendingItemId
+            let target = await playerCoordinator.resume(namedItemId: named, by: .view, library: viewModel)
+            // A title not found while the library still loads waits for the
+            // call after the load (`.task`) instead of being dropped.
+            guard target != .waitForLibrary else { return }
+            ResumeRequest.pendingItemId = nil
+            ResumeRequest.pending = false
+            if target.findsNothing { playerCoordinator.sayNothingToResume() }
+        }
     }
 
     /// Siri or Shortcuts asked for a routine: it starts through the one door

@@ -12,33 +12,43 @@ import Foundation
 /// so a pause while typing left „Hörb“ and „Hörbu“ there. Only a search
 /// the person sends or whose hit they choose is a recent one.
 @MainActor
-@Suite(.serialized)
 struct RecentSearchCommitTests {
-    @Test("a committed search is noted, trimmed, an empty one is not")
-    func aCommitIsNoted() {
-        let term = "commit-\(UUID().uuidString.prefix(6))"
-        defer { RecentSearches.remove(term) }
-        let model = GlobalSearchModel(providers: { [] }, catalog: { _, _ in [] })
-        model.query = "  \(term) "
-        model.commitQuery()
-        #expect(RecentSearches.list().contains(term))
-        let count = RecentSearches.list().count
-        model.query = "   "
-        model.commitQuery()
-        #expect(RecentSearches.list().count == count)
+    private final class Noted { var terms: [String] = [] }
+
+    private func model(_ noted: Noted) -> GlobalSearchModel {
+        let model = GlobalSearchModel(providers: { [] }, catalog: { query, _ in
+            [SearchResult(id: "https://example.org/feed", kind: .catalogShow, title: query)]
+        }, note: { noted.terms.append($0) })
+        model.debounceOverride = .zero
+        return model
     }
 
-    @Test("the running search notes nothing; sending and choosing a hit commit", .needsTheSources)
-    func onlySendingAndChoosingCommit() throws {
-        let model = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/GlobalSearchModel.swift"))
-        let run = model.components(separatedBy: "private func run(query: String, activeTab: MediaType) async {").dropFirst().first?
-            .components(separatedBy: "\n    }\n").first ?? ""
-        #expect(!run.contains("RecentSearches.record"), "a search that ran by itself is noted")
-        let field = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/LibraryView.swift"))
-        #expect(field.contains(".onSubmit { searchModel.commitQuery() }"))
-        let screen = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/SearchScreen.swift"))
-        let row = screen.components(separatedBy: "private func resultRow(_ result: SearchResult) -> some View {").dropFirst().first ?? ""
-        #expect(row.prefix(200).contains("model.commitQuery()"))
+    @Test("a committed search is noted, trimmed, an empty one is not")
+    func aCommitIsNoted() {
+        let noted = Noted()
+        let model = model(noted)
+        model.query = "  Hörbuch "
+        model.commitQuery()
+        #expect(noted.terms == ["Hörbuch"])
+        model.query = "   "
+        model.commitQuery()
+        #expect(noted.terms == ["Hörbuch"], "an empty search is a recent one")
+    }
+
+    @Test("a search that runs by itself while the person types notes nothing; sending it does")
+    func onlySendingAndChoosingCommit() async {
+        let noted = Noted()
+        let model = model(noted)
+        for typed in ["Hörb", "Hörbu"] {
+            model.query = typed
+            model.queryChanged(activeTab: .home)
+            // may be nil: a search that never ran, and the check of its hits follows
+            await model.runTask?.value
+            #expect(model.sections.first?.results.map(\.title) == [typed], "the precondition: the search ran")
+        }
+        #expect(noted.terms.isEmpty, "a pause while typing left \(noted.terms)")
+        model.commitQuery()
+        #expect(noted.terms == ["Hörbu"])
     }
 }
 #endif

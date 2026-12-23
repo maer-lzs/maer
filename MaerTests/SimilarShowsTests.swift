@@ -5,7 +5,7 @@
 
 #if canImport(Testing)
 import Testing
-import Foundation
+import SwiftUI
 @testable import Maer
 
 /// "Similar Shows" under a show: first what the feed itself names
@@ -89,18 +89,57 @@ struct SimilarShowsTests {
         #expect(page.contains("SimilarShowsSection(show:"))
     }
 
-    @Test("Fence: a tile of the similar shows takes its slot in the row like every row of tiles", .needsTheSources)
-    func tileTakesItsSlot() throws {
-        let view = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Podcasts/SimilarShowsSection.swift"), encoding: .utf8))
-        let tile = try #require(view.range(of: "RecommendationTile("))
-        #expect(view[tile.upperBound...].prefix(500).contains(".cardRowSlot("), "the tile has no width in the row and shrinks to its cover's least size")
+    /// Three tiles beside three empty slots of the same row: without its
+    /// slot a tile has no width in the row and shrinks to its cover's least
+    /// size.
+    @Test("a tile of the similar shows takes the slot of a card row")
+    func tileTakesItsSlot() async throws {
+        // An empty address of a picture, so nothing is fetched.
+        let picks = (0..<3).map { SimilarShows.Pick(feedURL: "https://slot.example/\($0)", title: "Show", artworkURL: "", fromPodroll: false) }
+        let tiles = hosted(SimilarShowsRow(answer: SimilarShowsLoader.Answer(heading: "Similar", picks: picks)))
+        defer { tiles.isHidden = true }
+        let slots = hosted(ScrollView(.horizontal) {
+            LazyHStack(alignment: .top, spacing: 14) {
+                ForEach(0..<3, id: \.self) { _ in Color.clear.frame(height: 40).cardRowSlot() }
+            }
+            .padding(.horizontal)
+        })
+        defer { slots.isHidden = true }
+        // SwiftUI names no moment when a hosted row is laid out.
+        await eventually("the empty slots are laid out") { rowWidth(in: slots) > slots.bounds.width }
+        await eventually("the tiles are as wide as their slots") { abs(rowWidth(in: tiles) - rowWidth(in: slots)) < 1 }
+    }
+
+    private func hosted(_ row: some View) -> UIWindow {
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: 600)
+        window.rootViewController = UIHostingController(rootView: row)
+        window.isHidden = false
+        return window
+    }
+
+    /// The width of what scrolls in the window's one row.
+    private func rowWidth(in window: UIWindow) -> CGFloat {
+        window.layoutIfNeeded()
+        func scroll(_ view: UIView) -> UIScrollView? {
+            if let found = view as? UIScrollView { return found }
+            for child in view.subviews {
+                if let found = scroll(child) { return found }
+            }
+            return nil
+        }
+        return scroll(window)?.contentSize.width ?? 0
     }
 
     @Test("every chart genre names its topic in the device's language, never its lower-case key")
     func everyChartKeyNamesItsTopic() {
         for (key, id) in PodcastCategoryMapping.itunesGenreByApple.sorted(by: { $0.key < $1.key }) {
-            let topic = SmartFolderSuggestion.appleTopics.first { $0.lowercased() == key }
-            #expect(PodcastCategoryMapping.topicName(forGenreId: id) == topic.map(SmartFolderSuggestion.name(for:)),
+            guard let topic = SmartFolderSuggestion.appleTopics.first(where: { $0.lowercased() == key }) else {
+                Issue.record("no topic stands for the chart genre \(key)")
+                continue
+            }
+            #expect(PodcastCategoryMapping.topicName(forGenreId: id) == SmartFolderSuggestion.name(for: topic),
                     "\(key) \(id): \(PodcastCategoryMapping.topicName(forGenreId: id) ?? "nil")")
         }
     }
@@ -115,14 +154,6 @@ struct SimilarShowsTests {
         #expect(SmartFolderSuggestion.name(for: "Krimi") == "Krimi")
         #expect(SmartFolderSuggestion.name(for: "KRIMI aus Bayern") == "KRIMI aus Bayern")
         #expect(SmartFolderSuggestion.name(for: "Technology") == String(localized: "Technology"))
-    }
-
-    @Test("Fence: the similar shows name their genre through the one topic rule", .needsTheSources)
-    func theLoaderAsksTheTopicRule() throws {
-        let loader = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/SimilarShowsLoader.swift"), encoding: .utf8))
-        #expect(loader.contains("PodcastCategoryMapping.topicName(forGenreId:"), "the chart branch does not name its topic")
-        #expect(loader.contains("SmartFolderSuggestion.name(for:"), "the trending branch does not name its topic")
-        #expect(!loader.contains("appleCategory(forGenreId:"), "the lower-case key still reaches the heading")
     }
 }
 #endif

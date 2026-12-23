@@ -67,36 +67,15 @@ struct PodcastPublishCountTests {
         #expect(app.isTheApp)
     }
 
-    @Test("How often the subscription store reports: per refresh, per subscription, per unsubscribe")
+    @Test("How often the subscription store reports: per refresh, per subscription, per unsubscribe", .ownStores)
     @MainActor
     func howOftenTheSubscriptionStorePublishes() async throws {
-        let folder = FileManager.default.temporaryDirectory
-            .appendingPathComponent("publish-count-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let suite = "publish-count-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        let closeTheGate = Self.openTheRSSGate()
-        defer {
-            closeTheGate()
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: folder)
-        }
-        try #require(AppStorageKeys.rssActive, "das RSS-Tor ist trotz Setzen zu, der Fall misst nichts")
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        try OwnPodcastStore.openRSS()
 
-        // The app's stock, to show afterwards that the witness left it alone.
-        let appStore = PodcastSubscriptions.shared
-        await appStore.ensureLoaded()
-        let appShowsBefore = appStore.shows.map(\.feedURL)
-        // The app's stock is what lands on disk, not what the app's store
-        // holds in memory (it does not reload): its rows and the settings key
-        // a removal writes.
-        let appRowsBefore = await appStore._testRowCounts()
-        let appRemovedBefore = PodcastSubscriptions.userRemovedFeeds()
-
-        let subs = PodcastSubscriptions(
-            fileURL: folder.appendingPathComponent("podcast_subscriptions.json"),
-            database: MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path),
-            defaults: defaults, isTheApp: false)
+        let subs = PodcastSubscriptions(fileURL: folder.file("podcast_subscriptions.json"), database: folder.database(),
+                                        defaults: AppStorageKeys.store, isTheApp: false)
         await subs.ensureLoaded()
         let tally = Tally()
         let run = UUID().uuidString.prefix(8)
@@ -140,24 +119,19 @@ struct PodcastPublishCountTests {
                 unsubscribes.append(tally.count)
             }
         }
-        print("MESSUNG Auffrischen je N: \(refreshes.sorted { $0.key < $1.key })")
-        print("MESSUNG je Abo: \(Set(subscribes).sorted()) je Abbestellen: \(Set(unsubscribes).sorted())")
         // Measured, then written down: one publish per refresh whatever the
         // number of shows, one per subscription, one per removal.
         #expect(refreshes == [1: 1, 5: 1, 20: 1], "ein Auffrischen meldet einmal, nicht je Sendung")
         #expect(subscribes.count == 26 && subscribes.allSatisfy { $0 == 1 })
         #expect(unsubscribes.count == 26 && unsubscribes.allSatisfy { $0 == 1 })
 
-        // Nothing reached the app's stock: its subscriptions are the same, and
-        // the healing pass at the end of each refresh wrote no listening
-        // entry for the test episodes.
-        #expect(appStore.shows.map(\.feedURL) == appShowsBefore, "der Abo-Bestand der App ist unberuehrt")
-        #expect(await appStore._testRowCounts() == appRowsBefore,
-                "in die Zeilen der App ist nichts geschrieben worden")
-        #expect(PodcastSubscriptions.userRemovedFeeds() == appRemovedBefore,
-                "die Einstellungen der App kennen keinen entfernten Test-Feed")
+        // Each round ends empty, in memory and in the rows, and the healing
+        // pass at the end of each refresh wrote no listening entry.
+        await subs.awaitPendingWrites()
+        let rows = await subs._testRowCounts()
+        #expect(subs.shows.isEmpty && rows == PodcastRowStore.Counts(shows: 0, episodes: 0))
         #expect(guids.count == 52 && guids.allSatisfy { ListeningStore.backup($0) == nil },
-                "das Heilen hat fuer die Test-Folgen nichts in den Hoerbestand geschrieben")
+                "the healing wrote a listening state for an episode nobody heard")
     }
 }
 #endif

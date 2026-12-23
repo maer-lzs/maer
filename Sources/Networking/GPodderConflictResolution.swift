@@ -63,6 +63,22 @@ nonisolated enum GPodderConflictResolution {
         return actions
     }
 
+    /// The choices behind the switches of the page, for every feed the page
+    /// shows. A feed only here is kept (pushed) or dropped here, a feed only
+    /// on the server is taken (subscribed) or dropped there; a feed without
+    /// a switch keeps its default, kept.
+    static func choices(keep: [String: Bool], local: Set<String>, server: Set<String>) -> [String: Choice] {
+        var choices: [String: Choice] = [:]
+        let sides = conflictingFeeds(local: local, server: server)
+        for feed in sides.localOnly {   // local-only: keep = keepLocal (push), else takeServer (drop)
+            choices[feed] = (keep[feed] ?? true) ? .keepLocal : .takeServer
+        }
+        for feed in sides.serverOnly {  // server-only: keep = takeServer (subscribe), else keepLocal (drop)
+            choices[feed] = (keep[feed] ?? true) ? .takeServer : .keepLocal
+        }
+        return choices
+    }
+
     /// The synced set after applying, built from what landed: the feeds both
     /// sides agreed on and those kept from here, plus every feed taken from
     /// the server that was subscribed here. A feed taken from the server and

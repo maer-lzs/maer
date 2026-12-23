@@ -70,8 +70,8 @@ nonisolated enum AppStorageKeys {
 
     /// The API key is a public identifier → UserDefaults is enough.
     static var podcastIndexKeyValue: String {
-        get { UserDefaults.standard.string(forKey: podcastIndexKey) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: podcastIndexKey) }
+        get { store.string(forKey: podcastIndexKey) ?? "" }
+        set { store.set(newValue, forKey: podcastIndexKey) }
     }
 
     /// The secret is a credential → keychain instead of plaintext UserDefaults.
@@ -89,10 +89,10 @@ nonisolated enum AppStorageKeys {
         if let s = KeychainStore.load(forKey: KeychainKey.podcastIndexSecret), !s.isEmpty {
             return s
         }
-        let old = UserDefaults.standard.string(forKey: podcastIndexSecret) ?? ""
+        let old = store.string(forKey: podcastIndexSecret) ?? ""
         guard !old.isEmpty else { return nil }
         if keep(old) {
-            UserDefaults.standard.removeObject(forKey: podcastIndexSecret)
+            store.removeObject(forKey: podcastIndexSecret)
         }
         return Secret(old)
     }
@@ -105,11 +105,11 @@ nonisolated enum AppStorageKeys {
     static func setPodcastIndexSecret(_ value: String, keep: (String) -> Bool = { KeychainStore.save($0, forKey: KeychainKey.podcastIndexSecret) }) -> Bool {
         if value.isEmpty {
             KeychainStore.delete(forKey: KeychainKey.podcastIndexSecret)
-            UserDefaults.standard.removeObject(forKey: podcastIndexSecret)
+            store.removeObject(forKey: podcastIndexSecret)
             return true
         }
         guard keep(value) else { return false }
-        UserDefaults.standard.removeObject(forKey: podcastIndexSecret)
+        store.removeObject(forKey: podcastIndexSecret)
         return true
     }
 
@@ -188,16 +188,16 @@ nonisolated enum AppStorageKeys {
     static let gpodderLeftOnServer = "gpodderLeftOnServer"
 
     static var gpodderServerURLValue: String {
-        get { UserDefaults.standard.string(forKey: gpodderServerURL) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: gpodderServerURL) }
+        get { store.string(forKey: gpodderServerURL) ?? "" }
+        set { store.set(newValue, forKey: gpodderServerURL) }
     }
     static var gpodderUsernameValue: String {
-        get { UserDefaults.standard.string(forKey: gpodderUsername) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: gpodderUsername) }
+        get { store.string(forKey: gpodderUsername) ?? "" }
+        set { store.set(newValue, forKey: gpodderUsername) }
     }
     static var gpodderEnabledValue: Bool {
-        get { UserDefaults.standard.bool(forKey: gpodderEnabled) }
-        set { UserDefaults.standard.set(newValue, forKey: gpodderEnabled) }
+        get { store.bool(forKey: gpodderEnabled) }
+        set { store.set(newValue, forKey: gpodderEnabled) }
     }
     /// Password → keychain (credential, never plaintext UserDefaults). Read
     /// as a `Secret`, nil when none is stored; it comes out only in the
@@ -226,8 +226,8 @@ nonisolated enum AppStorageKeys {
     /// every source stays individually attachable in the settings.
     static let serverlessMode = "serverlessMode"
     static var serverlessModeValue: Bool {
-        get { UserDefaults.standard.bool(forKey: serverlessMode) }
-        set { UserDefaults.standard.set(newValue, forKey: serverlessMode) }
+        get { store.bool(forKey: serverlessMode) }
+        set { store.set(newValue, forKey: serverlessMode) }
     }
 
     // MARK: - Radio
@@ -239,16 +239,16 @@ nonisolated enum AppStorageKeys {
     /// `PodcastDirectorySelection`, nothing asks Apple behind this flag.
     static let appleCatalogEnabled = "appleCatalogEnabled"
     static var appleCatalogEnabledValue: Bool {
-        get { UserDefaults.standard.object(forKey: appleCatalogEnabled) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: appleCatalogEnabled) }
+        get { store.object(forKey: appleCatalogEnabled) as? Bool ?? true }
+        set { store.set(newValue, forKey: appleCatalogEnabled) }
     }
 
     static var radioEnabledValue: Bool {
         // Everything on at the start: radio needs no account and
         // no server. A default of off hid a whole area from everyone who
         // never found the toggle.
-        get { UserDefaults.standard.object(forKey: radioEnabled) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: radioEnabled) }
+        get { store.object(forKey: radioEnabled) as? Bool ?? true }
+        set { store.set(newValue, forKey: radioEnabled) }
     }
 
     static let subsonicServerURL = "subsonicServerURL"
@@ -256,16 +256,16 @@ nonisolated enum AppStorageKeys {
     static let subsonicEnabled = "subsonicEnabled"
 
     static var subsonicServerURLValue: String {
-        get { UserDefaults.standard.string(forKey: subsonicServerURL) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: subsonicServerURL) }
+        get { store.string(forKey: subsonicServerURL) ?? "" }
+        set { store.set(newValue, forKey: subsonicServerURL) }
     }
     static var subsonicUsernameValue: String {
-        get { UserDefaults.standard.string(forKey: subsonicUsername) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: subsonicUsername) }
+        get { store.string(forKey: subsonicUsername) ?? "" }
+        set { store.set(newValue, forKey: subsonicUsername) }
     }
     static var subsonicEnabledValue: Bool {
-        get { UserDefaults.standard.bool(forKey: subsonicEnabled) }
-        set { UserDefaults.standard.set(newValue, forKey: subsonicEnabled) }
+        get { store.bool(forKey: subsonicEnabled) }
+        set { store.set(newValue, forKey: subsonicEnabled) }
     }
     /// Password → keychain (credential, never plaintext UserDefaults). Read
     /// as a `Secret`, nil when none is stored; it comes out only in the
@@ -293,24 +293,24 @@ nonisolated enum AppStorageKeys {
     static let jellyfinBooksViewId = "jellyfinBooksViewId"
 
     static var jellyfinServerURLValue: String {
-        get { UserDefaults.standard.string(forKey: jellyfinServerURL) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: jellyfinServerURL) }
+        get { store.string(forKey: jellyfinServerURL) ?? "" }
+        set { store.set(newValue, forKey: jellyfinServerURL) }
     }
     static var jellyfinUsernameValue: String {
-        get { UserDefaults.standard.string(forKey: jellyfinUsername) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: jellyfinUsername) }
+        get { store.string(forKey: jellyfinUsername) ?? "" }
+        set { store.set(newValue, forKey: jellyfinUsername) }
     }
     static var jellyfinEnabledValue: Bool {
-        get { UserDefaults.standard.bool(forKey: jellyfinEnabled) }
-        set { UserDefaults.standard.set(newValue, forKey: jellyfinEnabled) }
+        get { store.bool(forKey: jellyfinEnabled) }
+        set { store.set(newValue, forKey: jellyfinEnabled) }
     }
     static var jellyfinBooksViewIdValue: String {
-        get { UserDefaults.standard.string(forKey: jellyfinBooksViewId) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: jellyfinBooksViewId) }
+        get { store.string(forKey: jellyfinBooksViewId) ?? "" }
+        set { store.set(newValue, forKey: jellyfinBooksViewId) }
     }
     static var jellyfinUserIdValue: String {
-        get { UserDefaults.standard.string(forKey: jellyfinUserId) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: jellyfinUserId) }
+        get { store.string(forKey: jellyfinUserId) ?? "" }
+        set { store.set(newValue, forKey: jellyfinUserId) }
     }
     // The Jellyfin device id stands with the keychain's side of the door
     // (`AppStorageKeys+Identity.swift`, Networking).
@@ -343,17 +343,17 @@ nonisolated enum AppStorageKeys {
     static var maerSyncSignedOutValue: [String] {
         get { stringArray(maerSyncSignedOut) ?? [] }
         set {
-            if newValue.isEmpty { UserDefaults.standard.removeObject(forKey: maerSyncSignedOut) }
-            else { UserDefaults.standard.set(newValue, forKey: maerSyncSignedOut) }
+            if newValue.isEmpty { store.removeObject(forKey: maerSyncSignedOut) }
+            else { store.set(newValue, forKey: maerSyncSignedOut) }
         }
     }
     static var maerSyncURLValue: String {
-        get { UserDefaults.standard.string(forKey: maerSyncURL) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: maerSyncURL) }
+        get { store.string(forKey: maerSyncURL) ?? "" }
+        set { store.set(newValue, forKey: maerSyncURL) }
     }
     static var maerSyncOwnerValue: String {
-        get { UserDefaults.standard.string(forKey: maerSyncOwner) ?? "" }
-        set { UserDefaults.standard.set(newValue, forKey: maerSyncOwner) }
+        get { store.string(forKey: maerSyncOwner) ?? "" }
+        set { store.set(newValue, forKey: maerSyncOwner) }
     }
     /// The service token, saying whether it is missing or could not be read.
     static var maerSyncTokenRead: KeychainRead {
@@ -384,7 +384,7 @@ nonisolated enum AppStorageKeys {
     /// on a read, so a stock nobody touched stays untouched.
     nonisolated static var subsonicModes: SourceModes {
         get {
-            let defaults = UserDefaults.standard
+            let defaults = store
             if defaults.object(forKey: subsonicServesMusicKey) != nil
                 || defaults.object(forKey: subsonicServesAudiobooksKey) != nil {
                 return SourceModes(
@@ -395,9 +395,9 @@ nonisolated enum AppStorageKeys {
                 defaults.string(forKey: subsonicContentType))
         }
         set {
-            UserDefaults.standard.set(newValue.legacyContentType, forKey: subsonicContentType)
-            UserDefaults.standard.set(newValue.servesMusic, forKey: subsonicServesMusicKey)
-            UserDefaults.standard.set(newValue.servesAudiobooks, forKey: subsonicServesAudiobooksKey)
+            store.set(newValue.legacyContentType, forKey: subsonicContentType)
+            store.set(newValue.servesMusic, forKey: subsonicServesMusicKey)
+            store.set(newValue.servesAudiobooks, forKey: subsonicServesAudiobooksKey)
         }
     }
     nonisolated static let subsonicServesMusicKey = "subsonicServesMusic"
@@ -419,24 +419,24 @@ nonisolated enum AppStorageKeys {
                                             label: "SUBSONIC known libraries")
             // The bytes rest under `.corrupt` now; the key goes, so the many
             // readers of this list do not set aside and log again on every read.
-            if case .corrupt = outcome { UserDefaults.standard.removeObject(forKey: subsonicLibraries) }
+            if case .corrupt = outcome { store.removeObject(forKey: subsonicLibraries) }
             return outcome.value ?? []
         }
         set {
             // bearable, because a list of names and ids always encodes; and if
             // it did not, the next refresh of the server writes it again.
             guard let data = try? JSONEncoder().encode(newValue) else { return }
-            UserDefaults.standard.set(data, forKey: subsonicLibraries)
+            store.set(data, forKey: subsonicLibraries)
         }
     }
 
     nonisolated static var subsonicAssignment: SourceLibraryAssignment {
         get {
-            let raw = UserDefaults.standard.dictionary(forKey: subsonicLibraryAssignment) as? [String: String] ?? [:]
+            let raw = store.dictionary(forKey: subsonicLibraryAssignment) as? [String: String] ?? [:]
             return SourceLibraryAssignment(byLibrary: raw.compactMapValues(MediaType.init(rawValue:)))
         }
         set {
-            UserDefaults.standard.set(newValue.byLibrary.mapValues(\.rawValue),
+            store.set(newValue.byLibrary.mapValues(\.rawValue),
                                       forKey: subsonicLibraryAssignment)
         }
     }
@@ -488,7 +488,7 @@ nonisolated enum AppStorageKeys {
     /// touch icon) behind the gated favicon. Network-services opt-out.
     static let radioLogoChainEnabled = "radioLogoChainEnabled"
     nonisolated static var radioLogoChainEnabledValue: Bool {
-        UserDefaults.standard.object(forKey: radioLogoChainEnabled) as? Bool ?? true
+        store.object(forKey: radioLogoChainEnabled) as? Bool ?? true
     }
     /// Normalized feed URLs the USER unsubscribed. Only these
     /// may propagate to the gpodder server without the two-sync confirmation.
@@ -581,8 +581,8 @@ nonisolated enum AppStorageKeys {
     /// Server images always win, off just means color circles).
     static let musicArtistImagesOnline = "musicArtistImagesOnline"
     static var musicArtistImagesOnlineValue: Bool {
-        get { UserDefaults.standard.object(forKey: musicArtistImagesOnline) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: musicArtistImagesOnline) }
+        get { store.object(forKey: musicArtistImagesOnline) as? Bool ?? true }
+        set { store.set(newValue, forKey: musicArtistImagesOnline) }
     }
 
     /// Radio: the ONE user-chosen state for the region section (nil = not
@@ -599,15 +599,15 @@ nonisolated enum AppStorageKeys {
     /// LRCLIB lyrics lookup (opt-out; server lyrics always win).
     static let musicLyricsOnlineLookup = "musicLyricsOnlineLookup"
     static var musicLyricsOnlineLookupValue: Bool {
-        get { UserDefaults.standard.object(forKey: musicLyricsOnlineLookup) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: musicLyricsOnlineLookup) }
+        get { store.object(forKey: musicLyricsOnlineLookup) as? Bool ?? true }
+        set { store.set(newValue, forKey: musicLyricsOnlineLookup) }
     }
 
     /// High-res covers from the Cover Art Archive (opt-out).
     static let musicHighResCovers = "musicHighResCovers"
     static var musicHighResCoversValue: Bool {
-        get { UserDefaults.standard.object(forKey: musicHighResCovers) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: musicHighResCovers) }
+        get { store.object(forKey: musicHighResCovers) as? Bool ?? true }
+        set { store.set(newValue, forKey: musicHighResCovers) }
     }
 
     static var subsonicConfigured: Bool {
@@ -621,8 +621,8 @@ nonisolated enum AppStorageKeys {
     /// Queued ABS played-writes that failed offline (itemId → played).
     static let absPendingPlayedWrites = "absPendingPlayedWrites"
     static var absPodcastsEnabledValue: Bool {
-        get { UserDefaults.standard.bool(forKey: absPodcastsEnabled) }
-        set { UserDefaults.standard.set(newValue, forKey: absPodcastsEnabled) }
+        get { store.bool(forKey: absPodcastsEnabled) }
+        set { store.set(newValue, forKey: absPodcastsEnabled) }
     }
 
     /// gpodder ↔ ABS-podcasts are mutually exclusive (one external podcast SERVER
@@ -655,8 +655,8 @@ nonisolated enum AppStorageKeys {
     /// default for fresh installs).
     static let lastSelectedTab = "lastSelectedTab"
     static var lastSelectedTabValue: String? {
-        get { UserDefaults.standard.string(forKey: lastSelectedTab) }
-        set { UserDefaults.standard.set(newValue, forKey: lastSelectedTab) }
+        get { store.string(forKey: lastSelectedTab) }
+        set { store.set(newValue, forKey: lastSelectedTab) }
     }
 
     static let audiobooksTabEnabled = "audiobooksTabEnabled"
@@ -664,20 +664,20 @@ nonisolated enum AppStorageKeys {
     static let musicTabEnabled = "musicTabEnabled"
     static let radioTabEnabled = "radioTabEnabled"
     static var audiobooksTabEnabledValue: Bool {
-        get { UserDefaults.standard.object(forKey: audiobooksTabEnabled) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: audiobooksTabEnabled) }
+        get { store.object(forKey: audiobooksTabEnabled) as? Bool ?? true }
+        set { store.set(newValue, forKey: audiobooksTabEnabled) }
     }
     static var podcastsTabEnabledValue: Bool {
-        get { UserDefaults.standard.object(forKey: podcastsTabEnabled) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: podcastsTabEnabled) }
+        get { store.object(forKey: podcastsTabEnabled) as? Bool ?? true }
+        set { store.set(newValue, forKey: podcastsTabEnabled) }
     }
     static var musicTabEnabledValue: Bool {
-        get { UserDefaults.standard.object(forKey: musicTabEnabled) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: musicTabEnabled) }
+        get { store.object(forKey: musicTabEnabled) as? Bool ?? true }
+        set { store.set(newValue, forKey: musicTabEnabled) }
     }
     static var radioTabEnabledValue: Bool {
-        get { UserDefaults.standard.object(forKey: radioTabEnabled) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: radioTabEnabled) }
+        get { store.object(forKey: radioTabEnabled) as? Bool ?? true }
+        set { store.set(newValue, forKey: radioTabEnabled) }
     }
 
     /// Per-source toggles that were missing (ABS-audiobooks, RSS). Default ON.
@@ -686,12 +686,12 @@ nonisolated enum AppStorageKeys {
     static let absAudiobooksEnabled = "absAudiobooksEnabled"
     static let rssEnabled = "rssEnabled"
     static var absAudiobooksEnabledValue: Bool {
-        get { UserDefaults.standard.object(forKey: absAudiobooksEnabled) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: absAudiobooksEnabled) }
+        get { store.object(forKey: absAudiobooksEnabled) as? Bool ?? true }
+        set { store.set(newValue, forKey: absAudiobooksEnabled) }
     }
     static var rssEnabledValue: Bool {
-        get { UserDefaults.standard.object(forKey: rssEnabled) as? Bool ?? true }
-        set { UserDefaults.standard.set(newValue, forKey: rssEnabled) }
+        get { store.object(forKey: rssEnabled) as? Bool ?? true }
+        set { store.set(newValue, forKey: rssEnabled) }
     }
 
     /// The same class as the catalog defaults, here for preferences: the
@@ -748,7 +748,7 @@ nonisolated enum AppStorageKeys {
     /// there are exactly two questions (source allowed, row visible) and no
     /// overriding level.
     nonisolated static func boolValue(_ key: String, default defaultValue: Bool = true) -> Bool {
-        boolValue(key, in: .standard, default: defaultValue)
+        boolValue(key, in: store, default: defaultValue)
     }
 
     /// The same ONE reading place, with an injectable store for tests. The
@@ -787,9 +787,10 @@ nonisolated enum AppStorageKeys {
     /// alone, so it follows that row's switch, not the music tab's old
     /// records. The old key stays declared but unread: a new key would
     /// silently reset the setting of every user.
-    nonisolated static var freeClassicalActive: Bool {
-        ExternalSources.isAllowed(ExternalSources.internetArchive)
-            && AppRows.row(key: "home.discoverMusic").map { AppRows.isVisible($0) } ?? true
+    nonisolated static var freeClassicalActive: Bool { freeClassicalActive(in: store) }
+    nonisolated static func freeClassicalActive(in defaults: UserDefaults) -> Bool {
+        ExternalSources.isAllowed(ExternalSources.internetArchive, defaults: defaults)
+            && AppRows.row(key: "home.discoverMusic").map { AppRows.isVisible($0, defaults: defaults) } ?? true
     }
     nonisolated static var netlabelsActive: Bool {
         ExternalSources.isAllowed(ExternalSources.internetArchive)
@@ -902,7 +903,7 @@ nonisolated enum AppStorageKeys {
     /// Notify about new podcast episodes (background refresh). Opt-in.
     static let podcastNewEpisodeNotifications = "podcastNewEpisodeNotifications"
     static var podcastNewEpisodeNotificationsEnabled: Bool {
-        UserDefaults.standard.bool(forKey: podcastNewEpisodeNotifications)
+        store.bool(forKey: podcastNewEpisodeNotifications)
     }
 
     /// Whether anything at all travels between the person's own devices.
@@ -923,7 +924,7 @@ nonisolated enum AppStorageKeys {
     static let podcastICloudSync = "podcastICloudSync"
     /// The raw reading, for the carriers that really mean Apple.
     static var podcastICloudSyncEnabled: Bool {
-        UserDefaults.standard.object(forKey: podcastICloudSync) as? Bool ?? true
+        store.object(forKey: podcastICloudSync) as? Bool ?? true
     }
     /// The SAME setting, under the name of the question it answers
     /// everywhere above a carrier: does anything travel between this
@@ -942,10 +943,10 @@ nonisolated enum AppStorageKeys {
     /// accepting writes, no call site sees an error, and two devices drift
     /// apart for weeks. The diagnosis surface reads this.
     nonisolated static let cloudQuotaViolationAt = "cloudQuotaViolationAt"
-    nonisolated static func noteCloudQuotaViolation(in defaults: UserDefaults = .standard) {
+    nonisolated static func noteCloudQuotaViolation(in defaults: UserDefaults = AppStorageKeys.store) {
         defaults.set(Date().timeIntervalSince1970, forKey: cloudQuotaViolationAt)
     }
-    nonisolated static func cloudQuotaViolation(in defaults: UserDefaults = .standard) -> Date? {
+    nonisolated static func cloudQuotaViolation(in defaults: UserDefaults = AppStorageKeys.store) -> Date? {
         let stamp = defaults.double(forKey: cloudQuotaViolationAt)
         return stamp > 0 ? Date(timeIntervalSince1970: stamp) : nil
     }
@@ -961,21 +962,21 @@ nonisolated enum AppStorageKeys {
     static let reviewPromptDue = "reviewPromptDue"
     static let reviewPromptLastShown = "reviewPromptLastShown"
     static var reviewPromptIsDue: Bool {
-        get { UserDefaults.standard.bool(forKey: reviewPromptDue) }
+        get { store.bool(forKey: reviewPromptDue) }
         set {
-            if newValue { UserDefaults.standard.set(true, forKey: reviewPromptDue) }
-            else { UserDefaults.standard.removeObject(forKey: reviewPromptDue) }
+            if newValue { store.set(true, forKey: reviewPromptDue) }
+            else { store.removeObject(forKey: reviewPromptDue) }
         }
     }
     /// Nothing written reads as never shown.
     static var reviewPromptLastShownDate: Date? {
         get {
-            let seconds = UserDefaults.standard.double(forKey: reviewPromptLastShown)
+            let seconds = store.double(forKey: reviewPromptLastShown)
             return seconds > 0 ? Date(timeIntervalSince1970: seconds) : nil
         }
         set {
-            if let newValue { UserDefaults.standard.set(newValue.timeIntervalSince1970, forKey: reviewPromptLastShown) }
-            else { UserDefaults.standard.removeObject(forKey: reviewPromptLastShown) }
+            if let newValue { store.set(newValue.timeIntervalSince1970, forKey: reviewPromptLastShown) }
+            else { store.removeObject(forKey: reviewPromptLastShown) }
         }
     }
     static let pendingDownloadDestinations = "pendingDownloadDestinations"
@@ -1114,12 +1115,12 @@ nonisolated enum AppStorageKeys {
     static let sleepTimerLastMinutes = "sleepTimerLastMinutes"
     /// Nothing remembered yet reads as zero, and zero is not an offer.
     static var sleepTimerRemembered: Double? {
-        let stored = UserDefaults.standard.double(forKey: sleepTimerLastMinutes)
+        let stored = store.double(forKey: sleepTimerLastMinutes)
         return stored > 0 ? stored : nil
     }
     static func rememberSleepTimer(minutes: Double) {
         guard minutes > 0 else { return }
-        UserDefaults.standard.set(minutes, forKey: sleepTimerLastMinutes)
+        store.set(minutes, forKey: sleepTimerLastMinutes)
     }
 
     /// The sound filter's settings: every output device the app played on
@@ -1130,14 +1131,14 @@ nonisolated enum AppStorageKeys {
     nonisolated static var soundBookValue: SoundBook {
         get {
             let outcome = CorruptStore.load(SoundBook.self, defaultsKey: soundBook, label: "SOUND book")
-            if case .corrupt = outcome { UserDefaults.standard.removeObject(forKey: soundBook) }
+            if case .corrupt = outcome { store.removeObject(forKey: soundBook) }
             return outcome.value ?? SoundBook()
         }
         set {
             // bearable, because a book of names and numbers always encodes;
             // and if it did not, the device would keep its last stored book.
             guard let data = try? JSONEncoder().encode(newValue) else { return }
-            UserDefaults.standard.set(data, forKey: soundBook)
+            store.set(data, forKey: soundBook)
         }
     }
 
@@ -1166,10 +1167,10 @@ nonisolated enum AppStorageKeys {
     /// stamping "now" while it fills its own fields.
     @MainActor static func setPodcastShowRate(_ rate: Float?, showId: String) {
         let key = podcastShowRate(showId)
-        let current = UserDefaults.standard.object(forKey: key) as? Float
+        let current = store.object(forKey: key) as? Float
         guard current != rate else { return }
-        if let rate { UserDefaults.standard.set(rate, forKey: key) }
-        else { UserDefaults.standard.removeObject(forKey: key) }
+        if let rate { store.set(rate, forKey: key) }
+        else { store.removeObject(forKey: key) }
         UserChoiceCloudSync.shared.noteScalar(key: key, value: rate)
     }
 
@@ -1188,12 +1189,12 @@ nonisolated enum AppStorageKeys {
         PodcastGeneralRule.effective(stored: storedPodcastInboxMode(showId), general: podcastInboxModeGeneral)
     }
     static func storedPodcastInboxMode(_ showId: String) -> String? {
-        UserDefaults.standard.string(forKey: podcastInboxMode(showId))
+        store.string(forKey: podcastInboxMode(showId))
     }
     /// "New episodes" for all shows. Travels like the per-show value.
     static let podcastInboxModeAll = "podcastInboxModeAll"
     static var podcastInboxModeGeneral: String {
-        UserDefaults.standard.string(forKey: podcastInboxModeAll) ?? "all"
+        store.string(forKey: podcastInboxModeAll) ?? "all"
     }
     /// The direction the automatic download reads this show in. It travels;
     /// its reader and writer is `PodcastAutoDownload`.
@@ -1202,7 +1203,7 @@ nonisolated enum AppStorageKeys {
     /// when the global notification is enabled).
     static func podcastNotify(_ showId: String) -> String { "podcastNotify.\(showId)" }
     static func podcastNotifyEnabled(_ showId: String) -> Bool {
-        UserDefaults.standard.object(forKey: podcastNotify(showId)) as? Bool ?? true
+        store.object(forKey: podcastNotify(showId)) as? Bool ?? true
     }
     // Guarded setters: write + note into the choice family only on a real
     // change. The settings sheet's `onChange` also fires when `onAppear`
@@ -1237,8 +1238,8 @@ nonisolated enum AppStorageKeys {
     /// as a tombstone.
     @MainActor
     private static func writeChoice(_ value: Any?, key: String) {
-        if let value { UserDefaults.standard.set(value, forKey: key) }
-        else { UserDefaults.standard.removeObject(forKey: key) }
+        if let value { store.set(value, forKey: key) }
+        else { store.removeObject(forKey: key) }
         noteChoice(value, key: key)
     }
 
@@ -1263,13 +1264,13 @@ nonisolated enum AppStorageKeys {
     /// Removes per-book entries for books that no longer exist. Only call with a
     /// FULL library list (never the filtered offline list. Valid keys would be
     /// dropped otherwise).
-    static func cleanupPerBookKeys(validItemIds: Set<String>, in defaults: UserDefaults = .standard) {
+    static func cleanupPerBookKeys(validItemIds: Set<String>, in defaults: UserDefaults = AppStorageKeys.store) {
         cleanupPerBookKeys(where: { prunedByBookCleanup($0, validItemIds: validItemIds) }, in: defaults)
     }
 
     /// The same for the ids `gone` names: on a device that knew more than
     /// one server, the ids the loaded server owns and no longer lists.
-    static func cleanupPerBookKeys(where gone: (String) -> Bool, in defaults: UserDefaults = .standard) {
+    static func cleanupPerBookKeys(where gone: (String) -> Bool, in defaults: UserDefaults = AppStorageKeys.store) {
         for prefix in [playbackRatePrefix, PlayedTail.prefix] {
             for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
                 if gone(String(key.dropFirst(prefix.count))) { defaults.removeObject(forKey: key) }

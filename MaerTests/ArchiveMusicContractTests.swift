@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
 @testable import Maer
 
 /// The CONTRACT of the 78 rpm area (as a counter-
@@ -66,23 +67,25 @@ struct ArchiveMusicContractTests {
     /// and Jamendo: header line with chevron, tiles below. The
     /// selection capsules that used to switch the shelf IN the row now
     /// stand as shelves on the surface behind the chevron.
-    @Test("the 78s row is an ordinary tile row, without a selection in the row", .needsTheSources)
-    func theOldRecordsRowIsAnOrdinaryTileRow() throws {
-        let text = try String(
-            contentsOf: URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent()
-                .appendingPathComponent("Sources/Views/Music/ShellacSection.swift"),
-            encoding: .utf8)
-        #expect(!text.contains("CategoryTile"),
-                "die Auswahl-Kapseln sind in der Reihe zurueck")
-        #expect(!text.contains("selectedShelfKey"),
-                "die Reihe waehlt wieder ein Fach in sich selbst")
-        #expect(text.contains("MusicRoute.shellacArea"),
-                "die Kopfzeile fuehrt nicht mehr auf die Flaeche mit den Faechern")
-        // The content is the PARENT query, not a single shelf. Otherwise
+    @Test("the 78s row is an ordinary tile row: a heading onto the shelves, tiles, no selection in the row", .ownStores, .ownCatalog)
+    @MainActor func theOldRecordsRowIsAnOrdinaryTileRow() async {
+        let row = ShellacSection(playerCoordinator: CoordinatorRig.make(provider: MockProvider()))
+        #expect(row.heading.destination == .shellacArea, "the heading does not lead to the surface with the shelves")
+        #expect(String(reflecting: ShellacSection.Body.self).contains(String(reflecting: RowHeading<MusicRoute>.self)),
+                "the row draws no heading that leads on")
+        #expect(ViewParts.holds(ShellacSection.self, FreeCatalogBookTile.self), "the row draws no tiles")
+        #expect(!ViewParts.holds(ShellacSection.self, CategoryTile.self), "the row carries a selection of shelves")
+
+        // The content is the parent query, not a single shelf. Otherwise
         // the row would show an excerpt and claim the collection.
-        #expect(text.contains("ArchiveMusicCatalog.shellacAll"),
-                "die Reihe zeigt wieder ein einzelnes Fach")
+        var asked: [ArchiveMusicArea] = []
+        let doc = CatalogLoaderWitness.doc()
+        let titles = await ShellacSection.rowTitles { area, _ in
+            asked.append(area)
+            return [doc]
+        }
+        #expect(asked == [ArchiveMusicCatalog.shellacAll])
+        #expect(titles?.map(\.id) == [FreeCatalog.archivePrefix + (doc.identifier ?? "")])
     }
 
     /// The row in the tab and the Popular row on the surface behind it

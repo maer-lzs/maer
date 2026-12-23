@@ -26,7 +26,9 @@ nonisolated enum AccessGuard {
     /// the guard's, when one stands in front of the server; the one of a
     /// refused local network (`LocalNetworkAccess`), when iOS keeps the app
     /// from the server at home; else the sheet's own.
-    static func sentence(after failure: String, address typed: String) async -> String {
+    /// `ask` is a seam for a witness; the app asks the server's address.
+    static func sentence(after failure: String, address typed: String,
+                         ask: (URL) async -> Answer = { await AccessGuard.ask($0) }) async -> String {
         guard let base = ServerHeaderRule.base(typed: typed) else { return failure }
         switch await ask(base) {
         case .guardAhead:

@@ -59,13 +59,6 @@ struct ContinueBrowsedEpisodeTests {
         #expect(started.first?.duration == 1_800, "the feed's duration is the episode's when the entry has none")
     }
 
-    @Test("the rows hand the feed's duration to the rule", .needsTheSources)
-    func theRowsHandTheDuration() throws {
-        let rows = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/SharedRows.swift"), encoding: .utf8))
-        #expect(rows.contains("feedDuration: {"))
-    }
-
     @Test("the episode stream takes the browsed episodes, each once", .needsTheSources) @MainActor
     func theStreamTakesThem() throws {
         func item(_ id: String) -> LibraryItem { LibraryItem(id: id, media: nil, addedAt: nil) }

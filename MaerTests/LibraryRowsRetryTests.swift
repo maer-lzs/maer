@@ -8,20 +8,38 @@ import Testing
 import Foundation
 @testable import Maer
 
-/// The library skips a write whose state it already wrote, by a signature.
-/// The signature was set before the write was handed to the chain, so a
-/// write that failed or found the rows closed was never tried again for
-/// the same state.
+/// The library skips a write whose state it already wrote. Only a write
+/// that landed counts as written: one that found the rows closed is tried
+/// again for the same state.
+@MainActor
 struct LibraryRowsRetryTests {
-    @Test("the signature of a written state is set only after the write landed", .needsTheSources)
-    func theSignatureFollowsTheWrite() throws {
-        let model = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/LibraryViewModel.swift"))
-        let gate = try #require(model.range(of: "guard signature != lastSavedSignature else { return }"))
-        let chain = try #require(model.range(of: "rowChain.write(read:", range: gate.upperBound..<model.endIndex))
-        let before = model[gate.upperBound..<chain.lowerBound]
-        #expect(!before.contains("lastSavedSignature = signature"), "the signature is set before the write")
-        let after = model[chain.lowerBound...].prefix(2400)
-        #expect(after.contains("self.lastSavedSignature = signature"), "a landed write does not set the signature")
+    @Test("a state whose write found the rows closed is written at the next save; only a landed write counts as written")
+    func theSignatureFollowsTheWrite() async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        // The folder of the database is missing, so the rows do not open.
+        let folder = own.file("later")
+        let database = MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path)
+        let model = LibraryViewModel(provider: MockProvider(), database: database)
+        model.entries = [LibraryEntry(item: Self.item("b1"), progress: nil)]
+        model._testPersistCache()
+        await model._testAwaitCacheWrite()
+        try #require(!database.isOpen, "the precondition: the rows did not open")
+        #expect(model.lastSavedSignature == nil, "a write that found the rows closed counts as written")
+
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        model._testPersistCache()
+        await model._testAwaitCacheWrite()
+        let rows = try await LibraryRowStore(connection: try database.connection())
+        #expect(try await rows.loadAllCounted().cache?.items.map(\.id) == ["b1"], "the same state was not written again")
+        #expect(model.lastSavedSignature != nil, "a landed write is not remembered")
+    }
+
+    private static func item(_ id: String) -> LibraryItem {
+        LibraryItem(id: id, media: LibraryItemMedia(
+            metadata: LibraryItemMetadata(title: id, authorName: nil, narratorName: nil, seriesName: nil,
+                                          genres: nil, publishedYear: nil, description: nil),
+            duration: 100, chapters: nil, tracks: nil), addedAt: 1)
     }
 }
 #endif

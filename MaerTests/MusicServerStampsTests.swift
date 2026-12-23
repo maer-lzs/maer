@@ -84,31 +84,5 @@ struct MusicServerStampsTests {
         let ids = ["sub:song:1", "lv:7", "jf:song:2", "sub:song:3", "rule:newest:x"]
         #expect(PlaylistShown.entries(ids) { reasons[$0] } == ["lv:7", "sub:song:3", "rule:newest:x"])
     }
-
-    @Test("Fence: every device row of a title is stamped where it is written and asked where it is read; the list page and its count show what PlaylistShown keeps", .needsTheSources)
-    func doors() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let sites: [(String, String)] = [
-            ("Sources/Models/ListeningStore.swift", "MusicServerStampBook.stamp("),
-            ("Sources/Models/ListeningStore.swift", "MusicServerStampBook.isElsewhere("),
-            ("Sources/Networking/DownloadManager.swift", "MusicServerStampBook.stamp("),
-            ("Sources/Networking/DownloadManager.swift", "MusicServerStampBook.isElsewhere("),
-            ("Sources/Networking/ImageCache.swift", "MusicServerStampBook.isElsewhere("),
-            ("Sources/Providers/PlayQueue.swift", "MusicServerStampBook.stamp("),
-            ("Sources/Providers/PlayQueue.swift", "MusicServerStampBook.shown("),
-            ("Sources/Providers/PlaybackContext.swift", "MusicServerStampBook.stamp("),
-            ("Sources/Providers/PlaybackContext.swift", "MusicServerStampBook.shown("),
-            ("Sources/Storage/ListenHistory.swift", "MusicServerStampBook.stamp("),
-            ("Sources/Storage/ListenHistory.swift", "MusicServerStampBook.isElsewhere("),
-            ("Sources/Networking/NavidromeRekeyRun.swift", "MusicServerStampBook.rekey("),
-            ("Sources/Views/Music/MusicLibraryPages.swift", "PlaylistShown.entries("),
-            ("Sources/Views/Music/PlaylistCard.swift", "PlaylistShown.entries("),
-        ]
-        for (path, call) in sites {
-            #expect(try code(path).contains(call), "\(path) does not call \(call)")
-        }
-    }
 }
 #endif

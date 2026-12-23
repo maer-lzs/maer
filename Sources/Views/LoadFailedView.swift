@@ -37,6 +37,10 @@ struct LoadFailedView: View {
         self.retry = retry
     }
 
+    /// Whether a list says a failed next page under what it shows; with
+    /// nothing shown the failure is the page's own sentence.
+    nonisolated static func saysNextPage(failed: Bool, showsNothing: Bool) -> Bool { failed && !showsNothing }
+
     /// At an accessibility size a row puts "Retry" under its sentence: beside
     /// it the sentence wrapped into a narrow column (five lines in the
     /// podcast search at AX3).

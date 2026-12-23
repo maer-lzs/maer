@@ -37,35 +37,44 @@ struct SiriThreeNineTests {
     @available(iOS 27, *)
     @MainActor
     func listShuffled() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("siri-shuffle-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let store = MaerPlaylists(database: MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path))
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let store = MaerPlaylists(database: own.database())
         let list = store.create(name: "Abendrunde")
-        let kept = PlaylistStart.start
-        defer { PlaylistStart.start = kept }
         var asked: [Bool] = []
-        PlaylistStart.start = { _, shuffled in
+        var doors = SiriDoors()
+        doors.startList = { _, shuffled in
             asked.append(shuffled)
             return true
         }
-        try await PlaylistStart.run(listId: list.id, shuffled: true, in: store) { true }
-        try await PlaylistStart.run(listId: list.id, in: store) { true }
+        try await SiriDoors.$own.withValue(doors) {
+            try await PlaylistStart.run(listId: list.id, shuffled: true, in: store) { true }
+            try await PlaylistStart.run(listId: list.id, in: store) { true }
+        }
         #expect(asked == [true, false])
     }
 
-    @Test("Siri's play asks the show and the shuffle; the list's start shuffles; Spotlight opens the page", .needsTheSources)
-    func surfaces() throws {
-        let shortcuts = try FetchAnswerTests.squeezedSource("Sources/AppShortcuts.swift")
-        #expect(shortcuts.contains("case show(PodcastShowEntity)"), "a show is no kind Siri may play")
-        #expect(shortcuts.contains("case .show(let showId):"), "the play does not start a show")
-        #expect(shortcuts.contains("shuffled: playbackAttributes.contains(.shuffle)"), "the shuffle wish is not followed")
-        #expect(shortcuts.contains("struct OpenAudiobookIntent: OpenIntent"), "Spotlight has no way to the page")
-        let routine = try FetchAnswerTests.squeezedSource("Sources/Providers/RoutinePlayback.swift")
+    /// The rest of what Siri may play is run in `ShortcutBooksTests`
+    /// (`thePlayGoesThroughTheDoor`), the root's take of the page is held by
+    /// the fence of the rules' callers.
+    @Test("a book tapped in the device's search asks for its page and starts nothing")
+    @available(iOS 27, *)
+    @MainActor
+    func aTapAsksForThePage() async throws {
+        let kept = BookPageRequest.pending
+        defer { BookPageRequest.pending = kept }
+        let intent = OpenAudiobookIntent()
+        intent.target = AudiobookEntity(BookEntity(id: "outward", itemId: "li_tapped", title: "Alpha", author: nil,
+                                                   narrator: nil, series: nil, genres: []))
+        _ = try await intent.perform()
+        #expect(BookPageRequest.take() == "li_tapped", "the page is not asked by the book's id of the app")
+        #expect(ResumeRequest.pendingItemId != "li_tapped", "the tap starts the book")
+    }
+
+    @Test("the start of a list can shuffle", .needsTheSources)
+    func theStartCanShuffle() throws {
+        let routine = try SourceText.squeezedSource("Sources/Providers/RoutinePlayback.swift")
         #expect(routine.contains("shuffled ? await coordinator.shufflePlay("), "the list's start cannot shuffle")
-        let root = try FetchAnswerTests.squeezedSource("Sources/Views/LibraryView.swift")
-        #expect(root.contains("BookPageRequest.take()"), "the root does not open the asked page")
     }
 
     @Test("the page request is taken once")

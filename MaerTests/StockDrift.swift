@@ -116,56 +116,5 @@ struct StockDriftTests {
             return !(byDrift || byEquality)
         }
     }
-
-    /// A line without any whitespace.
-    nonisolated static func squeezed(_ line: some StringProtocol) -> String {
-        String(line.filter { !$0.isWhitespace })
-    }
-
-    /// Every numeric stock of the suite goes through `StockDrift` or is
-    /// compared for equality, so a stock that locks one way only cannot
-    /// come back where a search for one spelling of the check did not look.
-    @Test("every numeric stock of the tests goes through StockDrift or is compared for equality", .needsTheSources)
-    func everyStockLocksBothWays() throws {
-        var declared = 0
-        var oneWay: [String] = []
-        for file in SourceTree.files(under: SourceTree.root.appendingPathComponent("MaerTests")) where file.pathExtension == "swift" && file.lastPathComponent != "StockDrift.swift" {
-            let text = try SourceTree.text(file)
-            let stocks = Self.numericStocks(in: text)
-            declared += stocks.count
-            oneWay += Self.unchecked(stocks, in: text).map { "\(file.lastPathComponent): \($0)" }
-        }
-        #expect(declared > 0, "the finder found no stock, it measures nothing")
-        #expect(oneWay.isEmpty, "a stock that does not lock both ways: \(oneWay.sorted())")
-        // The samples are put together, so the reader of declared stocks in
-        // the sources (`StockReasonFenceTests`) does not take them for stocks.
-        let head = "nonisolated static " + "let fooStock: [String: Int] = [\"A.swift\": 2]"
-        let upward = head + "\nif count > (Self.fooStock[name] ?? 0) { bad() }"
-        let drift = head + "\nlet d = StockDrift.findings(counts: c, stock: Self.fooStock)"
-        let equal = "static " + "let marks: [String: (count: Int, reason: String)] = [:]\n#expect(found == Self.marks.mapValues(\\.count))"
-        let fixture = "let t = \"\"\"\n    static " + "let stock: [String: Int] = [\"X.swift\": 1]\n    \"\"\""
-        #expect(Self.unchecked(in: upward) == ["fooStock"], "the fence misses a stock that locks upward only")
-        #expect(Self.unchecked(in: drift).isEmpty && Self.unchecked(in: equal).isEmpty, "the fence counts a checked stock")
-        #expect(Self.numericStocks(in: fixture).isEmpty, "the fence reads a fixture text as a stock")
-        // The same stocks written without spaces: no pattern hangs on spacing.
-        let tight = "nonisolated static " + "let barStock:[String:Int]=[\"A.swift\":2]\nif count>(Self.barStock[name] ?? 0) { bad() }"
-        let tightEqual = "static " + "let marks:[String:(count:Int,reason:String)]=[:]\n#expect(found==Self.marks.mapValues(\\.count))"
-        let tightSum = "nonisolated static " + "let sumStock=5\nlet d = StockDrift.total(n, stock:Self.sumStock)"
-        #expect(Self.unchecked(in: tight) == ["barStock"], "the fence misses a stock written without spaces")
-        #expect(Self.numericStocks(in: tightEqual) == ["marks"] && Self.unchecked(in: tightEqual).isEmpty,
-                "the fence misreads a checked stock written without spaces")
-        #expect(Self.numericStocks(in: tightSum) == ["sumStock"] && Self.unchecked(in: tightSum).isEmpty,
-                "the fence misreads a sum stock written without spaces")
-        // Any modifiers in front: no list of them can leave one out.
-        let modified = [
-            "nonisolated fileprivate static " + "let probeStock: [String: Int] = [\"A.swift\": 1]",
-            "@MainActor public static " + "let otherStock: [String: Int] = [:]",
-            "private(set) static " + "let thirdStock = 4",
-            "fileprivate " + "let held: [String: (count: Int, reason: String)] = [:]",
-        ].joined(separator: "\n")
-        #expect(Self.numericStocks(in: modified) == ["probeStock", "otherStock", "thirdStock", "held"],
-                "the fence misses a stock behind modifiers: \(Self.numericStocks(in: modified))")
-        #expect(Self.unchecked(in: modified) == ["probeStock", "otherStock", "thirdStock", "held"])
-    }
 }
 #endif

@@ -63,31 +63,19 @@ struct ServerConflictWordsTests {
         model.stop()
     }
 
-    @Test("the dialog takes its words from the rule, only for its title; the old keys are gone", .needsTheSources)
-    func theDialogTakesTheRule() throws {
-        let player = try FetchAnswerTests.squeezedSource("Sources/Views/PlayerView.swift")
-        #expect(player.contains("ServerConflictWords.of(saved: conflict.serverTime, current: conflict.localTime, clock: { ClockText.position($0) })"))
-        #expect(player.contains("viewModel.pendingServerConflict?.itemId == viewModel.item?.id"),
-                "the dialog shows a conflict of another title")
-        #expect(!player.contains("\"Lower progress?\""))
-        let catalog = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"), encoding: .utf8)
-        for gone in ["\"Lower progress?\" :", "\"Overwrite\" :", "Nothing is overwritten without confirmation", "\"Conflict detected\" :"] {
-            #expect(!catalog.contains(gone), "\(gone) still stands in the catalog")
-        }
+    @Test("the question is asked only for the title on screen")
+    func theDialogTakesTheRule() {
+        #expect(ServerConflictWords.asks(conflictItemId: "a", shownItemId: "a"))
+        #expect(!ServerConflictWords.asks(conflictItemId: "a", shownItemId: "b"), "the dialog shows a conflict of another title")
+        #expect(!ServerConflictWords.asks(conflictItemId: nil, shownItemId: "b"))
+        #expect(!ServerConflictWords.asks(conflictItemId: "a", shownItemId: nil))
     }
 
-    @Test("the safe choice is the filled one, its text readable in both appearances, the tint ends before the sheets", .needsTheSources)
-    func theSafeChoiceStandsApart() throws {
-        let player = try FetchAnswerTests.squeezedSource("Sources/Views/PlayerView.swift")
-        #expect(player.contains("Button(words.keep, role: .cancel) { viewModel.cancelAndRestoreServerPosition() } .keyboardShortcut(.defaultAction) Button(words.setBack, role: .destructive)"),
-                "the saved place is not the default action")
-        // The question sits between two tints: the inner one of the player
-        // (white, `playerTint`), the outer one for the question. The sheets
-        // follow outside.
-        #expect(player.contains(".tint(playerTint) .alert( Text(conflictWords?.title ?? \"\")"))
-        #expect(player.contains("Text(words.message) } .tint(Self.decisionText(dark: colorScheme == .dark)) .task(id: shownCoverURL)"),
-                "the question takes the app's grey accent on its blue fill")
-        // The fills as measured on iOS 27: (0, 112, 224) light, (39, 184, 255) dark.
+    /// The fills as measured on iOS 27: (0, 112, 224) light, (39, 184, 255)
+    /// dark. Which button is the filled one is held by
+    /// `PlayerViewWiresFenceTests`.
+    @Test("the text of the safe choice reads on its filled button in both appearances")
+    func theSafeChoiceStandsApart() {
         #expect(Self.contrast(PlayerView.decisionText(dark: false), on: (0, 112, 224)) >= 4.5)
         #expect(Self.contrast(PlayerView.decisionText(dark: true), on: (39, 184, 255)) >= 4.5)
     }
@@ -111,27 +99,4 @@ struct ServerConflictWordsTests {
         #expect(PlaybackNotice.conflict.label == ServerConflictWords.of(saved: 1, current: 0, clock: { ClockText.position($0) }).title)
     }
 
-    @Test("every write the plan holds back leaves a line without a value", .needsTheSources)
-    func everyHeldWriteSaysSo() throws {
-        let sync = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel+Sync.swift")
-        for reason in ["no source answered the start", "lower than the last written stand", "this device owes no stand"] {
-            #expect(sync.contains("noteHeld(origin, item.id, because: \"\(reason)\")"),
-                    "a held write without its line: \(reason)")
-        }
-        #expect(sync.contains("Logger.player.notice(\"SYNC held origin=\\(origin.rawValue, privacy: .public) item=\\(itemId, privacy: .private(mask: .hash)): \\(reason, privacy: .public)\")"),
-                "the line of a held write names occasion and reason, the title only as a hash")
-    }
-
-    @Test("the pill of a conflict leads to the dialog, every other pill to the log", .needsTheSources)
-    func theConflictPillLeadsToTheDialog() throws {
-        #expect(PlaybackNotice.conflict.leadsToDecision)
-        for other in [PlaybackNotice.saved, .serverAdopted, .queued, .offline, .syncFailed, .trackFailed] {
-            #expect(!other.leadsToDecision, "\(other)")
-        }
-        let banner = try FetchAnswerTests.squeezedSource("Sources/Views/ResumeMessageBanner.swift")
-        #expect(banner.contains("if hint.leadsToDecision, let onDecision { onDecision() } else { showsLog = true }"))
-        let library = try FetchAnswerTests.squeezedSource("Sources/Views/LibraryView.swift")
-        #expect(library.contains("ResumeMessageBanner(notices: playerCoordinator.notices, onDecision: openFullPlayer)"),
-                "the library's pill does not open the player with the dialog")
-    }
 }

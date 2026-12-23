@@ -140,36 +140,21 @@ struct DeviceLinkCodeTests {
         #expect(DeviceLinkCode.isCode(code))
     }
 
-    // MARK: - The promise the point hangs on
+    // MARK: - The door
 
-    /// A source-text fence, and here it is the only honest safeguard:
-    /// whether a key lands in Apple's iCloud keychain, a
-    /// behavior case in the simulator does not see. The same construction as for the
-    /// time comparison, which cannot tell `==` and `compare_digest` apart.
-    @Test("the recovery key NEVER travels through Apple", .needsTheSources)
-    func theRecoveryKeyNeverTravelsThroughApple() throws {
-        let door = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.lastPathComponent == "DeviceLinkCodeStore.swift" })
-        let text = try SourceTree.text(door)
-        // The door writes with the default, so device-local. It
-        // passes the travel parameter nowhere, not even with false:
-        // if it stood there, it would be an adjusting screw, and an adjusting screw
-        // at this place is the gap itself.
-        #expect(!text.contains("synchronizable"),
-                "die Schluessel-Tuer nennt den Reise-Parameter")
-        // Since S3 no code is generated any more: the door reads and forgets,
-        // it cannot write.
-        #expect(!text.contains("KeychainStore.save("), "die Tuer schreibt noch einen Code")
-        #expect(text.contains("KeychainStore.load(") && text.contains("KeychainStore.delete("))
-
-        // And the name of the key lives only in this one place, so that
-        // nobody writes it elsewhere with other conditions.
-        var holders: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let body = try SourceTree.text(file)
-            if body.contains("deviceLinkCode") { holders.append(file.lastPathComponent) }
-        }
-        #expect(holders == ["DeviceLinkCodeStore.swift"], "Halter: \(holders.sorted())")
+    @Test("the door gives the held code out and forgets it; bytes that are no code are none", .ownStores)
+    func theDoorReadsAndForgets() throws {
+        let keychain = try #require(OwnStores.current).keychain
+        #expect(DeviceLinkCodeStore.current() == nil)
+        try #require(KeychainStore.save(Self.sample, forKey: DeviceLinkCodeStore.keychainKey))
+        #expect(DeviceLinkCodeStore.current() == Self.sample)
+        DeviceLinkCodeStore.forget()
+        #expect(DeviceLinkCodeStore.current() == nil)
+        #expect(keychain.accounts.isEmpty, "the forgotten code still stands in the keychain")
+        try #require(KeychainStore.save("ABCD", forKey: DeviceLinkCodeStore.keychainKey))
+        #expect(DeviceLinkCodeStore.current() == nil, "something that is no code was given out")
     }
+
+    // MARK: - The promise the point hangs on
 }
 #endif

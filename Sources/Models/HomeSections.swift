@@ -21,6 +21,19 @@ nonisolated enum HomeSections {
         !MediaFamily.isMusicByForm(id, markedForm: nil)
     }
 
+    /// The started titles "Continue" turns away, for "Listen Again": no
+    /// exception for a playlist or any other form.
+    static func turnedAway(_ started: [(id: String, ts: Double)]) -> Set<String> {
+        Set(started.filter { !continueAccepts($0.id) }.map(\.id))
+    }
+
+    /// "Continue": the row's preview of ten and the full page's list, both
+    /// from books and episodes only, so no music stream slips into them.
+    static func continueRanking(books: [(id: String, ts: Double)], episodes: [(id: String, ts: Double)])
+        -> (row: [String], all: [String]) {
+        (byRecency([books, episodes], limit: 10), byRecency([books, episodes], limit: 200))
+    }
+
     /// The started music "Listen Again" carries, as items, after the start
     /// page fetched what this session had not met yet (`ListenAgainFetch`).
     /// What still does not resolve stays out, and it is counted, never

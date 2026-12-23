@@ -99,6 +99,13 @@ nonisolated enum ChapterEntryRules {
             && ItemNamespace.chapterEntry(itemId) == nil
     }
 
+    /// The entry the row of a chapter offers for Up Next in a list of a
+    /// title's chapters, nil where the title offers none (`offersChapters`).
+    static func offeredEntry(itemId: String, chapter: ABSChapter, chapters: [ABSChapter], shownAsBook: Bool) -> String? {
+        guard offersChapters(itemId: itemId, chapters: chapters, shownAsBook: shownAsBook) else { return nil }
+        return ItemNamespace.chapterEntryId(bookId: itemId, startMs: ms(chapter.start))
+    }
+
     /// Whether an id resolves to something the advance may start: a chapter
     /// entry only when its book resolves (`bookChapters` not nil) and no
     /// known chapter list says the chapter it plays is gone (`playChapter`:

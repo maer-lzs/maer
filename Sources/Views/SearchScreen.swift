@@ -208,9 +208,7 @@ struct SearchScreen: View {
     /// The server the hits are narrowed to, while it is still one of two.
     /// A server that stopped serving music falls back to all.
     private var narrowedServer: MusicSourceRule.Server? {
-        guard scope == .music, let musicServer,
-              router.musicServers().contains(where: { $0.server == musicServer }) else { return nil }
-        return musicServer
+        MusicSourceRule.searchChoice(musicServer, scope: scope, among: router.musicServers())
     }
 
     /// Under Music, with two music servers and a query: all hits, or those
@@ -218,14 +216,15 @@ struct SearchScreen: View {
     @ViewBuilder
     private var serverRow: some View {
         let servers = router.musicServers()
-        if scope == .music, isQueryActive, servers.count > 1 {
+        if MusicSourceRule.offersSearchChoice(scope: scope, isQueryActive: isQueryActive, among: servers) {
             MusicServerRow(servers: servers, chosen: narrowedServer) { musicServer = $0 }
         }
     }
 
     /// The sections with only the chosen server's hits, empty ones gone.
-    private func narrowed(_ sections: [GlobalSearchModel.Section]) -> [GlobalSearchModel.Section] {
-        guard let chosen = narrowedServer else { return sections }
+    static func narrowed(_ sections: [GlobalSearchModel.Section],
+                         to chosen: MusicSourceRule.Server?) -> [GlobalSearchModel.Section] {
+        guard let chosen else { return sections }
         return sections.compactMap { section in
             var kept = section
             kept.results = section.results.filter { MusicSourceRule.keeps($0.id, chosen: chosen) }
@@ -248,7 +247,7 @@ struct SearchScreen: View {
     @ViewBuilder
     private var resultsContent: some View {
         let unnarrowed = model.sections.filter { $0.kind != .catalogShow && scope.kinds.contains($0.kind) }
-        let own = narrowed(unnarrowed)
+        let own = Self.narrowed(unnarrowed, to: narrowedServer)
         let catalog = model.sections.first { $0.kind == .catalogShow }
         // The catalog steps in when the library has nothing, not when one
         // server has nothing: that is said in its own line below.
@@ -430,21 +429,26 @@ struct SearchScreen: View {
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 
+    /// Where a chosen hit leads.
+    func choose(_ result: SearchResult) {
+        switch result.kind {
+        // The page of the books tab, not a drill level of the search:
+        // the drill was only rendered without a query, so a tap on a
+        // hit did nothing visible.
+        case .author:
+            onOpenLibraryPage(.author(result.title))
+        case .series:
+            onOpenLibraryPage(.series(result.title))
+        default:
+            onOpen(result)
+        }
+    }
+
     private func resultRow(_ result: SearchResult) -> some View {
         Button {
             // Choosing a hit makes the search a recent one.
             model.commitQuery()
-            switch result.kind {
-            // The page of the books tab, not a drill level of the search:
-            // the drill was only rendered without a query, so a tap on a
-            // hit did nothing visible.
-            case .author:
-                onOpenLibraryPage(.author(result.title))
-            case .series:
-                onOpenLibraryPage(.series(result.title))
-            default:
-                onOpen(result)
-            }
+            choose(result)
         } label: {
             HStack(spacing: 8) {
                 MediaRowContent(
@@ -663,14 +667,7 @@ struct SearchScreen: View {
                         drillCameWithScope = true
                         scope = .music
                     }
-                    let title = String(localized: "Artists")
-                    if let artists {
-                        drill.append(.artists(title: title, artists: artists))
-                    } else {
-                        drill.append(.failed(title: title,
-                                             sentence: String(localized: "Artists could not be loaded."),
-                                             retry: .artists))
-                    }
+                    drill.append(.ofArtists(artists))
                 }
             }
         case .scope(let target):
@@ -689,9 +686,7 @@ struct SearchScreen: View {
                     onOpenMusicRoute(.playlists(lists))
                 } else {
                     withAnimation(.snappy(duration: 0.2)) {
-                        drill.append(.failed(title: String(localized: "Playlists"),
-                                             sentence: String(localized: "Playlists could not be loaded."),
-                                             retry: .playlists))
+                        drill.append(.playlistsFailed)
                     }
                 }
             }
@@ -795,22 +790,8 @@ struct SearchScreen: View {
             // The page lands only in the scope that asked for it: a change of
             // scope meanwhile starts its own drill.
             guard AskedStill.current(asked: asked, now: "\(scope)") else { return }
-            guard let hits else {
-                // The directory did not answer: that is not "no shows".
-                withAnimation(.snappy(duration: 0.2)) {
-                    drill.append(.failed(title: genre.title,
-                                         sentence: String(localized: "Shows could not be loaded."),
-                                         retry: .podcastGenre(genre)))
-                }
-                return
-            }
-            let results = hits.map { hit in
-                SearchResult(id: hit.feedURL, kind: .catalogShow, title: hit.title,
-                             subtitle: hit.author,
-                             coverURL: hit.artworkURL.flatMap(URL.init(string:)))
-            }
             withAnimation(.snappy(duration: 0.2)) {
-                drill.append(.catalogShows(title: genre.title, results: results))
+                drill.append(.ofShows(hits, of: genre))
             }
         }
     }

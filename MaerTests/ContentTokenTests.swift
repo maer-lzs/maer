@@ -96,6 +96,7 @@ struct DriveModeTests {
 /// Listen log: played transitions land show-independently, the
 /// unplayed tombstone survives, only a NEWER play flips it back.
 @MainActor
+@Suite(.ownStores)
 struct PodcastListenLogTests {
     @Test("V6 history: tombstones hidden, newest play first")
     func historyDerivation() {
@@ -119,10 +120,9 @@ struct PodcastListenLogTests {
 
     @Test("Played entry survives; unplayed tombstones; newer play flips back")
     func lifecycle() {
-        let log = PodcastListenLog.shared
+        let log = PodcastListenLog(database: OwnDatabase.make())
         log._resetForTest()
         let guid = "rss:test-log-1"
-        defer { ListeningStore.clearBackup(guid) }
         write(guid, time: 600, ts: 1_000)
         log.noteIfPlayed(guid: guid, duration: 600, episodeTitle: "Ep", showTitle: "Show", feedURL: "https://f")
         #expect(log.entries[guid]?.isPlayed == true)
@@ -138,7 +138,6 @@ struct PodcastListenLogTests {
         #expect(log.entries[guid]?.isPlayed == true)
         // In-progress never logs.
         let guid2 = "rss:test-log-2"
-        defer { ListeningStore.clearBackup(guid2) }
         write(guid2, time: 100, ts: 2_000)
         log.noteIfPlayed(guid: guid2, duration: 600, episodeTitle: "E2", showTitle: "S", feedURL: "")
         #expect(log.entries[guid2] == nil)
@@ -146,10 +145,9 @@ struct PodcastListenLogTests {
 
     @Test("bulk-booked entries answer no WHEN; a real transition upgrades them")
     func synthesizedStamps() {
-        let log = PodcastListenLog.shared
+        let log = PodcastListenLog(database: OwnDatabase.make())
         log._resetForTest()
         let guid = "rss:test-log-synth"
-        defer { ListeningStore.clearBackup(guid) }
         write(guid, time: 600, ts: 1_000)
         // The bulk pass (backfill/rescan) books the fact, not a listen time.
         log.noteIfPlayed(guid: guid, duration: 600, episodeTitle: "Ep", showTitle: "S",

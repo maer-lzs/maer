@@ -650,38 +650,7 @@ struct SettingsView: View {
             // The ONE switch covers every way across devices. Which way carries is visible: with the
             // Mär sync service set up, iCloud has its own row, off and
             // locked.
-            let iCloud = ICloudSwitch.state(serviceConfigured: maerSyncConfigured)
-            AppSwitch(isOn: $podcastICloudSync) {
-                if iCloud == .free {
-                    Label("iCloud", systemImage: "icloud")
-                } else {
-                    Label("Sync across devices", systemImage: "arrow.triangle.2.circlepath")
-                }
-            }
-            .accessibilityIdentifier(iCloud == .free ? "icloud-switch" : "sync-switch")
-            if iCloud != .free {
-                AppSwitch(isOn: .constant(false)) {
-                    Label {
-                        HStack(spacing: 6) {
-                            Text("iCloud")
-                            Image(systemName: "lock.fill").font(.caption)
-                                .accessibilityLabel(Text("Locked"))
-                        }
-                    } icon: {
-                        Image(systemName: "icloud")
-                    }
-                }
-                .disabled(true)
-                .accessibilityIdentifier("icloud-switch")
-                NavigationLink {
-                    MaerSyncSettingsView()
-                } label: {
-                    Text("iCloud is off because Mär Sync carries your data. To switch to iCloud, sign out of Mär Sync.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                }
-                .accessibilityIdentifier("icloud-locked-reason")
-            }
+            ICloudSwitchRows(iCloud: ICloudSwitch.state(serviceConfigured: maerSyncConfigured), isOn: $podcastICloudSync)
             // The failure that was invisible: when the shared budget is
             // exhausted, iCloud simply stops accepting writes. No error
             // reaches any call site, and two devices drift apart for weeks.
@@ -778,12 +747,7 @@ struct SettingsView: View {
                 Label("Skip Interval", systemImage: "goforward")
             }
             .onChange(of: skipInterval) { _, newValue in
-                // The setting is the spoken word's width; a playing song
-                // keeps the music width of its own.
-                AppStorageKeys.skipIntervalValue = newValue
-                if let vm = coordinator.viewModel, vm.skipContent == .spokenWord {
-                    vm.setSkipInterval(newValue)   // also updates the lock-screen buttons
-                }
+                PlayerViewModel.chooseSkipInterval(newValue, for: .spokenWord, running: coordinator.viewModel)
             }
 
             // The player has no skip interval button: both widths are set here.
@@ -795,10 +759,7 @@ struct SettingsView: View {
                 Label("Skip Interval for Music", systemImage: "goforward")
             }
             .onChange(of: musicSkipInterval) { _, newValue in
-                AppStorageKeys.musicSkipIntervalValue = newValue
-                if let vm = coordinator.viewModel, vm.skipContent == .music {
-                    vm.setSkipInterval(newValue)
-                }
+                PlayerViewModel.chooseSkipInterval(newValue, for: .music, running: coordinator.viewModel)
             }
 
             Picker(selection: $defaultRate) {
@@ -909,7 +870,7 @@ struct SettingsView: View {
     /// old network-services slot in the placement rule.
     #if DEBUG
     /// The developer-diagnostics home, only in builds from Xcode: a release
-    /// build does not even compile the way in (`ReleaseDiagnosticsFenceTests`).
+    /// build does not even compile the way in (`DebugOnlyFenceTests`).
     private var diagnosticsSection: some View {
         Section {
             NavigationLink {
@@ -1315,5 +1276,48 @@ struct HiddenRecommendationsView: View {
         }
         .navigationTitle("Hidden Recommendations")
         .navigationBarTitleDisplayMode(.inline)
+    }
+}
+
+/// The rows of the switch for travelling between devices. Without the
+/// service the switch is iCloud's own; with it the switch speaks for every
+/// way, and iCloud stands below it, off and locked, with the reason and the
+/// way to the page of the service.
+struct ICloudSwitchRows: View {
+    let iCloud: ICloudSwitch.State
+    @Binding var isOn: Bool
+
+    var body: some View {
+        AppSwitch(isOn: $isOn) {
+            if iCloud == .free {
+                Label("iCloud", systemImage: "icloud")
+            } else {
+                Label("Sync across devices", systemImage: "arrow.triangle.2.circlepath")
+            }
+        }
+        .accessibilityIdentifier(iCloud == .free ? "icloud-switch" : "sync-switch")
+        if iCloud != .free {
+            AppSwitch(isOn: .constant(false)) {
+                Label {
+                    HStack(spacing: 6) {
+                        Text("iCloud")
+                        Image(systemName: "lock.fill").font(.caption)
+                            .accessibilityLabel(Text("Locked"))
+                    }
+                } icon: {
+                    Image(systemName: "icloud")
+                }
+            }
+            .disabled(true)
+            .accessibilityIdentifier("icloud-switch")
+            NavigationLink {
+                MaerSyncSettingsView()
+            } label: {
+                Text("iCloud is off because Mär Sync carries your data. To switch to iCloud, sign out of Mär Sync.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+            .accessibilityIdentifier("icloud-locked-reason")
+        }
     }
 }

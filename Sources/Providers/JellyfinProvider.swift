@@ -21,6 +21,10 @@ import OSLog
 final class JellyfinProvider: AudioProvider, MusicProvider {
     static let shared = JellyfinProvider()
     private init() { reloadConfig() }
+    #if DEBUG
+    /// For witnesses: a provider of their own over a client of their own.
+    init(client: JellyfinClient) { self.client = client }
+    #endif
 
     private var client: JellyfinClient?
 
@@ -728,7 +732,13 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     func album(ofSong songItemId: String) async throws -> LibraryItem? {
         guard let songId = Self.id(songItemId, kind: "song") else { return nil }
         guard let client else { throw JellyfinClient.JellyfinError.network }
-        guard let song = try await client.item(id: songId), let albumId = song.albumId else { return nil }
+        return try await client.item(id: songId).flatMap(Self.album(naming:))
+    }
+
+    /// The album a song names, as far as the song knows it; nil for a song
+    /// without one.
+    static func album(naming song: JFItem) -> LibraryItem? {
+        guard let albumId = song.albumId else { return nil }
         return LibraryItem(
             id: Self.itemId(albumId: albumId),
             media: LibraryItemMedia(

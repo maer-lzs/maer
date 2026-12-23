@@ -40,25 +40,5 @@ struct MusicProviderForItemTests {
                 === session.musicProvider as AnyObject)
         #expect(session.musicProvider(for: "") as AnyObject === session.musicProvider as AnyObject)
     }
-
-    /// The stock: the album page no longer asks the CONFIGURED source.
-    /// Sixteen lines did, and four of them even bound it beforehand to
-    /// a local `music`: the file showed the pattern itself and still meant
-    /// the wrong source.
-    @Test("The album page no longer asks the configured source", .needsTheSources)
-    func thealbumPageNoLongerAsksTheConfiguredSource() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let code = try String(contentsOf: root.appendingPathComponent("Sources/Views/Music/MusicAlbumView.swift"),
-                              encoding: .utf8)
-            .split(separator: "\n", omittingEmptySubsequences: false)
-            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-            .joined(separator: "\n")
-        // The one allowed mention is the door itself, with the identifier.
-        let asksTheDevice = code.components(separatedBy: "AppSession.shared.musicProvider").count - 1
-        let asksTheItem = code.components(separatedBy: "AppSession.shared.musicProvider(for:").count - 1
-        #expect(asksTheDevice == asksTheItem,
-                "die Seite fragt die eingestellte Quelle wieder ohne Kennung")
-        #expect(asksTheItem == 1, "die Tuer steht nicht mehr genau einmal")
-    }
 }
 #endif

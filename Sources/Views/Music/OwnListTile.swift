@@ -45,7 +45,7 @@ struct OwnListTile: View {
         .contextMenu {
             CollectionMenuItems(
                 playerCoordinator: playerCoordinator, itemId: source.id,
-                isPlayable: source.songCount > 0,
+                isPlayable: PlaylistPresentation.offersShuffle(trackCount: source.songCount),
                 play: { await source.open(playerCoordinator) },
                 queueIds: { await source.shufflePool().map(\.id) },
                 songs: source.shuffleDraw,

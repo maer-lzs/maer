@@ -111,8 +111,7 @@ struct PodcastUnknownBaseTests {
             #expect(first.shows.count == 2, "the precondition: both shows loaded")
             first.adoptCloudSubscriptions(added: [], removed: [PodcastIdentity.feedKey(one.feedURL),
                                                                PodcastIdentity.feedKey(two.feedURL)])
-            for _ in 0..<200 where !first.shows.isEmpty { await Task.yield() }
-            #expect(first.shows.isEmpty, "the precondition: the tombstones applied")
+            await eventually("the precondition: the tombstones apply") { first.shows.isEmpty }
             await first.awaitPendingWrites()
             let second = make(folder, defaults, database)
             await second.ensureLoaded()

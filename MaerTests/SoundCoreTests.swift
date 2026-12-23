@@ -257,30 +257,4 @@ struct SoundCoreTests {
     func bookStaysOnTheDevice() {
         #expect(UserChoiceCatalog.statics[AppStorageKeys.soundBook] == .device)
     }
-
-    @Test("Fence: the audio mix is set in one place, and the player hangs the filter only through the reach rule", .needsTheSources)
-    func oneDoor() throws {
-        let files = ProjectFileIntegrityTests.sourceTexts()
-        try #require(files.count > 100, "the fence read no source file")
-        let setters = files.filter { $0.text.contains(".audioMix = ") }.map(\.name)
-        #expect(setters == ["SoundTap.swift"], "the audio mix is set only by the sound tap: \(setters)")
-        let sound = try #require(files.first { $0.name == "PlayerViewModel+Sound.swift" }?.text)
-        #expect(sound.contains("guard SoundReach.shouldTry(isRadio: isRadio"), "the player asks the reach rule before it hangs a filter")
-        let player = try #require(files.first { $0.name == "PlayerViewModel.swift" }?.text)
-        #expect(player.contains("hangSound(on: item, isRadio: isRadio)"), "every queue item passes the sound door")
-        #expect(player.contains("followSoundRoute(notingRoute: self.isPlaying)"), "a route change takes the new route's setting")
-        #expect(player.contains("followSoundRoute(notingRoute: true, hangsQueued: false)"),
-                "a queue about to be built new takes no filters on the old items")
-        let tap = try #require(files.first { $0.name == "SoundTap.swift" }?.text)
-        let start = try #require(tap.range(of: "process: { tap, numberFrames"))
-        let end = try #require(tap.range(of: "var tap: MTAudioProcessingTap?", range: start.upperBound..<tap.endIndex))
-        let perBuffer = String(tap[start.lowerBound..<end.lowerBound])
-        // The shared state sits behind a lock, so the loop does not touch it at all.
-        for forbidden in ["withLock", "Mutex", ".state", "SoundChain(", "allocate", "Array(", "[Float]", ".set(", "register("] {
-            #expect(!perBuffer.contains(forbidden), "the audio thread's buffer loop holds \(forbidden)")
-        }
-        #expect(perBuffer.contains("let raw = slot.load()"), "the buffer loop reads its chain without a lock")
-        #expect(perBuffer.contains("slot.noteUsing(raw)"), "the buffer loop names the chain it runs")
-        #expect(tap.contains("address.load(ordering: .acquiring)"), "the slot's read is atomic")
-    }
 }

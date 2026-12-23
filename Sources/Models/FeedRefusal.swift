@@ -75,7 +75,7 @@ nonisolated enum FeedRefusal {
     // MARK: - Store (device class, `AppStorageKeys.podcastFeedRefusals`)
 
     /// feed key ⇒ [count, firstAt, lastAt, status]
-    static func all(defaults: UserDefaults = .standard) -> [String: Record] {
+    static func all(defaults: UserDefaults = AppStorageKeys.store) -> [String: Record] {
         var out: [String: Record] = [:]
         for (key, raw) in defaults.dictionary(forKey: AppStorageKeys.podcastFeedRefusals) ?? [:] {
             guard let values = raw as? [Double], values.count == 4,
@@ -89,7 +89,7 @@ nonisolated enum FeedRefusal {
     /// defaults untouched.
     @discardableResult
     static func note(feedKey: String, _ answer: Answer, now: Double,
-                     defaults: UserDefaults = .standard) -> Record? {
+                     defaults: UserDefaults = AppStorageKeys.store) -> Record? {
         var map = defaults.dictionary(forKey: AppStorageKeys.podcastFeedRefusals) ?? [:]
         let before = all(defaults: defaults)[feedKey]
         let after = next(before, answer, now: now)
@@ -111,12 +111,12 @@ nonisolated enum FeedRefusal {
         return after
     }
 
-    static func forget(feedKey: String, defaults: UserDefaults = .standard) {
+    static func forget(feedKey: String, defaults: UserDefaults = AppStorageKeys.store) {
         note(feedKey: feedKey, .success, now: 0, defaults: defaults)
     }
 
     /// The feeds whose refusal is lasting.
-    static func lasting(defaults: UserDefaults = .standard) -> Set<String> {
+    static func lasting(defaults: UserDefaults = AppStorageKeys.store) -> Set<String> {
         Set(all(defaults: defaults).filter { isLasting($0.value) }.keys)
     }
 }

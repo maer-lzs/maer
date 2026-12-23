@@ -196,10 +196,21 @@ struct ServerHeaderMomentsTests {
         #expect(device.moments[Self.server]?.t == 1_200)
     }
 
-    @Test("the adoption of a removal hands its moment to the forget", .needsTheSources)
-    func theAdoptionHandsItsMoment() throws {
-        let text = try FetchAnswerTests.squeezedSource("Sources/Networking/UserChoiceCloudSync.swift")
-        #expect(text.contains("ServerHeaders.forget(KnownServer(url: url, service: service, lastSuccessAt: 0), defaults: defaults, at: entry.t)"))
+    @Test("a server forgotten on another device is a tombstone here with the moment of that removal, not of its arrival")
+    @MainActor func theAdoptionHandsItsMoment() {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let device = Device()
+        device.run { _ = ServerHeaders.set([Self.gate], for: Self.base) }
+        let cloud = UserChoiceFakeCloud()
+        let statement = UserChoiceCatalog.knownServerPrefix + "subsonic|" + Self.base.absoluteString
+        cloud.storage[UserChoiceCloudSync.blobKey] = [statement: UserChoiceEntry(value: nil, t: 5_000).plist]
+        let sync = UserChoiceCloudSync(defaults: own.defaults, cloud: cloud, syncEnabled: { true },
+                                       now: { 9_000 }, idFormSettled: { true })
+        device.at(9_000)
+        device.run { sync.reconcile() }
+        #expect(device.moments[Self.server] == Noted(t: 5_000, o: "anna"))
+        #expect(device.run { ServerHeaders.travelling(owner: "anna") }?[Self.entryKey] == E(headers: [], at: 5_000))
     }
 
     // MARK: The moment in the iCloud keychain

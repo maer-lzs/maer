@@ -280,7 +280,7 @@ nonisolated enum AppRows {
     /// A new key starts from the person's old choice, once: a key nobody
     /// set yet takes the old key's stored value. A key already set, or an
     /// old key never set (the default stands for both), is left alone.
-    static func carryOldChoices(defaults: UserDefaults = .standard) {
+    static func carryOldChoices(defaults: UserDefaults = AppStorageKeys.store) {
         for (new, old) in carried where defaults.object(forKey: new) == nil {
             guard let value = defaults.object(forKey: old) as? Bool else { continue }
             defaults.set(value, forKey: new)
@@ -307,7 +307,7 @@ nonisolated enum AppRows {
 
     /// Is this row shown? Only the row's own switch answers; there is no
     /// second, overriding level any more.
-    static func isVisible(_ row: AppRow, defaults: UserDefaults = .standard) -> Bool {
+    static func isVisible(_ row: AppRow, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         guard let storageKey = row.storageKey else { return true }
         return AppStorageKeys.boolValue(storageKey, in: defaults)
     }
@@ -336,7 +336,7 @@ nonisolated enum AppRows {
     /// direction is explicitly forbidden).
     @discardableResult
     static func setVisible(_ row: AppRow, _ visible: Bool,
-                           defaults: UserDefaults = .standard) -> [String] {
+                           defaults: UserDefaults = AppStorageKeys.store) -> [String] {
         guard let storageKey = row.storageKey else { return [] }
         defaults.set(visible, forKey: storageKey)
         guard !visible else { return [] }

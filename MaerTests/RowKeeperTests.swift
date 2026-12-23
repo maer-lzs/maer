@@ -91,10 +91,28 @@ struct RowKeeperTests {
     /// The case above fails at the read before the rows open; an opening
     /// that fails after a good read (the tables do not set up) is held by
     /// the task of the first try. It is given up, so the next save asks anew.
-    @Test("a failed opening of the totals' rows is given up, not held for the run", .needsTheSources)
-    @MainActor func aFailedOpeningOfTheTotalsIsGivenUp() throws {
-        let stats = try FetchAnswerTests.squeezedSource("Sources/Models/ListeningStats.swift")
-        #expect(stats.contains("if rows == nil { rowsOpening = nil }"), "a failed opening is answered from its task for the run")
+    @Test("a failed opening of the totals' rows is given up, not held for the run")
+    @MainActor func aFailedOpeningOfTheTotalsIsGivenUp() async throws {
+        let database = OwnDatabase.make()
+        let stats = ListeningStatsStore(carrier: OwnStats.StillCarrier(), database: database)
+        // Another writer holds the file: the tables cannot be made.
+        let other = try SQLiteConnection(path: try await database.connection().path)
+        try await other.execute("BEGIN IMMEDIATE")
+        try await other.execute("CREATE TABLE held (x INTEGER)")
+        stats.addSeconds(60, itemId: "book")
+        stats.flush()
+        await stats.awaitPendingWrites()
+        try await other.execute("COMMIT")
+        func tables() async throws -> Int {
+            try await other.query("SELECT name FROM sqlite_master WHERE name = 'stats_item'").count
+        }
+        #expect(try await tables() == 0, "the precondition: the opening failed")
+        // The file is free again: the next save opens anew and lands.
+        stats.flush()
+        await stats.awaitPendingWrites()
+        #expect(try await tables() == 1, "a failed opening is answered from its task for the run")
+        let next = ListeningStatsStore(carrier: OwnStats.StillCarrier(), database: database)
+        #expect(next.ownData.secondsPerItem == ["book": 60], "the seconds of the failed save are lost")
     }
 
     /// The totals keep a chain of their own; it writes to the rows, so the
@@ -128,29 +146,6 @@ struct RowKeeperTests {
         "StandMirror.swift": "the stand rows, waited on by name in `awaitAll`",
         "MaerDatabase.swift": "the Siri book query reads the library rows and writes nothing",
     ]
-
-    @Test("every write chain into the database is registered or awaited by name before the checkpoint runs", .needsTheSources)
-    func everyWriterIsWaitedForBeforeTheCheckpoint() throws {
-        var found: Set<String> = []
-        var codeOf: [String: String] = [:]
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let code = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            codeOf[file.lastPathComponent] = code
-            if code.contains(".connection()") { found.insert(file.lastPathComponent) }
-        }
-        #expect(found.contains("RowKeeper.swift"), "the fence read the sources")
-        #expect(found == Set(Self.openers.keys), "an opener of the connection nobody waits for, or a named one gone: \(found.symmetricDifference(Set(Self.openers.keys)).sorted())")
-        #expect(codeOf["RowChain.swift"]?.contains("RowKeepers.register(owner: self)") == true, "a row chain no longer registers")
-        // The totals write on a row chain, which registers itself.
-        #expect(codeOf["ListeningStats.swift"]?.contains("RowChain<ListeningStatsData>(label:") == true, "the totals no longer write on a registered chain")
-        let keepers = try #require(codeOf["RowKeeper.swift"])
-        let awaitAll = try #require(keepers.range(of: "static func awaitAll()").map { String(keepers[$0.upperBound...].prefix(500)) })
-        #expect(awaitAll.contains("StandMirror.shared.awaitPendingWrites()"), "the stand rows are no longer waited on")
-        let app = try #require(codeOf["MaerApp.swift"])
-        let ends = try #require(app.range(of: "await RowKeepers.awaitAll()"))
-        let checkpoint = try #require(app.range(of: "await MaerDatabase.shared.checkpoint()"))
-        #expect(ends.upperBound <= checkpoint.lowerBound, "the checkpoint runs before the chains landed")
-    }
 
     @Test("the permission to empty applies at the moment of the call: only if the action itself left it empty")
     func thePermissionIsFixedAtTheCall() {
@@ -257,39 +252,6 @@ struct RowKeeperTests {
         #expect(unread.base.removable === before, "the rows read at the start are no longer the ones to remove")
     }
 
-    /// The two stores that diff a whole stock answer an empty diff with
-    /// `.unchanged`; `.skipped` stays for rows that could not be opened.
-    @Test("the library and the subscriptions report an empty diff as unchanged, not as skipped", .needsTheSources)
-    func theStoresSayUnchangedForAnEmptyDiff() throws {
-        var codeOf: [String: String] = [:]
-        for file in ProjectFileIntegrityTests.sourceFiles()
-        where ["PodcastSubscriptions.swift", "LibraryViewModel.swift"].contains(file.lastPathComponent) {
-            codeOf[file.lastPathComponent] = SyncContractFenceTests.stripped(try SourceTree.text(file))
-        }
-        #expect(codeOf.count == 2, "the precondition: the fence read both stores")
-        for (name, code) in codeOf {
-            #expect(code.components(separatedBy: "return .unchanged").count - 1 == 1, "\(name): the empty diff no longer says unchanged")
-            #expect(code.components(separatedBy: "return .skipped").count - 1 == 1, "\(name): a skip beside the one for unopened rows")
-        }
-    }
-
-    /// A chain's label is the name its lines carry (`save failed`, `wipe
-    /// REFUSED`, `start: skipped=`); two stores under one name could not be
-    /// told apart in a log.
-    @Test("every write chain carries its own name in the log lines", .needsTheSources)
-    func everyChainHasItsOwnLabel() throws {
-        var labels: [String: [String]] = [:]
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let code = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            for match in code.matches(of: #/(?:RowKeeper\(|RowChain<[^>\n]*>\()[^\n]*?label: "([^"]+)"/#) {
-                labels[String(match.output.1), default: []].append(file.lastPathComponent)
-            }
-        }
-        #expect(labels.values.reduce(0) { $0 + $1.count } >= 12, "the precondition: the fence read the chains: \(labels)")
-        let shared = labels.filter { $0.value.count > 1 }
-        #expect(shared.isEmpty, "two chains log under one name: \(shared)")
-    }
-
     /// Whether a write landed before a read looked, held by reference.
     private final class Landed { var yet = false }
 
@@ -339,25 +301,6 @@ struct RowKeeperTests {
         await keeper.awaitPendingWrites()
         #expect(keeper.lastRefusal == .suspected, "a later write rode on the narrowing: \(String(describing: keeper.lastRefusal))")
     }
-
-    @Test("outside the chain nobody holds a narrowing as state", .needsTheSources)
-    func noStoreKeepsANarrowingOfItsOwn() throws {
-        let sources = SourceTree.root.appendingPathComponent("Sources")
-        let files = SourceTree.files(under: sources).filter { $0.pathExtension == "swift" }
-        #expect(files.contains { $0.lastPathComponent == "RowChain.swift" }, "the fence read the sources")
-        let keepers = try files.filter { $0.lastPathComponent != "RowChain.swift" }.filter {
-            SyncContractFenceTests.stripped(try SourceTree.text($0)).contains(Self.storedNarrowing)
-        }.map(\.lastPathComponent)
-        #expect(keepers.isEmpty, "a narrowing kept outside the chain: \(keepers.sorted())")
-        // Calibration: the form as it stood, and the chain's call is no state.
-        #expect("    private var narrowedPermission = false".contains(Self.storedNarrowing))
-        #expect(!"chain.write(narrowing: requested == .allowed".contains(Self.storedNarrowing))
-        #expect(!"private var narrowedServer: MusicSourceRule.Server? {".contains(Self.storedNarrowing))
-    }
-
-    /// A stored flag or bound named after a narrowing; a computed value of
-    /// another kind (the search's narrowed server) is no permission.
-    nonisolated static var storedNarrowing: Regex<Substring> { #/\bvar\s+narrowed\w*\s*(?:=|:\s*(?:Bool|Int)\b)/# }
 
     /// Rows with one row nobody can read: the start read leaves the base
     /// unknown with the rows it read.
@@ -584,69 +527,6 @@ struct RowKeeperTests {
         #expect(history.entries.contains { $0.id == ring.id } && history.entries.count == 2, "ring: \(history.entries.count)")
         #expect(history.lastChecked["gpodder"] == stamp, "the stamp read is not in memory")
         #expect(try KeyedRowStore<SyncHistoryEntry>.loadNow(table: .syncHistory, reader: reader).rows.count == 2)
-    }
-
-    /// Every keeper and every chain a store builds itself has the store's
-    /// adoption: one without it holds every write over unread rows for good.
-    @Test("every keeper and every own chain in the sources has the adoption of its store", .needsTheSources)
-    func everyKeeperHasItsAdoption() throws {
-        let sources = SourceTree.root.appendingPathComponent("Sources")
-        let files = SourceTree.files(under: sources)
-            .filter { $0.pathExtension == "swift" && !["RowKeeper.swift", "RowChain.swift"].contains($0.lastPathComponent) }
-        var built = 0
-        for file in files {
-            let code = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            let here = ConcurrencyFenceTests.sites(of: "RowKeeper(database:", in: code)
-                + code.matches(of: #/RowChain(<[^\n(]*>)?\(label:/#).count
-            let adopted = ConcurrencyFenceTests.sites(of: ".adopt = {", in: code)
-            #expect(here == adopted, "\(file.lastPathComponent): \(here) keepers and chains, \(adopted) adoptions")
-            built += here
-        }
-        // Fourteen keepers since the place of an estimated work
-        // (`EstimatedPlace`); three chains since the totals took the chain.
-        #expect(built == 17, "fourteen keepers and three chains of their own counted: \(built)")
-    }
-
-    /// The mechanism "read first over unread rows, adopt, then write" stands
-    /// in one place, the chain; no store holds a copy of it (where it stood
-    /// twice, one fault stood twice). The totals write on the chain with a
-    /// read of their own: their rows are counters, and a read rebuilds them from the rows
-    /// plus what the run counted (`ListeningStatsSync.rebuilt`).
-    ///
-    /// Held at the form, not at a log text: a base from a read
-    /// (`RowBase.afterLoad`) is reckoned in the chain, by the totals, and by
-    /// the podcast rows, whose start reads in stages and hands the base it
-    /// reckoned to its chain (`started(base:skipped:)`). Both ways of a start
-    /// say rows that did not decode in the one line of the chain.
-    @Test("the mechanism read, adopt, write stands in one place", .needsTheSources)
-    func theMechanismStandsInOnePlace() throws {
-        let sources = SourceTree.root.appendingPathComponent("Sources")
-        let files = SourceTree.files(under: sources).filter { $0.pathExtension == "swift" }
-        #expect(files.contains { $0.lastPathComponent == "RowChain.swift" }, "the fence read the sources")
-        var reckoning: [String] = []
-        var ownChains: [String] = []
-        var statsCode = ""
-        var chainCode = ""
-        for file in files {
-            let code = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            if code.contains("RowBase.afterLoad(") { reckoning.append(file.lastPathComponent) }
-            if !file.path.contains("/Sources/Storage/"),
-               code.contains(#/pending\w*Write = Task/#) { ownChains.append(file.lastPathComponent) }
-            if file.lastPathComponent == "ListeningStats.swift" { statsCode = code }
-            if file.lastPathComponent == "RowChain.swift" { chainCode = code }
-        }
-        for head in ["func started(rows: Snapshot?, skipped: Int)", "func started(base: RowBase<Snapshot>, skipped: Int)"] {
-            #expect(functionBody(of: head, in: chainCode)?.contains("logSkippedStart(") == true,
-                    "a start without the chain's line for rows that did not decode: \(head)")
-        }
-        #expect(Set(reckoning) == ["RowChain.swift", "ListeningStats.swift", "PodcastSubscriptions.swift"],
-                "a base from a read reckoned in a second place: \(reckoning.sorted())")
-        // A write chain of its own outside the storage layer: only the
-        // stand carrier, which writes to a carrier, not to rows. The totals
-        // write on the one chain (their rebuild is their read), which the
-        // app's two ends wait for.
-        #expect(Set(ownChains) == ["StandCarrier.swift"], "a chain of its own: \(ownChains.sorted())")
-        #expect(statsCode.contains("RowChain<ListeningStatsData>(label:"), "the totals do not write on the one chain")
     }
 
     /// The rows a hand-over carries (`also`) went only

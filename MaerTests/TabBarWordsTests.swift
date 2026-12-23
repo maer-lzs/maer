@@ -37,17 +37,5 @@ struct TabBarWordsTests {
         #expect(TabBarWords.defaultOn)
         #expect(UserChoiceCatalog.statics[AppStorageKeys.tabBarWords] == .device)
     }
-
-    @Test("General carries the switch, the bar reads it, and every tab keeps its name for VoiceOver and the large content viewer", .needsTheSources)
-    func surfaces() throws {
-        let settings = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/SettingsView.swift"))
-        #expect(settings.contains("@AppStorage(AppStorageKeys.tabBarWords) private var tabBarWords = TabBarWords.defaultOn"),
-                "General has no switch for the words")
-        let bar = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/MediaTabBar.swift"))
-        #expect(bar.contains("@AppStorage(AppStorageKeys.tabBarWords)"), "the bar does not read the switch")
-        #expect(bar.contains("TabBarWords.rungs("), "the bar does not ask the rule")
-        #expect(bar.contains(".accessibilityLabel(Text(cell.label))"), "a tab lost its name for VoiceOver")
-        #expect(bar.contains(".accessibilityShowsLargeContentViewer"), "a long press does not show the tab large")
-    }
 }
 #endif

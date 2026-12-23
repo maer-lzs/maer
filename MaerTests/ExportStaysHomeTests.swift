@@ -135,22 +135,13 @@ struct ExportStaysHomeTests {
 
     /// An episode without a guid is known by its audio address; when that
     /// address carries access, the state it names stays out of the file.
-    @Test("Export through the feed: an episode without a guid and a signed audio address leaves its state out of the file")
+    @Test("Export through the feed: an episode without a guid and a signed audio address leaves its state out of the file", .ownStores)
     func aStateKnownByAnAddressWithAccessStaysOut() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("export-guid-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let suite = "export-guid-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        let closeTheGate = PodcastPublishCountTests.openTheRSSGate()
-        defer {
-            closeTheGate()
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: folder)
-        }
-        let subs = PodcastSubscriptions(fileURL: folder.appendingPathComponent("podcast_subscriptions.json"),
-                                        database: MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path),
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let defaults = AppStorageKeys.store
+        let subs = PodcastSubscriptions(fileURL: folder.file("podcast_subscriptions.json"), database: folder.database(),
                                         defaults: defaults, isTheApp: false)
-        try #require(AppStorageKeys.rssActive, "the RSS gate is closed, the case measures nothing")
         await subs.ensureLoaded()
         let feed = "https://feeds.open.example/\(UUID().uuidString.prefix(8))/show.xml"
         let xml = """

@@ -49,37 +49,15 @@ struct ErrorSentenceTests {
 
     @Test("offline means the same in every place")
     func offlineIsOneDefinition() {
+        #expect(NetworkReach.offlineCodes == [
+            NSURLErrorNotConnectedToInternet, NSURLErrorNetworkConnectionLost, NSURLErrorTimedOut, NSURLErrorCannotConnectToHost,
+            NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed, NSURLErrorDataNotAllowed, NSURLErrorInternationalRoamingOff,
+        ])
         for code in NetworkReach.offlineCodes {
             #expect(NetworkStatus.isOfflineError(URLError(URLError.Code(rawValue: code))))
         }
         #expect(!NetworkStatus.isOfflineError(URLError(.badServerResponse)))
         #expect(!NetworkStatus.isOfflineError(NSError(domain: "Other", code: NSURLErrorTimedOut)))
-    }
-
-    /// The question is which text reaches a person, not which folder
-    /// builds it. A download phase, a connection test and a sync history
-    /// entry are built in Networking and Providers and shown on a page.
-    @Test("no text in the whole source tree takes localizedDescription, except by name with a reason", .needsTheSources)
-    func noScreenReadsTheSystemsText() throws {
-        // Each exception names its file and says why.
-        let exceptions: [String: String] = [
-            "APIClient.swift": "the reason INSIDE APIError.decoding, which has its own sentence around it",
-        ]
-        var found: [String: Int] = [:]
-        var read = 0
-        for folder in ["Sources"] {
-            let root = SourceTree.root.appendingPathComponent(folder)
-            let files = SourceTree.files(under: root)
-                .filter { $0.pathExtension == "swift" }
-            read += files.count
-            for file in files {
-                let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-                let hits = text.components(separatedBy: ".localizedDescription").count - 1
-                if hits > 0 { found[file.lastPathComponent] = hits }
-            }
-        }
-        try #require(read > 100, "the fence did not read the views")
-        #expect(Set(found.keys) == Set(exceptions.keys), "a screen reads the system's text: \(found.sorted { $0.key < $1.key })")
     }
 }
 #endif

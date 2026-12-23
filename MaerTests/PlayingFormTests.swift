@@ -21,7 +21,7 @@ struct PlayingFormTests {
         return try #require(FreeCatalogProvider.shared.remember(popular: doc)).id
     }
 
-    @Test("A netlabel album from shuffle counts as music in the player before the mark is written")
+    @Test("A netlabel album from shuffle counts as music in the player before the mark is written", .ownStores)
     func aShuffledNetlabelAlbumIsMusic() throws {
         let id = try netlabelAlbum("maer-witness-playing-form-\(UUID().uuidString)")
         #expect(ListeningStore.startedForm(id) == nil, "the witness starts without a mark")
@@ -48,29 +48,6 @@ struct PlayingFormTests {
         #expect(PlaybackSkip.content(forItemId: id, markedForm: .work) == .spokenWord)
         #expect(RemoteCommandRule.kind(forItem: id, markedForm: .album) == .songs)
         #expect(RemoteCommandRule.kind(forItem: id) == .spoken)
-    }
-
-    /// Every form question of the player reads the one place, and the
-    /// release page pauses what plays from it.
-    @Test("Every form question of the player reads the one place, the catalog album page pauses", .needsTheSources)
-    func everyQuestionReadsThePlace() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path),
-                                                       encoding: .utf8))
-        }
-        for path in ["Sources/ViewModels/PlayerViewModel.swift", "Sources/ViewModels/PlayerViewModel+NowPlaying.swift",
-                     "Sources/Views/PlayerView.swift"] {
-            let text = try code(path)
-            #expect(!text.contains("isMusicByForm($0.id)") && !text.contains("isMusicByForm(id)"),
-                    "\(path) asks the form by the id alone")
-            for line in text.split(separator: "\n")
-            where line.contains("RemoteCommandRule.kind(forItem:") || line.contains("PlaybackSkip.content(forItemId:") {
-                #expect(line.contains("markedForm:"), "\(path): \(line)")
-            }
-        }
-        let page = try code("Sources/Views/CatalogSourcePage.swift")
-        #expect(page.contains("playerCoordinator.activeItem.map({ CatalogSongID.album(of: $0.id) }) == itemId"))
-        #expect(page.contains("ActiveAlbumPlayButton(viewModel: vm)"))
     }
 }
 #endif

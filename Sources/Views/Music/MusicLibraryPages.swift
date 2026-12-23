@@ -158,7 +158,7 @@ struct MusicSongsPage: View {
                         }
                         // A failed next page is said under the songs, with a
                         // way back in; with no songs it is the page's sentence.
-                        if errorText != nil && !songs.isEmpty {
+                        if LoadFailedView.saysNextPage(failed: errorText != nil, showsNothing: songs.isEmpty) {
                             LoadFailedView(form: .line, sentence: "Could not load more.") {
                                 Task { await loadMore() }
                             }
@@ -417,7 +417,7 @@ struct MusicGenreDetailPage: View {
                         }
                         // A failed half or next page is said under what the
                         // page shows; with nothing shown it is the page's sentence.
-                        if failure != nil && !(albums.isEmpty && songs.isEmpty) {
+                        if LoadFailedView.saysNextPage(failed: failure != nil, showsNothing: albums.isEmpty && songs.isEmpty) {
                             LoadFailedView(form: .line, sentence: "Could not load more.") {
                                 Task { await load() }
                             }
@@ -559,6 +559,8 @@ struct MusicShelfPage: View {
 struct FreeJamendoPage: View {
     @Environment(\.pushMusicRoute) private var pushRoute
     @ObservedObject var playerCoordinator: PlayerCoordinator
+    /// Who answers for Jamendo; a witness hands in its own.
+    var clients: CatalogClients = .live
     @State private var items: [LibraryItem] = []
     @State private var isLoading = false
     @State private var loadFailed = false
@@ -645,7 +647,7 @@ struct FreeJamendoPage: View {
             isLoading = true
             loadFailed = false
             defer { isLoading = false }
-            switch await JamendoLoader.trove(limit: 60) {
+            switch await JamendoLoader.trove(limit: 60, using: clients) {
             case .loaded(let loaded, _): items = loaded
             case .failed: loadFailed = true
             case .cancelled: return
@@ -654,7 +656,7 @@ struct FreeJamendoPage: View {
             // shelves could not be asked says so; a shelf that answered
             // empty stays honestly absent. Each row shows as soon as its
             // shelf answered, while the next one is still being asked.
-            let shelves = await JamendoLoader.shelves { key, row in shelfRows[key] = row }
+            let shelves = await JamendoLoader.shelves(using: clients) { key, row in shelfRows[key] = row }
             shelfFailures = shelves.failures
     }
 
@@ -758,7 +760,7 @@ struct JamendoShelfPage: View {
             } else if items.isEmpty && reachedEnd {
                 EmptyStateView("Nothing in this shelf right now.", systemImage: "music.note")
                     .padding(.top, 40)
-            } else if !items.isEmpty && loadFailed {
+            } else if LoadFailedView.saysNextPage(failed: loadFailed, showsNothing: items.isEmpty) {
                 // A failed next page took the trigger away; it is said under
                 // the titles, with a way back in.
                 LoadFailedView(form: .line, sentence: "Could not load more.") {

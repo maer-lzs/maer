@@ -14,6 +14,7 @@ import Testing
 /// waits for it, so it sees the first one's books in its space and in
 /// what the automatism holds, and never writes over that list.
 @MainActor
+@Suite(.serialized, .ownStores)
 struct AudiobookPreloaderChainTests {
     /// A run held open until the witness lets it go.
     final class Gate {
@@ -70,14 +71,80 @@ struct AudiobookPreloaderChainTests {
         #expect(log.lines == ["first begins", "first ends", "second begins", "second ends"], "the runs crossed: \(log.lines)")
     }
 
-    @Test("every entry of the download while listening goes through the one chain", .needsTheSources)
-    func everyRunIsChained() throws {
-        let file = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.path.hasSuffix("/Sources/Providers/AudiobookPreloader.swift") })
-        let text = try SourceTree.text(file)
-        let entry = try #require(text.range(of: "static func run("), "the entry is gone")
-        let body = text[entry.upperBound...].prefix(600)
-        #expect(body.contains("await chained {"), "the entry runs beside the chain")
+    @Test("the entry of the download while listening waits for the run before it")
+    func everyRunIsChained() async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let library = LibraryViewModel(provider: MockProvider(), database: own.database())
+        let manager = DownloadManager(documents: own.url, database: own.database())
+        await manager.ensureScanned()
+        let gate = Gate()
+        let log = Log()
+        let first = Task { @MainActor in
+            await AudiobookPreloader.chained {
+                log.add("first begins")
+                await gate.pass()
+                log.add("first ends")
+            }
+        }
+        await settle()
+        try #require(log.lines == ["first begins"], "the precondition: the first run holds the chain: \(log.lines)")
+        let second = Task { @MainActor in
+            await AudiobookPreloader.run(library: library, router: .empty, downloads: manager,
+                                         onWiFi: { log.add("second begins"); return false })
+        }
+        await settle()
+        #expect(log.lines == ["first begins"], "the entry ran beside the chain: \(log.lines)")
+        gate.release()
+        await first.value
+        await second.value
+        #expect(log.lines == ["first begins", "first ends", "second begins"], "the runs crossed: \(log.lines)")
+    }
+
+    /// Books whose one track a loopback server holds, each stating its size.
+    private final class Shelf: AudioProvider {
+        let track: URL
+        let sizes: [String: Int64]
+        init(track: URL, sizes: [String: Int64]) { self.track = track; self.sizes = sizes }
+        var providerId: String { "preload-shelf" }
+        var keepsMarksOnDevice: Bool { true }
+        var capabilities: ProviderCapabilities { [.downloadable] }
+        var streamAuthHeaders: [String: String] { [:] }
+        func fetchLibraries() async throws -> [ABSLibrary] { [] }
+        func fetchLibraryItems(libraryId: String) async throws -> [Maer.LibraryItem] { [] }
+        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
+            guard let size = sizes[itemId] else { throw ItemNotHere.fileGone }
+            return TrackSample.book(itemId, path: track.absoluteString, size: size)
+        }
+        func coverURL(forItemId itemId: String) -> URL? { nil }
+        func streamURL(forContentPath contentPath: String) -> URL? { URL(string: contentPath) }
+        func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
+        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
+        func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
+        func createBookmark(itemId: String, time: Double, title: String) async throws {}
+        func deleteBookmark(itemId: String, time: Double) async throws {}
+    }
+
+    @Test("a run loads the started book and notes it as its own; without its switch, without Wi-Fi or past the space it loads nothing",
+          arguments: [(true, true, 20_000, true), (false, true, 20_000, false), (true, false, 20_000, false),
+                      (true, true, 6_000_000_000, false)] as [(Bool, Bool, Int64, Bool)])
+    func theRunAsksTheRuleAndNotesItsOwn(on: Bool, wifi: Bool, size: Int64, loads: Bool) async throws {
+        let bytes = TrackSample.audioBytes(20_000)
+        let server = try await LoopbackServer.start { _ in .answer(.file(bytes, type: "audio/mpeg")) }
+        let own = try OwnFolder()
+        defer { server.stop(); own.remove() }
+        let book = "preload-\(UUID().uuidString)"
+        let shelf = Shelf(track: server.url("/0.mp3"), sizes: [book: size])
+        var router = ItemRouter.empty
+        router.provider = { _ in shelf }
+        let manager = DownloadManager(documents: own.url, database: own.database())
+        await manager.ensureScanned()
+        AppStorageKeys.set(on, for: AppStorageKeys.audiobookPreloadEnabled)
+        await AudiobookPreloader.run(started: book, library: LibraryViewModel(provider: MockProvider(), database: own.database()),
+                                     router: router, downloads: manager, onWiFi: { wifi })
+        #expect(manager.isDownloaded(itemId: book) == loads)
+        #expect(AudiobookPreloader.owned == (loads ? [book] : []), "the download is not noted as the run's own")
+        #expect(server.requests.isEmpty == !loads)
     }
 }
 #endif

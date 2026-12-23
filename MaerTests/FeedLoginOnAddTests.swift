@@ -31,14 +31,6 @@ struct FeedLoginOnAddTests {
         #expect(toStore("", "pw", nil) == login("", "pw"))
     }
 
-    @Test("the page stores a login only when the rule gives one", .needsTheSources)
-    func thePageAsksTheRule() throws {
-        let page = try FetchAnswerTests.squeezedSource("Sources/Views/PodcastSourceView.swift")
-        #expect(page.contains("if let login = FeedLoginOnAdd.toStore("))
-        #expect(page.contains("user: login.user, password: login.password)"))
-        #expect(!page.contains("user: user, password: password)"), "an empty login is stored past the rule")
-    }
-
     @Test("a failed add puts the login back that stood before, or removes the one it wrote")
     func aFailedAddPutsTheLoginBack() {
         let before = login("me", "good")
@@ -49,12 +41,6 @@ struct FeedLoginOnAddTests {
         #expect(FeedLoginOnAdd.undo(before: Login?.none, beforeRead: false, wrote: true) == .nothing,
                 "nothing is removed that nobody could read")
         #expect(FeedLoginOnAdd.undo(before: before, beforeRead: true, wrote: false) == .nothing)
-    }
-
-    @Test("Fence: the add button undoes its login after a failed subscription", .needsTheSources)
-    func theButtonUndoesAFailedAdd() throws {
-        let page = try FetchAnswerTests.squeezedSource("Sources/Views/PodcastSourceView.swift")
-        #expect(page.contains("FeedLoginOnAdd.undo("), "a failed add keeps the login it wrote")
     }
 }
 #endif

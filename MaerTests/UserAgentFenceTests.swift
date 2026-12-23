@@ -34,68 +34,58 @@ struct UserAgentFenceTests {
     /// is a path to the outside and stands on the list.
     nonisolated static let ways: Set<String> = ["HTTP.swift", "Retry.swift", "FileDownloader.swift"]
 
-    @Test("Identity: only AppUserAgent names the header, and exactly the three paths set it", .needsTheSources)
-    func oneOwnerThreeWays() throws {
-        var namesHeader: [String] = []
-        var setters: Set<String> = []
-        var read = 0
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = try Self.code(file)
-            read += 1
-            let name = file.lastPathComponent
-            if name != "AppUserAgent.swift", text.contains("\"User-Agent\"") { namesHeader.append(name) }
-            if text.contains("AppUserAgent.applyIfMissing(") { setters.insert(name) }
+    /// Every way out of the app, asked at a server of the case; the path
+    /// names the way.
+    @MainActor
+    private static func askEveryWay(_ server: LoopbackServer, naming agent: String?, in own: OwnFolder) async throws {
+        func request(_ url: URL) -> URLRequest {
+            var request = URLRequest(url: url)
+            if let agent { request.setValue(agent, forHTTPHeaderField: "User-Agent") }
+            return request
         }
-        #expect(read > 100, "der Zaun hat die Quellen nicht gelesen, also misst er nichts: \(read)")
-        #expect(namesHeader.isEmpty, "a second place names the header: \(namesHeader)")
-        #expect(setters == Self.ways, "the ways out that set the identity: \(setters.sorted())")
+        for lane in [HTTP.Lane.api, .stream, .mass, .cookies] {
+            _ = try await HTTP.data(for: request(server.url("/data-\(lane)")), lane: lane)
+        }
+        let (bytes, _) = try await HTTP.bytes(for: request(server.url("/bytes")))
+        bytes.task.cancel()
+        let (_, chunks) = try await HTTP.chunks(for: request(server.url("/chunks")), lane: .api)
+        for try await _ in chunks {}
+        var upload = request(server.url("/upload"))
+        upload.httpMethod = "POST"
+        _ = try await HTTP.upload(for: upload, fromFile: try own.write(Data("body".utf8), to: "body"))
+        let flow = HTTP.SignInFlow()
+        defer { flow.close() }
+        _ = try await flow.data(for: request(server.url("/sign-in")))
+        _ = try await flow.retryingData(for: request(server.url("/sign-in-again")))
+        _ = try await RequestRetryPolicy.fetch(request(server.url("/fetch")))
+        try await FileDownloader.shared.download(request: request(server.url("/file")), to: own.file("file"), onProgress: { _ in })
+        let address = try #require(URL(string: "ws://127.0.0.1:\(server.port)/socket"))
+        let socket = try HTTP.webSocket(for: request(address))
+        socket.resume()
+        await eventually("the socket asked") { server.requests.contains { $0.path == "/socket" } }
+        socket.cancel()
     }
 
-    @Test("Identity: every path sets it before it asks", .needsTheSources)
-    func eachWaySetsItBeforeAsking() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        func order(_ path: String, _ ask: String) throws {
-            let text = try Self.code(root.appendingPathComponent(path))
-            let set = try #require(text.range(of: "AppUserAgent.applyIfMissing("), "\(path)")
-            let asked = try #require(text.range(of: ask), "\(path): \(ask)")
-            #expect(set.lowerBound < asked.lowerBound, "\(path) asks before it names the app")
+    @Test("every way out names the app, and one that names itself keeps its name", arguments: [nil, "Probe/1"] as [String?])
+    @MainActor
+    func everyWayNamesTheApp(_ agent: String?) async throws {
+        let server = try await LoopbackServer.start { request in
+            request.path == "/socket" ? .answer(.status(404)) : .answer(.file(Data(repeating: 7, count: 64), type: "audio/mpeg"))
         }
-        try order("Sources/Networking/Retry.swift", "session.data(for: request")
-        try order("Sources/Networking/FileDownloader.swift", "session.downloadTask(with: request)")
-        let http = try Self.code(root.appendingPathComponent("Sources/Networking/HTTP.swift"))
-        let prepare = try #require(http.range(of: "static func prepare("))
-        let setInPrepare = try #require(http.range(of: "AppUserAgent.applyIfMissing(to: &out)"))
-        #expect(prepare.upperBound < setInPrepare.lowerBound)
-        // Every way through the door starts with `prepare`.
-        #expect(http.components(separatedBy: "= prepare(").count - 1 == 6,
-                "webSocket, data, bytes, chunks, download and upload each prepare their request")
-    }
-
-    /// A media asset asks its server itself. Every asset that goes to the
-    /// network carries the identity (the Gutenberg runtime, the playback);
-    /// the ones that read a local file are named here.
-    nonisolated static let assetExceptions: [String: (count: Int, reason: String)] = [
-        "PlayerViewModel.swift": (1, "playback of a local file of a partly downloaded book, no network"),
-        "LocalLibrary.swift": (2, "local files are read for their tags, no network"),
-    ]
-
-    @Test("Identity: every media asset on the network carries it, the local exceptions are named", .needsTheSources)
-    func assetsCarryItOrAreNamed() throws {
-        var found: [String: Int] = [:]
-        var carrying: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = try Self.code(file)
-            let sites = text.components(separatedBy: "AVURLAsset(url:").count - 1
-            guard sites > 0 else { continue }
-            let name = file.lastPathComponent
-            let carried = text.components(separatedBy: "AVURLAssetHTTPUserAgentKey: AppUserAgent.value").count - 1
-            if carried > 0 { carrying.append(name) }
-            if sites > carried { found[name] = sites - carried }
+        defer { server.stop() }
+        let own = try OwnFolder()
+        defer { own.remove() }
+        try await Self.askEveryWay(server, naming: agent, in: own)
+        // This way takes an address and no request, so nobody names it.
+        if agent == nil {
+            let (file, _) = try await HTTP.download(from: server.url("/download"))
+            try FileManager.default.removeItem(at: file)
         }
-        #expect(carrying.sorted() == ["GutenbergWorks.swift", "PlayerViewModel.swift"],
-                "the assets that ask the network: \(carrying)")
-        #expect(found == Self.assetExceptions.mapValues(\.count),
-                "an asset without the identity and without a reason: \(found)")
+        let ways = ["/data-api", "/data-stream", "/data-mass", "/data-cookies", "/bytes", "/chunks", "/upload", "/sign-in",
+                    "/sign-in-again", "/fetch", "/file", "/socket"] + (agent == nil ? ["/download"] : [])
+        #expect(Set(server.requests.map(\.path)) == Set(ways))
+        let others = server.requests.filter { $0.values("User-Agent") != [agent ?? AppUserAgent.value] }
+        #expect(others.map(\.path) == [])
     }
 }
 #endif

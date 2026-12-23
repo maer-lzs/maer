@@ -95,18 +95,46 @@ struct CatalogKeptItemsTests {
         #expect(saved.map(\.id) == ["lva:second", "lva:first", "lva:old"], "the document read late lost a title")
     }
 
-    @Test("the provider loads the kept titles at start and keeps what it resolves; Continue Listening names the unnamed ones", .needsTheSources)
+    @Test("what the provider resolves for playback it keeps: after a restart LibriVox, Jamendo and Musopen titles name themselves")
+    @MainActor
+    func aResolvedTitleNamesItselfAfterARestart() async throws {
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let ablage = Ablage(directory: folder.url)
+        let provider = FreeCatalogProvider(ablage: ablage)
+        provider.jamendoAllowed = { true }
+        provider.musopenAllowed = { true }
+        provider.fetchLibriVoxBook = { id in
+            LibriVoxBook(id: id, title: "Resolved Book", language: "English", totaltimesecs: 60, url_iarchive: nil,
+                         url_librivox: nil, url_rss: nil, authors: nil,
+                         sections: [.init(title: "One", listen_url: "https://example.org/one.mp3", playtime: "60")], genres: nil)
+        }
+        provider.fetchJamendoTrack = { id in
+            JamendoTrack(id: id, name: "Resolved Song", artist_name: "A", image: nil,
+                         audio: "https://example.org/a.mp3", shareurl: nil, duration: 60)
+        }
+        let audio = try #require(URL(string: "https://example.org/recording.mp3"))
+        provider.fetchMusopenRecording = { page in
+            MusopenCatalog.Recording(pageId: page, title: "Resolved Recording", artistHTML: nil, duration: 60, licence: .cc0,
+                                     audioURL: audio, pageURL: nil)
+        }
+        let ids = [FreeCatalog.librivoxPrefix + "11", FreeCatalog.jamendoPrefix + "22", MusopenCatalog.prefix + "33"]
+        for id in ids { _ = try await provider.fetchItemDetail(itemId: id) }
+        await provider.awaitPendingSave()
+        let named = ids.map { provider.libraryItem(forId: $0)?.media?.metadata?.title }
+        #expect(!named.contains(nil), "the precondition: every title was resolved with a name: \(named)")
+
+        let after = FreeCatalogProvider(ablage: ablage)
+        #expect(ids.map { after.libraryItem(forId: $0)?.media?.metadata?.title } == named, "a resolved title lost its name over the restart")
+    }
+
+    @Test("the archive and Gutenberg keep what they resolve too; Continue Listening names the unnamed ones", .needsTheSources)
     func theProviderKeepsAndContinueNames() throws {
         let read = { (path: String) in
             SyncContractFenceTests.stripped(
                 try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
         }
         let provider = try read("Sources/Providers/FreeCatalogProvider.swift")
-        #expect(provider.contains("kept = Self.readKept(ablage)"))
-        #expect(provider.contains("(ablage.loadNow([LibraryItem].self, name: keptDocument).value ?? []).map(FreeCatalog.gutenbergReadable)"))
-        #expect(provider.contains("static let shared: FreeCatalogProvider = {"))
-        #expect(provider.contains("let provider = FreeCatalogProvider(ablage: .documents, reader: CatalogIndexShelfReader.shared,"))
-        #expect(provider.contains("resolved: LibraryItem(id: detail.id, media: detail.media, addedAt: nil))\n        keep(item)\n        itemsById[detail.id] = item"))
         // Each resolve goes through `rememberResolved`: LibriVox, the archive
         // item, its song, Jamendo, Gutenberg and Musopen, beside the declaration.
         #expect(provider.components(separatedBy: "rememberResolved(").count - 1 == 7)

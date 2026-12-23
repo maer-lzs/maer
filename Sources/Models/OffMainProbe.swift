@@ -14,9 +14,11 @@ import os
 nonisolated enum OffMainProbe {
     #if DEBUG
     private static let onMain = OSAllocatedUnfairLock<Set<String>>(initialState: [])
+    private static let noted = OSAllocatedUnfairLock<Set<String>>(initialState: [])
 
-    /// Notes `seam` when it runs on the main thread now.
+    /// Notes that `seam` runs now, and whether it does on the main thread.
     static func note(_ seam: String) {
+        noted.withLock { _ = $0.insert(seam) }
         guard pthread_main_np() != 0 else { return }
         onMain.withLock { _ = $0.insert(seam) }
     }
@@ -26,7 +28,14 @@ nonisolated enum OffMainProbe {
         onMain.withLock { $0.contains(seam) }
     }
 
+    /// Whether `seam` noted itself since the last `forget`: one that never
+    /// did would read as never on the main thread.
+    static func ran(_ seam: String) -> Bool {
+        noted.withLock { $0.contains(seam) }
+    }
+
     static func forget(_ seam: String) {
+        noted.withLock { _ = $0.remove(seam) }
         onMain.withLock { _ = $0.remove(seam) }
     }
     #else

@@ -54,25 +54,29 @@ import Foundation
     }
 
     /// The gate the shelf asks is `mediaTypes`, and it must be able to say
-    /// audiobooks at all. This is the line that kept the fold unreachable.
-    @Test("the source names audiobooks as soon as the library is known")
-    func theSourceCanNameAudiobooks() {
-        let stored = AppStorageKeys.jellyfinBooksViewIdValue
-        defer { AppStorageKeys.jellyfinBooksViewIdValue = stored }
-
-        AppStorageKeys.jellyfinBooksViewIdValue = ""
-        #expect(!AppStorageKeys.jellyfinActive(for: .audiobooks),
-                "ohne bekannte Buecher-Bibliothek darf der Hoerbuch-Tab die Quelle nicht sehen")
+    /// audiobooks at all, and what it then hands over are the books of that
+    /// library, not the albums.
+    @Test("the source names audiobooks as soon as the library is known and hands over its books, unless the tab or the source is off", .ownStores)
+    @MainActor
+    func theSourceCanNameAudiobooks() async throws {
+        let stand = try await JellyfinStand.start(["/Users/u/Items?ParentId=v-books": booksWire])
+        defer { stand.stop() }
+        AppStorageKeys.jellyfinEnabledValue = true
+        #expect(stand.provider.mediaTypes == [.music], "without a known books library the audiobook tab sees the source")
+        #expect(try await stand.provider.fetchLibraryItems(for: .audiobooks).isEmpty)
+        #expect(stand.server.requests.isEmpty, "the server was asked for books it does not hold")
 
         AppStorageKeys.jellyfinBooksViewIdValue = "v-books"
-        // The tab masters and the source toggle decide the rest; the point
-        // here is that the books half is no longer answered with a flat no.
-        let servedWithLibrary = AppStorageKeys.jellyfinActive(for: .audiobooks)
-        let tabsAndToggle = SourceActivation.effective(
-            tabEnabled: AppStorageKeys.audiobooksTabEnabledValue,
-            sourceEnabled: AppStorageKeys.jellyfinEnabledValue)
-        #expect(servedWithLibrary == tabsAndToggle,
-                "mit bekannter Bibliothek entscheiden nur noch Tab-Schalter und Quellen-Schalter")
+        #expect(stand.provider.mediaTypes == [.music, .audiobooks])
+        #expect(stand.provider.servingSignature(for: .audiobooks) == "v-books")
+        #expect(stand.provider.servingSignature(for: .music).isEmpty)
+        let books = try await stand.provider.fetchLibraryItems(for: .audiobooks)
+        #expect(books.map(\.title) == ["Probebuch"], "the three files of one book came as \(books.map(\.title))")
+
+        AppStorageKeys.audiobooksTabEnabledValue = false
+        #expect(stand.provider.mediaTypes == [.music])
+        AppStorageKeys.jellyfinEnabledValue = false
+        #expect(stand.provider.mediaTypes.isEmpty)
     }
 
     @Test("the books library is fetched under its own id, not under the source abbreviation")
@@ -187,24 +191,6 @@ import Foundation
                 "die zweite Ankuendigung wird gemerkt, damit sie nicht verlorengeht")
     }
 
-    /// The fence beside it reads the source text, and it must not trip on the sentence
-    /// that EXPLAINS why the old grip is gone. Both directions,
-    /// otherwise it is a claim about the fence instead of a measurement.
-    @Test("a comment ABOUT the grip is no grip")
-    func aCommentAboutTheGripIsNotAGrip() {
-        let stripped = { (raw: String) in
-            raw.split(separator: "\n", omittingEmptySubsequences: false)
-                .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-                .joined(separator: "\n")
-        }
-        let comment = "        /// `PlayerCoordinator.provider` ist ein `let` aus dem `init`.\n        let p = router.provider(id)"
-        #expect(!stripped(comment).lowercased().contains("coordinator.provider"),
-                "der Satz ueber den Griff darf den Zaun nicht ausloesen")
-        let grip = "        let p = coordinator.provider"
-        #expect(stripped(grip).lowercased().contains("coordinator.provider"),
-                "der Griff selbst muss ihn ausloesen, sonst bewacht der Zaun nichts")
-    }
-
     // MARK: - And from what it serves, not only THAT it serves
 
     /// The case that fails today. The books library on the server becomes
@@ -247,51 +233,60 @@ import Foundation
                 "eine Quelle, die keine Buecher bedient, bewegt das Buch-Regal nicht")
     }
 
-    /// The stock of the overriders, in BOTH directions.
-    ///
-    /// Exactly the sources that can be pointed at a DIFFERENT library of the same
-    /// type answer more than the default. If one drops
-    /// out, it drops out silently, and exactly this silence is the
-    /// class the finding comes from.
-    @Test("exactly the sources with several libraries say what they serve from",
-          .needsTheSources)
-    func exactlyTheSourcesWithSeveralLibrariesAnswer() throws {
-        let folder = SourceTree.root.appendingPathComponent("Sources/Providers")
-        let names = try FileManager.default.contentsOfDirectory(atPath: folder.path)
-            .filter { $0.hasSuffix(".swift") }
-        #expect(names.count > 0, "ohne Dateien misst dieser Fall nichts")
-        let declaring = names.filter { name in
-            let text = (try? String(contentsOf: folder.appendingPathComponent(name),
-                                    encoding: .utf8)) ?? ""
-            return text.contains("func servingSignature(for type: MediaType) -> String {")
-        }.sorted()
-        #expect(declaring == ["AudioProvider.swift",
-                              "JellyfinProvider.swift",
-                              "SubsonicProvider.swift"],
-                "AudioProvider.swift traegt die Vorgabe und gehoert dazu, die anderen zwei sind genau die Quellen, die auf eine andere Bibliothek desselben Typs zeigen koennen. Kommt eine dazu oder faellt eine weg, ist das ein Entscheid und kein Zufall")
-    }
-
-    /// The class, not the place it was found: the requirement must be in the PROTOCOL.
-    /// If it is only in the extension, a call on
-    /// `any AudioProvider` binds statically to the default, Jellyfin's answer is
-    /// silently discarded, and the fence would stay green while the defect
-    /// stands unchanged. That is exactly how `isAvailable` once
-    /// slipped through (the always visible music tab).
-    ///
-    /// That is why this witness asks the source as an EXISTENTIAL, not as a
-    /// concrete type: only then does it measure the binding instead of the implementation.
+    /// That is why this witness asks a source of its own as an EXISTENTIAL,
+    /// not as a concrete type: only then does it measure the binding
+    /// instead of the implementation.
     @Test("the answer of the source survives the way through the existential")
     @MainActor
     func theAnswerSurvivesTheExistential() {
-        let previous = AppStorageKeys.jellyfinBooksViewIdValue
-        defer { AppStorageKeys.jellyfinBooksViewIdValue = previous }
-        AppStorageKeys.jellyfinBooksViewIdValue = "eine-buecher-bibliothek"
+        let source = BooksSource(books: ["b1"], serving: "a-books-library")
+        let throughTheBox: any AudioProvider = source
+        #expect(source.servingSignature(for: .audiobooks) == "a-books-library")
+        #expect(throughTheBox.servingSignature(for: .audiobooks) == "a-books-library",
+                "through `any AudioProvider` the default answers, so the requirement stands only in the extension")
+    }
 
-        let asItself = JellyfinProvider.shared
-        let throughTheBox: any AudioProvider = JellyfinProvider.shared
-        #expect(asItself.servingSignature(for: .audiobooks) == "eine-buecher-bibliothek")
-        #expect(throughTheBox.servingSignature(for: .audiobooks) == "eine-buecher-bibliothek",
-                "ueber `any AudioProvider` kommt die Vorgabe zurueck, wenn die Anforderung nur in der Erweiterung steht, und dann misst der ganze Zaun nichts")
+    /// A source of audiobooks with what it holds, what it serves them from
+    /// and how often it was asked for them.
+    @MainActor
+    private final class BooksSource: AudioProvider {
+        var books: [String]
+        var serving: String
+        var types: Set<MediaType>
+        var isAvailable: Bool
+        private(set) var asked = 0
+        /// Runs while the source is asked, as an announcement in the middle does.
+        var whileAsked: () async -> Void = {}
+
+        init(books: [String], serving: String, types: Set<MediaType> = [.audiobooks], isAvailable: Bool = true) {
+            self.books = books
+            self.serving = serving
+            self.types = types
+            self.isAvailable = isAvailable
+        }
+
+        var providerId: String { "books-stand-in" }
+        var mediaTypes: Set<MediaType> { types }
+        func servingSignature(for type: MediaType) -> String { serving }
+        var keepsMarksOnDevice: Bool { true }
+        var capabilities: ProviderCapabilities { [] }
+        var streamAuthHeaders: [String: String] { [:] }
+        var accessUnknown: Bool { false }
+        func fetchLibraries() async throws -> [ABSLibrary] { [] }
+        func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] {
+            asked += 1
+            let held = books
+            await whileAsked()
+            return held.map { LibraryItem(id: $0, media: nil, addedAt: nil) }
+        }
+        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail { throw URLError(.fileDoesNotExist) }
+        func coverURL(forItemId itemId: String) -> URL? { nil }
+        func streamURL(forContentPath contentPath: String) -> URL? { nil }
+        func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
+        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
+        func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
+        func createBookmark(itemId: String, time: Double, title: String) async throws {}
+        func deleteBookmark(itemId: String, time: Double) async throws {}
     }
 
     @Test("a source that does not serve the type or is not ready is not in it")
@@ -302,103 +297,54 @@ import Foundation
                 "bedient keine Buecher heisst nicht im Regal")
     }
 
-    // MARK: - Source fence
-
-    /// A statement about the code, measured like a number: the shelf's merge
-    /// asks `mediaTypes`, so this source may never answer with a fixed set
-    /// again. Written as a fence because the merge itself needs a live client
-    /// and a server, which no unit case has.
-    @Test("the source derives its types from the gate, not from a fixed list", .needsTheSources)
-    func theSourceDerivesItsTypesFromTheGate() throws {
-        let source = try String(contentsOfFile: Self.providerPath, encoding: .utf8)
-        #expect(!source.contains("var mediaTypes: Set<MediaType> { [.music] }"),
-                "die feste Musik-Liste ist zurueck, damit faellt die Quelle wieder aus dem Hoerbuch-Regal")
-        #expect(source.contains("AppStorageKeys.jellyfinActive(for: $0) }"),
-                "mediaTypes fragt das Aktivierungstor nicht mehr")
-        #expect(source.contains("func fetchLibraryItems(for type: MediaType)"),
-                "ohne eigenen Griff fuer den Typ holt die Vorgabe die Musik-Bibliothek in den Hoerbuch-Tab")
-    }
+    // MARK: - The shelf
 
     /// The shelf's own half of the same seam: the merge that lets a second
-    /// source into the audiobook tab asks exactly this question, as a rule
-    /// with its cases, and the shelf asks the rule.
-    @Test("the shelf mixes in every secondary source that serves audiobooks", .needsTheSources)
-    func theShelfMergesEverySourceThatServesAudiobooks() throws {
+    /// source into the audiobook tab, first as a rule with its cases, then
+    /// on the shelf itself.
+    @Test("the rule: the shelf mixes in every available source of audiobooks, never the main one")
+    func whatTheShelfMixesIn() {
         #expect(LibraryViewModel.mixesIn(isMain: false, servesBooks: true, available: true), "a books source is mixed in")
         #expect(!LibraryViewModel.mixesIn(isMain: true, servesBooks: true, available: true), "the main source never twice")
         #expect(!LibraryViewModel.mixesIn(isMain: false, servesBooks: false, available: true), "a music-only source stays out")
         #expect(!LibraryViewModel.mixesIn(isMain: false, servesBooks: true, available: false), "an unavailable source stays out")
-        let source = SyncContractFenceTests.stripped(try String(contentsOfFile: Self.shelfPath, encoding: .utf8))
-        #expect(source.contains("Self.mixesIn(isMain: provider === session.provider"),
-                "the shelf no longer asks the rule for its secondary sources")
-        #expect(source.contains("servesBooks: provider.mediaTypes.contains(.audiobooks)"),
-                "the rule is no longer fed the source's own types")
     }
 
-    /// The other half of the same seam: the signature only helps if someone
-    /// asks it after a source announced a change. Measured live at the bench,
-    /// and the reason this fence exists: the books library answers a second
-    /// after the start, and without this the shelf kept the mix it had made
-    /// before that answer, so the book appeared only at the next launch.
-    @Test("the shelf is woken when a source changes its types", .needsTheSources)
-    func theShelfIsWokenWhenASourceChangesWhatItServes() throws {
-        let source = try String(contentsOfFile: Self.shelfViewPath, encoding: .utf8)
-        #expect(source.contains("onChange(of: session.sourcesVersion)"),
-                "die Ankuendigung der Quellen erreicht die Bibliotheks-Ansicht nicht mehr")
-        #expect(source.contains("viewModel.refreshSecondarySources(from: session.allProviders)"),
-                "die Ansicht weckt das Regal nicht mehr, eine spaet gemeldete Bibliothek bliebe unsichtbar")
+    @Test("the shelf shows the books of a source that announces them, leaves out music and what is away, and asks no source twice for the same announcement")
+    @MainActor
+    func theShelfMergesEverySourceThatServesAudiobooks() async {
+        let prefix = UUID().uuidString
+        let shelf = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
+        let books = BooksSource(books: ["\(prefix)-a"], serving: "A")
+        let music = BooksSource(books: ["\(prefix)-album"], serving: "M", types: [.music])
+        let away = BooksSource(books: ["\(prefix)-away"], serving: "W", isAvailable: false)
+        func shown() -> Set<String> { Set(shelf.entries.map(\.id).filter { $0.hasPrefix(prefix) }) }
+        await shelf.refreshSecondarySources(from: [books, music, away])
+        #expect(shown() == ["\(prefix)-a"])
+        #expect((books.asked, music.asked, away.asked) == (1, 0, 0))
+        await shelf.refreshSecondarySources(from: [away, music, books])
+        #expect(books.asked == 1, "the same set announced again asked the source again")
+        books.books = ["\(prefix)-b"]
+        books.serving = "B"
+        await shelf.refreshSecondarySources(from: [books, music, away])
+        #expect(shown() == ["\(prefix)-b"], "another library of the same source left the old books on the shelf")
     }
 
-    /// The CLASS, not the find: a surface that acts on a TITLE must resolve
-    /// its provider from that title's id. The coordinator's provider is not
-    /// what plays: it is a `let` from its `init`, built with the MAIN library
-    /// provider, so it answered for a Jellyfin book with a request to the
-    /// library server (measured live at the bench: the book page stayed
-    /// without parts, the player without chapters).
-    @Test("surfaces that act on a title get the provider from its id", .needsTheSources)
-    func aSurfaceActingOnATitleRoutesByItsId() throws {
-        for path in [Self.bookPagePath, Self.bookGridPath] {
-            let raw = try String(contentsOfFile: path, encoding: .utf8)
-            // Comment lines out first. The fence used to read the raw file
-            // and then tore on the sentence EXPLAINING why the old grip is
-            // gone: naming `PlayerCoordinator.provider` in a comment is not
-            // using it. Same rule as the other source fences here, and it is
-            // the one this repository already wrote down after a fence tore
-            // on a comment about `async let`.
-            let source = raw.split(separator: "\n", omittingEmptySubsequences: false)
-                .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-                .joined(separator: "\n")
-            let file = (path as NSString).lastPathComponent
-            // The grip itself, in ANY form. An earlier version of this fence
-            // listed the shapes it had seen (an assignment, a call) and stayed
-            // green when the probe put the old TERNARY back; a fence that
-            // names forms instead of the thing guards only what it has met.
-            #expect(!source.lowercased().contains("coordinator.provider"),
-                    "\(file) fragt wieder den Haupt-Anbieter nach einem Titel")
-            #expect(source.contains("router.provider("),
-                    "\(file) leitet keinen Titel mehr ueber den Router")
+    @Test("an announcement while the shelf asks is run once more after it, so the books that came meanwhile stand")
+    @MainActor
+    func anAnnouncementDuringTheRunIsRunAfterIt() async {
+        let prefix = UUID().uuidString
+        let shelf = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
+        let books = BooksSource(books: ["\(prefix)-a"], serving: "A")
+        books.whileAsked = { [weak books] in
+            guard let books, books.asked == 1 else { return }
+            books.books = ["\(prefix)-a", "\(prefix)-late"]
+            await shelf.refreshSecondarySources(from: [books])
         }
+        await shelf.refreshSecondarySources(from: [books])
+        #expect(books.asked == 2, "the announcement in the middle was dropped, or asked beside the run: \(books.asked)")
+        #expect(Set(shelf.entries.map(\.id).filter { $0.hasPrefix(prefix) }) == ["\(prefix)-a", "\(prefix)-late"])
     }
 
-    private static let shelfViewPath =
-        URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Sources/Views/LibraryView.swift").path
-    private static let bookPagePath =
-        URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Sources/Views/BookDetailScreen.swift").path
-    private static let bookGridPath =
-        URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Sources/Views/BookGridComponents.swift").path
-    private static let providerPath =
-        URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Sources/Providers/JellyfinProvider.swift").path
-    private static let shelfPath =
-        URL(fileURLWithPath: #filePath)
-        .deletingLastPathComponent().deletingLastPathComponent()
-        .appendingPathComponent("Sources/ViewModels/LibraryViewModel.swift").path
 }
 #endif

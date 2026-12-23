@@ -74,6 +74,14 @@ struct MaerSyncSettingsView: View {
         var address: String
 
         func stands(forAddress address: String) -> Bool { self.address == address }
+
+        /// The event of a sign-in under the address that was asked; none when
+        /// the field says another one by now (`now`): an accept would pin the
+        /// key there without asking that host.
+        static func event(held: String, offered: String, asked: String, now: String) -> KeyChange? {
+            guard AskedStill.current(asked: asked, now: now) else { return nil }
+            return KeyChange(held: held, offered: offered, address: asked)
+        }
     }
 
     var body: some View {
@@ -152,7 +160,7 @@ struct MaerSyncSettingsView: View {
                     // The rounds keep running; the line says what they meet
                     // until one answers.
                     HintLine(systemImage: "exclamationmark.arrow.triangle.2.circlepath") {
-                        Text(ErrorSentence.with(String(localized: "The service has not answered properly since \(since.formatted(date: .abbreviated, time: .shortened))."), code: status))
+                        Text(MaerSyncSignIn.sentence(failingWith: status, since: since))
                     }
                     .accessibilityIdentifier("maer-sync-failing")
                 case .keyNotStored(let status):
@@ -228,20 +236,9 @@ struct MaerSyncSettingsView: View {
                         .foregroundStyle(statusIsError ? .red : .secondary)
                 }
                 // A held key that cannot be read is said, not hidden as none.
-                if heldKey == .unreadable {
+                if let line = Self.line(of: heldKey) {
                     Label {
-                        Text("The stored key cannot be read right now.")
-                            .font(.footnote)
-                    } icon: {
-                        Image(systemName: "key")
-                    }
-                    .foregroundStyle(.secondary)
-                }
-                // A damaged one does not heal by reading again: the next
-                // sign-in asks for the key like a changed one.
-                if heldKey == .damaged {
-                    Label {
-                        Text("The stored key is damaged. At the next sign-in you confirm the key of this service again.")
+                        Text(line)
                             .font(.footnote)
                     } icon: {
                         Image(systemName: "key")
@@ -280,13 +277,11 @@ struct MaerSyncSettingsView: View {
             if let refusal {
                 Section {
                     HintLine(systemImage: "exclamationmark.triangle") {
-                        // The reason is the service's own English text; it
-                        // stays in the log line, the footer says what follows.
-                        Text("The service refused a write on \(refusal.at.formatted(date: .abbreviated, time: .shortened)).")
+                        Text(refusal.sentence)
                     }
                     .accessibilityIdentifier("maer-sync-refusal")
                 } footer: {
-                    refusalFooterText(refusalWaits ? .waitsForUpdate : .triesAgain)
+                    Text((refusalWaits ? MaerSyncRefusalFooter.waitsForUpdate : .triesAgain).sentence)
                 }
             }
         }
@@ -348,6 +343,22 @@ struct MaerSyncSettingsView: View {
         }
     }
 
+    /// What the page says of a held key it cannot show. A damaged one does
+    /// not heal by reading again: the next sign-in asks for the key like a
+    /// changed one.
+    static func line(of heldKey: ServiceKeyPin.PinRead) -> LocalizedStringKey? {
+        switch heldKey {
+        case .unreadable: "The stored key cannot be read right now."
+        case .damaged: "The stored key is damaged. At the next sign-in you confirm the key of this service again."
+        case .held, .none: nil
+        }
+    }
+
+    /// The words in place of a held key that is no key; nil shows the key.
+    static func words(forHeld held: String) -> LocalizedStringKey? {
+        held == ServiceKeyTrust.unreadableHeld ? "not readable" : nil
+    }
+
     /// The service at this address offers a key this device does not hold.
     /// Both fingerprints stand there to be compared, and the two honest
     /// reasons for a change stand beside the one dishonest one; the person
@@ -359,8 +370,8 @@ struct MaerSyncSettingsView: View {
             }
             .accessibilityIdentifier("maer-sync-key-changed")
             LabeledContent("Held") {
-                if change.held == ServiceKeyTrust.unreadableHeld {
-                    Text("not readable").font(.footnote)
+                if let words = Self.words(forHeld: change.held) {
+                    Text(words).font(.footnote)
                 } else {
                     Text(change.held).font(.system(.footnote, design: .monospaced))
                 }
@@ -495,10 +506,9 @@ struct MaerSyncSettingsView: View {
             setStatus(String(localized: "Signed in."), isError: false)
         case .keyChanged(let held, let offered):
             // The key belongs to the address that was asked. Typed over
-            // meanwhile, the event does not stand under the new one: an
-            // accept would pin the key there without asking that host.
-            if AskedStill.current(asked: asked, now: serverURL) {
-                keyChange = KeyChange(held: held, offered: offered, address: asked)
+            // meanwhile, the event does not stand under the new one.
+            if let event = KeyChange.event(held: held, offered: offered, asked: asked, now: serverURL) {
+                keyChange = event
             }
             setStatus(String(localized: "The service's key has changed. Nothing was sent."), isError: true)
         case .serviceHasNoKey:
@@ -562,18 +572,6 @@ struct MaerSyncSettingsView: View {
     /// What the page reads off the session, read again after every change
     /// this page makes: the last refusal, the refused token, the withdrawn
     /// password and an older service.
-    /// The sentence under a refusal, chosen by the rule: a kind that rests
-    /// writes again only after an update of this app, so it does not say
-    /// that it tries again.
-    private func refusalFooterText(_ footer: MaerSyncRefusalFooter) -> Text {
-        switch footer {
-        case .triesAgain:
-            Text("Nothing was lost: the device keeps what it wrote and tries again at the next occasion. A pot that shrank or a format the service holds newer is not something this device decides on its own.")
-        case .waitsForUpdate:
-            Text("Nothing was lost. This device syncs again once Mär is updated.")
-        }
-    }
-
     private func refreshFromSession() {
         refusal = MaerSyncCarriers.session.lastRefusal
         refusalWaits = MaerSyncCarriers.session.refusalWaitsForUpdate

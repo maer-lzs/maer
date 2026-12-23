@@ -45,13 +45,9 @@ final class AppSession: ObservableObject {
         // The widget's rows may name titles the home page no longer shows;
         // they go (`ContinueBySource.standsAfterSwitch`: a station, an RSS
         // episode and a catalogue title stay with their source off), the
-        // rest stays until the next home pass. A source whose access is not
-        // read yet is not signed out, and its titles stay.
+        // rest stays until the next home pass.
         Task {
-            await ContinueRowsWriter.keepStanding { id in
-                let source = self.provider(for: id)
-                return ContinueBySource.sourceStands(available: source.isAvailable, accessUnknown: source.accessUnknown)
-            }
+            await ContinueRowsWriter.keepStanding(provider: { self.provider(for: $0) })
         }
         // The switch of the server's podcasts changes the shows on offer.
         if #available(iOS 27, *) { SpotlightIndex.showsChanged() }
@@ -374,9 +370,7 @@ final class AppSession: ObservableObject {
             return (id, model.chapters, model.currentTime)
         },
         listed: { [unowned self] in libraryItem(forId: $0) },
-        // The stand the player left first: a switch to another book writes
-        // it at once, the rows show it only after their next rebuild.
-        listedPosition: { [unowned self] in libraryViewModel.knownStand(of: $0) ?? libraryViewModel.shelvedEntry(id: $0)?.progress?.currentTime },
+        listedPosition: { [unowned self] in libraryViewModel.playedStand(of: $0) },
         storedPosition: { ListeningStore.position($0) },
         fetch: { [unowned self] in try await chapterDetail($0) },
         changed: {

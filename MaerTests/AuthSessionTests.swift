@@ -9,42 +9,32 @@ import Foundation
 @testable import Maer
 
 /// 🔴 **Credentials are deleted by the user, never by a server answer.**
-/// A homeserver coming back up answers 401 for minutes; the old path logged
-/// out and dropped the keychain token, which no restart could undo.
+/// A homeserver coming back up answers 401 for minutes; the stored access
+/// stays, and only the person's own sign-out takes it.
 @MainActor
+@Suite(.ownStores)
 struct AuthSessionTests {
-    @Test("a 401 downpour leaves the key untouched")
-    func unauthorizedNeverDeletesTheToken() async {
-        let key = "test-token-\(UUID().uuidString)"
-        KeychainStore.save("SECRET-TOKEN", forKey: key)
-        defer { KeychainStore.delete(forKey: key) }
-
-        // A sign-in of its own, signed in from a read of its own: the app's
-        // sign-in, its token and its doubt stay untouched, and nothing is
-        // signed out afterwards.
-        let auth = AuthViewModel(read: { key in
-            switch key {
-            case KeychainKey.serverURL: return .value("https://abs.a.example")
-            case KeychainKey.apiToken: return .value("token-of-a")
-            default: return .missing
-            }
-        }, deleteKey: { _ in })
-        // The downpour: many 401s in a row, as the start-up
-        // of the reverse proxy delivers them.
-        for _ in 0..<25 { auth.markSessionSuspect() }
-
-        // The state is DOUBT, not sign-out …
-        #expect(auth.sessionSuspect)
-        // … and the stored key lies unchanged in the keychain.
-        #expect(KeychainStore.load(forKey: key) == "SECRET-TOKEN")
+    /// Signed in from the stores of the case.
+    private func signedIn(to address: String) -> AuthViewModel {
+        KeychainStore.save(address, forKey: KeychainKey.serverURL)
+        KeychainStore.save("SECRET-TOKEN", forKey: KeychainKey.apiToken)
+        return AuthViewModel()
     }
 
-    @Test("the 401 witness leaves the app's stored access as it found it")
-    func theDownpourWitnessLeavesTheAccess() async {
-        await Leftover.apiToken { planted in
-            await unauthorizedNeverDeletesTheToken()
-            #expect(KeychainStore.load(forKey: KeychainKey.apiToken) == Secret(planted), "the witness deleted the app's access")
+    @Test("refused requests leave the stored access and doubt the session")
+    func unauthorizedNeverDeletesTheToken() async throws {
+        // Refuses `/api/me` too: an answer there would end the doubt.
+        let server = try await LoopbackServer.start { _ in .answer(.status(401)) }
+        defer { server.stop() }
+        let auth = signedIn(to: server.url().absoluteString)
+        try #require(auth.isLoggedIn, "the precondition: signed in from the stores of the case")
+        for _ in 0..<2 {
+            await #expect(throws: APIError.self) { _ = try await auth.apiClient.fetchLibraries() }
         }
+        #expect(auth.sessionSuspect, "a refused request raised no doubt")
+        #expect(auth.isLoggedIn, "a refused request signed out")
+        #expect(KeychainStore.load(forKey: KeychainKey.apiToken) == "SECRET-TOKEN", "a refused request deleted the access")
+        #expect(auth.apiClient.token == "SECRET-TOKEN")
     }
 
     @Test("the probe separates 'server not there' from 'server says no'")
@@ -58,41 +48,24 @@ struct AuthSessionTests {
         #expect(await offline.probeAuthorization() == .unreachable)
     }
 
-    @Test("a successful re-sign-in clears the doubt", .needsTheSources)
-    func successfulSignInClearsTheDoubt() {
-        // The fourth case: reject → re-sign-in → state gone.
-        // Checked at the SOURCE, because the success path needs a real server:
-        // the connect() success branch must clear both flags.
-        // The probe loop no longer does it after `needsReauth`.
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let file = root.appendingPathComponent("Sources/ViewModels/AuthViewModel.swift")
-        let text = (try? SourceTree.text(file)) ?? ""
-        guard let range = text.range(of: "isLoggedIn = true") else {
-            Issue.record("der Erfolgspfad wurde umgebaut — Zaun pruefen")
-            return
-        }
-        let success = text[range.lowerBound...].prefix(500)
-        #expect(success.contains("sessionSuspect = false"))
-        #expect(success.contains("needsReauth = false"))
-    }
-
-    @Test("only the user sign-out path clears the key", .needsTheSources)
-    func onlyTheUserPathDeletes() {
-        // The fence in text form: the 401 callback points to markSessionSuspect,
-        // never to logout(). Measured at the source, so that a later
-        // rework does not silently withdraw the rule.
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let file = root.appendingPathComponent("Sources/ViewModels/AuthViewModel.swift")
-        let text = (try? SourceTree.text(file)) ?? ""
-        guard let range = text.range(of: "onUnauthorized = {") else {
-            Issue.record("der 401-Rueckruf wurde umbenannt — Zaun pruefen")
-            return
-        }
-        let handler = text[range.lowerBound...].prefix(400)
-        #expect(handler.contains("markSessionSuspect"))
-        #expect(!handler.contains("logout()"))
+    @Test("a sign-in that worked ends the doubt, also one that already offered a new sign-in")
+    func successfulSignInClearsTheDoubt() async throws {
+        let server = try await ABSLoopback.start(login: .accept("token-new"), libraries: .accept, userId: "u1")
+        defer { server.stop() }
+        let auth = signedIn(to: server.address)
+        // The user is known, so the sign-in does not ask with the stored
+        // access; an answer to that would end the doubt by itself.
+        AppStorageKeys.set("u1", for: AppStorageKeys.absSignedInUser)
+        auth._seedSessionState(rejected: true)
+        try #require(auth.sessionSuspect && auth.needsReauth, "the precondition: the session is in doubt")
+        auth.username = "hoerer"
+        auth.password = "passwort"
+        await auth.connect()
+        #expect(auth.errorMessage == nil, "\(auth.errorMessage ?? "") \(server.diagnosis)")
+        #expect(!server.requests.contains { $0.authorization?.contains("SECRET-TOKEN") == true },
+                "the precondition: no request of the sign-in before ended the doubt")
+        #expect(!auth.sessionSuspect && !auth.needsReauth, "the banner outlived the fresh sign-in")
+        #expect(KeychainStore.load(forKey: KeychainKey.apiToken) == "token-new")
     }
 }
 #endif

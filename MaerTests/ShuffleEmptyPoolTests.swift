@@ -46,102 +46,25 @@ struct ShuffleEmptyPoolTests {
                 == String(localized: "Couldn't load tracks"))
     }
 
-    /// Every shuffle entry in the views, per file and by the form its pool
-    /// takes: `fetched` for a source that turns a failure into an empty
-    /// list, `server` for a music server's songs with their failure mark,
-    /// `of` for a list already in hand, `passed` for a menu item that hands
-    /// on the pool its caller built. A list fetched in place (`of-await`)
-    /// is its own form and stands in no entry: a fetch that swallowed its
-    /// failure reads as empty there. A new entry, or one that changes its
-    /// form, moves a count and is read here with its reason.
-    nonisolated static let entryStock: [String: (count: Int, reason: String)] = [
-        "CatalogSourcePage.swift:fetched": (1, "albumSongs turns a failed release fetch into no songs"),
-        "MusicLibraryPages.swift:fetched": (1, "shuffleLibrarySongItems turns a failed library fetch into no songs"),
-        "MusicLibraryPages.swift:of": (1, "the playable songs of the page, already in hand"),
-        "MusicView.swift:fetched": (1, "CatalogShuffleSongs turns a failed catalogue fetch into no songs"),
-        "MusicView.swift:server": (1, "a server collection's songs with their failure mark"),
-        "MusicView.swift:passed": (1, "the menu item hands on the pool its caller built"),
-        "MusicAlbumView.swift:server": (1, "the album or playlist page's songs with their failure mark"),
-        "PlaylistCard.swift:server": (1, "a server playlist's songs with their failure mark"),
-        "PlaylistCard.swift:of": (1, "a local playlist's entries, already in hand"),
-    ]
-
-    /// The form of each shuffle entry in a text: the entry's line and the
-    /// two after it, up to the first closing brace.
-    nonisolated static func entryForms(in text: String) -> [String] {
-        let lines = SyncContractFenceTests.stripped(text)
-            .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        var forms: [String] = []
-        for (index, line) in lines.enumerated()
-        where line.contains("ShufflePlayButton(") || line.contains("shuffleDraw: {") || line.contains("songs: {") {
-            let window = lines[index..<min(index + 3, lines.count)].joined(separator: "\n")
-            let body = window.range(of: "}").map { String(window[..<$0.upperBound]) } ?? window
-            if body.contains(".fetched(") { forms.append("fetched") }
-            else if body.contains("serverPool(") { forms.append("server") }
-            else if body.contains(".of(await") { forms.append("of-await") }
-            else if body.contains(".of(") { forms.append("of") }
-            else if body.contains("pool: songs") { forms.append("passed") }
-            else { forms.append("unknown") }
-        }
-        return forms
-    }
-
-    @Test("the reader of the shuffle entries recognizes every form, also over two lines, and not in a comment")
-    func theEntryReaderSeesEveryForm() {
-        #expect(Self.entryForms(in: "ShufflePlayButton(playerCoordinator: c, style: .icon) { .fetched(await a()) }") == ["fetched"])
-        #expect(Self.entryForms(in: "ShufflePlayButton(playerCoordinator: c, style: .icon) {\n    await CollectionSongs.serverPool(id)\n}") == ["server"])
-        #expect(Self.entryForms(in: "shuffleDraw: { .of(items) },") == ["of"])
-        #expect(Self.entryForms(in: "shuffleDraw: { .of(await load()) },") == ["of-await"],
-                "a list fetched in place is no list in hand")
-        #expect(Self.entryForms(in: "ShufflePlayButton(playerCoordinator: c, style: .menuItem, pool: songs)\n}") == ["passed"])
-        #expect(Self.entryForms(in: "songs: { .songs(await load()) },") == ["unknown"])
-        #expect(Self.entryForms(in: "// ShufflePlayButton(playerCoordinator: c) { .of(x) }").isEmpty)
-    }
-
-    @Test("every shuffle entry of the views stands with its form in the inventory, in both directions", .needsTheSources)
-    func everyShuffleEntryIsInTheStock() throws {
-        var counts: [String: Int] = [:]
-        let files = SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources/Views"))
-            .filter { $0.pathExtension == "swift" }
-        for file in files {
-            for form in Self.entryForms(in: try SourceTree.text(file)) {
-                counts["\(file.lastPathComponent):\(form)", default: 0] += 1
+    @Test("a music server's songs never fail silently: the pool says that they did not come")
+    func serverSongsNeverFailSilently() async throws {
+        let sub = try await SubsonicStand.start(["getAlbum": #""album": {"id": "a", "name": "A", "song": [{"id": "s1", "title": "One"}]}"#])
+        let jf = try await JellyfinStand.start(["/Users/u/Items": #"{"Items": [{"Id": "s1", "Name": "One"}]}"#])
+        defer { sub.stop(); jf.stop() }
+        let sources: [(any MusicProvider, String, (Bool) -> Void)] = [
+            (sub.provider, "sub:album:a", { sub.block("getAlbum", $0) }),
+            (jf.provider, "jf:album:a", { jf.block("/Users/u/Items", $0) }),
+        ]
+        for (source, album, block) in sources {
+            guard case .songs(let items, _) = await CollectionSongs.serverPool(album, from: source) else {
+                Issue.record("\(album): the precondition, the songs came"); continue
+            }
+            #expect(items.count == 1)
+            block(true)
+            guard case .unavailable = await CollectionSongs.serverPool(album, from: source) else {
+                Issue.record("\(album): a fetch that failed reads as an album without songs"); continue
             }
         }
-        #expect(counts.values.reduce(0, +) >= 9, "the precondition: the reader found the entries: \(counts)")
-        let drift = StockDrift.findings(counts: counts, stock: Self.entryStock.mapValues(\.count))
-        #expect(drift.isEmpty, "a shuffle entry is new, gone or changed its form: \(drift)")
-        #expect(Self.entryStock.values.allSatisfy { !$0.reason.isEmpty })
-        let button = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/ShufflePlayButton.swift"), encoding: .utf8))
-        #expect(button.contains("@Environment(\\.isOnline) private var isOnline"))
-    }
-
-    /// The body of `songItems(forItemId:)` in a provider file.
-    static func songItemsBody(_ path: String) throws -> String {
-        let source = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        let start = try #require(source.range(of: "func songItems(forItemId itemId: String) async -> [LibraryItem] {"))
-        let rest = source[start.upperBound...]
-        // The function ends at the first brace on its own indentation.
-        let end = try #require(rest.range(of: "\n    }\n")).lowerBound
-        return String(rest[..<end])
-    }
-
-    @Test("a music server's songs never fail silently", .needsTheSources)
-    func serverSongsNeverFailSilently() throws {
-        for path in ["Sources/Providers/SubsonicProvider.swift", "Sources/Providers/JellyfinProvider.swift"] {
-            let body = try Self.songItemsBody(path)
-            #expect(body.contains("MusicSongsFailure.log(itemId: itemId, error)"), "\(path): no log line")
-            #expect(!body.contains("try?"), "\(path): a fetch fails silently again")
-        }
-        let button = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/ShufflePlayButton.swift"), encoding: .utf8))
-        #expect(button.contains("await Self.start(pool: pool, isOnline: isOnline, coordinator: playerCoordinator)"))
-        // The reader finds the body and stops at its end.
-        let subsonic = try Self.songItemsBody("Sources/Providers/SubsonicProvider.swift")
-        #expect(subsonic.contains("learnCovers(songs)"))
-        #expect(!subsonic.contains("func "), "the reader ran into the next function")
     }
 }
 #endif

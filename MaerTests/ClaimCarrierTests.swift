@@ -14,7 +14,11 @@ import Foundation
 /// `claims`, a delivery wakes the runner through `onChange`, an orphan
 /// leaves through `remove`. And the key-value store is the one place that
 /// names the store: the runner's file does not.
+@Suite(.ownStores)
 struct ClaimCarrierTests {
+    /// Without the switch the runner neither writes nor polls.
+    init() { AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync) }
+
     @MainActor
     final class RecordingCarrier: ClaimCarrier {
         let name = "fake"
@@ -57,6 +61,8 @@ struct ClaimCarrierTests {
         #expect(carrier.written.last?.released == true)
         #expect(carrier.removed.isEmpty)
 
+        #expect(sync.current?.released == true, "the runner still holds the claim it took back")
+
         // An orphan (a device gone for longer than the window) is removed
         // through the carrier, the own claim never.
         clock += (PlaybackClaimSync.orphanSeconds + 60) * 1000
@@ -70,9 +76,6 @@ struct ClaimCarrierTests {
     /// value changed when the freshness ran out.
     @Test("the hint falls with the freshness without a new claim, within one poll; the state for the takeover stays") @MainActor
     func theHintAgesOutByThePoll() {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
-        #expect(AppStorageKeys.syncAcrossDevicesEnabled, "ohne den Schalter pollt der Laeufer nicht")
         let carrier = RecordingCarrier()
         var clock: Double = 1_000_000
         let sync = PlaybackClaimSync(carrier: carrier, deviceId: { "dev-a" },
@@ -97,24 +100,13 @@ struct ClaimCarrierTests {
         #expect(sync.hint == nil)
     }
 
-    @Test("the fence: only the key carrier names the store", .needsTheSources) @MainActor
-    func onlyTheCarrierNamesTheStore() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let runner = try String(contentsOf: root.appendingPathComponent("Sources/Networking/PlaybackClaimSync.swift"), encoding: .utf8)
-        let code = runner.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
-        for word in ["NSUbiquitousKeyValueStore", "UserChoiceCloudStore", "cloud.", "dictionaryRepresentation", "playbackClaim."] {
-            #expect(!code.contains(word), "the runner names the store: \(word)")
-        }
-        // The key form lives with the carrier.
-        #expect(KeyValueClaimCarrier.key(for: "dev-a") == "playbackClaim.dev-a")
-    }
-
     @Test("the key carrier reads per device") @MainActor
     func keyValueCarrierReadsEveryDevice() {
         let store = InMemoryCloudStore()
         let carrier = KeyValueClaimCarrier(cloud: store)
         carrier.write(PlaybackClaim(deviceId: "dev-a", itemId: "x", t: 1))
         carrier.write(PlaybackClaim(deviceId: "dev-b", itemId: "y", t: 2))
+        #expect(store.dictionaryRepresentation.keys.sorted() == ["playbackClaim.dev-a", "playbackClaim.dev-b"], "one key per device")
         #expect(Set(carrier.claims().map(\.deviceId)) == ["dev-a", "dev-b"])
         carrier.remove(deviceId: "dev-b")
         #expect(Set(carrier.claims().map(\.deviceId)) == ["dev-a"])

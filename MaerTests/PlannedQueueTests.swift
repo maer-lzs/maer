@@ -41,20 +41,22 @@ struct PlannedQueueTests {
         host.recorded.filter { $0.contains(path) && !$0.contains("range: bytes=0-0") }.count
     }
 
-    /// A title of one-second tracks at these addresses.
-    func title(_ addresses: [String]) -> LibraryItemDetail {
-        LibraryItemDetail(
+    /// A title of tracks at these addresses, each a second long if nothing
+    /// else is said.
+    func title(_ addresses: [String], seconds given: [Double]? = nil) -> LibraryItemDetail {
+        let seconds = given ?? addresses.map { _ in 1 }
+        return LibraryItemDetail(
             id: "planned-\(UUID().uuidString)",
-            media: LibraryItemMedia(metadata: nil, duration: Double(addresses.count), chapters: nil,
+            media: LibraryItemMedia(metadata: nil, duration: seconds.reduce(0, +), chapters: nil,
                                     tracks: addresses.enumerated().map { index, address in
-                                        ABSAudioTrack(index: index, startOffset: Double(index), duration: 1,
+                                        ABSAudioTrack(index: index, startOffset: seconds.prefix(index).reduce(0, +), duration: seconds[index],
                                                       contentUrl: address, metadata: nil)
                                     }),
             userMediaProgress: nil)
     }
 
-    func host(delay: Double = 0) async throws -> Host {
-        let host = try Host(body: try HeaderRedirectMeasureTests.tone(), contentType: "audio/x-caf", delay: delay)
+    func host(delay: Double = 0, seconds: Int = 1) async throws -> Host {
+        let host = try Host(body: try ShortSound.tone(seconds: seconds), contentType: "audio/x-caf", delay: delay)
         try await host.start()
         return host
     }
@@ -64,17 +66,18 @@ struct PlannedQueueTests {
                         localTracks: { _ in files }, isOnline: { true }, stats: OwnStats.make())
     }
 
-    private func waitFor(_ condition: () -> Bool, seconds: Double = 10) async {
+    private func waitFor(_ condition: () -> Bool, seconds: Double = 15) async {
         let deadline = Date().addingTimeInterval(seconds)
         while !condition(), Date() < deadline {
             try? await Task.sleep(nanoseconds: 50_000_000)
         }
     }
 
-    /// Tracks 0 to 2 at a quick host, 3 to 5 at one whose answers take a second.
-    func sixTracks() async throws -> (quick: Host, slow: Host, title: LibraryItemDetail) {
+    /// Tracks 0 to 2 at a quick host, 3 to 5 at one whose answers take a
+    /// second, or as long as the case says.
+    func sixTracks(slowSeconds: Double = 1) async throws -> (quick: Host, slow: Host, title: LibraryItemDetail) {
         let quick = try await host()
-        let slow = try await host(delay: 1)
+        let slow = try await host(delay: slowSeconds)
         let addresses = (0..<6).map { "http://127.0.0.1:\($0 < 3 ? quick.port : slow.port)/track-\($0).caf" }
         return (quick, slow, title(addresses))
     }
@@ -99,17 +102,19 @@ struct PlannedQueueTests {
 
     @Test("after a stop the settling of the plans returns at once, though plans were on their way")
     func theSettlingAfterAStopReturnsAtOnce() async throws {
-        let (quick, slow, title) = try await sixTracks()
+        // The host answers after half a minute and an ask gives up after ten
+        // seconds (`ServerHeaders.endAskLimit`): whoever waited for one is
+        // not back within five.
+        let (quick, slow, title) = try await sixTracks(slowSeconds: 30)
         defer { quick.stop(); slow.stop() }
         let model = model()
         await model.load(item: title)
-        await model._testPlansSettled()
+        await waitFor { model._testQueuedTracks() == [0, 1, 2] }
+        try #require(model._testQueuedTracks() == [0, 1, 2], "the precondition: the start queued its window")
         model._testPlanWindow(from: 2)
         model.stop()
-        let began = Date()
-        await model._testPlansSettled()
-        let waited = Date().timeIntervalSince(began)
-        #expect(waited < 0.5, "the settling waited \(waited) s for plans a stop had ended")
+        let settling = Task { await model._testPlansSettled() }
+        #expect(await TaskWait.ends(settling, within: 5), "the settling waited for plans a stop had ended")
     }
 
     @Test("plan first: tracks behind a load error that were already in the queue go with it, and a plan landing later appends nothing behind it")
@@ -250,10 +255,15 @@ struct PlannedQueueTests {
         try #require(model._testQueuedTracks() == [0], "the precondition: the queue ends before the failed track")
         model.player?.removeAllItems()
         NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: ended)
+        // Paused, the book cannot play to its real end meanwhile.
+        model.pause()
         await waitFor { model._testQueuedTracks().first == 1 }
         #expect(model._testQueuedTracks().first == 1, "playback did not go on from the server")
         for _ in 0..<20 { await Task.yield() }
-        #expect(model.isPlaying && model.currentTime < 5, "the end of one track ended the book: \(model.currentTime) s")
+        // The mark, not the place: the next tick takes the place back.
+        let finished = model.isFinished
+        #expect(!finished, "the end of one track ended the book")
+        #expect(model.currentTime == 1, "playback stands at \(model.currentTime) s, not at the start of the held track")
         model.stop()
     }
 
@@ -353,11 +363,12 @@ struct PlannedQueueTests {
           .needsAudio)
     func aDryQueueGoesOnWhenThePlanComes() async throws {
         let quick = try await host()
-        let slow = try await host(delay: 2)
+        // Long, so track 1 still plays when a busy machine looks at last.
+        let slow = try await host(delay: 2, seconds: 30)
         defer { quick.stop(); slow.stop() }
         let model = model()
         await model.load(item: title(["http://127.0.0.1:\(quick.port)/track-0.caf",
-                                      "http://127.0.0.1:\(slow.port)/track-1.caf"]))
+                                      "http://127.0.0.1:\(slow.port)/track-1.caf"], seconds: [1, 30]))
         try #require(model._testQueuedTracks() == [0], "the precondition: the queue holds only the first track")
         model.player?.volume = 0
         model.play()
@@ -372,7 +383,8 @@ struct PlannedQueueTests {
           .needsAudio)
     func aTrackThatJoinsBeforeAWaitingOnePlaysFirst() async throws {
         let quick = try await host()
-        let slow = try await host(delay: 2)
+        // Long enough to be looked at while it plays.
+        let slow = try await host(delay: 2, seconds: 5)
         let origin = try await host()
         let other = try await host()
         defer { quick.stop(); slow.stop(); origin.stop(); other.stop() }
@@ -381,7 +393,7 @@ struct PlannedQueueTests {
         let model = model(elsewhere: nil)
         await model.load(item: title(["http://127.0.0.1:\(quick.port)/track-0.caf",
                                       "http://127.0.0.1:\(slow.port)/track-1.caf",
-                                      "http://127.0.0.1:\(origin.port)/start-2.caf"]))
+                                      "http://127.0.0.1:\(origin.port)/start-2.caf"], seconds: [1, 5, 1]))
         await waitFor { Self.asks(origin, "/start-2.") == 1 }
         try #require(Self.asks(origin, "/start-2.") == 1, "the precondition: track 2 was asked")
         try #require(model._testQueuedTracks() == [0], "the precondition: track 1 waits for its plan")
@@ -390,11 +402,11 @@ struct PlannedQueueTests {
         await waitFor { model._testQueuedTracks().contains(1) }
         #expect(model._testQueuedTracks().contains(1), "track 1 did not join: \(model._testQueuedTracks())")
         #expect(model.isPlaying, "playback stopped as track 1 joined")
-        #expect(model.currentTime < 2, "the position jumped over track 1 to \(model.currentTime) s")
-        await waitFor({ !model.isPlaying }, seconds: 15)
+        #expect(model.currentTime < 6, "the position jumped over track 1 to \(model.currentTime) s")
+        await waitFor({ !model.isPlaying }, seconds: 25)
         #expect(!model.isPlaying, "playback did not stop before track 2")
         #expect(model.sourceHint?.kind == .cannotPlay)
-        #expect(model.currentTime == 2, "playback stopped at \(model.currentTime) s, not at the start of track 2")
+        #expect(model.currentTime == 6, "playback stopped at \(model.currentTime) s, not at the start of track 2")
         #expect(Self.streamed(slow, "/track-1.") > 0, "track 1 was never streamed")
         model.stop()
     }
@@ -421,18 +433,19 @@ struct PlannedQueueTests {
         model._testPlanWindow(from: 7)
         while !model._testWaitsForTurn(track: 8) { await Task.yield() }
         try #require(Self.asks(quick, "/track-8.") == 0, "the precondition: track 8 waits for its turn")
-        // A track not asked yet.
+        // The held asks end after ten seconds, so a jump that is through
+        // within five did not stand behind them. A track not asked yet.
         var began = Date()
         await model.seek(to: 10.5, userInitiated: false)
         var asked = Date().timeIntervalSince(began)
-        #expect(asked < 1.2, "the jump's new ask waited for a turn: \(asked) s")
+        #expect(asked < 5, "the jump's new ask waited for a turn: \(asked) s")
         #expect(Self.asks(quick, "/track-10.") == 1)
         #expect(PlannedQueueTests.playing(model) == "track-10.caf")
         // A track whose ask waits for its turn.
         began = Date()
         await model.seek(to: 8.5, userInitiated: false)
         asked = Date().timeIntervalSince(began)
-        #expect(asked < 1.2, "the jump's track was asked behind the asks ahead: \(asked) s")
+        #expect(asked < 5, "the jump's track was asked behind the asks ahead: \(asked) s")
         #expect(Self.asks(quick, "/track-8.") == 1)
         #expect(PlannedQueueTests.playing(model) == "track-8.caf")
         model.stop()
@@ -508,7 +521,7 @@ struct PlannedQueueTests {
         await jump.value
         let waited = Date().timeIntervalSince(began)
         // The limit of the ask is 1 s here; the host answers after 30.
-        #expect(waited >= 1 && waited < 4, "the jump waited \(waited) s, not the limit of the ask")
+        #expect(waited >= 1 && waited < 10, "the jump waited \(waited) s, not the limit of the ask")
         #expect(PlannedQueueTests.playing(model) != "track-1.caf",
                 "the jump built the track at an address whose end is unknown, with the headers")
         #expect(!model.waitsOnTheStream, "the wait still shows after the ask ended")

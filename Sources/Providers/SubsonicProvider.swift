@@ -17,6 +17,10 @@ import OSLog
 final class SubsonicProvider: AudioProvider, MusicProvider {
     static let shared = SubsonicProvider()
     private init() { reloadConfig() }
+    #if DEBUG
+    /// For witnesses: a provider of their own over a client of their own.
+    init(client: SubsonicClient) { self.client = client }
+    #endif
 
     private var client: SubsonicClient?
 
@@ -749,7 +753,13 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     func album(ofSong songItemId: String) async throws -> LibraryItem? {
         guard let songId = Self.id(songItemId, kind: "song") else { return nil }
         guard let client else { throw SubsonicClient.SubsonicError.network }
-        guard let song = try await client.song(id: songId), let albumId = song.albumId else { return nil }
+        return try await client.song(id: songId).flatMap(Self.album(naming:))
+    }
+
+    /// The album a song names, as far as the song knows it; nil for a song
+    /// without one.
+    static func album(naming song: SubsonicSong) -> LibraryItem? {
+        guard let albumId = song.albumId else { return nil }
         return LibraryItem(
             id: Self.itemId(albumId: albumId),
             media: LibraryItemMedia(

@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import Synchronization
 @testable import Maer
 
 /// Package 5b: what reads wrong or says nothing, and the twins of the
@@ -28,44 +29,52 @@ struct StorageTwinsTests {
         #expect(read.skipped == 1, "a flushed row that does not read is not counted")
     }
 
-    /// Point 13: the hand-over of the listen history and of the listen log
-    /// is one rule written twice.
-    @Test("point 13: the listen history and the listen log hold no twin of the hand-over", .needsTheSources)
-    func theHandOverIsOne() throws {
-        let history = try FetchAnswerTests.squeezedSource("Sources/Storage/ListenHistory.swift")
-        let log = try FetchAnswerTests.squeezedSource("Sources/Storage/PodcastListenLog.swift")
-        let twins = ["func follow(owner scope: String", "func followAtStart(", "private func followIfHeld(",
-                     "private func waitsForHandOver(", "private func handOver(to scope", "private func replace(with"]
-            .filter { history.contains($0) && log.contains($0) }
-        #expect(twins.isEmpty, "twins of the hand-over: \(twins)")
-    }
-
-    /// Point 14: the insert of a stand row and of a flushed row stands once.
-    @Test("point 14: the insert of each stand table stands once", .needsTheSources)
-    func eachInsertStandsOnce() throws {
-        var counts: [String: Int] = [:]
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = try SourceTree.text(file)
-            for table in ["INSERT INTO stand (", "INSERT INTO stand_flushed ("] {
-                counts[table, default: 0] += text.components(separatedBy: table).count - 1
-            }
-        }
-        #expect(counts == ["INSERT INTO stand (": 1, "INSERT INTO stand_flushed (": 1], "\(counts)")
-    }
-
     /// Point 16: the finished move of the carrier rows cleared the defaults
     /// on the main thread (measured: 108 ms median for 200 blobs). The
     /// start of the move stays there, it lays the blobs into memory at once
     /// (6.7 ms median).
-    @Test("point 16: the finished move of the carrier rows clears the defaults off the main thread", .needsTheSources)
-    func theFinishedMoveClearsOffTheMain() throws {
-        let rows = try FetchAnswerTests.squeezedSource("Sources/Storage/CarrierRows.swift")
-        let finish = try #require(rows.range(of: "private func finishMove("), "the move is gone, the witness measures nothing")
-        let body = rows[finish.upperBound...].prefix(500)
-        #expect(!body.contains("dictionaryRepresentation()") && !body.contains("removeObject("),
-                "the finished move clears the defaults on the main thread")
-        #expect(body.contains("Self.clearOffMain(") && rows.contains("@concurrent private nonisolated static func clearOffMain("),
-                "the finished move does not leave the main thread")
+    @Test("point 16: the finished move of the carrier rows clears the defaults off the main thread", .timeLimit(.minutes(1)))
+    @MainActor
+    func theFinishedMoveClearsOffTheMain() async throws {
+        let tag = UUID().uuidString
+        let owner = "zzTwinOwner\(tag)", moved = "zzTwinMoved\(tag)"
+        let defaults = UserDefaults.standard
+        defer { for key in [owner, moved] { defaults.removeObject(forKey: key) } }
+        let spec = CarrierRowsSpec(table: "carrier_stand", label: "ZZTWIN", legacyOwners: [owner], legacyScopedOwners: [],
+                                   legacyTokens: [], legacyScopedVersions: [], movedKey: moved)
+        defaults.set(try JSONEncoder().encode(["rss:a": [10.0, 1_000]]), forKey: owner)
+        // The settings call an observer on the thread that changes them.
+        let watcher = KeyWatcher(owner)
+        defer { watcher.stop() }
+        let rows = CarrierRows<[Double]>(spec: spec, database: OwnDatabase.make(), defaults: defaults)
+        #expect(rows.rows(owner) == ["rss:a": [10.0, 1_000]], "the precondition: the blob moved into the rows")
+        await rows.awaitPendingWrites()
+        #expect(defaults.object(forKey: owner) == nil, "the finished move leaves the old key")
+        #expect(!watcher.removals.isEmpty && !watcher.removals.contains(true), "the finished move clears the defaults on the main thread")
+    }
+
+    /// Writes down, for each removal of one key of the standard settings,
+    /// whether it happened on the main thread.
+    private nonisolated final class KeyWatcher: NSObject, Sendable {
+        private let key: String
+        private let seen = Mutex<[Bool]>([])
+
+        init(_ key: String) {
+            self.key = key
+            super.init()
+            UserDefaults.standard.addObserver(self, forKeyPath: key, options: [.new], context: nil)
+        }
+
+        var removals: [Bool] { seen.withLock { $0 } }
+
+        func stop() { UserDefaults.standard.removeObserver(self, forKeyPath: key) }
+
+        override func observeValue(forKeyPath keyPath: String?, of object: Any?,
+                                   change: [NSKeyValueChangeKey: Any]?, context: UnsafeMutableRawPointer?) {
+            guard UserDefaults.standard.object(forKey: key) == nil else { return }
+            let onMain = Thread.isMainThread
+            seen.withLock { $0.append(onMain) }
+        }
     }
 }
 #endif

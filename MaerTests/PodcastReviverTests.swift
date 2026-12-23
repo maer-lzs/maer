@@ -47,11 +47,11 @@ import Foundation
     /// newer-wins rule handles it. The fix is that re-pushes now CARRY their
     /// honest (old) timestamp instead of the push moment.
     @Test func anHonestlyStampedOldPositionLosesToTheYoungerFinishedMark() {
-        let finishedAtMs: Double = 2_000_000
-        let oldPositionTs: Double = 1_000_000
-        // The pull's adoption gate is `tsMs > localTs` (GPodderSync). With the
-        // event's own stamp, the old action no longer clears it.
-        #expect(!(oldPositionTs > finishedAtMs))
+        let finished: [Double] = [1800, 2_000_000, 1800]
+        #expect(GPodderMergePath.of(local: finished, serverTsMs: 1_000_000, serverTotal: 1800) == nil)
+        #expect(GPodderMergePath.of(local: finished, serverTsMs: 2_000_000, serverTotal: 1800) == nil,
+                "the own mark came back from the server and was adopted")
+        #expect(GPodderMergePath.of(local: finished, serverTsMs: 2_000_001, serverTotal: 1800) == .adopt)
     }
 }
 #endif

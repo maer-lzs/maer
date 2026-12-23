@@ -143,17 +143,8 @@ struct ChapterEntryChainFenceTests {
         SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
     }
 
-    @Test("only the end of a range puts a follower in; a jump out of the chapter does not, and the open plays the chapter the rule names", .needsTheSources)
+    @Test("a follower is made in one place, the queue", .needsTheSources)
     func theFollowerComesOnlyAtTheEnd() throws {
-        let coordinator = try Self.code("Sources/ViewModels/PlayerCoordinator.swift")
-        let ended = try #require(ABSPodcastRefreshTests.body(of: "private func chapterRangeEnded(", in: coordinator))
-        #expect(ended.contains("orders.chapterEnded("), "the end of a chapter does not ask for its follower")
-        let watch = try #require(ABSPodcastRefreshTests.body(of: "private func watchEntry(", in: coordinator))
-        let leave = try #require(watch.range(of: "onLeave:")).upperBound
-        let end = try #require(watch.range(of: "onEnd:")).lowerBound
-        #expect(!watch[leave..<end].contains("chapterEnded("), "a jump out of the chapter put a follower in")
-        let open = try #require(ABSPodcastRefreshTests.body(of: "private func openChapter(", in: coordinator))
-        #expect(open.contains("ChapterEntryRules.playChapter("), "the open plays the stored chapter, not the one the rule names")
         var asking: [String] = []
         for url in SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources")) where url.pathExtension == "swift" {
             let path = SourceTree.relativePath(of: url)
@@ -162,20 +153,6 @@ struct ChapterEntryChainFenceTests {
             }
         }
         #expect(asking == ["Sources/Providers/PlayQueue.swift"], "a follower is made here: \(asking)")
-    }
-
-    @Test("the book's card offers a chapter under the decided words, in English and German", .needsTheSources)
-    func theMenuSaysTheDecidedWords() throws {
-        let button = try Self.code("Sources/Views/ChapterChainButton.swift")
-        #expect(button.contains("ChapterEntryRules.offersChain("), "the button offers the chapter without the rule")
-        #expect(button.contains("\"Add Chapter\""), "the button does not say the decided words")
-        let catalog = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"), encoding: .utf8)
-        let parsed = try JSONSerialization.jsonObject(with: Data(catalog.utf8))
-        let json = try #require(parsed as? [String: Any])
-        let strings = try #require(json["strings"] as? [String: Any])
-        let entry = try #require(strings["Add Chapter"] as? [String: Any], "the words are not in the catalogue")
-        let german = ((entry["localizations"] as? [String: Any])?["de"] as? [String: Any])?["stringUnit"] as? [String: Any]
-        #expect(german?["value"] as? String == "Kapitel hinzufügen")
     }
 }
 #endif

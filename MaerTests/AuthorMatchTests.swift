@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
 @testable import Maer
 
 /// An author hit in search opens the books of that author. The field it
@@ -42,18 +43,25 @@ struct AuthorMatchTests {
         #expect(!AuthorMatch.field("Tolkien", names: "."), "punctuation alone names nobody")
     }
 
-    @Test("The author hit carries the route of the library, no route of its own from the search", .needsTheSources)
-    func searchPushesTheLibraryRoute() throws {
-        let text = try String(contentsOf: URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/Views/SearchScreen.swift"), encoding: .utf8)
-        let code = text.split(separator: "\n")
-            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-            .joined(separator: "\n")
-        // The library's route, opened so the search comes back (`SearchReturn`).
-        #expect(code.contains("onOpenLibraryPage(.author("))
-        #expect(code.contains("onOpenLibraryPage(.series("))
-        #expect(!code.contains("pushEntries("), "the search's own drill for a hit is gone")
+    @Test("An author and a series hit open their page of the library, every other hit goes to the caller", .ownStores)
+    @MainActor func searchPushesTheLibraryRoute() {
+        var pages: [LibraryListRoute] = []
+        var opened: [String] = []
+        let screen = SearchScreen(
+            libraryViewModel: LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make()),
+            model: GlobalSearchModel(providers: { [] }, catalog: { _, _ in [] }),
+            playerCoordinator: CoordinatorRig.make(provider: MockProvider()),
+            scope: .constant(.library),
+            onOpen: { opened.append($0.id) },
+            onOpenLibraryPage: { pages.append($0) })
+        screen.choose(SearchResult(id: "author:Tolkien", kind: .author, title: "J. R. R. Tolkien"))
+        screen.choose(SearchResult(id: "series:Ring", kind: .series, title: "Der Herr der Ringe"))
+        #expect(pages == [.author("J. R. R. Tolkien"), .series("Der Herr der Ringe")])
+        #expect(opened.isEmpty)
+        let others = SearchResult.Kind.allCases.filter { $0 != .author && $0 != .series }
+        for kind in others { screen.choose(SearchResult(id: kind.rawValue, kind: kind, title: "T")) }
+        #expect(opened == others.map(\.rawValue))
+        #expect(pages.count == 2, "a hit of another kind opens a page of the library")
     }
 }
 #endif

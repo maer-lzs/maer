@@ -25,11 +25,19 @@ struct SongsFailureNoteTests {
         #expect(!fine.failed)
     }
 
-    @Test("the pool reads its own note, no shared mark is left", .needsTheSources)
-    func thePoolReadsItsNote() throws {
-        let songs = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/CollectionSongs.swift"))
-        #expect(songs.contains("MusicSongsFailure.$note.withValue(note)"))
-        #expect(!songs.contains("MusicSongsFailure.take("))
+    /// One album fetched twice at once, from a server that refuses and one
+    /// that answers.
+    @Test("the pool reads the note of its own fetch")
+    func thePoolReadsItsNote() async throws {
+        let fine = try await SubsonicStand.start(["getAlbum": #""album": {"id": "a", "name": "A", "song": [{"id": "s1", "title": "One"}]}"#])
+        let refusing = try await SubsonicStand.start()
+        defer { fine.stop(); refusing.stop() }
+        refusing.block("getAlbum")
+        async let good = CollectionSongs.serverPool("sub:album:a", from: fine.provider)
+        async let bad = CollectionSongs.serverPool("sub:album:a", from: refusing.provider)
+        let answers = await (good, bad)
+        guard case .songs = answers.0 else { Issue.record("the songs that came say they did not"); return }
+        guard case .unavailable = answers.1 else { Issue.record("the failure is not in the pool"); return }
     }
 }
 #endif

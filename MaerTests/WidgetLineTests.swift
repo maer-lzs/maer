@@ -136,6 +136,7 @@ struct WidgetLineTests {
     /// own queue after start.
     nonisolated final class EndlessHost: @unchecked Sendable {
         private let listener: NWListener
+        private let open = OpenConnections()
         private let chunk: Data
         private(set) var port: UInt16 = 0
 
@@ -161,9 +162,13 @@ struct WidgetLineTests {
             }
         }
 
-        func stop() { listener.cancel() }
+        func stop() {
+            listener.cancel()
+            open.end()
+        }
 
         private func serve(_ connection: NWConnection) {
+            open.hold(connection)
             connection.start(queue: .global())
             connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [self] _, _, _, _ in
                 let header = "HTTP/1.0 200 OK\r\nContent-Type: audio/aac\r\nCache-Control: no-cache\r\n\r\n"
@@ -183,18 +188,6 @@ struct WidgetLineTests {
                 }
             })
         }
-    }
-
-    /// The description in the widget gallery and in "Edit Widget": the
-    /// English key says "tap", the German value says it the same way.
-    @Test("the description of Continue Listening: with a tap, in the widget and in the catalog", .needsTheSources)
-    func theDescriptionSaysOneTap() throws {
-        let widget = try FetchAnswerTests.squeezedSource("LiveActivityWidget/ContinueListeningWidget.swift")
-        #expect(widget.contains(".description(\"The last thing you played, one tap away.\")"))
-        let catalog = try StringCatalogOrderTests.entries()
-        let german = ((catalog["The last thing you played, one tap away."]?["localizations"] as? [String: Any])?["de"]
-            as? [String: Any])?["stringUnit"] as? [String: Any]
-        #expect(german?["value"] as? String == "Das zuletzt Gehörte, mit einem Tippen.")
     }
 
     /// Half a second of tone as AAC in ADTS frames, the form a station

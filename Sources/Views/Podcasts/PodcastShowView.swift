@@ -108,22 +108,9 @@ struct PodcastShowView: View {
 
     /// The show as the SUBSCRIPTION stores know it. Looked up per render, so
     /// subscribing on this page switches the state without a new push.
-    ///
-    /// A show handed in BY VALUE ends the search: it came from a store, and
-    /// the stores load asynchronously. Without that last step a page opened
-    /// during a cold start would find empty stores, read itself as browsed and
-    /// offer subscribing to a show that is already subscribed.
     private var storedShow: PodcastShow? {
-        if let id = seedShow?.id, ItemNamespace.isABSPodcast(id) {
-            return absPodcast.shows.first { $0.id == id } ?? seedShow
-        }
-        if let found = subs.shows.first(where: {
-            PodcastIdentity.normalizeFeedURL($0.feedURL) == normalizedFeed
-        }) { return found }
-        if let found = absPodcast.shows.first(where: {
-            PodcastIdentity.normalizeFeedURL($0.feedURL) == normalizedFeed
-        }) { return found }
-        return seedShow
+        PodcastShowSources.stored(seed: seedShow, normalizedFeed: normalizedFeed,
+                                  subscribed: subs.shows, absShows: absPodcast.shows)
     }
 
     private var mode: PodcastShowMode { storedShow != nil ? .subscribed : .browsed }

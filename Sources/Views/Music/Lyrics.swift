@@ -90,7 +90,22 @@ nonisolated enum LyricsParser {
 @MainActor
 final class LyricsService: ObservableObject {
     static let shared = LyricsService()
-    private init() {}
+
+    /// Asks the song's own server, by the item id and the server's song id.
+    private let askServer: @MainActor (_ itemId: String, _ songId: String) async -> SongLyrics?
+    private let isConnected: @MainActor () -> Bool
+    /// The folder of the kept answers; nil is the app's.
+    private let folder: URL?
+
+    init(askServer: @escaping @MainActor (_ itemId: String, _ songId: String) async -> SongLyrics? = { itemId, songId in
+             await AppSession.shared.musicProvider(for: itemId).lyrics(songId: songId)
+         },
+         isConnected: @escaping @MainActor () -> Bool = { NetworkMonitor.shared.isConnected },
+         folder: URL? = nil) {
+        self.askServer = askServer
+        self.isConnected = isConnected
+        self.folder = folder
+    }
 
     private var memory: [String: SongLyrics?] = [:]
 
@@ -135,7 +150,7 @@ final class LyricsService: ObservableObject {
 
         // Disk cache (positive AND negative). Off-main decode.
         let key = PodcastIdentity.stableHash("lyrics:\(songId)")
-        let file = Self.cacheDir.appendingPathComponent("\(key).json")
+        let file = (folder ?? Self.cacheDir).appendingPathComponent("\(key).json")
         // detached because the cache read is disk work off the MainActor
         if let entry = await Task.detached(priority: .userInitiated, operation: { () -> CacheEntry? in
             guard let data = try? Data(contentsOf: file) else { return nil }
@@ -150,7 +165,7 @@ final class LyricsService: ObservableObject {
 
         // 1. The song's own server. Already mapped to SongLyrics at the
         // provider boundary (stage 1½).
-        var result = await AppSession.shared.musicProvider(for: itemId).lyrics(songId: songId)
+        var result = await askServer(itemId, songId)
         // The provider swallows its own failure (`try?` at the boundary),
         // so this side cannot yet tell "the server says none" from "the
         // server did not answer". Named as the remaining half, not
@@ -162,7 +177,7 @@ final class LyricsService: ObservableObject {
         // 2. LRCLIB fallback. Only online, only when enabled (opt-out toggle).
         if result != nil {
             outcomes.append(.notAsked)
-        } else if !NetworkMonitor.shared.isConnected {
+        } else if !isConnected() {
             // Nobody could be asked. A round without a question has no
             // answer to write down.
             outcomes.append(.failed)

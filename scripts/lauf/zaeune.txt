@@ -1,12 +1,6 @@
-# The fences: suites that read the whole source or the tests and hold a rule
-# for every file. They run with every selection. One test file per line.
-ConcurrencyFenceTests
-ExpectationFormFenceTests
-ExternalSourcesWitnessFenceTests
+# The fences of the app's tests that run with every selection although no
+# search finds them: they hold a rule for every file and need the app. The
+# fences over the text alone lie in tools/fences and run before every run.
+# One test file per line.
 IdFormHoldTests
 PerfSignpostFenceTests
-ProjectFileIntegrityTests
-PublicReadmeFenceTests
-RelativePathFenceTests
-ServerAnswersFenceTests
-StockReasonFenceTests

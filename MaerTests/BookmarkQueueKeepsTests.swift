@@ -10,6 +10,7 @@ import Testing
 
 /// The queue of bookmarks keeps what it holds: a write that does not
 /// encode writes nothing, and a bookmark shows once.
+@MainActor
 struct BookmarkQueueKeepsTests {
     @Test("a bookmark refused and still waiting shows once")
     func aBookmarkShowsOnce() {
@@ -20,10 +21,15 @@ struct BookmarkQueueKeepsTests {
         #expect(BookmarkQueue.shown(cached: [], pending: [other], refused: [made], itemId: "b").count == 2)
     }
 
-    @Test("the queue never writes the result of an encode that did not succeed", .needsTheSources)
-    func noFailedEncodeIsWritten() throws {
-        let text = try FetchAnswerTests.squeezedSource("Sources/Networking/BookmarkQueue.swift")
-        #expect(!text.contains("AppStorageKeys.set(try?"), "a failed encode writes nil and empties the stored list")
+    @Test("a bookmark that does not encode leaves the stored queue as it stands")
+    func noFailedEncodeIsWritten() {
+        let rig = OwnBookmarkQueue()
+        defer { rig.remove() }
+        let kept = BookmarkQueue.Operation.create(itemId: "b", time: 10, title: "kept")
+        rig.queue.enqueue(kept)
+        // JSON has no form for a time that is no number.
+        rig.queue.enqueue(.create(itemId: "b", time: .nan, title: "broken"))
+        #expect(rig.queue.pendingOps() == [kept], "a failed encode emptied the stored queue")
     }
 }
 #endif

@@ -65,27 +65,23 @@ struct AppRowsPageTests {
         #expect(defaults.object(forKey: AppStorageKeys.rowHomeDiscoverBooksVisible) as? Bool == true, "a set key was overwritten")
     }
 
-    @Test("every row has a write path, and Start Classical follows its own row", .needsTheSources)
-    func oneWritePathAndTheClassicalHalfFollowsItsRow() throws {
-        let settings = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/SettingsView.swift"), encoding: .utf8))
-        #expect(!settings.contains("isOn: $homeRecommendations"), "a second switch writes the row past the cleanup rule")
-        #expect(settings.contains("AppRows.setVisible(row, newValue)"))
-        let keys = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/AppStorageKeys.swift"), encoding: .utf8))
-        let classical = try #require(functionBody(of: "static var freeClassicalActive: Bool {", in: keys))
-        #expect(classical.contains("home.discoverMusic") && !classical.contains("shellac"),
-                "the classical half of Start hangs on the music tab's old records")
-        let home = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/HomeView.swift"), encoding: .utf8))
-        #expect(home.contains("if rediscoverRowVisible { rediscoverSection }"))
+    @Test("the classical half of Start follows its own row and the archive, not the music tab's old records")
+    func theClassicalHalfFollowsItsRow() throws {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let row = try #require(AppRows.row(key: "home.discoverMusic")?.storageKey)
+        #expect(AppStorageKeys.freeClassicalActive(in: own.defaults))
+        own.defaults.set(false, forKey: AppStorageKeys.shellacRowsEnabled)
+        #expect(AppStorageKeys.freeClassicalActive(in: own.defaults), "it hangs on the music tab's old records")
+        own.defaults.set(false, forKey: row)
+        #expect(!AppStorageKeys.freeClassicalActive(in: own.defaults), "it stands past its own row")
+        own.defaults.set(true, forKey: row)
+        own.defaults.set(false, forKey: ExternalSources.internetArchive.storageKey)
+        #expect(!AppStorageKeys.freeClassicalActive(in: own.defaults), "it asks a source that is off")
     }
 
-    @Test("both Recommended name every source that their stock can ask", .needsTheSources)
+    @Test("both Recommended name every source that their stock can ask")
     func bothRecommendedRowsNameEveryDirectory() throws {
-        let store = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/PodcastRecommendationsStore.swift"), encoding: .utf8))
-        #expect(store.contains("PodcastDirectorySelection.directory()"), "the pool left the one selection")
         for key in ["home.recommendations", "podcasts.recommended"] {
             let row = try #require(AppRows.row(key: key))
             #expect(Set(row.sourceKeys) == ["appleCatalog", "podcastIndex"], "\(key) declares \(row.sourceKeys)")
@@ -101,51 +97,29 @@ struct AppRowsPageTests {
         #expect(AppRows.unsourcedTitles(row, podcastIndexConfigured: true, isAllowed: { $0 == "podcastIndex" }) == nil)
     }
 
-    @Test("without a sign-in the switch of the catalog holds the embedded page", .needsTheSources)
-    func theEmbeddedCatalogFollowsTheRowSwitch() throws {
-        let code = StockDriftTests.squeezed(SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/LibraryView.swift"), encoding: .utf8)))
-        #expect(code.components(separatedBy: "embedded:true").count == 2, "a second embedded catalog page")
-        #expect(code.contains("ifcatalogRowVisible{OpenCatalogsHeading()FreeAudiobooksPage(playerCoordinator:playerCoordinator,embedded:true)"),
-                "the page without sign in stands past the row switch")
-        #expect(code.contains("@AppStorage(AppStorageKeys.freeAudiobooksEnabled)privatevarcatalogRowVisible"))
+    @Test("the switch of the catalog row holds the tab's offer in both forms; only the one row hides with its last source")
+    func theEmbeddedCatalogFollowsTheRowSwitch() {
+        for form in [TabBrowse.Form.row, .sections] {
+            #expect(TabBrowse.showsBooksOffer(form, rowVisible: true, anySourceActive: true))
+            #expect(!TabBrowse.showsBooksOffer(form, rowVisible: false, anySourceActive: true), "\(form) stands past the row switch")
+        }
+        #expect(!TabBrowse.showsBooksOffer(.row, rowVisible: true, anySourceActive: false))
+        #expect(TabBrowse.showsBooksOffer(.sections, rowVisible: true, anySourceActive: false))
     }
 
-    @Test("the chart row has its own source and its own switch, hidden it does not ask", .needsTheSources)
+    @Test("the chart row has its own source and its own switch, hidden it does not ask")
     func theChartRowStandsUnderItsOwnSwitch() throws {
         let row = try #require(AppRows.row(key: "books.charts"))
         #expect(row.sourceKeys == ["appleCatalog"])
         #expect(row.storageKey == AppStorageKeys.rowBooksChartsVisible)
         let catalog = try #require(AppRows.row(key: "books.catalog"))
         #expect(!catalog.sourceKeys.contains("appleCatalog"), "the catalog row counts as carried by Apple alone")
-        let page = StockDriftTests.squeezed(SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/FreeAudiobooksPage.swift"), encoding: .utf8)))
-        #expect(page.contains("ifAppStorageKeys.appleCatalogEnabledValue&&chartsRowVisible{chartsSection}"),
-                "the chart row is drawn past its switch")
-        #expect(page.contains("guardAppStorageKeys.appleCatalogEnabledValue,chartsRowVisibleelse{"),
-                "a hidden chart row still asks Apple")
-        #expect(page.components(separatedBy: ".task(id:ChartsLoad(chip:selectedChip,visible:chartsRowVisible))").count == 3,
-                "showing the row again does not load its charts")
-    }
-
-    @Test("the logo diagnostic exists only in the development build", .needsTheSources)
-    func theLogoDiagnosisIsDebugOnly() throws {
-        let code = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Radio/RadioView.swift"), encoding: .utf8)
-        #expect(Self.namesOutsideDebug("logoDiagnosisSection", in: code) == 0, "the diagnosis reaches a release build")
-        #expect(Self.namesOutsideDebug("x", in: "#if DEBUG\nx\n#endif\nx") == 1)
-    }
-
-    /// Lines naming `token` that stand outside an `#if DEBUG` block.
-    nonisolated static func namesOutsideDebug(_ token: String, in code: String) -> Int {
-        var depth = 0
-        var count = 0
-        for line in code.split(separator: "\n", omittingEmptySubsequences: false) {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("#if DEBUG") { depth += 1; continue }
-            if trimmed.hasPrefix("#endif"), depth > 0 { depth -= 1; continue }
-            if depth == 0, !trimmed.hasPrefix("//"), trimmed.contains(token) { count += 1 }
-        }
-        return count
+        #expect(ChartsLoad.stands(appleActive: true, rowVisible: true))
+        #expect(!ChartsLoad.stands(appleActive: false, rowVisible: true), "the row asks a catalog that is off")
+        #expect(!ChartsLoad.stands(appleActive: true, rowVisible: false), "a hidden row is drawn and asks")
+        // The load hangs on both, so a row shown again loads its charts.
+        #expect(ChartsLoad(chip: "de", visible: true) != ChartsLoad(chip: "de", visible: false))
+        #expect(ChartsLoad(chip: "de", visible: true) != ChartsLoad(chip: "en", visible: true))
     }
 }
 #endif

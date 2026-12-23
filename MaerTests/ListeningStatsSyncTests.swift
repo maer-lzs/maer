@@ -185,7 +185,7 @@ struct ListeningStatsSyncTests {
     /// after the last publish), the own pot 1200. The pot is shown; sixty
     /// seconds of listening and a save later the row stands at 2460, not at
     /// the pot plus the session and not at the session alone.
-    @Test("Tables unreadable at start, 2400 on disk, pot 1200, 60 s played: after the save the row is not below 2400")
+    @Test("Tables unreadable at start, 2400 on disk, pot 1200, 60 s played: after the save the row is not below 2400", .ownStores)
     func aSaveOverUnreadRowsNeverLowersThem() async throws {
         let path = FileManager.default.temporaryDirectory.appendingPathComponent("w80b-\(UUID().uuidString).sqlite").path
         defer { for suffix in ["", "-wal", "-shm"] { try? FileManager.default.removeItem(atPath: path + suffix) } }
@@ -197,8 +197,6 @@ struct ListeningStatsSyncTests {
         let carrier = KeyValueStatsCarrier(store: InMemoryCloudStore())
         carrier.publish(ListeningStatsData(secondsPerDay: [:], secondsPerItem: [item: 1200]),
                         deviceId: SyncHistoryStore.deviceId, by: "witness")
-        let restore = SyncSwitchProbe.armOn()
-        defer { restore() }
         let stats = ListeningStatsStore.testFailingStart(carrier: carrier, database: database, history: RecordingHistory())
         stats.start()
         #expect(stats.seconds(forItemId: item) == 1200, "the precondition: the pot was adopted for the display")

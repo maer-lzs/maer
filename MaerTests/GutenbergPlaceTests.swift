@@ -11,7 +11,9 @@ import Foundation
 /// While the durations of a Gutenberg work are estimated, the player keeps
 /// the part and the place in it on this device, never as a stand that
 /// travels; it reads the real durations again at the next occasion; and a
-/// download keeps only real durations.
+/// download keeps only real durations. Every case has a source, settings and
+/// stands of its own.
+@Suite(.ownStores)
 @MainActor
 struct GutenbergPlaceTests {
     /// Part one and three seconds, eleven parts of 500 seconds at 32 kbit/s:
@@ -22,85 +24,99 @@ struct GutenbergPlaceTests {
     /// three to eleven; held, it ends only when the witness opens it.
     static let behindFrom = 3
 
-    /// The reads of one witness, handed out before the helper waits, so a
-    /// watchdog opens its own gate and never one of a case running beside it.
-    final class HeldReads {
-        var reads: GutenbergFirstSoundTests.Reads?
-    }
+    /// The numbers handed out so far. The word that the durations came
+    /// reaches every player of the process by its id, so no two cases share one.
+    private static var lastNumber = 950_000
 
-    static func playerWithEstimates(failFrom: Int? = nil, kbps: [Int: Double] = [:], holdBehind: Bool = false,
-                                    number drawn: Int? = nil, held: HeldReads? = nil)
-        async throws -> (PlayerViewModel, String, GutenbergFirstSoundTests.Reads, EstimatedPlace) {
-        let number = drawn ?? 950_000 + Int.random(in: 1...9_999)
-        let id = FreeCatalog.gutenbergPrefix + String(number)
-        // A stand an earlier witness left under the same number would make
-        // the detail a start inside the book: the number starts empty.
-        ListeningStore.clearBackup(id)
-        let (works, reads, _) = GutenbergFirstSoundTests.works(number, sizes: sizes, kbps: kbps, failFrom: failFrom,
-                                                               holdFrom: holdBehind ? behindFrom : nil)
-        held?.reads = reads
-        let detail = try await FreeCatalogProvider.shared.gutenbergDetail(itemId: id, works: works)
-        let places = EstimatedPlace(database: nil)
-        let player = PlayerViewModel(provider: FreeCatalogProvider.shared, localTracks: { _ in [:] }, isOnline: { true },
-                                     estimatedPlaces: places, stats: OwnStats.make())
-        await player.load(item: detail)
-        return (player, id, reads, places)
-    }
+    /// One work with estimated durations, its source and the player that loaded it.
+    @MainActor
+    struct Playing {
+        let own: OwnFolder
+        let settings: OwnDefaults
+        let provider: FreeCatalogProvider
+        let id: String
+        let reads: GutenbergFirstSoundTests.Reads
+        let places: EstimatedPlace
+        let player: PlayerViewModel
 
-    /// Waits up to two seconds for a stand to be allowed.
-    static func awaitAllowed(_ id: String) async -> Bool {
-        for _ in 0..<100 {
-            if StandWrite.allowed(itemId: id, provider: FreeCatalogProvider.shared) { return true }
-            try? await Task.sleep(for: .milliseconds(20))
+        /// The gate opened, the player stopped, the files gone.
+        func end() {
+            reads.open()
+            player.stop()
+            settings.remove()
+            own.remove()
         }
-        return false
+
+        /// The durations count as real.
+        var isReal: Bool { StandWrite.allowed(itemId: id, provider: provider) }
+
+        /// The next start: another player over the same places.
+        func again() async throws -> PlayerViewModel {
+            let next = GutenbergPlaceTests.player(provider, places)
+            await next.load(item: try await provider.fetchItemDetail(itemId: id))
+            OnThisMachine.holds(next)
+            return next
+        }
     }
 
-    @Test("the witnesses' gate: while it is closed the read behind does not end and the durations stay estimated; opened, they become real",
-          .timeLimit(.minutes(1)))
+    private static func player(_ provider: FreeCatalogProvider, _ places: EstimatedPlace) -> PlayerViewModel {
+        PlayerViewModel(provider: provider, localTracks: { _ in [:] }, isOnline: { true }, estimatedPlaces: places, stats: OwnStats.make())
+    }
+
+    /// Its parts lie at the held host, its cover nowhere: the case carries `.heldTrack`.
+    static func playing(failFrom: Int? = nil, kbps: [Int: Double] = [:], holdBehind: Bool = false) async throws -> Playing {
+        lastNumber += 1
+        let id = FreeCatalog.gutenbergPrefix + String(lastNumber)
+        let (works, reads, settings) = Self.parts(lastNumber, kbps: kbps, failFrom: failFrom, holdFrom: holdBehind ? behindFrom : nil,
+                                                     at: try HeldTrack.folder())
+        let own = try OwnFolder()
+        let provider = FreeCatalogProvider(ablage: Ablage(directory: own.url))
+        GutenbergFirstSoundTests.giveNoCover(lastNumber, in: provider)
+        let detail = try await provider.gutenbergDetail(itemId: id, works: works)
+        let places = EstimatedPlace(database: nil)
+        let player = Self.player(provider, places)
+        await player.load(item: detail)
+        OnThisMachine.holds(player)
+        return Playing(own: own, settings: settings, provider: provider, id: id, reads: reads, places: places, player: player)
+    }
+
+    /// The works of one number whose durations come from their sizes.
+    private static func parts(_ number: Int, kbps: [Int: Double], failFrom: Int?, holdFrom: Int?, at: String)
+        -> (GutenbergWorks, GutenbergFirstSoundTests.Reads, OwnDefaults) {
+        let reads = GutenbergFirstSoundTests.Reads()
+        reads.kbps = kbps
+        reads.failFrom = failFrom
+        reads.holdFrom = holdFrom
+        for (index, size) in sizes.enumerated() { reads.sizes[String(format: "\(number)-%03d.mp3", index)] = size }
+        let data = GutenbergFirstSoundTests.record(number, sizes: sizes, at: at)
+        let settings = OwnDefaults()
+        let works = GutenbergWorks(wire: GutenbergWorks.Wire(record: { _ in (data, 200) }, duration: { await reads.read($0) }),
+                                   suiteName: settings.suite)
+        return (works, reads, settings)
+    }
+
+    @Test("the gate of these cases: while it is closed the read behind does not end and the durations stay estimated; opened, they become real",
+          .heldTrack, .timeLimit(.minutes(1)))
     func theHeldReadBehindKeepsTheEstimates() async throws {
-        let (player, id, reads, _) = try await Self.playerWithEstimates(holdBehind: true)
-        defer { reads.open(); player.stop() }
+        let work = try await Self.playing(holdBehind: true)
+        defer { work.end() }
         // A read behind stands at the closed gate and cannot end; only then
         // is the gate of the stands read.
-        for await _ in reads.atTheGate.stream { break }
-        #expect(!StandWrite.allowed(itemId: id, provider: FreeCatalogProvider.shared),
-                "the read behind ended while its gate was closed")
-        reads.open()
-        #expect(await Self.awaitAllowed(id), "the opened gate gave no real durations")
+        for await _ in work.reads.atTheGate.stream { break }
+        #expect(!work.isReal, "the read behind ended while its gate was closed")
+        work.reads.open()
+        await eventually("the opened gate gives real durations") { work.isReal }
     }
 
-    @Test("a stand an earlier run left under the drawn number does not hold the gated load behind its own gate")
-    func aLeftStandDoesNotHoldTheGate() async throws {
-        let number = 950_000 + Int.random(in: 1...9_999)
-        let id = FreeCatalog.gutenbergPrefix + String(number)
-        // A stand under the number makes the detail a start inside the book,
-        // which reads every duration itself, behind the gate.
-        ListeningStore.record(id, position: 100, duration: 5_560, atMs: Date().timeIntervalSince1970 * 1000)
-        defer { ListeningStore.clearBackup(id) }
-        let started = Date()
-        var returned = false
-        let held = HeldReads()
-        let watchdog = Task { @MainActor in
-            try? await Task.sleep(for: .seconds(5))
-            if !returned { held.reads?.open() }
-        }
-        let (player, _, reads, _) = try await Self.playerWithEstimates(holdBehind: true, number: number, held: held)
-        returned = true
-        watchdog.cancel()
-        defer { reads.open(); player.stop() }
-        #expect(Date().timeIntervalSince(started) < 4, "the gated load waited behind its own gate")
-    }
-
-    @Test("the app is right: with the real durations read before the halt, the halt writes a stand and keeps no place")
+    @Test("with the real durations read before the halt, the halt writes a stand and keeps no place", .heldTrack)
     func realDurationsBeforeTheHaltWriteAStand() async throws {
-        let (player, id, _, places) = try await Self.playerWithEstimates()
-        defer { player.stop() }
-        try #require(await Self.awaitAllowed(id), "the precondition: the read behind ended")
-        await player.seek(to: 2_090.44)
-        player.recordHaltStand()
-        #expect(ListeningStore.position(id) != nil, "real durations and no stand")
-        #expect(places.place(id) == nil, "a place kept beside real durations")
+        let work = try await Self.playing()
+        defer { work.end() }
+        try #require(await eventually("the read behind ends") { work.isReal })
+        await work.player.seek(to: 2_090.44)
+        work.player.recordHaltStand()
+        #expect(ListeningStore.position(work.id) != nil, "real durations and no stand")
+        #expect(work.places.place(work.id) == nil, "a place kept beside real durations")
     }
 
     @Test("the rule: the place in a part is the start of the part plus the time in it")
@@ -112,114 +128,108 @@ struct GutenbergPlaceTests {
         #expect(EstimatedPlace.position(of: .init(track: 9, offset: 30), tracks: tracks) == 0, "a part that is not there starts the book")
     }
 
-    @Test("estimated durations: the halt writes no stand, but keeps the part and the place in it on this device")
+    @Test("estimated durations: the halt writes no stand, but keeps the part and the place in it on this device", .heldTrack)
     func halt() async throws {
-        let (player, id, reads, places) = try await Self.playerWithEstimates(holdBehind: true)
-        defer { reads.open() }
-        #expect(player.durationsEstimated, "the precondition: estimated")
-        await player.seek(to: 2_090.44)
-        player.recordHaltStand()
-        #expect(ListeningStore.position(id) == nil, "a stand from estimated durations")
-        let place = try #require(places.place(id), "the place was not kept")
+        let work = try await Self.playing(holdBehind: true)
+        defer { work.end() }
+        #expect(work.player.durationsEstimated, "the precondition: estimated")
+        await work.player.seek(to: 2_090.44)
+        work.player.recordHaltStand()
+        #expect(ListeningStore.position(work.id) == nil, "a stand from estimated durations")
+        let place = try #require(work.places.place(work.id), "the place was not kept")
         #expect(place.track == 5)
         #expect(abs(place.offset - 30) < 1)
-        player.stop()
     }
 
-    @Test("a new start with durations still estimated and no stand begins at the kept place")
+    @Test("the write of the clock follows the same rule: the place while the durations are estimated, a stand once they are real", .heldTrack)
+    func theClocksWrite() async throws {
+        let work = try await Self.playing(holdBehind: true)
+        defer { work.end() }
+        await work.player.seek(to: 2_090.44)
+        work.player.saveLocalStand(work.id)
+        #expect(ListeningStore.position(work.id) == nil, "the clock wrote a stand from estimated durations")
+        #expect(work.places.place(work.id)?.track == 5, "the clock kept no place")
+        work.reads.open()
+        #expect(await work.player.realDurationsForAMark(work.id))
+        // Without its engine: a jump inside the part would wait for the held item.
+        work.player.player = nil
+        await work.player.seek(to: 2_100.44)
+        work.player.saveLocalStand(work.id)
+        let stand = try #require(ListeningStore.position(work.id), "the clock wrote no stand from real durations")
+        #expect(abs(stand - 2_100.44) < 1, "\(stand)")
+    }
+
+    @Test("a new start with durations still estimated and no stand begins at the kept place", .heldTrack)
     func startFromThePlace() async throws {
-        let (player, id, reads, places) = try await Self.playerWithEstimates(holdBehind: true)
-        defer { reads.open() }
-        player.stop()
-        places.note(id, track: 5, offset: 30, atMs: 1)
-        let again = PlayerViewModel(provider: FreeCatalogProvider.shared, localTracks: { _ in [:] }, isOnline: { true },
-                                    estimatedPlaces: places, stats: OwnStats.make())
-        await again.load(item: try await FreeCatalogProvider.shared.fetchItemDetail(itemId: id))
+        let work = try await Self.playing(holdBehind: true)
+        defer { work.end() }
+        work.player.stop()
+        work.places.note(work.id, track: 5, offset: 30, atMs: 1)
+        let again = try await work.again()
+        defer { again.stop() }
         #expect(again.durationsEstimated)
         #expect(abs(again.currentTime - 2_090.44) < 1, "the start began at \(again.currentTime)")
-        again.stop()
     }
 
-    @Test("taking the real durations turns the place into a stand that travels, and the place goes")
+    @Test("taking the real durations turns the place into a stand that travels, and the place goes", .heldTrack)
     func adoption() async throws {
-        let (player, id, reads, places) = try await Self.playerWithEstimates(holdBehind: true)
-        await player.seek(to: 2_090.44)
-        player.recordHaltStand()
-        #expect(places.place(id) != nil)
+        let work = try await Self.playing(holdBehind: true)
+        defer { work.end() }
+        await work.player.seek(to: 2_090.44)
+        work.player.recordHaltStand()
+        #expect(work.places.place(work.id) != nil)
         // The halt on estimated durations is over: now the real ones may come.
-        reads.open()
-        #expect(await player.realDurationsForAMark(id))
-        #expect(!player.durationsEstimated)
-        let stand = try #require(ListeningStore.position(id), "no stand after the real durations")
+        work.reads.open()
+        #expect(await work.player.realDurationsForAMark(work.id))
+        #expect(!work.player.durationsEstimated)
+        let stand = try #require(ListeningStore.position(work.id), "no stand after the real durations")
         #expect(abs(stand - 2_090.44) < 1)
-        #expect(places.place(id) == nil, "the place stayed")
-        player.stop()
+        #expect(work.places.place(work.id) == nil, "the place stayed")
     }
 
-    @Test("taking real durations that differ from the estimate: the stand is the place over the real parts, not the estimated time")
+    @Test("taking real durations that differ from the estimate: the stand is the place over the real parts, not the estimated time", .heldTrack)
     func adoptionWithOtherDurations() async throws {
         // Parts three and four at 40 kbit/s: 400 s each instead of the
         // estimated 500. Part five starts at 1860.44 s, not at 2060.44 s.
-        let (player, id, reads, places) = try await Self.playerWithEstimates(kbps: [3: 40_000, 4: 40_000], holdBehind: true)
-        #expect(player.durationsEstimated)
-        await player.seek(to: 2_090.44)
-        player.recordHaltStand()
-        #expect(places.place(id) == EstimatedPlace.Place(track: 5, offset: places.place(id)?.offset ?? -1))
-        reads.open()
-        #expect(await player.realDurationsForAMark(id))
-        let stand = try #require(ListeningStore.position(id))
+        let work = try await Self.playing(kbps: [3: 40_000, 4: 40_000], holdBehind: true)
+        defer { work.end() }
+        #expect(work.player.durationsEstimated)
+        await work.player.seek(to: 2_090.44)
+        work.player.recordHaltStand()
+        let place = try #require(work.places.place(work.id))
+        #expect(place.track == 5 && abs(place.offset - 30) < 1)
+        work.reads.open()
+        #expect(await work.player.realDurationsForAMark(work.id))
+        let stand = try #require(ListeningStore.position(work.id))
         #expect(abs(stand - 1_890.44) < 1, "the stand travelled in estimated coordinates: \(stand)")
-        #expect(abs(player.currentTime - 1_890.44) < 1, "the player shows the estimated time: \(player.currentTime)")
-        player.stop()
+        #expect(abs(work.player.currentTime - 1_890.44) < 1, "the player shows the estimated time: \(work.player.currentTime)")
     }
 
-    @Test("a real stand goes first: the start takes it and the place goes")
+    @Test("a real stand goes first: the start takes it and the place goes", .heldTrack)
     func standFirst() async throws {
-        let (player, id, _, places) = try await Self.playerWithEstimates()
-        player.stop()
-        places.note(id, track: 5, offset: 30, atMs: 1)
-        ListeningStore.record(id, position: 100, duration: 5_560, atMs: Date().timeIntervalSince1970 * 1000)
-        let again = PlayerViewModel(provider: FreeCatalogProvider.shared, localTracks: { _ in [:] }, isOnline: { true },
-                                    estimatedPlaces: places, stats: OwnStats.make())
-        await again.load(item: try await FreeCatalogProvider.shared.fetchItemDetail(itemId: id))
+        let work = try await Self.playing()
+        defer { work.end() }
+        work.player.stop()
+        work.places.note(work.id, track: 5, offset: 30, atMs: 1)
+        ListeningStore.record(work.id, position: 100, duration: 5_560, atMs: Date().timeIntervalSince1970 * 1000)
+        let again = try await work.again()
+        defer { again.stop() }
         #expect(abs(again.currentTime - 100) < 1)
-        #expect(places.place(id) == nil)
-        again.stop()
+        #expect(work.places.place(work.id) == nil)
     }
 
-    @Test("reads behind that failed start again at the next occasion, without a start, and the real durations are taken")
+    @Test("reads behind that failed start again at the next occasion, without a start, and the real durations are taken", .heldTrack)
     func readAgain() async throws {
-        let (player, id, reads, _) = try await Self.playerWithEstimates(failFrom: 3)
-        // Let the failing reads behind finish.
-        for _ in 0..<50 where reads.count < Self.sizes.count - 3 { try await Task.sleep(for: .milliseconds(20)) }
-        #expect(player.durationsEstimated, "the precondition: the reads behind failed")
-        reads.failFrom = nil
-        await player.readRealDurationsAgain(by: "network back")
-        #expect(!player.durationsEstimated, "the occasion did not read again")
-        #expect(StandWrite.allowed(itemId: id, provider: FreeCatalogProvider.shared))
-        player.stop()
-    }
-
-    @Test("Fence: the occasions ask for the real durations again: the network back, the return to the front, the next part", .needsTheSources)
-    func occasions() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        #expect(try code("Sources/Views/LibraryView.swift").contains("readRealDurationsAgain(by: \"network back\")"))
-        #expect(try code("Sources/ViewModels/AppHousekeeping.swift").contains("readRealDurationsAgain(by: \"scene active\")"))
-        #expect(try code("Sources/ViewModels/PlayerViewModel.swift").contains("readRealDurationsAgain(by: \"next part\")"))
-    }
-
-    @Test("Fence: the place never travels: only its own store and the table list name it", .needsTheSources)
-    func placeStaysHere() throws {
-        let sources = SourceTree.root.appendingPathComponent("Sources")
-        let files = try FileManager.default.subpathsOfDirectory(atPath: sources.path).filter { $0.hasSuffix(".swift") }
-        for file in files where !file.hasSuffix("EstimatedPlace.swift") && !file.hasSuffix("KeyedRowStore.swift") {
-            let text = SyncContractFenceTests.stripped(try String(contentsOf: sources.appendingPathComponent(file), encoding: .utf8))
-            // The table case, not the player's store of the places.
-            let table = text.range(of: #"\.estimatedPlace(?![A-Za-z])"#, options: .regularExpression)
-            #expect(table == nil && !text.contains("estimated_place"), "\(file) reaches the place")
-        }
+        let work = try await Self.playing(failFrom: 3)
+        defer { work.end() }
+        try #require(await eventually("every read was asked once") {
+            work.reads.lock.withLock { work.reads.count } >= Self.sizes.count
+        })
+        #expect(work.player.durationsEstimated, "the precondition: the reads behind failed")
+        work.reads.lock.withLock { work.reads.failFrom = nil }
+        await work.player.readRealDurationsAgain(by: "network back")
+        #expect(!work.player.durationsEstimated, "the occasion did not read again")
+        #expect(work.isReal)
     }
 
     /// Says estimated, and its real durations cannot be read.
@@ -256,42 +266,48 @@ struct GutenbergPlaceTests {
         }
     }
 
-    @Test("Fence: the download keeps its detail only through the one question", .needsTheSources)
-    func downloadAsks() throws {
-        let manager = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"), encoding: .utf8))
-        let save = try #require(manager.range(of: "await saveDetail(item)"))
-        #expect(manager[..<save.lowerBound].suffix(400).contains("try await Self.detailToKeep("))
+    @Test("the download itself asks for the real durations: without them it leaves no detail and does not count as offline")
+    func downloadAsks() async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        // Every track lies here already, so only the detail is missing.
+        try own.write(Data([0xFF, 0xFB] + [UInt8](repeating: 0, count: 10)), to: "Downloads/gut:1/0.mp3")
+        let downloads = DownloadManager(documents: own.url, database: own.database())
+        await downloads.ensureScanned()
+        let track = ABSAudioTrack(index: 0, startOffset: 0, duration: 10, contentUrl: "/nowhere/0.mp3", metadata: nil)
+        let detail = LibraryItemDetail(id: "gut:1", media: LibraryItemMedia(metadata: nil, duration: 10, chapters: nil, tracks: [track]),
+                                       userMediaProgress: nil)
+        await downloads.download(item: detail, provider: EstimatingProvider(), kind: nil)
+        #expect(!downloads.isDownloaded(itemId: "gut:1"), "a download with estimated durations counts as offline")
+        #expect(downloads.loadCachedDetail(forItemId: "gut:1") == nil, "the estimated detail was kept")
+        guard case .failed(let sentence) = downloads.phase["gut:1"] else {
+            Issue.record("the download did not fail: \(String(describing: downloads.phase["gut:1"]))"); return
+        }
+        #expect(sentence.contains(String(localized: "Gutenberg is not answering right now.")), "\(sentence)")
     }
 
-    @Test("Fence: the five-second write is a function of its own, so skipping it never ends the rest of the clock", .needsTheSources)
-    func clockRunsOn() throws {
-        let player = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8))
-        let save = try #require(player.range(of: "if self.isPlaying, now - self.lastLocalSaveAt >= 5, let id = self.item?.id {"))
-        let block = player[save.upperBound...].prefix(260)
-        #expect(block.contains("self.saveLocalStand(id)"), "the write block stands in the clock")
-        #expect(!block.contains("return"), "a return in the write block ends the whole clock")
-        let function = try #require(player.range(of: "func saveLocalStand(_ id: String) {"))
-        #expect(player[function.upperBound...].prefix(400).contains("guard StandWrite.allowed(itemId: id, provider: provider) else {"))
-    }
-
-    @Test("a stopped player takes no real durations and writes no stand; the kept place stays for the next start")
+    @Test("a stopped player takes no real durations and writes no stand; the kept place stays for the next start", .heldTrack)
     func stoppedPlayerWritesNothing() async throws {
-        let (player, id, reads, places) = try await Self.playerWithEstimates(holdBehind: true)
-        places.note(id, track: 5, offset: 30, atMs: 1)
-        player.stop()
+        let work = try await Self.playing(holdBehind: true)
+        defer { work.end() }
+        work.places.note(work.id, track: 5, offset: 30, atMs: 1)
+        work.player.stop()
         // Stopped on estimated durations: now the real ones may come.
-        reads.open()
-        #expect(await FreeCatalogProvider.shared.resolveDurations(itemId: id))
-        await player.adoptResolvedDurations(itemId: id)
-        #expect(ListeningStore.position(id) == nil, "a stopped player wrote a stand")
-        #expect(places.place(id) != nil, "a stopped player dropped the place")
+        work.reads.open()
+        #expect(await work.provider.resolveDurations(itemId: work.id))
+        await work.player.adoptResolvedDurations(itemId: work.id)
+        #expect(ListeningStore.position(work.id) == nil, "a stopped player wrote a stand")
+        #expect(work.places.place(work.id) != nil, "a stopped player dropped the place")
     }
 
-    @Test("Fence: stopping the player ends its watch for the real durations", .needsTheSources)
-    func stopEndsTheWatch() throws {
-        let player = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8))
-        let stop = try #require(player.range(of: "    func stop(caller: String = #function) {"))
-        #expect(player[stop.upperBound...].prefix(1_500).contains("resolvedWatch?.cancel()"))
+    @Test("stopping the player ends its watch for the real durations", .heldTrack)
+    func stopEndsTheWatch() async throws {
+        let work = try await Self.playing(holdBehind: true)
+        defer { work.end() }
+        let watch = try #require(work.player.resolvedWatch, "the precondition: estimated durations are watched")
+        #expect(!watch.isCancelled)
+        work.player.stop()
+        #expect(watch.isCancelled && work.player.resolvedWatch == nil)
     }
 }
 #endif

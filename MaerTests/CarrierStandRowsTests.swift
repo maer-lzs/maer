@@ -229,15 +229,6 @@ struct CarrierStandRowsTests {
         return names
     }
 
-    /// The types a source declares, so that `Type.name` finds the file
-    /// whose constants it means.
-    nonisolated static func typesDeclared(in code: String) -> Set<String> {
-        let regex = try! NSRegularExpression(pattern: #"\b(?:class|struct|enum|actor|extension)\s+(\w+)"#)
-        return Set(regex.matches(in: code, range: NSRange(code.startIndex..., in: code)).compactMap {
-            Range($0.range(at: 1), in: code).map { String(code[$0]) }
-        })
-    }
-
     /// Whether a source reads an old key from the defaults, through any
     /// door: a read of the defaults by key, or a read of the house door
     /// `AppStorageKeys`. The key is an old name as text, a name the same
@@ -291,52 +282,20 @@ struct CarrierStandRowsTests {
         #expect(!Self.readsALegacyKey("ablage.loadNow([String: [String]].self, name: document)", own: own, byType: [:]), "a store's own document")
     }
 
-    /// The way back holds only while no build writes the old names again:
-    /// the tokens and the version of this build have names of their own,
-    /// no source writes a blob of a mirror into the defaults, and none reads
-    /// an old key from them by its name. The move does not either: it walks
-    /// the keys of the defaults (`dictionaryRepresentation`), so it is held
-    /// to the same rule and stands in no exception.
-    @Test("no build writes the old names again: token and version are named anew, no whole write of an image into the defaults", .needsTheSources)
-    func theOldNamesAreNeverWrittenAgain() throws {
+    @Test("the tokens and versions this build keeps carry names of their own, none an older build would read")
+    func theNamesOfThisBuildAreNoOldOnes() {
         let tokens = [CloudKitStandCarrier.tokenKey, CloudKitChoiceCarrier.tokenKey, CloudKitPlaylistCarrier.tokenKey,
                       CloudKitStatsCarrier.tokenKey]
-        let legacy = CarrierRowsSpec.stands.legacyTokens + CarrierRowsSpec.records.legacyTokens
-        #expect(Set(tokens).isDisjoint(with: legacy), "a token of this build carries an old name")
-        #expect(legacy.count == 4, "the fence knows four old tokens")
+        let old = CarrierRowsSpec.stands.legacyTokens + CarrierRowsSpec.records.legacyTokens
+        #expect(old.count == 4 && Set(tokens).isDisjoint(with: old), "a token of this build carries an old name")
         let versions = CarrierRowsSpec.stands.legacyScopedVersions + CarrierRowsSpec.documents.legacyScopedVersions
-        #expect(versions.count == 3, "the fence knows three old versions")
+        #expect(versions.count == 3)
         #expect(Set([MaerSyncSession.versionKey, MaerSyncSession.playlistsVersionKey, MaerSyncSession.choicesVersionKey])
             .isDisjoint(with: versions), "a version of this build carries an old name")
+        #expect(!MaerSyncSession.identityKeys.isEmpty)
         #expect(!MaerSyncSession.identityKeys.contains { key in
             CarrierStandRows.isLegacyOwner(key) || CarrierDocumentRows.isLegacyOwner(key) || versions.contains(key)
         }, "an old name is kept per identity in the defaults")
-        let sources = SourceTree.root.appendingPathComponent("Sources")
-        var codes: [(name: String, code: String)] = []
-        for file in SourceTree.files(under: sources) where file.pathExtension == "swift" {
-            codes.append((file.lastPathComponent, SyncContractFenceTests.stripped(try SourceTree.text(file))))
-        }
-        var byType: [String: Set<String>] = [:]
-        for (_, code) in codes {
-            let names = Self.legacyNames(declaredIn: code)
-            for type in Self.typesDeclared(in: code) { byType[type, default: []].formUnion(names) }
-        }
-        #expect(byType["CloudKitStandCarrier"]?.contains("mirrorKey") == true, "the fence does not see the constants of an old key")
-        var named: [String] = []
-        var legacyReaders: [String] = []
-        for (name, code) in codes {
-            if (legacy + versions).contains(where: { code.contains("\"\($0)\"") }) {
-                named.append(name)
-            }
-            if Self.readsALegacyKey(code, own: Self.legacyNames(declaredIn: code), byType: byType) {
-                legacyReaders.append(name)
-            }
-            if name == "StandCarrier.swift" {
-                #expect(!code.contains("func save(_ value:") && !code.contains("func saveRows("), "a mirror blob writer came back")
-            }
-        }
-        #expect(named == ["CarrierRows.swift"], "the old names stand outside the move: \(named.sorted())")
-        #expect(legacyReaders.isEmpty, "an old key is read by its name: \(legacyReaders.sorted())")
     }
 }
 #endif

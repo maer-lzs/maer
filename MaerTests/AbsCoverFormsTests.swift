@@ -92,17 +92,61 @@ struct AbsCoverFormsTests {
         #expect(cache.testIsInCache(named: cache.testKey(for: large)) || cache.testIsInCache(named: old))
     }
 
-    @Test("a download saves both forms, the sweep run and forget ask the same ones", .needsTheSources)
-    func theDownloadKeepsBothForms() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"), encoding: .utf8))
-        #expect(code.contains("let grid = provider.coverURL(forItemId: itemId)"))
-        #expect(code.contains("for url in Self.keptCoverURLs(grid: grid, large: large) {\n                await Artwork.persist(url)"))
-        #expect(code.contains("noteSessionCovers(of: itemId, grid: grid, large: large)"))
-        #expect(code.contains("for url in coverURLs(of: itemId, grid: owner.coverURL(forItemId: itemId),"))
-        #expect(code.contains("urls += coverURLs(of: itemId, grid: url, large: largeAddress(itemId))"))
-        let grid = URL(string: "https://archive.org/services/img/x")!
-        let large = URL(string: "https://archive.org/download/x/front.jpg")!
+    /// One title of one track, whose covers and track a loopback server holds.
+    private final class CoverSource: AudioProvider {
+        let grid: URL, large: URL
+        init(grid: URL, large: URL) { self.grid = grid; self.large = large }
+        var providerId: String { "two-forms" }
+        var keepsMarksOnDevice: Bool { true }
+        var capabilities: ProviderCapabilities { [.downloadable] }
+        var streamAuthHeaders: [String: String] { [:] }
+        func fetchLibraries() async throws -> [ABSLibrary] { [] }
+        func fetchLibraryItems(libraryId: String) async throws -> [Maer.LibraryItem] { [] }
+        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail { throw ItemNotHere.fileGone }
+        func coverURL(forItemId itemId: String) -> URL? { grid }
+        func largeCoverURL(forItemId itemId: String) -> URL? { large }
+        func streamURL(forContentPath contentPath: String) -> URL? { URL(string: contentPath) }
+        func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
+        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
+        func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
+        func createBookmark(itemId: String, time: Double, title: String) async throws {}
+        func deleteBookmark(itemId: String, time: Double) async throws {}
+    }
+
+    @Test("a download keeps both forms of its cover, the maintenance names both, and deleting it lets both go")
+    func theDownloadKeepsBothForms() async throws {
+        let picture = Self.jpeg(64)
+        let track = TrackSample.audioBytes(20_000)
+        let server = try await LoopbackServer.start { request in
+            .answer(request.path.hasSuffix(".jpg") ? .file(picture, type: "image/jpeg") : .file(track, type: "audio/mpeg"))
+        }
+        let own = try OwnFolder()
+        defer { server.stop(); own.remove() }
+        let id = "two-forms-\(UUID().uuidString)"
+        let grid = server.url("/\(id)/grid.jpg"), large = server.url("/\(id)/large.jpg")
+        let cache = ImageCache.shared
+        defer { for url in [grid, large] { cache.testRemovePersistent(named: cache.testKey(for: url)) } }
+        let manager = DownloadManager(documents: own.url, database: own.database())
+        await manager.ensureScanned()
+
+        await manager.download(item: TrackSample.book(id, path: server.url("/0.mp3").absoluteString, size: Int64(track.count)),
+                               provider: CoverSource(grid: grid, large: large), kind: nil)
+        try #require(manager.isDownloaded(itemId: id), "the precondition: the title is on the device")
+        #expect(cache.testIsPersistent(grid) && cache.testIsPersistent(large), "a form of the cover was not kept")
+
+        // The source names another large form meanwhile: the kept ones stay named.
+        let newer = server.url("/\(id)/newer.jpg")
+        let covers = await manager.activeCovers(address: { _ in grid }, largeAddress: { _ in newer }, idMovePending: { false })
+        #expect(Set(covers.urls) == [grid, newer, large], "the sweep would take a kept form: \(covers.urls.map(\.lastPathComponent))")
+
+        manager.deleteDownload(itemId: id)
+        #expect(!cache.testIsPersistent(grid) && !cache.testIsPersistent(large), "a form outlived its download")
+    }
+
+    @Test("a cover whose two forms are one address is kept once")
+    func oneFormIsKeptOnce() throws {
+        let grid = try #require(URL(string: "https://archive.org/services/img/x"))
+        let large = try #require(URL(string: "https://archive.org/download/x/front.jpg"))
         #expect(DownloadManager.keptCoverURLs(grid: grid, large: large) == [grid, large])
         #expect(DownloadManager.keptCoverURLs(grid: grid, large: grid) == [grid], "one form kept once")
     }

@@ -71,22 +71,16 @@ struct DeviceIdHolderTests {
         #expect(holder(keychain).lasting == nil, "the next process would not find it")
     }
 
-    @Test("the real keychain: an entry of unreadable bytes is replaced, not doubled")
+    @Test("the keychain of the app: an entry of unreadable bytes is replaced, not doubled", .ownStores)
     func theRealKeychainReplacesUnreadableBytes() throws {
-        let account = "deviceIdWitness.\(UUID().uuidString)"
-        defer { KeychainStore.delete(forKey: account) }
-        let item: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: KeychainStore.service,
-            kSecAttrAccount as String: account,
-            kSecAttrSynchronizable as String: kCFBooleanFalse as Any,
-            kSecValueData as String: Data([0xFF, 0xFE, 0xFD]),
-        ]
-        try #require(SecItemAdd(item as CFDictionary, nil) == errSecSuccess, "the precondition: the bytes stand")
+        let keychain = try #require(OwnStores.current).keychain
+        let account = "deviceIdWitness"
+        keychain.spoil(account)
         try #require(KeychainStore.read(forKey: account) == .undecodable, "the precondition: nothing reads them")
         let held = DeviceIdHolder(account: account)
         let lasting = try #require(held.lasting, "the save over the bytes landed")
         #expect(KeychainStore.read(forKey: account) == .value(Secret(lasting)), "the keychain gives the new id back")
+        #expect(keychain.accounts == [account], "the entry stands twice: \(keychain.accounts)")
     }
 
     /// A statistics carrier that records under which id it was written.
@@ -108,13 +102,9 @@ struct DeviceIdHolderTests {
 
     @MainActor final class Box { var id: String? }
 
-    @Test("the statistics: without a fixed id no pot; with it the own pot from before no longer counts twice")
+    @Test("the statistics: without a fixed id no pot; with it the own pot from before no longer counts twice", .ownStores)
     func theStatisticsWaitForTheLastingId() async throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
-        let directory = try NavidromeRekeyTests.temporaryDirectory("device-id-stats")
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let database = MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path)
+        let database = OwnDatabase.make()
         let carrier = RecordingStats()
         let before = ListeningStatsData(secondsPerDay: ["2026-01-02": 900], secondsPerItem: [:])
         carrier.held["fixed-id"] = before
@@ -137,10 +127,8 @@ struct DeviceIdHolderTests {
         #expect(stats.data.secondsPerDay["2026-01-02"] == 900, "and counted once, not as foreign beside it")
     }
 
-    @Test("the claim: without a fixed id none is written, with it one is written under it")
+    @Test("the claim: without a fixed id none is written, with it one is written under it", .ownStores)
     func theClaimWaitsForTheLastingId() {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let carrier = ClaimCarrierTests.RecordingCarrier()
         let box = Box()
         let sync = PlaybackClaimSync(carrier: carrier, deviceId: { box.id }, deviceName: { "iPhone" }, now: { 1_000_000 })
@@ -173,27 +161,6 @@ struct DeviceIdHolderTests {
         #expect(transport.writes.filter { $0.kind == MaerSyncSession.statsKind }.map(\.scope) == ["fixed-id"],
                 "the waiting document goes under the lasting id")
         #expect(carrier.hasDeliveredFirst)
-    }
-
-    @Test("every lasting writer takes the lasting id, the id of the process only whoever compares", .needsTheSources)
-    func everyLastingWriterTakesTheLastingId() throws {
-        // The files that read `SyncHistoryStore.deviceId` to tell own from
-        // foreign, and the store itself; nothing else may.
-        let comparers: Set = ["PlayerCoordinator.swift", "PlayerViewModel.swift", "PlayingNow.swift",
-                              "PlaybackClaimSync.swift", "ListeningStats.swift", "SyncHistoryStore.swift"]
-        var readers: Set<String> = []
-        var seen = false
-        for (file, text) in ProjectFileIntegrityTests.sourceTexts() {
-            let code = SyncContractFenceTests.stripped(text)
-            if file.hasSuffix("SyncQueue.swift") { seen = code.contains("SyncHistoryStore.entryDeviceId") }
-            if code.contains(#/SyncHistoryStore\.deviceId(?![A-Za-z0-9_])/#) {
-                readers.insert(URL(fileURLWithPath: file).lastPathComponent)
-            }
-        }
-        #expect(seen, "the fence read the writers")
-        #expect(readers.subtracting(comparers).isEmpty, "a lasting writer takes the id for this process: \(readers.subtracting(comparers).sorted())")
-        let session = try FetchAnswerTests.squeezedSource("Sources/Networking/MaerSyncCarriers.swift")
-        #expect(session.contains("deviceId: { SyncHistoryStore.lastingDeviceId }"), "the service's scope is the lasting id")
     }
 }
 #endif

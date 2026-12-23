@@ -57,28 +57,27 @@ struct TrackRowTests {
         }
     }
 
-    /// Album, server playlist and device playlist draw the one row; the
-    /// playlist rows lead with the song's cover and name the artist.
-    @Test("Album, server and device playlist draw the one row, the playlist with cover and artist", .needsTheSources)
-    func everyListDrawsTheOneRow() throws {
-        let flat = FetchAnswerTests.squeezedSource
-        let album = try flat("Sources/Views/Music/MusicAlbumView.swift")
-        #expect(album.contains("TrackRowLabel(lead: isPlaylist ? .cover(songCoverURL(index), placeholder: \"music.note\") : .number(index + 1)"))
-        #expect(album.contains("artist: rowArtist(index)"))
-        #expect(album.contains("if isPlaylist { return song } return TrackRowArtist.inAlbum(song: song, album: detail?.media.metadata?.authorName ?? item.author)"))
-        #expect(album.contains("playing: TrackPlaying.Row(entryId: item.id, start: track.start, ownId: songItemId(index))"))
-        let device = try flat("Sources/Views/Music/MusicLibraryPages.swift")
-        #expect(device.contains("TrackRowLabel(lead: .cover(playlist.flatMap { PlaylistCardSource.deviceCover(of: id, in: $0, router: router) }"))
-        #expect(device.contains("playing: TrackPlaying.Row(ownId: id)"))
-        let row = try flat("Sources/Views/Music/PopularityBars.swift")
-        #expect(!row.contains("struct AlbumTrackRowLabel"), "a second row is back")
-        #expect(row.contains("TrackPlaying.isCurrent(row, playingId: playingId, playingChapterStart: viewModel.currentChapter?.start)"))
-        #expect(row.contains("PlayingBars(moving: viewModel.isPlaying)"))
+    /// The one row says what it is given: a playlist's leads with the cover
+    /// and names the artist, an album's leads with the number.
+    @Test("the one row draws the cover or the number, and the artist when it has one")
+    @MainActor
+    func everyListDrawsTheOneRow() async throws {
+        let red = try await ViewPicture.cover(.red)
+        let inPlaylist = TrackRowLabel(lead: .cover(red, placeholder: "music.note"), title: "Lied", artist: "Ayato")
+        let inAlbum = TrackRowLabel(lead: .number(4), title: "Lied")
+        #expect(height(of: inPlaylist) > height(of: inAlbum), "the row of a playlist draws neither cover nor artist")
+        #expect(height(of: TrackRowLabel(lead: .number(4), title: "Lied", artist: "Ayato")) > height(of: inAlbum),
+                "the row leaves out the artist")
+        let isRed: (ViewPicture.Pixel) -> Bool = { $0.red > 200 && $0.green < 100 && $0.blue < 100 }
+        let drawn = try ViewPicture(inPlaylist, width: 340), numbered = try ViewPicture(inAlbum, width: 340)
+        let cover = try #require(drawn.box(where: isRed), "the row of a playlist draws no cover")
+        #expect(cover.minX < 2 && cover.width >= 38, "the cover does not lead: \(cover)")
+        #expect(numbered.box(where: isRed) == nil, "the precondition: only the cover is red")
     }
 
     /// The row as laid out at a phone's width and the given text size.
     @MainActor
-    private func height(of label: TrackRowLabel, at size: DynamicTypeSize = .large) -> CGFloat {
+    private func height(of label: some View, at size: DynamicTypeSize = .large) -> CGFloat {
         UIHostingController(rootView: label.environment(\.dynamicTypeSize, size))
             .sizeThatFits(in: CGSize(width: 340, height: CGFloat.greatestFiniteMagnitude)).height
     }
@@ -102,14 +101,15 @@ struct TrackRowTests {
         #expect(height(of: row(nil, short)) == height(of: row(1, short)), "a short reason grows the row")
     }
 
-    /// The rule's row lifts the limit; the lists of songs do not.
-    @Test("the row of a rule takes as many lines for the reason as it needs, the lists of songs none", .needsTheSources)
+    /// The row a list page draws for a rule, not only the label it is made
+    /// of. That the lists of songs lift no limit is `EdgeFenceTests`.
+    @Test("the row of a rule takes as many lines for the reason as it needs")
+    @MainActor
     func onlyTheRuleLiftsTheLimit() throws {
-        let flat = FetchAnswerTests.squeezedSource
-        #expect(try flat("Sources/Views/Music/RoutineRuleRow.swift").contains("unavailable: plays ? nil : said, secondLines: nil)"))
-        for file in ["Sources/Views/Music/MusicAlbumView.swift", "Sources/Views/Music/MusicLibraryPages.swift"] {
-            #expect(!(try flat(file)).contains("secondLines:"), "\(file) widens its rows")
-        }
+        let rule = try #require(RoutineRule(kind: .newest, feedKey: "aaaa"))
+        let drawn = RoutineRuleRow(line: RoutinePlayback.Line(rule: rule, show: nil, answer: .showUnknown), carried: nil, cover: nil)
+        let cut = TrackRowLabel(lead: .cover(nil, placeholder: "mic"), title: "Sendung", unavailable: RoutineWords.answer(.showUnknown))
+        #expect(height(of: drawn) > height(of: cut), "the row of a rule cuts its reason")
     }
 }
 #endif

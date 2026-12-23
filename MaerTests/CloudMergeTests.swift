@@ -197,20 +197,16 @@ struct CloudMergeTests {
 
     // MARK: - Double start (logout→login)
 
-    /// A runner of the witness's own, with a carrier and a store of its own:
+    /// A runner of the witness's own, with a carrier and settings of its own:
     /// started, the app's runner would read and write the app's listening
-    /// store and the pot. The switch of the app is set on for the case and
-    /// put back, so both starts really run.
-    @Test func doubleStartRegistersAtMostOneObserver() async throws {
-        let name = "double-start-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
-        let sync = PodcastCloudSync(carrier: StandCarrierTests.RecordingCarrier(), defaults: defaults,
+    /// store and the pot. In empty settings the switch is on, so both
+    /// starts really run.
+    @Test(.ownStores) func doubleStartRegistersAtMostOneObserver() {
+        #expect(AppStorageKeys.syncAcrossDevicesEnabled, "the precondition: the switch is on")
+        let sync = PodcastCloudSync(carrier: StandCarrierTests.RecordingCarrier(), defaults: AppStorageKeys.store,
                                     standsMarked: { _ in false })
-        await Leftover.defaults([AppStorageKeys.podcastICloudSync: true]) {
-            sync.start()
-            sync.start()
-        }
+        sync.start()
+        sync.start()
         #expect(sync.observerRegistrations == 1, "the double start registered \(sync.observerRegistrations) observers")
     }
 

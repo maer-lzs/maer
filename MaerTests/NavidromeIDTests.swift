@@ -111,10 +111,10 @@ struct NavidromeIDTests {
 
     // MARK: - The version is kept per server
 
-    @Test("the version is remembered per server, empty writes nothing")
+    @Test("the version is remembered per server, empty writes nothing", .ownStores)
     func theVersionIsKept() {
-        let server = "navidrome-version-\(UUID().uuidString).example/music"
-        defer { AppStorageKeys.set(nil, for: "subsonicServerVersion.\(server)") }
+        let server = "music.example/rest"
+        SubsonicClient.persistReportedVersion("0.63.2", server: "other.example/rest")
         #expect(SubsonicClient.reportedVersion(server: server) == nil)
         SubsonicClient.persistReportedVersion("0.64.2 (38dc2727)", server: server)
         #expect(SubsonicClient.reportedVersion(server: server) == "0.64.2 (38dc2727)")

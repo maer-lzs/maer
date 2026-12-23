@@ -12,24 +12,21 @@ import Foundation
 /// with its reason, shown, and not fetched again until the person retries,
 /// signs in or removes it. One witness per reason class: dead, timeout,
 /// sign-in.
+@Suite(.ownStores)
 struct FeedAdoptionPendingTests {
     private func suite() -> (UserDefaults, String) {
         let name = "adoption-test-\(UUID().uuidString)"
         return (UserDefaults(suiteName: name)!, name)
     }
 
-    @Test("every offered subscription names its outcome: followed, twin, marked with a reason", .needsTheSources)
-    func eachOfferSaysItsOutcome() throws {
+    @Test("every offered subscription names its outcome: followed, twin, marked with a reason")
+    func eachOfferSaysItsOutcome() {
         #expect(FeedAdoptionPending.outcome(ok: true, held: true, reason: nil) == "followed")
         #expect(FeedAdoptionPending.outcome(ok: true, held: false, reason: nil) == "twin",
                 "yes without holding it is the free twin of a held premium feed")
         #expect(FeedAdoptionPending.outcome(ok: false, held: false, reason: .timeout) == "marked reason=timeout")
         #expect(FeedAdoptionPending.outcome(ok: false, held: false, reason: nil) == "notAsked",
                 "not followed and not marked is the follow that was not asked")
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let store = try String(contentsOf: root.appendingPathComponent("Sources/Providers/PodcastSubscriptions.swift"), encoding: .utf8)
-        #expect(store.contains("ok=\\(ok) outcome=\\(outcome, privacy: .public)"), "the adoption line names the outcome")
-        #expect(store.contains("not followed reason=\\(reason, privacy: .public)"), "a skip names the mark's reason")
     }
 
     @Test("marker carries the reason; no second attempt until it is cleared; the old form is read as a sign-in")
@@ -85,37 +82,27 @@ struct FeedAdoptionPendingTests {
     @Test("Dismissing writes no tombstone; next reconcile offers nothing; a newer statement is fetched")
     @MainActor
     func dismissIsLocalAndANewerStatementReturns() async throws {
-        let subs = PodcastSubscriptions.shared
-        await subs.ensureLoaded()
-        subs._testSetLoaded(true)
-        let feedURL = "https://example.org/dismiss-\(UUID().uuidString.prefix(8))/feed.xml"
+        let (subs, defaults, close) = try await OwnSubscriptions.storeAndDefaults()
+        defer { close() }
+        let feedURL = "https://example.org/dismiss/feed.xml"
         let key = PodcastIdentity.feedKey(feedURL)
-        // Unchecked because the subscriptions call their fetcher seam on the
-        // main actor only, where the witness reads the count.
-        final class Counter: @unchecked Sendable { var calls = 0 }
-        let counter = Counter()
-        subs._testFeedFetcher = { _ in counter.calls += 1; return .status(404) }
-        let removedBefore = PodcastSubscriptions.userRemovedFeeds()
-        defer {
-            subs._testFeedFetcher = nil
-            FeedAdoptionPending.clear(feedKey: key)
-        }
-        func settle(_ condition: @MainActor () -> Bool) async throws {
-            for _ in 0..<150 where !condition() { try await Task.sleep(nanoseconds: 20_000_000) }
-        }
+        var calls = 0
+        var told: [String] = []
+        subs._testFeedFetcher = { _ in calls += 1; return .status(404) }
+        subs.notesSubscription = { feed, _ in told.append(feed) }
         subs.adoptCloudSubscriptions(added: [(feedURL: feedURL, t: 1000)], removed: [])
-        try await settle { subs.feedsNotFollowed[key] != nil }
-        #expect(counter.calls == 1)
+        await eventually("the feed is marked") { subs.feedsNotFollowed[key] != nil }
+        #expect(calls == 1)
         subs.removeNotFollowed(feedKey: key)
         #expect(subs.feedsNotFollowed[key]?.reason == .dismissed)
         // No tombstone, no user-removed mark: the account keeps the show.
-        #expect(PodcastSubscriptions.userRemovedFeeds() == removedBefore)
+        #expect(PodcastSubscriptions.userRemovedFeeds(defaults: defaults).isEmpty)
         await subs.adoptCloudSubscriptions(added: [(feedURL: feedURL, t: 1000)], removed: []).value
-        #expect(counter.calls == 1, "the dismissed statement is not fetched again")
+        #expect(calls == 1, "the dismissed statement is not fetched again")
         // The person subscribes again elsewhere: a newer statement is fetched.
         subs.adoptCloudSubscriptions(added: [(feedURL: feedURL, t: 2000)], removed: [])
-        try await settle { counter.calls == 2 }
-        #expect(counter.calls == 2, "a newer statement beats the dismissal")
+        await eventually("a newer statement beats the dismissal") { calls == 2 }
+        #expect(told.isEmpty, "a dismissal told the account")
     }
 
     /// The store end to end over the fetch seam, one feed per reason: a
@@ -125,19 +112,15 @@ struct FeedAdoptionPendingTests {
     @Test("Adoption: dead, timeout, 401 ⇒ one marker each with a reason; no second network attempt; retrying follows")
     @MainActor
     func adoptionMarksEveryReasonAndRetries() async throws {
-        let subs = PodcastSubscriptions.shared
-        await subs.ensureLoaded()
-        subs._testSetLoaded(true)
-        let stem = "https://example.org/adopt-\(UUID().uuidString.prefix(8))"
+        let (subs, close) = try await OwnSubscriptions.store()
+        defer { close() }
+        let stem = "https://example.org/adopt"
         let dead = "\(stem)/dead.xml", slow = "\(stem)/slow.xml", locked = "\(stem)/locked.xml"
         let keys = [dead, slow, locked].map { PodcastIdentity.feedKey($0) }
-        // Unchecked because the subscriptions call their fetcher seam on the
-        // main actor only, where the witness reads the calls.
-        final class Counter: @unchecked Sendable { var calls: [String] = [] }
-        let counter = Counter()
+        var calls: [String] = []
         var working = false
         subs._testFeedFetcher = { url in
-            counter.calls.append(url.absoluteString)
+            calls.append(url.absoluteString)
             if working {
                 return .show(PodcastShow(id: PodcastIdentity.feedKey(url.absoluteString), title: "Followed",
                                          author: nil, artworkURL: nil, description: nil,
@@ -147,34 +130,25 @@ struct FeedAdoptionPendingTests {
             if url.absoluteString == slow { return .failed(.timeout) }
             return .status(401)
         }
-        defer {
-            subs._testFeedFetcher = nil
-            for key in keys { FeedAdoptionPending.clear(feedKey: key) }
-            for url in [dead, slow, locked] { subs.removeMirrored(feedURL: url) }
-        }
-        func settle(_ condition: @MainActor () -> Bool) async throws {
-            for _ in 0..<150 where !condition() {
-                try await Task.sleep(nanoseconds: 20_000_000)
-            }
-        }
 
         let added = [dead, slow, locked].map { (feedURL: $0, t: 1.0) }
         subs.adoptCloudSubscriptions(added: added, removed: [])
-        try await settle { keys.allSatisfy { subs.feedsNotFollowed[$0] != nil } }
+        await eventually("all three feeds are marked") { keys.allSatisfy { subs.feedsNotFollowed[$0] != nil } }
         #expect(subs.feedsNotFollowed[keys[0]]?.reason == .notFound)
         #expect(subs.feedsNotFollowed[keys[1]]?.reason == .timeout)
         #expect(subs.feedsNotFollowed[keys[2]]?.reason == .signIn)
-        #expect(counter.calls.count == 3)
+        #expect(calls == [dead, slow, locked])
 
         // The next reconcile offers all three again: no fetch.
         await subs.adoptCloudSubscriptions(added: added, removed: []).value
-        #expect(counter.calls.count == 3, "a marked feed is not fetched again")
+        #expect(calls.count == 3, "a marked feed is not fetched again")
 
         // Retry with a working feed: one attempt, followed, marker gone.
         working = true
-        subs.retryAdoption(feedKey: keys[0])
-        try await settle { subs.shows.contains { $0.feedURL == dead } }
-        #expect(counter.calls.count == 4)
+        let retry = try #require(subs.retryAdoption(feedKey: keys[0]), "a marked feed has no retry")
+        await retry.value
+        #expect(subs.shows.map(\.feedURL) == [dead])
+        #expect(calls.count == 4)
         #expect(subs.feedsNotFollowed[keys[0]] == nil)
         // The others stay marked until their own retry.
         #expect(subs.feedsNotFollowed[keys[1]] != nil && subs.feedsNotFollowed[keys[2]] != nil)
@@ -186,39 +160,53 @@ struct FeedAdoptionPendingTests {
     @Test("a retry whose attempt is not asked keeps the feed's mark")
     @MainActor
     func aRetryNotAskedKeepsTheMark() async throws {
-        let subs = PodcastSubscriptions.shared
-        await subs.ensureLoaded()
-        subs._testSetLoaded(true)
-        let feedURL = "https://example.org/adopt-\(UUID().uuidString.prefix(8))/locked.xml"
+        let (subs, close) = try await OwnSubscriptions.store()
+        defer { close() }
+        let feedURL = "https://example.org/adopt/locked.xml"
         let key = PodcastIdentity.feedKey(feedURL)
-        // Unchecked because the subscriptions call their fetcher seam on the
-        // main actor only, where the witness reads the calls.
-        final class Counter: @unchecked Sendable { var calls = 0; var unknown = false }
-        let counter = Counter()
+        var calls = 0
+        var unknown = false
         subs._testFeedFetcher = { _ in
-            counter.calls += 1
-            return counter.unknown ? .accessUnknown : .status(401)
-        }
-        defer {
-            subs._testFeedFetcher = nil
-            FeedAdoptionPending.clear(feedKey: key)
-            subs.removeMirrored(feedURL: feedURL)
-        }
-        func settle(_ condition: @MainActor () -> Bool) async throws {
-            for _ in 0..<150 where !condition() { try await Task.sleep(nanoseconds: 20_000_000) }
+            calls += 1
+            return unknown ? .accessUnknown : .status(401)
         }
         subs.adoptCloudSubscriptions(added: [(feedURL: feedURL, t: 1000)], removed: [])
-        try await settle { subs.feedsNotFollowed[key] != nil }
-        #expect(subs.feedsNotFollowed[key] != nil, "the precondition: the refused feed is marked")
-        counter.unknown = true
-        // may be nil: the counter after it asks for the attempt.
-        await subs.retryAdoption(feedKey: key)?.value
-        #expect(counter.calls == 2, "the precondition: one attempt")
+        await eventually("the refused feed is marked") { subs.feedsNotFollowed[key] != nil }
+        unknown = true
+        let retry = try #require(subs.retryAdoption(feedKey: key), "a marked feed has no retry")
+        await retry.value
+        #expect(calls == 2, "the precondition: one attempt")
         #expect(subs.feedsNotFollowed[key] != nil, "the feed lost its mark on an attempt that was not asked")
     }
 
-    @Test("A new link for the same feed does not withdraw the subscription just stated", .needsTheSources)
-    func theSameFeedUnderANewLinkKeepsItsSubscription() throws {
+    /// A refused feed at `old`, answered with a new link: what the account
+    /// hears, in order.
+    @Test("a new link states the new address and withdraws the old one, but never the subscription just stated",
+          arguments: [("https://premium.example/other.xml", true), ("HTTPS://Premium.Example/feed.xml", false)])
+    @MainActor
+    func aNewLinkTellsTheAccount(link: String, withdraws: Bool) async throws {
+        let old = "https://premium.example/feed.xml"
+        let (subs, close) = try await OwnSubscriptions.store()
+        defer { close() }
+        var told: [String] = []
+        subs.notesSubscription = { told.append("\(PodcastIdentity.feedKey($0)) \($1)") }
+        subs._testFeedFetcher = { _ in .status(403) }
+        subs.adoptCloudSubscriptions(added: [(feedURL: old, t: 1000)], removed: [])
+        let key = PodcastIdentity.feedKey(old)
+        await eventually("the refused feed is marked") { subs.feedsNotFollowed[key] != nil }
+        subs._testFeedFetcher = { url in .show(OwnSubscriptions.show(url, title: "New link")) }
+        subs.replaceAdoption(feedKey: key, newURL: link)
+        let stated = "\(PodcastIdentity.feedKey(link)) true"
+        // One more turn of the waiting task than the statement needs: the
+        // withdrawal follows it without a wait between them.
+        await eventually("the new address is stated") { told.contains(stated) && told.count >= (withdraws ? 2 : 1) }
+        await Task.yield()
+        #expect(told == (withdraws ? [stated, "\(key) false"] : [stated]))
+        #expect(subs.shows.count == 1 && subs.feedsNotFollowed.isEmpty)
+    }
+
+    @Test("A new link for the same feed does not withdraw the subscription just stated")
+    func theSameFeedUnderANewLinkKeepsItsSubscription() {
         let old = "https://premium.example/feed.xml"
         #expect(!PodcastSubscriptions.withdrawsOldAddress(oldFeedURL: old, newURL: old), "the same link")
         #expect(!PodcastSubscriptions.withdrawsOldAddress(oldFeedURL: old, newURL: "HTTPS://Premium.Example/feed.xml"),
@@ -229,16 +217,6 @@ struct FeedAdoptionPendingTests {
                 "another feed")
         #expect(PodcastSubscriptions.withdrawsOldAddress(oldFeedURL: old, newURL: old + "?token=neu"),
                 "an identity parameter makes another feed")
-        // Wiring: the withdrawal in replaceAdoption asks the rule first.
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let text = try String(contentsOf: root.appendingPathComponent("Sources/Providers/PodcastSubscriptions.swift"),
-                              encoding: .utf8)
-        let start = try #require(text.range(of: "func replaceAdoption(feedKey:"))
-        let body = text[start.upperBound...].prefix(1_200)
-        let rule = try #require(body.range(of: "Self.withdrawsOldAddress(oldFeedURL: entry.feedURL, newURL: newURL)"),
-                                "replaceAdoption does not ask the rule")
-        let withdrawal = try #require(body.range(of: "Self.stateSubscription(entry.feedURL, subscribed: false)"))
-        #expect(rule.lowerBound < withdrawal.lowerBound)
     }
 
     /// Set aside before the mark, as every store that is read whole and

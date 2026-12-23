@@ -54,12 +54,6 @@ struct MaerSyncSilenceTests {
         return (session, transport, announcer, path, clock, suite)
     }
 
-    /// Waits until the work the session started in its own tasks has done
-    /// what the case waits for.
-    private func eventually(_ condition: @MainActor () -> Bool) async {
-        for _ in 0..<400 where !condition() { await Task.yield() }
-    }
-
     private func claim(_ at: Double) -> PlaybackClaim {
         PlaybackClaim(deviceId: "dev-a", itemId: "rss:a:1", t: at, position: 10, deviceName: "A")
     }
@@ -77,15 +71,15 @@ struct MaerSyncSilenceTests {
         await rig.session.refresh(by: "settle")
         // The start's own round chains in behind; it must be done, or it
         // fetches what the path round is here to fetch.
-        await eventually { rig.session.refreshSettled }
+        await eventually("the rounds settled") { rig.session.refreshSettled }
         try #require(rig.announcer.isOpen && rig.announcer.opens >= 1, "the socket stood, else the case measures nothing")
         let opensBefore = rig.announcer.opens
         try foreignStand(rig.transport)
         #expect(rig.session.stands["rss:b:2"] == nil, "the silent socket told nothing")
 
         rig.path.change(to: Self.cellular)
-        await eventually { rig.session.stands["rss:b:2"] != nil }
-        await eventually { rig.session.refreshSettled }
+        await eventually("the stand of the other device arrived") { rig.session.stands["rss:b:2"] != nil }
+        await eventually("the rounds settled") { rig.session.refreshSettled }
 
         #expect(rig.announcer.closes >= 1, "the socket of the old path was dropped")
         #expect(rig.announcer.opens == opensBefore + 1, "and a new one opened")
@@ -104,15 +98,15 @@ struct MaerSyncSilenceTests {
         // Playing: the own claim goes out; the socket stays silent, its echo
         // never comes.
         rig.session.writeClaim(claim(1), by: "tick")
-        await eventually { rig.transport.writes.contains { $0.kind == MaerSyncSession.claimKind } }
+        await eventually("the claim went out") { rig.transport.writes.contains { $0.kind == MaerSyncSession.claimKind } }
         rig.clock.now += 5
         rig.session.writeClaim(claim(2), by: "tick")
-        await eventually { rig.transport.writes.filter { $0.kind == MaerSyncSession.claimKind }.count == 2 }
+        await eventually("the second claim went out") { rig.transport.writes.filter { $0.kind == MaerSyncSession.claimKind }.count == 2 }
         #expect(rig.announcer.opens == opensBefore, "inside the window nothing is doubted")
 
         rig.clock.now += 6
         rig.session.writeClaim(claim(3), by: "tick")
-        await eventually { rig.session.stands["rss:b:2"] != nil }
+        await eventually("the stand of the other device arrived") { rig.session.stands["rss:b:2"] != nil }
         #expect(rig.announcer.opens == opensBefore + 1, "past the window the socket is dropped and opened again")
         #expect(rig.session.stands["rss:b:2"] == [300, 7_000], "and what was missed is fetched")
     }
@@ -122,14 +116,15 @@ struct MaerSyncSilenceTests {
         let rig = rig()
         defer { UserDefaults().removePersistentDomain(forName: rig.suite) }
         await rig.session.refresh(by: "start")
+        try #require(rig.announcer.isOpen, "the socket stood, else the case measures nothing")
         let opensBefore = rig.announcer.opens
         rig.session.writeClaim(claim(1), by: "tick")
-        await eventually { rig.transport.writes.contains { $0.kind == MaerSyncSession.claimKind } }
+        await eventually("the claim went out") { rig.transport.writes.contains { $0.kind == MaerSyncSession.claimKind } }
         let version = String(rig.transport.documents[FakeTransport.key(MaerSyncSession.claimKind, "dev-a")]?.version ?? 0)
         rig.announcer.announce(MaerSyncAnnouncement(kind: MaerSyncSession.claimKind, scope: "dev-a", version: version))
         rig.clock.now += 60
         rig.session.writeClaim(claim(2), by: "tick")
-        await eventually { rig.transport.writes.filter { $0.kind == MaerSyncSession.claimKind }.count == 2 }
+        await eventually("the second claim went out") { rig.transport.writes.filter { $0.kind == MaerSyncSession.claimKind }.count == 2 }
         #expect(rig.announcer.opens == opensBefore, "the echo came, the socket carries")
         #expect(rig.announcer.closes == 0)
     }
@@ -144,8 +139,8 @@ struct MaerSyncSilenceTests {
         // The own claim goes out, its echo never comes. No write follows
         // after the window, so the first to find the silence is a round.
         rig.session.writeClaim(claim(1), by: "tick")
-        await eventually { rig.transport.writes.contains { $0.kind == MaerSyncSession.claimKind } }
-        await eventually { rig.session.refreshSettled }
+        await eventually("the claim went out") { rig.transport.writes.contains { $0.kind == MaerSyncSession.claimKind } }
+        await eventually("the rounds settled") { rig.session.refreshSettled }
         try foreignStand(rig.transport)
         rig.clock.now += 11
         try #require(rig.announcer.isOpen, "nothing doubted the socket before the round")
@@ -154,7 +149,7 @@ struct MaerSyncSilenceTests {
         let closesBefore = rig.announcer.closes
         let fetchesBefore = rig.transport.fetches.count
         await rig.session.refresh(by: "occasion")
-        await eventually { rig.session.refreshSettled }
+        await eventually("the rounds settled") { rig.session.refreshSettled }
 
         let fetched = Array(rig.transport.fetches.dropFirst(fetchesBefore))
         #expect(rig.announcer.closes == closesBefore + 1, "the silent socket was dropped as stale")
@@ -170,20 +165,21 @@ struct MaerSyncSilenceTests {
         let rig = rig()
         defer { UserDefaults().removePersistentDomain(forName: rig.suite) }
         await rig.session.refresh(by: "start")
+        try #require(rig.announcer.isOpen, "the socket stood, else the case measures nothing")
         let opensBefore = rig.announcer.opens
         try foreignStand(rig.transport)
         let foreign = String(rig.transport.documents[FakeTransport.key(MaerSyncSession.standsKind, "")]?.version ?? 0)
         // The own write meets the foreign version first (stale), the
         // announcement of it comes a second later.
         rig.session.enqueue(upserts: ["rss:a:1": [5, 8_000]], removing: [], by: "tick")
-        await eventually { rig.transport.writes.filter { $0.kind == MaerSyncSession.standsKind }.count >= 2 }
+        await eventually("the stale write was repeated") { rig.transport.writes.filter { $0.kind == MaerSyncSession.standsKind }.count >= 2 }
         rig.clock.now += 1
         rig.announcer.announce(MaerSyncAnnouncement(kind: MaerSyncSession.standsKind, scope: "", version: foreign))
         let own = String(rig.transport.documents[FakeTransport.key(MaerSyncSession.standsKind, "")]?.version ?? 0)
         rig.announcer.announce(MaerSyncAnnouncement(kind: MaerSyncSession.standsKind, scope: "", version: own))
         rig.clock.now += 20
         rig.session.enqueue(upserts: ["rss:a:1": [6, 9_000]], removing: [], by: "tick")
-        await eventually { rig.transport.writes.filter { $0.kind == MaerSyncSession.standsKind }.count >= 3 }
+        await eventually("the next write went out") { rig.transport.writes.filter { $0.kind == MaerSyncSession.standsKind }.count >= 3 }
         #expect(rig.announcer.opens == opensBefore, "no reconnect: the announcement came within the window")
         #expect(rig.announcer.closes == 0)
     }
@@ -193,12 +189,13 @@ struct MaerSyncSilenceTests {
         let rig = rig(announcedKinds: [MaerSyncSession.standsKind])
         defer { UserDefaults().removePersistentDomain(forName: rig.suite) }
         await rig.session.refresh(by: "start")
+        try #require(rig.announcer.isOpen, "the socket stood, else the case measures nothing")
         let opensBefore = rig.announcer.opens
         rig.session.writeClaim(claim(1), by: "tick")
-        await eventually { rig.transport.writes.contains { $0.kind == MaerSyncSession.claimKind } }
+        await eventually("the claim went out") { rig.transport.writes.contains { $0.kind == MaerSyncSession.claimKind } }
         rig.clock.now += 60
         rig.session.writeClaim(claim(2), by: "tick")
-        await eventually { rig.transport.writes.filter { $0.kind == MaerSyncSession.claimKind }.count == 2 }
+        await eventually("the second claim went out") { rig.transport.writes.filter { $0.kind == MaerSyncSession.claimKind }.count == 2 }
         #expect(rig.announcer.opens == opensBefore, "the claim is not announced here, so its silence proves nothing")
         #expect(rig.announcer.closes == 0)
     }
@@ -211,14 +208,14 @@ struct MaerSyncSilenceTests {
         try #require(rig.announcer.isOpen)
         rig.transport.lineLost = true
         rig.session.enqueue(upserts: ["rss:a:1": [42, 8_000]], removing: [], by: "tick")
-        await eventually { !rig.announcer.isOpen }
+        await eventually("the socket is dropped") { !rig.announcer.isOpen }
         #expect(!rig.announcer.isOpen, "the socket on the dead line was dropped")
         #expect(try rig.transport.stands()["rss:a:1"] == nil, "nothing arrived while the line was dead")
 
         rig.transport.lineLost = false
         rig.clock.now += 1
         rig.session.writeClaim(claim(1), by: "tick")
-        await eventually { (try? rig.transport.stands()["rss:a:1"]) != nil }
+        await eventually("the queued stand reached the service") { (try? rig.transport.stands()["rss:a:1"]) != nil }
         #expect(try rig.transport.stands()["rss:a:1"] == [42, 8_000], "I7: the queue kept the stand and sent it once the line carried")
         #expect(rig.announcer.isOpen, "the next occasion opened the socket again")
     }
@@ -235,7 +232,7 @@ struct MaerSyncSilenceTests {
         for second in 1...60 {
             rig.clock.now += 1
             rig.session.writeClaim(claim(Double(second)), by: "tick")
-            await eventually { rig.session.refreshSettled }
+            await eventually("the rounds settled") { rig.session.refreshSettled }
         }
         let attempts = rig.announcer.opens - opensBefore
         #expect(attempts >= 1 && attempts <= 6, "opens in a minute of dying network: \(attempts)")
@@ -246,8 +243,8 @@ struct MaerSyncSilenceTests {
         let fetchesBefore = rig.transport.fetches.filter { $0 == FakeTransport.key(MaerSyncSession.standsKind, "") }.count
         rig.clock.now += 200
         rig.session.writeClaim(claim(100), by: "tick")
-        await eventually { rig.session.stands["rss:b:2"] != nil }
-        await eventually { rig.session.refreshSettled }
+        await eventually("the stand of the other device arrived") { rig.session.stands["rss:b:2"] != nil }
+        await eventually("the rounds settled") { rig.session.refreshSettled }
         let fetched = rig.transport.fetches.filter { $0 == FakeTransport.key(MaerSyncSession.standsKind, "") }.count - fetchesBefore
         #expect(rig.announcer.isOpen)
         #expect(fetched == 1, "what was missed is fetched exactly once: \(fetched)")
@@ -264,7 +261,7 @@ struct MaerSyncSilenceTests {
         defer { UserDefaults().removePersistentDomain(forName: rig.suite) }
         rig.session.start()
         await rig.session.refresh(by: "settle")
-        await eventually { rig.session.refreshSettled }
+        await eventually("the rounds settled") { rig.session.refreshSettled }
         try #require(rig.announcer.isOpen)
         rig.announcer.failOpens = true
         rig.transport.offline = true
@@ -273,7 +270,7 @@ struct MaerSyncSilenceTests {
         // one waiting round.
         let swings = [Self.tunnel, Self.none, Self.wifi, Self.none]
         for i in 0..<20 { rig.path.change(to: swings[i % 4]) }
-        await eventually { rig.session.refreshSettled }
+        await eventually("the rounds settled") { rig.session.refreshSettled }
         #expect(rig.session.peakRounds <= 2, "rounds standing at once: \(rig.session.peakRounds)")
 
         // A fluttering over ten seconds. By the rule at most four
@@ -286,7 +283,7 @@ struct MaerSyncSilenceTests {
             rig.clock.now += 0.5
             let before = rig.transport.requests
             rig.path.change(to: swings[(i + 2) % 4])
-            await eventually { rig.session.refreshSettled }
+            await eventually("the rounds settled") { rig.session.refreshSettled }
             if swings[(i + 2) % 4] == Self.none { requestsOnNone += rig.transport.requests - before }
         }
         let opens = rig.announcer.opens - opensBefore
@@ -299,24 +296,11 @@ struct MaerSyncSilenceTests {
         try foreignStand(rig.transport)
         let fetchesBefore = rig.transport.fetches.filter { $0 == FakeTransport.key(MaerSyncSession.standsKind, "") }.count
         rig.path.change(to: Self.cellular)
-        await eventually { rig.session.stands["rss:b:2"] != nil }
-        await eventually { rig.session.refreshSettled }
+        await eventually("the stand of the other device arrived") { rig.session.stands["rss:b:2"] != nil }
+        await eventually("the rounds settled") { rig.session.refreshSettled }
         let fetched = rig.transport.fetches.filter { $0 == FakeTransport.key(MaerSyncSession.standsKind, "") }.count - fetchesBefore
         #expect(rig.announcer.isOpen)
         #expect(fetched == 1, "after the last change exactly one fetch: \(fetched)")
-    }
-
-    @Test("I3 and I4: no timer in the session, and every end names its occasion", .needsTheSources)
-    func noClockAndEveryEndNamesItsCause() throws {
-        let session = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"), encoding: .utf8))
-        for clock in ["Timer", "Task.sleep", "asyncAfter", "DispatchQueue"] {
-            #expect(!session.contains(clock), "the session keeps no clock: \(clock)")
-        }
-        #expect(session.contains("MAERSYNC socket dropped cause="))
-        let socket = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncClient.swift"), encoding: .utf8))
-        #expect(socket.contains("cause=\\(MaerSyncLiveness.Cause.closed.rawValue"))
     }
 
     @Test("at rest the session asks nothing, not even after a long time")
@@ -376,7 +360,7 @@ struct MaerSyncSilenceTests {
                                       deviceId: { "dev-a" }, defaults: defaults, path: path,
                                       announcedKinds: nil, clock: { clock.now })
         session.start()
-        await eventually { session.refreshSettled && announcer.isOpen }
+        await eventually("the first sign-in settled with an open socket") { session.refreshSettled && announcer.isOpen }
         try #require(announcer.isOpen, "the first sign-in stood, else the case measures nothing")
 
         box.access = nil
@@ -387,8 +371,8 @@ struct MaerSyncSilenceTests {
 
         box.access = access
         session.reloadAccess()
-        await eventually { session.stands["rss:b:2"] != nil }
-        await eventually { session.refreshSettled }
+        await eventually("the stand of the other device arrived") { session.stands["rss:b:2"] != nil }
+        await eventually("the rounds settled") { session.refreshSettled }
         #expect(session.stands["rss:b:2"] == [300, 7_000], "what the other device wrote is here, no further occasion")
         #expect(announcer.isOpen && announcer.opens == opensBefore + 1, "and the socket is open again")
     }

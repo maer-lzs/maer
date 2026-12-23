@@ -13,8 +13,9 @@ import Testing
 /// former build left there, and only those. Through the real `connect()`
 /// against the loopback stand-in (`ABSLoopback`, its `/login` rebuilt from
 /// the server's source, not recorded).
+extension SignOutSuites {
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .ownStores)
 struct ABSPasswordCookieTests {
     private func clearShared(_ url: URL) {
         for cookie in HTTPCookieStorage.shared.cookies(for: url) ?? [] { HTTPCookieStorage.shared.deleteCookie(cookie) }
@@ -170,5 +171,6 @@ struct ABSPasswordCookieTests {
                    try cookie("refresh_token", "example.org")]
         #expect(ABSCookieSweep.doomed(all, server: server).map(\.name) == ["refresh_token", "auth_method"])
     }
+}
 }
 #endif

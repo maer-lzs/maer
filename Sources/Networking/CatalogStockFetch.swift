@@ -71,6 +71,11 @@ nonisolated enum CatalogStockFetch {
         if let http, http.statusCode >= 400 {
             throw APIError.http(http.statusCode, "")
         }
+        return try slice(from: data, query: query)
+    }
+
+    /// The slice an answer of the endpoint carries.
+    static func slice(from data: Data, query: String) throws -> Slice {
         let decoded = try JSONDecoder().decode(ScrapeResponse.self, from: data)
         // archive.org has answered another query's results (measured): an
         // answer whose entries do not belong to this query is refused as a

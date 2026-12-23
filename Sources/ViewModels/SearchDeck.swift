@@ -88,6 +88,36 @@ nonisolated enum SearchDeckDrill {
     }
 }
 
+extension SearchDeckDrill {
+    /// The drill of the artists, from the door's answer: nil says that the
+    /// source could not answer.
+    static func ofArtists(_ artists: [MusicArtist]?) -> SearchDeckDrill {
+        let title = String(localized: "Artists")
+        if let artists { return .artists(title: title, artists: artists) }
+        return .failed(title: title, sentence: String(localized: "Artists could not be loaded."), retry: .artists)
+    }
+
+    /// The playlists did not come; a list that came has a page of its own.
+    static var playlistsFailed: SearchDeckDrill {
+        .failed(title: String(localized: "Playlists"), sentence: String(localized: "Playlists could not be loaded."),
+                retry: .playlists)
+    }
+
+    /// The drill of one podcast genre. Nil says that the directory did not
+    /// answer: that is not "no shows".
+    static func ofShows(_ hits: [PodcastSearchResult]?, of genre: PodcastGenre) -> SearchDeckDrill {
+        guard let hits else {
+            return .failed(title: genre.title, sentence: String(localized: "Shows could not be loaded."),
+                           retry: .podcastGenre(genre))
+        }
+        return .catalogShows(title: genre.title, results: hits.map { hit in
+            SearchResult(id: hit.feedURL, kind: .catalogShow, title: hit.title,
+                         subtitle: hit.author,
+                         coverURL: hit.artworkURL.flatMap(URL.init(string:)))
+        })
+    }
+}
+
 /// The question a failed drill asks again.
 nonisolated enum SearchDeckRetry {
     case artists

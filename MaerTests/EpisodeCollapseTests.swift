@@ -55,27 +55,5 @@ struct EpisodeCollapseTests {
         #expect(EpisodeCollapse.shown(Self.episodes(120), expanded: false, limit: EpisodeCollapse.regularLimit,
                                       playingId: nil).count == 20)
     }
-
-    @Test("what stays: the sentence of an all-played list, the similar shows of any RSS show, the server's sections", .needsTheSources)
-    func whatStays() throws {
-        let page = try FetchAnswerTests.squeezedSource("Sources/Views/Podcasts/PodcastShowView.swift")
-        #expect(page.contains("Text(\"All \\(sortedItems.count) episodes are played.\")"))
-        #expect(page.contains("Button(\"Show all episodes\") { setUnplayedOnly(false) }"))
-        #expect(page.contains("if let shown = liveShow, !isServerShow { SimilarShowsSection(show: shown,"))
-        #expect(page.contains("Group { if isServerShow { availableSection } else { historySection } }"))
-    }
-
-    @Test("Fence: the show page takes its rows from the rule, the button below them, the similar shows after the list", .needsTheSources)
-    func thePageAsksTheRule() throws {
-        let page = try FetchAnswerTests.squeezedSource("Sources/Views/Podcasts/PodcastShowView.swift")
-        #expect(page.contains("EpisodeCollapse.shown(visibleItems"), "the page shows every episode")
-        #expect(page.contains("ShowMoreRow(expanded: $episodesExpanded"), "no button under the episodes")
-        #expect(page.contains("String(localized: \"Show All (\\(visibleItems.count))\")"), "the button does not name the count")
-        guard let rows = page.range(of: "EpisodeCollapse.shown("), let similar = page.range(of: "SimilarShowsSection(show:") else {
-            Issue.record("the precondition: the page has its rows and its similar shows")
-            return
-        }
-        #expect(rows.lowerBound < similar.lowerBound, "the similar shows stand above the episodes")
-    }
 }
 #endif

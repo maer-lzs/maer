@@ -42,7 +42,7 @@ in den Mustern kein `/`.
 
 `LICENSE` bleibt bewusst im Bundle (GPL-3.0).
 
-Wachhund: `MaerTests/ProjectFileIntegrityTests` prüft in jeder Beleg-Kette,
+Wachhund: `ProjectFenceTests` in `tools/fences` prüft in jeder Beleg-Kette,
 dass die Projektdatei keine Selbstreferenz trägt (Xcode injiziert sie automatisch,
 sobald das Projekt offen ist und sich der Baum darunter ändert) und dass die
 Schlüsseldatei nie Bundle-Mitglied wird.

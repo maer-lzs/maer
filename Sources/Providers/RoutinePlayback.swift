@@ -239,7 +239,7 @@ enum RoutinePlayback {
         let online = await Reachability.isConnected()
         // A folder starts the newest episode of each of its shows, by the
         // rule a routine uses for it.
-        let itemIds = PodcastFolder.isFolder(list.itemIds) ? PodcastFolder.ruleIds(list.itemIds) : list.itemIds
+        let itemIds = startIds(list.itemIds)
         let fresh = online ? await refreshed(itemIds.compactMap(RoutineRule.init(id:))) : [:]
         await DownloadManager.shared.ensureScanned()
         // A folder set to all unheard plays every unheard episode of its
@@ -275,6 +275,13 @@ enum RoutinePlayback {
         // The moment "Listen Again" ranks the list by (`PlaylistPlays`).
         if !start.items.isEmpty { PlaylistPlaysStore.note(list.id) }
         return !start.items.isEmpty
+    }
+
+    /// What the start of a list with these entries goes through: a folder
+    /// becomes the rule for the newest episode of each of its shows, any
+    /// other list its own entries.
+    nonisolated static func startIds(_ itemIds: [String]) -> [String] {
+        PodcastFolder.isFolder(itemIds) ? PodcastFolder.ruleIds(itemIds) : itemIds
     }
 
     /// What a shortcut's request for a list comes to.

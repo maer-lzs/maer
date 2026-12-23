@@ -129,12 +129,10 @@ struct IndexBarSourceTests {
         #expect(written == [id("barred-s")], "\(written)")
     }
 
-    @Test("the app's reader tells the app's provider", .needsTheSources)
-    func theSharedReaderTellsTheProvider() throws {
-        let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Providers/FreeCatalogProvider.swift"))
-        #expect(source.contains("FreeCatalogProvider(ablage: .documents, reader: CatalogIndexShelfReader.shared,"),
+    @Test("the app's provider listens to the app's reader")
+    func theSharedReaderTellsTheProvider() {
+        #expect(FreeCatalogProvider.shared.listensTo === CatalogIndexShelfReader.shared,
                 "the app's provider is not told that a source answered")
-        #expect(source.contains("reader.setOnAnswered"))
     }
 }
 #endif

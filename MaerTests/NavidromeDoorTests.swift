@@ -13,11 +13,6 @@ import Foundation
 /// identifiers and answers an old one with error 70; what was stored before the
 /// update carries the old one.
 struct NavidromeDoorTests {
-    /// A song id from before 0.64 that no longer fits 128 bits, and the id
-    /// Navidrome gave it (both from the shared case file).
-    static let old = "7N42dgm5tFLK9N8MT7fHC8"
-    static let new = "4lNKf50OxNrXbwJuGRpSfD"
-
     @Test("the door converts when the rule applies, and not otherwise")
     func theDoorRewritesWhenTheRuleHolds() {
         #expect(SubsonicProvider.id("sub:song:\(Self.old)", kind: "song", canonical: true) == Self.new)
@@ -33,17 +28,12 @@ struct NavidromeDoorTests {
                 "twice through the door is once")
     }
 
-    @Test("whether the rule applies is told by the remembered type and the remembered version of the registered server")
+    @Test("whether the rule applies is told by the remembered type and the remembered version of the registered server", .ownStores)
     @MainActor
     func theRuleFollowsTheServerSetUpHere() throws {
-        let address = "https://door-\(UUID().uuidString).example/music"
-        let server = SubsonicClient.serverKey(for: try #require(URL(string: address)))
-        let previous = AppStorageKeys.subsonicServerURLValue
-        defer {
-            AppStorageKeys.subsonicServerURLValue = previous
-            AppStorageKeys.set(nil, for: "subsonicType.\(server)")
-            AppStorageKeys.set(nil, for: "subsonicServerVersion.\(server)")
-        }
+        let address = "https://door.example/music"
+        let url = try #require(URL(string: address))
+        let server = SubsonicClient.serverKey(for: url)
         AppStorageKeys.subsonicServerURLValue = address
         #expect(!SubsonicProvider.idsAreCanonical, "nothing reported yet: no rewriting")
         SubsonicClient.persistReportedType("navidrome", server: server)
@@ -58,60 +48,61 @@ struct NavidromeDoorTests {
     /// The first answer after the update can be the refusal of an old id.
     /// OpenSubsonic names its server in that envelope too, and that is what
     /// turns the new ids on.
-    @Test("an error envelope also teaches type and version")
-    func anErrorEnvelopeTeachesTheVersion() throws {
-        let server = "door-error-\(UUID().uuidString).example/rest"
-        defer {
-            AppStorageKeys.set(nil, for: "subsonicType.\(server)")
-            AppStorageKeys.set(nil, for: "subsonicServerVersion.\(server)")
+    @Test("a refused request also teaches type and version", .ownStores)
+    @MainActor
+    func anErrorEnvelopeTeachesTheVersion() async throws {
+        let stand = try await SubsonicStand.start()
+        defer { stand.stop() }
+        stand.server.reply { _ in
+            .answer(.json(#"""
+            {"subsonic-response":{"status":"failed","version":"1.16.1","type":"navidrome",
+             "serverVersion":"0.64.2 (38dc2727)","openSubsonic":true,
+             "error":{"code":70,"message":"data not found"}}}
+            """#))
         }
-        let json = """
-        {"subsonic-response":{"status":"failed","version":"1.16.1","type":"navidrome",
-         "serverVersion":"0.64.2 (38dc2727)","openSubsonic":true,
-         "error":{"code":70,"message":"data not found"}}}
-        """
-        let body = try JSONDecoder().decode(SubsonicEnvelope.self, from: Data(json.utf8)).subsonicResponse
-        #expect(body.error?.code == 70, "the precondition: an error envelope")
-        SubsonicClient.learn(from: body, server: server)
+        let client = try #require(SubsonicClient(serverURL: stand.server.url().absoluteString, username: "hoerer", password: "geheim-42"))
+        await #expect(throws: (any Error).self, "the precondition: the request is refused") { try await client.ping() }
+        let server = SubsonicClient.serverKey(for: stand.server.url())
         #expect(SubsonicClient.reportedType(server: server) == "navidrome")
         #expect(SubsonicClient.reportedVersion(server: server) == "0.64.2 (38dc2727)")
     }
 
-    /// The order and the one door, held in the sources: the client learns
-    /// before it looks at an error, and no stored id reaches the server past
-    /// the door.
-    @Test("the seam: learn first, then the error; no raw identifier past the door", .needsTheSources)
-    func theSeam() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let client = try code("Sources/Networking/SubsonicClient.swift")
-        let learn = try #require(client.range(of: "Self.learn(from: body, server: signInServer)"))
-        let error = try #require(client.range(of: "if let err = body.error {"))
-        #expect(learn.lowerBound < error.lowerBound, "the version is learned only after the error was looked at")
-        #expect(client.components(separatedBy: "persistReportedVersion(").count - 1 == 2,
-                "the version is kept somewhere else than in learn")
+    /// Sets the stand up as the music server of the case, a Navidrome that
+    /// gave its songs and playlists new ids.
+    @MainActor
+    private func navidrome(_ answers: [String: String] = [:]) async throws -> SubsonicStand {
+        let stand = try await SubsonicStand.start(answers)
+        AppStorageKeys.subsonicServerURLValue = stand.server.url().absoluteString
+        let server = SubsonicClient.serverKey(for: stand.server.url())
+        SubsonicClient.persistReportedType("navidrome", server: server)
+        SubsonicClient.persistReportedVersion("0.64.2 (38dc2727)", server: server)
+        #expect(SubsonicProvider.idsAreCanonical, "the precondition: the server's ids are the new ones")
+        return stand
+    }
 
-        let provider = try code("Sources/Providers/SubsonicProvider.swift")
-        #expect(provider.contains("return serverId(parts.raw, canonical: canonical)"))
-        #expect(provider.contains("subParts(itemId).map { serverId($0.raw, canonical: canonical) }"))
-        #expect(provider.contains("return \"sub:\\(parts.kind):\\(serverId(parts.raw, canonical: canonical))\""))
-        // Three ways took a `sub:` id apart and answered the empty raw part
-        // three ways; the one reading answers it once.
+    @Test("a song and a playlist stored under the old id are asked, streamed and read for lyrics by the new one", .ownStores)
+    @MainActor
+    func noOldIdReachesTheServer() async throws {
+        let stand = try await navidrome()
+        defer { stand.stop() }
+        _ = await stand.provider.songItems(forItemId: "sub:song:\(Self.old)")
+        #expect(stand.asked("getSong").map { $0.query("id") } == [Self.new])
+        _ = await stand.provider.songItems(forItemId: "sub:playlist:\(Self.old)")
+        #expect(stand.asked("getPlaylist").map { $0.query("id") } == [Self.new])
+        _ = await stand.provider.lyrics(songId: Self.old)
+        #expect(stand.asked("getLyricsBySongId").map { $0.query("id") } == [Self.new])
+        let stream = try #require(stand.provider.streamURL(forContentPath: Self.old))
+        #expect(URLComponents(url: stream, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value == Self.new)
+    }
+
+    /// That no file outside the door spells a stored id is held by the fence
+    /// `onlyTheDoorSpellsAStoredId`.
+    @Test("one reading of a stored identifier: an empty rest is none, a colon stays in the rest")
+    func oneReadingOfAStoredId() {
         #expect(SubsonicProvider.id("sub:playlist:", kind: "playlist", canonical: false) == nil)
         #expect(SubsonicProvider.canonicalItemId("sub:playlist:", canonical: false) == "sub:playlist:")
         #expect(SubsonicProvider.subParts("sub:song:a:b")?.raw == "a:b", "a colon stays in the raw part")
         #expect(SubsonicProvider.subParts("jf:song:a") == nil)
-        #expect(provider.contains("client?.mediaURL(\"stream\", [\"id\": Self.serverId(contentPath)])"),
-                "the stream takes a stored song id past the door")
-        #expect(provider.contains("client.lyrics(songId: Self.serverId(songId))"),
-                "the lyrics take a stored song id past the door")
-        let spellers = try Self.subSpellers()
-        #expect(spellers == Set(Self.subSpellersWithReason.keys),
-                "a file outside the door spells a stored id, and may take it apart: \(spellers.sorted())")
-        // Calibration: any spelling counts, a namespace question does not.
-        #expect(Self.spellsSub(#"let raw = String(id.dropFirst("sub:song:".count))"#))
-        #expect(Self.spellsSub("if ItemNamespace.isSubsonic(id) {") == false)
     }
 
     // MARK: - Bookmarks: an id compared, not sent
@@ -153,46 +144,26 @@ struct NavidromeDoorTests {
         #expect(plain.time == 10, "the precondition: without the key only the exact comment counts")
     }
 
-    @Test("bookmarks in the seam: merged, compared and written in the canonical form", .needsTheSources)
-    func bookmarksGoThroughTheCanonicalForm() throws {
-        let provider = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/SubsonicProvider.swift"), encoding: .utf8))
-        #expect(provider.contains("byItem[Self.canonicalItemId(comment, canonical: canonical), default: []].append(bm)"),
-                "the library read keeps old and new comments apart")
-        #expect(provider.components(separatedBy: "key: { Self.canonicalItemId($0").count - 1 == 2,
-                "a resume compares comments in their stored form")
-        // The library read takes the server's form once for the whole pass.
-        let pass = try #require(provider.range(of: "private func playlistProgress(from bookmarks:"))
-        let body = provider[pass.upperBound...].prefix(1_800)
-        #expect(body.components(separatedBy: "Self.idsAreCanonical").count - 1 == 1, "read per element, not per pass")
-        #expect(provider.contains("comment: Self.canonicalItemId(itemId))"), "a bookmark is written with an old id")
-    }
-
-    /// The files that may spell the `sub:` namespace, each with its reason.
-    /// Only the door takes an id apart; the others ask which namespace an id
-    /// belongs to or name the test harness's ids.
-    nonisolated static let subSpellersWithReason: [String: String] = [
-        "SubsonicProvider.swift": "the door: it takes a stored id apart",
-        "ItemNamespace.swift": "the namespaces themselves, and which provider an id goes to (`source(of:)`)",
-        "UserChoiceSync.swift": "the test harness's seed ids, kept out of the sync",
-        "UITestSeed.swift": "the test harness's seed ids",
-    ]
-
-    /// The files under `Sources` that spell the `sub:` namespace, in any
-    /// form: a file that spells it can take an id apart, and only the door
-    /// may. Asked by file, not by the ways of taking apart, of which there
-    /// are always more than a list knows.
-    static func subSpellers() throws -> Set<String> {
-        var found: Set<String> = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            if Self.spellsSub(text) { found.insert(file.lastPathComponent) }
+    /// Two devices bookmarked one playlist, one before the update and one
+    /// after it.
+    @Test("bookmarks of a playlist under its old and its new identifier are one stand, and a write names the new one", .ownStores)
+    @MainActor
+    func bookmarksGoThroughTheCanonicalForm() async throws {
+        func mark(_ list: String, _ song: String, _ ms: Int, _ hour: Int) -> String {
+            #"{"position": \#(ms), "comment": "sub:playlist:\#(list)", "changed": "2026-10-02T\#(hour):00:00Z", "entry": {"id": "\#(song)", "title": "x"}}"#
         }
-        return found
-    }
-
-    nonisolated static func spellsSub(_ text: String) -> Bool {
-        text.contains("\"sub:")
+        let stand = try await navidrome([
+            "getPlaylist": #""playlist": {"id": "\#(Self.new)", "name": "P", "entry": [{"id": "s1", "title": "One", "duration": 100}, {"id": "s2", "title": "Two", "duration": 200}]}"#,
+            "getBookmarks": #""bookmarks": {"bookmark": [\#(mark(Self.new, "s1", 10_000, 10)), \#(mark(Self.old, "s2", 20_000, 11))]}"#,
+        ])
+        defer { stand.stop() }
+        let progress = try await stand.provider.fetchAllProgress()
+        #expect(progress.mapValues(\.currentTime) == ["sub:playlist:\(Self.new)": 120], "old and new comments are read apart")
+        // Opened under the id it was stored with, before the update.
+        let stored = "sub:playlist:\(Self.old)"
+        #expect(try await stand.provider.fetchItemDetail(itemId: stored).userMediaProgress?.currentTime == 120)
+        try await stand.provider.updateProgress(itemId: stored, currentTime: 130, duration: 300, isFinished: false)
+        #expect(stand.asked("createBookmark").map { $0.query("comment") } == ["sub:playlist:\(Self.new)"], "a bookmark is written with an old id")
     }
 }
 #endif

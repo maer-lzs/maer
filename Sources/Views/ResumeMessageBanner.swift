@@ -30,6 +30,11 @@ struct ResumeMessageBanner: View {
         leadsToDecision && canDecide ? "Opens the question" : "Shows all notices"
     }
 
+    /// Whether a tap opens the question instead of the log.
+    nonisolated static func opensQuestion(_ notice: PlaybackNotice, canDecide: Bool) -> Bool {
+        notice.leadsToDecision && canDecide
+    }
+
     var body: some View {
         Group {
             if let hint = notices.shown {
@@ -51,7 +56,7 @@ struct ResumeMessageBanner: View {
                     // touch outside it. Reading the log does not end a
                     // stopping error; the next start does.
                     .contentShape(shape)
-                    .onTapGesture { if hint.leadsToDecision, let onDecision { onDecision() } else { showsLog = true } }
+                    .onTapGesture { if Self.opensQuestion(hint, canDecide: onDecision != nil) { onDecision?() } else { showsLog = true } }
                     .accessibilityAddTraits(.isButton)
                     .accessibilityHint(Text(LocalizedStringKey(Self.tapHint(leadsToDecision: hint.leadsToDecision, canDecide: onDecision != nil))))
                     .accessibilityIdentifier("notice-pill")

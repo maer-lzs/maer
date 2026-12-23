@@ -50,40 +50,32 @@ struct StatsPotBoundsTests {
         #expect(merged.secondsPerItem == ["x": 900, "y": 1_260])
     }
 
-    @Test("every sum of foreign seconds goes through the rule", .needsTheSources)
+    /// Two devices with two days of Int.max each and a title and a station
+    /// of Int.max: any sum past the rule stops the test or reads too much.
+    @Test("every sum of foreign seconds holds pots of Int.max: the merge, the overview and the pot taken back under a held start")
     func everySumGoesThroughTheRule() throws {
-        let sync = try FetchAnswerTests.squeezedSource("Sources/Models/ListeningStatsSync.swift")
-        #expect(!sync.contains("+= seconds"), "a foreign second is added unchecked")
-        #expect(!sync.contains(".values.reduce(0, +)"), "a foreign pot is summed unchecked")
-        #expect(sync.components(separatedBy: "plausible(").count - 1 >= 3, "merged or overview reads a pot past the rule")
+        let huge = ListeningStatsData(secondsPerDay: ["d1": Int.max, "d2": Int.max],
+                                      secondsPerItem: ["book": Int.max, "radio:rb:a": Int.max, "radio:rb:b": Int.max])
+        let local = ListeningStatsData(secondsPerDay: ["d1": 100], secondsPerItem: ["book": 100])
+        let day = ListeningStatsSync.secondsPerDayLimit
+
+        let merged = ListeningStatsSync.merged(local: local, ownDeviceId: "A", foreign: ["B": huge, "C": huge])
+        #expect(merged.secondsPerDay == ["d1": 100 + 2 * day, "d2": 2 * day])
+        #expect(merged.secondsPerItem["book"] == 100 + 4 * day, "a title counts more than its pot's days")
+
+        let lines = ListeningStatsSync.overview(pots: ["B": huge, "C": huge], ownDeviceId: "A")
+        #expect(lines.map(\.daySeconds) == [2 * day, 2 * day])
+        #expect(lines.map(\.radioSeconds) == [4 * day, 4 * day], "a station counts more than its pot's days")
+
+        let added = try #require(ListeningStatsSync.addedHeldPot(own: local, pot: huge))
+        #expect(added.secondsPerDay == ["d1": 100 + day, "d2": day])
+        #expect(added.secondsPerItem["book"] == 100 + 2 * day)
+
+        // The device's own number near the limit: the sum stays there.
+        let full = ListeningStatsData(secondsPerDay: ["d1": Int.max], secondsPerItem: ["book": Int.max])
+        #expect(ListeningStatsSync.merged(local: full, ownDeviceId: "A", foreign: ["B": huge]).secondsPerDay["d1"] == Int.max)
+        #expect(ListeningStatsSync.addedHeldPot(own: full, pot: huge)?.secondsPerItem["book"] == Int.max)
     }
 
-    /// The sums by merging that add the device's own seconds, per function,
-    /// with why: none of them reads a pot from the cloud. `addedHeldPot`
-    /// left the stock on 07.12.2026: its pot comes from the cloud and goes
-    /// through `plausible` and `adding` now.
-    nonisolated static let ownSumStock: [String: (count: Int, reason: String)] = [
-        "rebuilt": (2, "the rows read late, added to what this run counted"),
-    ]
-
-    /// The sums by merging in `code`, per function they stand in.
-    nonisolated static func sumMerges(in code: String) -> [String: Int] {
-        var found: [String: Int] = [:]
-        for part in code.components(separatedBy: "static func ").dropFirst() {
-            let name = String(part.prefix { $0.isLetter || $0.isNumber || $0 == "_" })
-            let count = part.matches(of: #/uniquingKeysWith:\s*\+/#).count
-            if count > 0 { found[name, default: 0] += count }
-        }
-        return found
-    }
-
-    @Test("a sum by merging stands only where the device adds its own seconds, in both directions", .needsTheSources)
-    func everySumByMergingIsOwn() throws {
-        let sync = try FetchAnswerTests.squeezedSource("Sources/Models/ListeningStatsSync.swift")
-        #expect(Self.sumMerges(in: sync) == Self.ownSumStock.mapValues(\.count), "a sum by merging outside the stock or left it")
-        // Calibration: the form with a sum counts, the larger value does not.
-        let probe = "static func a() { x.merging(y, uniquingKeysWith: +) } static func b() { x.merging(y, uniquingKeysWith: max) }"
-        #expect(Self.sumMerges(in: probe) == ["a": 1])
-    }
 }
 #endif

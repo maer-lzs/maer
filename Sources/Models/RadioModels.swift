@@ -464,18 +464,18 @@ nonisolated enum RadioStore {
         NotificationCenter.default.post(name: .radioStationsChanged, object: nil)
     }
 
-    static func favorites(defaults: UserDefaults = .standard) -> [RadioStation] {
+    static func favorites(defaults: UserDefaults = AppStorageKeys.store) -> [RadioStation] {
         load(favoritesKey, defaults: defaults)
     }
 
-    static func isFavorite(_ id: String, defaults: UserDefaults = .standard) -> Bool {
+    static func isFavorite(_ id: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         favorites(defaults: defaults).contains { $0.id == id }
     }
 
     /// MainActor: toggling is a user statement. It notes into the choice
     /// family (event time, tombstone on removal). All callers are UI.
     @MainActor
-    static func toggleFavorite(_ station: RadioStation, defaults: UserDefaults = .standard) {
+    static func toggleFavorite(_ station: RadioStation, defaults: UserDefaults = AppStorageKeys.store) {
         var list = favorites(defaults: defaults)
         let removed: Bool
         if let idx = list.firstIndex(where: { $0.id == station.id }) {
@@ -491,15 +491,15 @@ nonisolated enum RadioStore {
 
     /// Adoption path of the choice family. Replaces the list WITHOUT noting
     /// (a reconcile is not a user action).
-    static func replaceFavorites(_ list: [RadioStation], defaults: UserDefaults = .standard) {
+    static func replaceFavorites(_ list: [RadioStation], defaults: UserDefaults = AppStorageKeys.store) {
         save(list, favoritesKey, defaults: defaults)
     }
 
-    static func manualStations(defaults: UserDefaults = .standard) -> [RadioStation] {
+    static func manualStations(defaults: UserDefaults = AppStorageKeys.store) -> [RadioStation] {
         load(manualKey, defaults: defaults)
     }
 
-    static func addManual(_ station: RadioStation, defaults: UserDefaults = .standard) {
+    static func addManual(_ station: RadioStation, defaults: UserDefaults = AppStorageKeys.store) {
         var list = manualStations(defaults: defaults)
         list.removeAll { $0.id == station.id }
         list.append(station)
@@ -509,18 +509,18 @@ nonisolated enum RadioStore {
     /// A person entered this station: it travels to the other device as its
     /// own statement, stamped with the moment of adding.
     @MainActor
-    static func addManualNoting(_ station: RadioStation, defaults: UserDefaults = .standard) {
+    static func addManualNoting(_ station: RadioStation, defaults: UserDefaults = AppStorageKeys.store) {
         addManual(station, defaults: defaults)
         UserChoiceCloudSync.shared.noteManualStation(station, removed: false)
     }
 
     /// The adoption path: writes the station WITHOUT noting, because a
     /// reconcile is not a user action.
-    static func addManualAdopted(_ station: RadioStation, defaults: UserDefaults = .standard) {
+    static func addManualAdopted(_ station: RadioStation, defaults: UserDefaults = AppStorageKeys.store) {
         addManual(station, defaults: defaults)
     }
 
-    static func removeManual(_ id: String, defaults: UserDefaults = .standard) {
+    static func removeManual(_ id: String, defaults: UserDefaults = AppStorageKeys.store) {
         var list = manualStations(defaults: defaults)
         list.removeAll { $0.id == id }
         save(list, manualKey, defaults: defaults)
@@ -528,18 +528,18 @@ nonisolated enum RadioStore {
 
     /// A person deleted the station: the removal travels as its tombstone.
     @MainActor
-    static func removeManualNoting(_ id: String, defaults: UserDefaults = .standard) {
+    static func removeManualNoting(_ id: String, defaults: UserDefaults = AppStorageKeys.store) {
         let station = manualStations(defaults: defaults).first { $0.id == id }
         removeManual(id, defaults: defaults)
         if let station { UserChoiceCloudSync.shared.noteManualStation(station, removed: true) }
     }
 
     /// Last-heard ring: newest first, de-duped, capped.
-    static func recents(defaults: UserDefaults = .standard) -> [RadioStation] {
+    static func recents(defaults: UserDefaults = AppStorageKeys.store) -> [RadioStation] {
         load(recentsKey, defaults: defaults)
     }
 
-    static func recordRecent(_ station: RadioStation, defaults: UserDefaults = .standard) {
+    static func recordRecent(_ station: RadioStation, defaults: UserDefaults = AppStorageKeys.store) {
         var list = recents(defaults: defaults)
         list.removeAll { $0.id == station.id }
         list.insert(station, at: 0)
@@ -558,7 +558,7 @@ nonisolated enum RadioStore {
     /// The play is a user statement: it notes into the choice family so the
     /// ring travels (the play moment is the time, a removal the tombstone).
     @MainActor
-    static func recordRecentNoting(_ station: RadioStation, defaults: UserDefaults = .standard) {
+    static func recordRecentNoting(_ station: RadioStation, defaults: UserDefaults = AppStorageKeys.store) {
         recordRecent(station, defaults: defaults)
         UserChoiceCloudSync.shared.noteRecentStation(station, removed: false)
     }
@@ -566,14 +566,14 @@ nonisolated enum RadioStore {
     /// Adoption path of the choice family: replaces ring and times WITHOUT
     /// noting (a reconcile is not a user action).
     static func replaceRecents(_ list: [RadioStation], times: [String: Double],
-                               defaults: UserDefaults = .standard) {
+                               defaults: UserDefaults = AppStorageKeys.store) {
         save(Array(list.prefix(recentsCap)), recentsKey, defaults: defaults)
         let live = Set(list.prefix(recentsCap).map(\.id))
         CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: recentTimesKey, defaults: defaults, label: "RADIO recent times")
         defaults.set(times.filter { live.contains($0.key) }, forKey: recentTimesKey)
     }
 
-    static func removeRecent(id: String, defaults: UserDefaults = .standard) {
+    static func removeRecent(id: String, defaults: UserDefaults = AppStorageKeys.store) {
         var list = recents(defaults: defaults)
         list.removeAll { $0.id == id }
         save(list, recentsKey, defaults: defaults)
@@ -585,7 +585,7 @@ nonisolated enum RadioStore {
     /// "Remove from Listen Again": the removal is a statement that travels
     /// as the station's tombstone, and the rows recompute at once.
     @MainActor
-    static func removeRecentNoting(_ station: RadioStation, defaults: UserDefaults = .standard) {
+    static func removeRecentNoting(_ station: RadioStation, defaults: UserDefaults = AppStorageKeys.store) {
         removeRecent(id: station.id, defaults: defaults)
         UserChoiceCloudSync.shared.noteRecentStation(station, removed: true)
         NotificationCenter.default.post(name: .continueHiddenChanged, object: nil)
@@ -600,27 +600,27 @@ nonisolated enum RadioStore {
     ///
     /// The rule sits here, where the time leaves the store, so no surface
     /// has to answer it a second time.
-    static func recentTimes(defaults: UserDefaults = .standard) -> [String: Double] {
+    static func recentTimes(defaults: UserDefaults = AppStorageKeys.store) -> [String: Double] {
         storedRecentTimes(defaults: defaults).compactMapValues(RecentlyPlayedRow.knownTime)
     }
 
     /// The dictionary as it lies, for the two bookkeeping paths that read it
     /// and write it straight back. They must not turn the reading rule above
     /// into a silent rewrite of what is stored.
-    private static func storedRecentTimes(defaults: UserDefaults = .standard) -> [String: Double] {
+    private static func storedRecentTimes(defaults: UserDefaults = AppStorageKeys.store) -> [String: Double] {
         (defaults.dictionary(forKey: recentTimesKey) as? [String: Double]) ?? [:]
     }
 
     /// Every station the person keeps (favorites, manual, recents), each
     /// once, in that order: what resolves by id beyond this session.
-    static func onHand(defaults: UserDefaults = .standard) -> [RadioStation] {
+    static func onHand(defaults: UserDefaults = AppStorageKeys.store) -> [RadioStation] {
         var seen = Set<String>()
         return (favorites(defaults: defaults) + manualStations(defaults: defaults) + recents(defaults: defaults))
             .filter { seen.insert($0.id).inserted }
     }
 
     /// Resolve any known station by id (favorites, manual, recents).
-    static func station(forId id: String, defaults: UserDefaults = .standard) -> RadioStation? {
+    static func station(forId id: String, defaults: UserDefaults = AppStorageKeys.store) -> RadioStation? {
         onHand(defaults: defaults).first { $0.id == id }
     }
 
@@ -628,7 +628,7 @@ nonisolated enum RadioStore {
     /// store included: "Listen Again" holds only eight, so a station heard
     /// for hours drops out of it while the statistics still count it.
     /// Naming only; playing resolves through `station(forId:)`.
-    static func stationName(forId id: String, defaults: UserDefaults = .standard) -> String? {
+    static func stationName(forId id: String, defaults: UserDefaults = AppStorageKeys.store) -> String? {
         (station(forId: id, defaults: defaults) ?? load(mostPlayedKey, defaults: defaults).first { $0.id == id })?.name
     }
 
@@ -676,7 +676,7 @@ nonisolated enum RadioStore {
     }
 
     static func saveDiscovery(popular: [RadioStation], regional: [RadioStation],
-                              day: Int, defaults: UserDefaults = .standard) {
+                              day: Int, defaults: UserDefaults = AppStorageKeys.store) {
         let cache = DiscoveryCache(popular: popular, regional: regional, day: day)
         do {
             defaults.set(try JSONEncoder().encode(cache), forKey: discoveryCacheKey)
@@ -686,14 +686,14 @@ nonisolated enum RadioStore {
         }
     }
 
-    static func cachedDiscovery(defaults: UserDefaults = .standard) -> DiscoveryCache? {
+    static func cachedDiscovery(defaults: UserDefaults = AppStorageKeys.store) -> DiscoveryCache? {
         guard let data = defaults.data(forKey: discoveryCacheKey) else { return nil }
         return try? JSONDecoder().decode(DiscoveryCache.self, from: data)
     }
 
     // MARK: - Play frequency
 
-    static func playCounts(defaults: UserDefaults = .standard) -> [String: Int] {
+    static func playCounts(defaults: UserDefaults = AppStorageKeys.store) -> [String: Int] {
         guard let data = defaults.data(forKey: playCountsKey),
               let counts = try? JSONDecoder().decode([String: Int].self, from: data) else { return [:] }
         return counts
@@ -716,7 +716,7 @@ nonisolated enum RadioStore {
     /// The trim keeps stations without a count too (`RadioRanking.trimmed`):
     /// counts that do not decode read as none, and the ranking of the row
     /// would have kept only the station just played.
-    static func recordPlay(_ station: RadioStation, defaults: UserDefaults = .standard) {
+    static func recordPlay(_ station: RadioStation, defaults: UserDefaults = AppStorageKeys.store) {
         var counts = playCounts(defaults: defaults)
         counts[station.id, default: 0] += 1
         var stored = load(mostPlayedKey, defaults: defaults)
@@ -734,7 +734,7 @@ nonisolated enum RadioStore {
     /// store, which is main-actor bound while this type is not; passing them
     /// keeps the store pure and the rule testable.
     static func mostPlayed(limit: Int = 8, seconds: [String: Int] = [:],
-                           defaults: UserDefaults = .standard) -> [RadioStation] {
+                           defaults: UserDefaults = AppStorageKeys.store) -> [RadioStation] {
         RadioRanking.mostPlayed(stations: load(mostPlayedKey, defaults: defaults),
                                 counts: playCounts(defaults: defaults),
                                 seconds: seconds, limit: limit)
@@ -749,7 +749,7 @@ nonisolated enum RadioStore {
     }
 
     /// The persisted variant stream URL for a station, or nil for the default.
-    static func selectedVariantURL(for station: RadioStation, defaults: UserDefaults = .standard) -> String? {
+    static func selectedVariantURL(for station: RadioStation, defaults: UserDefaults = AppStorageKeys.store) -> String? {
         variantSelections(defaults: defaults)[RadioMapping.variantKey(for: station)]
     }
 
@@ -759,7 +759,7 @@ nonisolated enum RadioStore {
     /// clear as its tombstone.
     @MainActor
     static func setSelectedVariant(_ streamURL: String, for station: RadioStation,
-                                   defaults: UserDefaults = .standard) {
+                                   defaults: UserDefaults = AppStorageKeys.store) {
         var dict = variantSelections(defaults: defaults)
         let key = RadioMapping.variantKey(for: station)
         if streamURL == station.streamURL { dict[key] = nil } else { dict[key] = streamURL }
@@ -771,7 +771,7 @@ nonisolated enum RadioStore {
     /// The adoption path: writes without noting (a reconcile is not a user
     /// action). Nil clears the choice.
     static func setSelectedVariantAdopted(key: String, streamURL: String?,
-                                          defaults: UserDefaults = .standard) {
+                                          defaults: UserDefaults = AppStorageKeys.store) {
         var dict = variantSelections(defaults: defaults)
         dict[key] = streamURL
         CorruptStore.setAsideUnlessTable(of: String.self, defaultsKey: variantSelectionKey, defaults: defaults, label: "RADIO variant choice")
@@ -779,7 +779,7 @@ nonisolated enum RadioStore {
     }
 
     /// Every variant choice as key/value, for the reconcile.
-    static func allVariantSelections(defaults: UserDefaults = .standard) -> [String: String] {
+    static func allVariantSelections(defaults: UserDefaults = AppStorageKeys.store) -> [String: String] {
         variantSelections(defaults: defaults)
     }
 }
@@ -1474,6 +1474,6 @@ nonisolated enum RadioCatalog {
 /// about the connection.
 nonisolated enum RadioFailureLine {
     static func sentence(online: Bool, code: Int?) -> String? {
-        online ? ErrorSentence.with(String(localized: "The source did not answer."), code: code) : nil
+        online ? ErrorSentence.noAnswer(code: code) : nil
     }
 }

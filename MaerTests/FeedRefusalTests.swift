@@ -14,6 +14,7 @@ import Foundation
 /// at least one day between the first and the last. Episodes and
 /// listening states stay.
 @MainActor
+@Suite(.ownStores)
 struct FeedRefusalTests {
     private let day = FeedRefusal.span
 
@@ -56,20 +57,11 @@ struct FeedRefusalTests {
     // MARK: - The store
 
     private func harness(_ name: String) throws -> (subs: PodcastSubscriptions, defaults: UserDefaults, close: () -> Void) {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("refusal-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let suite = "refusal-\(name)-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        let closeTheGate = PodcastPublishCountTests.openTheRSSGate()
-        let subs = PodcastSubscriptions(
-            fileURL: folder.appendingPathComponent("podcast_subscriptions.json"),
-            database: MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path),
-            defaults: defaults, isTheApp: false)
-        return (subs, defaults, {
-            closeTheGate()
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: folder)
-        })
+        try #require(AppStorageKeys.rssActive, "the precondition of \(name): the RSS source is on")
+        let folder = try OwnFolder()
+        let subs = PodcastSubscriptions(fileURL: folder.file("podcast_subscriptions.json"), database: folder.database(),
+                                        defaults: AppStorageKeys.store, isTheApp: false)
+        return (subs, AppStorageKeys.store, folder.remove)
     }
 
     static func show(_ url: URL, guidStem: String, episodes: Range<Int>) -> PodcastShow {
@@ -100,7 +92,6 @@ struct FeedRefusalTests {
     func refreshCountsRefusals() async throws {
         let h = try harness("refresh")
         defer { h.close() }
-        try #require(AppStorageKeys.rssActive, "das RSS-Tor ist zu, der Fall misst nichts")
         let feed = try #require(URL(string: "https://paid.example/\(UUID().uuidString.prefix(8))/feed?token=abc"))
         let key = PodcastIdentity.feedKey(feed.absoluteString)
         var now = 1_000_000.0
@@ -254,50 +245,12 @@ struct FeedRefusalTests {
         #expect(h.subs.shows.count == 2, "a show left: \(h.subs.shows.map(\.feedURL))")
     }
 
-    @Test("the page says the merge in its own sentence, in German as asked", .needsTheSources)
-    func thePageSaysTheMerge() throws {
-        let page = try FetchAnswerTests.squeezedSource("Sources/Views/Podcasts/PodcastShowView.swift")
-        #expect(page.contains("case .merged: newLinkMerged = PodcastSubscriptions.mergedSentence"),
-                "the page does not say the merge")
-        #expect(page.contains(".sentenceAlert($newLinkMerged)"), "the merge is said past the one alert")
+    @Test("the merge has its own sentence, in German as asked", .needsTheSources)
+    func theMergeHasItsSentence() throws {
+        #expect(PodcastSubscriptions.mergedSentence
+                == String(localized: "You already have this show. Your listening positions moved to it."))
         #expect(try AnswerSentences.german("You already have this show. Your listening positions moved to it.")
                 == "Diese Sendung hast du schon. Die Hörstände sind zu ihr umgezogen.")
-    }
-
-    // MARK: - Wiring
-
-    private func sourceText(_ relative: String) throws -> String {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-        return try String(contentsOf: root.appendingPathComponent(relative), encoding: .utf8)
-    }
-
-    @Test("The show displays the notice, the tiles the glyph, both places say „Neuen Link eintragen“", .needsTheSources)
-    func wiring() throws {
-        let seite = try sourceText("Sources/Views/Podcasts/PodcastShowView.swift")
-        #expect(seite.contains("ShowAccessRefusedBanner("))
-        #expect(seite.contains("subs.isAccessRefused(show)"))
-        #expect(seite.contains("subs.replaceShowLink(showId:"))
-        #expect(seite.contains("subs.recheckAccess(showId:"))
-        let kacheln = try sourceText("Sources/Views/Podcasts/PodcastComponents.swift")
-        #expect(kacheln.components(separatedBy: "StandardCoverMarks(lock: lock").count == 3,
-                "beide Kacheln tragen das Zeichen")
-        let liste = try sourceText("Sources/Views/PodcastsView.swift")
-        #expect(liste.components(separatedBy: "lock: subs.lock(feedURL:").count == 7,
-                "alle sechs Kachel-Rufer reichen das Schloss aus der einen Frage hinein")
-        #expect(liste.contains(".alert(\"Enter new link\""), "die Abfrage der Liste")
-        #expect(liste.contains("NotFollowedRow("))
-        #expect(try sourceText("Sources/Views/Podcasts/NotFollowedRow.swift").contains("Button(\"Enter new link\""),
-                "der Knopf der Zeile")
-        #expect(try sourceText("Sources/Views/Podcasts/NotFollowedRow.swift").contains("if dynamicTypeSize.isAccessibilitySize {"),
-                "bei grosser Schrift stehen die Knoepfe unter dem Text")
-        #expect(!liste.contains("\"New link\""))
-        #expect(seite.contains("\"Enter new link\""))
-        let auffrischen = try sourceText("Sources/Providers/PodcastSubscriptions.swift")
-        #expect(auffrischen.contains("if let outcome { noteRefusal(show, outcome) }"))
-        #expect(auffrischen.contains("status=\\(status) merged=\\(merged)"), "die Logzeile nennt den Status und die Vereinigung")
-        #expect(auffrischen.components(separatedBy: "Self.mergedRefresh(").count - 1 == 1,
-                "die Vereinigung wird fuer die Logzeile ein zweites Mal gerechnet")
     }
 
     // MARK: - The sign-in sheet asks only after a change
@@ -324,21 +277,6 @@ struct FeedRefusalTests {
         PodcastFeedAuth.set(feedKey: feed, user: "u", password: "p", now: Date(timeIntervalSince1970: 100),
                             defaults: defaults, writing: { _, _, _ in true })
         #expect(PodcastFeedAuth.moment(feedKey: feed, defaults: defaults) == 100_000)
-    }
-
-    @Test("The show's sheet asks the rule before it asks again", .needsTheSources)
-    func theSheetAsksTheRuleBeforeItAsksTheFeed() throws {
-        let seite = try sourceText("Sources/Views/Podcasts/PodcastShowView.swift")
-        let sheet = try #require(seite.range(of: ".sheet(item: $signInShow, onDismiss: {"))
-        let rest = seite[sheet.upperBound...]
-        let rule = try #require(rest.range(of: "FeedRefusal.asksAgainAfterSignIn("), "the sheet does not ask the rule")
-        let recheck = try #require(rest.range(of: "subs.recheckAccess(showId:"))
-        #expect(rule.lowerBound < recheck.lowerBound, "the sheet asks the feed before the rule")
-        // The sheet asks once; the answer to the consent question asks the
-        // other time, outside the sheet.
-        let closure = FeedCleartextConsentTests.closure(after: ".sheet(item: $signInShow, onDismiss:", in: seite)
-        #expect(closure.components(separatedBy: "subs.recheckAccess(showId:").count == 2, "one recheck in the sheet")
-        #expect(seite.components(separatedBy: "subs.recheckAccess(showId:").count == 3, "a recheck besides the sheet and the consent")
     }
 
     // MARK: - Register, entry by entry

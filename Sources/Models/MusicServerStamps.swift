@@ -67,7 +67,7 @@ nonisolated enum MusicServerStampBook {
     static let storageKey = AppStorageKeys.musicServerStamps
     /// A register stored in another form: nobody can read it, so no stamp
     /// writes over it before it was read; it is said once per run.
-    static func isUnreadable(in defaults: UserDefaults = .standard) -> Bool {
+    static func isUnreadable(in defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         guard let stored = defaults.object(forKey: storageKey) else { return false }
         return !(stored is [String: [String: String]])
     }
@@ -94,12 +94,12 @@ nonisolated enum MusicServerStampBook {
         defaults.set(stamps.stamps, forKey: storageKey)
     }
 
-    static func stamp(_ itemId: String, kind: MusicRowKind, in defaults: UserDefaults = .standard) {
+    static func stamp(_ itemId: String, kind: MusicRowKind, in defaults: UserDefaults = AppStorageKeys.store) {
         stamp([itemId], kind: kind, in: defaults)
     }
 
     /// Several rows of one kind, one write of the register.
-    static func stamp(_ itemIds: [String], kind: MusicRowKind, in defaults: UserDefaults = .standard) {
+    static func stamp(_ itemIds: [String], kind: MusicRowKind, in defaults: UserDefaults = AppStorageKeys.store) {
         let stamped = itemIds.filter(MusicServerStamps.isStamped)
         guard !stamped.isEmpty else { return }
         // A register of another form is not overwritten: it stays for the
@@ -119,12 +119,12 @@ nonisolated enum MusicServerStampBook {
         if let changed { save(changed, in: defaults) }
     }
 
-    static func isElsewhere(_ itemId: String, kind: MusicRowKind, in defaults: UserDefaults = .standard) -> Bool {
+    static func isElsewhere(_ itemId: String, kind: MusicRowKind, in defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         guard MusicServerStamps.isStamped(itemId), let server = current(defaults) else { return false }
         return withBook(defaults) { $0.isElsewhere(itemId, kind: kind, current: server) }
     }
 
-    static func shown(_ ids: [String], kind: MusicRowKind, in defaults: UserDefaults = .standard) -> [String] {
+    static func shown(_ ids: [String], kind: MusicRowKind, in defaults: UserDefaults = AppStorageKeys.store) -> [String] {
         guard ids.contains(where: MusicServerStamps.isStamped), let server = current(defaults) else { return ids }
         return withBook(defaults) { $0.shown(ids, kind: kind, current: server) }
     }
@@ -132,7 +132,7 @@ nonisolated enum MusicServerStampBook {
     /// The stamps under the ids `map` gives; answers how many rows moved and
     /// how many there are, as every step of the move does.
     @discardableResult
-    static func rekey(_ map: (String) -> String, in defaults: UserDefaults = .standard) -> (changed: Int, total: Int) {
+    static func rekey(_ map: (String) -> String, in defaults: UserDefaults = AppStorageKeys.store) -> (changed: Int, total: Int) {
         let (moved, changed, total) = withBook(defaults) { book in
             let rows = book.stamps.values.flatMap(\.keys)
             book.rekey(map)

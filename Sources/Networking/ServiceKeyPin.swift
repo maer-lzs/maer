@@ -82,7 +82,7 @@ nonisolated enum ServiceKeyPin {
     /// `adding` is the keychain's add, handed in so a witness can let it
     /// refuse; the app passes nothing.
     static func hold(_ fingerprint: String, for baseURL: URL,
-                     adding: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) -> Bool {
+                     adding: (CFDictionary) -> OSStatus = { KeychainCalls.current.add($0) }) -> Bool {
         guard let account = account(for: baseURL), !fingerprint.isEmpty else { return false }
         guard KeychainStore.save(fingerprint, forKey: account,
                                  accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly, adding: adding) else {

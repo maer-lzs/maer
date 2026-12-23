@@ -18,11 +18,14 @@ struct PlaceholderAddressTests {
         #expect(ServerAddressSwitch.isSwitch(from: "https://old.example.org", to: "https://books.example.org"))
     }
 
-    @Test("the sign-in stands on the one placeholder", .needsTheSources)
-    func theSignInUsesIt() throws {
-        let auth = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/AuthViewModel.swift"))
-        #expect(!auth.contains("\"https://example.invalid\""), "a second spelling of the placeholder")
-        #expect(auth.contains("ServerAddressSwitch.placeholder"))
+    @MainActor
+    @Test("a device without a sign-in stands on the placeholder, so its first sign-in is no change of server")
+    func theSignInUsesIt() {
+        let auth = AuthViewModel(read: { _ in .missing })
+        let stands = auth.apiClient.baseURL.absoluteString
+        #expect(stands == ServerAddressSwitch.placeholder)
+        #expect(!ServerAddressSwitch.isSwitch(from: stands, to: "https://books.example.org"))
+        #expect(!auth.apiClient.isAvailable, "the placeholder is asked like a server")
     }
 }
 #endif

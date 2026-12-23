@@ -129,3 +129,23 @@ final class BookChapterSource {
         }
     }
 }
+
+extension LibraryViewModel {
+    /// The last stand the library knows of a book. The one the player left
+    /// comes first: a switch to another book writes it at once, the rows show
+    /// it only after their next rebuild.
+    func playedStand(of itemId: String) -> Double? {
+        knownStand(of: itemId) ?? shelvedEntry(id: itemId)?.progress?.currentTime
+    }
+}
+
+extension FeaturedChapter {
+    /// The chapter of a book the player does not hold, from the one source
+    /// the player's chapter entries ask: the list the player would show, and
+    /// the stand the player left before the row's own.
+    static func resting(bookId: String, in source: BookChapterSource) -> String? {
+        title(heldChapter: nil, isHeld: false,
+              chapters: source.chapters(of: bookId),
+              position: source.position(of: bookId))
+    }
+}

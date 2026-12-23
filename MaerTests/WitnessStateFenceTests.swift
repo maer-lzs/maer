@@ -13,19 +13,6 @@ import Testing
 /// earlier run left on the simulator.
 @MainActor
 struct WitnessStateFenceTests {
-    /// Every test file with its lines, comment lines blanked so a site keeps
-    /// its line number; this file and the rig file are left out, their
-    /// strings name what the fences count.
-    private static func testTexts() throws -> [(name: String, lines: [String])] {
-        try SourceTree.files(under: SourceTree.root.appendingPathComponent("MaerTests"))
-            .filter { $0.pathExtension == "swift" && !["WitnessStateFenceTests.swift", "WitnessState.swift"].contains($0.lastPathComponent) }
-            .map { file in
-                (file.lastPathComponent, try SourceTree.text(file).components(separatedBy: "\n").map {
-                    $0.trimmingCharacters(in: .whitespaces).hasPrefix("//") ? "" : $0
-                })
-            }
-    }
-
     @Test("the app's coordinator keeps the app's Up Next and context")
     func theAppKeepsItsQueue() {
         let coordinator = CoordinatorRig.theApps(provider: MockProvider())
@@ -47,38 +34,6 @@ struct WitnessStateFenceTests {
     func theRigHoldsItsOwn() {
         let coordinator = CoordinatorRig.make(provider: MockProvider())
         #expect(coordinator.orders !== PlayQueue.shared && coordinator.context !== PlaybackContext.shared)
-    }
-
-    /// Counts the occurrences of `PlayerCoordinator(` in the tests, not its
-    /// declaration: a witness builds a coordinator only through the rig.
-    @Test("Fence: a witness builds a coordinator only through the rig", .needsTheSources)
-    func coordinatorsComeFromTheRig() throws {
-        var sites: [String] = []
-        for (name, lines) in try Self.testTexts() {
-            for (index, line) in lines.enumerated() where line.contains("PlayerCoordinator(") {
-                sites.append("\(name):\(index + 1)")
-            }
-        }
-        #expect(sites.isEmpty, "\(sites.count) coordinators built past the rig: \(sites.prefix(12))")
-    }
-
-    /// Counts occurrences, not declarations: a line of a test that requires
-    /// stored state to be absent (`#require(` with `== nil`), where stored
-    /// state is `UserDefaults.standard`, `MaerSyncAccess.stored()` or a read
-    /// of the keychain (`KeychainStore.`). A witness clears what it needs
-    /// absent and puts it back; it never asks an earlier run to have left
-    /// nothing.
-    @Test("Fence: no witness requires stored state to be absent", .needsTheSources)
-    func noRequirementOnAbsentState() throws {
-        let stored = ["UserDefaults.standard", "MaerSyncAccess.stored()", "KeychainStore."]
-        var sites: [String] = []
-        for (name, lines) in try Self.testTexts() {
-            for (index, line) in lines.enumerated()
-            where line.contains("#require(") && line.contains("== nil") && stored.contains(where: line.contains) {
-                sites.append("\(name):\(index + 1)")
-            }
-        }
-        #expect(sites.isEmpty, "\(sites)")
     }
 
     /// Each call of `name` in the lines of a test file, outside a string
@@ -126,19 +81,6 @@ struct WitnessStateFenceTests {
         return found
     }
 
-    /// The calls of these names in the tests whose arguments lack `label`.
-    private static func callsWithout(_ label: String, of names: [String]) throws -> [String] {
-        var sites: [String] = []
-        for (file, lines) in try testTexts() {
-            for name in names {
-                for call in calls(of: name, in: lines) where !call.arguments.contains(label) {
-                    sites.append("\(file):\(call.line) \(name)")
-                }
-            }
-        }
-        return sites
-    }
-
     /// The premium answer with no access of its own still asks the
     /// keychain (here through its seat for witnesses): the seam changes
     /// nothing for the app, which never hands one in.
@@ -160,104 +102,16 @@ struct WitnessStateFenceTests {
         }
     }
 
-    /// Counts calls, not declarations: a witness that asks why a feed stays
-    /// home, or whether it is premium, hands in the access it set itself;
-    /// without it the keychain of the simulator answers.
-    @Test("Fence: a witness asks the premium rule with an access of its own", .needsTheSources)
-    func premiumQuestionsBringTheirAccess() throws {
-        let sites = try Self.callsWithout("access:", of: ["staysHome", "homeReason", "premiumAnswer", "isPremiumFeed"])
-        #expect(sites.isEmpty, "\(sites.count) calls read the keychain of the simulator: \(sites.prefix(12))")
-    }
-
-    /// Counts calls, not declarations: a witness that asks whether a feed
-    /// stays home hands in the own servers it set itself; without them the
-    /// servers set up on the simulator answer.
-    @Test("Fence: a witness asks whether a feed stays home with own servers of its own", .needsTheSources)
-    func homeQuestionsBringTheirOwnServers() throws {
-        let sites = try Self.callsWithout("ownHosts:", of: ["staysHome", "homeReason", "historyAdditions"])
-        #expect(sites.isEmpty, "\(sites.count) calls read the servers of the simulator: \(sites.prefix(12))")
-    }
-
-    /// Counts calls, not declarations: a player a witness builds counts the
-    /// seconds it plays into statistics of the witness's own (`stats:`);
-    /// without them they go into the person's listening time in the app's
-    /// statistics, which outlive the run.
-    @Test("Fence: a witness builds a player on statistics of its own", .needsTheSources)
-    func playersBringTheirStatistics() throws {
-        var counts: [String: Int] = [:]
-        for file in try Self.callsWithout("stats:", of: ["PlayerViewModel"]) {
-            counts[String(file.prefix { $0 != ":" }), default: 0] += 1
-        }
-        // This file is read too: its strings name no call of the player.
-        let own = try SourceTree.text(SourceTree.root.appendingPathComponent("MaerTests/WitnessStateFenceTests.swift"))
-            .components(separatedBy: "\n").map { $0.trimmingCharacters(in: .whitespaces).hasPrefix("//") ? "" : $0 }
-        let here = Self.calls(of: "PlayerViewModel", in: own).filter { !$0.arguments.contains("stats:") }.count
-        if here > 0 { counts["WitnessStateFenceTests.swift"] = here }
-        let drift = StockDrift.findings(counts: counts, stock: Self.appStatisticsStock.mapValues(\.count))
-        #expect(drift.isEmpty, "players counting into the app's statistics past the stock, or a stock above the count: \(drift)")
-    }
-
-    /// The one player built on the app's statistics on purpose.
-    nonisolated static let appStatisticsStock: [String: (count: Int, reason: String)] = [
-        "WitnessStateFenceTests.swift": (1, "the guard `thePlayerCountsIntoTheAppsStatistics` builds the app's player without `stats:` to witness that it counts into the app's statistics; it plays nothing"),
-    ]
-
-    /// Counts calls, not declarations: a library model a witness builds
-    /// keeps and reads its library in a database of the witness's own
-    /// (`database:`); without it the model reads and writes the app's. A
-    /// case that loads more than once makes one database and hands it to
-    /// each load.
-    @Test("Fence: a witness builds a library model on a database of its own", .needsTheSources)
-    func libraryModelsBringTheirDatabase() throws {
-        var sites: [String] = []
-        for (file, lines) in try Self.testTexts() {
-            for call in Self.calls(of: "LibraryViewModel", in: lines) where !call.arguments.contains("database:") {
-                sites.append("\(file):\(call.line)")
-            }
-        }
-        #expect(sites.isEmpty, "\(sites.count) library models on the app's database: \(sites.prefix(12))")
-    }
-
-    /// Counts occurrences: no witness reaches the runner of the stands that
-    /// travel between devices of the app. Started, it reads and writes the
-    /// app's listening store and the pot; a witness builds a runner of its
-    /// own with a carrier of its own.
-    @Test("Fence: no witness reaches the app's runner of the travelling stands", .needsTheSources)
-    func noWitnessStartsTheAppsCloudSync() throws {
-        var sites: [String] = []
-        for (file, lines) in try Self.testTexts() {
-            for (index, line) in lines.enumerated() where line.contains("PodcastCloudSync.shared") {
-                let before = line.components(separatedBy: "PodcastCloudSync.shared")[0]
-                guard before.filter({ $0 == "\"" }).count % 2 == 0 else { continue }
-                sites.append("\(file):\(index + 1)")
-            }
-        }
-        #expect(sites.isEmpty, "\(sites)")
-    }
-
-    /// The app asks whether a title of a music server plays with whether
-    /// that server is set up here; the rule answers both, so a witness sets
-    /// it itself instead of reading the simulator's sign-in.
-    @Test("a music title plays from its id only where its server is set up; the session asks the rule with the server's state", .needsTheSources)
-    func aMusicTitleAsksWhetherItsServerIsSetUp() throws {
-        for id in ["sub:never-seen", "jf:never-seen"] {
-            #expect(SyncCarried.resolve(itemId: id, carried: nil, known: nil, sourceConfigured: false).item == nil,
-                    "\(id) plays without its server")
-            #expect(SyncCarried.resolve(itemId: id, carried: nil, known: nil, sourceConfigured: true).item != nil,
-                    "\(id) does not play with its server set up")
-        }
-        let session = FetchAnswerTests.squeezed(try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/AppSession.swift")))
-        #expect(session.contains("sourceConfigured: provider(for: itemId).isAvailable)"),
-                "the session asks the rule with another state than its server's")
-    }
-
-    @Test("Fence: the conflict witness resolves on a rest of its own, never the app's shelf", .needsTheSources)
-    func theConflictWitnessHasItsOwnRest() throws {
-        let text = SyncContractFenceTests.stripped(try SourceTree.text(
-            SourceTree.root.appendingPathComponent("MaerTests/GPodderConflictResolutionTests.swift")))
-        let calls = text.components(separatedBy: "applyConflictResolution(").dropFirst()
-        #expect(!calls.isEmpty && calls.allSatisfy { $0.prefix(200).contains("rest:") },
-                "a resolution in the witness reads the app's resting shelf")
+    /// Whether a title of a music server plays depends on that server being
+    /// set up here. The rule takes the answer as a parameter; the session
+    /// gives it its server's, which without a sign-in is no. That it is the
+    /// server's in the other case too, a fence of `tools/fences` holds.
+    @Test("a music title plays from its id only where its server is set up", .ownStores, arguments: ["sub:never-seen", "jf:never-seen"])
+    @MainActor
+    func aMusicTitleAsksWhetherItsServerIsSetUp(_ id: String) {
+        #expect(SyncCarried.resolve(itemId: id, carried: nil, known: nil, sourceConfigured: false).item == nil)
+        #expect(SyncCarried.resolve(itemId: id, carried: nil, known: nil, sourceConfigured: true).item != nil)
+        #expect(AppSession.shared.resolve(forId: id, carried: nil).item == nil, "the session plays it without a sign-in")
     }
 }
 #endif

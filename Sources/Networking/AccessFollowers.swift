@@ -113,11 +113,11 @@ final class AccessRegister {
     /// held there (`PlayerViewModel.holdForAccountSwitch`).
     private let onSwitch: () -> Void
 
-    init(identity: @escaping () -> String?, defaults: UserDefaults = .standard,
+    init(identity: @escaping () -> String?, defaults: UserDefaults = .standard, shelf: IdentityShelf? = nil,
          onSwitch: @escaping () -> Void = {}) {
         self.identity = identity
         self.defaults = defaults
-        self.shelf = AppStorageKeys.identityShelf(for: defaults)
+        self.shelf = shelf ?? AppStorageKeys.identityShelf(for: defaults)
         self.onSwitch = onSwitch
     }
 

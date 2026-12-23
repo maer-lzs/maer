@@ -27,6 +27,22 @@ final class LocalLibrary: ObservableObject {
         start + (UsableDuration.of(duration) ?? 0)
     }
 
+    /// One chapter per file, one after the other: each file with its length.
+    nonisolated static func chapters(ofFiles files: [(name: String, seconds: Double)]) -> [ABSChapter] {
+        var chapters: [ABSChapter] = []
+        var offset: Double = 0
+        for (index, file) in files.enumerated() {
+            chapters.append(ABSChapter(
+                id: index,
+                start: offset,
+                end: Self.chapterEnd(start: offset, duration: file.seconds),
+                title: URL(fileURLWithPath: file.name).deletingPathExtension().lastPathComponent
+            ))
+            offset = Self.chapterEnd(start: offset, duration: file.seconds)
+        }
+        return chapters
+    }
+
     static let shared = LocalLibrary(
         database: MaerDatabase.shared,
         audioDir: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
@@ -266,18 +282,12 @@ final class LocalLibrary: ObservableObject {
 
         // Multi-file without embedded chapters: each file = one chapter.
         if chapters.isEmpty && files.count > 1 {
-            var offset: Double = 0
-            for (index, file) in files.enumerated() {
+            var lengths: [(name: String, seconds: Double)] = []
+            for file in files {
                 let asset = AVURLAsset(url: dir.appendingPathComponent(file))
-                let dur = (try? await asset.load(.duration))?.seconds ?? 0
-                chapters.append(ABSChapter(
-                    id: index,
-                    start: offset,
-                    end: Self.chapterEnd(start: offset, duration: dur),
-                    title: URL(fileURLWithPath: file).deletingPathExtension().lastPathComponent
-                ))
-                offset = Self.chapterEnd(start: offset, duration: dur)
+                lengths.append((file, (try? await asset.load(.duration))?.seconds ?? 0))
             }
+            chapters = Self.chapters(ofFiles: lengths)
         }
 
         return ExtractedMetadata(title: title, author: author, duration: totalDuration, chapters: chapters, artwork: artwork)

@@ -138,34 +138,6 @@ struct CoalescedFlightsTests {
         #expect(await sized.storedCount == 2, "eine Antwort ueber dem Deckel wird nicht behalten")
     }
 
-    /// Every metadata request of archive.org goes through the one fetch, and
-    /// that fetch only runs inside a flight. Named exception: `liveness`,
-    /// which must stay fresh (a withdrawn item) and never reads the store.
-    @Test("every metadata fetch runs through the flight, named exception liveness", .needsTheSources)
-    func everyMetadataFetchFlies() throws {
-        let text = try String(contentsOf: SourceTree.root.appendingPathComponent(
-            "Sources/Networking/FreeCatalogClients.swift"), encoding: .utf8)
-        var found: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let source = try SourceTree.text(file)
-            let hits = source.components(separatedBy: "archive.org/metadata/").count - 1
-            if hits > 0 { found.append("\(file.lastPathComponent):\(hits)") }
-        }
-        #expect(found.sorted() == ["FreeCatalogClients.swift:2"],
-                "Metadaten-Adressen ausserhalb der einen Stelle: \(found)")
-        let fetch = try #require(functionBody(of: "private static func fetchMetadata(", in: text))
-        #expect(fetch.contains("archive.org/metadata/"))
-        let live = try #require(functionBody(of: "static func liveness(identifier: String)", in: text))
-        #expect(live.contains("archive.org/metadata/"), "die benannte Ausnahme")
-        #expect(!live.contains("Flights"), "liveness liest nie die Ablage")
-        let full = try #require(functionBody(of: "static func metadata(identifier: String)", in: text))
-        let only = try #require(functionBody(of: "static func metadataOnly(identifier: String)", in: text))
-        #expect(full.contains("metadataFlights.value(for: identifier)") && full.contains("fetchMetadata("))
-        #expect(only.contains("metadataOnlyFlights.value(for: identifier)") && only.contains("fetchMetadata("))
-        #expect(text.components(separatedBy: "try await fetchMetadata(").count - 1 == 2,
-                "ein dritter Aufruf der einen Abfrage laeuft am Flug vorbei")
-    }
-
     /// What the work of a flight saw of its caller's task values.
     actor Seen {
         var stay: Bool?

@@ -6,27 +6,24 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
+import UIKit
 @testable import Maer
 
 /// The vertical preview grids on the tab roots end with the line that leads
-/// to their full page, the same page as the chevron above. Measured on
-/// 24.10.2026: two such grids, the audiobook tab's and the podcast tab's
-/// subscriptions; the downloaded sections unfold in place, every other grid
-/// is a page of its own.
+/// to their full page, the same page as the chevron above. The line stands
+/// only where the page shows more than the preview.
+@MainActor
 struct PreviewGridShowAllTests {
-    @Test("every vertical preview grid of the tabs ends with the row to the full page", .needsTheSources)
-    func everyPreviewGridEndsWithItsLine() throws {
-        let grids: [(file: String, section: String, destination: String)] = [
-            ("Sources/Views/LibraryView.swift", "private var allBooksSection", "LibraryListRoute.allBooks"),
-            ("Sources/Views/PodcastsView.swift", "private var recentlyUpdatedSection", "PodcastRoute.subscriptions"),
-        ]
-        // The one reader of a declaration's text, with its own red probe there.
-        for grid in grids {
-            let text = try EpochUnderLockTests.code(grid.file)
-            let body = try #require(EpochUnderLockTests.body(of: grid.section, in: text), "\(grid.section) is gone")
-            #expect(body.contains("ShowAllRow("), "\(grid.section) ends without the line to its page")
-            #expect(body.contains("destination: \(grid.destination)"), "\(grid.section)'s line leads elsewhere")
-        }
+    private func height(hasMore: Bool) -> CGFloat {
+        UIHostingController(rootView: ShowAllRow(total: 225, hasMore: hasMore, destination: LibraryListRoute.allBooks))
+            .sizeThatFits(in: CGSize(width: 340, height: 1_000)).height
+    }
+
+    @Test("the line to the full page stands where the page shows more, and takes no room where it does not")
+    func everyPreviewGridEndsWithItsLine() {
+        #expect(height(hasMore: true) > 10, "no line under a cut grid")
+        #expect(height(hasMore: false) < 1, "a line to a page that shows nothing more")
     }
 }
 #endif

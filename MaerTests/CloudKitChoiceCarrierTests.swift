@@ -48,11 +48,13 @@ struct CloudKitChoiceCarrierTests {
         /// Runs while a page is asked: the window in which a stop lands
         /// inside the loop over the pages.
         var onPage: (@MainActor () -> Void)?
+        var refuseEveryPage: CloudStandFailure?
         /// How many pages still follow the next one.
         var morePages = 0
         func changes(since token: Data?) async throws -> CloudZoneChanges<CloudChoiceRecord> {
             askedSince.append(token)
             if let onPage { onPage() }
+            if let failure = refuseEveryPage { throw failure }
             if expireTokenOnce, token != nil {
                 expireTokenOnce = false
                 throw CloudStandFailure.tokenExpired
@@ -243,19 +245,33 @@ struct CloudKitChoiceCarrierTests {
         #expect(settled.remove == ["playbackRate.b"], "\(settled.remove.sorted())")
     }
 
-    @Test("the carrier knows a key only after a whole fetch or a write of its own", .needsTheSources)
-    func theCarrierKnowsAKeyOnlyAfterAWholeFetch() throws {
-        let carrier = try FetchAnswerTests.squeezedSource("Sources/Networking/CloudKitChoiceCarrier.swift")
-        #expect(carrier.contains("let changes = Self.changes(desired: desired, mirror: mirror, held: held, known: known) known.formUnion(desired.keys)"),
-                "the removals are not asked against what the runner has held")
-        // Known only below the loop over the pages, never inside it: the
-        // pages are the round's, and their end is the whole pull.
-        let fetch = try #require(carrier.range(of: "private func fetch(by caller: String) async {"))
-        let body = String(carrier[fetch.upperBound...])
-        let pages = try #require(body.range(of: "guard case .whole(let fromStart) = end else { return }"))
-        let learned = try #require(body.range(of: "known.formUnion(mirror.keys)"))
-        #expect(pages.upperBound <= learned.lowerBound, "a page teaches the carrier its keys before the fetch ran to its end")
-        #expect(carrier.components(separatedBy: "known.formUnion(").count - 1 == 2, "the carrier learns keys in another place")
+    @Test("a key of a pull that broke off stays in the cloud when the runner stores without it; after a whole pull the same store removes it")
+    func theCarrierKnowsAKeyOnlyAfterAWholeFetch() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = FakeZone()
+        let carrier = carrier(zone, defaults)
+        await carrier.refresh(by: "witness")
+        // Another device's choice comes with the first of two pages, the
+        // second one is never answered.
+        zone.foreignWrite(choice("sort.books", "title", 1000))
+        zone.morePages = 1
+        let asked = zone.askedSince.count
+        zone.onPage = { if zone.askedSince.count == asked + 2 { zone.refuseEveryPage = .transport("cut") } }
+        await carrier.refresh(by: "cut")
+        #expect(zone.askedSince.count == asked + 2, "the precondition: the pull broke off at its second page")
+        #expect(entries(carrier.loadBlob())["sort.books"]?.value == .string("title"), "the precondition: the first page stands in the image")
+        carrier.storeBlob(podcastsOnly)
+        await carrier.refresh(by: "settle")
+        #expect(zone.record(forKey: "sort.podcasts") != nil, "the precondition: the store went out")
+        #expect(zone.record(forKey: "sort.books") != nil, "a key the runner never held left the cloud")
+
+        zone.onPage = nil
+        zone.refuseEveryPage = nil
+        await carrier.refresh(by: "whole")
+        carrier.storeBlob(podcastsOnly)
+        await carrier.refresh(by: "settle")
+        #expect(zone.deletes == [CloudStandNaming.recordName(for: "sort.books")], "a key the runner held and dropped stays in the cloud")
     }
 
     /// The same entry in the service's form: after a switch from the Mär

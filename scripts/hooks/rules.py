@@ -33,7 +33,8 @@ AUTHORS = {"lzs <352619651+maer-lzs@users.noreply.github.com>"}
 # keeps them out of the repository; the workshop may not carry them itself.
 # MAER_ROLE_FENCE points elsewhere for a witness repository without the tests.
 FENCE = os.environ.get("MAER_ROLE_FENCE",
-                       os.path.join(HERE, "..", "..", "MaerTests", "PublicReadmeFenceTests.swift"))
+                       os.path.join(HERE, "..", "..", "tools", "fences", "Tests", "FenceTests", "TextGate",
+                                    "PublicReadmeFenceTests.swift"))
 # Names the fence does not list and the hooks refuse as well.
 FURTHER_NAMES = ["lechonk", "chonk", "kreide"]
 
@@ -82,7 +83,8 @@ def names_a_role(text):
 # fence of the sources; the hook reads them from there and refuses every
 # commit when it cannot, rather than letting every decision through.
 DECISION_FENCE = os.environ.get("MAER_DECISION_FENCE",
-                                os.path.join(HERE, "..", "..", "MaerTests", "ProjectFileIntegrityTests.swift"))
+                                os.path.join(HERE, "..", "..", "tools", "fences", "Tests", "FenceTests", "Repository",
+                                             "CommentReader.swift"))
 
 
 def decision_patterns():

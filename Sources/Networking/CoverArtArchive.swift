@@ -18,6 +18,13 @@ actor CoverArtArchive {
     /// MBIDs known to have no front cover (negative cache for this session).
     private var missing: Set<String> = []
 
+    /// Asks the picture door for an address; a witness hands in its own answer.
+    private let verdict: @Sendable (URL) async -> Artwork.Verdict
+
+    init(verdict: @escaping @Sendable (URL) async -> Artwork.Verdict = { await Artwork.verdict(for: $0) }) {
+        self.verdict = verdict
+    }
+
     nonisolated static func frontURL(mbid: String) -> URL? {
         URL(string: "https://coverartarchive.org/release/\(mbid)/front-1200")
     }
@@ -39,7 +46,7 @@ actor CoverArtArchive {
         // agent, the picture cached behind it. Only an absence is
         // remembered: a refusal, a rest, a transport failure or a tile that
         // left say nothing about the release, and the next look asks again.
-        switch await Artwork.verdict(for: url) {
+        switch await verdict(url) {
         case .picture(let answer): return answer.image
         case .absent:
             missing.insert(mbid)

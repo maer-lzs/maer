@@ -36,10 +36,8 @@ struct OvercastOPMLTests {
     @Test("an episode with progress inf does not come in as played")
     func anInfiniteProgressIsNotPlayed() throws {
         let state = try #require(OvercastOPML.parse(Self.oneEpisode(progress: "inf"))?.states.first)
-        if case .adopt(let entry, _) = ForeignStateMerge.verdict(local: nil, foreign: state, duration: 1_800) {
-            #expect(!ProgressMark.isPlayed(stored: entry, currentDuration: 1_800, tail: 30),
-                    "the episode came in as played: \(entry)")
-        }
+        #expect(state.position == 0 && !state.finished)
+        #expect(ForeignStateMerge.adopt(local: nil, foreign: state, duration: 1_800) == nil, "a progress that is no number came in")
     }
 
     @Test("what stays: 120 is 120 and in progress, no progress is 0, played stays played")

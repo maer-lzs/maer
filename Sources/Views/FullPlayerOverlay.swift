@@ -56,7 +56,7 @@ struct FullPlayerOverlay: View {
         let progress = min(1, offset / dismissThreshold)
         // Base reveal > 0: at rest the sheet IS already the same glass sheet (no
         // mode switch at frame 1); the drag only intensifies it.
-        let visual = SheetCorners.restReveal + (1 - SheetCorners.restReveal) * CGFloat(pow(Double(progress), 1.6))
+        let visual = SheetCorners.reveal(progress: progress)
         // Constant: glassEffect parameters must NOT change per frame, otherwise
         // the system re-renders the effect → stutter at drag start.
         let corner: CGFloat = 28
@@ -83,7 +83,7 @@ struct FullPlayerOverlay: View {
                 noticePill
                 // Without the side column the handle closes the player; with
                 // it the column's close button does (`PlayerView.sideColumn`).
-                if columnPlacement == nil { grabHandle }
+                if PlayerGrabHandle.shows(besideColumn: columnPlacement != nil) { grabHandle }
             }
             // Anchor for the controls-frame preference reported by PlayerView:
             // local frames stay stable while the whole sheet moves (offset).

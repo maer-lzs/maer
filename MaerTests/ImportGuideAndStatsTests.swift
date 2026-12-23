@@ -24,6 +24,9 @@ struct ImportGuideAndStatsTests {
         for guide in ImportGuide.allCases where guide != .otherOPML {
             #expect(Self.brands.contains(guide.title), "\(guide.title) is no brand and not translated")
         }
+        // On an English host the key and its text read the same.
+        try #require(String(localized: "Other apps (OPML)") != "Other apps (OPML)", "the host speaks English, the case measures nothing")
+        #expect(ImportGuide.otherOPML.title == String(localized: "Other apps (OPML)"), "a title that is a word stands as written")
         let entries = try StringCatalogOrderTests.entries()
         let languages = entries["Other apps (OPML)"]?["localizations"] as? [String: Any] ?? [:]
         for language in ["de", "fr"] {
@@ -31,40 +34,6 @@ struct ImportGuideAndStatsTests {
             #expect(unit?["state"] as? String == "translated", "\(language)")
             #expect((unit?["value"] as? String ?? "Other apps (OPML)") != "Other apps (OPML)", "\(language)")
         }
-    }
-
-    /// The titles a guide's `title` returns as written: every
-    /// `return "…"` between `var title` and the next `var`.
-    static func bareTitles(in source: String) -> [String] {
-        guard let start = source.range(of: "var title: String") else { return [] }
-        let rest = source[start.upperBound...]
-        let body = rest.range(of: "\n    var ").map { rest[..<$0.lowerBound] } ?? rest
-        let pattern = try? NSRegularExpression(pattern: #"return "([^"]*)""#)
-        let text = String(body)
-        return pattern?.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap {
-            Range($0.range(at: 1), in: text).map { String(text[$0]) }
-        } ?? []
-    }
-
-    @Test("Fence: every title of the guides is looked up in the catalog or is a brand", .needsTheSources)
-    func titleIsLookedUp() throws {
-        let guides = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Models/ImportGuides.swift"), encoding: .utf8))
-        let bare = Self.bareTitles(in: guides)
-        #expect(bare.count == Self.brands.count, "the titles were read: \(bare)")
-        #expect(Set(bare).subtracting(Self.brands).isEmpty, "a title that is a word stands as written: \(bare)")
-        #expect(guides.contains("String(localized: \"Other apps (OPML)\")"))
-        // Counter probe: the fence sees a word written as a title.
-        let probe = """
-            var title: String {
-                switch self {
-                case .overcast: return "Overcast"
-                case .otherOPML: return "Other apps (OPML)"
-                }
-            }
-            var action: Action {
-            """
-        #expect(Set(Self.bareTitles(in: probe)).subtracting(Self.brands) == ["Other apps (OPML)"])
     }
 
     @Test("Spotify is no guide: five sources, and its sentence left the catalog", .needsTheSources)
@@ -120,21 +89,27 @@ struct ImportGuideAndStatsTests {
                 "below a minute stays out")
     }
 
-    @Test("Fence: the statistics ask the measured seconds and name a show from its episode too", .needsTheSources)
-    func statsAskTheMeasure() throws {
-        let view = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Views/StatsView.swift"), encoding: .utf8))
-        #expect(!view.contains("ListeningStore.positions()"), "the shows still sum stored positions")
-        #expect(view.contains("let seconds = stats.itemSeconds(matching: ItemNamespace.isPodcastEpisode)")
-                && view.contains("ListeningByClass.shows(seconds: seconds,"))
-        #expect(view.contains("ListeningByClass.namedTop("))
-        #expect(!view.contains("\"Unknown Show\""), "a show without a name still stands as one")
-        // Over Mär Sync the seconds of every title travel, over iCloud only
-        // the stations': the footer names no device.
-        #expect(view.contains("Text(\"Measured while you listen in Mär, from when it began counting.\")"))
-        let sources = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/ViewModels/PodcastShowSources.swift"), encoding: .utf8))
-        #expect(sources.contains("static func statsTitle(forShowId"))
+    @Test("the rows of the statistics: the measured seconds per show, each named from its heard episodes, a barely heard one left out")
+    func statsAskTheMeasure() {
+        var asked: [String: [String]] = [:]
+        let rows = ListeningByClass.topShows(seconds: ["rss:a:1": 3_600, "rss:a:2": 1_800, "abspod:b:9": 600, "rss:c:1": 59, "rss:d:1": 90,
+                                                       "sub:song:1": 9_000],
+                                             limit: 2, atLeast: 60) { show, episodes in
+            asked[show] = episodes.sorted()
+            return ["rss:a": "Alpha", "abspod:b": "Beta", "rss:c": "Barely", "rss:d": "Delta"][show]
+        }
+        #expect(rows.map(\.title) == ["Alpha", "Beta"] && rows.map(\.seconds) == [5_400, 600])
+        #expect(asked["rss:a"] == ["rss:a:1", "rss:a:2"] && asked["rss:c"] == nil)
+    }
+
+    /// Over Mär Sync the seconds of every title travel, over iCloud only
+    /// the stations'.
+    @Test("the line below the shows names this device only where the seconds of the titles stay on it")
+    func theFooterNamesTheDevice() {
+        #expect(ListeningByClass.showsFooter(itemsTravel: true)
+                == String(localized: "Measured while you listen in Mär, from when it began counting."))
+        #expect(ListeningByClass.showsFooter(itemsTravel: false)
+                == String(localized: "Measured while you listen in Mär on this device, from when it began counting."))
     }
 
     @Test("a position that is no finite number counts nothing for its show")
@@ -153,12 +128,20 @@ struct ImportGuideAndStatsTests {
         #expect(ListeningStatsStore.saveDue(now: 230, last: 200))
     }
 
-    @Test("adding seconds asks the rule before it saves", .needsTheSources)
-    func addSecondsAsksTheRule() throws {
-        let code = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Models/ListeningStats.swift"))
-        let body = try #require(ABSPodcastRefreshTests.body(of: "func addSeconds(", in: code))
-        #expect(body.contains("Self.saveDue(now:"))
-        #expect(!body.contains("now - lastSaveAt"))
+    /// The first seconds are written at once, those right after wait for the
+    /// thirty seconds: a start over the same rows reads the first alone.
+    @Test("adding seconds writes at most once in thirty seconds")
+    @MainActor
+    func addSecondsAsksTheRule() async {
+        let database = OwnDatabase.make()
+        let stats = ListeningStatsStore(carrier: OwnStats.StillCarrier(), database: database)
+        stats.addSeconds(5, itemId: "rss:a:1")
+        await stats.awaitPendingWrites()
+        stats.addSeconds(3, itemId: "rss:a:1")
+        await stats.awaitPendingWrites()
+        #expect(stats.itemSeconds { _ in true } == ["rss:a:1": 8])
+        let restarted = ListeningStatsStore(carrier: OwnStats.StillCarrier(), database: database)
+        #expect(restarted.itemSeconds { _ in true } == ["rss:a:1": 5])
     }
 }
 #endif

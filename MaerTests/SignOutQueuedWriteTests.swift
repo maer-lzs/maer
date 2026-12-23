@@ -36,8 +36,10 @@ struct SignOutQueuedWriteTests {
         return Rig(session: session, transport: transport, box: box, suite: suite)
     }
 
-    private func settle(_ condition: () -> Bool) async {
-        for _ in 0..<400 where !condition() { await Task.yield() }
+    /// Gives what is under way its turns, where nothing shows its end: what
+    /// must not happen has had the room to. No clock.
+    private func turns() async {
+        for _ in 0..<400 { await Task.yield() }
     }
 
     /// Signs out: no access, no account; the fake keeps the account's pot.
@@ -71,19 +73,21 @@ struct SignOutQueuedWriteTests {
             writesBeforeB = rig.transport.writes.count
         })
         rig.session.enqueue(upserts: ["rss:a:1": [100, 1_000]], removing: [], by: "witness")
-        await settle { held }
+        await eventually("the answer of the write is held") { held }
         #expect(held, "the precondition: the answer of A's write came after the sign-out")
         #expect(try MaerSyncStandsWire.decode(try #require(pots[MaerSyncIdentityTests.identityA.scope]?[
             FakeTransport.key(MaerSyncSession.standsKind, "")]).body)["rss:a:1"] != nil,
                 "the precondition: the write landed in A's pot")
 
-        // B writes before any fetch of B: a version taken on the way would
-        // be the one it sends. A fetch would replace it and hide it.
-        await settle { false }
+        // B listens before anything of B was read: the write waits for that.
+        await turns()
         rig.session.enqueue(upserts: ["rss:b:1": [5, 9_000]], removing: [], by: "witness")
-        await settle { (try? rig.transport.stands()["rss:b:1"]) != nil }
+        await rig.session.settleStands()
+        #expect(rig.transport.writes.count == writesBeforeB, "B wrote before its state was read")
         await rig.session.refresh(by: "witness")
-        await settle { rig.session.refreshSettled }
+        await eventually("the refresh settles") { rig.session.refreshSettled }
+        // bearable, because a pot without a readable document holds no stand of B yet
+        await eventually("B's write lands") { (try? rig.transport.stands()["rss:b:1"]) != nil }
         #expect(rig.session.stands["rss:a:1"] == nil, "A's stand stands in B's mirror")
         #expect(try rig.transport.stands()["rss:a:1"] == nil, "A's stand reached B's pot")
         #expect(try rig.transport.stands()["rss:b:1"] != nil, "the precondition: B writes")
@@ -98,18 +102,18 @@ struct SignOutQueuedWriteTests {
         defer { UserDefaults().removePersistentDomain(forName: rig.suite) }
         var pots: [String: [String: FakeTransport.Stored]] = [:]
         await rig.session.refresh(by: "witness")
-        await settle { rig.session.refreshSettled }
+        await eventually("the refresh settles") { rig.session.refreshSettled }
         var held = false
         var bodyWhileOut: Data?
         rig.transport.writeAnswerHeld = (MaerSyncSession.choicesKind, { [self] in
             held = true
             signOut(rig, pots: &pots)
-            await settle { false }
+            await turns()
             bodyWhileOut = rig.session.choicesBody
             signIn(rig, identity: MaerSyncIdentityTests.identityB, access: MaerSyncIdentityTests.accessB, pots: &pots)
         })
         rig.session.writeChoices(try MaerSyncChoiceWire.encode(["annasChoice": ["t": 1_000.0, "v": "a"]]), by: "witness")
-        await settle { held }
+        await eventually("the answer of the write is held") { held }
         #expect(held, "the precondition: the answer of A's write came after the sign-out")
         #expect(pots[MaerSyncIdentityTests.identityA.scope]?[FakeTransport.key(MaerSyncSession.choicesKind, "")]
             .map { String(decoding: $0.body, as: UTF8.self).contains("annasChoice") } == true,
@@ -120,7 +124,7 @@ struct SignOutQueuedWriteTests {
                 "A's body stands in the signed out session")
 
         await rig.session.refresh(by: "witness")
-        await settle { rig.session.refreshSettled }
+        await eventually("the refresh settles") { rig.session.refreshSettled }
         let bChoices = rig.transport.documents[FakeTransport.key(MaerSyncSession.choicesKind, "")]
         #expect(bChoices.map { String(decoding: $0.body, as: UTF8.self).contains("annasChoice") } != true,
                 "A's choices reached B's pot")
@@ -140,10 +144,10 @@ struct SignOutQueuedWriteTests {
             signIn(rig, identity: MaerSyncIdentityTests.identityA, access: MaerSyncIdentityTests.accessA, pots: &pots)
         })
         rig.session.enqueue(upserts: ["rss:a:1": [100, 1_000]], removing: [], by: "witness")
-        await settle { held }
+        await eventually("the answer of the write is held") { held }
         #expect(held, "the precondition: the answer came after the sign-out")
         await rig.session.refresh(by: "witness")
-        await settle { rig.session.refreshSettled }
+        await eventually("the refresh settles") { rig.session.refreshSettled }
         #expect(try rig.transport.stands()["rss:a:1"] == [100, 1_000], "A's write did not arrive at A")
         #expect(rig.session.stands["rss:a:1"] == [100, 1_000], "A's mirror lost its own stand")
     }
@@ -157,7 +161,7 @@ struct SignOutQueuedWriteTests {
         rig.session.enqueue(upserts: ["rss:o:1": [7, 5_000]], removing: [], by: "witness")
         signIn(rig, identity: MaerSyncIdentityTests.identityB, access: MaerSyncIdentityTests.accessB, pots: &pots)
         await rig.session.refresh(by: "witness")
-        await settle { rig.session.refreshSettled }
+        await eventually("the refresh settles") { rig.session.refreshSettled }
         #expect(try rig.transport.stands()["rss:o:1"] == [7, 5_000], "the own stand of the signed out device did not go along")
     }
 }

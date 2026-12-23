@@ -7,6 +7,8 @@
 import Testing
 import Foundation
 import OSLog
+import SwiftUI
+import UIKit
 @testable import Maer
 
 /// The alert of a refused action ends with the code the server or the
@@ -44,24 +46,13 @@ struct ActionRefusalTests {
         #expect(cancelled == nil)
     }
 
-    @Test("the surfaces of refused actions say the one refusal with its code", .needsTheSources)
-    func theSurfacesSayTheRefusal() throws {
-        let files = ["Sources/Views/Music/MusicAlbumView.swift", "Sources/Views/Music/PlaylistCard.swift"]
-        var offenders: [String] = []
-        var users = 0
-        for file in files {
-            let text = try FetchAnswerTests.squeezedSource(file)
-            if text.contains("actionFailed = true") { offenders.append(file) }
-            users += text.components(separatedBy: ".actionFailedAlert($actionRefusal)").count - 1
-        }
-        #expect(offenders.isEmpty, "a refusal is said without its code: \(offenders)")
-        #expect(users == 2, "the alert of a refusal is not on both surfaces: \(users)")
-    }
-
-    @Test("the alert's title is the refusal's sentence", .needsTheSources)
-    func theAlertSaysTheSentence() throws {
-        let alert = try FetchAnswerTests.squeezedSource("Sources/Views/ActionFailedAlert.swift")
-        #expect(alert.contains("Text(verbatim: refusal.wrappedValue?.sentence ?? \"\")"))
+    @Test("the alert on the screen says the refusal's sentence with its code")
+    func theAlertSaysTheSentence() async {
+        let refusal = ActionRefusal(code: 404)
+        let hosted = HostedView(Color.clear.actionFailedAlert(.constant(refusal)))
+        defer { hosted.close() }
+        await eventually("the alert is on the screen") { hosted.alert != nil }
+        #expect(hosted.alert?.title == refusal.sentence)
     }
 }
 #endif

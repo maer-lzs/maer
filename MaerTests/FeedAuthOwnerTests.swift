@@ -188,6 +188,7 @@ struct FeedAuthOwnerTests {
         for file in FileManager.default.enumerator(atPath: rig.folder.path)?.allObjects as? [String] ?? [] {
             outside += (try? String(contentsOf: rig.folder.appendingPathComponent(file), encoding: .utf8)) ?? ""
         }
+        try #require(outside.contains(Self.premium), "the shelf names the feed by its hash: without it no shelf was read")
         outside += "\(UserDefaults(suiteName: rig.suite)!.dictionaryRepresentation())"
         for secret in ["anna", "geheim", "premium.example", "streng-geheim"] {
             #expect(!outside.contains(secret), "\(secret) stands outside the keychain")
@@ -412,26 +413,6 @@ struct FeedAuthOwnerTests {
         "remove": "the person disconnected the feed",
         "replaceForNewOwner": "another account owns the device; the credential rests under the name of the account before, read back",
     ]
-
-    @Test("the credential store knows exactly the named removals, the account switch is one, called in one place", .needsTheSources)
-    func theCredentialStoreHasItsNamedRemovals() throws {
-        let store = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/PodcastFeedAuth.swift"), encoding: .utf8))
-        var found: Set<String> = []
-        var current: String?
-        for line in store.split(separator: "\n") {
-            if let name = line.firstMatch(of: #/static func (\w+)/#)?.1 { current = String(name) }
-            if line.contains("KeychainStore.delete("), let current { found.insert(current) }
-        }
-        #expect(found == Set(Self.removalStock.keys), "a removal outside the named ones: \(found)")
-        var callers: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() where !file.path.hasSuffix("/PodcastFeedAuth.swift") {
-            if try SourceTree.text(file).contains("PodcastFeedAuth.replaceForNewOwner(") {
-                callers.append(file.lastPathComponent)
-            }
-        }
-        #expect(callers == ["FeedAuthSync.swift"], "the change of account removes elsewhere: \(callers)")
-    }
 
     /// A shelf with one rest file of `family` for `owner`, its bytes or a
     /// folder in its place.

@@ -105,11 +105,21 @@ struct CatalogIndexWalkTests {
         #expect(CatalogIndexRun.pageCeiling(pageSize: 3) == 66_667, "the pages are rounded up")
     }
 
-    @Test("Fence: a walk that reaches the ceiling says so in a line of its own that names the source", .needsTheSources)
-    func theCeilingIsLogged() throws {
-        let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCatalog.swift"))
-        #expect(source.contains("Logger.library.notice(\"CATALOG index \\(name, privacy: .public) reached the ceiling"),
-                "no line of its own with the source when a walk reaches the ceiling")
+    @Test("a walk that reaches the ceiling says so in a line of its own that names the source")
+    func theCeilingIsLogged() async throws {
+        let store = try await T.store()
+        let calls = Mutex(0)
+        let service = T.Service { _ in
+            let call = calls.withLock { $0 += 1; return $0 }
+            guard call <= 50 else { throw Runaway() }
+            return T.page(version: 3, [], next: "lva:\(call)")
+        }
+        let since = Date()
+        // No other case walks this source to the ceiling.
+        _ = await CatalogIndexRun.run(.otr, store: store, ask: service.ask, pageSize: 50_000, nowMs: 1)
+        let lines = try AppLogLines.library(since: since, prefix: "CATALOG index otr reached the ceiling")
+        #expect(lines.count == 1, "the lines: \(lines)")
+        #expect(lines.first?.contains("after 4 pages") == true, "the line does not name the pages: \(lines)")
     }
 
     // MARK: - What must keep working

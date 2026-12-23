@@ -21,6 +21,19 @@ struct CatalogChainCleanupTests {
         #expect(!ChapterEntryRules.heardToTheEnd(stored: nil))
     }
 
+    @Test("tracks stand in one order for the download and the player: by the server's index, else by their place, equal ones as they came")
+    func tracksStandInOneOrder() {
+        func track(_ index: Int?, _ name: String) -> ABSAudioTrack {
+            ABSAudioTrack(index: index, startOffset: nil, duration: 1, contentUrl: name, metadata: nil)
+        }
+        let byIndex = ChapterModel.ordered([track(3, "c"), track(1, "a"), track(2, "b")])
+        #expect(byIndex.map(\.contentUrl) == ["a", "b", "c"])
+        let byPlace = ChapterModel.ordered([track(nil, "a"), track(nil, "b"), track(nil, "c")])
+        #expect(byPlace.map(\.contentUrl) == ["a", "b", "c"])
+        let equal = ChapterModel.ordered([track(1, "a"), track(1, "b"), track(0, "first")])
+        #expect(equal.map(\.contentUrl) == ["first", "a", "b"], "equal places changed their order")
+    }
+
     @Test("a LibriVox book's sections keep their names as the names of its parts")
     func theSectionsKeepTheirNames() throws {
         let book = try JSONDecoder().decode(LibriVoxBook.self, from: Data(ChapterChainCatalogTests.book.utf8))
@@ -29,21 +42,6 @@ struct CatalogChainCleanupTests {
                 "the sections lost their names")
         let chapters = ChapterModel.trackChapters(tracks, duration: 1200)
         #expect(chapters.map(\.title) == ["Peter Breaks Through", "The Shadow"])
-    }
-
-    @Test("the catalog's menu asks whether the reading is heard, the download orders its tracks and the book's page resolves its chapters as the player does", .needsTheSources)
-    func oneWayEach() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let menu = try #require(ABSPodcastRefreshTests.body(of: "struct CatalogQueueButtons",
-                                                            in: try code("Sources/Views/TabContentLayout.swift")))
-        #expect(menu.contains("ChapterEntryRules.heardToTheEnd("), "the catalog's menu offers the chain for a heard reading")
-        let download = try code("Sources/Networking/DownloadManager.swift")
-        #expect(download.contains("ChapterModel.ordered("), "the download orders the tracks on its own")
-        #expect(!download.contains("l.element.index ?? l.offset"), "the download keeps its own copy of the order")
-        let page = try code("Sources/Views/BookDetailScreen.swift")
-        #expect(page.contains("ChapterModel.resolved(detail:"), "the book's page resolves its chapters on its own way")
     }
 }
 #endif

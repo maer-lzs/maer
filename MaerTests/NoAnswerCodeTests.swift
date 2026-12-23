@@ -51,20 +51,13 @@ struct NoAnswerCodeTests {
         #expect(RadioFailureLine.sentence(online: false, code: 500) == nil)
     }
 
-    @Test("CarPlay says the sentence with the code of the fetch that failed", .needsTheSources)
-    func carPlaySaysTheCode() throws {
-        let text = try FetchAnswerTests.squeezedSource("Sources/CarPlay/CarPlaySceneDelegate.swift")
-        #expect(text.contains("ErrorSentence.with(String(localized: \"The source did not answer.\"), code: code)"))
-        #expect(text.components(separatedBy: "failed: answer.failed, empty:").count - 1 == 0,
-                "a page of CarPlay says a failure without its code")
-    }
-
-    @Test("the radio tab hands the code of its failed load to the line", .needsTheSources)
-    func theRadioTabHandsTheCode() throws {
-        let text = try FetchAnswerTests.squeezedSource("Sources/Views/Radio/RadioView.swift")
-        #expect(text.contains("RadioFailureLine.sentence(online: isOnline, code: code)"))
-        #expect(text.components(separatedBy: "code: discoveryFailureCode)").count - 1 == 2,
-                "the stale line and the failed page say the code of the failed run")
+    @Test("the car, the radio tab and a refused action say one sentence with its code, and without a code no bracket",
+          arguments: [502, URLError.Code.timedOut.rawValue, nil])
+    func oneSentenceForEveryPlace(code: Int?) {
+        let expected = Self.sentence + (code.map { " (\($0))" } ?? "")
+        #expect(ErrorSentence.noAnswer(code: code) == expected)
+        #expect(RadioFailureLine.sentence(online: true, code: code) == expected)
+        #expect(ActionRefusal(code: code).sentence == expected)
     }
 }
 #endif

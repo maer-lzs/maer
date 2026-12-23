@@ -20,55 +20,39 @@ struct CarrierRefreshersTests {
         var calls: [String] = []
     }
 
-    private func withSwitchOn(_ body: () async throws -> Void) async rethrows {
-        let was = UserDefaults.standard.object(forKey: AppStorageKeys.podcastICloudSync)
-        UserDefaults.standard.set(true, forKey: AppStorageKeys.podcastICloudSync)
-        defer {
-            if let was { UserDefaults.standard.set(was, forKey: AppStorageKeys.podcastICloudSync) }
-            else { UserDefaults.standard.removeObject(forKey: AppStorageKeys.podcastICloudSync) }
-        }
-        try await body()
+    /// A switch a gate reads at each asking.
+    private final class Switch {
+        var isOn = false
     }
 
     @Test("a zone wakes only its carrier; without a zone or with a foreign zone all fetch")
     func aZoneWakesItsCarrierAloneAndNoZoneWakesAll() async throws {
-        try #require(CarrierRefreshers.zones.isEmpty,
-                     "ein frueherer Fall hat seine Probe stehen lassen: \(CarrierRefreshers.zones)")
         let stats = Probe(), lists = Probe(), choices = Probe()
-        // The register lives across the cases. A probe that remains
-        // standing counts in the next case, and that is exactly what turned the promise
-        // „fragt niemanden" into a borrowed number.
+        // The register is one per process: what a case proves it proves on
+        // its own probes, never on the number of all entries.
         defer { for probe in [stats, lists, choices] { CarrierRefreshers.unregister(probe) } }
         CarrierRefreshers.register(stats, zone: "probe-stats", gate: { true }) { stats.calls.append($0) }
         CarrierRefreshers.register(lists, zone: "probe-playlists", gate: { true }) { lists.calls.append($0) }
         CarrierRefreshers.register(choices, zone: "probe-choices", gate: { true }) { choices.calls.append($0) }
-        await withSwitchOn {
-            let one = await CarrierRefreshers.refresh(zone: "probe-playlists", by: "push")
-            #expect(one == 1, "a named zone asks exactly its carrier")
-            #expect(lists.calls == ["push"])
-            #expect(stats.calls.isEmpty && choices.calls.isEmpty, "the other zones stay quiet")
+        let one = await CarrierRefreshers.refresh(zone: "probe-playlists", by: "push")
+        #expect(one == 1, "a named zone asks exactly its carrier")
+        #expect(lists.calls == ["push"])
+        #expect(stats.calls.isEmpty && choices.calls.isEmpty, "the other zones stay quiet")
 
-            let all = await CarrierRefreshers.refreshAll(by: "scene active")
-            #expect(all == 3, "genau die drei Proben werden gefragt, keine fremde daneben")
-            #expect(stats.calls == ["scene active"])
-            #expect(lists.calls == ["push", "scene active"])
-            #expect(choices.calls == ["scene active"])
+        await CarrierRefreshers.refreshAll(by: "scene active")
+        #expect(stats.calls == ["scene active"])
+        #expect(lists.calls == ["push", "scene active"])
+        #expect(choices.calls == ["scene active"])
 
-            let alien = await CarrierRefreshers.refresh(zone: "probe-nobody", by: "push")
-            #expect(alien == 3, "eine Zone, die niemand angemeldet hat, weckt genau alle drei")
-            #expect(stats.calls.last == "push" && choices.calls.last == "push")
-        }
+        let alien = await CarrierRefreshers.refresh(zone: "probe-nobody", by: "alien")
+        #expect(alien >= 3, "a zone nobody registered wakes all")
+        #expect([stats, lists, choices].allSatisfy { $0.calls.last == "alien" })
         // The probes stay alive until here on purpose: the entries are weak.
         withExtendedLifetime((stats, lists, choices)) {}
     }
 
-    @Test("a vanished carrier drops out of the register; the switched-off iCloud switch asks no CloudKit carrier")
-    func aGoneCarrierIsSkippedAndTheSwitchOffAsksNoCloudKitCarrier() async throws {
-        // Precondition, ensured instead of assumed: the register is empty.
-        // Otherwise the return count below also counts foreign probes and the
-        // promise would be borrowed again.
-        try #require(CarrierRefreshers.zones.isEmpty,
-                     "ein frueherer Fall hat seine Probe stehen lassen: \(CarrierRefreshers.zones)")
+    @Test("a vanished carrier drops out of the register; one behind a switch is asked only while the switch is on")
+    func aGoneCarrierIsSkippedAndAClosedSwitchAsksNobody() async {
         do {
             let gone = Probe()
             // Weak like the carriers' own closures: a strong capture here
@@ -78,37 +62,22 @@ struct CarrierRefreshersTests {
         }
         #expect(!CarrierRefreshers.zones.contains("probe-gone"), "a released carrier leaves the register")
 
-        // The iCloud switch is no longer the question of the register, but
-        // the gate of the CloudKit carriers; a carrier with this gate thus stays
-        // silent when the switch is off. The promise „fragt niemanden"
-        // would be wrong after the service entry, because that does not depend on it.
+        // The gate is asked at every refresh, not once at the sign-in.
         let stays = Probe()
         defer { CarrierRefreshers.unregister(stays) }
-        CarrierRefreshers.register(stays, zone: "probe-stays",
-                                   gate: { AppStorageKeys.podcastICloudSyncEnabled }) { stays.calls.append($0) }
-        let was = UserDefaults.standard.object(forKey: AppStorageKeys.podcastICloudSync)
-        // Restored on every way out, not only the straight one: a process
-        // wide default that stays flipped poisons every case after this one.
-        defer {
-            if let was { UserDefaults.standard.set(was, forKey: AppStorageKeys.podcastICloudSync) }
-            else { UserDefaults.standard.removeObject(forKey: AppStorageKeys.podcastICloudSync) }
-        }
-        UserDefaults.standard.set(false, forKey: AppStorageKeys.podcastICloudSync)
-        let asked = await CarrierRefreshers.refreshAll(by: "push")
-        // Now the count carries again: the register was empty at the start and
-        // this probe is the only one in it. The carrier hangs on the
-        // iCloud switch, so the switched-off switch asks nobody.
-        // A carrier with a gate of its own, such as the service, would remain
-        // untouched by it; that stands as a separate case beside it.
-        #expect(asked == 0, "mit ausgeschaltetem Schalter wurde jemand gefragt")
-        #expect(stays.calls.isEmpty, "der ausgeschaltete iCloud-Schalter haelt seinen Traeger zurueck")
+        let switched = Switch()
+        CarrierRefreshers.register(stays, zone: "probe-stays", gate: { switched.isOn }) { stays.calls.append($0) }
+        #expect(await CarrierRefreshers.refresh(zone: "probe-stays", by: "push") == 0, "with the switch off somebody was asked")
+        await CarrierRefreshers.refreshAll(by: "push")
+        #expect(stays.calls.isEmpty, "the switched-off switch did not hold its carrier back")
+        switched.isOn = true
+        #expect(await CarrierRefreshers.refresh(zone: "probe-stays", by: "push") == 1)
+        #expect(stays.calls == ["push"])
         withExtendedLifetime(stays) {}
     }
 
     @Test("a signed-in zone with a closed gate wakes no other carrier")
     func aRegisteredZoneWithAClosedGateWakesNobodyElse() async throws {
-        try #require(CarrierRefreshers.zones.isEmpty,
-                     "ein frueherer Fall hat seine Probe stehen lassen: \(CarrierRefreshers.zones)")
         let closed = Probe(), open = Probe()
         defer { for probe in [closed, open] { CarrierRefreshers.unregister(probe) } }
         CarrierRefreshers.register(closed, zone: "probe-closed", gate: { false }) { closed.calls.append($0) }
@@ -119,41 +88,10 @@ struct CarrierRefreshersTests {
         #expect(asked == 0, "a silenced zone is not a zone nobody registered")
         #expect(closed.calls.isEmpty && open.calls.isEmpty, "the other carrier stays quiet")
         // The two fallbacks stay: a zone nobody registered, and no zone.
-        #expect(await CarrierRefreshers.refresh(zone: "probe-nobody", by: "push") == 1)
-        #expect(await CarrierRefreshers.refreshAll(by: "scene active") == 1)
+        await CarrierRefreshers.refresh(zone: "probe-nobody", by: "push")
+        await CarrierRefreshers.refreshAll(by: "scene active")
         #expect(open.calls == ["push", "scene active"] && closed.calls.isEmpty)
         withExtendedLifetime((closed, open)) {}
-    }
-
-    /// The fence: the next carrier cannot be forgotten by the push and the
-    /// scene, because both ask the register, and every carrier signs in.
-    @Test("every carrier registers, the service too; push and scene ask the register", .needsTheSources)
-    func everyCarrierRegistersAndBothOccasionsAskTheRegister() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let networking = root.appendingPathComponent("Sources/Networking")
-        let carriers = try FileManager.default.contentsOfDirectory(at: networking, includingPropertiesForKeys: nil)
-            .filter { $0.lastPathComponent.hasPrefix("CloudKit") && $0.lastPathComponent.hasSuffix("Carrier.swift") }
-        try #require(carriers.count >= 4, "the finder must still find the four carriers")
-        for file in carriers {
-            let code = try SourceTree.text(file)
-            #expect(code.contains("CarrierRefreshers.register("),
-                    "\(file.lastPathComponent) does not sign in: push and scene would miss it")
-        }
-        let app = try String(contentsOf: root.appendingPathComponent("Sources/MaerApp.swift"), encoding: .utf8)
-        #expect(app.contains("CarrierRefreshers.refresh(zone:"), "the push handler asks the register")
-        #expect(!app.contains("PodcastCloudSync.shared.pull(by: \"push\")"), "the push handler names the pot alone")
-        let housekeeping = try String(contentsOf: root.appendingPathComponent("Sources/ViewModels/AppHousekeeping.swift"),
-                                      encoding: .utf8)
-        #expect(housekeeping.contains("CarrierRefreshers.refreshAll(by: \"scene active\")"),
-                "the scene coming back asks the register")
-
-        // The service is a carrier too. It reached the other device only at
-        // its next cold start while it stood outside this register, so
-        // the fence now covers the class and not the CloudKit half of it.
-        let service = try String(contentsOf: networking.appendingPathComponent("MaerSyncCarriers.swift"),
-                                 encoding: .utf8)
-        #expect(service.contains("CarrierRefreshers.register(self, zone: Self.serviceZone"),
-                "the service session does not sign in: the scene coming back would miss it")
     }
 
     /// Every entry brings its own gate, because the switches differ. The
@@ -168,31 +106,55 @@ struct CarrierRefreshersTests {
         CarrierRefreshers.register(closed, zone: "probe-closed", gate: { false }) { closed.calls.append($0) }
         let asked = await CarrierRefreshers.refreshAll(by: "scene active")
         #expect(open.calls == ["scene active"])
-        #expect(closed.calls.isEmpty, "ein geschlossenes Tor haelt seinen eigenen Traeger zurueck")
+        #expect(closed.calls.isEmpty, "a closed gate did not hold its own carrier back")
         #expect(asked >= 1)
         withExtendedLifetime((open, closed)) {}
     }
 
     /// The iCloud switch is one of those gates, no longer the register's own
-    /// question: a CloudKit carrier stays quiet with the switch off, and the
-    /// service carrier beside it does not care about that switch at all.
-    @Test("the iCloud switch silences the CloudKit carriers, not the service")
+    /// question: the four CloudKit carriers stay quiet with the switch off,
+    /// and the service's session beside them does not care about it at all.
+    @Test("the iCloud switch silences the CloudKit carriers, not the service", .ownStores)
     func theICloudSwitchSilencesTheCloudKitHalfOnly() async {
-        let cloudKit = Probe(), service = Probe()
-        defer { for probe in [cloudKit, service] { CarrierRefreshers.unregister(probe) } }
-        CarrierRefreshers.register(cloudKit, zone: "probe-cloudkit",
-                                   gate: { AppStorageKeys.podcastICloudSyncEnabled }) { cloudKit.calls.append($0) }
-        CarrierRefreshers.register(service, zone: "probe-service", gate: { true }) { service.calls.append($0) }
-        let was = UserDefaults.standard.object(forKey: AppStorageKeys.podcastICloudSync)
-        UserDefaults.standard.set(false, forKey: AppStorageKeys.podcastICloudSync)
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let cloud = InMemoryCloudStore()
+        let stands = CloudKitStandCarrier(database: CloudKitStandCarrierTests.FakeDatabase(),
+                                          fallback: KeyValueStandCarrier(cloud: cloud, spacingSeconds: 0), defaults: own.defaults)
+        let stats = CloudKitStatsCarrier(database: CloudKitStatsCarrierTests.FakeZone(),
+                                         fallback: KeyValueStatsCarrier(store: cloud), defaults: own.defaults)
+        let lists = CloudKitPlaylistCarrier(database: CloudKitPlaylistCarrierTests.FakeZone(),
+                                            fallback: KeyValuePlaylistCarrier(store: cloud), defaults: own.defaults)
+        let choices = CloudKitChoiceCarrier(database: CloudKitChoiceCarrierTests.FakeZone(),
+                                            fallback: KeyValueChoiceCarrier(store: cloud), defaults: own.defaults)
+        stands.start {}
+        stats.start {}
+        lists.start {}
+        choices.start {}
         defer {
-            if let was { UserDefaults.standard.set(was, forKey: AppStorageKeys.podcastICloudSync) }
-            else { UserDefaults.standard.removeObject(forKey: AppStorageKeys.podcastICloudSync) }
+            stands.stop()
+            stats.stop()
+            lists.stop()
+            choices.stop()
         }
-        await CarrierRefreshers.refreshAll(by: "scene active")
-        #expect(cloudKit.calls.isEmpty, "mit ausgeschaltetem iCloud holt der CloudKit-Traeger nicht")
-        #expect(service.calls == ["scene active"], "der Dienst haengt nicht am iCloud-Schalter")
-        withExtendedLifetime((cloudKit, service)) {}
+        let transport = MaerSyncCarrierTests.FakeTransport()
+        let session = MaerSyncSession(transport: transport, announcer: MaerSyncCarrierTests.FakeAnnouncer(),
+                                      access: { MaerSyncIdentityTests.accessA }, deviceId: { "dev-a" }, defaults: own.defaults)
+        session.start()
+        defer { CarrierRefreshers.unregister(session) }
+        await eventually("the session's first round ends") { session.refreshSettled }
+
+        let zones = [CloudStandCodec.zoneName, CloudStatsCodec.zoneName, CloudPlaylistCodec.zoneName, CloudChoiceCodec.zoneName]
+        for zone in zones {
+            #expect(await CarrierRefreshers.refresh(zone: zone, by: "push") >= 1, "\(zone) did not sign in to the register")
+        }
+        let before = transport.requests
+        AppStorageKeys.set(false, for: AppStorageKeys.podcastICloudSync)
+        for zone in zones {
+            #expect(await CarrierRefreshers.refresh(zone: zone, by: "push") == 0, "\(zone) fetches with iCloud switched off")
+        }
+        await CarrierRefreshers.refresh(zone: MaerSyncSession.serviceZone, by: "scene active")
+        #expect(transport.requests > before, "the service hangs on the iCloud switch")
     }
 }
 #endif

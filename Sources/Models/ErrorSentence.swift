@@ -32,6 +32,13 @@ nonisolated protocol ReportedStatus: ReportedCode {
 }
 
 nonisolated extension ErrorSentence {
+    /// The sentence of a source that did not answer, with the code its
+    /// server or the system reported: a list of the car, the radio tab, a
+    /// refused action.
+    static func noAnswer(code: Int?) -> String {
+        with(String(localized: "The source did not answer."), code: code)
+    }
+
     /// The sentence of a sign-in the keychain did not take.
     /// Said in the form of every source, Audiobookshelf's included.
     static func notStored(status: Int32?) -> String {

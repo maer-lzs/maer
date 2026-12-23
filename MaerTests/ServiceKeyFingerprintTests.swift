@@ -13,8 +13,8 @@ import Foundation
 /// derivation in two languages are only known to agree by fixed vectors;
 /// a self comparison on each side would let both drift together.
 struct ServiceKeyFingerprintTests {
-    /// Computed with `core.identity.fingerprint` in the service repository
-    /// on 2026-09-17, and standing in its witnesses too.
+    /// Computed with `core.identity.fingerprint` in the service repository,
+    /// and standing in its witnesses too.
     static let vectors: [(bytes: Data, written: String)] = [
         (Data(repeating: 0x07, count: 32), "9ER6-Z3JE-79VH-BMG1-TNSX-1AJ2"),
         (Data(0..<32), "CC6W-TAB6-RGSP-D48J-AH4B-QCJV"),

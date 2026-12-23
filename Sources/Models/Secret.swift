@@ -9,7 +9,7 @@ import os
 /// A secret value: a password, a token, a key. It shows itself nowhere: a
 /// sentence, a description, the debugger, a dump and a value holding it
 /// see `••••`, a mirror has no children. It comes out only where it is used
-/// (`reveal()`, counted by `SecretRevealFenceTests`).
+/// (`reveal()`, counted by `SecretFenceTests`).
 ///
 /// Not `Codable`: an encoder would be a door the fence does not see. A type
 /// that stores a secret writes its own `encode(to:)` with a counted

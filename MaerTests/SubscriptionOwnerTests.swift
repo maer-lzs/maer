@@ -53,6 +53,12 @@ struct SubscriptionOwnerTests {
 
     private func sorted(_ shows: [PodcastShow]) -> [PodcastShow] { shows.sorted { $0.id < $1.id } }
 
+    /// Asks again until the shows are handed over: a round holds while the
+    /// unread rows are read off the main actor.
+    private func handedOver(_ subs: PodcastSubscriptions, to owner: String) async -> Bool {
+        await eventually("the hand-over to \(owner)") { subs.follow(owner: owner) }
+    }
+
     @Test("A's subscriptions rest together with episodes and waiting feeds, B sees none of them, nothing is unsubscribed, the way back brings every show back row for row")
     func theSubscriptionsRestUnderTheirAccount() async throws {
         let rig = try rig()
@@ -112,11 +118,7 @@ struct SubscriptionOwnerTests {
         // The unread rows are read off the main actor: the first round holds,
         // a later one hands over.
         #expect(!subs.follow(owner: "account-b"), "the hand-over read every episode on the main actor")
-        var handed = false
-        for _ in 0..<100 where !handed {
-            try await Task.sleep(for: .milliseconds(20))
-            handed = subs.follow(owner: "account-b")
-        }
+        let handed = await handedOver(subs, to: "account-b")
         #expect(handed, "the hand-over never came after the read")
         await subs.awaitPendingWrites()
         let shelf = try #require(rig.database.restingShelf)
@@ -129,11 +131,7 @@ struct SubscriptionOwnerTests {
         // follows the table, not the intent): a hand-over holds once, a later
         // round goes.
         func handOver(to owner: String) async throws -> Bool {
-            var handed = subs.follow(owner: owner)
-            for _ in 0..<100 where !handed {
-                try await Task.sleep(for: .milliseconds(20))
-                handed = subs.follow(owner: owner)
-            }
+            let handed = await handedOver(subs, to: owner)
             return handed
         }
         #expect(try await handOver(to: "account-a"))
@@ -155,11 +153,11 @@ struct SubscriptionOwnerTests {
         #expect(restAgain.unread?.episodes.map(\.guid) == ["later-1"], "an episode whose show is gone rested with A")
         #expect(try await handOver(to: "account-a"))
         await subs.awaitPendingWrites()
-        // The mark lands inside the write; turns bounded by their count cover
-        // a write handed over after the wait began. If the holding never
-        // settles, the expectation below fails.
-        for _ in 0..<100 where (try? shelf.holding(of: PodcastSubscriptions.shelfFamily)) != .init(owner: "account-a") {
-            await Task.yield()
+        // The mark lands inside the write, which may have been handed over
+        // after the wait began.
+        await eventually("the holding settles") {
+            // bearable, because an unreadable holding is not the settled one and the expectation below reads it again
+            (try? shelf.holding(of: PodcastSubscriptions.shelfFamily)) == .init(owner: "account-a")
         }
         #expect(try shelf.holding(of: PodcastSubscriptions.shelfFamily) == .init(owner: "account-a"),
                 "the replacement of the way back did not land")
@@ -201,11 +199,7 @@ struct SubscriptionOwnerTests {
         #expect(subs.shows.map(\.title) == ["moor"], "the precondition: the rows of before are live")
         #expect(!subs.follow(owner: "account-b"), "the first round did not hold for the unread rows")
         #expect(subs.shows.map(\.title) == ["moor"], "a replacement that threw swapped the shows")
-        var handed = false
-        for _ in 0..<100 where !handed {
-            try await Task.sleep(for: .milliseconds(20))
-            handed = subs.follow(owner: "account-b")
-        }
+        let handed = await handedOver(subs, to: "account-b")
         #expect(handed, "the replacement never came after the read")
         await subs.awaitPendingWrites()
         #expect(subs.shows.map(\.title) == ["deich"])
@@ -226,11 +220,7 @@ struct SubscriptionOwnerTests {
         let subs = await rig.store()
         #expect(subs.follow(owner: "account-a"))
         func handOver(to owner: String) async throws -> Bool {
-            var handed = subs.follow(owner: owner)
-            for _ in 0..<100 where !handed {
-                try await Task.sleep(for: .milliseconds(20))
-                handed = subs.follow(owner: owner)
-            }
+            let handed = await handedOver(subs, to: owner)
             await subs.awaitPendingWrites()
             return handed
         }
@@ -387,7 +377,10 @@ struct SubscriptionOwnerTests {
         #expect(cloud.storage.isEmpty, "the round ran while the subscriptions could not follow")
     }
 
-    @Test("gpodder rests as long as another account holds the subscriptions than the one it ran for", .needsTheSources)
+    /// The rule on a shelf of its own. The round of gpodder and the push of
+    /// a playback ask it on the app's shelf, which no case may hand to
+    /// another account: that both ask is a row of `OnePlaceFenceTests`.
+    @Test("gpodder rests as long as another account holds the subscriptions than the one it ran for")
     func gpodderRestsUnderAnotherAccount() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("gpodder-rest-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -399,16 +392,9 @@ struct SubscriptionOwnerTests {
         #expect(!GPodderSync.followsTheSubscriptions(on: shelf), "gpodder ran under another account")
         try shelf.setHolding(.init(owner: "account-a"), of: PodcastSubscriptions.shelfFamily)
         #expect(GPodderSync.followsTheSubscriptions(on: shelf))
-
-        let round = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/GPodderSync.swift"), encoding: .utf8))
-        let start = try #require(round.range(of: "func reconcile() async -> Report {"))
-        let head = round[start.upperBound...].prefix(400)
-        #expect(head.contains("guard Self.followsTheSubscriptions(on: MaerDatabase.restingShelf) else { return report }"),
-                "the gpodder round does not ask whose subscriptions these are")
     }
 
-    @Test("the single push of a playback to gpodder also rests under another account, silently", .needsTheSources)
+    @Test("the quiet question of the single push of a playback answers as the round's")
     func gpodderPlaybackPushRestsToo() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("gpodder-push-\(UUID().uuidString)")
         defer { try? FileManager.default.removeItem(at: folder) }
@@ -417,16 +403,9 @@ struct SubscriptionOwnerTests {
         #expect(GPodderSync.followsTheSubscriptions(on: shelf, quietly: true))
         try shelf.setHolding(.init(owner: "account-b"), of: PodcastSubscriptions.shelfFamily)
         #expect(!GPodderSync.followsTheSubscriptions(on: shelf, quietly: true), "the quiet question answers otherwise")
-
-        let sync = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/GPodderSync.swift"), encoding: .utf8))
-        let start = try #require(sync.range(of: "func notePlayback(itemId: String, position: Double, duration: Double) {"))
-        let head = sync[start.upperBound...].prefix(300)
-        #expect(head.contains("guard Self.followsTheSubscriptions(on: MaerDatabase.restingShelf, quietly: true) else { return }"),
-                "a playback under another account pushes to gpodder")
     }
 
-    /// Package 5b, sibling of point 5: the rows a hand-over carries went
+    /// The rows a hand-over carries went
     /// only with the write that carried them; when it did not land, the
     /// next write went without them.
     @Test("unread rows carried back by a write that did not land go with the next write")
@@ -444,11 +423,7 @@ struct SubscriptionOwnerTests {
         let subs = await rig.store()
         #expect(subs.follow(owner: "account-a"))
         func handOver(to owner: String) async throws -> Bool {
-            var handed = subs.follow(owner: owner)
-            for _ in 0..<100 where !handed {
-                try await Task.sleep(for: .milliseconds(20))
-                handed = subs.follow(owner: owner)
-            }
+            let handed = await handedOver(subs, to: owner)
             return handed
         }
         #expect(try await handOver(to: "account-b"), "the precondition: the hand-over to B")

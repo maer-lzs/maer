@@ -19,18 +19,24 @@ struct PlaylistNamingTests {
         #expect(PlaylistNaming.name(typed: " Abend \n") == "Abend", "the spaces around a name stay in it")
     }
 
-    @Test("both rename dialogs and the store ask the one rule, and the album page shows the new name", .needsTheSources)
+    @Test("the store renames by the rule: a blank name leaves the list as it is, a typed one loses the spaces around it")
     @MainActor func everyRenameAsksTheRule() throws {
-        let album = try FetchAnswerTests.squeezedSource("Sources/Views/Music/MusicAlbumView.swift")
-        let card = try FetchAnswerTests.squeezedSource("Sources/Views/Music/PlaylistCard.swift")
-        let store = try FetchAnswerTests.squeezedSource("Sources/Providers/MaerPlaylists.swift")
-        #expect(album.contains(".disabled(PlaylistNaming.name(typed: renameText) == nil)"),
-                "the album page renames a server list to a blank name")
-        #expect(card.contains(".disabled(PlaylistNaming.name(typed: renameText) == nil)"),
-                "the card renames a server list to a blank name")
-        #expect(album.contains("DetailHeader(title: renamedTitle ?? item.title)"),
-                "the album page keeps the old name after a rename")
-        #expect(store.contains("PlaylistNaming.name(typed: name)"), "the store trims the name by a rule of its own")
+        let folder = try OwnFolder()
+        let settings = OwnDefaults()
+        defer { folder.remove(); settings.remove() }
+        let store = MaerPlaylists(database: folder.database(), defaults: settings.defaults)
+        let list = store.create(name: "Morgens")
+        store.rename(playlistId: list.id, to: " \n ")
+        #expect(store.playlist(id: list.id) == list, "a blank name renamed or stamped the list")
+        store.rename(playlistId: list.id, to: " Abend \n")
+        #expect(store.playlist(id: list.id)?.name == "Abend")
+        #expect(store.playlist(id: list.id)?.nameUpdatedAt != nil)
+    }
+
+    @Test("the page of a list shows the name its rename gave, before one the name it was opened with")
+    func thePageShowsTheNewName() {
+        #expect(PlaylistNaming.shown(renamed: nil, opened: "Morgens") == "Morgens")
+        #expect(PlaylistNaming.shown(renamed: "Abend", opened: "Morgens") == "Abend")
     }
 }
 #endif

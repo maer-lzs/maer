@@ -25,16 +25,16 @@ struct CatalogSourcePage: View {
     @Environment(\.catalogFacts) private var catalogFacts
     let source: CatalogSource
     @ObservedObject var playerCoordinator: PlayerCoordinator
-    @ObservedObject private var store = FreeCatalogStore.shared
+    @ObservedObject var store = FreeCatalogStore.shared
 
-    @State private var paging = CatalogPaging()
+    @State var paging = CatalogPaging()
     @State private var isLoading = false
     /// What a shelf ACTUALLY has, asked at the source. Before this the
     /// page classified a randomly loaded pool itself, so "Horror" stood there
     /// with one tile while the source held 102. The surface answered
     /// what happened to be loaded where the heading asks how much there is.
-    @State private var shelfStock: [String: (items: [LibraryItem], total: Int?)] = [:]
-    @State private var shelvesLoaded = false
+    @State var shelfStock: [String: (items: [LibraryItem], total: Int?)] = [:]
+    @State var shelvesLoaded = false
     @State private var shelvesLoading = false
     /// Which shelves could not be ASKED. Kept apart from a source that has
     /// nothing here, which looks identical on the surface but is not.
@@ -45,7 +45,7 @@ struct CatalogSourcePage: View {
     @ObservedObject private var stockService = CatalogStockService.shared
     /// The stock per DECADE. Old Time Radio only, where time is the more
     /// natural division than genre.
-    @State private var decadeStock: [String: (items: [LibraryItem], total: Int?)] = [:]
+    @State var decadeStock: [String: (items: [LibraryItem], total: Int?)] = [:]
 
     private let pageSize = 30
     private let columns = CoverGridLayout.columns
@@ -64,24 +64,8 @@ struct CatalogSourcePage: View {
     /// loaded pool happened to contain one of its titles. An empty shelf still
     /// does not show.
     /// A shelf whose stock is empty does not appear at all.
-    /// The page's shelf list: the genre shelves, and for the archive
-    /// audiobooks the browse-everything shelf at the END (84 % of that
-    /// stock carries no subjects; this is their only reachable place).
-    private var pageShelves: [(key: String, title: String)] {
-        var list = CatalogGenreAxis.librivoxShelves
-        // Browse-everything as the LAST shelf: the archive audiobooks
-        // (84 percent without subjects) and old-time radio (the shelves
-        // reach only the tagged part of 8.793 bundles; decided on the
-        // too-small-feeling surface). Same construction, one part, no
-        // copy; the licence gate deliberately does NOT apply to the OTR
-        // stock (curated period collections, not the pirate-upload
-        // nature of the audiobook pot; asked once, answered here). Gutenberg
-        // too: its kept stock reaches titles without a genre only here.
-        if source == .archiveBooks || source == .oldTimeRadio || source == .gutenberg {
-            list.append((CatalogGenreAxis.browseAllKey, CatalogGenreAxis.browseAllTitle))
-        }
-        return list
-    }
+    /// The page's shelf list.
+    private var pageShelves: [(key: String, title: String)] { CatalogGenreAxis.pageShelves(of: source) }
 
     private var shelves: [(key: String, title: String)] {
         guard hasChips else { return [] }
@@ -115,16 +99,10 @@ struct CatalogSourcePage: View {
     /// archive.org the cold case is under a second, and a skeleton for that
     /// would be worse than none.
     private var showsShelfPlaceholder: Bool {
-        // A kept stock means the shelves come from the device, so there is
-        // no wait to announce. The rule still follows the NUMBER: what
-        // changed is that the pass is no longer a network question.
-        // A stock that still loads is a wait as well, and says so.
-        let waitsForShelves = hasChips && !shelvesLoaded && knownShelfKeys.isEmpty
-        switch KeptRead.placeholder(stockService.read(source.rawValue)) {
-        case .hidden: return false
-        case .loading: return waitsForShelves
-        case .asToday, .unreadable: return waitsForShelves && CatalogShelfSource.showsLoadingPlaceholder(source)
-        }
+        CatalogShelfSource.showsShelfPlaceholder(surface: source.rawValue,
+                                                 kept: KeptRead.placeholder(stockService.read(source.rawValue)),
+                                                 passOutstanding: hasChips && !shelvesLoaded,
+                                                 dayIsEmpty: knownShelfKeys.isEmpty)
     }
 
     var body: some View {
@@ -189,7 +167,7 @@ struct CatalogSourcePage: View {
     /// titles below it, the genres below that. The page consists
     /// EXCLUSIVELY of tile rows. Endless paging has not disappeared. It lives
     /// on the full page behind the chevron, where scrolling is the form.
-    private var catalogGrid: some View {
+    var catalogGrid: some View {
         let rows = overviewRows
         return LazyVStack(alignment: .leading, spacing: 14) {
             // The notice stands at the START of every surface whose content
@@ -319,7 +297,7 @@ struct CatalogSourcePage: View {
     /// filled shelves, the decades), each title once, spread evenly with
     /// Popular as the buffer (`CatalogPageOverlap.balanced`). Drawing and the
     /// page's log line read this one split.
-    private var overviewRows: (byKey: [String: [LibraryItem]], rows: [[LibraryItem]],
+    var overviewRows: (byKey: [String: [LibraryItem]], rows: [[LibraryItem]],
                                emptied: Int, shorter: Int, refilled: Int) {
         var keys = [Self.popularRowKey]
         var stocks = [paging.items]
@@ -346,7 +324,7 @@ struct CatalogSourcePage: View {
     /// One line per finished pass: how many titles stand in more than one
     /// row, and how many rows the split leaves without a title of their own
     /// (`CatalogPageOverlap.speaks` says when).
-    private func logOverlap(by caller: String) {
+    func logOverlap(by caller: String) {
         guard CatalogPageOverlap.speaks(feedBased: source.isFeedBased, hasShelves: hasChips,
                                         shelvesLoaded: shelvesLoaded) else { return }
         let split = overviewRows
@@ -484,18 +462,9 @@ struct CatalogSourcePage: View {
         // different on two passes.
         shelfStock = twinFree(shelfStock)
         shelfFailures = failures
-        // A cancelled pass is not a finished pass. It must be allowed again.
         ways += await loadDecades()
-        // Neither is a pass that brought NOTHING and reported NOTHING.
-        //
-        // A shelf whose request was cancelled answers with no content and no
-        // reason, because a cancellation is deliberately not a failure. If
-        // every shelf answers that way and the pass books itself as loaded,
-        // the surface loses its placeholder, gets no failure line and stands
-        // there empty without a word. That is exactly the state the cold
-        // archive surface was found in.
-        let leerUndStumm = shelfStock.isEmpty && failures.isEmpty
-        if !Task.isCancelled && !leerUndStumm { shelvesLoaded = true }
+        let counts = CatalogShelfSource.passCounts(cancelled: Task.isCancelled, filled: shelfStock.count, failed: failures.count)
+        if counts { shelvesLoaded = true }
         for (key, reason) in failures {
             Logger.library.error("FREECAT shelf=\(key, privacy: .public) source=\(source.rawValue, privacy: .public) FAILED: \(reason, privacy: .public)")
         }
@@ -503,7 +472,7 @@ struct CatalogSourcePage: View {
         // on: whether a stock was there, and whether the pass was cancelled.
         // Twice on the device the line said 0 and 0 and nothing else.
         let stockCount = keptStock.map { String($0.entries.count) } ?? "none"
-        Logger.library.notice("FREECAT shelves source=\(source.rawValue, privacy: .public) gefuellt=\(shelfStock.count) fehlgeschlagen=\(failures.count) gebucht=\(!Task.isCancelled && !leerUndStumm) stock=\(stockCount, privacy: .public) cancelled=\(Task.isCancelled) by=\(caller, privacy: .public) \(CatalogShelfSource.Way.tally(ways), privacy: .public)")
+        Logger.library.notice("FREECAT shelves source=\(source.rawValue, privacy: .public) gefuellt=\(shelfStock.count) fehlgeschlagen=\(failures.count) gebucht=\(counts) stock=\(stockCount, privacy: .public) cancelled=\(Task.isCancelled) by=\(caller, privacy: .public) \(CatalogShelfSource.Way.tally(ways), privacy: .public)")
     }
 
     /// The decades, concurrent and in the same shape as the genres. A
@@ -878,13 +847,19 @@ struct ArchiveSeriesPage: View {
     /// once it was opened through the album route. And the work's position,
     /// the one place that knew where the listener was, no longer applied.
     private var effectiveFlavor: Flavor {
+        Self.flavor(itemId: itemId, form: catalogFacts.archiveForm(itemId), route: flavor)
+    }
+
+    /// `form` is what the item's own collections say, `route` the form the
+    /// page was opened in.
+    nonisolated static func flavor(itemId: String, form: ArchiveItemForm?, route: Flavor) -> Flavor {
         // Only an archive item can be an album; a reading of another source
         // (Gutenberg, LibriVox) is a work whatever the route said.
         guard itemId.hasPrefix(FreeCatalog.archivePrefix) else { return .series }
-        switch catalogFacts.archiveForm(itemId) {
+        switch form {
         case .album: return .album
         case .work:  return .series
-        case nil:    return flavor
+        case nil:    return route
         }
     }
 
@@ -993,7 +968,13 @@ struct ArchiveSeriesPage: View {
     private func loadQuickHeader() async {
         guard case .found(let meta) = await ArchiveMetadataLoader.quickMetadata(forItemId: itemId),
               detail == nil else { return }
-        quick = LibraryItemDetail(
+        quick = Self.quickHead(meta, itemId: itemId)
+    }
+
+    /// The head from the sub-path's answer, a title without a title named
+    /// as everywhere (`FreeCatalog.shownTitle`).
+    nonisolated static func quickHead(_ meta: ArchiveDecoder.MetadataResponse.Meta, itemId: String) -> LibraryItemDetail {
+        LibraryItemDetail(
             id: itemId,
             media: LibraryItemMedia(
                 metadata: LibraryItemMetadata(
@@ -1021,7 +1002,7 @@ struct ArchiveSeriesPage: View {
     }
 
     @ViewBuilder
-    private func header(_ detail: LibraryItemDetail) -> some View {
+    func header(_ detail: LibraryItemDetail) -> some View {
         DetailHeader(title: FreeCatalog.normalizedCollectionTitle(detail.media.metadata?.title ?? "")) { side in
             // An album takes the album page's measure, a series the show's.
             // The page is a large view: the release's original picture once
@@ -1134,7 +1115,7 @@ struct ArchiveSeriesPage: View {
     /// ask for a backlink per track (the provider stands in the rights
     /// line), and every other catalogue title links its page at the source.
     @ViewBuilder
-    private var sourceLines: some View {
+    var sourceLines: some View {
         if let source = OpenableLink.url(catalogFacts.sourceURL(itemId)) {
             Link(destination: source) {
                 Label("View source", systemImage: "arrow.up.right.square")

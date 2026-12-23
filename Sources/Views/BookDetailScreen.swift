@@ -94,8 +94,6 @@ struct BookDetailScreen: View {
     @Environment(\.verticalSizeClass) private var verticalSizeClass
     @Environment(\.colorScheme) private var systemColorScheme
     @Environment(\.isOnline) private var isOnline
-    /// The page stands on top of its stack (appeared, nothing pushed over it).
-    @State private var isTopPage = false
 
     private var buttonShape: RoundedRectangle {
         RoundedRectangle(cornerRadius: 16, style: .continuous)
@@ -107,7 +105,7 @@ struct BookDetailScreen: View {
     /// the long press is the way every detail page shares.
     @ViewBuilder
     private var coverDownloadMenu: some View {
-        if !isCatalogTitle {
+        if BookPageItem.offersDownload(entry.id) {
             BookDownloadMenuItems(itemId: entry.id)
         }
     }
@@ -544,12 +542,7 @@ struct BookDetailScreen: View {
                 // Portrait/hero layout is ALWAYS dark (cover gradient):
                 // pin the scheme so .primary text and glass stay light-on-dark.
                 .environment(\.colorScheme, .dark)
-                // The side column beside it turns dark as well, while this
-                // page is the top one: a page pushed over it (the chapters)
-                // stands light, and its own brightness reaches the column.
-                .sideColumnScheme(isTopPage ? .dark : nil)
-                .onAppear { isTopPage = true }
-                .onDisappear { isTopPage = false }
+                .darkPageBesideSideColumn()
             }
         }
         } // GeometryReader
@@ -803,9 +796,7 @@ struct BookDetailScreen: View {
         // and the shellac records never state one); a download button here
         // would OPEN a way every other surface keeps closed.
         // Marking as finished stays: that is the listener's own statement.
-        if isCatalogTitle {
-            EmptyView()
-        } else {
+        if BookPageItem.offersDownload(entry.id) {
             BookDownloadCapsule(itemId: entry.id, canStart: detail != nil && isOnline, compact: compact) {
                 await askAndDownload()
             }
@@ -1065,8 +1056,8 @@ private struct DetailChapterList: View {
                             .font(.subheadline)
                             .foregroundStyle(.primary)
                         // A jump mark names its start already.
-                        if !ChapterModel.namesItsStart(chapter) {
-                            Text(ClockText.position(chapter.start))
+                        if let time = ChapterModel.timeLine(chapter) {
+                            Text(time)
                                 .font(.caption2)
                                 .foregroundStyle(.secondary)
                         }
@@ -1084,10 +1075,8 @@ private struct DetailChapterList: View {
             }
             // One chapter into Up Next, with the actions of every title.
             .contextMenu {
-                if ChapterEntryRules.offersChapters(itemId: entry.id, chapters: chapters, shownAsBook: true) {
-                    CatalogQueueButtons(itemId: ItemNamespace.chapterEntryId(bookId: entry.id,
-                                                                             startMs: ChapterEntryRules.ms(chapter.start)),
-                                        offersPlaylist: false)
+                if let offered = ChapterEntryRules.offeredEntry(itemId: entry.id, chapter: chapter, chapters: chapters, shownAsBook: true) {
+                    CatalogQueueButtons(itemId: offered, offersPlaylist: false)
                 }
             }
             .listRowBackground(embedded ? Color.clear : nil)

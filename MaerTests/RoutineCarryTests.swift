@@ -15,7 +15,7 @@ import Combine
 /// written out here, not built by `RoutineRule`, so the same file runs
 /// against a build without routines.
 @MainActor
-@Suite(.serialized)
+@Suite(.ownStores)
 struct RoutineCarryTests {
     /// One rule of each spelling; `RoutineRuleTests` reads them as rules.
     nonisolated static let ruleIds = ["rule:newest:9f2c", "rule:next:4e1a", "rule:next:3:b07d"]
@@ -37,16 +37,21 @@ struct RoutineCarryTests {
     private struct Device {
         let store: MaerPlaylists
         let runner: MaerPlaylistCloudSync
+        let own: OwnDefaults
     }
 
-    /// The music server's id move runs as on a device with the new ids, so
+    /// The marks of deleted lists belong to the device, so each has settings
+    /// of its own. The music server's id move runs as on a device with the new ids, so
     /// the round reads the rules through it as well.
     private func device(_ name: String, on carrier: RecordingCarrier, in directory: URL) -> Device {
-        let store = MaerPlaylists(database: MaerDatabase(path: directory.appendingPathComponent("\(name).sqlite").path))
+        let own = OwnDefaults()
+        let store = MaerPlaylists(database: MaerDatabase(path: directory.appendingPathComponent("\(name).sqlite").path),
+                                  defaults: own.defaults)
         let runner = MaerPlaylistCloudSync(carrier: carrier, playlists: store,
                                            itemIdMap: { SubsonicProvider.canonicalItemId($0, canonical: true) },
-                                           deviceName: { name }, idFormSettled: { true })
-        return Device(store: store, runner: runner)
+                                           deviceName: { name }, idFormSettled: { true },
+                                           syncEnabled: { true })
+        return Device(store: store, runner: runner, own: own)
     }
 
     private func scratchDirectory() throws -> URL {
@@ -82,13 +87,12 @@ struct RoutineCarryTests {
 
     @Test("a state without routines on the same carrier: the rules travel along, settled over five rounds no write on the carrier and none in a store")
     func aBuildWithoutRoutinesCarriesThemQuietly() throws {
-        let restore = SyncSwitchProbe.armOn()
-        defer { restore() }
         let directory = try scratchDirectory()
         defer { try? FileManager.default.removeItem(at: directory) }
         let carrier = RecordingCarrier()
         let a = device("Geraet-A", on: carrier, in: directory)
         let b = device("Geraet-B", on: carrier, in: directory)
+        defer { a.own.remove(); b.own.remove() }
 
         let list = a.store.create(name: "Morgens")
         for id in ["rss:f:e1"] + Self.ruleIds {

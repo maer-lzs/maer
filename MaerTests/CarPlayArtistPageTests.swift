@@ -53,36 +53,4 @@ struct CarPlayArtistPageTests {
         #expect(tight.sections.map(\.titles) == [["a"]], "the line of the missing albums takes a row of the list")
     }
 }
-
-struct CarPlayArtistPageFenceTests {
-    private static func source() throws -> String {
-        SyncContractFenceTests.stripped(try SourceTree.text(
-            SourceTree.root.appendingPathComponent("Sources/CarPlay/CarPlaySceneDelegate.swift")))
-    }
-
-    /// The body of one function, up to the next function of the type; empty
-    /// without the function, so each expectation below says what is missing.
-    private static func body(_ name: String) throws -> String {
-        guard let after = try source().components(separatedBy: "func \(name)(").dropFirst().first else { return "" }
-        return after.components(separatedBy: "\n    private func ").first ?? after
-    }
-
-    @Test("Fence: an artist opens its page of sections, not the list of its albums", .needsTheSources)
-    func theArtistOpensItsPage() throws {
-        let artists = try Self.body("pushArtists")
-        #expect(artists.contains("pushArtistPage(") && !artists.contains("pushList(artist.name"),
-                "an artist opens the list of its albums again, and a title under it is out of reach")
-        let page = try Self.body("pushArtistPage")
-        #expect(page.contains("prefix(Int(CPListTemplate.maximumSectionCount))"),
-                "the page asks more albums than it can show")
-    }
-
-    @Test("Fence: a title on the artist's page and on the album's page is one row that plays from it", .needsTheSources)
-    func oneRowOfATitle() throws {
-        let row = try Self.body("titleRow")
-        #expect(row.contains("SharedRows.playAlbum(") && row.contains("fromTrackAt:"))
-        #expect(try Self.body("pushTitles").contains("titleRow(") && Self.body("pushArtistPage").contains("titleRow("),
-                "a title is built twice")
-    }
-}
 #endif

@@ -14,6 +14,7 @@ import Foundation
 /// of replacing it unread. A carrier that never delivers ends the wait at
 /// its limit; the service reads the own pot it otherwise never lists.
 @MainActor
+@Suite(.ownStores)
 struct StatsFirstStandTests {
     /// A carrier whose far side arrives when the witness says so.
     private final class LateCarrier: StatsCarrier {
@@ -22,8 +23,12 @@ struct StatsFirstStandTests {
         var hasDeliveredFirst = false
         var held: [String: ListeningStatsData] = [:]
         var published: [ListeningStatsData] = []
+        var firstPublish: ContinuousClock.Instant?
         var onChange: (@MainActor () -> Void)?
-        func publish(_ pot: ListeningStatsData, deviceId: String, by caller: String) { published.append(pot) }
+        func publish(_ pot: ListeningStatsData, deviceId: String, by caller: String) {
+            published.append(pot)
+            if firstPublish == nil { firstPublish = .now }
+        }
         func pots() -> [String: ListeningStatsData] { held }
         func start(onChange: @escaping @MainActor () -> Void) { self.onChange = onChange }
         func stop() {}
@@ -76,8 +81,6 @@ struct StatsFirstStandTests {
 
     @Test("after a reinstall the own pot that arrives late is taken back, not overwritten")
     func aLatePotIsTakenBackNotReplaced() async throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let (database, directory) = try Self.freshDatabase("first-stand-late")
         defer { try? FileManager.default.removeItem(at: directory) }
         let carrier = LateCarrier()
@@ -101,8 +104,6 @@ struct StatsFirstStandTests {
 
     @Test("after the hold the pot from before is added as a sum: the same day and the same title give 930")
     func theHeldStartAddsThePot() async throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let (database, directory) = try Self.freshDatabase("first-stand-sum")
         defer { try? FileManager.default.removeItem(at: directory) }
         let carrier = LateCarrier()
@@ -152,8 +153,6 @@ struct StatsFirstStandTests {
 
     @Test("after the first publish no hold adds any more: a second carrier with the same day counts it once")
     func theSumRunsBeforeTheFirstPublishOnly() async throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let title = "rss:first-stand:same"
         let history = { (day: String) in ListeningStatsData(secondsPerDay: [day: 900], secondsPerItem: [title: 900]) }
         let (stats, today, directory) = try secondCarrierAfterSum(firstPot: history, secondPot: history,
@@ -170,8 +169,6 @@ struct StatsFirstStandTests {
     /// carrier's pot with the same history is not added again.
     @Test("if the publish after the sum holds because the owner waits, the next carrier does not add again")
     func aWaitingOwnerKeepsTheSumOnce() async throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let (database, directory) = try Self.freshDatabase("first-stand-owner")
         defer { try? FileManager.default.removeItem(at: directory) }
         let shelf = try #require(database.restingShelf)
@@ -208,8 +205,6 @@ struct StatsFirstStandTests {
 
     @Test("an empty first pot: after the publish the second carrier takes the maximum, this run drops out on a shared day")
     func anEmptyFirstPotTakesTheLargerValueLater() async throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let title = "rss:first-stand:same"
         let (stats, today, directory) = try secondCarrierAfterSum(
             firstPot: { _ in nil },
@@ -223,22 +218,26 @@ struct StatsFirstStandTests {
         #expect(stats.ownData.secondsPerItem[title] == 900)
     }
 
+    /// The planned end never comes here, so only the question at the next
+    /// pause can end the hold.
     @Test("a carrier that never delivers holds the pot only until the limit")
     func theWaitEndsAtItsLimit() async throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let (database, directory) = try Self.freshDatabase("first-stand-limit")
         defer { try? FileManager.default.removeItem(at: directory) }
         let carrier = LateCarrier()
+        let limit = Duration.milliseconds(200)
         let stats = ListeningStatsStore(carrier: carrier, database: database,
                                         history: ListeningStatsSyncTests.RecordingHistory(),
-                                        firstStandLimit: .milliseconds(200))
+                                        firstStandLimit: limit, planLimit: { _, _ in })
+        let started = ContinuousClock.now
         stats.start()
         stats.addSeconds(30, itemId: "rss:first-stand:limit")
-        stats.flush()
-        #expect(carrier.published.isEmpty, "the precondition: held at first")
-        try await Task.sleep(nanoseconds: 300_000_000)
-        stats.flush()
+        await eventually("a pause after the limit publishes") {
+            stats.flush()
+            return !carrier.published.isEmpty
+        }
+        let published = try #require(carrier.firstPublish)
+        #expect(published - started >= limit, "the hold ended before its limit: \(published - started)")
         #expect(carrier.published.last?.secondsPerItem["rss:first-stand:limit"] == 30, "the next pause after the limit publishes")
     }
 
@@ -247,8 +246,6 @@ struct StatsFirstStandTests {
     /// the planner on instead of waiting on the clock.
     @Test("the limit ends the hold by itself, with no write and no change after it")
     func theLimitEndsTheHoldByItself() async throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let (database, directory) = try Self.freshDatabase("first-stand-planned")
         defer { try? FileManager.default.removeItem(at: directory) }
         let carrier = LateCarrier()
@@ -270,8 +267,6 @@ struct StatsFirstStandTests {
 
     @Test("CloudKit: the own record from before is read before the new pot goes out")
     func cloudKitReadsTheOwnRecordFirst() async throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let (database, directory) = try Self.freshDatabase("first-stand-cloud")
         defer { try? FileManager.default.removeItem(at: directory) }
         let name = "first-stand-cloud-\(UUID().uuidString)"
@@ -298,9 +293,9 @@ struct StatsFirstStandTests {
         func counted(_ pot: ListeningStatsData?) -> Int {
             (pot?.secondsPerDay ?? [:]).filter { $0.key != "2026-01-02" }.values.reduce(0, +)
         }
-        for _ in 0..<40 where counted(standing()) < 30 {
+        await eventually("this run's listening stands in the zone") {
             await carrier.refresh(by: "witness")
-            try await Task.sleep(nanoseconds: 50_000_000)
+            return counted(standing()) >= 30
         }
         #expect(carrier.hasDeliveredFirst)
         let pot = try #require(standing())

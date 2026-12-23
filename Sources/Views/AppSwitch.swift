@@ -50,10 +50,15 @@ struct AppSwitch<Label: View>: View {
                 .labelStyle(RowLabelStyle())
         }
         .tint(AppTheme.switchOn)
-        .opacity(isEnabled ? 1 : AppSwitch.lockedOpacity)
+        .opacity(Self.opacity(isEnabled: isEnabled))
     }
 
     static var lockedOpacity: Double { 0.6 }
+
+    /// How strongly the switch is drawn: a locked one shows its lock.
+    static func opacity(isEnabled: Bool) -> Double {
+        isEnabled ? 1 : lockedOpacity
+    }
 }
 
 extension AppSwitch where Label == Text {

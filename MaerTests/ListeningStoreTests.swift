@@ -87,26 +87,19 @@ struct ListeningStoreTests {
 
     @Test("the invariant holds for EVERY class")
     func everyClassKeepsALocalStand() {
-        // One representative per class the app can play. The asymmetry that
-        // produced the whole weekend's error family was exactly this list
-        // having a hole in it.
-        let classes: [(name: String, id: String)] = [
-            ("ABS-Buch",        "li_abcdef"),
-            ("ABS-Podcast",     "abspod:show#1"),
-            ("RSS-Podcast",     "rss:https://feed#42"),
-            ("Musik-Titel",     "sub:song:17"),
-            ("Musik (Jellyfin)","jf:song:17"),
-            ("Katalog-Werk",    "lv:176"),
-            ("Katalog-Spur",    "lva:release#3"),
-            ("Sideload",        "local:file-1"),
-        ]
-        for (name, id) in classes {
+        // The classes come from the namespace itself, so a new one is asked
+        // the day it is known. A station alone keeps no position; a library
+        // id carries no namespace.
+        let classes = ItemNamespace.known.subtracting(["radio:"]).union(["li_"])
+        #expect(ItemNamespace.known.count > 8 && ItemNamespace.known.contains("radio:"), "the precondition: the namespace names its classes")
+        // An id with an address inside keeps its stand too.
+        for (name, id) in classes.sorted().map({ ($0, $0 + "show#1") }) + [("an address in the id", "rss:https://feed#42")] {
             let d = suite()
             ListeningStore.record(id, position: 123, duration: 456,
                                   atMs: 1_700_000_000_000, in: d)
             let mark = ListeningStore.mark(id, in: d)
-            #expect(mark?.position == 123, "\(name) haelt keinen lokalen Stand")
-            #expect(mark?.updatedAtMs == 1_700_000_000_000, "\(name) haelt keinen Zeitstempel")
+            #expect(mark?.position == 123, "\(name) keeps no stand on the device")
+            #expect(mark?.updatedAtMs == 1_700_000_000_000, "\(name) keeps no moment")
         }
     }
 
@@ -147,7 +140,7 @@ struct ListeningStoreTests {
         #expect(started.map(\.id) == [work],
                 "die Buch-Weiterhoeren-Bildung findet das Werk nicht ohne Quelle")
         #expect(started.allSatisfy { $0.position == 412 })
-        let music = ContinueSources.positionless(in: defaults, serverKnows: [])
+        let music = ContinueSources.positionless(in: defaults, serverKnows: [], deadStore: d)
         #expect(music.map(\.id) == [track],
                 "der Track muss die Musik-Seite erreichen statt zu verschwinden")
         #expect(ContinueSources.isLocallyTracked(work))

@@ -154,11 +154,21 @@ struct FeedAuthSyncHeadersTests {
                 "A \(String(describing: Self.stored(a))), B \(String(describing: Self.stored(b)))")
     }
 
-    @Test("the round's log line counts the headers and names no server", .needsTheSources)
-    func theLogCountsOnly() throws {
-        let text = try FetchAnswerTests.squeezedSource("Sources/Networking/FeedAuthSync.swift")
-        #expect(text.contains("FEEDAUTH put up entries=\\(putUp.count) headers=\\(headers.count)"),
-                "the put-up line does not count the headers")
+    @Test("the round's log line counts the headers and names no server and no value")
+    func theLogCountsOnly() async throws {
+        let transport = Transport()
+        let a = Self.rig("dev-a", transport, account: Account())
+        defer { a.cleanup() }
+        await Self.round([a])
+        a.store.run { _ = ServerHeaders.set([Self.gate], for: Self.base) }
+        let caller = "witness-\(UUID().uuidString)"
+        let start = Date()
+        _ = await a.runner.noteLocalChange(by: caller)
+        let lines = try AppLogLines.library(since: start, prefix: "FEEDAUTH ").filter { $0.hasSuffix("by=\(caller)") }
+        #expect(lines.count == 1, "the precondition: one line for the round: \(lines)")
+        #expect(lines.first?.hasPrefix("FEEDAUTH put up entries=0 headers=1 ") == true, "\(lines)")
+        #expect(!lines.contains { $0.contains(Self.gate.name) || $0.contains(Self.gate.value) || $0.contains(Self.base.host ?? "//") },
+                "the line names what travels: \(lines)")
     }
 }
 #endif

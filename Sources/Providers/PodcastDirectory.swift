@@ -102,7 +102,13 @@ nonisolated enum PodcastDirectorySelection {
     }
 }
 
+/// A request of a directory with the redirects it follows, and its answer.
+typealias DirectoryFetch = (_ request: URLRequest, _ redirects: RedirectGuard) async throws -> (Data, HTTPURLResponse?)
+
 struct ITunesDirectory: PodcastDirectory {
+    /// How this directory asks; a witness hands in its own answers.
+    var fetch: DirectoryFetch = { try await RequestRetryPolicy.fetch($0, redirects: $1) }
+
     private struct Response: Decodable {
         struct Item: Decodable {
             let collectionName: String?
@@ -146,7 +152,7 @@ struct ITunesDirectory: PodcastDirectory {
             URLQueryItem(name: "limit", value: "25")
         ])
         guard let url = components.url else { return [] }
-        let (data, _) = try await RequestRetryPolicy.fetch(URLRequest(url: url), redirects: .sameOrigin(as: url))
+        let (data, _) = try await fetch(URLRequest(url: url), .sameOrigin(as: url))
         return Self.map(try JSONDecoder().decode(Response.self, from: data))
     }
 
@@ -214,7 +220,7 @@ struct ITunesDirectory: PodcastDirectory {
         // resolution) run through this one entry.
         guard AppStorageKeys.appleCatalogEnabledValue else { return [] }
         guard let chartURL = ITunesDirectory.chartURL(storefront: storefront, genreId: genreId, limit: limit) else { return [] }
-        let (data, _) = try await RequestRetryPolicy.fetch(URLRequest(url: chartURL), redirects: .sameOrigin(as: chartURL))
+        let (data, _) = try await fetch(URLRequest(url: chartURL), .sameOrigin(as: chartURL))
         let ids = (try JSONDecoder().decode(ChartResponse.self, from: data)).feed.entry.map { $0.id.attributes.imId }
         guard !ids.isEmpty else { return [] }
 
@@ -224,7 +230,7 @@ struct ITunesDirectory: PodcastDirectory {
             URLQueryItem(name: "entity", value: "podcast")
         ])
         guard let lookupURL = comp.url else { return [] }
-        let (ldata, _) = try await RequestRetryPolicy.fetch(URLRequest(url: lookupURL), redirects: .sameOrigin(as: lookupURL))
+        let (ldata, _) = try await fetch(URLRequest(url: lookupURL), .sameOrigin(as: lookupURL))
         return Self.map(try JSONDecoder().decode(Response.self, from: ldata))
     }
 
@@ -265,6 +271,8 @@ struct PodcastIndexDirectory: PodcastDirectory {
     /// nil without a secret: the signature then hashes an empty one, as it
     /// always did.
     let secret: Secret?
+    /// How this directory asks; a witness hands in its own answers.
+    var fetch: DirectoryFetch = { try await RequestRetryPolicy.fetch($0, redirects: $1) }
 
     /// SHA1 hex of key+secret+date. The Authorization header. Extracted and
     /// unit-tested (signature errors would otherwise only surface at the server).
@@ -311,7 +319,7 @@ struct PodcastIndexDirectory: PodcastDirectory {
         var components = URLComponents(string: "https://api.podcastindex.org/api/1.0/search/byterm")!
         components.setQuery([URLQueryItem(name: "q", value: term)])
         guard let url = components.url else { return [] }
-        let (data, _) = try await RequestRetryPolicy.fetch(signedRequest(url: url), redirects: .sameOrigin(as: url))
+        let (data, _) = try await fetch(signedRequest(url: url), .sameOrigin(as: url))
         return try JSONDecoder().decode(Response.self, from: data).feeds.compactMap(Self.map)
     }
 
@@ -326,7 +334,7 @@ struct PodcastIndexDirectory: PodcastDirectory {
         }
         components.setQuery(q)
         guard let url = components.url else { return [] }
-        let (data, _) = try await RequestRetryPolicy.fetch(signedRequest(url: url), redirects: .sameOrigin(as: url))
+        let (data, _) = try await fetch(signedRequest(url: url), .sameOrigin(as: url))
         return try JSONDecoder().decode(Response.self, from: data).feeds.compactMap(Self.map)
     }
 
@@ -354,7 +362,7 @@ struct PodcastIndexDirectory: PodcastDirectory {
             URLQueryItem(name: "max", value: String(max))
         ])
         guard let url = components.url else { return [] }
-        let (data, _) = try await RequestRetryPolicy.fetch(signedRequest(url: url), redirects: .sameOrigin(as: url))
+        let (data, _) = try await fetch(signedRequest(url: url), .sameOrigin(as: url))
         let response = try JSONDecoder().decode(EpisodesResponse.self, from: data)
         return response.items.map {
             PodcastIndexEpisode(

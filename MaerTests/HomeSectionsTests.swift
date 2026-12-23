@@ -27,20 +27,24 @@ struct HomeSectionsTests {
         #expect(!HomeSections.continueAccepts("jf:playlist:9"))
     }
 
-    /// The caller asks the rule for every started music entry and gives it
-    /// no way around: nothing tells it that an entry is a playlist. What the
-    /// rule turns away goes to "Listen Again"; the Continue row ranks books
-    /// and episodes only, so no music stream can slip back into it.
-    @Test("the start page asks the rule for playlists without exception", .needsTheSources)
-    func theHomePageAsksWithoutAnException() throws {
-        let home = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/HomeView.swift"), encoding: .utf8))
-        #expect(home.contains("startedMusic.filter { !HomeSections.continueAccepts($0.id) }"))
-        #expect(home.contains("HomeSections.byRecency([books, episodesShown], limit: 10)"),
-                "the Continue row takes a third stream again")
-        #expect(home.contains("HomeSections.byRecency([books, episodesShown], limit: 200)"),
-                "the full page takes a third stream again")
-        #expect(!home.contains("isPlaylist:"), "an exception for playlists is back")
+    /// The rule has no way around for a playlist: what it turns away goes
+    /// to "Listen Again", and nothing else does.
+    @Test("a started playlist goes to Listen Again like every music title, a spoken title never")
+    func thePlaylistIsNoException() {
+        let started = ["sub:playlist:1", "jf:album:7", "abs-book-id", "rss:feed:guid"].map { (id: $0, ts: 1.0) }
+        #expect(HomeSections.turnedAway(started) == ["sub:playlist:1", "jf:album:7"])
+        #expect(HomeSections.turnedAway([]).isEmpty)
+    }
+
+    @Test("Continue ranks books and episodes by their moment: ten in the row, all in progress on the page")
+    func theRowPreviewsThePage() {
+        let books = (0..<8).map { (id: "b\($0)", ts: Double($0) * 2) }
+        let episodes = (0..<8).map { (id: "e\($0)", ts: Double($0) * 2 + 1) }
+        let ranked = HomeSections.continueRanking(books: books, episodes: episodes)
+        #expect(ranked.all == (0..<8).reversed().flatMap { ["e\($0)", "b\($0)"] })
+        #expect(ranked.row == Array(ranked.all.prefix(10)))
+        let many = (0..<250).map { (id: "b\($0)", ts: Double($0)) }
+        #expect(HomeSections.continueRanking(books: many, episodes: []).all.count == 200)
     }
 
     /// The provider's item cache as the witness sees it.
@@ -85,38 +89,43 @@ struct HomeSectionsTests {
         #expect(fetcher.plan(out.missing) == ["sub:playlist:gone"], "after the holdback it is asked again")
     }
 
-    /// A server that answers slowly or not at all: the start page renders
-    /// after the budget, and the id on its way is not asked a second time.
-    @Test("a hanging fetcher holds the start page for the budget at most")
-    @MainActor
-    func aHangingFetchWaitsAtMostTheBudget() async {
-        let fetcher = ListenAgainFetch()
-        let started = Date()
-        await fetcher.fetch(["sub:playlist:hang"], budget: SourceBudgetTests.budget, onLate: { _ in }) { _ in
-            try? await Task.sleep(for: .seconds(SourceBudgetTests.hanging))
-            return false
+    /// A door a stand-in server waits at until the case opens it.
+    actor Gate {
+        private var isOpen = false
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        func pass() async {
+            if isOpen { return }
+            await withCheckedContinuation { waiting.append($0) }
         }
-        let waited = Date().timeIntervalSince(started)
-        #expect(waited < SourceBudgetTests.budget + 2, "waited \(waited) s for a hanging fetch")
-        #expect(fetcher.plan(["sub:playlist:hang"]).isEmpty, "an id on its way is not asked twice")
+        func open() {
+            isOpen = true
+            waiting.forEach { $0.resume() }
+            waiting = []
+        }
     }
 
-    /// The answer that comes after the budget: the row learns it without a
-    /// further pass.
-    @Test("a late answer arrives in the row by itself")
+    /// A server that does not answer: the start page renders after the
+    /// budget while the answer is still out, the id on its way is not asked
+    /// a second time, and the late answer reaches the row without a further
+    /// pass.
+    @Test("a hanging fetch holds the start page for the budget at most, and its late answer arrives in the row by itself")
     @MainActor
-    func aLateAnswerJoinsTheRow() async {
+    func aHangingFetchLetsThePageGoAndJoinsLate() async {
         let fetcher = ListenAgainFetch()
         let cache = ItemCache([:])
+        let gate = Gate()
+        // Returns only because the budget ran out: the gate is still shut.
         await fetcher.fetch(["sub:playlist:late"], budget: SourceBudgetTests.budget, onLate: { ids in
             await MainActor.run { cache.late += ids }
-        }) { id in
-            try? await Task.sleep(for: .seconds(SourceBudgetTests.late))
+        }) { _ in
+            await gate.pass()
             return true
         }
-        #expect(cache.late.isEmpty, "the page stopped waiting before the answer")
-        for _ in 0..<40 where cache.late.isEmpty { try? await Task.sleep(nanoseconds: 100_000_000) }
-        #expect(cache.late == ["sub:playlist:late"], "the late answer reached the row")
+        #expect(cache.late.isEmpty, "the page waited for the answer")
+        #expect(fetcher.plan(["sub:playlist:late"]).isEmpty, "an id on its way is asked twice")
+        await gate.open()
+        await eventually("the late answer reaches the row") { cache.late == ["sub:playlist:late"] }
+        #expect(fetcher.plan(["sub:playlist:late"]) == ["sub:playlist:late"], "the answered id still counts as on its way")
     }
 
     @Test("per pass at most the cap")
@@ -124,27 +133,6 @@ struct HomeSectionsTests {
     func thePlanIsCapped() {
         let ids = (0..<20).map { "sub:playlist:cap\($0)" }
         #expect(ListenAgainFetch().plan(ids) == (0..<6).map { "sub:playlist:cap\($0)" })
-    }
-
-    /// The start page fetches through that helper and logs the count after
-    /// resolving; a plain `compactMap` drops an unseen id without a trace,
-    /// a fetch outside the budget holds the whole page, and the late answer
-    /// goes to the late store.
-    @Test("the start page fetches under the budget, capped, and counts after resolving", .needsTheSources)
-    func theHomePageFetchesWhatItCannotResolve() throws {
-        let home = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/HomeView.swift"), encoding: .utf8))
-        #expect(home.contains("ListenAgainFetch.planPass("))
-        #expect(home.contains("await ListenAgainFetch.fetchPass(toFetch"))
-        #expect(home.components(separatedBy: "fetchItemDetail(").count - 1 == 1,
-                "the start page fetches in one place")
-        #expect(home.contains("HomeSections.resolveStarted(pendingStarted, resolve: resolveItem)"))
-        #expect(home.contains("HOME listenAgain started="))
-        #expect(!home.contains("subtracting(knownAlbumIds).sorted().compactMap"), "a silent drop is back")
-        let fetch = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/ListenAgainFetch.swift"), encoding: .utf8))
-        #expect(fetch.contains("LateMusicValues.shared.addRecentAlbums(late.compactMap(resolve))"),
-                "a late answer no longer reaches the row")
     }
 
     /// One moment per episode: the newer of local and server stand, on

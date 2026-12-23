@@ -15,13 +15,12 @@ import Foundation
 @MainActor
 @Suite(.serialized)
 struct WidgetOnStopTests {
-    @Test("a stop writes the snapshot of the widget")
+    @Test("a stop writes the snapshot of the widget", .heldTrack, .ownStores)
     func aStopWritesTheSnapshot() async throws {
         let id = "widget-stop-\(UUID().uuidString)"
-        let server = HaltStandTests.Server(file: "/dev/null", position: 5)
+        let server = HaltStandTests.Server(file: try HeldTrack.address(), position: 5)
         let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: id))
-        defer { ListeningStore.clearBackup(id) }
         model.isPlaying = true
         let before = model.widgetWrites
         model.stop()
@@ -33,12 +32,6 @@ struct WidgetOnStopTests {
         #expect(PlayerViewModel.coverStillWanted(loaded: "a", requested: "a"))
         #expect(!PlayerViewModel.coverStillWanted(loaded: "b", requested: "a"))
         #expect(!PlayerViewModel.coverStillWanted(loaded: nil, requested: "a"))
-    }
-
-    @Test("the cover task asks the rule after its wait", .needsTheSources)
-    func theTaskAsksTheRule() throws {
-        let widget = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel+Widget.swift"))
-        #expect(widget.contains("guard let self, Self.coverStillWanted(loaded: self.item?.id, requested: itemId) else { return }"))
     }
 }
 #endif

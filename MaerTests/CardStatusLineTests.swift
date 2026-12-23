@@ -29,35 +29,26 @@ struct CardStatusLineTests {
         #expect(CardStatusLine.joined(["Gehoert"]) == "Gehoert")
     }
 
-    @Test("book line and episode line put their parts together through joined", .needsTheSources)
-    func bothTextsJoinThroughTheRule() throws {
-        let text = SyncContractFenceTests.stripped(
-            try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/CardStatusLine.swift"), encoding: .utf8))
-        #expect(text.components(separatedBy: "return joined(").count - 1 == 2, "a text joins its parts by hand")
-        #expect(!text.contains(".joined(separator: \" · \")"), "a plain separator lets a part break inside")
-    }
-
-    @Test("cards and Continue Listening pages say the same words: status line through CardStatusLine, text from one place", .needsTheSources)
-    func cardsAndPagesUseTheOneLine() throws {
-        let uses: [(file: String, needles: [String])] = [
-            ("Sources/Views/BookFeaturedCard.swift", ["CardStatusLine(text:", "CardStatusLine.bookText(entry)"]),
-            ("Sources/Views/Podcasts/PodcastComponents.swift", ["CardStatusLine(text: CardStatusLine.episodeText(item)"]),
-            ("Sources/Views/MixedMediaPage.swift", ["meta: CardStatusLine.bookText(entry)", "meta: CardStatusLine.episodeText(item)"]),
-            ("Sources/Views/PodcastsView.swift", ["meta: CardStatusLine.episodeText(item)"]),
-        ]
-        for use in uses {
-            let text = try String(contentsOf: SourceTree.root.appendingPathComponent(use.file), encoding: .utf8)
-            for needle in use.needles {
-                #expect(text.contains(needle), "\(use.file) does not say \(needle)")
-            }
-            // The card's own forms of the words are gone.
-            #expect(!text.contains("private var lastPlayedText"), "\(use.file) keeps its own last-heard words")
+    @Test("a book's and an episode's line keep each part whole: one place to break, the separator")
+    @MainActor
+    func bothTextsJoinThroughTheRule() {
+        let id = "card-line-\(UUID().uuidString)"
+        let dayAgo = Date().timeIntervalSince1970 * 1000 - 26 * 3600 * 1000
+        let media = LibraryItemMedia(metadata: LibraryItemMetadata(title: "T", authorName: nil, narratorName: nil, seriesName: nil,
+                                                                   genres: [], publishedYear: nil, description: nil),
+                                     duration: 7200, chapters: [], tracks: [])
+        let book = LibraryEntry(item: Maer.LibraryItem(id: id, media: media, addedAt: nil),
+                                progress: BookProgress(fraction: 0.5, isFinished: false, lastUpdate: dayAgo, currentTime: 3600))
+        let episode = Maer.LibraryItem(id: "podcast:" + id, media: media, addedAt: dayAgo)
+        for line in [CardStatusLine.bookText(book), CardStatusLine.episodeText(episode)] {
+            #expect(line.contains("\u{00A0}· "), "\(line) lacks a part")
+            #expect(line.filter { $0 == " " }.count == 1, "\(line) breaks inside a part")
         }
     }
 
-    @Test("the book page says last listened with the words of the card", .needsTheSources)
+    @Test("the book page says last listened with the words of the card")
     @MainActor
-    func theBookPageSaysWhatTheCardSays() throws {
+    func theBookPageSaysWhatTheCardSays() {
         // A server stand in seconds, as an old server or the seed once gave:
         // the card's words name the same moment as in milliseconds.
         let id = "card-equals-page-\(UUID().uuidString)"
@@ -65,10 +56,6 @@ struct CardStatusLineTests {
         let heard = CardStatusLine.lastHeard(itemId: id, server: ms)
         #expect(heard != nil)
         #expect(CardStatusLine.lastHeard(itemId: id, server: ms / 1000) == heard)
-        let page = SyncContractFenceTests.stripped(
-            try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/BookDetailScreen.swift"), encoding: .utf8))
-        #expect(page.contains("CardStatusLine.lastHeard(itemId: entry.id,"), "the book page names the moment by itself")
-        #expect(!page.contains("lastUpdate / 1000"), "the book page reads the server stand raw")
     }
 }
 #endif

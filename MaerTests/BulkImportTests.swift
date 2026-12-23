@@ -22,44 +22,6 @@ struct BulkImportTests {
         var calls = 0
     }
 
-    static func show(_ url: URL, title: String, episodes: Int = 2) -> PodcastShow {
-        PodcastShow(id: PodcastIdentity.feedKey(url.absoluteString), title: title,
-                    author: nil, artworkURL: nil, description: nil,
-                    feedURL: url.absoluteString,
-                    episodes: (0..<episodes).map {
-                        PodcastEpisode(guid: "rss:bulk:\(url.host ?? "-")-\($0)", title: "\(title) \($0)",
-                                       audioURL: "https://\(url.host ?? "x")/\($0).mp3",
-                                       pubDate: Double($0 + 1), duration: 60)
-                    })
-    }
-
-    /// A store of its own, on its own files and suite.
-    static func store() async throws -> (PodcastSubscriptions, () -> Void) {
-        let (subs, _, cleanup) = try await storeAndDefaults()
-        return (subs, cleanup)
-    }
-
-    /// The same store with its suite: the states and marks it writes land
-    /// there, not in the app's domain, so a witness reads them there.
-    static func storeAndDefaults() async throws -> (PodcastSubscriptions, UserDefaults, () -> Void) {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("bulk-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let suite = "bulk-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        let subs = PodcastSubscriptions(
-            fileURL: folder.appendingPathComponent("podcast_subscriptions.json"),
-            database: MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path),
-            defaults: defaults, isTheApp: false)
-        await subs.ensureLoaded()
-        // The server's shows count as read, whatever the host's switch says;
-        // a witness of the unread server sets its own.
-        subs.serverShowsRead = { true }
-        return (subs, defaults, {
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: folder)
-        })
-    }
-
     @Test("dead feeds do not hold up the import, at most four at once, each named and marked for catching up")
     func deadFeedsDoNotHoldTheImport() async throws {
         let (subs, cleanup) = try await Self.store()
@@ -67,12 +29,12 @@ struct BulkImportTests {
         let run = UUID().uuidString.prefix(8)
         let dead = (0..<8).map { "https://dead\($0).example/\(run)/feed.xml" }
         let live = "https://live.example/\(run)/feed.xml"
-        defer { for feed in dead { FeedAdoptionPending.clear(feedKey: PodcastIdentity.feedKey(feed)) } }
         let tally = Tally()
-        let silence: UInt64 = 300_000_000
+        let gate = Gate()
+        // Every feed waits until the witness has counted.
         subs._testFeedFetcher = { url in
             await MainActor.run { tally.inFlight += 1; tally.most = max(tally.most, tally.inFlight); tally.calls += 1 }
-            try? await Task.sleep(nanoseconds: silence)
+            await gate.pass()
             await MainActor.run { tally.inFlight -= 1 }
             if url.host == "live.example" { return .show(Self.show(url, title: "Live Show")) }
             return .failed(.timeout)
@@ -80,16 +42,14 @@ struct BulkImportTests {
         var library = ForeignLibrary(feedURLs: dead + [live], states: [])
         for (index, feed) in dead.enumerated() { library.feedTitles[feed] = "Dead Show \(index)" }
 
-        let clock = ContinuousClock()
-        let started = clock.now
-        let result = await subs.importForeignLibrary(library)
-        let elapsed = clock.now - started
+        let importing = Task { [library] in await subs.importForeignLibrary(library) }
+        await eventually("four feeds are asked while none has answered") { tally.inFlight == FeedFetchPatience.bulkWidth }
+        gate.open()
+        let result = await importing.value
 
-        // Nine feeds of 0.3 s each: one after the other 2.7 s, four at a
-        // time three rounds, about 0.9 s.
+        #expect(FeedFetchPatience.bulkWidth == 4)
         #expect(tally.calls == 9, "each feed asked exactly once")
         #expect(tally.most == FeedFetchPatience.bulkWidth, "four in flight, never more: \(tally.most)")
-        #expect(elapsed < .milliseconds(1_800), "the run did not wait feed after feed: \(elapsed)")
         #expect(result.subscribed == 1 && result.subscribedTitles == ["Live Show"])
         #expect(result.failed == 8)
         #expect(result.unreached.map(\.title) == (0..<8).map { "Dead Show \($0)" }, "named by the source, in its order")
@@ -112,14 +72,18 @@ struct BulkImportTests {
         let twin = "https://free.example/\(run)/feed.xml"
         let other = "https://other.example/\(run)/feed.xml"
         // The twin answers last, while the other one is already done.
+        let gate = Gate()
         subs._testFeedFetcher = { url in
             if url.host == "free.example" {
-                try? await Task.sleep(nanoseconds: 300_000_000)
+                await gate.pass()
                 return .show(Self.show(url, title: "Twin Show"))
             }
             return .show(Self.show(url, title: "Other Show"))
         }
-        let result = await subs.importForeignLibrary(ForeignLibrary(feedURLs: [twin, other], states: []))
+        let importing = Task { await subs.importForeignLibrary(ForeignLibrary(feedURLs: [twin, other], states: [])) }
+        await eventually("the other show is followed") { subs.shows.contains { $0.feedURL == other } }
+        gate.open()
+        let result = await importing.value
         #expect(result.freeTwinsSkipped == 1, "the twin is counted as a twin")
         #expect(result.subscribed == 1 && result.subscribedTitles == ["Other Show"], "and the other as new: \(result.subscribedTitles)")
         #expect(!subs.shows.contains { $0.feedURL.contains("free.example") }, "the twin is not subscribed")
@@ -127,7 +91,23 @@ struct BulkImportTests {
 
     // MARK: - States per show (slice 2)
 
-    @MainActor final class Gate { var open = false; var progress: [PodcastSubscriptions.ImportProgress] = [] }
+    /// Holds a fetch until the witness has looked.
+    @MainActor final class Gate {
+        var progress: [PodcastSubscriptions.ImportProgress] = []
+        private var isOpen = false
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+
+        func pass() async {
+            if isOpen { return }
+            await withCheckedContinuation { waiting.append($0) }
+        }
+
+        func open() {
+            isOpen = true
+            waiting.forEach { $0.resume() }
+            waiting = []
+        }
+    }
 
     /// Two shows with an episode of the same title. A's state reaches its
     /// episode by the enclosure; B's state carries only the title and a
@@ -157,12 +137,7 @@ struct BulkImportTests {
         let (subs, defaults, cleanup) = try await Self.storeAndDefaults()
         let run = UUID().uuidString.prefix(8)
         let fixture = Self.sameTitle(run)
-        defer {
-            cleanup()
-            ListeningStore.clearBackup(fixture.aEpisode, in: defaults)
-            ForeignMarks.clear(fixture.aEpisode, in: defaults)
-            FeedAdoptionPending.clear(feedKey: PodcastIdentity.feedKey(fixture.b))
-        }
+        defer { cleanup() }
         subs._testFeedFetcher = { url in
             url.host == "a.example" ? .show(Self.sameTitleShow(url, run)) : .failed(.timeout)
         }
@@ -177,37 +152,29 @@ struct BulkImportTests {
         let (subs, defaults, cleanup) = try await Self.storeAndDefaults()
         let run = UUID().uuidString.prefix(8)
         let fixture = Self.sameTitle(run)
-        defer {
-            cleanup()
-            ListeningStore.clearBackup(fixture.aEpisode, in: defaults)
-            ForeignMarks.clear(fixture.aEpisode, in: defaults)
-            FeedAdoptionPending.clear(feedKey: PodcastIdentity.feedKey(fixture.b))
-        }
+        defer { cleanup() }
         let gate = Gate()
         let tally = Tally()
         subs._testFeedFetcher = { url in
             await MainActor.run { tally.calls += 1 }
             if url.host == "a.example" { return .show(Self.sameTitleShow(url, run)) }
             // B stays silent until the witness has looked.
-            while await MainActor.run(body: { !gate.open }) { try? await Task.sleep(nanoseconds: 20_000_000) }
+            await gate.pass()
             return .failed(.timeout)
         }
         let importing = Task { await subs.importForeignLibrary(fixture.library) { gate.progress.append($0) } }
-        var landedWhileWaiting = false
-        for _ in 0..<150 where !landedWhileWaiting {
-            landedWhileWaiting = ListeningStore.backup(fixture.aEpisode, in: defaults)?.first == 120
-            if !landedWhileWaiting { try await Task.sleep(nanoseconds: 20_000_000) }
+        // An abort while B is still unanswered keeps A's state.
+        await eventually("A's state stands while B is unanswered") {
+            ListeningStore.backup(fixture.aEpisode, in: defaults)?.first == 120
         }
-        gate.open = true
+        gate.open()
         _ = await importing.value
-        #expect(landedWhileWaiting, "A's state stood while B was still unanswered: an abort there keeps it")
         let seen = gate.progress
         #expect(seen.first == .init(done: 0, total: 2), "the run says where it starts: \(seen)")
         #expect(seen.contains(.init(done: 1, total: 2)) && seen.contains(.init(done: 2, total: 2)))
         #expect(seen.last?.matching == true, "and ends matching the rest")
 
         tally.calls = 0
-        gate.open = true
         _ = await subs.importForeignLibrary(fixture.library)
         #expect(tally.calls == 1, "a second run asks only the feed it does not hold: \(tally.calls)")
     }
@@ -269,14 +236,18 @@ struct BulkImportTests {
         let work = FakeWork()
         subs.backgroundWork = work
         let tally = Tally()
+        let gate = Gate()
         subs._testFeedFetcher = { url in
             let call = await MainActor.run { () -> Int in tally.calls += 1; return tally.calls }
             // The system ends the time while the second show is asked.
             if call == 2 { await MainActor.run { work.expire?() } }
-            try? await Task.sleep(nanoseconds: 150_000_000)
+            await gate.pass()
             return .show(Self.show(url, title: url.host ?? "-", episodes: 1))
         }
-        let first = await subs.importForeignLibrary(library)
+        let importing = Task { await subs.importForeignLibrary(library) }
+        await eventually("the first shows are under way") { tally.calls == FeedFetchPatience.bulkWidth }
+        gate.open()
+        let first = await importing.value
         let asked = tally.calls
         #expect(asked == FeedFetchPatience.bulkWidth, "the shows in flight finish, no new one starts: \(asked)")
         #expect(first.stoppedAt == asked && first.notAsked == 8 - asked, "it says where it stopped")
@@ -294,138 +265,33 @@ struct BulkImportTests {
 
     // MARK: - One attempt, a short silence, against a real socket
 
-    /// A plain-HTTP stand on the loopback: silent, 503, or a body that
-    /// trickles in a byte at a time. Unchecked, because `port` is written
-    /// once in `start` before anyone reads it; everything else is a `let`
-    /// or behind the lock.
-    ///
-    /// An attempt is counted when its CONNECTION is accepted, not when its
-    /// bytes are read: the read completes on another queue and, under load,
-    /// after the client already gave up, so a count read at once raced it.
-    /// Unchecked because the count sits behind a lock and the listener and
-    /// its mode are set once.
-    nonisolated final class Stand: @unchecked Sendable {
-        enum Mode: Sendable {
-            case silent, unavailable, trickle(bytes: Int, gapMs: Int)
-            /// One whole answer: the status and the body, at once.
-            case answer(status: Int, body: Data)
-        }
-        private let listener: NWListener
-        private let mode: Mode
-        private let attempts = OSAllocatedUnfairLock(initialState: 0)
-        private(set) var port: UInt16 = 0
-        var requestCount: Int { attempts.withLock { $0 } }
-
-        /// The count once it has reached `expected` (or three seconds have
-        /// passed), after a short grace in which a surplus attempt would still
-        /// show. So "exactly one" stays a claim about one, not about timing.
-        func settledCount(expected: Int) async -> Int {
-            let deadline = ContinuousClock.now + .seconds(3)
-            while requestCount < expected, ContinuousClock.now < deadline {
-                try? await Task.sleep(for: .milliseconds(20))
-            }
-            // A negative window with its reason (F? of row 35): nothing marks
-            // that a further request will not come. Here the client's fetch
-            // has ended, so the grace only lets a request already sent reach
-            // the stand; the cover witnesses ask with `expected: 0` for a
-            // fetch that must not happen at all, and wait the same window.
-            try? await Task.sleep(for: .milliseconds(300))
-            return requestCount
-        }
-
-        private init(mode: Mode) throws {
-            self.mode = mode
-            listener = try LoopbackListener.make()
-        }
-
-        static func start(_ mode: Mode) async throws -> Stand {
-            let stand = try Stand(mode: mode)
-            stand.listener.newConnectionHandler = { [stand] connection in stand.serve(connection) }
-            let port: UInt16 = try await withCheckedThrowingContinuation { continuation in
-                let once = OSAllocatedUnfairLock(initialState: false)
-                stand.listener.stateUpdateHandler = { [stand] state in
-                    let first = once.withLock { done in
-                        let was = done
-                        if case .ready = state { done = true } else if case .failed = state { done = true }
-                        return !was && done
-                    }
-                    if first, case .ready = state { continuation.resume(returning: stand.listener.port?.rawValue ?? 0) }
-                    if first, case .failed(let error) = state { continuation.resume(throwing: error) }
-                }
-                stand.listener.start(queue: .global())
-            }
-            stand.port = port
-            return stand
-        }
-
-        func stop() { listener.cancel() }
-
-        private func serve(_ connection: NWConnection) {
-            attempts.withLock { $0 += 1 }
-            connection.start(queue: .global())
-            connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [self] _, _, _, _ in
-                switch mode {
-                case .silent:
-                    break
-                case .unavailable:
-                    let head = "HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
-                    connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in connection.cancel() })
-                case .answer(let status, let body):
-                    let head = "HTTP/1.1 \(status) Answer\r\nContent-Length: \(body.count)\r\nConnection: close\r\n\r\n"
-                    connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in connection.cancel() })
-                case .trickle(let bytes, let gapMs):
-                    let head = "HTTP/1.1 200 OK\r\nContent-Length: \(bytes)\r\nConnection: close\r\n\r\n"
-                    connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
-                    for index in 0..<bytes {
-                        DispatchQueue.global().asyncAfter(deadline: .now() + .milliseconds(gapMs * (index + 1))) {
-                            connection.send(content: Data("x".utf8), completion: .contentProcessed { _ in
-                                if index == bytes - 1 { connection.cancel() }
-                            })
-                        }
-                    }
-                }
-            }
-        }
-    }
-
     static func request(_ stand: Stand, silence: TimeInterval) throws -> URLRequest {
         var request = URLRequest(url: try #require(URL(string: "http://127.0.0.1:\(stand.port)/feed.xml")))
         request.timeoutInterval = silence
         return request
     }
 
-    @Test("one attempt instead of the ladder, against a silent and an overloaded host")
-    func onceAsksOnce() async throws {
+    @Test("one attempt instead of the ladder, against a silent and a failing host", arguments: [true, false])
+    func onceAsksOnce(_ once: Bool) async throws {
         let session = URLSession(configuration: .ephemeral)
-        let clock = ContinuousClock()
+        let attempts = once ? 1 : 3
+        let server = try await LoopbackServer.start { $0.path == "/silent" ? .silence : .answer(.status(500)) }
+        defer { server.stop() }
+        var pauses: [Int] = []
 
-        let silent = try await Stand.start(.silent)
-        defer { silent.stop() }
-        var started = clock.now
-        await #expect(throws: URLError.self) {
-            _ = try await RequestRetryPolicy.fetch(try Self.request(silent, silence: 1), session: session, once: true)
+        var silent = URLRequest(url: server.url("/silent"))
+        silent.timeoutInterval = 0.2
+        let error = await #expect(throws: URLError.self) {
+            _ = try await RequestRetryPolicy.fetch(silent, session: session, once: once, pause: { pauses.append($0) })
         }
-        let once = clock.now - started
-        let onceCount = await silent.settledCount(expected: 1)
-        #expect(onceCount == 1, "one attempt: \(onceCount)")
-        #expect(once < .milliseconds(2_500), "one silence of a second: \(once)")
+        #expect(error?.code == .timedOut)
+        await eventually("a silent host is asked \(attempts) times") { server.requests.count == attempts }
+        #expect(pauses == (once ? [] : RequestRetryPolicy.transientBackoffMs))
 
-        let silentLadder = try await Stand.start(.silent)
-        defer { silentLadder.stop() }
-        started = clock.now
-        await #expect(throws: URLError.self) {
-            _ = try await RequestRetryPolicy.fetch(try Self.request(silentLadder, silence: 1), session: session)
-        }
-        let ladder = clock.now - started
-        let ladderCount = await silentLadder.settledCount(expected: 3)
-        #expect(ladderCount == 3, "the patient ladder asks three times: \(ladderCount)")
-        print("BULK silence=1s once=\(once) ladder=\(ladder)")
-
-        let busy = try await Stand.start(.unavailable)
-        defer { busy.stop() }
-        let (_, answer) = try await RequestRetryPolicy.fetch(try Self.request(busy, silence: 1), session: session, once: true)
-        let busyCount = await busy.settledCount(expected: 1)
-        #expect(answer?.statusCode == 503 && busyCount == 1, "a 503 is answered once, not retried: \(busyCount)")
+        let (_, answer) = try await RequestRetryPolicy.fetch(URLRequest(url: server.url("/failing")), session: session,
+                                                             once: once, pause: { _ in })
+        #expect(answer?.statusCode == 500)
+        #expect(server.requests.count == 2 * attempts, "a failing host was asked \(server.requests.count - attempts) times")
     }
 
     @Test("a large living feed that delivers slowly but steadily gets through the short silence")
@@ -526,44 +392,60 @@ struct BulkImportTests {
 
         // The import: A answers, B stays silent until the witness has looked.
         let (subs, defaults, cleanup) = try await Self.storeAndDefaults()
-        defer {
-            cleanup()
-            ListeningStore.clearBackup(aEpisode, in: defaults)
-            ForeignMarks.clear(aEpisode, in: defaults)
-            FeedAdoptionPending.clear(feedKey: PodcastIdentity.feedKey(b))
-        }
+        defer { cleanup() }
         let gate = Gate()
         subs._testFeedFetcher = { url in
             if url.host == "a-\(run).example" { return .show(Self.show(url, title: "Apple A", episodes: 1)) }
-            while await MainActor.run(body: { !gate.open }) { try? await Task.sleep(nanoseconds: 20_000_000) }
+            await gate.pass()
             return .failed(.timeout)
         }
         let importing = Task { await subs.importForeignLibrary(library) }
-        var landedWhileWaiting = false
-        for _ in 0..<150 where !landedWhileWaiting {
-            landedWhileWaiting = ListeningStore.backup(aEpisode, in: defaults)?.first == 120
-            if !landedWhileWaiting { try await Task.sleep(nanoseconds: 20_000_000) }
+        // An abort while B is still unanswered keeps A's state.
+        await eventually("A's Apple state stands while B is unanswered") {
+            ListeningStore.backup(aEpisode, in: defaults)?.first == 120
         }
-        gate.open = true
+        gate.open()
         _ = await importing.value
-        #expect(landedWhileWaiting, "A's Apple state stood while B was still unanswered: an abort there keeps it")
     }
 
-    @Test("the bulk import asks once and briefly, one place", .needsTheSources)
-    func theBulkPatience() throws {
-        #expect(FeedFetchPatience.bulk.asksOnce && FeedFetchPatience.bulk.silenceLimit == FeedFetchPatience.bulkSilence)
-        #expect(!FeedFetchPatience.patient.asksOnce && FeedFetchPatience.patient.silenceLimit == nil)
-        #expect(FeedFetchPatience.bulkSilence == 8 && FeedFetchPatience.bulkWidth == 4)
-        // The test fetcher stands in for the real fetch above, so the wiring
-        // is read at the source: the import asks with `.bulk`, and the one
-        // fetch applies both halves of it.
-        let store = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/PodcastSubscriptions.swift"), encoding: .utf8))
-        #expect(store.components(separatedBy: "isSingleUserAct: false, patience: .bulk)").count - 1 == 2,
-                "both launches of the bulk run ask with .bulk")
-        #expect(store.contains("if let silence = patience.silenceLimit { request.timeoutInterval = silence }"))
-        #expect(store.contains("RequestRetryPolicy.fetch(request, once: patience.asksOnce,"))
-        #expect(!store.contains("lastFreeTwinSkip"), "no shared slot for what one fetch says about itself")
+    @Test("an import over more feeds than go at once asks a failing server once per feed, not a ladder each", .ownStores)
+    func theBulkPatience() async throws {
+        let server = try await LoopbackServer.start { _ in .answer(.status(500)) }
+        defer { server.stop() }
+        let (subs, cleanup) = try await Self.store()
+        defer { cleanup() }
+        // A server the person entered keeps its http address.
+        KnownServers.remember(server.url().absoluteString, service: .audiobookshelf)
+        let run = UUID().uuidString.prefix(8)
+        let paths = (0..<FeedFetchPatience.bulkWidth + 2).map { "/\(run)-\($0)/feed.xml" }
+        let library = ForeignLibrary(feedURLs: paths.map { server.url($0).absoluteString }, states: [])
+        let result = await PodcastFeedAuth.$reading.withValue({ _ in .missing }) {
+            await subs.importForeignLibrary(library)
+        }
+        #expect(server.requests.map(\.path).sorted() == paths.sorted(), "asked: \(server.requests.map(\.path))")
+        #expect(result.failed == paths.count, "each is named: \(result.unreached)")
+    }
+
+    @Test("a fetch of a bulk run waits eight seconds of silence, one a person asked for the session's own limit")
+    func theBulkSilence() async throws {
+        #expect(!FeedFetchPatience.patient.asksOnce && FeedFetchPatience.bulk.asksOnce, "a person's own fetch keeps its further attempts")
+        let server = try await LoopbackServer.start { _ in .silence }
+        defer { server.stop() }
+        let limits: [(FeedFetchPatience, TimeInterval)] = [(.bulk, 8), (.patient, URLRequest(url: server.url()).timeoutInterval)]
+        for (patience, limit) in limits {
+            let url = server.url("/\(UUID().uuidString.prefix(8))/feed.xml")
+            let fetching = Task {
+                await PodcastFeedAuth.$reading.withValue({ _ in .missing }) {
+                    await PodcastSubscriptions.fetchOutcome(feedURL: url, patience: patience)
+                }
+            }
+            await eventually("the feed is asked") { server.requests.contains { $0.path == url.path } }
+            let asking = await URLSession.maer.allTasks.first { $0.originalRequest?.url == url }
+            #expect(asking?.originalRequest?.timeoutInterval == limit, "\(patience)")
+            // The server never answers; the witness ends the question.
+            asking?.cancel()
+            _ = await fetching.value
+        }
     }
 
     // MARK: - Size

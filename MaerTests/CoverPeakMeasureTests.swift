@@ -15,8 +15,8 @@ import os
 /// no cache knows come from a loopback server, eight at a time or one after
 /// the other, as JPEG (most covers) or PNG, each asked at the size of a
 /// grid cell; the process footprint is sampled every two milliseconds.
-/// The numbers stand in the test log (`COVERPEAK`); the case holds only
-/// that the measure ran.
+/// The numbers stand in the test log (`COVERPEAK`); the case holds
+/// that every cover it measured arrived.
 @MainActor
 @Suite(.serialized)
 struct CoverPeakMeasureTests {
@@ -63,10 +63,13 @@ struct CoverPeakMeasureTests {
     private func measure(jpeg: Bool, together: Int) async throws {
         let covers = 40, side = 3000, cell: CGFloat = 400
         let body = Self.cover(side, jpeg: jpeg)
-        let served = try await BulkImportTests.Stand.start(.answer(status: 200, body: body))
+        let served = try await LoopbackServer.start { _ in .answer(.file(body, type: jpeg ? "image/jpeg" : "image/png")) }
         defer { served.stop() }
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let cache = ImageCache(root: own.url)
         let ending = jpeg ? "jpg" : "png"
-        let urls = (0..<covers).map { URL(string: "http://127.0.0.1:\(served.port)/peak-\($0)-\(UUID().uuidString).\(ending)")! }
+        let urls = (0..<covers).map { served.url("/peak-\($0)-\(UUID().uuidString).\(ending)") }
 
         let peak = OSAllocatedUnfairLock(initialState: (peak: UInt64(0), stop: false))
         let baseline = Self.footprint()
@@ -81,10 +84,14 @@ struct CoverPeakMeasureTests {
         let started = Date()
         var answered = 0
         for batch in stride(from: 0, to: covers, by: together) {
-            let cells = urls[batch..<min(batch + together, covers)].map { url in
-                Task { @MainActor in await Artwork.image(for: url, thumbnail: cell) == nil ? 0 : 1 }
+            answered += await Artwork.$testTiers.withValue(cache) {
+                let cells = urls[batch..<min(batch + together, covers)].map { url in
+                    Task { @MainActor in await Artwork.image(for: url, thumbnail: cell) == nil ? 0 : 1 }
+                }
+                var here = 0
+                for asked in cells { here += await asked.value }
+                return here
             }
-            for asked in cells { answered += await asked.value }
         }
         let ms = Int(Date().timeIntervalSince(started) * 1000)
         peak.withLock { $0.stop = true }
@@ -93,6 +100,7 @@ struct CoverPeakMeasureTests {
         let mb = { (bytes: UInt64) in String(format: "%.1f", Double(bytes) / 1_048_576) }
         print("COVERPEAK format=\(ending) bytes=\(body.count) together=\(together) covers=\(covers) side=\(side) cell=\(Int(cell)) answered=\(answered) baseline_mb=\(mb(baseline)) peak_mb=\(mb(top)) rise_mb=\(mb(top > baseline ? top - baseline : 0)) after_mb=\(mb(settled)) ms=\(ms)")
         #expect(top > 0, "the footprint could not be read")
+        #expect(answered == covers, "covers that did not arrive were measured")
     }
 }
 #endif

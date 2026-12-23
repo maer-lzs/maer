@@ -22,23 +22,6 @@ struct OneSharedPlaceCTests {
             .reduce(0) { total, text in total + needles.reduce(0) { $0 + text.components(separatedBy: $1).count - 1 } }
     }
 
-    @Test("the FNV hash and the seeded shuffle stand once", .needsTheSources)
-    func oneHashAndShuffle() {
-        #expect(Self.count(["0x0000_0100_0000_01b3", "0x0000_0100_0000_01B3", "0x100000001b3", "1_099_511_628_211", "1099511628211"]) == 1)
-        #expect(Self.count(["stride(from: array.count - 1, through: 1, by: -1)"]) == 1)
-    }
-
-    @Test("a stamp in seconds or milliseconds is read by one rule", .needsTheSources)
-    func oneEpochRule() throws {
-        #expect(ContinueHidden.seconds(5e9) * 1000 == ListeningMoment.normalizedMs(5e9))
-        #expect(!(try Self.text("Sources/Views/HomeView.swift").contains("> 4_000_000_000")))
-    }
-
-    @Test("the catalog asks without a language in one place", .needsTheSources)
-    func oneLanguageFallback() {
-        #expect(Self.count(["audiobooks([], 1)"]) == 1)
-    }
-
     @Test("FNV-1a from both bases, the hue of an id, the seeded shuffle")
     func theStableHash() {
         #expect(StableHash.fnv1a64("") == 0xcbf29ce484222325)
@@ -62,13 +45,20 @@ struct OneSharedPlaceCTests {
         #expect(EpochStamp.seconds(1_700_000_000) == 1_700_000_000)
         #expect(EpochStamp.milliseconds(1_700_000_000) == 1_700_000_000_000)
         #expect(EpochStamp.milliseconds(-5) == 0)
+        #expect(ContinueHidden.seconds(5e9) * 1000 == ListeningMoment.normalizedMs(5e9), "two readers of one stamp disagree")
+    }
+
+    private nonisolated static func work(_ id: Int) -> GutenbergClient.Book {
+        GutenbergClient.Book(id: id, title: "Work \(id)", authors: nil, languages: ["en"], formats: [:], subjects: nil)
     }
 
     @Test("the first page in every language only when nothing came back in the chosen ones")
     func theLanguageFallback() async throws {
-        let seam = GutenbergSeam(audiobooks: { languages, _ in languages.isEmpty ? [] : [] })
-        #expect(try await seam.unfilteredFirstPage(after: [], codes: ["de"]) != nil)
-        #expect(try await seam.unfilteredFirstPage(after: [], codes: []) == nil)
+        // The catalog answers with a work that names the question.
+        let seam = GutenbergSeam(audiobooks: { languages, page in [Self.work(languages.isEmpty ? 100 + page : 1)] })
+        #expect(try await seam.unfilteredFirstPage(after: [], codes: ["de"])?.map(\.id) == [101], "asked in the chosen language again, or another page")
+        #expect(try await seam.unfilteredFirstPage(after: [], codes: []) == nil, "asked twice in every language")
+        #expect(try await seam.unfilteredFirstPage(after: [Self.work(1)], codes: ["de"]) == nil, "asked although works came back")
     }
 
     @Test("a server's timestamp to whole seconds")
@@ -76,12 +66,6 @@ struct OneSharedPlaceCTests {
         #expect(ServerTimestamp.seconds("2025-03-26T22:26:49.315688846Z") == 1_743_028_009)
         #expect(ServerTimestamp.seconds(nil) == nil)
         #expect(ServerTimestamp.seconds("2025-03-26 22:26:49Z") == nil)
-    }
-
-    @Test("a server's timestamp is read by one parser", .needsTheSources)
-    func oneTimestampParser() throws {
-        #expect(!(try Self.text("Sources/Models/MusicModels.swift").contains("ISO8601DateFormatter()")))
-        #expect(!(try Self.text("Sources/Models/OvercastOPML.swift").contains("ISO8601DateFormatter()")))
     }
 }
 #endif

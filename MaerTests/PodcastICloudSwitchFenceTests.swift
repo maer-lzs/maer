@@ -23,26 +23,6 @@ import Foundation
 /// value under the name of the question it answers. The stock may only
 /// fall.
 struct PodcastICloudSwitchFenceTests {
-    /// Who may read the Apple name, and why, with the reason IN the entry.
-    nonisolated static let appleReaders: [String: (count: Int, reason: String)] = [
-        "AppStorageKeys.swift": (2, "die Deklaration selbst und die Tuer, die denselben Wert unter dem richtigen Namen weiterreicht"),
-        "CloudKitStandCarrier.swift": (1, "gate: am CarrierRefreshers-Eintrag; ein CloudKit-Traeger DARF am iCloud-Schalter haengen"),
-        "CloudKitStatsCarrier.swift": (1, "gate: am CarrierRefreshers-Eintrag"),
-        "CloudKitPlaylistCarrier.swift": (1, "gate: am CarrierRefreshers-Eintrag"),
-        "CloudKitChoiceCarrier.swift": (1, "gate: am CarrierRefreshers-Eintrag"),
-        "PodcastFeedAuth.swift": (1, "die Wegewahl `travelsOverApple`: Apple nur ohne Dienst-Zugang und mit Schalter, dieselbe Frage wie in den fuenf Fabriken; der Leser steht in ihrem Default-Parameter"),
-    ]
-
-    /// Where the KEY itself may be named. The reader's name begins with the
-    /// key's name, so these are counted with the readers stripped out;
-    /// otherwise every reading site would count as a key use.
-    nonisolated static let keyHolders: [String: (count: Int, reason: String)] = [
-        "AppStorageKeys.swift": (2, "die Deklaration und das Lesen aus den Defaults"),
-        "SettingsView.swift": (3, "die Bindung des Schalters, der Schalter selbst und sein onChange, der alle sechs Laeufer startet"),
-        "MaerSyncSettingsView.swift": (1, "die Bindung, mit der die Dienst-Seite den Zustand des Schalters nennt"),
-        "UserChoiceSync.swift": (1, "die Einstufung als geraete-eigene Wahl: der Schalter selbst reist NICHT mit"),
-    ]
-
     /// The runners and the one diagnosis above the carriers. Each asks the
     /// door, and none of them may read the Apple name: their question is
     /// "does anything travel", not "is iCloud on".
@@ -61,80 +41,12 @@ struct PodcastICloudSwitchFenceTests {
             }.count
     }
 
-    /// Non-comment lines naming the KEY, with the readers stripped first.
-    nonisolated static func linesNamingTheKey(in text: String) -> Int {
-        text.split(separator: "\n", omittingEmptySubsequences: false)
-            .filter { line in
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                guard !trimmed.hasPrefix("//") else { return false }
-                let withoutReaders = trimmed.replacingOccurrences(of: "podcastICloudSyncEnabled", with: "")
-                return withoutReaders.contains("podcastICloudSync")
-            }.count
-    }
-
-    @Test("only whoever really means Apple reads the Apple name", .needsTheSources)
-    func onlyAppleCarriersReadTheAppleName() throws {
-        var counts: [String: Int] = [:]
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let count = Self.lines(naming: "podcastICloudSyncEnabled", in: try SourceTree.text(file))
-            guard count > 0 else { continue }
-            counts[file.lastPathComponent, default: 0] += count
-        }
-        #expect(!counts.isEmpty, "der Sucher findet den Namen ueberhaupt noch")
-        let drift = StockDrift.findings(counts: counts, stock: Self.appleReaders.mapValues(\.count))
-        #expect(drift.isEmpty, "the Apple name is read for a question across the ways, or a stock above the count: \(drift)")
-    }
-
-    @Test("above the carriers everyone asks the door, and no one the Apple name", .needsTheSources)
-    func everythingAboveTheCarriersAsksTheDoor() throws {
-        var offenders: [String] = []
-        var seen = 0
-        for file in ProjectFileIntegrityTests.sourceFiles() where Self.aboveTheCarriers.contains(file.lastPathComponent) {
-            seen += 1
-            let text = try SourceTree.text(file)
-            if Self.lines(naming: "syncAcrossDevicesEnabled", in: text) == 0 {
-                offenders.append("\(file.lastPathComponent): fragt die Tuer nicht")
-            }
-            if Self.lines(naming: "podcastICloudSyncEnabled", in: text) > 0 {
-                offenders.append("\(file.lastPathComponent): liest den Apple-Namen")
-            }
-        }
-        #expect(seen == Self.aboveTheCarriers.count, "jede Datei ueber den Traegern gefunden: \(seen) von \(Self.aboveTheCarriers.count)")
-        #expect(offenders.isEmpty, "\(offenders)")
-    }
-
-    @Test("the key is named only where it is bound or classified", .needsTheSources)
-    func theKeyIsNamedOnlyWhereItIsBound() throws {
-        var counts: [String: Int] = [:]
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let count = Self.linesNamingTheKey(in: try SourceTree.text(file))
-            guard count > 0 else { continue }
-            counts[file.lastPathComponent, default: 0] += count
-        }
-        #expect(!counts.isEmpty, "der Sucher findet den Schluessel ueberhaupt noch")
-        let drift = StockDrift.findings(counts: counts, stock: Self.keyHolders.mapValues(\.count))
-        #expect(drift.isEmpty, "the key is read past the door, or a stock above the count: \(drift)")
-        // The counter to the stripping: a line that carries only the reader
-        // is NOT a key use, or every reading site would count twice.
-        #expect(Self.linesNamingTheKey(in: "let x = AppStorageKeys.podcastICloudSyncEnabled") == 0)
-        #expect(Self.linesNamingTheKey(in: "let k = AppStorageKeys.podcastICloudSync") == 1)
-    }
-
-    @Test("the door passes the same value on, it decides nothing of its own", .needsTheSources)
-    func theDoorForwardsTheSameValue() throws {
-        // Two witnesses, because one alone would not hold. At runtime the
-        // two names must agree; that catches a door that decides something
-        // of its own. But equality in ONE state would also pass for a door
-        // hard-wired to that state, so the source says it too: the line
-        // that declares the door reads the raw name and nothing else.
-        #expect(AppStorageKeys.syncAcrossDevicesEnabled == AppStorageKeys.podcastICloudSyncEnabled)
-        let keys = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.lastPathComponent == "AppStorageKeys.swift" })
-        let declaration = try SourceTree.text(keys)
-            .split(separator: "\n", omittingEmptySubsequences: false)
-            .first { $0.contains("static var syncAcrossDevicesEnabled") }
-        let line = try #require(declaration.map(String.init), "die Tuer steht in AppStorageKeys")
-        #expect(line.contains("podcastICloudSyncEnabled"), "die Tuer reicht den rohen Leser weiter: \(line)")
+    @Test("the door passes the same value on in every state of the switch, never touched means on", .ownStores,
+          arguments: [nil, true, false] as [Bool?])
+    func theDoorForwardsTheSameValue(_ chosen: Bool?) {
+        AppStorageKeys.set(chosen, for: AppStorageKeys.podcastICloudSync)
+        #expect(AppStorageKeys.podcastICloudSyncEnabled == (chosen ?? true))
+        #expect(AppStorageKeys.syncAcrossDevicesEnabled == (chosen ?? true))
     }
 }
 #endif

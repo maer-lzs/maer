@@ -270,6 +270,22 @@ nonisolated enum CatalogGenreAxis {
     static let browseAllKey = "browseAll"
     static let browseAllTitle = String(localized: "Browse Everything")
 
+    /// The shelves of a source's page: the genre shelves, and
+    /// browse-everything as the LAST shelf for the archive audiobooks
+    /// (84 percent without subjects) and old-time radio (the shelves
+    /// reach only the tagged part of 8.793 bundles). Same construction, one
+    /// part, no copy; the licence gate deliberately does NOT apply to the OTR
+    /// stock (curated period collections, not the pirate-upload nature of the
+    /// audiobook pot). Gutenberg too: its kept stock reaches titles without a
+    /// genre only here.
+    static func pageShelves(of source: CatalogSource) -> [(key: String, title: String)] {
+        var list = librivoxShelves
+        if source == .archiveBooks || source == .oldTimeRadio || source == .gutenberg {
+            list.append((browseAllKey, browseAllTitle))
+        }
+        return list
+    }
+
     /// Shelf key → display title, in browse order.
     static let musicShelves: [(key: String, title: String)] = [
         ("electronic", String(localized: "Electronic")),

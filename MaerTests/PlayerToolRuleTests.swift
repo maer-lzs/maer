@@ -8,9 +8,8 @@ import Testing
 import Foundation
 @testable import Maer
 
-/// One case per kind on the RULE, not on the surface. And a probe on the
-/// form: the assignment is positive, nothing in it is written as "not
-/// music".
+/// One case per kind on the rule, and the whole table: the assignment is
+/// positive, no kind inherits a tool for not being another.
 struct PlayerToolRuleTests {
     private func input(_ content: PlayerToolRule.Content, bookmarks: Bool = false,
                        lyrics: Bool = false, transcript: Bool = false,
@@ -32,26 +31,17 @@ struct PlayerToolRuleTests {
         }
     }
 
-    @Test("no entry reaches drive mode: button, Siri, self-start and settings ask the gate", .needsTheSources)
-    func noEntryReachesDriveMode() throws {
-        let read = { (path: String) in
-            SyncContractFenceTests.stripped(
-                try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let controller = try read("Sources/Views/DriveMode.swift")
-        #expect(controller.contains("func enter() {\n        guard DriveModeGate.isOpen else {"))
-        let shortcuts = try read("Sources/AppShortcuts.swift")
-        #expect(!shortcuts.contains("intent: DriveModeIntent()"), "Siri offers drive mode again")
-        #expect(shortcuts.contains("static var isDiscoverable: Bool { DriveModeGate.isOpen }"))
-        let settings = try read("Sources/Views/SettingsView.swift")
-        #expect(settings.contains("if DriveModeGate.isOpen { driveModeSection }"))
-        // The mode is entered only through `enter()`.
-        var setters: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() where file.lastPathComponent != "DriveMode.swift" {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            if text.contains("isActive = true") && text.contains("DriveMode") { setters.append(file.lastPathComponent) }
-        }
-        #expect(setters.isEmpty, "drive mode is switched on past its gate: \(setters)")
+    /// Every entry ends in `enter()` (`isActive` has a private setter), and
+    /// the shortcut is not offered; the settings section and the phrases are
+    /// held by `DriveModeGateFenceTests` in `tools/fences`.
+    @Test("with the gate closed no entry reaches drive mode, and Shortcuts does not offer it")
+    @MainActor
+    func noEntryReachesDriveMode() {
+        let controller = DriveModeController()
+        defer { controller.exit() }
+        controller.enter()
+        #expect(!controller.isActive, "drive mode started past its gate")
+        #expect(!DriveModeIntent.isDiscoverable, "Shortcuts offers drive mode")
     }
 
     @Test("an audiobook from the server shows queue, bookmarks, drive mode, heard, playlist")
@@ -93,29 +83,29 @@ struct PlayerToolRuleTests {
         #expect(open(input(.liveStream)) == [.queue, .driveMode])
     }
 
-    /// Red probe on the FORM: the rule assigns positively. A
-    /// negation like „nicht Musik" would pass everything on to every
-    /// future family.
-    /// The checker as a pure function over the source text: comment lines
-    /// are dropped, then the negated kind forms are counted.
-    private static func negatedKindForms(in text: String) -> [String] {
-        let code = text.split(separator: "\n").filter {
-            !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//")
-        }.joined(separator: "\n")
-        return ["!= .music", "!isMusic", "!= .liveStream", "!= .spokenWord"].filter { code.contains($0) }
+    /// The rule assigns positively: each kind names its own tools. The
+    /// `switch` has no `default`, so a new kind asks for its line here.
+    private static func ofKind(_ content: PlayerToolRule.Content) -> Set<PlayerToolRule.Tool> {
+        switch content {
+        case .spokenWord: [.markFinished, .playlist]
+        case .music: [.playlist]
+        case .liveStream: []
+        }
     }
 
-    @Test("the rule contains no negation of a kind", .needsTheSources)
-    func ruleIsWrittenPositively() throws {
-        let file = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/Models/PlayerToolRule.swift")
-        let text = try SourceTree.text(file)
-        #expect(Self.negatedKindForms(in: text).isEmpty)
-        // Red probes on the CHECKER: the form in code is caught, the same
-        // form in a comment is not.
-        #expect(Self.negatedKindForms(in: "if kind != .music { x }") == ["!= .music"])
-        #expect(Self.negatedKindForms(in: "// if kind != .music { x }").isEmpty)
+    @Test("every kind with every source: its own tools, plus one tool for each thing the source knows",
+          arguments: [PlayerToolRule.Content.spokenWord, .music, .liveStream])
+    func theWholeTable(content: PlayerToolRule.Content) {
+        for bits in 0..<16 {
+            let (bookmarks, lyrics, transcript, catalogue) = (bits & 1 != 0, bits & 2 != 0, bits & 4 != 0, bits & 8 != 0)
+            var expected = Self.ofKind(content).union([.queue, .driveMode])
+            if bookmarks { expected.insert(.bookmarks) }
+            if lyrics { expected.insert(.lyrics) }
+            if transcript { expected.insert(.transcript) }
+            if catalogue { expected.insert(.source) }
+            #expect(open(input(content, bookmarks: bookmarks, lyrics: lyrics, transcript: transcript, catalogue: catalogue)) == expected,
+                    "\(content) with bits \(bits)")
+        }
     }
 }
 #endif

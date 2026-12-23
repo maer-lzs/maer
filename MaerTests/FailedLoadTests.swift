@@ -7,68 +7,16 @@
 import Testing
 import Foundation
 import AVFoundation
+import Combine
 import Network
 import os
 @testable import Maer
-
-/// Whether this simulator plays a local audio file at all, measured once per
-/// run. Measured on a gate simulator whose CoreAudio had no system object:
-/// every item failed (-11800 under -12746), a tone from AVAudioFile and a WAV
-/// written byte by byte alike, while the asset said it was playable. A
-/// witness that plays a tone cannot ask its question there and is skipped
-/// with that reason, not failed.
-actor AudioHereProbe {
-    static let shared = AudioHereProbe()
-    private var answer: Bool?
-
-    func plays() async -> Bool {
-        if let answer { return answer }
-        let measured = await Self.measure()
-        answer = measured
-        return measured
-    }
-
-    @MainActor private static func measure() async -> Bool {
-        let url = FileManager.default.temporaryDirectory.appendingPathComponent("audio-here-\(UUID().uuidString).wav")
-        defer { try? FileManager.default.removeItem(at: url) }
-        let rate = 22_050
-        var samples = Data(capacity: rate * 2)
-        for index in 0..<rate {
-            let value = Int16(3000 * sin(Double(index) * 0.05))
-            withUnsafeBytes(of: value.littleEndian) { samples.append(contentsOf: $0) }
-        }
-        var file = Data()
-        func word(_ value: UInt32) { withUnsafeBytes(of: value.littleEndian) { file.append(contentsOf: $0) } }
-        func half(_ value: UInt16) { withUnsafeBytes(of: value.littleEndian) { file.append(contentsOf: $0) } }
-        file.append(contentsOf: Array("RIFF".utf8)); word(UInt32(36 + samples.count)); file.append(contentsOf: Array("WAVE".utf8))
-        file.append(contentsOf: Array("fmt ".utf8)); word(16); half(1); half(1); word(UInt32(rate)); word(UInt32(rate * 2)); half(2); half(16)
-        file.append(contentsOf: Array("data".utf8)); word(UInt32(samples.count)); file.append(samples)
-        guard (try? file.write(to: url)) != nil else { return false }
-        let item = AVPlayerItem(asset: AVURLAsset(url: url))
-        let player = AVPlayer(playerItem: item)
-        let deadline = Date().addingTimeInterval(5)
-        while item.status == .unknown, Date() < deadline {
-            try? await Task.sleep(nanoseconds: 50_000_000)
-        }
-        player.replaceCurrentItem(with: nil)
-        return item.status == .readyToPlay
-    }
-}
-
-extension Trait where Self == ConditionTrait {
-    /// The witness plays a generated tone; skipped where the simulator plays
-    /// no local audio file at all.
-    static var needsAudio: Self {
-        .enabled("this simulator plays no local audio file, the witness cannot ask its question here") {
-            await AudioHereProbe.shared.plays()
-        }
-    }
-}
 
 /// A play after a load failure plays once the network is back, without a
 /// restart of the app: the failed item is built anew at the position the
 /// device holds, and the failure itself stops playback with a hint.
 @MainActor
+@Suite(.ownStores, .ownWidgetFiles)
 struct FailedLoadTests {
 
     @Test("the rule: only the running item of the current queue stops; a play or the network rebuilds")
@@ -105,34 +53,8 @@ struct FailedLoadTests {
         #expect(FailedLoad.atFiring(.none, online: false) == .none)
     }
 
-    /// A source whose every track lives at a loopback port nothing listens
-    /// on: the item fails to load at once, as a stream does without network.
-    final class DeadAddressProvider: AudioProvider {
-        var providerId: String { "dead-address" }
-        var keepsMarksOnDevice: Bool { true }
-        var capabilities: ProviderCapabilities { [] }
-        var streamAuthHeaders: [String: String] { [:] }
-        func fetchLibraries() async throws -> [ABSLibrary] { [] }
-        func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] { [] }
-        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
-            throw NSError(domain: "dead-address", code: 404)
-        }
-        func coverURL(forItemId itemId: String) -> URL? { nil }
-        func streamURL(forContentPath contentPath: String) -> URL? {
-            URL(string: "http://127.0.0.1:1/\(contentPath)")
-        }
-        func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
-        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
-        func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
-        func createBookmark(itemId: String, time: Double, title: String) async throws {}
-        func deleteBookmark(itemId: String, time: Double) async throws {}
-    }
-
     private func waitFor(_ condition: () -> Bool, seconds: Double = 15) async {
-        let deadline = Date().addingTimeInterval(seconds)
-        while !condition(), Date() < deadline {
-            try? await Task.sleep(nanoseconds: 50_000_000)
-        }
+        await eventually("the player came to the expected state", within: .seconds(seconds)) { condition() }
     }
 
     @Test("a play after a load failure rebuilds the item at the held position, the failure stops with a hint")
@@ -165,37 +87,13 @@ struct FailedLoadTests {
         model.player?.pause()
     }
 
-    /// Tracks with an absolute path play from that file, a track that names
-    /// an address uses it, every other track sits at the dead loopback port.
-    final class MixedProvider: AudioProvider {
-        var providerId: String { "mixed-address" }
-        var keepsMarksOnDevice: Bool { true }
-        var capabilities: ProviderCapabilities { [] }
-        var streamAuthHeaders: [String: String] { [:] }
-        func fetchLibraries() async throws -> [ABSLibrary] { [] }
-        func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] { [] }
-        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
-            throw NSError(domain: "mixed-address", code: 404)
-        }
-        func coverURL(forItemId itemId: String) -> URL? { nil }
-        func streamURL(forContentPath contentPath: String) -> URL? {
-            if contentPath.hasPrefix("/") { return URL(fileURLWithPath: contentPath) }
-            if contentPath.hasPrefix("http") { return URL(string: contentPath) }
-            return URL(string: "http://127.0.0.1:1/\(contentPath)")
-        }
-        func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
-        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
-        func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
-        func createBookmark(itemId: String, time: Double, title: String) async throws {}
-        func deleteBookmark(itemId: String, time: Double) async throws {}
-    }
-
     /// A host that takes the connection and answers 500 only after a while,
     /// so the track fails late: after the track before it has ended.
     /// Unchecked because the listener and its connections are only touched
     /// on the listener's own queue after start.
     nonisolated final class SlowFailHost: @unchecked Sendable {
         private let listener: NWListener
+        private let open = OpenConnections()
         private let delay: Double
         private(set) var port: UInt16 = 0
 
@@ -224,9 +122,13 @@ struct FailedLoadTests {
             return host
         }
 
-        func stop() { listener.cancel() }
+        func stop() {
+            listener.cancel()
+            open.end()
+        }
 
         private func serve(_ connection: NWConnection) {
+            open.hold(connection)
             connection.start(queue: .global())
             connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [delay] _, _, _, _ in
                 DispatchQueue.global().asyncAfter(deadline: .now() + delay) {
@@ -346,19 +248,20 @@ struct FailedLoadTests {
     /// position instead of resuming the item that failed.
     @Test("a file fails in the middle of listening, after its one attempt again: stop at the spot, nothing stays in the queue, the next play rebuilds there", .needsAudio)
     func aTrackFailingMidwayTwiceHoldsLikeTheOthers() async throws {
-        let first = try tone(seconds: 3)
+        // Long, so the retry still plays when a busy machine looks at last.
+        let first = try tone(seconds: 30)
         let second = try tone(seconds: 2)
         defer { for url in [first, second] { try? FileManager.default.removeItem(at: url) } }
         // It plays: its seconds count into statistics of its own.
         let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true },
                                     stats: OwnStats.make())
-        await model.load(item: detail([(first.path, 3), (second.path, 2)]))
+        await model.load(item: detail([(first.path, 30), (second.path, 2)]))
         model.play()
-        await waitFor({ model.currentTime >= 1 }, seconds: 5)
+        await waitFor { model.currentTime >= 1 }
         let failing = try #require(model.player?.currentItem, "the precondition: the first track plays")
 
         NotificationCenter.default.post(name: .AVPlayerItemFailedToPlayToEndTime, object: failing)
-        await waitFor({ model.player?.currentItem !== failing }, seconds: 3)
+        await waitFor { model.player?.currentItem !== failing }
         let retried = try #require(model.player?.currentItem, "the one retry built a queue")
         #expect(retried !== failing, "the first failure builds the track anew once")
         #expect(model.isPlaying && model.sourceHint == nil, "the retry plays on without a hint")
@@ -368,7 +271,7 @@ struct FailedLoadTests {
         let held = model.currentTime
         #expect(model.sourceHint?.kind == .trackFailed, "the second failure says so")
         #expect(!model.isPlaying, "the second failure stops playback")
-        #expect(held >= 1 && held < 3, "the position stays in the failed track: \(held)")
+        #expect(held >= 1 && held < 30, "the position stays in the failed track: \(held)")
         let left = model.player?.items().count ?? 0
         #expect(left == 0, "nothing from the failed track on is left to play: \(left)")
 
@@ -386,22 +289,22 @@ struct FailedLoadTests {
     /// item, instead of resuming the stream that failed.
     @Test("a station fails in the middle of the stream, after its one attempt again: stop with a hint, the next play rebuilds it", .needsAudio)
     func aStationFailingMidwayTwiceIsBuiltAnew() async throws {
-        let stream = try tone(seconds: 5)
+        let stream = try tone(seconds: 30)
         defer { try? FileManager.default.removeItem(at: stream) }
         let station = LibraryItemDetail(
             id: "radio:\(UUID().uuidString)",
-            media: LibraryItemMedia(metadata: nil, duration: 5, chapters: nil, tracks: [
-                ABSAudioTrack(index: 0, startOffset: 0, duration: 5, contentUrl: stream.path, metadata: nil),
+            media: LibraryItemMedia(metadata: nil, duration: 30, chapters: nil, tracks: [
+                ABSAudioTrack(index: 0, startOffset: 0, duration: 30, contentUrl: stream.path, metadata: nil),
             ]),
             userMediaProgress: nil)
         let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: station)
         model.play()
-        await waitFor({ model.currentTime >= 0.5 }, seconds: 5)
+        await waitFor { model.currentTime >= 0.5 }
         let failing = try #require(model.player?.currentItem, "the precondition: the station plays")
 
         NotificationCenter.default.post(name: .AVPlayerItemFailedToPlayToEndTime, object: failing)
-        await waitFor({ model.player?.currentItem !== failing }, seconds: 3)
+        await waitFor { model.player?.currentItem !== failing }
         let retried = try #require(model.player?.currentItem, "the one retry built the station anew")
         #expect(retried !== failing && model.isPlaying, "the first failure builds the station anew once and plays on")
 
@@ -489,12 +392,12 @@ struct FailedLoadTests {
     /// the file stays.
     @Test("a missing or broken local file: with network on from the server, without network a stop, both times the hint about the download", .needsAudio)
     func aBrokenLocalFilePlaysOnFromTheServer() async throws {
-        let server = try tone(seconds: 3)
+        let server = try tone(seconds: 30)
         defer { try? FileManager.default.removeItem(at: server) }
         let missing = FileManager.default.temporaryDirectory.appendingPathComponent("loadfail-missing-\(UUID().uuidString).caf")
         for local in [missing, try brokenFile()] {
             let online = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [0: local] }, isOnline: { true }, stats: OwnStats.make())
-            await online.load(item: detail([(server.path, 3)]))
+            await online.load(item: detail([(server.path, 30)]))
             online.play()
             var seen: PlayerViewModel.SourceHint?
             await waitFor {
@@ -509,7 +412,7 @@ struct FailedLoadTests {
         let broken = try brokenFile()
         defer { try? FileManager.default.removeItem(at: broken) }
         let offline = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [0: broken] }, isOnline: { false }, stats: OwnStats.make())
-        await offline.load(item: detail([(server.path, 3)]))
+        await offline.load(item: detail([(server.path, 30)]))
         offline.play()
         await waitFor { offline.sourceHint != nil }
         #expect(offline.sourceHint == .downloadUnreadableOffline,
@@ -546,11 +449,11 @@ struct FailedLoadTests {
         #expect(!model.isPlaying, "playback stops at the failed track")
         #expect(abs(model.currentTime - 1) < 0.01, "the position is the start of the failed track: \(model.currentTime)")
         #expect(furthest < 2, "the position never reached the track behind it: \(furthest)")
-        // A negative window with its reason (F? of row 35): no event marks
-        // that nothing more comes; the window catches a mover of the held
-        // position nobody named, beside the ones read (the queue, a play).
-        try? await Task.sleep(nanoseconds: 1_500_000_000)
-        #expect(abs(model.currentTime - 1) < 0.01, "the held position stays: \(model.currentTime)")
+        // Nothing can move the held position any more: no item from the
+        // failed track on waits in the queue and the player runs at no rate.
+        // The track before may still stand there at its end.
+        #expect(model._testQueuedTracks().allSatisfy { $0 < 1 }, "the track behind the failed one still waits to play: \(model._testQueuedTracks())")
+        #expect(model.player?.rate == 0, "the player still runs")
         model.stop()
     }
 
@@ -559,13 +462,13 @@ struct FailedLoadTests {
     @Test("a later broken local file: with network playback goes on from the server at its start", .needsAudio)
     func aLaterBrokenLocalFilePlaysOnFromTheServer() async throws {
         let first = try tone(seconds: 1)
-        let server = try tone(seconds: 2)
+        let server = try tone(seconds: 30)
         let broken = try brokenFile()
         defer {
             for url in [first, server, broken] { try? FileManager.default.removeItem(at: url) }
         }
         let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [1: broken] }, isOnline: { true }, stats: OwnStats.make())
-        await model.load(item: detail([(first.path, 1), (server.path, 2)]))
+        await model.load(item: detail([(first.path, 1), (server.path, 30)]))
         model.play()
         var seen: PlayerViewModel.SourceHint?
         await waitFor {
@@ -588,7 +491,8 @@ struct FailedLoadTests {
     /// it does not claim to play on from the server.
     @Test("a later broken local file, and the network goes before its start: stop with the offline hint", .needsAudio)
     func aLaterBrokenLocalFileHoldsWhenTheNetworkLeft() async throws {
-        let first = try tone(seconds: 1)
+        // Long enough to turn the network off while it still plays.
+        let first = try tone(seconds: 5)
         let server = try tone(seconds: 2)
         let broken = try brokenFile()
         defer {
@@ -597,17 +501,17 @@ struct FailedLoadTests {
         let network = NetworkSwitch()
         let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [1: broken] },
                                     isOnline: { network.online }, stats: OwnStats.make())
-        await model.load(item: detail([(first.path, 1), (server.path, 2)]))
+        await model.load(item: detail([(first.path, 5), (server.path, 2)]))
         model.play()
         await waitFor { !FileManager.default.fileExists(atPath: broken.path) }
         #expect(!FileManager.default.fileExists(atPath: broken.path), "the precondition: the file failed with network and was dropped")
-        #expect(model.currentTime < 1, "the precondition: the track before still plays: \(model.currentTime)")
+        #expect(model.currentTime < 5, "the precondition: the track before still plays: \(model.currentTime)")
         network.online = false
-        await waitFor { model.sourceHint == .downloadUnreadableOffline || model.currentTime > 1.5 }
+        await waitFor { model.sourceHint == .downloadUnreadableOffline || model.currentTime > 5.5 }
         #expect(model.sourceHint == .downloadUnreadableOffline,
                 "without network the held point says so: \(String(describing: model.sourceHint))")
         #expect(!model.isPlaying, "playback holds")
-        #expect(abs(model.currentTime - 1) < 0.01, "at the start of the failed file: \(model.currentTime)")
+        #expect(abs(model.currentTime - 5) < 0.01, "at the start of the failed file: \(model.currentTime)")
         model.stop()
     }
 
@@ -617,18 +521,18 @@ struct FailedLoadTests {
     @Test("a local file and its server fail: after the one attempt the network hint, no loop")
     func oneAttemptThenTheNetworkHint() async throws {
         let missing = FileManager.default.temporaryDirectory.appendingPathComponent("loadfail-missing-\(UUID().uuidString).caf")
+        var hints: [PlaybackNotice.Kind] = []
         let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [0: missing] }, isOnline: { true }, stats: OwnStats.make())
+        let hearing = model.$sourceHint.sink { if let hint = $0 { hints.append(hint.kind) } }
+        defer { hearing.cancel() }
         await model.load(item: detail([("dead.mp3", 3)]))
         model.play()
         await waitFor { model.sourceHint?.kind == .loadFailed }
         #expect(model.sourceHint?.kind == .loadFailed, "after the one try the stream failure says so: \(String(describing: model.sourceHint))")
         #expect(!model.isPlaying, "playback stops")
-        let queue = model.player.map(ObjectIdentifier.init)
-        // A negative window with its reason (F? of row 35): no event marks
-        // that no rebuild comes; the window catches one from a source nobody
-        // named, beside the failures of an item in the queue.
-        try? await Task.sleep(nanoseconds: 1_000_000_000)
-        #expect(model.player.map(ObjectIdentifier.init) == queue, "nothing builds the track again by itself")
+        // Only an item in the queue can fail and start the next attempt.
+        #expect(model.player?.items().isEmpty == true, "the failed track still waits in the queue")
+        #expect(hints.filter { $0 == .loadFailed }.count == 1, "the track was tried again after its one attempt: \(hints)")
         model.stop()
     }
 

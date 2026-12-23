@@ -77,4 +77,11 @@ nonisolated enum RemainingLine {
         if hasParts { return .collection }
         return partsAreFallback ? .bookInParts : .book
     }
+
+    /// The whole line, which VoiceOver hears at every size: with estimated
+    /// durations the time left in the part alone, since no end of the whole
+    /// is known.
+    static func whole<Line>(estimated: Bool, left: Line, line: @autoclosure () -> Line) -> Line {
+        estimated ? left : line()
+    }
 }

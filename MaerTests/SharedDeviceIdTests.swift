@@ -12,6 +12,7 @@ import Foundation
 /// its id takes a fresh id from its next start and writes nothing more
 /// under the shared one. A third device then counts each device once.
 @MainActor
+@Suite(.ownStores)
 struct SharedDeviceIdTests {
     /// The far side every device sees, one pot per id.
     @MainActor final class Shared { var pots: [String: ListeningStatsData] = [:] }
@@ -109,8 +110,6 @@ struct SharedDeviceIdTests {
 
     @Test("(a) one leaves the id, the other keeps writing: the third device counts each once")
     func oneLeavesTheOtherWritesOn() async throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let shared = Shared()
         let c = try Device(shared, id: "third", name: "share-c")
         let (leaver, stayer) = try await sharedPair(shared, ("share-a", "share-b"))
@@ -128,8 +127,6 @@ struct SharedDeviceIdTests {
 
     @Test("(b) and (c): with immediate delivery the second device no longer sees a foreign pot; if it never writes again, its pot stays")
     func theOtherOneStaysOrStops() async throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let shared = Shared()
         let c = try Device(shared, id: "third", name: "share-c2")
         let (leaver, stayer) = try await sharedPair(shared, ("share-a2", "share-b2"))
@@ -148,8 +145,6 @@ struct SharedDeviceIdTests {
 
     @Test("a sharing device is reinstalled and takes the other's pot; the third counts its seconds twice")
     func aSharingDeviceReinstalled() async throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let shared = Shared()
         let a = try Device(shared, id: "shared", name: "share-a3")
         let c = try Device(shared, id: "third", name: "share-c3")
@@ -200,8 +195,6 @@ struct SharedDeviceIdTests {
 
     @Test("a new carrier: its first reading under the own id does not grow against the old one's")
     func aNewCarrierStartsFresh() async throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let shared = Shared()
         let device = try Device(shared, id: "shared", name: "share-carrier")
         defer { try? FileManager.default.removeItem(at: device.directory) }
@@ -231,8 +224,6 @@ struct SharedDeviceIdTests {
 
     @Test("a new owner: the first reading under his account does not grow against the old one's")
     func aNewOwnerStartsFresh() async throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let folder = try NavidromeRekeyTests.temporaryDirectory("share-owner")
         defer { try? FileManager.default.removeItem(at: folder) }
         let database = MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path)

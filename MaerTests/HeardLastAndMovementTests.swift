@@ -43,18 +43,28 @@ struct HeardLastAndMovementTests {
         #expect(IdleMiniBar.secondLine(.waiting("x")) != nil)
     }
 
-    @Test("Fence: both finished clears keep the title as heard last, the bar reads it, a close forgets it", .needsTheSources)
-    func surfaces() throws {
-        func source(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(
-                try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let coordinator = try source("Sources/ViewModels/PlayerCoordinator.swift")
-        #expect(coordinator.components(separatedBy: "clearStandbyAsHeard(").count - 1 == 3,
-                "the two finished clears and their one definition")
-        let library = try source("Sources/Views/LibraryView.swift")
-        #expect(library.contains("heardLast: AppStorageKeys.heardLastItemIdValue"), "the idle bar does not read what ended")
+    @Test("a title heard to its end leaves the standby and is named as heard last, at the start of the app and in the standing player", .ownStores,
+          arguments: [true, false])
+    @MainActor func surfaces(atTheStart: Bool) async throws {
         #expect(UserChoiceCatalog.statics[AppStorageKeys.heardLastItemId] == .device, "what ended here is this device's")
+        let id = "rss:heard-last:\(UUID().uuidString)"
+        AppStorageKeys.lastPlayedItemIdValue = id
+        ListeningStore.store(id, entry: [100, 1000, 100], epoch: nil, in: AppStorageKeys.store)
+        let coordinator = CoordinatorRig.make(provider: MockProvider())
+        if atTheStart {
+            await coordinator.restoreLastSession(from: [])
+        } else {
+            let media = LibraryItemMedia(metadata: nil, duration: 100, chapters: nil, tracks: nil)
+            coordinator._seedActivePlayerForUITest(item: LibraryItem(id: id, media: media, addedAt: nil),
+                                                   detail: LibraryItemDetail(id: id, media: media, userMediaProgress: nil),
+                                                   chapters: [], currentChapterIndex: 0, isFallback: false)
+            await coordinator.refreshStandbyFromTruth()
+        }
+        #expect(coordinator.activeItem == nil)
+        #expect(AppStorageKeys.lastPlayedItemIdValue == nil, "a finished title is still offered to continue")
+        #expect(AppStorageKeys.heardLastItemIdValue == id)
+        #expect(MiniBarFill.of(hasSession: false, waiting: [], lastPlayed: AppStorageKeys.lastPlayedItemIdValue,
+                               heardLast: AppStorageKeys.heardLastItemIdValue) == .lastPlayed(id))
     }
 
     // MARK: The next movement
@@ -116,11 +126,22 @@ struct HeardLastAndMovementTests {
         #expect(resolve(queue: [])?.origin == .work)
     }
 
-    @Test("Fence: the advance asks the catalog for the next movement", .needsTheSources)
-    func advanceAsks() throws {
-        let coordinator = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/ViewModels/PlayerCoordinator.swift"), encoding: .utf8))
-        #expect(coordinator.contains("FreeCatalogProvider.shared.nextMovement(after: id)"))
+    /// Over the catalogue of the process, so the work is one no other case
+    /// remembers.
+    @Test("the player goes on to the movement the catalogue holds next, and ends after the last")
+    @MainActor func advanceAsks() throws {
+        let page = Int.random(in: 1_000_000_000...2_000_000_000)
+        let ids = try ["I. Allegro", "II. Andante"].enumerated().map { index, movement in
+            let recording = MusopenCatalog.Recording(
+                pageId: page + index, title: "Symphony No.3 in F major Op.\(page) - \(movement)", artistHTML: "Johannes Brahms",
+                duration: 60, licence: .publicDomain,
+                audioURL: try #require(URL(string: "https://upload.example/\(page + index).ogg")), pageURL: nil)
+            return try #require(FreeCatalogProvider.shared.remember(recording: recording)?.id)
+        }
+        try #require(ids.count == 2)
+        let coordinator = CoordinatorRig.make(provider: MockProvider())
+        #expect(coordinator.resolveAdvance(after: ids[0])?.id == ids[1])
+        #expect(coordinator.resolveAdvance(after: ids[1]) == nil, "something plays after the last movement")
     }
 }
 #endif

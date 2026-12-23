@@ -14,7 +14,7 @@ import Testing
 /// about it.
 extension SignOutSuites {
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .ownStores)
 struct RenewalOutcomeTests {
     typealias Door = SignOutSuites.TokenRenewalTests.MemoryDoor
 
@@ -38,11 +38,6 @@ struct RenewalOutcomeTests {
         }, deleteKey: deleted, renewalDoor: door.door)
     }
 
-    private func waitFor(_ condition: () -> Bool, seconds: Double = 10) async {
-        let deadline = Date().addingTimeInterval(seconds)
-        while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(20)) }
-    }
-
     private func asked(_ server: RenewalLoopback, _ path: String, with access: String? = nil) -> Int {
         server.requests.filter { $0.path == path && (access == nil || $0.authorization == access) }.count
     }
@@ -62,7 +57,7 @@ struct RenewalOutcomeTests {
         var refused = 0
         client.onUnauthorized = { refused += 1 }
         let request = Task { try await client.fetchLibraries() }
-        await waitFor { asked(first, "/api/libraries") == 1 }
+        await eventually("the request reaches the first server") { asked(first, "/api/libraries") == 1 }
         client.updateBaseURL(try #require(URL(string: second.address)))
         client.updateToken("new")
         client.updateRenewal("r1")
@@ -78,7 +73,7 @@ struct RenewalOutcomeTests {
         defer { server.stop() }
         let client = try client(server, door: Door(renewal: "r1"))
         let write = Task { try await client.updateProgress(itemId: "title", currentTime: 10, duration: 100, isFinished: false) }
-        await waitFor { asked(server, "/api/me/progress/title") == 1 }
+        await eventually("the stand reaches the server") { asked(server, "/api/me/progress/title") == 1 }
         client.updateToken("new")
         client.updateRenewal("r9")
         _ = await write.result
@@ -93,7 +88,7 @@ struct RenewalOutcomeTests {
         var refused = 0
         client.onUnauthorized = { refused += 1 }
         let request = Task { try await client.fetchLibraries() }
-        await waitFor { asked(server, "/api/libraries") == 1 }
+        await eventually("the request reaches the server") { asked(server, "/api/libraries") == 1 }
         client.clearToken()
         client.updateToken("new")
         client.updateRenewal("r1")
@@ -109,23 +104,30 @@ struct RenewalOutcomeTests {
         var refused = 0
         client.onUnauthorized = { refused += 1 }
         let request = Task { try await client.fetchLibraries() }
-        await waitFor { asked(server, "/api/libraries", with: "Bearer new") == 1 }
+        await eventually("the renewed request is asked") { asked(server, "/api/libraries", with: "Bearer new") == 1 }
         try #require(asked(server, "/api/libraries", with: "Bearer new") == 1, "the renewed request was never asked")
         client.updateToken("next")
         _ = await request.result
         #expect(refused == 0)
     }
 
+    /// The second request goes out with the old access while the renewal of
+    /// the first is on its way, and its refusal comes after the renewal: the
+    /// door asks a 401 once more before it counts.
     @Test("an access renewed meanwhile, same sign-in: the later refusal takes it, with one renewal")
     func aRenewalMeanwhileIsTaken() async throws {
-        let server = try await RenewalLoopback.start(.rotate)
+        let server = try await RenewalLoopback.start(.held)
         defer { server.stop() }
         let client = try client(server, door: Door(renewal: "r1"))
-        async let first = client.fetchLibraries()
-        try await Task.sleep(for: .milliseconds(300))
-        async let second = client.fetchLibraries()
-        _ = try await (first, second)
+        let first = Task { try await client.fetchLibraries() }
+        await eventually("the renewal is asked") { asked(server, "/auth/refresh") == 1 }
+        let second = Task { try await client.fetchLibraries() }
+        await eventually("the second request is refused once") { asked(server, "/api/libraries", with: "Bearer old") >= 3 }
+        server.release()
+        _ = try await first.value
+        _ = try await second.value
         #expect(asked(server, "/auth/refresh") == 1, "\(server.requests)")
+        #expect(asked(server, "/api/libraries", with: "Bearer new") == 2, "both take the renewed access: \(server.requests)")
     }
 
     // MARK: A renewal without an answer
@@ -141,6 +143,7 @@ struct RenewalOutcomeTests {
         client.onUnauthorized = { refused += 1 }
         var failure: Error?
         do { _ = try await client.fetchLibraries() } catch { failure = error }
+        try #require(asked(server, "/auth/refresh") >= 1, "the renewal was never asked: \(server.requests)")
         #expect(refused == 0, "a renewal without an answer counted as a refusal")
         #expect(failure != nil && (failure as? ReportedStatus)?.reportedStatus == nil, "\(String(describing: failure))")
     }
@@ -163,7 +166,8 @@ struct RenewalOutcomeTests {
         client.updateRenewal(read: .unreadable)
         var refused = 0
         client.onUnauthorized = { refused += 1 }
-        _ = try? await client.fetchLibraries()
+        await #expect(throws: (any Error).self) { _ = try await client.fetchLibraries() }
+        #expect(asked(server, "/api/libraries", with: "Bearer old") == 2, "the request was not refused: \(server.requests)")
         #expect(refused == 0 && asked(server, "/auth/refresh") == 0)
     }
 
@@ -171,13 +175,11 @@ struct RenewalOutcomeTests {
     func aRefusedRenewalOffersTheSignIn() async throws {
         let server = try await RenewalLoopback.start(.refuse)
         defer { server.stop() }
-        let stand = SignOutSuites.ABSSignInSwitchTests.Stand()
-        defer { stand.restore() }
         let door = Door(renewal: "r1")
         var deleted: [String] = []
         let auth = signedIn(server, door: door) { deleted.append($0) }
         _ = try? await auth.apiClient.fetchLibraries()
-        await waitFor { auth.needsReauth }
+        await eventually("the rejection offers a sign-in") { auth.needsReauth }
         #expect(auth.needsReauth && deleted.isEmpty && door.deleted == 0 && door.renewal == "r1")
         #expect(auth.errorMessage == String(localized: "Session expired. Please sign in again."))
     }
@@ -196,10 +198,9 @@ struct RenewalOutcomeTests {
     func anAnsweredRequestEndsTheDoubt() async throws {
         let server = try await RenewalLoopback.start(.rotate)
         defer { server.stop() }
-        let stand = SignOutSuites.ABSSignInSwitchTests.Stand()
-        defer { stand.restore() }
         let auth = signedIn(server, door: Door(renewal: "r1"))
         auth._seedSessionState(rejected: true)
+        try #require(auth.needsReauth && auth.sessionSuspect && auth.errorMessage != nil, "the precondition: a doubt stands")
         _ = try await auth.apiClient.fetchLibraries()
         #expect(!auth.needsReauth && !auth.sessionSuspect && auth.errorMessage == nil)
     }
@@ -218,12 +219,10 @@ struct RenewalOutcomeTests {
     private func refusal(version: String?, renewal: Secret? = nil) async throws -> (updated: Bool, sentence: String?, deleted: [String], password: String, address: String) {
         let server = try await RenewalLoopback.start(.refuse, version: version)
         defer { server.stop() }
-        let stand = SignOutSuites.ABSSignInSwitchTests.Stand()
-        defer { stand.restore() }
         var deleted: [String] = []
         let auth = signedIn(server, door: Door(renewal: renewal)) { deleted.append($0) }
         _ = try? await auth.apiClient.fetchLibraries()
-        await waitFor { auth.needsReauth }
+        await eventually("the rejection offers a sign-in") { auth.needsReauth }
         #expect(auth.needsReauth, "the rejection offered no sign-in")
         return (auth.serverWasUpdated, auth.errorMessage, deleted, auth.password, auth.serverURLString)
     }
@@ -253,15 +252,6 @@ struct RenewalOutcomeTests {
             #expect(!ServerRelease.endedLongLivedAccess(version: version), "\(version)")
         }
         #expect(!ServerRelease.endedLongLivedAccess(version: nil))
-    }
-
-    @Test("the sentence of the update stands in every language", .needsTheSources)
-    func theSentenceInEveryLanguage() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let table = try JSONSerialization.jsonObject(with: Data(contentsOf: root.appendingPathComponent("Sources/Localizable.xcstrings"))) as? [String: Any]
-        let entry = (table?["strings"] as? [String: Any])?[Self.updated] as? [String: Any]
-        let languages = (entry?["localizations"] as? [String: Any])?.keys.sorted() ?? []
-        #expect(languages == ["de", "es", "fr", "it"])
     }
 }
 }

@@ -1,14 +1,15 @@
 # Ten commits of dev from the week of 9 November 2026, each with the test
 # files it added or changed: the suites its review named. The selection of
-# the whole commit must choose at least these files.
+# the whole commit must choose at least these files. A fence that stands in
+# tools/fences runs every time and has no place here.
 # Format: <commit> <test file> ...
 7dd05688 PlayerRowTests PlayerToolsAtSideTests SoundCurveTests SoundSurfaceTests
 c723c910 OpenGenerationTests UserChoiceSyncTests
 a019235f FeedRefusalTests SameKeyFeedTests SubscribeTapTests
 e7ee881e ExportStaysHomeTests SharedLinkPageAccessTests
 3443e61a CarPlayLayoutTests DownloadKindTests
-fad1d0f9 AppearanceHostFenceTests NoScrollBarsFenceTests
-012c50d9 RecentlyPlayedRowTests SharedGrowthFenceTests
+fad1d0f9 AppearanceHostFenceTests
+012c50d9 RecentlyPlayedRowTests
 13caefd5 FeedAccessUnknownTests UnlockSentenceTests
 c332a85b HaltStandTests HeardElsewhereTests
-4b805768 CarPlayLayoutTests DownloadKindTests SharedGrowthFenceTests
+4b805768 CarPlayLayoutTests DownloadKindTests

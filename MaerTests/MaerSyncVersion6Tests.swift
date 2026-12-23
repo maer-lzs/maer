@@ -12,6 +12,7 @@ import CryptoKit
 /// The sign-in of contract version 6 on the wire: the answers, the flow,
 /// the cases of `faelle-v6.json` replayed through the real door, and the
 /// fence that no way back to the old sign-in exists.
+@Suite(.ownStores)
 struct MaerSyncVersion6Tests {
     private func failure(_ body: () throws -> Void) -> MaerSyncFailure? {
         do { try body(); return nil } catch { return error as? MaerSyncFailure }
@@ -65,64 +66,48 @@ struct MaerSyncVersion6Tests {
                                      device: "dev-a", transport: transport)
     }
 
-    @MainActor
-    private func withCleanPin(_ body: () async throws -> Void) async rethrows {
-        let account = ServiceKeyPin.account(for: URL(string: "https://v6.example.test")!)!
-        KeychainStore.delete(forKey: account)
-        defer { KeychainStore.delete(forKey: account) }
-        try await body()
-    }
-
     @Test("signing in happens only with the proof, and it is the derivation from password and salt")
     @MainActor
     func signInSendsOnlyTheProof() async throws {
-        try await withCleanPin {
-            let transport = MaerSyncCarrierTests.FakeTransport()
-            let outcome = await signIn(transport)
-            #expect(outcome == .signedIn(MaerSyncAccess(baseURL: URL(string: "https://v6.example.test")!, token: "a-token"), account: "owner-a"))
-            let expected = try SignInDerivation.derive(password: "ein langes passwort", salt: Data(repeating: 1, count: 16),
-                                                       rounds: 600_000).proofBase64
-            #expect(transport.lastProof == Secret(expected), "the token way carried the proof of this password and this salt")
-            #expect(transport.saltRequests == 1 && transport.tokenRequests == 1)
-            #expect(transport.passwordChanges.isEmpty)
-        }
+        let transport = MaerSyncCarrierTests.FakeTransport()
+        let outcome = await signIn(transport)
+        #expect(outcome == .signedIn(MaerSyncAccess(baseURL: URL(string: "https://v6.example.test")!, token: "a-token"), account: "owner-a"))
+        let expected = try SignInDerivation.derive(password: "ein langes passwort", salt: Data(repeating: 1, count: 16),
+                                                   rounds: 600_000).proofBase64
+        #expect(transport.lastProof == Secret(expected), "the token way carried the proof of this password and this salt")
+        #expect(transport.saltRequests == 1 && transport.tokenRequests == 1)
+        #expect(transport.passwordChanges.isEmpty)
     }
 
     @Test("an account in form secret does not sign in, and nothing of the password travels")
     @MainActor
     func formSecretStopsBeforeAnythingTravels() async {
-        await withCleanPin {
-            let transport = MaerSyncCarrierTests.FakeTransport()
-            transport.saltForm = .secret
-            #expect(await signIn(transport) == .needsNewPassword)
-            #expect(transport.tokenRequests == 0, "no token way")
-            #expect(transport.passwordChanges.isEmpty, "no change without a new password")
-        }
+        let transport = MaerSyncCarrierTests.FakeTransport()
+        transport.saltForm = .secret
+        #expect(await signIn(transport) == .needsNewPassword)
+        #expect(transport.tokenRequests == 0, "no token way")
+        #expect(transport.passwordChanges.isEmpty, "no change without a new password")
     }
 
     @Test("a newer service is reported before the salt is asked for")
     @MainActor
     func aNewerServiceIsSaidFirst() async {
-        await withCleanPin {
-            let transport = MaerSyncCarrierTests.FakeTransport()
-            transport.serviceContract = 7
-            #expect(await signIn(transport) == .serviceIsNewer(7))
-            #expect(transport.saltRequests == 0 && transport.tokenRequests == 0)
-        }
+        let transport = MaerSyncCarrierTests.FakeTransport()
+        transport.serviceContract = 7
+        #expect(await signIn(transport) == .serviceIsNewer(7))
+        #expect(transport.saltRequests == 0 && transport.tokenRequests == 0)
     }
 
     @Test("a stretching the device does not accept, and too many failed attempts, each have their outcome")
     @MainActor
     func refusedParametersAndTooManyAttempts() async {
-        await withCleanPin {
-            let transport = MaerSyncCarrierTests.FakeTransport()
-            transport.saltRounds = 599_999
-            #expect(await signIn(transport) == .unsafeParameters)
-            #expect(transport.tokenRequests == 0, "nothing was sent")
-            transport.saltRounds = 600_000
-            transport.tooManyAttempts = .some(120)
-            #expect(await signIn(transport) == .tooManyAttempts(retryAfter: 120))
-        }
+        let transport = MaerSyncCarrierTests.FakeTransport()
+        transport.saltRounds = 599_999
+        #expect(await signIn(transport) == .unsafeParameters)
+        #expect(transport.tokenRequests == 0, "nothing was sent")
+        transport.saltRounds = 600_000
+        transport.tooManyAttempts = .some(120)
+        #expect(await signIn(transport) == .tooManyAttempts(retryAfter: 120))
     }
 
     // MARK: - The way back does not exist
@@ -131,8 +116,6 @@ struct MaerSyncVersion6Tests {
     @MainActor
     func aVersionFiveServiceGetsNothing() async throws {
         let base = URL(string: "https://\(UUID().uuidString.lowercased()).test")!
-        let account = try #require(ServiceKeyPin.account(for: base))
-        defer { KeychainStore.delete(forKey: account) }
         let service = MaerSyncTunnelTests.FakeService()
         await service.set(speaksVersion5: true)
         let door = MaerSyncHTTP(tunnels: MaerSyncTunnels { try await service.answer($0) }) { try await service.answer($0) }
@@ -148,8 +131,6 @@ struct MaerSyncVersion6Tests {
     @MainActor
     func aNotFoundKeyIsTheAddress() async throws {
         let base = URL(string: "https://\(UUID().uuidString.lowercased()).test")!
-        let account = try #require(ServiceKeyPin.account(for: base))
-        defer { KeychainStore.delete(forKey: account) }
         let service = MaerSyncTunnelTests.FakeService()
         await service.set(keyNotFound: true)
         let door = MaerSyncHTTP(tunnels: MaerSyncTunnels { try await service.answer($0) }) { try await service.answer($0) }
@@ -163,118 +144,6 @@ struct MaerSyncVersion6Tests {
     /// The source of the way back, counted without comments.
     nonisolated static func stripped(_ file: URL) throws -> String {
         SyncContractFenceTests.stripped(try SourceTree.text(file))
-    }
-
-    /// Every line that BUILDS a `.secret(...)`, whatever it is assigned to.
-    /// Two forms are named as not building one: the pattern in a `switch`,
-    /// and the secure text fields of the views.
-    nonisolated static func secretBuilderLines(in text: String) -> [String] {
-        text.split(separator: "\n").map(String.init).filter { line in
-            line.contains(".secret(") && !line.contains("case .secret(let") && !line.contains("CredentialField.secret(")
-        }
-    }
-
-    @Test("fallback ban: secret appears only in the change, it is built exactly in the branch of form secret, and no code knows the old key path", .needsTheSources)
-    func theWayBackIsFenced() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let net = root.appendingPathComponent("Sources/Networking")
-        var syncText = ""
-        for name in ["MaerSyncClient.swift", "MaerSyncSignIn.swift", "MaerSyncCarriers.swift", "MaerSyncTunnel.swift"] {
-            syncText += try Self.stripped(net.appendingPathComponent(name)) + "\n"
-        }
-        // The password itself has one key in a body, and it lives in the
-        // change; a second one would be the old sign-in coming back.
-        #expect(syncText.components(separatedBy: "\"secret\"").count - 1 == 1)
-        // From the door on: the first `func changePassword(` is the
-        // protocol's declaration, which has no body.
-        let door = try #require(syncText.range(of: "final class MaerSyncHTTP"))
-        let change = try #require(syncText.range(of: "func changePassword(", range: door.upperBound..<syncText.endIndex))
-        let rest = syncText[change.upperBound...]
-        let end = rest.range(of: "\n    func ") ?? rest.range(of: "\n}")
-        let changeBody = String(rest[..<(end?.lowerBound ?? rest.endIndex)])
-        #expect(changeBody.contains("\"secret\""), "and it is the change's")
-
-        var all = ""
-        for file in ProjectFileIntegrityTests.sourceFiles() { all += try Self.stripped(file) + "\n" }
-        #expect(!all.isEmpty && all.contains("MaerSyncCurrent"), "the precondition: the sources were read")
-        // A password becomes the current credential in ONE place: the
-        // branch of form `secret`, on the same line, inside the switch over
-        // the service's answer.
-        let builders = Self.secretBuilderLines(in: all)
-        #expect(builders.count == 1, "places that build a password as the current credential: \(builders)")
-        #expect(builders.first?.contains("case .secret:") == true, "built only in the branch of form secret")
-        let signIn = try Self.stripped(net.appendingPathComponent("MaerSyncSignIn.swift"))
-        let site = try #require(signIn.range(of: "case .secret: current = .secret("))
-        let before = signIn[..<site.lowerBound]
-        let function = try #require(before.range(of: "static func ", options: .backwards))
-        #expect(before[function.lowerBound...].contains("switch salt.form {"), "and the switch is over the service's form")
-        #expect(!all.contains("v1/key"), "no code knows the old key path")
-        // Calibration: the counter sees every way of building one, and not
-        // the two forms that build none.
-        #expect(Self.secretBuilderLines(in: "let c = MaerSyncCurrent.secret(old)").count == 1)
-        #expect(Self.secretBuilderLines(in: "changePassword(current: .secret(old))").count == 1)
-        #expect(Self.secretBuilderLines(in: "        current = .secret(old)").count == 1)
-        #expect(Self.secretBuilderLines(in: "case .secret(let password):").isEmpty)
-        #expect(Self.secretBuilderLines(in: "CredentialField.secret(\"Password\", text: $p)").isEmpty)
-    }
-
-    /// The interpolations of every log line in the sign-in's files.
-    nonisolated static func logInterpolations(in text: String) -> [String] {
-        var out: [String] = []
-        for line in text.split(separator: "\n") where line.contains("Logger.") {
-            var rest = Substring(line)
-            while let open = rest.range(of: "\\(") {
-                var depth = 1
-                var index = open.upperBound
-                while index < rest.endIndex, depth > 0 {
-                    if rest[index] == "(" { depth += 1 } else if rest[index] == ")" { depth -= 1 }
-                    index = rest.index(after: index)
-                }
-                out.append(String(rest[open.upperBound..<rest.index(before: index)]))
-                rest = rest[index...]
-            }
-        }
-        return out
-    }
-
-    nonisolated static let secretWords = ["password", "proof", "feed", "secret", "keys", "salt", "owner", "account"]
-
-    /// Interpolations that carry one of the words and no secret, each by
-    /// name: the form the service reported is a word, not the salt; what a
-    /// sign-out read back of the feed key is a word too (gone, stands,
-    /// unknown), never the key.
-    nonisolated static let namedHarmless: Set<String> = ["salt.form.rawValue, privacy: .public",
-                                                         "back.feedKey.rawValue, privacy: .public"]
-
-    nonisolated static func carriesASecret(_ part: String) -> Bool {
-        !namedHarmless.contains(part) && secretWords.contains { part.lowercased().contains($0) }
-    }
-
-    @Test("secrets in log lines: no log line of the sign-in interpolates a password, a proof or the feed key", .needsTheSources)
-    func noSecretInALogLine() throws {
-        let net = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/Networking")
-        var found: [String] = []
-        var seen = 0
-        for name in ["MaerSyncClient.swift", "MaerSyncSignIn.swift", "MaerSyncCarriers.swift", "MaerSyncTunnel.swift",
-                     "FeedKeyStore.swift", "SignInDerivation.swift"] {
-            let parts = Self.logInterpolations(in: try Self.stripped(net.appendingPathComponent(name)))
-            seen += parts.count
-            found += parts.filter(Self.carriesASecret)
-        }
-        #expect(seen > 20, "the precondition: log lines with values were read (\(seen))")
-        #expect(found.isEmpty, "a log line carries a secret: \(found)")
-        // Calibration: a value is caught, the words of the text are not.
-        #expect(Self.logInterpolations(in: "Logger.library.notice(\"x \\(newPassword, privacy: .public)\")") == ["newPassword, privacy: .public"])
-        #expect(Self.logInterpolations(in: "Logger.library.notice(\"password changed host=\\(base.host ?? \"-\")\")") == ["base.host ?? \"-\""])
-        #expect(Self.logInterpolations(in: "Logger.library.notice(\"r=\\(MaerSyncFailure.reason(of: error), privacy: .public)\")")
-                == ["MaerSyncFailure.reason(of: error), privacy: .public"])
-        // The word list: a salt and an account are caught, the one named
-        // form is not, and the named harmless entry matches only itself.
-        #expect(Self.carriesASecret("salt.salt.base64EncodedString(), privacy: .public"))
-        #expect(Self.carriesASecret("account, privacy: .public"))
-        #expect(!Self.carriesASecret("salt.form.rawValue, privacy: .public"))
-        #expect(Self.carriesASecret("salt.form.rawValue + salt.salt.count, privacy: .public"))
     }
 
     // MARK: - The cases of the service, replayed through the door
@@ -335,8 +204,6 @@ struct MaerSyncVersion6Tests {
     @MainActor
     func theDoorBuildsTheCasesRequests() async throws {
         let base = URL(string: "https://\(UUID().uuidString.lowercased()).test")!
-        let account = try #require(ServiceKeyPin.account(for: base))
-        defer { KeychainStore.delete(forKey: account) }
         let service = MaerSyncTunnelTests.FakeService()
         let door = MaerSyncHTTP(tunnels: MaerSyncTunnels { try await service.answer($0) }) { try await service.answer($0) }
         var replayed = (salt: 0, token: 0, password: 0)

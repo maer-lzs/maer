@@ -43,20 +43,5 @@ struct ChapterChainCatalogTests {
         #expect(source.position(of: "lv:816") == 700, "the reading's stand was \(source.position(of: "lv:816"))")
         #expect(source.position(of: "lv:1") == 0)
     }
-
-    @Test("the book's card and the catalog's menus offer the chain through one button, and only it says the words", .needsTheSources)
-    func oneButton() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        #expect(try code("Sources/Views/BookGridComponents.swift").contains("ChapterChainButton("),
-                "the book's card builds its own chain button")
-        #expect(try code("Sources/Views/TabContentLayout.swift").contains("ChapterChainButton("),
-                "the catalog's menu offers no chain")
-        let saying = ProjectFileIntegrityTests.sourceFiles().filter {
-            (try? String(contentsOf: $0, encoding: .utf8))?.contains("Text(\"Add Chapter\")") == true
-        }.map(\.lastPathComponent)
-        #expect(saying == ["ChapterChainButton.swift"], "the words stand in \(saying)")
-    }
 }
 #endif

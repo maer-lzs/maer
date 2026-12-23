@@ -59,24 +59,6 @@ struct MusicSourceRuleTests {
         #expect(SearchRouting.target(for: hit, lookups: unknown) == .unavailable)
     }
 
-    /// The single-item questions ask the door, whoever the receiver.
-    @Test("player artist and search target ask the door per entry", .needsTheSources)
-    func thePlayerAndTheSearchTargetAskTheDoor() throws {
-        func code(_ path: String) throws -> String {
-            try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8)
-        }
-        let player = try code("Sources/Views/PlayerView.swift")
-        #expect(player.contains("AppSession.shared.musicProvider(for: id).allArtists()"))
-        let door = try #require(functionBody(of: "static func target(for result: SearchResult) -> SearchTarget {",
-                                             in: try code("Sources/ViewModels/SearchDoor.swift")))
-        #expect(MusicProviderDoorFenceTests.deviceQuestions(in: door) == 0,
-                "das Such-Ziel fragt wieder das Geraet")
-        let library = try #require(functionBody(of: "private func openSearchResult(_ result: SearchResult) {",
-                                                in: try code("Sources/Views/LibraryView.swift")))
-        #expect(MusicProviderDoorFenceTests.deviceQuestions(in: library) == 0,
-                "die Treffer-Seite fragt wieder das Geraet")
-    }
-
     // MARK: One source or both
 
     @Test("who serves the lists: one source or both")
@@ -128,34 +110,6 @@ struct MusicSourceRuleTests {
             #expect(MusicSourceRule.item(artist, device: device) == device)
             #expect(MusicSourceRule.item(playlist, device: device) == device)
         }
-    }
-
-    /// Outside the providers nobody builds an artist or playlist id from a
-    /// raw number any more: the id travels with the value.
-    nonisolated static func rawIdBuilds(in text: String) -> Int {
-        text.split(separator: "\n").filter { line in
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            return !trimmed.hasPrefix("//")
-                && (trimmed.contains(".itemId(playlistId:") || trimmed.contains(".itemId(artistId:"))
-        }.count
-    }
-
-    @Test("outside the providers nobody builds an identifier from a raw number", .needsTheSources)
-    func noRawIdBuildsOutsideTheProviders() throws {
-        let root = SourceTree.root.appendingPathComponent("Sources")
-        var read = 0
-        var found: [String] = []
-        for url in SourceTree.files(under: root) where url.pathExtension == "swift"
-            && !url.path.contains("/Sources/Providers/") {
-            read += 1
-            let count = Self.rawIdBuilds(in: try SourceTree.text(url))
-            if count > 0 { found.append("\(url.lastPathComponent): \(count)") }
-        }
-        #expect(read > 100, "der Zaun hat die Quellen gelesen")
-        #expect(found.isEmpty, "eine Kennung aus einer rohen Nummer: \(found)")
-        #expect(Self.rawIdBuilds(in: "let id = music.itemId(playlistId: playlist.id)") == 1)
-        #expect(Self.rawIdBuilds(in: "id: AppSession.shared.musicProvider.itemId(artistId: a.id)") == 1)
-        #expect(Self.rawIdBuilds(in: "// music.itemId(playlistId: x)\nlet id = playlist.itemId") == 0)
     }
 }
 #endif

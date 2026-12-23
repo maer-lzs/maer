@@ -4,8 +4,9 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 #if canImport(Testing)
-import Testing
+import AVFoundation
 import Foundation
+import Testing
 @testable import Maer
 
 /// A pause owes the server its stand: it records it on the device and
@@ -13,20 +14,20 @@ import Foundation
 /// playing to false without either, so a following stop or background met
 /// the gate without an own stand and the server kept the last tick.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .ownStores, .ownWidgetFiles)
 struct HaltWhilePlayingTests {
     private func model(_ id: String) async throws -> PlayerViewModel {
-        let server = HaltStandTests.Server(file: "/dev/null", position: 5)
+        let server = HaltStandTests.Server(file: try HeldTrack.address(), position: 5)
         let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: id))
         return model
     }
 
-    @Test("a halt while playing records the stand on the device and owes it to the server")
+    @Test("a halt while playing records the stand on the device and owes it to the server", .heldTrack)
     func aHaltWhilePlayingOwesItsStand() async throws {
         let id = "halt-playing-\(UUID().uuidString)"
         let model = try await model(id)
-        defer { model.stop(); ListeningStore.clearBackup(id) }
+        defer { model.stop() }
         model.isPlaying = true
         model.currentTime = 23
         model.pauseRecordPending = false
@@ -35,55 +36,65 @@ struct HaltWhilePlayingTests {
         #expect(ListeningStore.backup(id)?.first == 23, "the halt recorded no stand on the device")
     }
 
-    @Test("a halt while nothing played owes nothing")
+    @Test("a halt while nothing played owes nothing", .heldTrack)
     func aHaltWhileSilentOwesNothing() async throws {
         let id = "halt-silent-\(UUID().uuidString)"
         let model = try await model(id)
-        defer { model.stop(); ListeningStore.clearBackup(id) }
+        defer { model.stop() }
         model.isPlaying = false
         model.pauseRecordPending = false
         model.haltedWhilePlaying()
         #expect(!model.pauseRecordPending)
     }
 
-    @Test("each of the five halts calls it before it stops playing", .needsTheSources)
-    func everyHaltCallsIt() throws {
-        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"))
-        for head in ["func handleMediaServicesReset()", "private func stopWaitingForPlan(", "private func handleItemLoadFailure(",
-                     "private func stopAtHeld(index:", "private func stopAfterFailedRebuild()"] {
-            let parts = text.components(separatedBy: head)
-            #expect(parts.count == 2, "\(head) not found once")
-            let body = parts.count == 2 ? (parts[1].components(separatedBy: "\n    }\n").first ?? "") : ""
-            let call = body.range(of: "haltedWhilePlaying()")
-            let stop = body.range(of: "isPlaying = false")
-            #expect(call != nil, "\(head) does not call haltedWhilePlaying")
-            if let call, let stop { #expect(call.lowerBound < stop.lowerBound, "\(head) calls it after it stopped playing") }
-        }
+    /// A load that fails halts by itself and owes its stand, else the gate of
+    /// the writes holds the halt's round (`noOwnStand`).
+    @Test("a title that fails to load while it plays halts and still hands its stand to the server")
+    func aFailedLoadOwesItsStand() async throws {
+        let server = HaltStandTests.Server(file: DeadTrack.file, position: 5)
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { model.stop() }
+        await model.load(item: try await server.fetchItemDetail(itemId: "halt-load-\(UUID().uuidString)"))
+        await model.reconcileWithServer()
+        let written = server.writes
+        // The file may have failed in the load already; the hint has to
+        // come from this start.
+        model.sourceHint = nil
+        model.play()
+        await eventually("the load failed") { model.sourceHint?.kind == .loadFailed }
+        try #require(!model.isPlaying, "the precondition: the failure halts")
+        await eventually("the halt's own round brought its stand to the server") { server.writes > written }
+        #expect(server.position == 5, "the halt told the server another place: \(server.position)")
     }
 
-    /// The stop by the system itself, on one model: the notification
-    /// reaches every live model, so the witness calls its handler.
-    @Test("a stop by the system while playing owes the stand and stops playing")
+    /// The notification comes over a centre of the case's own: the app's
+    /// reaches every player of the process, also those of the suites that
+    /// run beside this one.
+    @Test("a stop by the system while playing owes the stand and stops playing", .heldTrack)
     func theSystemStopOwesTheStand() async throws {
         let id = "halt-system-\(UUID().uuidString)"
-        let model = try await model(id)
-        defer { model.stop(); ListeningStore.clearBackup(id) }
+        let notices = NotificationCenter()
+        let server = HaltStandTests.Server(file: try HeldTrack.address(), position: 5)
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make(),
+                                    systemNotices: notices)
+        defer { model.stop() }
+        model.answerInOwnSettings()
+        await model.load(item: try await server.fetchItemDetail(itemId: id))
+        await model.reconcileWithServer()
         model.isPlaying = true
         model.currentTime = 31
         model.pauseRecordPending = false
-        model.handleMediaServicesReset()
-        #expect(!model.isPlaying)
-        #expect(model.pauseRecordPending, "the system stop owes no stand")
+        // A round that wrote clears the stand on the device: held here, so
+        // both are seen.
+        server.holdsNextWrite = true
+        defer { server.release() }
+        notices.post(name: AVAudioSession.mediaServicesWereResetNotification, object: AVAudioSession.sharedInstance())
+        await eventually("the system stop halts the player") { !model.isPlaying }
+        await eventually("the halt's own round writes") { server.isHolding }
         #expect(ListeningStore.backup(id)?.first == 31, "the system stop recorded no stand on the device")
-    }
-
-    @Test("the notification of the system stop runs the one handler", .needsTheSources)
-    func theNotificationRunsTheHandler() throws {
-        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"))
-        let observer = text.components(separatedBy: "private func observeMediaServicesReset() {").dropFirst().first?
-            .components(separatedBy: "\n    }\n").first ?? ""
-        #expect(observer.contains("AVAudioSession.mediaServicesWereResetNotification"))
-        #expect(observer.contains("self?.handleMediaServicesReset()"))
+        #expect(model.pauseRecordPending, "the system stop owes no stand")
+        server.release()
+        await eventually("the stand of the system stop reached the server") { server.position == 31 }
     }
 }
 #endif

@@ -39,32 +39,32 @@ nonisolated enum ForeignMarks {
         key == importedKey ? "foreignMarksImportedStamp" : "foreignMarksArchivedStamp"
     }
 
-    static func markImported(_ itemId: String, in defaults: UserDefaults = .standard) {
+    static func markImported(_ itemId: String, in defaults: UserDefaults = AppStorageKeys.store) {
         insert([itemId], key: importedKey, in: defaults)
     }
 
     /// Many at once, as an import applies them: one write.
-    static func markImported(_ itemIds: some Sequence<String>, in defaults: UserDefaults = .standard) {
+    static func markImported(_ itemIds: some Sequence<String>, in defaults: UserDefaults = AppStorageKeys.store) {
         insert(Set(itemIds), key: importedKey, in: defaults)
     }
 
-    static func markArchived(_ itemId: String, in defaults: UserDefaults = .standard) {
+    static func markArchived(_ itemId: String, in defaults: UserDefaults = AppStorageKeys.store) {
         insert([itemId], key: archivedKey, in: defaults)
     }
 
-    static func markArchived(_ itemIds: some Sequence<String>, in defaults: UserDefaults = .standard) {
+    static func markArchived(_ itemIds: some Sequence<String>, in defaults: UserDefaults = AppStorageKeys.store) {
         insert(Set(itemIds), key: archivedKey, in: defaults)
     }
 
     /// A real listen: the position is this device's own from now on.
     /// Called on every playback tick, so an episode without the mark
     /// neither reads nor writes.
-    static func clearImported(_ itemId: String, in defaults: UserDefaults = .standard) {
+    static func clearImported(_ itemId: String, in defaults: UserDefaults = AppStorageKeys.store) {
         remove(itemId, key: importedKey, in: defaults)
     }
 
     /// The tombstone: nothing foreign is known about the episode any more.
-    static func clear(_ itemId: String, in defaults: UserDefaults = .standard) {
+    static func clear(_ itemId: String, in defaults: UserDefaults = AppStorageKeys.store) {
         remove(itemId, key: importedKey, in: defaults)
         remove(itemId, key: archivedKey, in: defaults)
     }
@@ -80,11 +80,11 @@ nonisolated enum ForeignMarks {
         return try $pending.withValue(batch) { try body() }
     }
 
-    static func isArchived(_ itemId: String, in defaults: UserDefaults = .standard) -> Bool {
+    static func isArchived(_ itemId: String, in defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         held.withLock { current(archivedKey, in: defaults, &$0).contains(itemId) }
     }
 
-    static func importedIDs(in defaults: UserDefaults = .standard) -> Set<String> {
+    static func importedIDs(in defaults: UserDefaults = AppStorageKeys.store) -> Set<String> {
         held.withLock { current(importedKey, in: defaults, &$0) }
     }
 

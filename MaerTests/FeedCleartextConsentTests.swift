@@ -189,12 +189,21 @@ struct FeedCleartextConsentTests {
         #expect(!CleartextConsent.isOldForm(created: reversed.created, since: Self.start, synchronizable: reversed.synchronizable))
     }
 
-    @Test("the reading of a feed's entries merges its twins", .needsTheSources)
-    func theTwinsAreMergedWhereTheyAreRead() throws {
-        let auth = try FetchAnswerTests.squeezedSource("Sources/Networking/PodcastFeedAuth.swift")
-        #expect(Self.closure(after: "static func loginsMade()", in: auth).contains("CleartextConsent.Made.merged(")
-                    && Self.closure(after: "static func loginCreated(feedKey", in: auth).contains("CleartextConsent.Made.merged("),
-                "the last twin read decides how the entry was made")
+    @Test("the reading of a feed's entries merges its twins", .ownStores)
+    func theTwinsAreMergedWhereTheyAreRead() {
+        // A save leaves no twin, so both items are laid down as a move that
+        // broke off between them leaves them.
+        for travels in [false, true] {
+            let item: [String: Any] = [
+                kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: KeychainStore.service,
+                kSecAttrAccount as String: "feedAuth.twin", kSecValueData as String: Data("anna\ngeheim".utf8),
+                kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlock,
+                kSecAttrSynchronizable as String: travels ? kCFBooleanTrue as Any : kCFBooleanFalse as Any,
+            ]
+            #expect(KeychainCalls.current.add(item as CFDictionary) == errSecSuccess, "the precondition: both twins stand")
+        }
+        #expect(PodcastFeedAuth.loginCreated(feedKey: "twin")?.synchronizable == true, "the local twin hid the synced one")
+        #expect(PodcastFeedAuth.loginsMade()?["twin"]?.synchronizable == true, "the local twin hid the synced one in the step")
     }
 
     @Test("the first start of the build is written once and never moved by a later start")
@@ -272,103 +281,44 @@ struct FeedCleartextConsentTests {
         #expect(agreed.withLogin == Self.mirrored && agreed.withoutLogin.isEmpty)
     }
 
-    // MARK: - Fences
+    // MARK: - The doors
 
-    /// The closure that opens first after `start`, to its matching brace:
-    /// the fence reads what the button does, not a number of characters.
-    nonisolated static func closure(after start: String, in text: String) -> String {
-        guard let begin = text.range(of: start), let open = text[begin.upperBound...].firstIndex(of: "{") else { return "" }
-        var depth = 0
-        var index = open
-        while index < text.endIndex {
-            if text[index] == "{" { depth += 1 }
-            if text[index] == "}" { depth -= 1; if depth == 0 { return String(text[open...index]) } }
-            index = text.index(after: index)
+    @Test("before the step the gate reads when the entry of the login was made: stored before the build it goes, stored after it asks",
+          .ownStores, arguments: [(60.0, true), (-60, false)])
+    func theStartAndTheEntryAreRead(startsAfter seconds: Double, goes: Bool) throws {
+        let own = AppStorageKeys.store
+        own.set(false, forKey: AppStorageKeys.podcastICloudSync)
+        let feed = try #require(URL(string: "http://pf.example.com:8945/a.xml"))
+        let stream = try #require(URL(string: "http://pf2.example.com:8945/a.xml"))
+        for address in [feed, stream] {
+            try #require(PodcastFeedAuth.set(feedKey: PodcastIdentity.feedKey(address.absoluteString), user: "anna", password: "geheim"))
         }
-        return ""
+        CleartextConsent.noteBuildStart(Date().addingTimeInterval(seconds))
+        #expect(PodcastFeedAuth.loginMayGo(.present(user: "anna", password: "geheim"), to: feed) == goes, "the fetch")
+        #expect(PodcastFeedAuth.loginMayGo(headers: ["Authorization": "Basic YQ=="], to: stream) == goes, "the stream")
     }
 
-    @Test("the step runs again when the keychain opens, and the gate gives the consent through the same step", .needsTheSources)
-    func theStepIsOneStep() throws {
-        let subs = try FetchAnswerTests.squeezedSource("Sources/Providers/PodcastSubscriptions.swift")
-        let opens = Self.closure(after: "UIApplication.protectedDataDidBecomeAvailableNotification", in: subs)
-        #expect(opens.contains("seedFeedConsents()"), "the step waits for the next start when the keychain opens")
-        let auth = try FetchAnswerTests.squeezedSource("Sources/Networking/PodcastFeedAuth.swift")
-        #expect(Self.closure(after: "static func loginMayGo(_ access", in: auth).contains("CleartextConsent.seedFeedLogin(")
-                    && Self.closure(after: "static func loginMayGo(headers", in: auth).contains("CleartextConsent.seedFeedLogin("),
-                "the gate gives the consent by another hand than the step")
-        let consent = try FetchAnswerTests.squeezedSource("Sources/Models/CleartextConsent.swift")
-        let whole = Self.closure(after: "static func seedFeedLogins(_ feedAddresses", in: consent)
-        #expect(whole.contains("seedFeedLogin(") && !whole.contains("giveOrigin("), "the whole step gives the consent by its own hand")
-    }
-
-    @Test("the app writes the first start of the build, and the gate reads how the entry of the login was made", .needsTheSources)
-    func theStartAndTheEntryAreRead() throws {
-        let app = try FetchAnswerTests.squeezedSource("Sources/MaerApp.swift")
-        #expect(app.contains("CleartextConsent.noteBuildStart("), "the app does not write the first start of the build")
-        let auth = try FetchAnswerTests.squeezedSource("Sources/Networking/PodcastFeedAuth.swift")
-        #expect(Self.closure(after: "static func loginMayGo(_ access", in: auth).contains("PodcastFeedAuth.loginCreated(")
-                    && Self.closure(after: "static func loginMayGo(headers", in: auth).contains("PodcastFeedAuth.loginCreated("),
-                "the gate gives the old form its consent without reading when its entry was made")
-    }
-
-    @Test("the reader of a closure stops at its own brace and passes nested ones")
-    func theClosureReaderTears() {
-        let text = "Button(\"Remove Login\", role: .destructive) {\n    if x { a() }\n    forget()\n}\nlater()"
-        #expect(Self.closure(after: "Button(\"Remove Login\", role: .destructive)", in: text)
-                    == "{\n    if x { a() }\n    forget()\n}")
-        #expect(!Self.closure(after: "Button(\"Remove Login\", role: .destructive)", in: text).contains("later()"))
-        #expect(Self.closure(after: "missing", in: text).isEmpty)
-    }
-
-    @Test("the fetch waits for the consent, the stream and the download carry the login only where it may go", .needsTheSources)
-    func theDoorsAsk() throws {
-        let subscriptions = try FetchAnswerTests.squeezedSource("Sources/Providers/PodcastSubscriptions.swift")
-        #expect(subscriptions.contains("return .awaitsConsent"), "the fetch does not say that it waits for the consent")
-        #expect(subscriptions.contains("feedRequest(feedURL, sendsAccess: sendsAccess, loginMayGo:"),
-                "the fetch builds its request without asking whether the login may go")
-        let auth = try FetchAnswerTests.squeezedSource("Sources/Networking/PodcastFeedAuth.swift")
-        let stream = try #require(auth.range(of: "static func streamHeaders(forItemId id: String, feed: URL?, to target: URL)"))
-        let rest = auth[stream.upperBound...]
-        let body = rest[..<(rest.range(of: "static func ")?.lowerBound ?? rest.endIndex)]
-        #expect(body.contains("loginMayGo("), "a stream or a download carries the login without the consent")
-    }
-
-    @Test("saving a feed's login asks first and says it when the answer is no; Pinchflat takes a feed without its login and says it", .needsTheSources)
-    func theFormsAsk() throws {
-        let page = try FetchAnswerTests.squeezedSource("Sources/Views/PodcastSourceView.swift")
-        #expect(page.components(separatedBy: "CleartextConsent.feedAsksBeforeLogin(").count - 1 >= 2,
-                "adding a feed and the editor save a login without the question")
-        #expect(page.contains("The login was not saved: this feed is reached without encryption."))
-        let mirror = try FetchAnswerTests.squeezedSource("Sources/Networking/PinchflatClient.swift")
-        #expect(mirror.contains("CleartextConsent.feedLoginMayGo("), "the import writes a login for an origin without the consent")
-        #expect(page.contains("PinchflatMirror.withoutLoginSentence("), "the import does not say which feeds came without their login")
-        #expect(mirror.contains("PinchflatMirror.loginPlan("), "the import does not plan the login per origin")
-        #expect(mirror.contains("for origin in plan.asks"), "the import does not ask once per origin of the plan")
-        #expect(page.components(separatedBy: "PinchflatSync.mirror(asking: askOrigin)").count - 1 == 2,
-                "a mirror the person starts does not put the question")
-        #expect(Self.closure(after: "Button(\"Remove Login\", role: .destructive)", in: page)
-                    .contains("CleartextConsent.forgetOrigin("), "removing a feed's login keeps its consent")
-    }
-
-    @Test("a show and a feed not followed show that they wait for the consent, with the way to the question", .needsTheSources)
-    func theWaitIsVisible() throws {
-        let banner = try FetchAnswerTests.squeezedSource("Sources/Views/Podcasts/ShowAccessRefusedBanner.swift")
-        #expect(banner.contains("struct ShowAwaitsConsentNotice: View"), "the show has no state for the missing consent")
-        let show = try FetchAnswerTests.squeezedSource("Sources/Views/Podcasts/PodcastShowView.swift")
-        #expect(show.contains("subs.awaitsConsent(show)") && show.contains(".cleartextFeedLoginQuestion("),
-                "the show does not offer the question when it waits for the consent")
-        let row = try FetchAnswerTests.squeezedSource("Sources/Views/Podcasts/NotFollowedRow.swift")
-        #expect(row.contains("case .consent"), "a feed not followed for the consent offers no way to the question")
-    }
-
-    @Test("the step of the update for feeds runs once at the start, and only the question gives an origin", .needsTheSources)
-    func theStepAndTheGiver() throws {
-        let texts = ProjectFileIntegrityTests.sourceTexts(in: ["Sources"])
-        let seeding = texts.filter { SyncContractFenceTests.stripped($0.text).contains("CleartextConsent.seedFeedLogins(") }.map(\.name)
-        #expect(seeding == ["PodcastSubscriptions.swift"], "the step of the update for feeds runs in \(seeding)")
-        let giving = texts.filter { SyncContractFenceTests.stripped($0.text).contains("CleartextConsent.giveOrigin(") }.map(\.name)
-        #expect(giving == ["CleartextHint.swift"], "an origin gets the consent elsewhere: \(giving)")
+    /// The server is the person's own, so its feed keeps http and is not
+    /// raised to https; its host answers to no name, so nothing leaves the
+    /// device even when the fetch does not wait.
+    @Test("the fetch waits for the consent, the stream and the download carry the login only where it may go", .ownStores)
+    func theDoorsAsk() async throws {
+        let own = AppStorageKeys.store
+        own.set(true, forKey: AppStorageKeys.cleartextFeedConsentsSeeded)
+        own.set("http://pf.example.com:8945", forKey: AppStorageKeys.pinchflatServerURL)
+        let feed = try #require(URL(string: "http://pf.example.com:8945/feeds/a.xml"))
+        let audio = try #require(URL(string: "http://pf.example.com:8945/audio/1.mp3"))
+        let key = PodcastIdentity.feedKey(feed.absoluteString)
+        try #require(PodcastFeedAuth.set(feedKey: key, user: "anna", password: "geheim"))
+        let outcome = await PodcastSubscriptions.fetchOutcome(feedURL: feed, patience: .bulk)
+        guard case .awaitsConsent = outcome else {
+            Issue.record("the feed was asked without the consent: \(outcome)")
+            return
+        }
+        #expect(PodcastFeedAuth.streamHeaders(forItemId: "rss:\(key):1", feed: feed, to: audio) == [:],
+                "a stream or a download carries the login without the consent")
+        CleartextConsent.giveOrigin(feed.absoluteString)
+        #expect(PodcastFeedAuth.streamHeaders(forItemId: "rss:\(key):1", feed: feed, to: audio)?["Authorization"] != nil)
     }
 }
 #endif

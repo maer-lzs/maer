@@ -70,8 +70,8 @@ struct AddShowToFolderSheet: View {
                 if editing != nil {
                     Section("Settings") {
                         Picker("Play starts", selection: $settings.start) {
-                            Text("Newest per show").tag(PodcastFolderStart.newestPerShow)
-                            Text("All unheard").tag(PodcastFolderStart.allUnheard)
+                            Text(Self.label(of: .newestPerShow)).tag(PodcastFolderStart.newestPerShow)
+                            Text(Self.label(of: .allUnheard)).tag(PodcastFolderStart.allUnheard)
                         }
                         .accessibilityIdentifier("podcast-folder-start")
                         AppSwitch(isOn: $settings.showsCount) { Text("Show the number of new episodes") }
@@ -105,9 +105,20 @@ struct AddShowToFolderSheet: View {
         .softTopScrollEdge()
     }
 
-    private var title: Text {
-        if let editing { return Text(verbatim: editing.name) }
-        return show == nil ? Text("New Folder") : Text("Add to Folder")
+    private var title: Text { Self.title(editing: editing?.name, addsShow: show != nil) }
+
+    /// An open folder carries its own name.
+    static func title(editing: String?, addsShow: Bool) -> Text {
+        if let editing { return Text(verbatim: editing) }
+        return addsShow ? Text("Add to Folder") : Text("New Folder")
+    }
+
+    /// The short value of a start in the picker.
+    static func label(of start: PodcastFolderStart) -> LocalizedStringKey {
+        switch start {
+        case .newestPerShow: "Newest per show"
+        case .allUnheard: "All unheard"
+        }
     }
 
     private var candidates: [String] { shows.map { PodcastIdentity.feedKey($0.feedURL) } }
@@ -119,8 +130,7 @@ struct AddShowToFolderSheet: View {
 
     /// The same folder with its new name and shows; no second one.
     private func save(_ folder: MaerPlaylists.Playlist) {
-        let edit = PodcastFolder.edit(folder.itemIds, candidates: candidates, chosen: chosen)
-        store.editFolder(id: folder.id, name: newName, join: edit.join, leave: edit.leave)
+        store.editFolder(folder, name: newName, candidates: candidates, chosen: chosen)
         if settings != PodcastFolderSettings.read(folderId: folder.id) {
             PodcastFolderSettings.write(settings, folderId: folder.id) { key, value in
                 UserChoiceCloudSync.shared.noteScalar(key: key, value: value)

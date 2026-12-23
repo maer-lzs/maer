@@ -26,6 +26,9 @@ final class PlaybackNotices: ObservableObject {
     private var stallSince: Date?
     private let ablage: Ablage
     private let now: () -> Date
+    /// How the channel lets time pass for its timers; a witness ends the
+    /// time by hand.
+    private let pause: @MainActor (Double) async -> Void
     private var pendingSave: Task<Void, Never>?
     /// Hands the log to the account that holds the device's stock, like
     /// every family on the shelf: what was said under another account rests
@@ -57,7 +60,10 @@ final class PlaybackNotices: ObservableObject {
     init(expirySeconds: Double = 4, stallHintSeconds: Double = StallRule.hintAfterSeconds,
          ablage: Ablage = .documents, shelf: RestingShelf? = nil,
          identity: @escaping () -> String? = { AccessFollowers.identity },
-         now: @escaping () -> Date = Date.init) {
+         now: @escaping () -> Date = Date.init,
+         // bearable, because nothing cancels the task that sleeps here
+         pause: @escaping @MainActor (Double) async -> Void = { try? await Task.sleep(nanoseconds: UInt64($0 * 1_000_000_000)) }) {
+        self.pause = pause
         self.expirySeconds = expirySeconds
         self.stallHintSeconds = stallHintSeconds
         self.ablage = ablage
@@ -224,8 +230,8 @@ final class PlaybackNotices: ObservableObject {
     /// The channel's one timer: the end of a short notice and the time a
     /// wait on the stream takes before the hint.
     private func later(_ seconds: Double, _ action: @escaping @MainActor () -> Void) {
-        Task {
-            try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+        Task { [pause] in
+            await pause(seconds)
             action()
         }
     }

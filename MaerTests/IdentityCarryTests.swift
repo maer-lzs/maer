@@ -75,18 +75,23 @@ struct IdentityCarryTests {
         let byKey = ServiceKeyIdentityTests.byKey
         let byAddress = ServiceKeyIdentityTests.byAddress
         rows.set(byKey.keyed(MaerSyncSession.queueKey), ["rss:b:2": [2, 2_000]])
+        StandMirrorStore.saveList(["rss:old:1"], key: byKey.keyed(MaerSyncSession.removalsKey), defaults: defaults)
         let box = ServiceKeyIdentityTests.Box()
         box.access = ServiceKeyIdentityTests.access
         box.identity = byAddress
         let session = MaerSyncSession(transport: MaerSyncCarrierTests.FakeTransport(), announcer: MaerSyncCarrierTests.FakeAnnouncer(),
                                       access: { box.access }, identity: { box.identity }, accessUnknown: { box.unknown },
                                       deviceId: { "dev-a" }, defaults: defaults)
-        session.enqueue(upserts: ["rss:w:1": [4, 4_000]], removing: [], by: "witness")
+        session.enqueue(upserts: ["rss:w:1": [4, 4_000]], removing: ["rss:new:1"], by: "witness")
         box.identity = byKey
         session.reloadAccess()
         let queue = rows.rows(byKey.keyed(MaerSyncSession.queueKey))
         #expect(queue["rss:b:2"] == [2, 2_000], "the backup's queue was lost")
         #expect(queue["rss:w:1"] == [4, 4_000])
+        // Only the carry by the rule tells the living side's removals from
+        // the backup's; rows moved over or joined blindly do not.
+        #expect(StandMirrorStore.loadList(byKey.keyed(MaerSyncSession.removalsKey), defaults: defaults) == ["rss:new:1"],
+                "the removals are not the living side's alone")
     }
 
     // MARK: Which side lives
@@ -289,20 +294,6 @@ struct IdentityCarryTests {
         #expect(queue["rss:w:1"] == [4, 4_000], "the state under the address stayed stranded")
         #expect(queue["rss:b:2"] == [2, 2_000])
         #expect(!rows.holds(byAddress.keyed(MaerSyncSession.queueKey)))
-    }
-
-    @Test("Fence: the carry asks the rule, also for an accepted changed key", .needsTheSources)
-    func carryAsksTheRule() throws {
-        let carriers = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"), encoding: .utf8))
-        let carry = carriers.components(separatedBy: "func carryIdentity(to next: MaerSyncIdentity) {").dropFirst().first?
-            .components(separatedBy: "\n    }\n").first ?? ""
-        #expect(carry.contains("Self.carryRows(from: current, to: next,"), "the carry lays the source over the target")
-        let rule = carriers.components(separatedBy: "static func carryRows(").dropFirst().first?
-            .components(separatedBy: "\n    }\n").first ?? ""
-        #expect(rule.contains("IdentityCarry.merged("))
-        #expect(!rule.contains("rename(owner:") && !carry.contains("rename(owner:"), "the rows are still renamed over the target")
-        #expect(carriers.components(separatedBy: "Self.carryRows(").count - 1 == 2, "the reload and the cold start carry by the one rule")
     }
 
     @Test("two pending documents are joined by the given rule; without one the living side's stays and the other is named")

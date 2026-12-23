@@ -41,67 +41,6 @@ struct DurationTextTests {
         #expect(DurationText.hours(2) != DurationText.length(minutes: 2))
     }
 
-    /// The German side of the rule: the catalogue carries exactly the one
-    /// form, and no other value writes a duration in a second form.
-    @Test("the catalog carries the duration in exactly one form, German with a period", .needsTheSources)
-    func theCatalogCarriesOneForm() throws {
-        let data = try Data(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
-        let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let strings = try #require(json["strings"] as? [String: [String: Any]])
-        func german(_ key: String) -> String? {
-            ((strings[key]?["localizations"] as? [String: Any])?["de"] as? [String: Any])
-                .flatMap { $0["stringUnit"] as? [String: Any] }?["value"] as? String
-        }
-        #expect(german("%lld hr %lld min") == "%lld Std. %lld Min.")
-        #expect(german("%lld min") == "%lld Min.")
-        #expect(german("%lld hr") == "%lld Std.")
-        #expect(german("%lld hr %lld min left") == "noch %lld Std. %lld Min.")
-        #expect(german("%lld min left") == "noch %lld Min.")
-        #expect(german("%lld hr left") == "noch %lld Std.")
-        #expect(strings["%lld h %lld min"] == nil, "the second form is back in the catalogue")
-        let second = try NSRegularExpression(pattern: #"%lld min\b|\bStd(?!\.)\b"#)
-        var offenders: [String] = []
-        for key in strings.keys {
-            guard let value = german(key) else { continue }
-            if second.firstMatch(in: value, range: NSRange(value.startIndex..., in: value)) != nil {
-                offenders.append("\(key) -> \(value)")
-            }
-        }
-        #expect(offenders.isEmpty, "a German duration in a second form: \(offenders.sorted())")
-    }
-
-    /// Finds a duration written by hand: an interpolation followed by an
-    /// hour or minute unit inside a string literal.
-    static func handWritten(in code: String) -> Int {
-        // One interpolation at a time: its content may hold one pair of
-        // parentheses, never a quote, so two units in one literal count twice.
-        let pattern = try! NSRegularExpression(pattern: #"\\\((?:[^()"\n]|\([^()"\n]*\))*\) (h|hr|min)(?![A-Za-z])"#)
-        return pattern.numberOfMatches(in: code, range: NSRange(code.startIndex..., in: code))
-    }
-
-    /// The code side: only the rule writes an hour or minute unit. The
-    /// drive mode's clock form ("1:05 h") is a format, not an interpolation
-    /// with a unit, and its minutes go through the rule. The logo report's
-    /// age line no longer interpolates a bare number since it asks
-    /// `WholeNumber`, so its exception fell.
-    @Test("only the rule writes a duration; the named exception with its reason", .needsTheSources)
-    func onlyTheRuleWritesADuration() throws {
-        #expect(Self.handWritten(in: #"return "\(m) min""#) == 1, "the finder sees a minute form")
-        #expect(Self.handWritten(in: #"String(localized: "\(total / 60) h \(total % 60) min")"#) == 2)
-        #expect(Self.handWritten(in: #"Text("\(left) in chapter · ends \(time)")"#) == 0)
-        let allowed: [String: (count: Int, reason: String)] = [
-            "DurationText.swift": (8, "the rule itself")
-        ]
-        var found: [String: Int] = [:]
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let code = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            let count = Self.handWritten(in: code)
-            if count > 0 { found[file.lastPathComponent] = count }
-        }
-        let drift = StockDrift.findings(counts: found, stock: allowed.mapValues(\.count))
-        #expect(drift.isEmpty, "a duration written outside the rule, or a stale exception: \(drift)")
-    }
-
     @Test("the line under the title names what ends: book, episode, collection, album; a song only its remaining time")
     func theRemainingLineNamesWhatEnds() {
         #expect(RemainingLine.form(isMusic: false, isPodcast: false, hasParts: false, chapterCount: 12) == .book)
@@ -114,20 +53,26 @@ struct DurationTextTests {
         #expect(RemainingLine.form(isMusic: true, isPodcast: false, hasParts: false, chapterCount: 1) == .song)
     }
 
-    @Test("the catalog carries every form of the line in German and English, the old one without an object no longer", .needsTheSources)
-    func theCatalogCarriesEveryForm() throws {
-        let catalog = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"),
-                                 encoding: .utf8)
-        for (key, german) in [("%@ in chapter · book ends %@", "%@ im Kapitel · Buch endet %@"),
-                              ("%@ in part · book ends %@", "%@ im Teil · Buch endet %@"),
-                              ("%@ in chapter · episode ends %@", "%@ im Kapitel · Folge endet %@"),
-                              ("%@ in part · collection ends %@", "%@ im Teil · Sammlung endet %@"),
-                              ("%@ · album ends %@", "%@ · Album endet %@")] {
-            #expect(catalog.contains("\"\(key)\" : {"), "missing \(key)")
-            #expect(catalog.contains("\"value\" : \"\(german)\""), "missing \(german)")
-        }
-        #expect(!catalog.contains("\"%@ in chapter · ends %@\""), "the line still says ends without what")
-        #expect(!catalog.contains("\"%@ · ends %@\""), "the line still says ends without what")
+    @Test("every form of the line is in the built app in German and English, the one that says ends without what in neither",
+          arguments: [("%@ in chapter · book ends %@", "%@ im Kapitel · Buch endet %@"),
+                      ("%@ in part · book ends %@", "%@ im Teil · Buch endet %@"),
+                      ("%@ in chapter · episode ends %@", "%@ im Kapitel · Folge endet %@"),
+                      ("%@ in part · collection ends %@", "%@ im Teil · Sammlung endet %@"),
+                      ("%@ · album ends %@", "%@ · Album endet %@"),
+                      ("%@ in chapter · ends %@", "-"), ("%@ · ends %@", "-")])
+    func theCatalogCarriesEveryForm(key: String, german: String) throws {
+        let bundle = try #require(Bundle.main.path(forResource: "de", ofType: "lproj").flatMap(Bundle.init(path:)))
+        #expect(bundle.localizedString(forKey: key, value: "-", table: "Localizable") == german)
+    }
+
+    @Test("a German duration has the one form, each unit with its period")
+    func theGermanForms() {
+        #expect(CountPluralTests.said("%lld hr %lld min", "de", 1, 35) == "1 Std. 35 Min.")
+        #expect(CountPluralTests.said("%lld min", "de", 35) == "35 Min.")
+        #expect(CountPluralTests.said("%lld hr", "de", 2) == "2 Std.")
+        #expect(CountPluralTests.said("%lld hr %lld min left", "de", 1, 35) == "noch 1 Std. 35 Min.")
+        #expect(CountPluralTests.said("%lld min left", "de", 35) == "noch 35 Min.")
+        #expect(CountPluralTests.said("%lld hr left", "de", 2) == "noch 2 Std.")
     }
 }
 #endif

@@ -36,7 +36,7 @@ final class MetricReceiver: NSObject, MXMetricManagerSubscriber {
     /// Debug build never asks the App Store: it is on either way. The log
     /// line says what was read, so the first TestFlight build shows how
     /// TestFlight reports itself.
-    static func startIfAllowed() async {
+    static func startIfAllowed(subscribe: @MainActor () -> Void = { MetricReceiver.subscribe() }) async {
         // Once per process: the task that calls this can run again, and a
         // second subscription doubled every log line.
         guard !started else { return }
@@ -53,6 +53,11 @@ final class MetricReceiver: NSObject, MXMetricManagerSubscriber {
         decision = on ? .open : .closed
         guard on else { return }
         isOn = true
+        subscribe()
+    }
+
+    /// The one subscription, asked for behind the gate (`startIfAllowed`).
+    static func subscribe() {
         PerfSignpost.measure()
         MXMetricManager.shared.add(shared)
     }

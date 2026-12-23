@@ -100,24 +100,24 @@ enum FreeCatalogLoader {
     /// problem counts; an enabled row that is empty AND silent means the pass
     /// was cut short (cancel). The session must be allowed to try again.
     /// All sources off = nothing to answer, every row passes trivially.
-    static func passIsComplete(_ rows: Rows) -> Bool {
+    static func passIsComplete(_ rows: Rows, gates: CatalogGates = .live) -> Bool {
         func answered(_ on: Bool, _ items: [LibraryItem], _ problem: String?) -> Bool {
             !on || !items.isEmpty || problem != nil
         }
-        let areaOn = AppStorageKeys.freeAudiobooksAreaActive
-        let archiveOn = AppStorageKeys.archiveBooksActive
+        let areaOn = gates.freeAudiobooksArea
+        let archiveOn = gates.archiveBooks
         // A booked FAILURE counts as an answer. Otherwise a failing
         // source keeps the pass incomplete forever and the retries turn into
         // a spinning wheel.
-        return answered(AppStorageKeys.librivoxActive && areaOn,
+        return answered(gates.librivox && areaOn,
                         rows.discoverBooks, rows.problems[.books])
-            && answered(AppStorageKeys.freeClassicalActive && archiveOn,
+            && answered(gates.freeClassical && archiveOn,
                         rows.classical, rows.problems[.classical])
-            && answered(AppStorageKeys.netlabelsActive && archiveOn,
+            && answered(gates.netlabels && archiveOn,
                         rows.netlabels, rows.problems[.netlabels])
-            && answered(AppStorageKeys.jamendoActive,
+            && answered(gates.jamendo,
                         rows.freeMusic, rows.problems[.freeMusic])
-            && answered(AppStorageKeys.musopenActive,
+            && answered(gates.musopen,
                         rows.musopen, rows.problems[.musopen])
     }
 
@@ -125,7 +125,7 @@ enum FreeCatalogLoader {
     /// kept) are the live ones by default; a witness hands in its own and
     /// the pass touches neither the network nor the app's stores.
     static func load(using clients: CatalogClients = .live, gates: CatalogGates = .live,
-                     dayStore: UserDefaults = .standard) async -> Rows {
+                     dayStore: UserDefaults = AppStorageKeys.store) async -> Rows {
         // No master any more: each source below gates its own fetch, so
         // with every source off this pass runs dry without traffic.
         var rows = Rows()
@@ -241,6 +241,21 @@ enum FreeCatalogLoader {
         return rows
     }
 
+    /// Where the twelve tracks of the day begin.
+    ///
+    /// Jamendo has NO random sort (measured: `order=random` answers with
+    /// status=failed), so the same daily rotation runs over the existing
+    /// `offset`. The window is set deliberately rather than measured:
+    /// Jamendo's popularity head is IDENTICAL across weekly, monthly and
+    /// download sorting (measured), and the top ~600 tracks are the usable
+    /// field. A query that holds fewer tracks than the window cuts it to
+    /// what it holds, never wider (`CatalogRotation.capped`).
+    nonisolated static func jamendoOffset(remembered: Int?, day: Date) -> Int {
+        let window = CatalogRotation.capped(remembered: remembered, chosen: JamendoClient.rotationWindow)
+        let page = CatalogRotation.dayPage(ask: .init(fixedTotal: window, day: day), remembered: nil, rows: 12)
+        return (page - 1) * 12
+    }
+
     /// The Jamendo row, from the day store when the day has an answer.
     private static func jamendoRow(clients: CatalogClients, gates: CatalogGates, provider: FreeCatalogProvider,
                                dayStore: UserDefaults) async -> Rows {
@@ -267,21 +282,8 @@ enum FreeCatalogLoader {
                 Logger.library.notice("FREECAT jamendo from day store: \(tracks.count)")
             } else {
                 do {
-                    // Jamendo has NO random sort (measured: `order=random`
-                    // answers with status=failed), so the same daily rotation
-                    // runs over the existing `offset`. The window is set
-                    // deliberately rather than measured: Jamendo's popularity
-                    // head is IDENTICAL across weekly, monthly and download
-                    // sorting (measured), and the top ~600 tracks are the
-                    // usable field.
-                    // A query that holds fewer tracks than the window cuts it
-                    // to what it holds, never wider (`CatalogRotation.capped`).
-                    let window = CatalogRotation.capped(
-                        remembered: JamendoClient.rememberedFullCount(tags: [], filter: .none),
-                        chosen: JamendoClient.rotationWindow)
-                    let jamendoPage = CatalogRotation.dayPage(ask: .init(fixedTotal: window, day: Date()),
-                                                              remembered: nil, rows: 12)
-                    let tracks = try await clients.jamendo.popularTracks(12, [], (jamendoPage - 1) * 12, .none)
+                    let offset = jamendoOffset(remembered: JamendoClient.rememberedFullCount(tags: [], filter: .none), day: Date())
+                    let tracks = try await clients.jamendo.popularTracks(12, [], offset, .none)
                     Logger.library.notice("FREECAT jamendo loaded=\(tracks.count)")
                     rows.freeMusic = CatalogCoverRule.browsable(tracks.compactMap { provider.remember(track: $0) }, register: provider)
                     if rows.freeMusic.isEmpty {

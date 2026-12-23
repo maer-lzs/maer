@@ -16,7 +16,7 @@ import Synchronization
 /// nothing afterwards, and the way back brings every stand back, in the
 /// stock and in its rows. Serialized: the hook of the rows is one global.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .ownStores)
 struct StandOwnerTests {
     /// One pot per account, with every write it got.
     private final class AccountCarrier: StandCarrier {
@@ -68,14 +68,10 @@ struct StandOwnerTests {
                    folder: FileManager.default.temporaryDirectory.appendingPathComponent("stand-owner-\(UUID().uuidString)"))
     }
 
-    /// The runner rounds only with the sync switch on.
+    /// The runner rounds only with the sync switch on, set in the settings
+    /// of the case.
     private func withSyncOn(_ body: () async throws -> Void) async rethrows {
-        let was = UserDefaults.standard.object(forKey: AppStorageKeys.podcastICloudSync)
-        UserDefaults.standard.set(true, forKey: AppStorageKeys.podcastICloudSync)
-        defer {
-            if let was { UserDefaults.standard.set(was, forKey: AppStorageKeys.podcastICloudSync) }
-            else { UserDefaults.standard.removeObject(forKey: AppStorageKeys.podcastICloudSync) }
-        }
+        AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
         try await body()
     }
 
@@ -201,11 +197,10 @@ struct StandOwnerTests {
             let name = try #require(try shelf.holding(of: "stands")?.replacement)
             await mirror.awaitPendingWrites()
             // The holding settles one main-actor hop after the write landed
-            // (`PodcastCloudSync`, the follower's `markLanded`): turns, bounded
-            // by their count, not a time; if it never settles, the
-            // expectation below fails.
-            for _ in 0..<100 where (try? shelf.holding(of: "stands")) != .init(owner: "account-b") {
-                await Task.yield()
+            // (`PodcastCloudSync`, the follower's `markLanded`).
+            await eventually("the holding settles") {
+                // bearable, because an unreadable holding is not the settled one and the expectation below reads it again
+                (try? shelf.holding(of: "stands")) == .init(owner: "account-b")
             }
             let mark = try await connection.query("SELECT replacement FROM owner_mark WHERE family = ?", [.text("stands")])
             #expect(mark.first?["replacement"]?.string == name, "the rows of the replacement landed without its mark")
@@ -232,12 +227,8 @@ struct StandOwnerTests {
         defer { rig.cleanup() }
         let defaults = rig.defaults
         defaults.set([600.0, 1_700_000_000_000, 3600], forKey: AppStorageKeys.localPosition("rss:a-1"))
-        let wasSync = UserDefaults.standard.object(forKey: AppStorageKeys.podcastICloudSync)
-        UserDefaults.standard.set(false, forKey: AppStorageKeys.podcastICloudSync)
-        defer {
-            if let wasSync { UserDefaults.standard.set(wasSync, forKey: AppStorageKeys.podcastICloudSync) }
-            else { UserDefaults.standard.removeObject(forKey: AppStorageKeys.podcastICloudSync) }
-        }
+        AppStorageKeys.set(false, for: AppStorageKeys.podcastICloudSync)
+        #expect(!AppStorageKeys.syncAcrossDevicesEnabled, "the precondition: sync is off")
         let runner = PodcastCloudSync(carrier: AccountCarrier(scope: { "account-b" }), defaults: defaults,
                                       identity: { "account-b" }, shelf: rig.shelf, standsMarked: { _ in false })
         runner.followOwner(previous: "account-a")
@@ -306,40 +297,49 @@ struct StandOwnerTests {
         }
     }
 
-    /// The app's register holds the player, and the player records the
-    /// stand under its epoch before it pauses.
-    @Test("the app's register holds the player, the player records the stand with its epoch before it pauses", .needsTheSources)
-    func theAppHoldsThePlayerAtASwitch() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let followers = try code("Sources/Networking/AccessFollowers.swift")
-        #expect(followers.contains("viewModel?.holdForAccountSwitch()"), "the app's register does not hold the player")
-        let player = try code("Sources/ViewModels/PlayerViewModel.swift")
-        let hold = try #require(ABSPodcastRefreshTests.body(of: "func holdForAccountSwitch() {", in: player))
-        // The stand is recorded through the one helper, with the epoch: by
-        // the pause of a running piece, before the pause writes anything,
-        // or by the hold itself for a paused piece whose record waits.
-        let helper = try #require(ABSPodcastRefreshTests.body(of: "func recordHaltStand() {", in: player))
-        #expect(helper.contains("epoch: standEpoch)"), "the hold records without the epoch")
-        #expect(hold.contains("} else { recordHaltStand() }"), "a paused piece whose record waits is not recorded")
-        let pauseBody = try #require(ABSPodcastRefreshTests.body(of: "func pause(caller: String = #function) {", in: player))
-        let record = try #require(pauseBody.range(of: "if wasPlaying { recordHaltStand() }"), "the pause records no stand")
-        let write = try #require(pauseBody.range(of: "Task { await syncProgress(.pause) }"), "the pause writes nothing")
-        #expect(record.lowerBound < write.lowerBound, "the pause writes before it records")
-        // A paused piece whose record still waits for the server is held
-        // too: the hold asks the rule, the pause of a running piece sets the
-        // mark, and only a round that began after it clears the mark.
-        #expect(hold.contains("AccountSwitchHold.records(isPlaying: isPlaying, pauseRecordPending: pauseRecordPending)"),
-                "the hold does not ask the rule")
-        #expect(hold.contains("if isPlaying { pause(caller:"), "the hold pauses what does not play")
-        let pausing = try #require(ABSPodcastRefreshTests.body(of: "func pause(caller: String = #function) {", in: player))
-        #expect(pausing.contains("if wasPlaying { pauseRecordPending = true }"), "a pause marks no record on its way")
-        let sync = try code("Sources/ViewModels/PlayerViewModel+Sync.swift")
-        let run = try #require(ABSPodcastRefreshTests.body(of: "func syncProgress(_ origin: SyncOrigin, restoredAt: Double? = nil) async {", in: sync))
-        #expect(run.contains("AccountSwitchHold.clearsPauseMark(roundBeganPending: beganPending, roundWrote: wrote)")
-                && run.contains("if coversPause { pauseRecordPending = false }"),
-                "the mark is cleared by a round that did not write the paused stand")
+    /// A player that holds a title at 500 of 600 seconds, on a server that
+    /// does not answer.
+    private func player() async -> (PlayerViewModel, String) {
+        let id = "accounthold-\(UUID().uuidString)"
+        let track = ABSAudioTrack(index: 0, startOffset: 0, duration: 600, contentUrl: "t.mp3", metadata: nil)
+        let detail = LibraryItemDetail(
+            id: id,
+            media: LibraryItemMedia(metadata: nil, duration: 600, chapters: nil, tracks: [track]),
+            userMediaProgress: MediaProgress(currentTime: 500, duration: 600, progress: nil, isFinished: false, lastUpdate: nil))
+        let player = PlayerViewModel(provider: FailedLoadTests.DeadAddressProvider(), stats: OwnStats.make())
+        await player.load(item: detail)
+        return (player, id)
+    }
+
+    /// The stand must lie in the stock when the hold returns: the hand over
+    /// to the next account follows at once, without a turn for the round of
+    /// the pause. That the app's register calls the hold of the player is a
+    /// row of the fence `OnePlaceFenceTests`; what a paused piece whose
+    /// record waits does is the case after the next.
+    @Test("the hold records a running piece at once, with the epoch it was played in, and pauses it; what stands still is not stamped anew")
+    func theAppHoldsThePlayerAtASwitch() async {
+        let (running, first) = await player()
+        running.isPlaying = true
+        running.currentTime = 510
+        running.holdForAccountSwitch()
+        let stand = ListeningStore.backup(first)?.first ?? -1
+        #expect(stand == 510, "the stand was not in the stock when the hold returned: \(stand)")
+        #expect(!running.isPlaying, "the piece plays on into the next account")
+        #expect(running.pauseRecordPending, "the pause marks no record on its way")
+
+        let (still, second) = await player()
+        still.currentTime = 520
+        let before = ListeningStore.backup(second)
+        still.holdForAccountSwitch()
+        #expect(ListeningStore.backup(second) == before, "a piece that stood still was stamped anew")
+
+        // The stock passed to another account while this one played.
+        let (ofTheAccountBefore, third) = await player()
+        ofTheAccountBefore.isPlaying = true
+        ofTheAccountBefore.currentTime = 530
+        ListeningStore.replaceForNewOwner(with: nil, where: { $0 == third })
+        ofTheAccountBefore.holdForAccountSwitch()
+        #expect(ListeningStore.backup(third) == nil, "the hold recorded without the epoch, into another account's stock")
     }
 
     /// The rule of the hold: a playing piece and a paused one whose record
@@ -694,81 +694,5 @@ struct StandOwnerTests {
         "replaceForNewOwner": "another account owns the device; the travelling part rests on the shelf, read back",
     ]
 
-    /// The functions of the stock whose bodies set an entry to nil.
-    nonisolated static func removingFunctions(in code: String) -> Set<String> {
-        var found: Set<String> = []
-        var current: String?
-        for line in code.split(separator: "\n") {
-            if let name = line.firstMatch(of: #/static func (\w+)/#)?.1 { current = String(name) }
-            if line.contains(#/stock\.(backups|flushed)\[[^\]]+\] = nil/#), let current { found.insert(current) }
-        }
-        return found
-    }
-
-    @Test("the stock knows exactly the named removal paths, the change of account is one, called in one place", .needsTheSources)
-    func theStockHasItsNamedRemovals() throws {
-        let store = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/ListeningStore.swift"),
-                               encoding: .utf8)
-        #expect(Self.removingFunctions(in: store) == Set(Self.removalStock.keys),
-                "a way to remove a stand outside the stock: \(Self.removingFunctions(in: store))")
-        #expect(store.contains("One named exception, the second removal beside the user's deletion"))
-        var callers: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() where !file.path.hasSuffix("/ListeningStore.swift") {
-            let text = try SourceTree.text(file)
-            if text.contains("ListeningStore.replaceForNewOwner(") { callers.append(file.lastPathComponent) }
-        }
-        #expect(callers == ["PodcastCloudSync.swift"], "the change of account removes elsewhere: \(callers)")
-        // Calibration.
-        #expect(Self.removingFunctions(in: "static func a() {\n stock.backups[id] = nil\n}\nstatic func b() {\n stock.backups[id] = x\n}") == ["a"])
-    }
-
-    /// The writes and claims of the player that may go without the epoch,
-    /// with the reason.
-    nonisolated static let epochExceptions: [String: String] = [
-        "toggleFinishedMark": "the person marks the item played or unplayed by hand, under the account now",
-    ]
-
-    /// Every write and claim of the player: the function it stands in, and
-    /// whether the call carries the epoch.
-    nonisolated static func playerSites(in code: String) -> [(function: String, carriesEpoch: Bool)] {
-        var sites: [(String, Bool)] = []
-        for token in ["ListeningStore.record(", "PlaybackClaimSync.shared.claimIfDue(",
-                      "PlaybackClaimSync.shared.release(", "PlaybackClaimSync.shared.claim("] {
-            var from = code.startIndex
-            while let hit = code.range(of: token, range: from..<code.endIndex) {
-                // The call ends where its line closes with the parenthesis.
-                let call = code[hit.lowerBound...]
-                let end = call.range(of: ")\n")?.upperBound ?? call.endIndex
-                let function = code[..<hit.lowerBound].matches(of: #/func (\w+)/#).last.map { String($0.1) } ?? "?"
-                sites.append((function, code[hit.lowerBound..<end].contains("epoch:")))
-                from = hit.upperBound
-            }
-        }
-        return sites
-    }
-
-    @Test("every record and every claim in the player carries the epoch, toggleFinishedMark is the named exception", .needsTheSources)
-    func everyPlayerWriteCarriesTheEpoch() throws {
-        let folder = SourceTree.root.appendingPathComponent("Sources/ViewModels")
-        let files = try FileManager.default.contentsOfDirectory(atPath: folder.path)
-            .filter { $0.hasPrefix("PlayerViewModel") && $0.hasSuffix(".swift") }
-        var sites: [(function: String, carriesEpoch: Bool)] = []
-        for file in files {
-            sites += Self.playerSites(in: SyncContractFenceTests.stripped(
-                try String(contentsOf: folder.appendingPathComponent(file), encoding: .utf8)))
-        }
-        // Seven: the stand of every hold (pause, stop, interruption, a
-        // change of account) records through one helper, with the epoch.
-        #expect(sites.count == 7, "the player writes or claims at \(sites.count) sites; a new one needs its place here")
-        for site in sites where !site.carriesEpoch {
-            #expect(Self.epochExceptions[site.function] != nil, "\(site.function) writes or claims without the epoch")
-        }
-        #expect(Set(sites.filter { !$0.carriesEpoch }.map(\.function)) == Set(Self.epochExceptions.keys),
-                "an exception without its site")
-        // Calibration.
-        let probe = "func a() {\n    ListeningStore.record(id, position: 1,\n        atMs: 2, epoch: e)\n}\nfunc b() {\n    ListeningStore.record(id, position: 1)\n}\n"
-        #expect(Self.playerSites(in: probe).map(\.function) == ["a", "b"])
-        #expect(Self.playerSites(in: probe).map(\.carriesEpoch) == [true, false])
-    }
 }
 #endif

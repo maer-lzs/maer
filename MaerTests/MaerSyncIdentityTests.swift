@@ -362,17 +362,12 @@ struct MaerSyncIdentityTests {
         #expect(StockOwner.owner(in: defaults, shelf: .absent) == Self.identityB.scope)
     }
 
-    @Test("an account switch hands over every holding with the owner before it, before the restart of the carriers and without asking the sync switch; signed out nothing")
+    @Test("an account switch hands over every holding with the owner before it, before the restart of the carriers and without asking the sync switch; signed out nothing", .ownStores)
     func aSwitchHandsTheStockOverWithTheOwnerBefore() {
         let suite = "maer-owner-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }
-        let wasSync = UserDefaults.standard.object(forKey: AppStorageKeys.podcastICloudSync)
-        UserDefaults.standard.set(false, forKey: AppStorageKeys.podcastICloudSync)
-        defer {
-            if let wasSync { UserDefaults.standard.set(wasSync, forKey: AppStorageKeys.podcastICloudSync) }
-            else { UserDefaults.standard.removeObject(forKey: AppStorageKeys.podcastICloudSync) }
-        }
+        AppStorageKeys.set(false, for: AppStorageKeys.podcastICloudSync)
         var scope: String? = Self.identityA.scope
         let register = AccessRegister(identity: { scope }, defaults: defaults)
         let runner = register.enroll(RecordingFollower("playlists"))
@@ -383,14 +378,6 @@ struct MaerSyncIdentityTests {
         register.followAll(by: "sign-in")
         #expect(runner.owners == [Self.identityA.scope], "the switch to B did not hand A's stock over: \(runner.owners)")
         #expect(runner.calls.suffix(2) == ["owner", "access"], "the carrier started before the stock followed")
-    }
-
-    @Test("the runners ask the session for the account and no second store", .needsTheSources)
-    func theRunnersAskTheSession() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/AccessFollowers.swift"), encoding: .utf8))
-        #expect(!code.contains("MaerSyncIdentity.stored()"), "a second place answers which account is held")
-        #expect(code.contains("MaerSyncCarriers.session.identity"))
     }
 
     /// A round asked A for its pot; the answer comes back after the switch
@@ -493,144 +480,5 @@ struct MaerSyncIdentityTests {
         #expect(announcer.opens > opensAsA, "B waited out A's failures instead of opening its own line")
     }
 
-    /// The fields of the line live in one value, and the switch resets the
-    /// value, so a field added later cannot be forgotten in the reset.
-    @Test("the account switch resets the whole history of the line, not single fields", .needsTheSources)
-    func theSwitchResetsTheWholeLine() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"), encoding: .utf8))
-        let start = try #require(code.range(of: "private func switchIdentity("))
-        let end = try #require(code[start.upperBound...].range(of: "private func "))
-        let body = code[start.lowerBound..<end.lowerBound]
-        #expect(body.contains("lineHistory = LineHistory()"), "the switch leaves the old line's history standing")
-        for field in ["openFailures", "lastOpenAttempt", "waitSaidAt", "failedPaths"] {
-            // Inside the value the fields are plain `var`; on the carrier
-            // they are read through it (`{ get … }`). A `private` declaration
-            // without that brace is a stored copy beside the value.
-            let stored = code.split(separator: "\n").filter { line in
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                return trimmed.hasPrefix("private") && trimmed.contains("var \(field)") && !trimmed.contains("{")
-            }
-            #expect(stored.isEmpty, "\(field) is stored beside the line's history again: \(stored)")
-        }
-    }
-
-    /// The pending bodies a write loop clears. Only the body that was sent
-    /// may go: a later one queued while the write was on its way stays.
-    nonisolated static let pendingNames = ["playlistsPending", "choicesPending", "family.pending"]
-
-    /// Clearings of a pending body in `text`: those that ask whether it is
-    /// still the sent one, and those that do not.
-    nonisolated static func pendingClearings(in text: Substring) -> (guarded: Int, bare: Int) {
-        var guarded = 0
-        var bare = 0
-        for line in text.split(separator: "\n") {
-            for name in pendingNames where line.contains("\(name) = nil") {
-                if line.contains("if \(name) == body { \(name) = nil }") { guarded += 1 } else { bare += 1 }
-            }
-        }
-        return (guarded, bare)
-    }
-
-    /// The rule stands at five assignments in two write loops, the one of
-    /// the whole documents (playlists and choices, one path since they were
-    /// twins) and the one of the families per device; a sixth without the
-    /// question, or one that lost it, turns this red.
-    @Test("the write loops clear only the sent body, at every place", .needsTheSources)
-    func onlyTheSentBodyIsCleared() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"), encoding: .utf8))
-        let loops = ["private func sendWhole(": 3, "private func send(_ family:": 2]
-        for (head, expected) in loops {
-            let start = try #require(code.range(of: head), "\(head) is gone, the witness measures nothing")
-            let end = code[start.upperBound...].range(of: "\n    private func ")?.lowerBound ?? code.endIndex
-            let found = Self.pendingClearings(in: code[start.lowerBound..<end])
-            #expect(found.bare == 0, "\(head) clears a pending body without asking whether it was the sent one")
-            #expect(found.guarded == expected, "\(head): \(found.guarded) guarded clearings, the rule counts \(expected)")
-        }
-        // Calibration: both forms are seen.
-        let calibration = Self.pendingClearings(in: "if choicesPending == body { choicesPending = nil }\nchoicesPending = nil")
-        #expect(calibration.guarded == 1 && calibration.bare == 1)
-    }
-
-    @Test("every answer of the service is followed by the question whether it still applies to the account, also on announcements of the line", .needsTheSources)
-    func everyAnswerAsksForItsAccount() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"), encoding: .utf8))
-        // Nine: eleven since the one fetch after a refusal (the kind at
-        // rest), two fewer since the playlists and the choices share one
-        // write and one fetch.
-        #expect(code.components(separatedBy: "await transport.").count - 1 == 9, "the fence counts the nine answers of the service")
-        #expect(Self.answersWithoutCheck(in: code) == 0, "an answer of the service acts without asking for its account")
-        #expect(code.contains("self.stillAsked(generation, \"announcement\""), "an announcement acts without asking for its account")
-        #expect(code.contains("self.stillAsked(generation, \"socket close\""), "a close acts without asking for its account")
-        // Calibration: an answer without the question, and one with it.
-        #expect(Self.answersWithoutCheck(in: "let a = try await transport.fetch(kind: k)\nstands = a") == 1)
-        #expect(Self.answersWithoutCheck(in: "let a = try await transport.fetch(kind: k)\nguard stillAsked(g, \"x\", by: c) else { return }") == 0)
-        // An answer taken in a do block: the question in its catch does not
-        // stand for the one after the block, on the way the answer arrived.
-        let caught = """
-            do {
-                fetched = try await transport.fetch(kind: k)
-            } catch {
-                guard stillAsked(g, "x", by: c) else { return false }
-                return false
-            }
-            """
-        #expect(Self.answersWithoutCheck(in: caught + "\nanswered(on: \"x\")") == 1,
-                "the question in the catch counts for the way after the block")
-        #expect(Self.answersWithoutCheck(in: caught + "\n\nguard stillAsked(g, \"x\", by: c) else { return }\nanswered(on: \"x\")") == 0,
-                "an answer asked after its block counts as unasked")
-    }
-
-    /// Every `await transport.` that does not ask `stillAsked(` on the way
-    /// its answer arrives. Taken in a `do` block, that way is the rest of
-    /// the block after the call (up to six lines) and the first non-empty
-    /// line after its `catch` block, never the catch itself. Otherwise it is
-    /// the next six lines, up to the next such call.
-    nonisolated static func answersWithoutCheck(in code: String) -> Int {
-        let lines = code.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        let calls = lines.indices.filter { lines[$0].contains("await transport.") }
-        return calls.enumerated().filter { index, call in
-            let asks: (Range<Int>) -> Bool = { range in lines[range].contains { $0.contains("stillAsked(") } }
-            if let way = Self.wayInDoBlock(lines, call: call) {
-                let inBlock = asks(call..<min(way.catchLine, call + 7))
-                let afterBlock = way.after.map { lines[$0].contains("stillAsked(") } ?? false
-                return !(inBlock || afterBlock)
-            }
-            let end = min(index + 1 < calls.count ? calls[index + 1] : lines.count, call + 7)
-            return !asks(call..<end)
-        }.count
-    }
-
-    /// For a call taken in a `do` block: the line of its `catch`, and the
-    /// first non-empty line after the catch block, if there is one; nil
-    /// for a call whose block closes without a catch.
-    nonisolated static func wayInDoBlock(_ lines: [String], call: Int) -> (catchLine: Int, after: Int?)? {
-        let net: (String) -> Int = { line in line.filter { $0 == "{" }.count - line.filter { $0 == "}" }.count }
-        var depth = 0
-        var index = call + 1
-        var catchLine: Int?
-        while index < lines.count, catchLine == nil, depth >= 0 {
-            let line = lines[index].trimmingCharacters(in: .whitespaces)
-            if depth == 0, line.hasPrefix("} catch") {
-                catchLine = index
-            } else {
-                depth += net(line)
-                index += 1
-            }
-        }
-        if let catchLine {
-            var catchDepth = 1
-            var next = catchLine + 1
-            while next < lines.count, catchDepth > 0 {
-                catchDepth += net(lines[next])
-                next += 1
-            }
-            while next < lines.count, lines[next].trimmingCharacters(in: .whitespaces).isEmpty { next += 1 }
-            return (catchLine, next < lines.count ? next : nil)
-        }
-        return nil
-    }
 }
 #endif

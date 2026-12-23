@@ -224,14 +224,6 @@ struct RadioModelsTests {
         #expect(ICYMetadata.shownStreamTitle("***", station: "+++") == "***")
     }
 
-    @Test("the player keeps only the stream title the rule shows", .needsTheSources)
-    func playerAsksTheRule() throws {
-        let player = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8))
-        #expect(player.contains("let shown = ICYMetadata.shownStreamTitle(value, station: self.item?.media.metadata?.title)"))
-        #expect(player.contains("self.icyStreamTitle = shown"))
-    }
-
     @Test("a dropped title after a song clears the song, and the next song shows again")
     @MainActor
     func aDroppedTitleClearsTheSong() {
@@ -782,34 +774,6 @@ struct RadioStateQueryTests {
         #expect(addresses == [twin, other], "addresses: \(addresses)")
     }
 
-    /// Folding, choosing and drawing the variants take one key, the stream
-    /// address: two answers of the catalog can give one id two addresses,
-    /// and a list keyed by id would then hold the same id twice. The fence
-    /// reads every file under Sources, so a new list is seen where it lands.
-    @Test("de-duplicating, choosing and drawing the variants use the same key, the stream address", .needsTheSources)
-    func variantsAreKeyedByAddressEverywhere() throws {
-        let models = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/RadioModels.swift"), encoding: .utf8))
-        #expect(models.contains("station.variantList.contains(where: { $0.streamURL == selectedURL })"),
-                "the choice is not read by address")
-        let sources = SourceTree.root.appendingPathComponent("Sources")
-        let files = SourceTree.files(under: sources)
-            .filter { $0.pathExtension == "swift" }
-        #expect(files.count > 100, "the fence read the sources")
-        var drawings: [(file: String, line: String)] = []
-        for file in files {
-            let code = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            drawings += Self.variantLists(in: code).map { (SourceTree.relativePath(of: file), $0) }
-        }
-        #expect(drawings.contains { $0.file == "Sources/Views/PlayerView.swift" }
-                && drawings.contains { $0.file == "Sources/Views/Radio/RadioStationDetailView.swift" },
-                "the fence found the lists it guards: \(drawings.map(\.file))")
-        let byOtherKey = drawings.filter { !$0.line.contains("streamURL") }
-        let counts = Dictionary(byOtherKey.map { ($0.file, 1) }, uniquingKeysWith: +)
-        let drift = StockDrift.findings(counts: counts, stock: Self.listsByOtherKey.mapValues(\.count))
-        #expect(drift.isEmpty, "a variant list is drawn by another key, or a held file has fewer: \(drift) \(byOtherKey)")
-    }
-
     /// The station page lists the streams of every station, a single one
     /// too: a station is at least one stream.
     @Test("Every station names at least one stream, with format, bitrate and host")
@@ -844,83 +808,6 @@ struct RadioStateQueryTests {
         let at = lines.firstIndex(of: "streamsSection")
         #expect(at.map { lines[$0 - 1] } == "VStack(spacing: 20) {",
                 "the streams open the column, under no condition")
-    }
-
-    /// The statements that draw a list of variants: a `ForEach` whose first
-    /// argument names variants, or names a value this file bound to them.
-    /// Read as statements, across lines, from `ForEach(` to the parenthesis
-    /// that closes its arguments; a word in the closure does not count.
-    static func variantLists(in code: String) -> [String] {
-        let bound = variantNames(in: code)
-        var found: [String] = []
-        var search = code.startIndex
-        while let hit = code.range(of: "ForEach(", range: search..<code.endIndex) {
-            search = hit.upperBound
-            var depth = 1
-            var index = hit.upperBound
-            var firstEnd: String.Index?
-            while index < code.endIndex, depth > 0 {
-                switch code[index] {
-                case "(", "[": depth += 1
-                case ")", "]": depth -= 1
-                case "," where depth == 1 && firstEnd == nil: firstEnd = index
-                default: break
-                }
-                if depth > 0 { index = code.index(after: index) }
-            }
-            guard depth == 0 else { break }
-            let first = code[hit.upperBound..<(firstEnd ?? index)]
-            let names = Set(first.split { !($0.isLetter || $0.isNumber || $0 == "_") }.map(String.init))
-            guard first.lowercased().contains("variant") || !names.isDisjoint(with: bound) else { continue }
-            found.append(("ForEach(" + code[hit.upperBound...index]).split(whereSeparator: \.isWhitespace).joined(separator: " "))
-        }
-        return found
-    }
-
-    /// Names this file binds to variants (`let streams = station.variantList`).
-    /// Every binding on a line counts, each read up to the next one.
-    static func variantNames(in code: String) -> Set<String> {
-        var names: Set<String> = []
-        for line in code.split(separator: "\n") {
-            let bindings = line.matches(of: #/(?:let|var)\s+([A-Za-z_][A-Za-z0-9_]*)/#)
-            for (offset, binding) in bindings.enumerated() {
-                let end = offset + 1 < bindings.count ? bindings[offset + 1].range.lowerBound : line.endIndex
-                let value = line[binding.range.upperBound..<end]
-                guard value.contains("=") || value.contains("{"), value.lowercased().contains("variant") else { continue }
-                names.insert(String(binding.output.1))
-            }
-        }
-        return names
-    }
-
-    /// Lists of variants drawn by another key than the stream address: how
-    /// many in each file, and why.
-    static let listsByOtherKey: [String: (count: Int, reason: String)] = [
-        // The members of a genre family are separate stations, not stream
-        // variants of one. The page list is deduplicated by display identity
-        // (`RadioGenreCuration.deduped`), and the world core replaces its
-        // matches by the same key (`withWorldCore`), one station per name.
-        "Sources/Views/Radio/RadioGenreView.swift": (1, "genre family members are separate stations"),
-    ]
-
-    @Test("The variants fence sees a list by id and by address, also over several lines and under another name")
-    func theVariantFenceSeesBothKeys() {
-        let planted = """
-        ForEach(station.variantList) { variant in
-        ForEach(station.variantList, id: \\.streamURL) { variant in
-        ForEach(rows) { variant in
-        let streams = station.variantList
-        ForEach(
-            streams
-        ) { stream in
-        """
-        let found = Self.variantLists(in: planted)
-        #expect(found.count == 3, "the reader sees the three variant lists and not the rows: \(found)")
-        #expect(found.filter { !$0.contains("streamURL") }.count == 2, "the two by id are told apart: \(found)")
-        #expect(found.contains("ForEach( streams )"), "a list under another name, across lines, is seen: \(found)")
-        // Two bindings on one line: the second is read too.
-        let packed = "var page: some View { let feeds = station.variantList; return ForEach(feeds) { s in Text(s.name) } }"
-        #expect(Self.variantLists(in: packed) == ["ForEach(feeds)"], "the second binding of a line is read")
     }
 
     /// One entry of the station of these findings.
@@ -1164,6 +1051,7 @@ struct RadioListenerCoreTests {
     @Test func wikidataCoresAreWellFormedAndProbePlausibly() {
         // Abnahme: UK/FR cores lead with the public broadcaster.
         let gb = RadioWikidataCores.national(countryCode: "GB") ?? []
+        #expect(gb.count >= 5, "without a table for GB the next line would prove nothing")
         #expect(gb.prefix(5).allSatisfy { $0.contains("BBC") })
         let fr = RadioWikidataCores.national(countryCode: "FR") ?? []
         #expect(fr.prefix(6).filter { $0.contains("France") || $0 == "FIP" }.count >= 4)
@@ -1248,33 +1136,6 @@ struct RadioCountryDecouplingTests {
 }
 
 // MARK: - ONE session title source for the running track
-
-struct NowPlayingTitleSourceTests {
-    /// The fence in text form (the surfaces themselves need a session):
-    /// no now-playing surface may take the running title from the
-    /// ITEM resolution. For catalog ids that yields a stub with a
-    /// placeholder, and that is exactly how the mini bar carried a
-    /// placeholder name while the big player was right.
-    @Test("Now-playing surfaces read the title from the session, not from the item", .needsTheSources)
-    func surfacesReadTheSessionTitle() throws {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-        for name in ["Sources/Views/MiniPlayerBar.swift", "Sources/Views/DriveModeView.swift"] {
-            let text = try String(contentsOf: root.appendingPathComponent(name), encoding: .utf8)
-            #expect(text.contains("nowPlayingTitle"), "\(name) liest die Session nicht")
-            // Only the DISPLAY is meant: `activeItem.title` stays correct
-            // where the station NAME is needed (artwork initials).
-            // That is why the fence checks Text(...) lines, not every
-            // use. The refinement came from a failure of exactly
-            // this kind.
-            for line in text.split(separator: "\n") where line.contains("Text(") {
-                let collapsed = line.replacingOccurrences(of: " ", with: "")
-                #expect(!collapsed.contains("Text(item.title)"), "\(name): \(line)")
-                #expect(!collapsed.contains("Text(coordinator.activeItem?.title"), "\(name): \(line)")
-            }
-        }
-    }
-}
 
 // MARK: - The gate knows the target size (ONE place)
 

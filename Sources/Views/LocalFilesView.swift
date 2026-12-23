@@ -21,6 +21,12 @@ struct LocalFilesView: View {
     /// says so instead of showing fewer titles without a word.
     @State private var notTakenOver = 0
 
+    /// What the page says after an import that left files behind; nil when
+    /// every file was taken over.
+    nonisolated static func notTakenOverLine(_ count: Int) -> String? {
+        count > 0 ? String(localized: "Files not taken over: \(count)") : nil
+    }
+
     var body: some View {
         List {
             Section {
@@ -32,8 +38,8 @@ struct LocalFilesView: View {
                 .disabled(isImporting)
                 if isImporting {
                     WorkingLine("Importing…")
-                } else if notTakenOver > 0 {
-                    Label("Files not taken over: \(notTakenOver)", systemImage: "exclamationmark.triangle")
+                } else if let line = Self.notTakenOverLine(notTakenOver) {
+                    Label(line, systemImage: "exclamationmark.triangle")
                         .foregroundStyle(.secondary)
                 }
             } footer: {
@@ -66,14 +72,7 @@ struct LocalFilesView: View {
             allowedContentTypes: [.audio],
             allowsMultipleSelection: true
         ) { result in
-            let urls: [URL]
-            switch result {
-            case .success(let picked): urls = picked
-            case .failure(let error):
-                Logger.library.error("LOCAL import picker failed: \(FailureReason.of(error), privacy: .public)")
-                return
-            }
-            guard !urls.isEmpty else { return }
+            guard let urls = Self.picked(result), !urls.isEmpty else { return }
             isImporting = true
             notTakenOver = 0
             Task {
@@ -81,6 +80,16 @@ struct LocalFilesView: View {
                 isImporting = false
                 onImported?()
             }
+        }
+    }
+
+    /// The files the picker gave; nil when it failed, and that is said.
+    static func picked(_ result: Result<[URL], Error>) -> [URL]? {
+        switch result {
+        case .success(let picked): return picked
+        case .failure(let error):
+            Logger.library.error("LOCAL import picker failed: \(FailureReason.of(error), privacy: .public)")
+            return nil
         }
     }
 }

@@ -42,29 +42,22 @@ struct CarrierSwitchTravelTests {
         func refresh(by caller: String) async {}
     }
 
-    @Test("a carrier that holds NOTHING gets the local listening state at the first full sync")
+    @Test("a carrier that holds NOTHING gets the local listening state at the first full sync", .ownStores)
     func anEmptyCarrierReceivesTheLocalStand() {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
-        // The precondition is set and then ensured. A
-        // sentinel at this point would be a passed case that measured nothing,
-        // and from the outside that looks exactly like evidence.
-        #expect(AppStorageKeys.syncAcrossDevicesEnabled, "ohne den Schalter misst der Fall nichts")
+        let own = OwnDefaults()
+        defer { own.remove() }
         let carrier = RecordingStandCarrier()
-        let sync = PodcastCloudSync(carrier: carrier)
+        let sync = PodcastCloudSync(carrier: carrier, defaults: own.defaults)
         let id = "rss:handover:\(UUID().uuidString)"
-        defer { ListeningStore.clearBackup(id) }
-
-        let now = Date().timeIntervalSince1970 * 1000
-        ListeningStore.store(id, entry: [420, now, 3_600])
-        #expect(carrier.held.isEmpty, "die Voraussetzung: der neue Traeger haelt nichts")
+        ListeningStore.store(id, entry: [420, Date().timeIntervalSince1970 * 1000, 3_600], in: own.defaults)
+        #expect(carrier.held.isEmpty, "the precondition: the new carrier holds nothing")
 
         sync.reconcile(pushing: true, caller: "handover witness")
 
         // Exactly the situation after a switch: the new carrier has no timestamp
         // for this entry, so the local one wins, and it goes
         // out. No full push-up of its own is needed for that.
-        #expect(carrier.held[id]?[0] == 420, "der lokale Stand hat den leeren Traeger erreicht")
+        #expect(carrier.held[id]?[0] == 420, "the local stand did not reach the empty carrier")
     }
 
     // MARK: - The lists
@@ -83,32 +76,21 @@ struct CarrierSwitchTravelTests {
         func refresh(by caller: String) async {}
     }
 
-    @Test("a carrier that holds NOTHING gets the whole lists in the start of the runner")
+    @Test("a carrier that holds NOTHING gets the whole lists in the start of the runner", .ownStores)
     func anEmptyCarrierReceivesTheWholePlaylists() throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("handover-lists-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let was = UserDefaults.standard.object(forKey: AppStorageKeys.podcastICloudSync)
-        UserDefaults.standard.set(true, forKey: AppStorageKeys.podcastICloudSync)
-        defer {
-            if let was { UserDefaults.standard.set(was, forKey: AppStorageKeys.podcastICloudSync) }
-            else { UserDefaults.standard.removeObject(forKey: AppStorageKeys.podcastICloudSync) }
-        }
-
-        let store = MaerPlaylists(database: MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path))
+        let store = MaerPlaylists(database: OwnDatabase.make())
         let list = store.create(name: "Vor dem Wechsel")
         _ = store.add(itemId: "rss:eins", to: list.id)
 
         // Only NOW does the runner get the new, empty carrier, exactly
         // as after a restart with a switched carrier.
         let carrier = RecordingPlaylistCarrier()
-        #expect(carrier.snapshot.lists.isEmpty, "die Voraussetzung: der neue Traeger haelt nichts")
-        let runner = MaerPlaylistCloudSync(carrier: carrier, playlists: store, idFormSettled: { true })
+        #expect(carrier.snapshot.lists.isEmpty, "the precondition: the new carrier holds nothing")
+        let runner = MaerPlaylistCloudSync(carrier: carrier, playlists: store, identity: { nil }, idFormSettled: { true })
         runner.start()
 
         #expect(carrier.snapshot.lists[list.id]?.itemIds == ["rss:eins"],
-                "die ganze Liste hat den leeren Traeger im start erreicht")
+                "the whole list did not reach the empty carrier at the start")
     }
 
     // MARK: - What the cap costs, and what it does NOT cost
@@ -123,11 +105,11 @@ struct CarrierSwitchTravelTests {
         let full = ListeningStatsData(secondsPerDay: ["2026-09-16": 3_600, "2026-09-15": 1_200],
                                       secondsPerItem: ["radio:dlf": 900, "rss:show:ep": 600])
         let published = ListeningStatsSync.publishable(full)
-        #expect(published.secondsPerDay == full.secondsPerDay, "kein Tag bleibt zurueck")
+        #expect(published.secondsPerDay == full.secondsPerDay, "a day stayed behind")
         #expect(published.secondsPerItem != full.secondsPerItem,
-                "die Voraussetzung: hier faellt ueberhaupt etwas weg, sonst misst der Fall nichts")
+                "the precondition: something is left out here at all")
         #expect(published.secondsPerItem["radio:dlf"] == 900,
-                "was keinen eigenen Kanal hat, reist mit")
+                "what has no channel of its own stayed behind")
     }
 
     @Test("what a capped carrier does NOT accept is the finished episode of an unsubscribed show")

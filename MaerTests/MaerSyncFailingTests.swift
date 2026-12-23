@@ -107,12 +107,26 @@ struct MaerSyncFailingTests {
         #expect(s.failing.failing == nil, "the rows of the old access are gone")
     }
 
-    @Test("every round keeps only the ways it asked, and a new access forgets every row", .needsTheSources)
-    func theRoundForgetsWhatItDidNotAsk() throws {
-        let carriers = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"))
-        #expect(carriers.contains("self.failing.keep(only: self.askedThisRound)"), "the round does not forget the ways it did not ask")
-        let reload = try #require(carriers.range(of: "        serviceOlder = false\n        // A refusal belongs to the access it was given under"))
-        #expect(carriers[..<reload.lowerBound].suffix(200).contains("failing = MaerSyncFailing()"), "a new access keeps the old rows")
+    /// The document is asked for again only after a refused write; once the
+    /// writes land nobody asks that way any more.
+    @Test("a way the round no longer asks is forgotten with its row")
+    func theRoundForgetsWhatItDidNotAsk() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport()
+        let s = session(transport, defaults: defaults)
+        let carrier = MaerSyncStandCarrier(session: s)
+        transport.refuseEveryWrite = "shrank below the floor"
+        transport.failFetchAfterRefusal = 502
+        for round in 0..<3 {
+            carrier.write(upserts: ["rss:a:\(round)": [Double(round), 1_000]], removing: [], by: "witness")
+            await carrier.refresh(by: "witness")
+        }
+        #expect(s.failing.failing?.status == 502, "the precondition: the fetch after a refusal fails")
+        transport.refuseEveryWrite = nil
+        carrier.write(upserts: ["rss:a:last": [9, 2_000]], removing: [], by: "witness")
+        await carrier.refresh(by: "witness")
+        #expect(s.failing.failing == nil, "a way nobody asks any more still fails")
     }
 
     @Test("the session: three rounds answered with 404 are failing, not an older service; one answer ends it")
@@ -153,35 +167,37 @@ struct MaerSyncFailingTests {
         #expect(rings > begun, "the end rang")
     }
 
-    @Test("a sign-in whose handshake answers 404 says that no Mär Sync service answers at this address")
+    /// The settings row and the sources card both read here.
+    @Test("the standing the settings and the sources card read says that the service fails, since when, and that it answers again", .ownStores)
+    func theStandingHearsTheFailingService() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        try #require(AppStorageKeys.setMaerSyncToken("token-of-a"))
+        try #require(AppStorageKeys.setMaerSyncAccess(MaerSyncStoredAccess(url: "https://sync.example.test", owner: "owner-a", token: "token-of-a")))
+        AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
+        let transport = FakeTransport()
+        let s = session(transport, defaults: defaults, clock: { t0.timeIntervalSince1970 })
+        await s.refresh(by: "witness")
+        #expect(MaerSyncStandingReader.current(session: s) == .init(standing: .carrying, host: "sync.example.test"))
+        transport.failStatus = 502
+        for _ in 0..<3 { await s.refresh(by: "witness") }
+        #expect(MaerSyncStandingReader.current(session: s).standing == .failing(status: 502, since: t0, everyWay: s.failing.everyWayFails))
+        transport.failStatus = nil
+        await s.refresh(by: "witness")
+        #expect(MaerSyncStandingReader.current(session: s).standing == .carrying)
+        AppStorageKeys.set(false, for: AppStorageKeys.podcastICloudSync)
+        #expect(MaerSyncStandingReader.current(session: s).standing == .switchedOff, "the switch stands above everything")
+    }
+
+    @Test("a sign-in whose handshake answers 404 says that no Mär Sync service answers at this address", .ownStores)
     func aSignInWithAHandshake404() async throws {
         let base = URL(string: "https://\(UUID().uuidString.lowercased()).test")!
-        let account = try #require(ServiceKeyPin.account(for: base))
-        defer { KeychainStore.delete(forKey: account) }
         let service = MaerSyncTunnelTests.FakeService()
         await service.set(handshakeNotFound: true)
         let door = MaerSyncHTTP(tunnels: MaerSyncTunnels { try await service.answer($0) }) { try await service.answer($0) }
         let outcome = await MaerSyncSignIn.perform(address: base.absoluteString, owner: "owner-a",
                                                    password: "ein langes passwort", device: "dev-a", transport: door)
         #expect(outcome == .answeredWithError(status: 404))
-    }
-
-    @Test("every way that notes a failure records its answer under the same name, and a failure records its status", .needsTheSources)
-    func everyWayRecordsItsAnswer() throws {
-        let carriers = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"))
-        let pattern = try NSRegularExpression(pattern: #"note\(error, on: (\"[^\"]*\")"#)
-        let names = pattern.matches(in: carriers, range: NSRange(carriers.startIndex..., in: carriers)).compactMap {
-            Range($0.range(at: 1), in: carriers).map { String(carriers[$0]) }
-        }
-        // Eight ways: the choices and the playlists go to the service as
-        // whole documents on one path, so their write and fetch are one way
-        // each (`"\(kind) write"`, `"\(kind) fetch"`) instead of two each.
-        #expect(names.count == 8, "the eight ways: \(names)")
-        for name in names {
-            #expect(carriers.contains("answered(on: \(name))"), "\(name) records no answer")
-        }
-        #expect(carriers.contains("failing.record(MaerSyncFailing.outcome(of: error), on: what, at: Date(timeIntervalSince1970: clock()))"),
-                "a failure does not record its status")
     }
 
     // MARK: - The standing, the page, the card
@@ -210,28 +226,12 @@ struct MaerSyncFailingTests {
         #expect(!line.connected)
     }
 
-    @Test("the page says since when and the status, and the reader and the page hand the session's failing in", .needsTheSources)
-    func thePageSaysIt() throws {
-        let page = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/MaerSyncSettingsView.swift"))
-        #expect(page.contains("case .failing(let status, let since, _):"))
-        #expect(page.contains("ErrorSentence.with(String(localized: \"The service has not answered properly since \\(since.formatted(date: .abbreviated, time: .shortened)).\"), code: status)"))
-        #expect(page.contains("failing: failing)"), "the page hands no failing in")
-        let reader = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncStandingReader.swift"))
-        #expect(reader.contains("failing: session.failing"), "the reader hands no failing in")
-    }
-
-    @Test("both sentences are in German as chosen, and in Spanish, French and Italian", .needsTheSources)
-    func theSentencesAreTranslated() throws {
-        let german = ["The service has not answered properly since %@.": "Der Dienst antwortet seit %@ nicht richtig.",
-                      "The service is not answering properly.": "Der Dienst antwortet nicht richtig."]
-        let values = try CatalogValues.all().filter { $0.catalog == "Localizable" && $0.part.isEmpty }
-        for (key, de) in german {
-            #expect(values.first { $0.key == key && $0.language == "de" }?.text == de, "\(key)")
-            for language in ["es", "fr", "it"] {
-                let text = values.first { $0.key == key && $0.language == language }?.text ?? ""
-                #expect(!text.isEmpty && text != key, "\(key) \(language): \(text)")
-            }
-        }
+    @Test("the line of the page says since when, and the status only if there is one")
+    func thePageSaysIt() {
+        let line = String(localized: "The service has not answered properly since \(t0.formatted(date: .abbreviated, time: .shortened)).")
+        #expect(MaerSyncSignIn.sentence(failingWith: 502, since: t0) == line + " (502)")
+        #expect(MaerSyncSignIn.sentence(failingWith: nil, since: t0) == line)
+        #expect(line.contains(t0.formatted(date: .abbreviated, time: .shortened)))
     }
 }
 #endif

@@ -31,23 +31,23 @@ struct MusicRateTests {
 
     /// Loads a title of this id from a server that answers a tone, starts it
     /// and gives back the model's speed, the player's speed and the
-    /// remembered speed after the load.
-    private func loaded(_ id: String, remembered: Float?) async throws -> (model: Float, player: Float, stored: Float?) {
+    /// remembered speed after the load. Not started, no sound is needed and
+    /// the player has no speed yet.
+    private func loaded(_ id: String, remembered: Float?, starts: Bool = true) async throws -> (model: Float, player: Float, stored: Float?) {
         let file = try TickWorkTests().tone(seconds: 60)
         defer { try? FileManager.default.removeItem(at: file) }
         let key = AppStorageKeys.playbackRate(id)
-        defer { UserDefaults.standard.removeObject(forKey: key) }
-        if let remembered { UserDefaults.standard.set(remembered, forKey: key) }
+        if let remembered { AppStorageKeys.store.set(remembered, forKey: key) }
         let server = ResumeStandTests.SharedServer(file: file.path, position: 0)
         let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: id))
-        model.play(caller: "witness")
+        if starts { model.play(caller: "witness") }
         let result = (model.playbackRate, model.player?.rate ?? -1, AppStorageKeys.float(key))
         model.stop()
         return result
     }
 
-    @Test("a song of Jamendo, Musopen and a music server loads and plays at 1.0, and its remembered speed stays", .needsAudio)
+    @Test("a song of Jamendo, Musopen and a music server loads and plays at 1.0, and its remembered speed stays", .needsAudio, .ownStores)
     func aSongPlaysAtOne() async throws {
         let tag = UUID().uuidString.prefix(8)
         for id in ["jam:rate-\(tag)", "mso:rate-\(tag)", "sub:song:rate-\(tag)"] {
@@ -58,16 +58,23 @@ struct MusicRateTests {
         }
     }
 
-    @Test("Fence: the load sets the speed only through the rule", .needsTheSources)
-    func theLoadAsksTheRule() throws {
-        let model = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"))
-        #expect(model.contains("playbackRate = PlaybackRateRule.atLoad("), "the load does not ask the rule")
-        #expect(!model.contains("GutenbergMusic.loadRate("), "the narrow speed of Gutenberg music still stands beside the rule")
+    /// Without a start, so it also speaks where no sound can be played: the
+    /// load hands the rule the title's kind, its remembered speed, the speed
+    /// of its show and the default.
+    @Test("the load takes the speed from the rule: music at 1.0, a title at its own, an episode at its show's, else the default", .ownStores)
+    func theLoadAsksTheRule() async throws {
+        AppStorageKeys.store.set(Float(1.5), forKey: AppStorageKeys.defaultPlaybackRate)
+        #expect(try await loaded("sub:song:rate", remembered: 1.25, starts: false).model == 1.0)
+        #expect(try await loaded("jam:rate", remembered: nil, starts: false).model == 1.0, "the default reached a song")
+        #expect(try await loaded("book-rate", remembered: 1.25, starts: false).model == 1.25)
+        #expect(try await loaded("book-rate-new", remembered: nil, starts: false).model == 1.5)
+        AppStorageKeys.store.set(Float(1.75), forKey: AppStorageKeys.podcastShowRate("rss:show"))
+        #expect(try await loaded("rss:show:ep", remembered: nil, starts: false).model == 1.75, "the show's speed does not reach its episode")
     }
 
     // MARK: - What must keep working
 
-    @Test("a book with a remembered 1.25 loads and plays at 1.25", .needsAudio)
+    @Test("a book with a remembered 1.25 loads and plays at 1.25", .needsAudio, .ownStores)
     func aBookKeepsItsSpeed() async throws {
         let (model, player, stored) = try await loaded("book-rate-\(UUID().uuidString.prefix(8))", remembered: 1.25)
         #expect(model == 1.25)

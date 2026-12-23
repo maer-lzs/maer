@@ -13,14 +13,28 @@ import Foundation
 /// followed show: a show listened along without following it came in the
 /// order of the followed mode, not its own.
 struct SharedRowsOrderTests {
-    @Test("the shared rows ask the order of the models and the mode of the show", .needsTheSources)
-    func theRowsAskTheModels() throws {
-        let rows = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/SharedRows.swift"))
-        #expect(!rows.contains("PodcastShowView."), "the shared rows ask a view")
-        #expect(rows.contains("PodcastEpisodeOrder.ordered(show, newestFirst: preferences.newestFirst)"))
-        #expect(rows.contains("PodcastShowPreferences.load(showId: show.id, mode: PodcastEpisodeOrder.mode(of: show))"))
-        let page = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/Podcasts/PodcastShowView.swift"))
-        #expect(page.contains("PodcastEpisodeOrder.ordered(show, newestFirst: newestFirst)"), "the page has an order of its own")
+    private func show(_ id: String) -> PodcastShow {
+        PodcastShow(id: id, title: "Show", author: nil, artworkURL: nil, description: nil, feedURL: "https://feeds.example/\(id)",
+                    episodes: (1...3).map { PodcastEpisode(guid: "\(id):\($0)", title: ["Apple", "Birch", "Cedar"][$0 - 1],
+                                                           audioURL: "https://feeds.example/\($0).mp3", pubDate: Double($0) * 86_400_000, duration: 600) })
+    }
+
+    /// The stored order says oldest first for both shows. The one on
+    /// Audiobookshelf counts as followed and keeps it; the one only listened
+    /// along to starts from the default, as its page does.
+    @Test("the car's list stands in the order of the show's page: the stored one of a followed show, the default of a browsed one")
+    @MainActor
+    func theRowsAskTheModels() {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let followed = show("abspod:order-\(UUID().uuidString)"), browsed = show("feed:order-\(UUID().uuidString)")
+        for show in [followed, browsed] {
+            own.defaults.set(false, forKey: PodcastShowPreferences.sortKey(showId: show.id))
+            #expect(PodcastEpisodeOrder.mode(of: show) == (show.id == followed.id ? .subscribed : .browsed), "the precondition")
+        }
+        #expect(SharedRows.showEpisodes(followed, defaults: own.defaults).map(\.id) == ["\(followed.id):1", "\(followed.id):2", "\(followed.id):3"])
+        #expect(SharedRows.showEpisodes(browsed, defaults: own.defaults).map(\.id) == ["\(browsed.id):3", "\(browsed.id):2", "\(browsed.id):1"],
+                "a show only listened along to came in the order of a followed one")
     }
 }
 #endif

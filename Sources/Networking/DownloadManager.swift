@@ -157,7 +157,12 @@ final class DownloadManager {
     private var sessionCovers: [String: [URL]] = [:]
     nonisolated static let sessionCoversDocument = "download-covers.json"
 
-    init(documents: URL, database: MaerDatabase) {
+    /// The downloader handed in; nil asks the app's one, at the first
+    /// download, since its session starts when it is made.
+    private let ownDownloader: FileDownloader?
+
+    init(documents: URL, database: MaerDatabase, downloader: FileDownloader? = nil) {
+        self.ownDownloader = downloader
         self.downloadsDirectory = Self.prepareDownloadsDirectory(in: documents)
         self.keeper = RowKeeper(database: database, table: .downloadMeta, label: "DOWNLOADS")
         self.kindsAblage = Ablage(directory: documents)
@@ -1264,7 +1269,7 @@ final class DownloadManager {
                 let resumeData = carriedResumeIndex == index ? carriedResumeData : nil
                 if resumeData != nil { carriedResumeData = nil }
                 controls[itemId]?.inFlightTrackIndex = index
-                try await FileDownloader.shared.download(
+                try await (ownDownloader ?? FileDownloader.shared).download(
                     request: request,
                     to: destination,
                     resumeData: resumeData,

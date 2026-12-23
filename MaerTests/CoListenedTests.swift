@@ -21,20 +21,6 @@ struct CoListenedTests {
                             playedAt: playedAt, isPlayed: played, hasObservedTime: observed)
     }
 
-    /// Every view that lists the co-listened shows recomputes on the
-    /// notification, so "Don't show this show" acts at once on every
-    /// surface, the full page included (it used to wait for a tab switch).
-    @Test("Every surface with co-listened shows listens to coListenedChanged", .needsTheSources)
-    func everySurfaceListens() throws {
-        var deaf: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() where file.path.contains("/Sources/Views/") {
-            let text = try SourceTree.text(file)
-            guard text.contains("CoListenedShows.shows()") else { continue }
-            if !text.contains(".coListenedChanged") { deaf.append(file.lastPathComponent) }
-        }
-        #expect(deaf.isEmpty, "these surfaces list co-listened shows but never hear the change: \(deaf)")
-    }
-
     @Test("A fully listened episode in the window makes the show co-listened")
     func oneObservedPlayThroughInsideTheWindow() {
         let shows = CoListened.shows(listened: [Self.row("a", playedAt: Self.now - 2 * Self.day)],
@@ -181,10 +167,8 @@ struct CoListenedTests {
         #expect(shows.isEmpty)
     }
 
-    @Test("The exclusion list belongs to the user and stays")
+    @Test("The exclusion list belongs to the user and stays", .ownStores)
     func hiddenStoreKeeps() {
-        CoListenedHiddenStore._resetForTest()
-        defer { CoListenedHiddenStore._resetForTest() }
         #expect(CoListenedHiddenStore.feedKeys().isEmpty)
         CoListenedHiddenStore.hide(feedKey: "a")
         CoListenedHiddenStore.hide(feedKey: "b")
@@ -194,73 +178,24 @@ struct CoListenedTests {
 
     /// No subscription through the back door: the session half knows a show,
     /// the subscription stock does not, and that stays so, whatever the rule says.
+    /// The session half lives in memory only, so the case leaves nothing: its
+    /// one show is its own and is forgotten at the end.
     @Test("Co-listened does not reach the subscription stock")
     @MainActor
-    func noSubscriptionThroughTheBackDoor() async {
-        await Self.backDoorCase()
-    }
-
-    /// The key of the browsed episodes in the app's settings
-    /// (`BrowsedEpisodes.storeKey`, private there).
-    static let browsedKey = "browsedEpisodesListened"
-
-    /// What an earlier run left of the browsed episodes stays: the case
-    /// starts from none and puts back what it found.
-    @Test("the back-door case leaves the app's browsed episodes as it found them")
-    @MainActor
-    func theBackDoorCaseLeavesTheBrowsedEpisodes() async {
-        let planted = Data("{}".utf8)
-        let after = await Leftover.defaults([Self.browsedKey: planted]) { () -> Data? in
-            await Self.backDoorCase()
-            return UserDefaults.standard.data(forKey: Self.browsedKey)
-        }
-        #expect(after == planted, "the case removed what an earlier run left of the browsed episodes")
-    }
-
-    /// The case of the back door, for the case and its witness. It starts
-    /// from no browsed episodes and puts back what the app's settings held;
-    /// its show is one no earlier run can have followed.
-    @MainActor
-    static func backDoorCase() async {
-        await Leftover.defaults([:], keeping: [Self.browsedKey]) {
-            BrowsedEpisodes.shared._testReset()
-            defer { BrowsedEpisodes.shared._testReset() }
-            let tag = UUID().uuidString.lowercased()
-            let id = "co-\(tag)"
-            let show = PodcastShow(id: id, title: "Co", author: nil, artworkURL: nil, description: nil,
-                                   feedURL: "https://co.example/\(tag)/feed",
-                                   episodes: [PodcastEpisode(guid: "rss:co-ep-\(tag)", title: "Ep",
-                                                             audioURL: "https://co.example/\(tag)/1.mp3",
-                                                             pubDate: 1, duration: 60)])
-            BrowsedEpisodes.shared.remember(show: show)
-            #expect(BrowsedEpisodes.shared.sessionShows().map(\.id) == [id])
-            #expect(!PodcastSubscriptions.shared.shows.contains { $0.id == id })
-            #expect(!PodcastAutoContinue.allShows().contains { $0.id == id })
-            #expect(!PodcastShowSources.ownedFeedKeys().contains(PodcastIdentity.normalizeFeedURL(show.feedURL)))
-        }
-    }
-
-    /// The set of owned feeds has one name; built again by hand, in one step
-    /// or in two, a second copy could miss a source and put a followed show
-    /// back. Every call that folds shows into feed addresses is counted, in
-    /// whatever spelling, and only the sources' own file may make one.
-    @Test("the set of own feeds stands once, under its name", .needsTheSources)
-    func theOwnedFeedsHaveOneName() throws {
-        var texts: [String: String] = [:]
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            texts[file.lastPathComponent] = SyncContractFenceTests.stripped(try SourceTree.text(file))
-        }
-        #expect(texts["PodcastsView.swift"] != nil, "the precondition: the fence read the sources")
-        #expect(Self.calls(of: "normalizedFeeds", in: texts) == ["PodcastShowSources.swift": 1],
-                "shows are folded into feed addresses outside the sources' file: \(Self.calls(of: "normalizedFeeds", in: texts))")
-        // The one door that keeps the owned shows out, by feed and by title.
-        #expect(Self.calls(of: "excludingSubscribed", in: texts) == ["PodcastShowSources.swift": 1],
-                "a list keeps the owned shows out past the door: \(Self.calls(of: "excludingSubscribed", in: texts))")
-        // Calibration: the two-step form counts, the definition does not.
-        #expect(Self.calls(of: "normalizedFeeds",
-                           in: ["A.swift": "let shows = x()\nlet f = PodcastShowMerge.normalizedFeeds(shows)",
-                                "B.swift": "static func normalizedFeeds(_ shows: [PodcastShow]) -> Set<String> {"])
-                == ["A.swift": 1])
+    func noSubscriptionThroughTheBackDoor() {
+        let tag = UUID().uuidString.lowercased()
+        let id = "co-\(tag)"
+        let show = PodcastShow(id: id, title: "Co", author: nil, artworkURL: nil, description: nil,
+                               feedURL: "https://co.example/\(tag)/feed",
+                               episodes: [PodcastEpisode(guid: "rss:co-ep-\(tag)", title: "Ep",
+                                                         audioURL: "https://co.example/\(tag)/1.mp3",
+                                                         pubDate: 1, duration: 60)])
+        BrowsedEpisodes.shared.remember(show: show)
+        defer { BrowsedEpisodes.shared.forget(showId: id) }
+        #expect(BrowsedEpisodes.shared.sessionShows().contains { $0.id == id })
+        #expect(!PodcastSubscriptions.shared.shows.contains { $0.id == id })
+        #expect(!PodcastAutoContinue.allShows().contains { $0.id == id })
+        #expect(!PodcastShowSources.ownedFeedKeys().contains(PodcastIdentity.normalizeFeedURL(show.feedURL)))
     }
 
     /// Per file, the lines that call `name(`; its definition is no call.

@@ -144,23 +144,28 @@ struct OtherKindStatementTests {
         #expect(hiddenMarker(statement: .double(6_000)) == 6_000)
     }
 
-    // MARK: The places
+    // MARK: The chosen stream of a station
 
-    @Test("the three families and the count read their statement by the rule", .needsTheSources)
-    func theFamiliesReadTheRule() throws {
-        let sync = try FetchAnswerTests.squeezedSource("Sources/Networking/UserChoiceCloudSync.swift")
-        // Three families and the chosen stream of a station, a statement of one kind too.
-        #expect(sync.components(separatedBy: "ChoiceStatement.read(").count - 1 == 4)
-        let merge = try FetchAnswerTests.squeezedSource("Sources/Models/UserChoiceSync.swift")
-        #expect(merge.components(separatedBy: "ChoiceStatement.read(").count - 1 == 1)
+    /// The chosen stream after a round in which the cloud holds `statement`.
+    private func chosenStream(statement: UserChoiceValue?) -> String? {
+        let cloud = UserChoiceFakeCloud()
+        let b = device(cloud)
+        defer { UserDefaults().removePersistentDomain(forName: b.suite) }
+        RadioStore.setSelectedVariantAdopted(key: "station", streamURL: "https://radio.example.test/here", defaults: b.defaults)
+        cloud.storage[UserChoiceCloudSync.blobKey] = [
+            UserChoiceCatalog.variantPrefix + "station": Self.entry(statement, t: 50_000).plist,
+        ]
+        b.sync.reconcile()
+        return RadioStore.allVariantSelections(defaults: b.defaults)["station"]
     }
 
-    @Test("the doc comment of the merged last-heard ring stands over it", .needsTheSources)
-    func mergedRecentsKeepsItsComment() throws {
-        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Models/UserChoiceSync.swift"))
-        let after = try #require(text.components(separatedBy: "Same shape as the searches.").last)
-        let next = try #require(after.components(separatedBy: "static func ").dropFirst().first)
-        #expect(next.hasPrefix("mergedRecents("), "the comment stands over \(next.prefix(30))")
+    @Test("a chosen stream statement of another kind keeps the choice; a tombstone clears it, an address is taken")
+    func chosenStreamOfAnotherKindStays() {
+        #expect(chosenStream(statement: .bool(true)) == "https://radio.example.test/here", "the choice was taken away")
+        #expect(chosenStream(statement: nil) == nil)
+        #expect(chosenStream(statement: .string("https://radio.example.test/there")) == "https://radio.example.test/there")
     }
+
+    // MARK: A comment in its place
 }
 #endif

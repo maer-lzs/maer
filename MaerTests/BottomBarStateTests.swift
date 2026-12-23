@@ -279,28 +279,41 @@ struct FlipCooldownTests {
     /// in the calm queue, and the calm event does not come. After
     /// letting go the watchdog flushes by itself.
     @Test("after letting go without a calm event the watchdog flushes the queue")
-    func calmWatchdogFlushesAfterFingerUp() async throws {
+    func calmWatchdogFlushesAfterFingerUp() async {
         let bar = BottomBarState()
-        bar.calmWatchdogSeconds = 0.05
+        bar.calmWatchdogSeconds = 0
         bar.setUserDragging(true)
         var ran = false
         bar.runWhenCalm { ran = true }
         #expect(!ran)                          // gated while scrolling
         bar.setUserDragging(false)             // finger up, but no scrollDidRest
-        try await Task.sleep(for: .milliseconds(300))
-        #expect(ran)
+        await eventually("the watchdog flushes") { ran }
     }
 
-    /// Red test: if the finger stays down, nothing flushes. The watchdog
-    /// replaces the calm event, not the gesture.
+    /// While the finger is down nothing flushes, not even a wait that began
+    /// when it was up before: the watchdog replaces the calm event, not the
+    /// gesture.
     @Test("during dragging the watchdog does not flush")
-    func calmWatchdogWaitsWhileDragging() async throws {
+    func calmWatchdogWaitsWhileDragging() async {
         let bar = BottomBarState()
-        bar.calmWatchdogSeconds = 0.05
+        let (letGo, end) = AsyncStream<Void>.makeStream()
+        var begun = 0, ended = 0
+        bar.calmWatchdogWait = { _ in
+            begun += 1
+            for await _ in letGo { break }
+            ended += 1
+        }
         bar.setUserDragging(true)
         var ran = false
         bar.runWhenCalm { ran = true }
-        try await Task.sleep(for: .milliseconds(300))
+        await Task.yield()
+        #expect(begun == 0, "a wait runs while the finger is down")
+        bar.setUserDragging(false)
+        await eventually("the wait begins once the finger is up") { begun == 1 }
+        bar.setUserDragging(true)              // down again before it ended
+        end.finish()
+        await eventually("the wait ends") { ended == 1 }
+        await Task.yield()
         #expect(!ran)
         bar.scrollDidRest()                    // the regular way still works
         #expect(ran)

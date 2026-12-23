@@ -310,39 +310,27 @@ struct LocalSubscribeDoorTests {
         #expect(calls.hosts.isEmpty && subs.shows.isEmpty && result.subscribed == 0, "a show was subscribed while the server was unread")
     }
 
-    @Test("gpodder: a show on Audiobookshelf is not subscribed locally over three rounds, and gpodder gets no removal from this device")
+    @Test("gpodder: a show on Audiobookshelf is not subscribed locally over three rounds, and gpodder gets no removal from this device", .ownStores)
     func gpodderGetsNoRemovalForAShowOnTheServer() async throws {
-        let subs = PodcastSubscriptions.shared
-        await subs.ensureLoaded()
-        subs._testSetLoaded(true)
-        let run = UUID().uuidString.prefix(8)
-        let feed = "https://gpodder-held.example/\(run)/feed.xml"
-        let keys = [AppStorageKeys.gpodderLastSyncedFeeds, AppStorageKeys.gpodderPendingRemoveLocal,
-                    AppStorageKeys.gpodderPendingRemoveServer, AppStorageKeys.gpodderUserRemovedFeeds]
-        let kept = keys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
-        for key in keys { UserDefaults.standard.removeObject(forKey: key) }
-        let shows = subs.serverShows, read = subs.serverShowsRead
-        let calls = Calls()
-        subs.serverShows = { [ServerHeldImportTests.serverShow(feedURL: feed, title: "Server Show")] }
-        subs.serverShowsRead = { true }
-        subs._testFeedFetcher = { url in
-            await MainActor.run { calls.hosts.append(url.host ?? "-") }
-            return .show(BulkImportTests.show(url, title: "Feed Show"))
+        try await OwnPodcastStore.run { subs in
+            let feed = "https://gpodder-held.example/feed.xml"
+            let other = "https://gpodder-new.example/feed.xml"
+            let calls = Calls()
+            subs.serverShows = { [ServerHeldImportTests.serverShow(feedURL: feed, title: "Server Show")] }
+            subs._testFeedFetcher = { url in
+                await MainActor.run { calls.hosts.append(url.host ?? "-") }
+                return .show(BulkImportTests.show(url, title: "Feed Show"))
+            }
+            // Three rounds: a removal derived toward the server waits for a
+            // second confirming round, so only the third could send one.
+            let gpodder = SubscriptionFamilyServerTests.FakeGPodder([feed, other])
+            let sync = GPodderSync()
+            for _ in 0..<3 { _ = try await sync.syncSubscriptions(gpodder) }
+            #expect(subs.shows.map(\.feedURL) == [other], "the server's show was subscribed here, or no show was taken from gpodder")
+            #expect(!calls.hosts.contains("gpodder-held.example"), "the server's show was fetched")
+            #expect(gpodder.server.contains(feed), "gpodder lost the show")
+            #expect(gpodder.uploads.allSatisfy { $0.remove.isEmpty }, "this device sent gpodder a removal: \(gpodder.uploads)")
         }
-        defer {
-            subs.serverShows = shows
-            subs.serverShowsRead = read
-            subs._testFeedFetcher = nil
-            for (key, value) in kept { UserDefaults.standard.set(value, forKey: key) }
-        }
-        // Three rounds: a removal derived toward the server waits for a
-        // second confirming round, so only the third could send one.
-        let gpodder = SubscriptionFamilyServerTests.FakeGPodder([feed])
-        for _ in 0..<3 { _ = try await GPodderSync.shared.syncSubscriptions(gpodder) }
-        #expect(!subs.shows.contains { $0.feedURL == feed }, "the server's show was subscribed here")
-        #expect(calls.hosts.isEmpty, "the server's show was fetched")
-        #expect(gpodder.server.contains(feed), "gpodder lost the show")
-        #expect(gpodder.uploads.allSatisfy { $0.remove.isEmpty }, "this device sent gpodder a removal: \(gpodder.uploads)")
     }
 
     @Test("the family: a show on Audiobookshelf is not subscribed, not fetched and not marked as not followed; another one as before")
@@ -359,10 +347,7 @@ struct LocalSubscribeDoorTests {
             return .show(BulkImportTests.show(url, title: "Other Show"))
         }
         subs.adoptCloudSubscriptions(added: [(feedURL: onServer, t: 1000), (feedURL: other, t: 1000)], removed: [])
-        for _ in 0..<200 where !subs.shows.contains(where: { $0.feedURL == other }) {
-            try await Task.sleep(nanoseconds: 20_000_000)
-        }
-        #expect(subs.shows.contains { $0.feedURL == other }, "the precondition: the other feed was followed")
+        await eventually("the precondition: the other feed is followed") { subs.shows.contains { $0.feedURL == other } }
         #expect(!subs.shows.contains { $0.feedURL == onServer }, "the server's show was subscribed here")
         #expect(!calls.hosts.contains("family-held.example"), "the server's show was fetched")
         #expect(subs.feedsNotFollowed[PodcastIdentity.feedKey(onServer)] == nil, "the server's show was marked as not followed")
@@ -396,62 +381,21 @@ struct LocalSubscribeDoorTests {
     /// The catalog page's "local only" feed goes through the door too: a show
     /// Audiobookshelf holds is refused with that sentence, an unread server
     /// says so, nothing is subscribed a second time.
-    @Test("Subscription as a feed from the catalog page: goes through the door, if the show is on Audiobookshelf, it refuses", .needsTheSources)
-    func theCatalogLocalFeedGoesThroughTheDoor() throws {
-        let page = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/CatalogDetailExtras.swift"), encoding: .utf8))
-        let body = try #require(ABSPodcastRefreshTests.body(of: "private func subscribeLocally() {", in: page))
-        #expect(body.contains("subscribeUnlessOnServer(urlString: rss)"), "the local feed passes the door")
-        let held = try #require(body.range(of: "case .onServer:"), "a show held on Audiobookshelf is not handled")
-        let sentence = try #require(body.range(of: "localRefusal = String(localized: \"Subscribed on Audiobookshelf\")"),
-                                    "a show held on Audiobookshelf is not refused with its sentence")
-        #expect(held.upperBound < sentence.lowerBound, "the sentence belongs to another case")
-        #expect(body.contains("case .setOut:"), "an unread server is not said")
+    @Test("the feed of a catalog page: every answer of the door, on a fresh page and after a refusal")
+    func theCatalogPageSaysTheAnswer() {
+        let onServer = String(localized: "Subscribed on Audiobookshelf")
+        let unread = String(localized: "Audiobookshelf could not be read, so shows that may be subscribed there were not added here. Try again when the server is reachable.")
+        let apart = PodcastSubscriptions.keptApartSentence("Show")
         // The button is the person's own tap: while the server is unread it
-        // subscribes here with a note, like every tap (14a).
-        #expect(body.contains("case .subscribed, .subscribedUnchecked:"), "a noted subscription is not taken as subscribed")
-        #expect(!body.contains("isSingleUserAct: false"), "the button calls the door as a mechanism")
-        #expect(page.contains("HintLine(systemImage: \"exclamationmark.triangle.fill\") { Text(localRefusal) }"),
-                "the refusal is not shown beside the menu")
-    }
-
-    /// Who may still call `subscribe(urlString:` or `follow(urlString:`
-    /// past the door, and why.
-    static let stock: [String: (count: Int, reason: String)] = [
-        "PodcastSubscriptions.swift": (6, """
-            the door itself, `subscribe` over `follow`, and three ways that \
-            follow a feed without the door: the switch to a free twin, a new \
-            link for a refused feed, and the bulk follow of an import (two \
-            calls), which answers a show held on Audiobookshelf before it \
-            fetches
-            """),
-    ]
-
-    @Test("only the named places subscribe past the door", .needsTheSources)
-    func onlyTheNamedPlacesPassTheDoor() throws {
-        var found: [String: Int] = [:]
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let count = Self.directSubscribes(in: SyncContractFenceTests.stripped(try SourceTree.text(file)))
-            if count > 0 { found[file.lastPathComponent] = count }
-        }
-        #expect(found["PodcastSubscriptions.swift"] != nil, "the fence read the sources")
-        #expect(found == Self.stock.mapValues(\.count), "a subscription past the door, or a named one gone: \(found)")
-        // Calibration: a call counts, the declaration and the door's name do not.
-        #expect(Self.directSubscribes(in: """
-            func subscribe(urlString: String) async -> Bool {
-            _ = await subs.subscribe(urlString: raw, notesCloud: true)
-            _ = await subs.subscribeUnlessOnServer(urlString: raw)
-            func follow(urlString: String) async -> FollowOutcome {
-            _ = await subs.follow(urlString: raw)
-            """) == 2)
-    }
-
-    /// Calls of `subscribe(urlString:` and `follow(urlString:` in `code`,
-    /// without their declarations.
-    nonisolated static func directSubscribes(in code: String) -> Int {
-        code.split(separator: "\n").reduce(0) { total, line in
-            guard !line.contains("func subscribe(urlString:"), !line.contains("func follow(urlString:") else { return total }
-            return total + line.matches(of: #/(?:subscribe|follow)\(urlString:/#).count
+        // subscribes here with a note, like every tap.
+        let answers: [(answer: PodcastSubscriptions.LocalSubscription, subscribed: Bool, fresh: String?, refused: String?)] = [
+            (.subscribed, true, nil, nil), (.subscribedUnchecked, true, nil, nil),
+            (.onServer(title: "Show"), false, onServer, onServer), (.setOut, false, unread, unread),
+            (.notSubscribed, false, nil, "before"), (.keptApart(title: "Show"), false, apart, apart),
+        ]
+        for (answer, subscribed, fresh, refused) in answers {
+            #expect(LocalFeedMark().after(answer) == LocalFeedMark(subscribed: subscribed, refusal: fresh), "\(answer)")
+            #expect(LocalFeedMark(refusal: "before").after(answer) == LocalFeedMark(subscribed: subscribed, refusal: refused), "\(answer)")
         }
     }
 }

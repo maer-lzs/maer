@@ -128,13 +128,15 @@ final class BottomBarState: ObservableObject {
     private var calmWatchdogTask: Task<Void, Never>?
     /// Internal so a test can shorten it; app default 3 s.
     var calmWatchdogSeconds: Double = 3
+    /// The wait itself, so a witness ends it instead of sitting it out.
+    var calmWatchdogWait: @MainActor (Double) async -> Void = { try? await Task.sleep(for: .seconds($0)) }
 
     private func armCalmWatchdog() {
         calmWatchdogTask?.cancel()
         guard scrollActiveForLayout else { return }
         calmWatchdogTask = Task { @MainActor [weak self] in
-            guard let seconds = self?.calmWatchdogSeconds else { return }
-            try? await Task.sleep(for: .seconds(seconds))
+            guard let seconds = self?.calmWatchdogSeconds, let wait = self?.calmWatchdogWait else { return }
+            await wait(seconds)
             guard let self, !Task.isCancelled, !self.userDragging, self.scrollActiveForLayout else { return }
             Logger.library.notice("BOTTOMBAR watchdog: calm queue stuck after finger-up, flushing \(self.calmQueue.count) update(s)")
             self.flushCalmQueue()

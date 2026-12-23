@@ -41,6 +41,12 @@ final class PlayQueue: ObservableObject {
         return persists ? MusicServerStampBook.shown(shown, kind: .queue) : shown
     }
 
+    /// Speaks at once and when what decides `shownIds` changes: the entries
+    /// and the running one.
+    var shownChanges: AnyPublisher<Void, Never> {
+        $ids.combineLatest($running).map { _ in () }.eraseToAnyPublisher()
+    }
+
     /// The queue lives as ONE row (`upNext` in `play_queue`): it is one
     /// ordered list, replaced whole on every change, so a row per entry
     /// would only add position bookkeeping.

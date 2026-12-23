@@ -30,23 +30,6 @@ struct SyncHistoryTests {
         #expect(!SyncHistoryEntry.Service.checkedOrder.contains(.statistics), "held writes are no clean run")
     }
 
-    /// The other direction: a case that answers nil builds and passes the
-    /// witness above, and that is how Mär Sync stamped unread. Every service
-    /// that a history entry, a stamp or a carrier names in `Sources` has its
-    /// place in the header; each exception stands here with its reason.
-    nonisolated static let unrankedStock: [String: String] = [
-        "statistics": "writes held writes only; its stamp says no clean run",
-    ]
-
-    /// The services named where the history is written: an entry's
-    /// service, a stamp, a carrier's history service.
-    nonisolated static func stampedServices(in code: String) -> Set<String> {
-        let flat = code.components(separatedBy: .whitespacesAndNewlines).filter { !$0.isEmpty }.joined(separator: " ")
-        let forms = [#/SyncHistory\.entry\( ?service: \.(\w+)/#, #/noteChecked\(\.(\w+)/#,
-                     #/historyService: SyncHistoryEntry\.Service \{ \.(\w+)/#]
-        return Set(forms.flatMap { flat.matches(of: $0).map { String($0.1) } })
-    }
-
     /// The device id comes from the keychain alone: an id there holds, none
     /// there mints one to save, an unreadable keychain an id for this
     /// process. The rule takes no value from the defaults, so a device whose
@@ -64,51 +47,6 @@ struct SyncHistoryTests {
         #expect(DeviceIdOrigin.of(.undecodable, fresh: fresh) == .minted("fresh-id"),
                 "bytes nothing reads are no id, and a fresh one is saved over them")
         #expect(DeviceIdOrigin.forThisProcess("a").id == "a" && DeviceIdOrigin.minted("b").id == "b")
-    }
-
-    /// No place keeps the device id in the defaults any more: the one place
-    /// reads the keychain and removes the old copy, nothing sets it.
-    @Test("no place puts the id of the device into the settings, the one place removes the old value", .needsTheSources)
-    func noCopyOfTheDeviceIdInTheDefaults() throws {
-        var setting: [String] = []
-        for (file, text) in ProjectFileIntegrityTests.sourceTexts() {
-            let squeezed = FetchAnswerTests.squeezed(text)
-            // Set in the defaults, or read from them.
-            if squeezed.contains("for: \"syncHistoryDeviceId\")") || squeezed.contains("string(\"syncHistoryDeviceId\")") {
-                setting.append(file)
-            }
-        }
-        #expect(setting.isEmpty, "the device id is kept in or read from the defaults: \(setting)")
-        let store = try FetchAnswerTests.squeezedSource("Sources/Networking/SyncHistoryStore.swift")
-        #expect(store.contains("let holder = DeviceIdHolder(account: \"syncHistoryDeviceId\")"),
-                "the one place holds the id of the keychain item")
-        #expect(store.contains("reading: @escaping @Sendable (String) -> KeychainRead = { KeychainStore.read(forKey: $0) }"),
-                "and reads the keychain")
-        #expect(store.contains("AppStorageKeys.remove(\"syncHistoryDeviceId\") return holder"),
-                "the old copy in the defaults stays")
-    }
-
-    @Test("every service that writes the history has its place in the header, exceptions with a reason", .needsTheSources)
-    func everyStampedServiceHasItsRank() throws {
-        let sources = SourceTree.root.appendingPathComponent("Sources")
-        let files = SourceTree.files(under: sources).filter { $0.pathExtension == "swift" }
-        var named: Set<String> = []
-        for file in files {
-            named.formUnion(Self.stampedServices(in: SyncContractFenceTests.stripped(try SourceTree.text(file))))
-        }
-        #expect(named.contains("maerSync") && named.contains("absProgress"), "the fence read the writers: \(named.sorted())")
-        for name in named.sorted() {
-            let service = try #require(SyncHistoryEntry.Service(rawValue: name), "no service \(name)")
-            if Self.unrankedStock[name] != nil {
-                #expect(service.checkedRank == nil, "\(name) stands as an exception and has a place")
-            } else {
-                #expect(service.checkedRank != nil, "\(name) writes the history and has no place in the header")
-            }
-        }
-        #expect(Set(Self.unrankedStock.keys).isSubset(of: named), "an exception nobody writes any more")
-        // Calibration: the three forms, across a line break.
-        let probe = "SyncHistory.entry(\n service: .gpodder, x)\nstore.noteChecked(.music)\nvar historyService: SyncHistoryEntry.Service { .iCloud }"
-        #expect(Self.stampedServices(in: probe) == ["gpodder", "music", "iCloud"])
     }
 
     @Test("entry keeps only non-zero counters, in display order")

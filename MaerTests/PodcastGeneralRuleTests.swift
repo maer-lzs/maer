@@ -41,21 +41,9 @@ struct PodcastGeneralRuleTests {
         #expect(asked.message.contains(PodcastGeneralField.newEpisodes.label("off")), "\(asked.message)")
     }
 
-    @Test("A user without a change notices nothing: without a general value the old defaults apply")
-    func nothingChangesWithoutAChoice() throws {
-        // The case sets the absence it measures: the general values an
-        // earlier run or the host left go for the case and come back after.
-        let keys = [AppStorageKeys.podcastInboxModeAll, "podcastAutoDownloadModeAll", "podcastAutoDownloadOnAll",
-                    "podcastAutoDownloadDirectionAll", "podcastAutoDownloadKeepAll", UpNextAuto.generalKey]
-        let standard = UserDefaults.standard
-        let kept = keys.map { standard.object(forKey: $0) }
-        for key in keys { standard.removeObject(forKey: key) }
-        defer {
-            for (key, value) in zip(keys, kept) {
-                if let value { standard.set(value, forKey: key) } else { standard.removeObject(forKey: key) }
-            }
-        }
-        let showId = "rss:unchosen-\(UUID().uuidString)"
+    @Test("A user without a change notices nothing: without a general value the old defaults apply", .ownStores)
+    func nothingChangesWithoutAChoice() {
+        let showId = "rss:unchosen"
         #expect(AppStorageKeys.podcastInboxModeValue(showId) == "all")
         #expect(!PodcastAutoDownload.isEnabled(showId))
         #expect(UpNextAutoChoice.placement(showId) == .off, "new episodes go nowhere until the person chooses")
@@ -63,54 +51,66 @@ struct PodcastGeneralRuleTests {
         #expect(PodcastGeneralField.allCases.allSatisfy { $0.stored(showId) == nil }, "nothing was written")
     }
 
-    @Test("without a change the old defaults apply, also over a general value an earlier run left in the app's store")
-    func nothingChangesOverALeftoverGeneralValue() async throws {
-        try await Leftover.defaults([AppStorageKeys.podcastInboxModeAll: "off"]) { try nothingChangesWithoutAChoice() }
+    @Test("a value chosen for all shows holds for a show without its own, and stands under no show", .ownStores)
+    func nothingChangesOverALeftoverGeneralValue() {
+        let chosen: [(PodcastGeneralField, String)] = [(.newEpisodes, "off"), (.upNext, "top"), (.autoDownload, "on"),
+                                                       (.direction, "inOrder"), (.keepDownloaded, "5"), (.playedTail, "120")]
+        #expect(chosen.map(\.0) == PodcastGeneralField.allCases)
+        for (field, value) in chosen {
+            #expect(field.choices.contains(value), "\(field) offers no \(value)")
+            field.setGeneral(value)
+            #expect(field.general == value, "\(field)")
+            #expect(field.stored("rss:follows") == nil, "\(field)")
+        }
+        #expect(AppStorageKeys.podcastInboxModeValue("rss:follows") == "off")
+        #expect(PodcastAutoDownload.isEnabled("rss:follows") && PodcastAutoDownload.keep("rss:follows") == 5)
+        #expect(UpNextAutoChoice.placement("rss:follows") == .top)
     }
 
-    @Test("New episodes and the direction travel, on/off and count of the automation stay on the device", .needsTheSources)
-    func whatTravels() throws {
+    @Test("New episodes and the direction travel, on/off and count of the automation stay on the device", .ownStores)
+    func whatTravels() {
+        // What the setters of the app write, asked of the catalog that
+        // decides what travels.
+        let show = "rss:own"
+        PodcastAutoDownload.setGeneralEnabled(true)
+        PodcastAutoDownload.setGeneralDirection(.inOrder)
+        PodcastAutoDownload.setGeneralKeep(5)
+        PodcastAutoDownload.setEnabled(show, false)
+        PodcastAutoDownload.setEnabled(show, true)
+        PodcastAutoDownload.setDirection(show, .newest)
+        PodcastAutoDownload.setKeep(show, 1)
+        AppStorageKeys.setPodcastInboxModeGeneral("off")
+        let written = (AppStorageKeys.store.persistentDomain(forName: OwnStores.current?.suite ?? "") ?? [:]).keys
+            .filter { $0.hasPrefix("podcast") }.sorted()
+        let travels = written.filter { key in
+            UserChoiceCatalog.travelingScalars.contains(key) || UserChoiceCatalog.travelingPrefixes.contains { key.hasPrefix($0) }
+        }
+        #expect(travels == ["podcastAutoDownloadDirection.\(show)", "podcastAutoDownloadDirectionAll", AppStorageKeys.podcastInboxModeAll].sorted())
+        let stays = written.filter { key in
+            UserChoiceCatalog.statics[key] == .device || UserChoiceCatalog.prefixes.contains { $0.value == .device && key.hasPrefix($0.key) }
+        }
+        #expect(stays == ["podcastAutoDownload.\(show)", "podcastAutoDownloadKeep.\(show)", "podcastAutoDownloadKeepAll",
+                          "podcastAutoDownloadOnAll", "podcastAutoDownloadSince.\(show)", "podcastAutoDownloadSinceAll"].sorted())
         #expect(UserChoiceCatalog.statics[AppStorageKeys.podcastInboxModeAll] == .travels)
         #expect(UserChoiceCatalog.travelingScalars.contains(AppStorageKeys.podcastInboxModeAll))
         #expect(UserChoiceCatalog.statics["podcastAutoDownloadDirectionAll"] == .travels)
         #expect(UserChoiceCatalog.travelingScalars.contains("podcastAutoDownloadDirectionAll"))
         #expect(UserChoiceCatalog.prefixes["podcastAutoDownloadDirection."] == .travels)
         #expect(UserChoiceCatalog.travelingPrefixes.contains("podcastAutoDownloadDirection."))
-        #expect(!UserChoiceCatalog.travelingScalars.contains("podcastAutoDownloadModeAll"))
-        let helpers = try Self.source("Sources/Views/Podcasts/PodcastHelpers.swift")
-        #expect(helpers.contains("static let generalDirectionKey = \"podcastAutoDownloadDirectionAll\""),
-                "the key the fence names is the key the code writes")
-        // Read, not assumed: the automatism's other keys are named as staying home.
-        for key in ["podcastAutoDownloadModeAll", "podcastAutoDownloadSinceAll",
-                    "podcastAutoDownloadOnAll", "podcastAutoDownloadKeepAll"] {
-            #expect(UserChoiceCatalog.statics[key] == .device, "\(key)")
-            #expect(helpers.contains("\"\(key)\""), "\(key) is the key the code writes")
-        }
-        for prefix in ["podcastAutoDownload.", "podcastAutoDownloadMode.", "podcastAutoDownloadSince.",
-                       "podcastAutoDownloadKeep."] {
-            #expect(UserChoiceCatalog.prefixes[prefix] == .device, "\(prefix)")
-            #expect(helpers.contains("\"\(prefix)\\("), "\(prefix) is the family the code writes")
-        }
+        // The value of the builds before is read, never written.
+        #expect(UserChoiceCatalog.statics["podcastAutoDownloadModeAll"] == .device)
+        #expect(UserChoiceCatalog.prefixes["podcastAutoDownloadMode."] == .device)
+        AppStorageKeys.set("inOrder", for: "podcastAutoDownloadMode.rss:before")
+        #expect(PodcastAutoDownload.storedDirection("rss:before") == .inOrder)
     }
 
-    @Test("D1 and the way back: the podcast tab shows the values for all, the sheet of every show offers „Wie fuer alle“", .needsTheSources)
-    func theSurfacesAreWired() throws {
-        let settings = try Self.source("Sources/Views/SettingsView.swift")
-        let tabs = try #require(settings.range(of: "switch tab {"))
-        let podcasts = try #require(settings.range(of: "case .podcasts:", range: tabs.upperBound..<settings.endIndex))
-        let music = try #require(settings.range(of: "case .music:", range: podcasts.upperBound..<settings.endIndex))
-        #expect(settings[podcasts.upperBound..<music.lowerBound].contains("PodcastGeneralSection()"))
-        let sheet = try Self.source("Sources/Views/Podcasts/PodcastShowSettingsSheet.swift")
-        for field in ["newEpisodes", "upNext", "autoDownload", "direction", "keepDownloaded"] {
-            #expect(sheet.contains("generalPicker(.\(field))"), "\(field) has the way back")
-        }
-        let picker = try #require(functionBody(of: "private func generalPicker(", in: sheet))
-        #expect(picker.contains("Text(\"As for all shows (\\(field.label(field.general)))\").tag(String?.none)"))
-        // At large text a menu picker cut "Wie für alle (Alle)" to a few
-        // letters; both places show the choices as rows there.
-        #expect(picker.contains(".choicesAsRowsWhenLarge()"))
-        let section = try Self.source("Sources/Views/Podcasts/PodcastGeneralSection.swift")
-        #expect(section.contains(".choicesAsRowsWhenLarge()"))
+    /// A field missing in the sheet would leave a show with its own value
+    /// and no way back. When a title counts as played is the value of the
+    /// audiobooks too; no show has its own.
+    @Test("the sheet of a show offers every value for all shows but the one the audiobooks share, each once")
+    func theSheetOffersEveryValue() {
+        let offered = PodcastShowSettingsSheet.arrivals + PodcastShowSettingsSheet.downloads
+        #expect(offered == PodcastGeneralField.allCases.filter { $0 != .playedTail })
     }
 }
 #endif

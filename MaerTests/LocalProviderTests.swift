@@ -35,12 +35,32 @@ struct LocalProviderTests {
         #expect(BookmarkProgressMath.progress(fromStand: [300, 1], duration: 0) == nil)
     }
 
-    @Test("the provider of local files asks the one rule and builds no progress itself", .needsTheSources)
-    func theProviderAsksTheOneRule() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/LocalProvider.swift"), encoding: .utf8))
-        #expect(code.contains("BookmarkProgressMath.progress(fromStand:"), "the provider no longer asks the rule")
-        #expect(!code.contains("BookProgress("), "the provider builds a progress of its own again")
+    @MainActor
+    @Test("the provider of local files answers its progress by the one rule, and none for a title without a stand")
+    func theProviderAsksTheOneRule() async throws {
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let stands = OwnDefaults()
+        defer { stands.remove() }
+        let entries = ["local:half", "local:done", "local:untouched"].map {
+            LocalLibrary.Entry(id: $0, title: $0, author: nil, duration: 600, addedAt: 1,
+                               trackFiles: ["a.m4a"], chapters: [], hasCover: false)
+        }
+        let rows = try await KeyedRowStore<LocalLibrary.Entry>(connection: try folder.database().connection(), table: .localLibrary)
+        _ = try await rows.replaceAll(Dictionary(uniqueKeysWithValues: entries.map { ($0.id, $0) }))
+        let half = [300, 1_700_000_000_000.0, 600], done = [600, 1_700_000_100_000.0, 600]
+        ListeningStore.store("local:half", entry: half, in: stands.defaults)
+        ListeningStore.store("local:done", entry: done, in: stands.defaults)
+        let provider = LocalProvider(library: LocalLibrary(database: folder.database(), audioDir: folder.file("LocalAudio")),
+                                     stands: stands.defaults)
+        let progress = try await provider.fetchAllProgress()
+        #expect(Set(progress.keys) == ["local:half", "local:done"], "\(progress.keys.sorted())")
+        for (id, stand) in [("local:half", half), ("local:done", done)] {
+            let expected = try #require(BookmarkProgressMath.progress(fromStand: stand, duration: 600))
+            let answered = try #require(progress[id])
+            #expect(answered.fraction == expected.fraction && answered.isFinished == expected.isFinished
+                    && answered.currentTime == expected.currentTime && answered.lastUpdate == expected.lastUpdate, "\(id)")
+        }
     }
 }
 #endif

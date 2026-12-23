@@ -35,33 +35,13 @@ struct BackupExclusionTests {
         let stock = CatalogStock(surface: surface, takenAt: 1, entries: [
             CatalogStockEntry(id: "a", title: "a", creator: nil, subjects: ["fiction"],
                               downloads: 1, licenseurl: nil, year: nil)])
-        defer { try? FileManager.default.removeItem(at: CatalogStockStore.fileURL(surface: surface)) }
-        // The directory may carry the mark from an earlier write in this
-        // host; it is taken off first, so only this write can set it.
-        let directory = CatalogStockStore.directory
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        var values = URLResourceValues()
-        values.isExcludedFromBackup = false
-        var unmarked = directory
-        try unmarked.setResourceValues(values)
-        try #require(!BackupExclusion.isMarked(directory), "the mark could not be taken off, the case measures nothing")
-        #expect(CatalogStockStore.shared.save(stock))
-        #expect(BackupExclusion.isMarked(directory), "the stock was written into a directory that goes into backups")
-    }
-
-    @Test("only the one function sets the mark", .needsTheSources)
-    func onlyTheSeamSetsTheMark() {
-        let files = ProjectFileIntegrityTests.sourceTexts()
-        #expect(files.contains { $0.name == "BackupExclusion.swift" }, "der Zaun hat die Naht nicht gelesen")
-        let setters = files.filter { $0.name != "BackupExclusion.swift" }
-            .filter { SyncContractFenceTests.stripped($0.text).contains("isExcludedFromBackup") }
-            .map(\.name)
-        #expect(setters.isEmpty, "a directory is marked past the seam: \(setters)")
-        let callers = files.filter { SyncContractFenceTests.stripped($0.text).contains("BackupExclusion.mark(") }
-            .map(\.name).sorted()
-        // The fourth: the catalogue rows, kept again by the next fetch.
-        #expect(callers == ["CatalogRowStore.swift", "CatalogStockStore.swift", "DownloadManager.swift", "ImageCache.swift"],
-                "the four directories of fetchable data: \(callers)")
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let store = CatalogStockStore(folder: own.url)
+        try #require(!BackupExclusion.isMarked(own.url), "the folder is marked before the write, the case measures nothing")
+        #expect(store.save(stock))
+        #expect(store.load(surface: surface)?.entries == stock.entries, "the precondition: the stock lies in the folder asked")
+        #expect(BackupExclusion.isMarked(own.url), "the stock was written into a directory that goes into backups")
     }
 }
 #endif

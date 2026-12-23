@@ -27,10 +27,12 @@ struct EpisodeShowLookupTests {
         #expect(PodcastShowSources.show(forEpisodeId: "abspod:ab:1", subscribed: { _ in nil }, absShows: shows)?.id == "abspod:ab")
     }
 
-    @Test("the rule reads the show from the id before it searches episodes", .needsTheSources)
-    func theIdIsReadFirst() throws {
-        let sources = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/PodcastShowSources.swift"))
-        #expect(sources.contains("if let named = absShows.first(where: { id.hasPrefix($0.id + \":\") }) { return named }"))
+    @Test("the show is found by the id alone, also for an episode its list does not hold; an unknown show is none")
+    func theIdIsReadFirst() {
+        let shows = [show("b", episodes: ["1"]), show("a", episodes: [])]
+        let found = PodcastShowSources.show(forEpisodeId: "abspod:a:9", subscribed: { _ in nil }, absShows: shows)
+        #expect(found?.id == "abspod:a", "the episodes were searched instead of the id read")
+        #expect(PodcastShowSources.show(forEpisodeId: "abspod:c:1", subscribed: { _ in nil }, absShows: shows) == nil)
     }
 }
 #endif

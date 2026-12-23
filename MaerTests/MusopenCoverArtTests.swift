@@ -5,7 +5,9 @@
 
 #if canImport(Testing)
 import Foundation
+import OSLog
 import Testing
+import UIKit
 @testable import Maer
 
 /// The drawn cover of a Musopen recording: a field whose colour belongs to
@@ -96,23 +98,71 @@ struct MusopenCoverArtTests {
         #expect(!MusopenCoverArt.applies(to: FreeCatalog.archivePrefix + "x"))
     }
 
-    @Test("the drawn cover is drawn in one place and comes by its address everywhere; its text fits the picture", .needsTheSources)
-    func oneCover() throws {
-        func source(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(
-                try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
+    @Test("a recording's cover is the drawn address of its title and composer, and no other source gets one")
+    func theAddressIsDrawn() throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let provider = FreeCatalogProvider(ablage: Ablage(directory: own.url))
+        let item = try #require(provider.remember(recording: MusopenSourceTests.recording))
+        let drawn = try #require(provider.coverURL(forItemId: item.id).flatMap(DrawnCover.parts(of:)), "a recording has no drawn cover")
+        #expect(drawn.title == item.title && drawn.composer == item.author)
+        let work = try #require(provider.remember(gutenberg: GutenbergMusicTests.book(900_123)))
+        #expect(provider.coverURL(forItemId: work.id).flatMap(DrawnCover.parts(of:)) == nil)
+    }
+
+    /// A long work shrinks to the picture: broken off, two works that differ
+    /// only in their last word would have the same cover.
+    @Test("the drawing carries the composer and the whole work, however long")
+    func theDrawingCarriesItsText() throws {
+        func drawn(_ title: String, _ composer: String?) throws -> Data {
+            try #require(DrawnCoverRenderer.jpeg(for: DrawnCover.url(title: title, composer: composer)))
         }
-        let cover = try source("Sources/Views/Music/MusopenViews.swift")
-        #expect(cover.contains("struct MusopenCover: View"))
-        #expect(cover.contains(".minimumScaleFactor("), "the cover's text breaks off instead of fitting")
-        #expect(cover.contains("LinearGradient(colors: art.stops.map(colour), startPoint: .topLeading, endPoint: .bottomTrailing)"),
-                "the cover draws no diagonal round the colour circle")
-        #expect(cover.contains(".foregroundStyle(art.darkText ? colour(MusopenCoverArt.darkText) : .white)"),
-                "the text does not follow the lightness under it")
-        #expect(cover.contains("MusopenCoverArt.initial(composer: lines.composer, title: lines.work)"),
-                "the cover carries no initial")
-        // One place draws it: the renderer behind the drawn address. No view
-        // decides by itself which recording gets the drawing.
+        #expect(try drawn("Ballade", "Chopin") == drawn("Ballade", "Chopin"), "the precondition: one cover, one picture")
+        // Two names of one family share the colours and the initial.
+        #expect(MusopenCoverArt.art(composer: "Mozart") == MusopenCoverArt.art(composer: "Wolfgang Amadeus Mozart"))
+        #expect(try drawn("Ballade", "Mozart") != drawn("Ballade", "Wolfgang Amadeus Mozart"), "the composer is not on the cover")
+        let long = String(repeating: "Symphony in C minor, ", count: 6)
+        #expect(try drawn(long + "one", "Chopin") != drawn(long + "two", "Chopin"), "a long work breaks off")
+    }
+
+    /// The rendered cover in grey, 0 to 1, row by row from the top.
+    private static func grey(_ title: String, _ composer: String?) throws -> [Double] {
+        let data = try #require(DrawnCoverRenderer.jpeg(for: DrawnCover.url(title: title, composer: composer)))
+        let picture = try #require(UIImage(data: data)?.cgImage)
+        let side = Int(DrawnCoverRenderer.side)
+        let context = try #require(CGContext(data: nil, width: side, height: side, bitsPerComponent: 8, bytesPerRow: side,
+                                             space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.none.rawValue))
+        context.draw(picture, in: CGRect(x: 0, y: 0, width: side, height: side))
+        let bytes = try #require(context.data).assumingMemoryBound(to: UInt8.self)
+        return (0..<side * side).map { Double(bytes[$0]) / 255 }
+    }
+
+    @Test("the text is dark on a light field and light on a dark one", arguments: [true, false])
+    func theTextStandsOutFromItsField(light: Bool) throws {
+        let composer = try #require(Self.composers.first { MusopenCoverArt.art(composer: $0).darkText == light })
+        let field = try Self.grey("", composer), written = try Self.grey("IIII", composer)
+        // Only what clearly changed; the noise of the JPEG along the edges
+        // may fall the other way.
+        let changes = zip(field, written).map { $1 - $0 }.filter { abs($0) > 0.2 }
+        #expect(changes.count > 100, "\(composer): no text to be seen")
+        let wrong = changes.count { light ? $0 > 0 : $0 < 0 }
+        #expect(wrong * 50 < changes.count, "\(composer): the text has the brightness of its field")
+    }
+
+    /// Without a composer the initial comes from the work, and the colours
+    /// stay the same.
+    @Test("the initial stands large in the lower corner")
+    func theInitialIsDrawn() throws {
+        let side = Int(DrawnCoverRenderer.side)
+        let one = try Self.grey("I", nil), other = try Self.grey("M", nil)
+        let changed = (side * 6 / 10..<side).flatMap { y in (side * 6 / 10..<side).map { y * side + $0 } }
+            .filter { abs(one[$0] - other[$0]) > 0.05 }
+        #expect(changed.count > 100, "the lower corner shows no initial")
+    }
+
+    @Test("the drawn cover is drawn in one place: the renderer behind its address", .needsTheSources)
+    func oneCover() throws {
+        // No view decides by itself which recording gets the drawing.
         var drawers: [String] = []
         for file in ProjectFileIntegrityTests.sourceFiles() {
             let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
@@ -120,28 +170,21 @@ struct MusopenCoverArtTests {
             if count > 0 { drawers.append("\(file.lastPathComponent): \(count)") }
         }
         #expect(drawers == ["MusopenViews.swift: 1"], "a view draws the cover itself: \(drawers)")
-        #expect(cover.contains("ImageRenderer(content: MusopenCover(title: parts.title, composer: parts.composer)"))
-        #expect(try source("Sources/Networking/Artwork.swift").contains("guard let data = DrawnCoverRenderer.jpeg(for: url)"),
-                "the door of the covers does not draw a drawn address")
-        #expect(try source("Sources/Providers/FreeCatalogProvider.swift")
-            .contains("return DrawnCover.url(title: meta.title ?? \"\", composer: meta.authorName)"),
-                "a recording's cover address is not the drawn one")
     }
 
-    /// A drawn cover the renderer gives no image for says so before the
-    /// door throws: the callers swallow the throw, and without a line the
-    /// missing cover had no trace. Read at the source, because the renderer
-    /// has no seam for a failure; the limit, named.
-    @Test("a drawn cover that does not render leaves a line with its title", .needsTheSources)
-    func aCoverThatDoesNotRenderSaysSo() throws {
-        let door = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/Artwork.swift"))
-        let start = try #require(door.range(of: "guard let data = DrawnCoverRenderer.jpeg(for: url) else {"),
-                                 "the door does not hold the render in its own branch")
-        let branch = door[start.upperBound...].prefix(400)
-        let line = try #require(branch.range(of: "Logger.library.error(\"COVER drawn not rendered: title=\\(parts.title"),
-                                "the branch writes no line")
-        let throwing = try #require(branch.range(of: "throw URLError(.cannotDecodeContentData)"))
-        #expect(line.lowerBound < throwing.lowerBound, "the line comes after the throw")
+    /// The callers swallow the throw; without a line the missing cover had
+    /// no trace.
+    @Test("a drawn cover that does not render throws and leaves a line with its title")
+    func aCoverThatDoesNotRenderSaysSo() async throws {
+        let title = "Unrendered \(UUID().uuidString)"
+        let since = Date()
+        await #expect(throws: URLError.self) {
+            _ = try await Artwork.bytes(from: DrawnCover.url(title: title, composer: nil), draw: { _ in nil })
+        }
+        let store = try OSLogStore(scope: .currentProcessIdentifier)
+        let lines = try store.getEntries(at: store.position(date: since)).compactMap { $0 as? OSLogEntryLog }
+            .filter { $0.subsystem == AppLogSubsystem.value && $0.composedMessage == "COVER drawn not rendered: title=\(title)" }
+        #expect(lines.count == 1 && lines.first?.level == .error, "the missing cover leaves no trace")
     }
 
     /// Every rule of the drawn cover has a caller in the app: a rule nobody

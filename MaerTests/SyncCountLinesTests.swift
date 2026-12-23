@@ -12,57 +12,21 @@ import Testing
 /// it. "Up", "down", "in" and "out" read as moving a row in a list ("Position
 /// hoch", "vers le haut"); sent and received do not.
 struct SyncCountLinesTests {
-    static let keys = ["%lld positions sent", "%lld positions received",
-                       "%lld subscriptions sent", "%lld subscriptions received"]
-    static let gone = ["%lld positions up", "%lld positions down", "%lld positions in",
-                       "%lld positions out", "%lld subscriptions up", "%lld subscriptions down"]
-
-    @Test("the six counters of the sync history and of gpodder take sent and received", .needsTheSources)
-    func theCountersTakeSentAndReceived() throws {
-        func code(_ path: String) throws -> String { try SourceTree.text(SourceTree.root.appendingPathComponent(path)) }
-        let history = try code("Sources/Views/SyncHistoryView.swift")
-        for line in ["\"\\(counter.value) subscriptions sent\"", "\"\\(counter.value) subscriptions received\"",
-                     "\"\\(counter.value) positions sent\"", "\"\\(counter.value) positions received\""] {
-            #expect(history.contains(line), "the sync history lacks \(line)")
-        }
-        // The report builds its line once, beside the report (`countsLine`).
-        let gpodder = try code("Sources/Networking/GPodderSync.swift")
-        #expect(gpodder.components(separatedBy: "\"\\(historyPulled) positions received\"").count - 1 == 1)
-        #expect(gpodder.components(separatedBy: "\"\\(historyPushed) positions sent\"").count - 1 == 1)
-    }
-
-    @Test("the old keys are gone, the new ones carry a comment", .needsTheSources)
-    func theCatalogCarriesTheNewKeys() throws {
-        let url = SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings")
-        let strings = (try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])?["strings"] as? [String: Any] ?? [:]
-        for key in Self.gone { #expect(strings[key] == nil, "still in the catalog: \(key)") }
-        for key in Self.keys {
-            let comment = (strings[key] as? [String: Any])?["comment"] as? String ?? ""
-            #expect(!comment.isEmpty, "no comment for translators: \(key)")
-        }
-    }
-
-    /// "A state without a moment" read as an instant in time, not as the
-    /// time a state was recorded; a timestamp is that. French says
-    /// horodatage for it; "le moment de leur enregistrement", when they
-    /// were recorded, stays (read by a native speaker).
-    @Test("the two import explanations say timestamp, French horodatage", .needsTheSources)
-    func theImportSaysTimestamp() throws {
-        let sheet = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/Podcasts/ForeignImportSheet.swift"))
-        #expect(sheet.contains("A state without a timestamp only fills gaps"))
-        #expect(sheet.contains("An episode marked played by hand carries no timestamp"))
-        let values = try CatalogValues.all().filter { $0.catalog == "Localizable" && ($0.key.hasPrefix("A plain OPML carries subscriptions only.") || $0.key.hasPrefix("AntennaPod's database carries")) }
-        #expect(!values.contains { $0.key.contains("moment") }, "a key still says moment")
-        let french = values.filter { $0.language == "fr" }
-        #expect(french.count == 2 && french.allSatisfy { $0.text.contains("horodatage") && !$0.text.contains("sans moment") && !$0.text.contains("aucun moment") }, "\(french.map(\.text))")
-    }
-
-    @Test("the import names what it could not place as having no matching episode", .needsTheSources)
-    func theImportSaysNoMatchingEpisode() throws {
-        let sheet = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/Podcasts/ForeignImportSheet.swift"))
-        #expect(sheet.contains("Text(\"No matching episode: \\(r.unmatched.count)\")"))
-        let catalog = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
-        #expect(!catalog.contains("\"Not matched to any episode: %lld\""), "the old key is still in the catalog")
+    /// Each line takes the sentence of its own counter, in the language the
+    /// tests run in; what the sentences say per language is held below and
+    /// by `SyncWordFenceTests` over the catalog.
+    @Test("the page of the history and the report of gpodder say sent for what went out and received for what came")
+    func theCountersTakeSentAndReceived() {
+        let page = SyncHistoryView.summary([.init(key: .subscriptionsUp, value: 2), .init(key: .subscriptionsDown, value: 3),
+                                            .init(key: .positionsUp, value: 4), .init(key: .positionsDown, value: 5)])
+        #expect(page == [String(localized: "\(2) subscriptions sent"), String(localized: "\(3) subscriptions received"),
+                         String(localized: "\(4) positions sent"), String(localized: "\(5) positions received")].joined(separator: ", "))
+        var report = GPodderSync.Report()
+        report.historyPulled = 6
+        #expect(report.countsLine == String(localized: "\(6) positions received"))
+        report.historyPulled = 0
+        report.historyPushed = 7
+        #expect(report.countsLine == String(localized: "\(7) positions sent"))
     }
 
     private func localized(_ resource: LocalizedStringResource, _ language: String) -> String {

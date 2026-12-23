@@ -14,7 +14,8 @@ import Security
 /// service AND to Apple's iCloud keychain. Now the way is the carrier
 /// factories' question (a service access, else the switch), and the sign-in
 /// and the sign-out rewrite what is held so no twin stays on the way that
-/// is no longer taken. Measured on the real keychain of the test host.
+/// is no longer taken. Each case has a keychain and settings of its own.
+@Suite(.ownStores)
 struct FeedAuthWayTests {
     /// Every item under an account across both worlds, each with whether
     /// it travels (the `synchronizable` attribute). Two entries are the
@@ -28,9 +29,8 @@ struct FeedAuthWayTests {
             kSecReturnAttributes as String: true,
             kSecMatchLimit as String: kSecMatchLimitAll
         ]
-        var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess,
-              let items = result as? [[String: Any]] else { return [] }
+        let answer = KeychainCalls.current.copy(query as CFDictionary)
+        guard answer.status == errSecSuccess, let items = answer.result as? [[String: Any]] else { return [] }
         return items.map { attrs in
             if let flag = attrs[kSecAttrSynchronizable as String] as? Bool { return flag }
             return (attrs[kSecAttrSynchronizable as String] as? Int) == 1
@@ -48,8 +48,7 @@ struct FeedAuthWayTests {
     /// where it was, and the same place is updated, never doubled.
     @Test("save establishes the new place before it clears the old one; a failed add leaves the old entry in place")
     func saveMovesAndNeverLoses() {
-        let key = "test.way.\(UUID().uuidString)"
-        defer { KeychainStore.delete(forKey: key) }
+        let key = "test.way"
         #expect(KeychainStore.save("v1", forKey: key, synchronizable: true))
         #expect(places(account: key) == [true], "the precondition: one item, travelling")
 
@@ -94,38 +93,18 @@ struct FeedAuthWayTests {
         #expect(none == (0, 0) && calls == 0, "a keychain that could not be listed is left alone")
     }
 
-    /// The whole way on the real keychain: with the switch on and no
+    /// The whole way: with the switch on and no
     /// service a credential travels; the sign-in rewrites it as local and
     /// writes new ones local; the sign-out brings them back to Apple. The
     /// moments are never touched.
     @Test("sign-in rewrites the credentials as local, sign-out back to Apple; no moment is lost") @MainActor
     func signInAndSignOutRewriteTheCredentials() throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
-        #expect(AppStorageKeys.syncAcrossDevicesEnabled, "ohne den Schalter misst der Fall nichts")
-        // The host's own service access, if any, is put back afterwards.
-        let heldURL = AppStorageKeys.maerSyncURLValue, heldOwner = AppStorageKeys.maerSyncOwnerValue
-        let heldToken = AppStorageKeys.maerSyncTokenRead.secret?.reveal() ?? ""
-        // The case measures from no service access: the host's goes for the
-        // case and comes back whole after it.
-        let hostAccess = MaerSyncAccessStand()
-        hostAccess.clear()
-        defer { hostAccess.putBack() }
-        let suiteName = "feed-auth-way-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        let run = UUID().uuidString.prefix(8)
-        let first = "way-\(run)-first", second = "way-\(run)-second"
-        defer {
-            PodcastFeedAuth.remove(feedKey: first)
-            PodcastFeedAuth.remove(feedKey: second)
-            AppStorageKeys.maerSyncURLValue = heldURL
-            AppStorageKeys.maerSyncOwnerValue = heldOwner
-            AppStorageKeys.setMaerSyncToken(heldToken)
-            // The one item of the access a sign-in here wrote goes too.
-            AppStorageKeys.setMaerSyncAccess(nil)
-            MaerSyncCarriers.session.reloadAccess()
-            defaults.removePersistentDomain(forName: suiteName)
-        }
+        let defaults = AppStorageKeys.store
+        defaults.set(true, forKey: AppStorageKeys.podcastICloudSync)
+        try #require(AppStorageKeys.syncAcrossDevicesEnabled, "the precondition: the switch is on")
+        // The app's one session read the access of this case.
+        defer { MaerSyncCarriers.session.reloadAccess() }
+        let first = "way-first", second = "way-second"
 
         // Without a service: the credential travels over Apple.
         PodcastFeedAuth.set(feedKey: first, user: "u1", password: "p1", now: Date(timeIntervalSince1970: 1_700_000_000), defaults: defaults)
@@ -150,44 +129,16 @@ struct FeedAuthWayTests {
 
         // The third edge, the switch: off takes them out of the iCloud
         // keychain, on brings them back, and with a service on leaves them local.
-        UserDefaults.standard.set(false, forKey: AppStorageKeys.podcastICloudSync)
+        defaults.set(false, forKey: AppStorageKeys.podcastICloudSync)
         PodcastFeedAuth.rewriteAll(by: "switch")
         #expect(travels(feedKey: first) == false && travels(feedKey: second) == false, "switch off: local")
-        UserDefaults.standard.set(true, forKey: AppStorageKeys.podcastICloudSync)
+        defaults.set(true, forKey: AppStorageKeys.podcastICloudSync)
         PodcastFeedAuth.rewriteAll(by: "switch")
         #expect(travels(feedKey: first) == true && travels(feedKey: second) == true, "switch on without a service: travelling")
         MaerSyncSignIn.store(MaerSyncAccess(baseURL: URL(string: "https://sync.example.test")!, token: "probe-token"), owner: "probe")
-        UserDefaults.standard.set(false, forKey: AppStorageKeys.podcastICloudSync)
-        UserDefaults.standard.set(true, forKey: AppStorageKeys.podcastICloudSync)
         PodcastFeedAuth.rewriteAll(by: "switch")
         #expect(travels(feedKey: first) == false && travels(feedKey: second) == false, "switch on with a service: local")
         MaerSyncSignIn.signOut()
-    }
-
-    @Test("sign-in and sign-out rewrite the credentials, also over a service access an earlier run left in the app's store") @MainActor
-    func rewriteOverALeftoverAccess() async throws {
-        try await Leftover.maerSyncAccess { try signInAndSignOutRewriteTheCredentials() }
-    }
-
-    /// The three occasions call the rewrite, named: a fence over the two
-    /// files, so a sign-in, a sign-out or a switch that forgets the rewrite
-    /// is red here and not only on a device with old twins.
-    @Test("sign-in, sign-out and the switch call the rewrite, each by name", .needsTheSources)
-    func allThreeOccasionsCallTheRewrite() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        func code(_ file: URL) throws -> String {
-            try SourceTree.text(file)
-                .split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
-        }
-        let signIn = try code(root.appendingPathComponent("Sources/Networking/MaerSyncSignIn.swift"))
-        #expect(signIn.contains("PodcastFeedAuth.rewriteAll(by: \"sign-in\")"), "the sign-in does not rewrite")
-        #expect(signIn.contains("PodcastFeedAuth.rewriteAll(by: \"sign-out\")"), "the sign-out does not rewrite")
-        let settings = try code(root.appendingPathComponent("Sources/Views/SettingsView.swift"))
-        #expect(settings.contains("PodcastFeedAuth.rewriteAll(by: \"switch\")"), "the switch does not rewrite")
-        // The three names are the whole set: a fourth caller would be an
-        // occasion this fence has not thought about.
-        let all = try ProjectFileIntegrityTests.sourceFiles().map { try code($0) }.joined(separator: "\n")
-        #expect(all.components(separatedBy: "PodcastFeedAuth.rewriteAll(by:").count - 1 == 3, "exactly three occasions rewrite")
     }
 }
 #endif

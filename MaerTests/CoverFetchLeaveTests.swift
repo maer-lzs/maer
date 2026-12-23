@@ -40,25 +40,32 @@ struct CoverFetchLeaveTests {
     @Test("a tile that waits alone and leaves cancels the fetch", .timeLimit(.minutes(1)))
     func theOnlyTileThatLeavesCancelsTheFetch() async throws {
         let address = url()
-        let started = ContinuousClock.now
-        let tile = Task { @MainActor in await CoverFetchCoalescer.fetch(address, work: slow(.seconds(3))) }
+        // Without a cancellation this fetch outlasts the limit of the case.
+        let tile = Task { @MainActor in await CoverFetchCoalescer.fetch(address, work: slow(.seconds(3_600))) }
         // The tile has entered its flight, then it leaves.
         while CoverFetchCoalescer.waiting(for: address) < 1 { await Task.yield() }
         tile.cancel()
         let answer = await tile.value
         #expect(name(answer) == "unanswered", "the fetch ran on for a tile that left: \(name(answer))")
-        #expect(ContinuousClock.now - started < .seconds(2), "the tile that left waited for the whole fetch")
     }
 
     @Test("two tiles share the fetch, one leaves: the other gets the answer", .timeLimit(.minutes(1)))
     func aSharedFetchGoesOnWhileATileWaits() async throws {
         let address = url()
-        let left = Task { @MainActor in await CoverFetchCoalescer.fetch(address, work: slow(.milliseconds(300))) }
+        // The fetch ends when the case says so, and says whether it was cancelled until then.
+        let server = CoalescedFlightsTests.Stand()
+        let work: @MainActor () async -> Artwork.Fetched = {
+            await server.work()
+            return Task.isCancelled ? .unanswered : .absent
+        }
+        let left = Task { @MainActor in await CoverFetchCoalescer.fetch(address, work: work) }
         // The first tile's flight stands, so the second joins it; then both wait on it.
         while CoverFetchCoalescer.waiting(for: address) < 1 { await Task.yield() }
-        let visible = Task { @MainActor in await CoverFetchCoalescer.fetch(address, work: slow(.milliseconds(300))) }
+        let visible = Task { @MainActor in await CoverFetchCoalescer.fetch(address, work: work) }
         while CoverFetchCoalescer.waiting(for: address) < 2 { await Task.yield() }
         left.cancel()
+        while CoverFetchCoalescer.waiting(for: address) == 2 { await Task.yield() }
+        await server.open()
         #expect(name(await visible.value) == "absent", "the visible tile got the answer of the one that left")
         _ = await left.value
     }

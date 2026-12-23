@@ -181,12 +181,14 @@ struct SearchRankingTests {
         #expect(SearchScope.initial(for: .home) == .library)
     }
 
-    @Test("the search timeout returns the fast result and nil for the slow one")
+    // The limit of a quick source is far away, the slow source ends only by
+    // its cancellation: no case hangs on the pace of the machine.
+    @Test("the search timeout returns the fast result and nil for the slow one", .timeLimit(.minutes(1)))
     func timeout() async {
-        let fast = await withSearchTimeout(.milliseconds(500)) { 42 }
+        let fast = await withSearchTimeout(.seconds(60)) { 42 }
         #expect(fast == 42)
         let slow: Int? = await withSearchTimeout(.milliseconds(50)) {
-            try await Task.sleep(for: .seconds(2))
+            try await Task.sleep(for: .seconds(3_600))
             return 1
         }
         #expect(slow == nil)
@@ -196,20 +198,20 @@ struct SearchRankingTests {
 
     @Test("a source that throws says it failed, not that it ran out of time")
     func aThrowingSourceSaysItFailed() async {
-        let outcome: SearchOutcome<Int> = await searchOutcome(within: .milliseconds(500)) { throw Refused() }
+        let outcome: SearchOutcome<Int> = await searchOutcome(within: .seconds(60)) { throw Refused() }
         if case .failed = outcome {} else { Issue.record("\(outcome)") }
     }
 
     @Test("a quick source gives its hits")
     func aQuickSourceGivesItsHits() async {
-        let outcome = await searchOutcome(within: .milliseconds(500)) { 42 }
+        let outcome = await searchOutcome(within: .seconds(60)) { 42 }
         if case .hits(let value) = outcome { #expect(value == 42) } else { Issue.record("\(outcome)") }
     }
 
-    @Test("a slow source says it ran out of time")
+    @Test("a slow source says it ran out of time", .timeLimit(.minutes(1)))
     func aSlowSourceSaysItTimedOut() async {
         let outcome: SearchOutcome<Int> = await searchOutcome(within: .milliseconds(50)) {
-            try await Task.sleep(for: .seconds(2))
+            try await Task.sleep(for: .seconds(3_600))
             return 1
         }
         if case .timedOut = outcome {} else { Issue.record("\(outcome)") }
@@ -221,10 +223,8 @@ struct SearchRankingTests {
 struct GlobalSearchModelTests {
     private struct MockProvider: SearchableProvider {
         let results: [SearchResult]
-        var delay: Duration = .zero
         var fails = false
         func search(query: String) async throws -> [SearchResult] {
-            if delay > .zero { try await Task.sleep(for: delay) }
             if fails { throw NSError(domain: "mock", code: 1) }
             return results
         }
@@ -237,18 +237,10 @@ struct GlobalSearchModelTests {
         return model
     }
 
-    /// The suite must be green TWICE in a row: a deadline of 3 s
-    /// makes the green depend on load. In the second run on
-    /// the same simulator the cases took 4.2 s and went red without
-    /// anything being broken. The loop stops as soon as the condition
-    /// holds; a generous deadline costs time only in the failure case and
-    /// says the same thing there.
-    private func waitUntil(_ deadline: Duration = .seconds(20),
-                           _ condition: @MainActor () -> Bool) async {
-        let start = ContinuousClock.now
-        while !condition(), ContinuousClock.now - start < deadline {
-            try? await Task.sleep(for: .milliseconds(20))
-        }
+    /// A generous deadline, so a busy machine turns nothing red; past it the
+    /// wait itself records an issue at its caller.
+    private func waitUntil(sourceLocation: SourceLocation = #_sourceLocation, _ condition: @MainActor () -> Bool) async {
+        await eventually("the search has its answer", within: .seconds(20), sourceLocation: sourceLocation) { condition() }
     }
 
     @Test("results aggregate across providers + catalog, ranked by the active tab")
@@ -297,24 +289,35 @@ struct GlobalSearchModelTests {
 
     @Test("new input cancels the previous run — only the latest results land")
     func cancelOnNewInput() async throws {
-        let slow = MockProvider(results: [SearchResult(id: "hit", kind: .book, title: "Hit")],
-                                delay: .milliseconds(250))
-        let model = makeModel(providers: [slow])
+        let held = CoalescedFlightsTests.Stand()
+        let model = makeModel(providers: [HoldsTheFirst(held: held)])
         model.query = "first"
         model.queryChanged(activeTab: .home)
         let first = model.runTask
-        // Supersede before the slow provider answers: the first run's task is
+        await eventually("the first search asks its source") { await held.runs == 1 }
+        // Superseded while its source is asked: the first run's task is
         // cancelled and must never publish late.
         model.query = "second"
         model.queryChanged(activeTab: .home)
         await waitUntil { !model.isSearching && !model.sections.isEmpty }
-        // The first run has ended, landing what it (wrongly) would; then check
-        // stability: exactly ONE section with ONE hit. A late publish from the
-        // cancelled run would double the results or flip isSearching back.
+        #expect(model.sections.first?.results.map(\.id) == ["second"])
+        // Now the first source answers, and the first run ends, landing what
+        // it (wrongly) would.
+        await held.open()
         try await TaskWait.required(first, "the first run's task")
         #expect(model.sections.count == 1)
-        #expect(model.sections.first?.results.map(\.id) == ["hit"])
+        #expect(model.sections.first?.results.map(\.id) == ["second"], "the superseded search landed late")
         #expect(!model.isSearching)
+    }
+
+    /// Answers with the query itself; the search for "first" waits until the
+    /// case opens it, also when it was cancelled meanwhile.
+    private struct HoldsTheFirst: SearchableProvider {
+        let held: CoalescedFlightsTests.Stand
+        func search(query: String) async throws -> [SearchResult] {
+            if query == "first" { await held.work() }
+            return [SearchResult(id: query, kind: .book, title: query)]
+        }
     }
 
     @Test("every source failing is a visible state, never a silent empty list")

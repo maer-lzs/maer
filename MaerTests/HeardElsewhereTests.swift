@@ -108,50 +108,143 @@ struct HeardElsewhereTests {
         #expect(queue.contains(other), "a book no answer held unfinished was taken out")
     }
 
-    @Test("only a server answer moves the library's kept set; leaving a server forgets this run's answer too", .needsTheSources)
-    func onlyAnAnswerMovesTheKeptSet() throws {
-        let text = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(
-            "Sources/ViewModels/LibraryViewModel.swift"), encoding: .utf8))
-        let rebuild = try #require(functionBody(of: "private func rebuild(items: [LibraryItem], progress: [String: BookProgress]) async {", in: text))
-        #expect(!rebuild.contains(".adopt(") && !rebuild.contains("newlyFinished("),
-                "a rebuild from the cache, from known progress or without a source moves the kept set")
-        #expect(text.components(separatedBy: "noteServerAnswer(").count - 1 == 3, "the declaration and the two answers")
-        #expect(text.contains("if let fetchedProgress { noteServerAnswer(fetchedProgress) }"),
-                "the load asks with what it knows instead of what the server answered")
-        let refresh = try #require(functionBody(of: "func refreshProgress() async {", in: text))
-        #expect(refresh.contains("noteServerAnswer(progress)"))
-        let forget = try #require(functionBody(of: "func forgetHeldUnfinished() {", in: text))
-        #expect(forget.contains("answeredProgress = [:]"), "the run's answer of the former server stays the baseline")
-        // The baseline of a comparison is what an answer said and what this
-        // device wrote, never the disk cache, which knows no account.
-        let answer = try #require(functionBody(of: "func noteServerAnswer(_ progress: [String: BookProgress]) {", in: text))
-        #expect(answer.contains("before: answeredProgress") && !answer.contains("before: lastProgress"),
-                "an answer compares with what the cache laid down")
-        #expect(text.components(separatedBy: "answeredProgress = ").count - 1 == 2
-                && text.components(separatedBy: "answeredProgress[itemId] = ").count - 1 == 1,
-                "the baseline is set past an answer, a local write and the leave of a server")
-        let cached = try #require(functionBody(of: "func showCachedLibraryIfAvailable() async {", in: text))
-        #expect(!cached.contains("answeredProgress"), "the cached render sets the baseline")
-        let provider = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(
-            "Sources/Providers/ABSPodcastProvider.swift"), encoding: .utf8))
-        let sets = try #require(functionBody(of: "func forgetServerSets() {", in: provider))
-        #expect(sets.contains("episodeProgress = [:]"), "the run's episode progress of the former server stays the baseline")
+    /// A library with one book in Up Next, and the set an earlier run kept.
+    private struct OwnLibrary {
+        static let book = "held-book"
+        static let started = [book: HeardElsewhereTests.progress(0.5)]
+        static let finished = [book: HeardElsewhereTests.progress(1, finished: true)]
+        let provider = MockProvider()
+        let queue = PlayQueue(isPlayable: { _ in true })
+        let held: HeldUnfinished
+        let model: LibraryViewModel
+
+        init(_ database: MaerDatabase) {
+            held = HeldUnfinished(database: database, kind: .books)
+            provider.items = [ABSServerSwitchTests.Server.book(Self.book)]
+            model = LibraryViewModel(provider: provider, database: database, upNext: queue, heldUnfinished: held)
+            queue.playLast(Self.book)
+        }
+    }
+
+    @Test("each answer of the server is compared with the one before it, from a load as from a refresh", .ownStores, arguments: [false, true])
+    func everyAnswerIsTheNextBaseline(byRefresh: Bool) async {
+        let own = OwnLibrary(OwnDatabase.make())
+        own.provider.progress = OwnLibrary.started
+        await own.model.loadLibrary()
+        #expect(own.queue.contains(OwnLibrary.book), "the first answer took a started book out")
+        #expect(own.held.held == [OwnLibrary.book], "the answer did not move the kept set")
+        own.provider.progress = OwnLibrary.finished
+        if byRefresh { await own.model.refreshProgress() } else { await own.model.loadLibrary() }
+        #expect(!own.queue.contains(OwnLibrary.book), "a book finished elsewhere stayed in Up Next")
+        #expect(own.held.held.isEmpty)
+    }
+
+    @Test("a load whose progress did not arrive is no answer: the kept set stands", .ownStores)
+    func aFailedReadIsNoAnswer() async {
+        let own = OwnLibrary(OwnDatabase.make())
+        _ = own.held.adopt(before: [:], after: OwnLibrary.started)
+        own.provider.failProgress = true
+        await own.model.loadLibrary()
+        #expect(own.model.entries.contains { $0.id == OwnLibrary.book }, "the precondition: the load brought the book")
+        #expect(own.held.held == [OwnLibrary.book], "a failed read emptied the kept set")
+        own.provider.failProgress = false
+        own.provider.progress = OwnLibrary.finished
+        await own.model.refreshProgress()
+        #expect(!own.queue.contains(OwnLibrary.book), "the first real answer had nothing to compare with")
+    }
+
+    /// The disk cache knows no account: what it shows is no answer.
+    @Test("the library shown from the disk cache is no baseline and moves no kept set", .ownStores)
+    func theCacheIsNoBaseline() async throws {
+        let database = OwnDatabase.make()
+        let rows = try await LibraryRowStore(connection: try database.connection())
+        _ = try await rows.replaceAll(LibraryDiskCache(items: [ABSServerSwitchTests.Server.book(OwnLibrary.book)],
+                                                       progress: OwnLibrary.started))
+        let own = OwnLibrary(database)
+        await own.model.showCachedLibraryIfAvailable()
+        #expect(own.model.entries.first { $0.id == OwnLibrary.book }?.progress?.fraction == 0.5,
+                "the precondition: the cache showed the started book")
+        #expect(own.held.held.isEmpty, "the cached render moved the kept set")
+        own.model.noteServerAnswer(OwnLibrary.finished)
+        #expect(own.queue.contains(OwnLibrary.book), "the first answer compared with what the cache laid down")
+    }
+
+    @Test("a book finished on this device and put back stays when the server's answer says the same", .ownStores)
+    func aLocalWriteIsTheBaseline() async {
+        let own = OwnLibrary(OwnDatabase.make())
+        own.provider.progress = OwnLibrary.started
+        await own.model.loadLibrary()
+        own.model.noteLocalProgress(itemId: OwnLibrary.book, currentTime: 1_000, duration: 1_000, isFinished: true)
+        own.model.noteServerAnswer(OwnLibrary.finished)
+        #expect(own.queue.contains(OwnLibrary.book), "the server's echo of this device's mark took the book out")
+    }
+
+    @Test("a left server's answer is no baseline for the next one", .ownStores)
+    func aLeftServersAnswerIsNoBaseline() async {
+        let own = OwnLibrary(OwnDatabase.make())
+        own.provider.progress = OwnLibrary.started
+        await own.model.loadLibrary()
+        own.model.forgetHeldUnfinished()
+        own.model.noteServerAnswer(OwnLibrary.finished)
+        #expect(own.queue.contains(OwnLibrary.book), "the next server's first answer compared with the former server's")
+    }
+
+    @Test("an episode finished on the server leaves Up Next; after the server left, the next one's first answer takes nothing out",
+          .ownStores, arguments: [false, true])
+    func theEpisodesOfALeftServerAreNoBaseline(serverLeft: Bool) async throws {
+        func answer(_ fraction: Double, finished: Bool) -> LoopbackServer.Reply {
+            .answer(.json(#"{"mediaProgress":[{"libraryItemId":"s","episodeId":"e","progress":\#(fraction),"isFinished":\#(finished),"lastUpdate":1}]}"#))
+        }
+        let started = answer(0.5, finished: false), done = answer(1, finished: true)
+        let server = try await LoopbackServer.start { _ in started }
+        defer { server.stop() }
+        let database = OwnDatabase.make()
+        let queue = PlayQueue(isPlayable: { _ in true })
+        queue.playLast("abspod:s:e")
+        let provider = ABSPodcastProvider(upNext: queue, known: ABSKnownEpisodes(database: database),
+                                          heldUnfinished: HeldUnfinished(database: database, kind: .absEpisodes),
+                                          server: APIClient(baseURL: server.url(), token: "t"))
+        await provider.refreshProgress()
+        #expect(provider.episodeProgress["abspod:s:e"]?.fraction == 0.5, "the precondition: the first answer arrived")
+        if serverLeft { provider.forgetServerSets() }
+        server.reply { _ in done }
+        await provider.refreshProgress()
+        #expect(provider.episodeProgress["abspod:s:e"]?.isFinished == true, "the precondition: the second answer arrived")
+        #expect(queue.contains("abspod:s:e") == serverLeft)
+    }
+
+    @Test("the first answer after a start takes out an episode finished elsewhere, by the set kept from the run before", .ownStores)
+    func theEpisodesFirstAnswerAsksTheKeptSet() async throws {
+        let server = try await LoopbackServer.start { _ in
+            .answer(.json(#"{"mediaProgress":[{"libraryItemId":"s","episodeId":"e","progress":1,"isFinished":true,"lastUpdate":1},{"libraryItemId":"s","episodeId":"f","progress":1,"isFinished":true,"lastUpdate":1}]}"#))
+        }
+        defer { server.stop() }
+        let database = OwnDatabase.make()
+        let before = HeldUnfinished(database: database, kind: .absEpisodes)
+        _ = before.adopt(before: [:], after: ["abspod:s:e": Self.progress(0.5)])
+        await before.awaitPendingWrites()
+        let queue = PlayQueue(isPlayable: { _ in true })
+        queue.playLast("abspod:s:e")
+        queue.playLast("abspod:s:f")
+        let provider = ABSPodcastProvider(upNext: queue, known: ABSKnownEpisodes(database: database),
+                                          heldUnfinished: HeldUnfinished(database: database, kind: .absEpisodes),
+                                          server: APIClient(baseURL: server.url(), token: "t"))
+        await provider.refreshProgress()
+        #expect(provider.episodeProgress["abspod:s:e"]?.isFinished == true, "the precondition: the answer arrived")
+        #expect(!queue.contains("abspod:s:e"), "an episode finished while the app was closed stayed in Up Next")
+        #expect(queue.contains("abspod:s:f"), "an episode no answer held unfinished was taken out")
     }
 
     private static func log(in folder: URL, queue: PlayQueue) -> PodcastListenLog {
         PodcastListenLog(database: MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path), upNext: queue)
     }
 
-    @Test("a sync that marks an episode played takes it out of Up Next; one already played stays if the sync does not change its mark")
+    @Test("a sync that marks an episode played takes it out of Up Next; one already played stays if the sync does not change its mark", .ownStores)
     func onlyTheChangeTakesItOut() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("heard-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let run = UUID().uuidString.prefix(8)
-        let became = "rss:heard-\(run):became", kept = "rss:heard-\(run):kept"
-        defer {
-            for id in [became, kept] { ListeningStore.forgetUserDeleted(id) }
-            try? FileManager.default.removeItem(at: folder)
-        }
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let became = "rss:heard:became", kept = "rss:heard:kept"
         let queue = PlayQueue()
         queue.playLast(became)
         queue.playLast(kept)
@@ -166,16 +259,12 @@ struct HeardElsewhereTests {
         #expect(queue.contains(kept), "an episode played before, put back on purpose, was taken out again")
     }
 
-    @Test("gpodder brings many ids in one sync: the queue is written once")
+    @Test("gpodder brings many ids in one sync: the queue is written once", .ownStores)
     func aWholeHistoryWritesTheQueueOnce() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("heard-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let run = UUID().uuidString.prefix(8)
-        let ids = (0..<450).map { "rss:heard-\(run):\($0)" }
-        defer {
-            for id in ids { ListeningStore.forgetUserDeleted(id) }
-            try? FileManager.default.removeItem(at: folder)
-        }
+        let ids = (0..<450).map { "rss:heard:\($0)" }
+        defer { try? FileManager.default.removeItem(at: folder) }
         let queue = PlayQueue()
         for id in ids { queue.playLast(id) }
         let log = Self.log(in: folder, queue: queue)
@@ -201,45 +290,6 @@ struct HeardElsewhereTests {
         #expect(queue.ids == ["abspod:s:f", "book-1"], "the RSS twin stayed")
         queue.markedPlayed(["rss:k:h"])
         #expect(queue.ids == ["book-1"], "the abspod twin stayed")
-    }
-
-    /// Who takes a title out of Up Next because it was heard, by file, with
-    /// the reason. The device's own marks, then each way a mark from
-    /// elsewhere arrives; the change of account replaces the whole stock and
-    /// calls nothing.
-    static let callers: [String: (count: Int, reason: String)] = [
-        "BookFinishMark.swift": (1, "the person marks a book"),
-        "PlayerViewModel+Sync.swift": (1, "the player marks the title it plays"),
-        "PodcastPlayState.swift": (1, "the person marks an episode"),
-        "PodcastListenLog.swift": (2, "the stand carriers and gpodder, one door and its batch"),
-        "PodcastSubscriptions.swift": (1, "a foreign import"),
-        "LibraryViewModel.swift": (1, "the servers' book progress"),
-        "ABSPodcastProvider.swift": (1, "the Audiobookshelf episode progress"),
-    ]
-
-    @Test("the callers of markedPlayed are in the stock, and every new one asks for the change", .needsTheSources)
-    func everyCallerIsNamed() throws {
-        var found: [String: Int] = [:]
-        var texts: [String: String] = [:]
-        for (file, text) in ProjectFileIntegrityTests.sourceTexts() {
-            let stripped = SyncContractFenceTests.stripped(text)
-            let hits = stripped.components(separatedBy: ".markedPlayed(").count - 1
-            if hits > 0 { found[file] = hits; texts[file] = stripped }
-        }
-        #expect(found == Self.callers.mapValues(\.count), "\(found)")
-        for file in ["PodcastListenLog.swift", "PodcastSubscriptions.swift"] {
-            #expect(texts[file]?.contains("HeardElsewhere.") == true, "\(file) takes out without asking for the change")
-        }
-        // The two server answers ask through the kept set, so the first
-        // answer after a start has a before too.
-        for (file, call) in ["LibraryViewModel.swift": "heldUnfinished?.adopt(before: answeredProgress, after: progress)",
-                             "ABSPodcastProvider.swift": "heldUnfinished.adopt(before: episodeProgress, after: fresh)"] {
-            #expect(texts[file]?.contains(call) == true, "\(file) asks for the change without the set kept across starts")
-        }
-        #expect(texts["PodcastCloudSync.swift"] == nil, "the change of account calls nothing")
-        let gpodder = try #require(ProjectFileIntegrityTests.sourceTexts().first { $0.0 == "GPodderSync.swift" }?.1)
-        #expect(SyncContractFenceTests.stripped(gpodder).contains("noteReconciled(batched: outcome.pulledGuids, before: outcome.before)"),
-                "gpodder hands its entries from before the round")
     }
 }
 #endif

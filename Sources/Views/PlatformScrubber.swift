@@ -31,11 +31,14 @@ struct PlatformScrubber: View {
     var color: Color = .white
 
     /// The bar's thickness at rest and while held.
-    static let restHeight: CGFloat = 7
-    static let heldHeight: CGFloat = 12
+    nonisolated static let restHeight: CGFloat = 7
+    nonisolated static let heldHeight: CGFloat = 12
     /// The area that takes the finger, taller than the bar and as tall as
     /// the system slider's.
     static let hitHeight: CGFloat = 32
+
+    /// The bar grows while a finger holds it.
+    nonisolated static func height(held: Bool) -> CGFloat { held ? heldHeight : restHeight }
 
     @State private var dragging = false
 
@@ -46,7 +49,7 @@ struct PlatformScrubber: View {
     var body: some View {
         GeometryReader { geo in
             let width = max(geo.size.width, 1)
-            let height = dragging ? Self.heldHeight : Self.restHeight
+            let height = Self.height(held: dragging)
             ZStack(alignment: .leading) {
                 Capsule().fill(color.opacity(0.25))
                 Capsule().fill(color.opacity(dragging ? 1 : 0.85))

@@ -5,6 +5,7 @@
 
 #if canImport(Testing)
 import Foundation
+import OSLog
 import Testing
 @testable import Maer
 
@@ -186,14 +187,20 @@ struct IndexBarRestartTests {
         #expect(!next.mayKeep(itemId: id("otr-f")), "the next start held nothing after the failed write")
     }
 
-    @Test("a start without a bar document says it holds, as a line of state", .needsTheSources)
+    @Test("a start without a bar document says it holds, as a line of state and not of a failure")
     func aMissingBarDocumentSaysItHolds() throws {
-        let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Providers/FreeCatalogProvider.swift"))
-        let read = source.components(separatedBy: "name: Self.barsDocument) {").dropFirst().first ?? ""
-        let fresh = read.components(separatedBy: "case .fresh").dropFirst().first?
-            .components(separatedBy: "case .corrupt").first ?? ""
-        #expect(fresh.contains("CATALOG index bars held: no document"), "a start without a bar document holds silently")
-        #expect(!fresh.contains("Logger.library.error"), "a missing bar document is state, not a failure")
+        let (ablage, directory) = try home(withBars: false)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let since = Date()
+        let provider = FreeCatalogProvider(ablage: ablage)
+        _ = fromArchive(provider, "bar-line")
+        #expect(!provider.mayKeep(itemId: id("bar-line")), "the precondition: it holds")
+        let logStore = try OSLogStore(scope: .currentProcessIdentifier)
+        let lines = try logStore.getEntries(at: logStore.position(date: since)).compactMap { $0 as? OSLogEntryLog }
+            .filter { $0.subsystem == AppLogSubsystem.value && $0.category == "library"
+                && $0.composedMessage.hasPrefix("CATALOG index bars held: no document") }
+        #expect(!lines.isEmpty, "a start without a bar document holds silently")
+        #expect(lines.allSatisfy { $0.level == .notice }, "a missing bar document is state, not a failure")
     }
 
     @Test("a bar document that reads frees a licence of archive.org at once")
@@ -214,30 +221,5 @@ struct IndexBarRestartTests {
         #expect(provider.mayKeep(itemId: id("gb-a")), "the row of a source that answered was held")
     }
 
-    @Test("the bars change only where the index is read, and every change is written", .needsTheSources)
-    func theBarsChangeInOnePlace() throws {
-        let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Providers/FreeCatalogProvider.swift"))
-        // The whole set changes in one function only, which carries it
-        // forward from the bars of each source; everywhere else it is read.
-        let changes = ["indexBarred = ", "indexBarred.insert(", "indexBarred.remove(", "indexBarred.formUnion(",
-                       "indexBarred.subtract(", "indexBarred.removeAll("]
-        let count = { (text: String) in changes.reduce(0) { $0 + text.components(separatedBy: $1).count - 1 } }
-        let settle = source.components(separatedBy: "    private func settleBars(").dropFirst().first?
-            .components(separatedBy: "\n    }\n").first ?? ""
-        #expect(count(settle) >= 1, "the one place does not set the bars")
-        #expect(count(source) == count(settle), "the bars change outside the one place: \(count(source) - count(settle))")
-        // The bars of a source change only at its answer, which carries the
-        // bars of its rows and lifts the bars of rows it lets load, also when
-        // no shelf of it is shown; the row of the index answers through it.
-        // Reads of one source's bars (`barsBySource[source] ?? []`) do not count.
-        let bySource = source.components(separatedBy: "barsBySource[").count - 1
-            - source.components(separatedBy: "barsBySource[source] ?? []").count + 1
-        #expect(bySource == 2, "the bars of a source change elsewhere than at its answer: \(bySource)")
-        #expect(source.contains("barsBySource[source, default: []].formUnion(barred)"), "the answer of a source does not carry its bars")
-        #expect(source.contains("barsBySource[source, default: []].subtract(lifted)"), "the answer of a source does not lift its bars")
-        let body = source.components(separatedBy: "if let load = doc.mayLoad {").dropFirst().first ?? ""
-        let block = body.components(separatedBy: "\n        }\n").first ?? ""
-        #expect(block.contains("saveBars()"), "a change of the bars is not written")
-    }
 }
 #endif

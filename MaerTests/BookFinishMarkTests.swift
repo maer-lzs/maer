@@ -11,6 +11,7 @@ import Foundation
 /// "Mark as finished" for a book goes through one door, from the detail page
 /// and from the tile menu alike; a catalogue title's mark lands on the device.
 @MainActor
+@Suite(.ownStores)
 struct BookFinishMarkTests {
     @Test("the gesture goes to its place per title: catalog locally, server fully, offline into the queue, an error writes nothing")
     func eachTitleGoesToItsPlace() {
@@ -32,17 +33,32 @@ struct BookFinishMarkTests {
                 == .refuse)
     }
 
+    /// The door with a queue, an Up Next and a listening history of its own.
+    private struct Door {
+        let sync: SyncQueue
+        let upNext = PlayQueue(isPlayable: { _ in true })
+        let history: ListenHistory
+
+        init() {
+            let database = OwnDatabase.make()
+            sync = SyncQueue(storage: SyncQueueRowStorage(database: database))
+            history = ListenHistory(database: database, identity: { nil })
+        }
+
+        func mark(_ entry: LibraryEntry, progress: BookProgress? = nil, by provider: any AudioProvider,
+                  library: LibraryViewModel? = nil) async -> BookFinishMark.Outcome {
+            await BookFinishMark.apply(entry, target: true, progress: progress, provider: provider,
+                                       coordinator: CoordinatorRig.make(provider: provider), libraryViewModel: library,
+                                       history: history, sync: sync, upNext: upNext)
+        }
+    }
+
     @Test("marked as played, the listening state of a catalog title is on the device, from every surface")
     func aCatalogueMarkLandsOnTheDevice() async {
-        let id = FreeCatalog.librivoxPrefix + "finish-\(UUID().uuidString)"
-        defer { ListeningStore.forgetUserDeleted(id) }
+        let id = FreeCatalog.librivoxPrefix + "finish"
         let entry = LibraryEntry(item: LibraryItem(id: id, media: nil, addedAt: nil), progress: nil)
         let progress = BookProgress(fraction: 0.5, isFinished: false, lastUpdate: 0, currentTime: 600)
-        #expect(ListeningStore.mark(id) == nil, "the title carries a mark before the gesture, the case measures nothing")
-        let outcome = await BookFinishMark.apply(entry, target: true, progress: progress,
-                                                 provider: FreeCatalogProvider.shared,
-                                                 coordinator: CoordinatorRig.make(provider: MockProvider()),
-                                                 libraryViewModel: nil)
+        let outcome = await Door().mark(entry, progress: progress, by: FreeCatalogProvider.shared)
         #expect(outcome.step == .local(position: 600, duration: 600))
         #expect(outcome.reason == nil)
         #expect(ListeningStore.mark(id)?.position == 600, "the mark went where the catalogue writes nothing")
@@ -61,16 +77,11 @@ struct BookFinishMarkTests {
         let started = BookProgress(fraction: 0.5, isFinished: false,
                                    lastUpdate: Date().timeIntervalSince1970 * 1000, currentTime: 50)
         library._seedForUITest([LibraryEntry(item: item, progress: started)])
-        defer {
-            let pending = SyncQueue.shared.pendingUpdate(itemId: id)
-            Task { await SyncQueue.shared.remove(itemId: id, ifStill: pending) }
-        }
         #expect(library.continueAll.contains { $0.id == id }, "the started book is not in the list, the case measures nothing")
-        let outcome = await BookFinishMark.apply(LibraryEntry(item: item, progress: started), target: true,
-                                                 progress: started, provider: provider,
-                                                 coordinator: CoordinatorRig.make(provider: provider),
-                                                 libraryViewModel: library)
+        let door = Door()
+        let outcome = await door.mark(LibraryEntry(item: item, progress: started), progress: started, by: provider, library: library)
         #expect(outcome.step == .queue(currentTime: 100, duration: 100), "offline the mark is queued")
+        #expect(door.sync.pendingUpdate(itemId: id)?.isFinished == true, "the queue does not hold the mark")
         #expect(!library.continueAll.contains { $0.id == id }, "the finished book still stands in the list")
     }
 
@@ -121,12 +132,6 @@ struct BookFinishMarkTests {
         return LibraryEntry(item: LibraryItem(id: id, media: Self.media(id), addedAt: nil), progress: nil)
     }
 
-    private func clearQueued(_ id: String) async {
-        let pending = SyncQueue.shared.pendingUpdate(itemId: id)
-        await SyncQueue.shared.remove(itemId: id, ifStill: pending)
-        PlayQueue.shared.remove(id)
-    }
-
     @Test("a sent mark is a refusal with a sentence on 403, 404 and 410; the queue drops only 404 and 410")
     func theRefusalRules() {
         #expect(SyncRules.refusesTheMark(status: 403))
@@ -162,9 +167,7 @@ struct BookFinishMarkTests {
     func aMarkReachesASourceWithoutTheReconcile() async {
         let entry = book("jf:book")
         let provider = AnsweringProvider()
-        let outcome = await BookFinishMark.apply(entry, target: true, progress: nil, provider: provider,
-                                                 coordinator: CoordinatorRig.make(provider: provider), libraryViewModel: nil)
-        await clearQueued(entry.id)
+        let outcome = await Door().mark(entry, by: provider)
         #expect(outcome.step == .send(currentTime: 900, duration: 900), "the mark stayed on the device")
         #expect(provider.writes == 1)
         #expect(provider.lastFinished == true)
@@ -173,42 +176,35 @@ struct BookFinishMarkTests {
     @Test("if the server refuses the write on its merits, everything stays: nothing queued, Up Next unchanged, the sentence appears")
     func aRefusedWriteChangesNothing() async {
         let entry = book("refused")
-        PlayQueue.shared.playLast(entry.id)
+        let door = Door()
+        door.upNext.playLast(entry.id)
         let provider = AnsweringProvider(writeError: APIError.http(403, "forbidden"))
-        let outcome = await BookFinishMark.apply(entry, target: true, progress: nil, provider: provider,
-                                                 coordinator: CoordinatorRig.make(provider: provider), libraryViewModel: nil)
-        let queued = SyncQueue.shared.hasPendingUpdate(itemId: entry.id)
-        let stillNext = PlayQueue.shared.contains(entry.id)
-        await clearQueued(entry.id)
+        let outcome = await door.mark(entry, by: provider)
         #expect(provider.writes == 1, "the precondition: the write was tried")
         #expect(outcome.step == .refuse)
         #expect(outcome.reason != nil, "the person hears nothing")
-        #expect(!queued, "a refused mark waits in the queue to be sent again")
-        #expect(stillNext, "a refused mark took the title out of Up Next")
+        #expect(!door.sync.hasPendingUpdate(itemId: entry.id), "a refused mark waits in the queue to be sent again")
+        #expect(door.upNext.contains(entry.id), "a refused mark took the title out of Up Next")
     }
 
     @Test("a temporary error on the write queues the mark and takes the title out of Up Next")
     func aPassingFailureQueuesTheMark() async {
         let entry = book("passing")
-        PlayQueue.shared.playLast(entry.id)
+        let door = Door()
+        door.upNext.playLast(entry.id)
+        #expect(door.upNext.contains(entry.id), "the precondition: the title waits in Up Next")
         let provider = AnsweringProvider(writeError: APIError.http(503, "busy"))
-        let outcome = await BookFinishMark.apply(entry, target: true, progress: nil, provider: provider,
-                                                 coordinator: CoordinatorRig.make(provider: provider), libraryViewModel: nil)
-        let queued = SyncQueue.shared.pendingUpdate(itemId: entry.id)
-        let stillNext = PlayQueue.shared.contains(entry.id)
-        await clearQueued(entry.id)
+        let outcome = await door.mark(entry, by: provider)
         #expect(outcome.step == .send(currentTime: 900, duration: 900))
-        #expect(queued?.isFinished == true, "the mark is lost instead of queued")
-        #expect(!stillNext)
+        #expect(door.sync.pendingUpdate(itemId: entry.id)?.isFinished == true, "the mark is lost instead of queued")
+        #expect(!door.upNext.contains(entry.id))
     }
 
     @Test("a local file carries its mark on the device, its source writes nothing")
     func aLocalFileKeepsItsMarkHere() async {
         let entry = book("local:finish")
-        defer { ListeningStore.forgetUserDeleted(entry.id) }
         let provider = AnsweringProvider(keepsMarksOnDevice: true)
-        let outcome = await BookFinishMark.apply(entry, target: true, progress: nil, provider: provider,
-                                                 coordinator: CoordinatorRig.make(provider: provider), libraryViewModel: nil)
+        let outcome = await Door().mark(entry, by: provider)
         #expect(outcome.step == .local(position: 900, duration: 900))
         #expect(provider.writes == 0, "the mark went to a source that writes nothing")
         #expect(ListeningStore.mark(entry.id)?.position == 900, "the mark is gone at the next start")
@@ -236,48 +232,10 @@ struct BookFinishMarkTests {
         written.currentTime = 300
         let answer = await written.markWithTheBookDoor(entry.item, coordinator: CoordinatorRig.make(provider: writing),
                                                        libraryViewModel: nil)
-        await clearQueued(entry.id)
         #expect(answer == nil)
         #expect(written.isFinished, "the written mark does not show in the player")
         #expect(writing.writes == 1)
     }
 
-    @Test("the book gesture is written only by the door now, all three surfaces call it", .needsTheSources)
-    func onlyTheDoorWritesTheGesture() throws {
-        let views = ProjectFileIntegrityTests.sourceTexts(in: ["Sources/Views"])
-        #expect(views.count > 100, "der Zaun hat die Ansichten nicht gelesen")
-        let writers = views.filter { file in
-            let code = SyncContractFenceTests.stripped(file.text)
-            return code.contains(".updateProgress(") || code.contains("SyncQueue.shared.enqueue(")
-        }.map(\.name)
-        #expect(writers.isEmpty, "a view writes a book's mark past the door: \(writers)")
-        let callers = views.filter { SyncContractFenceTests.stripped($0.text).contains("BookFinishMark.apply(") }
-            .map(\.name).sorted()
-        #expect(callers == ["BookDetailScreen.swift", "BookGridComponents.swift"], "\(callers)")
-        // The player is the third surface: its model takes the door, and its
-        // button hands a book to it.
-        let models = ProjectFileIntegrityTests.sourceTexts(in: ["Sources/ViewModels"])
-        let modelCallers = models.filter { SyncContractFenceTests.stripped($0.text).contains("BookFinishMark.apply(") }
-            .map(\.name).sorted()
-        #expect(modelCallers == ["PlayerViewModel+Sync.swift"], "\(modelCallers)")
-        let player = SyncContractFenceTests.stripped(try #require(views.first { $0.name == "PlayerView.swift" }).text)
-        #expect(player.contains("viewModel.markWithTheBookDoor("), "the player's button does not hand a book to the door")
-    }
-
-    /// A refused mark writes nothing, and both surfaces say the door's
-    /// sentence: the detail page in its line, the tile menu, closed by the
-    /// time the answer comes, in a notice on the cell that hosts it.
-    @Test("if the server refuses the mark, both surfaces say the sentence of the door", .needsTheSources)
-    func bothSurfacesSayARefusedMark() throws {
-        let views = ProjectFileIntegrityTests.sourceTexts(in: ["Sources/Views"])
-        for name in ["BookDetailScreen.swift", "BookGridComponents.swift"] {
-            let code = SyncContractFenceTests.stripped(try #require(views.first { $0.name == name }).text)
-            #expect(code.contains("let outcome = await BookFinishMark.apply("), "\(name) drops the outcome")
-            #expect(code.contains("outcome.reason"), "\(name) never reads the sentence")
-        }
-        let grid = SyncContractFenceTests.stripped(try #require(views.first { $0.name == "BookGridComponents.swift" }).text)
-        #expect(grid.contains("onRefused: { refusal = $0 }"), "the menu does not hand the sentence to its cell")
-        #expect(grid.contains(".sentenceAlert($refusal)"), "the cell does not say the sentence")
-    }
 }
 #endif

@@ -154,20 +154,12 @@ private struct ContinueListeningView: View {
             }
         }
         .containerBackground(for: .widget) {
-            if isAccessory {
-                // The lock screen draws its own material; a cover does not
-                // carry in one tone.
-                Color.clear
-            } else if face == .oneTitle {
-                coverBackground
-            } else {
-                Color(.systemBackground)
+            switch ContinueGround.of(family, face: face) {
+            case .clear: Color.clear
+            case .cover: coverBackground
+            case .system: Color(.systemBackground)
             }
         }
-    }
-
-    private var isAccessory: Bool {
-        family == .accessoryRectangular || family == .accessoryCircular
     }
 
     /// The playing title in the medium widget's left half: its cover over
@@ -202,8 +194,8 @@ private struct ContinueListeningView: View {
                 let height = WidgetRows.rowHeight(available: space.size.height, rows: rows.count, spacing: spacing)
                 // Square, as tall as the row; the cap keeps the title its
                 // room when one row has the whole widget.
-                let side: CGFloat? = covers && !dynamicTypeSize.isAccessibilitySize
-                    ? min(height, family == .systemLarge ? 140 : 96) : nil
+                let side = WidgetRows.rowCoverSide(rowHeight: height, isLarge: family == .systemLarge, covers: covers,
+                                                   accessibilitySize: dynamicTypeSize.isAccessibilitySize)
                 VStack(alignment: .leading, spacing: spacing) {
                     ForEach(rows, id: \.itemId) { row in
                         sourceRow(row, coverSide: side)
@@ -223,7 +215,6 @@ private struct ContinueListeningView: View {
     private func sourceRow(_ row: WidgetSourceRow, coverSide: CGFloat?) -> some View {
         let large = family == .systemLarge
         let compact = !large || dynamicTypeSize.isAccessibilitySize
-        let started = row.isLive || row.showsProgress
         return HStack(spacing: 8) {
             Link(destination: ResumeLink.url(itemId: row.itemId)) {
                 HStack(spacing: 8) {
@@ -238,7 +229,7 @@ private struct ContinueListeningView: View {
                                 .font(.caption.weight(.semibold))
                                 .lineLimit(1)
                         }
-                        rowDetail(row, compact: compact && started)
+                        rowDetail(row, compact: compact)
                             .font(.caption2)
                             .foregroundStyle(.secondary)
                         if row.showsProgress {
@@ -272,11 +263,10 @@ private struct ContinueListeningView: View {
         }
     }
 
-    /// Who and how long, or live; compact, only how long or live. Beside a
-    /// name the time keeps its width and the name gives way.
+    /// The line of `WidgetSourceRow.detail`. Beside a name the time keeps
+    /// its width and the name gives way.
     private func rowDetail(_ row: WidgetSourceRow, compact: Bool) -> some View {
-        let time = row.isLive ? String(localized: "Live") : row.showsProgress ? (row.remainingText ?? "") : ""
-        let subtitle = compact ? nil : row.subtitle.flatMap { $0.isEmpty ? nil : $0 }
+        let (subtitle, time) = row.detail(compact: compact)
         return HStack(spacing: 0) {
             if let subtitle {
                 Text(verbatim: subtitle)

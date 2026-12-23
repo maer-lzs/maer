@@ -23,10 +23,29 @@ struct CollectedYellowTests {
         #expect(!OERRCuration.liveRowIsLoaded(answers: 0, failures: 2))
     }
 
-    @Test("the live row asks the rule", .needsTheSources)
-    func liveRowAsksTheRule() throws {
-        let text = try Self.code("Sources/Providers/OERRLiveStore.swift")
-        #expect(text.contains("OERRCuration.liveRowIsLoaded(answers:"))
+    @Test("a row whose search failed asks again at the next open, one that was answered whole does not", .ownStores)
+    @MainActor
+    func liveRowAsksAgainAfterAFailure() async {
+        var asked = 0
+        var failing = true
+        let languages = ["de", "en"]
+        let store = OERRLiveStore { _, _ in
+            asked += 1
+            // One search of the row fails, the others answer.
+            if failing, asked == 1 { throw URLError(.timedOut) }
+            return []
+        }
+        await Reachability.$assumed.withValue(true) {
+            await store.ensureLoaded(forLanguages: languages)
+            let first = asked
+            #expect(first > 1, "the precondition: the row asks more than once, and one of them failed")
+            #expect(!store.current(forLanguages: languages).isEmpty, "a failed search empties the row")
+            failing = false
+            await store.ensureLoaded(forLanguages: languages)
+            #expect(asked == 2 * first, "a failed search counts as an answer")
+            await store.ensureLoaded(forLanguages: languages)
+            #expect(asked == 2 * first, "a row answered whole asks on every open")
+        }
     }
 
     @Test("a station statement: readable, tombstone, unreadable")
@@ -39,13 +58,47 @@ struct CollectedYellowTests {
         #expect(StationStatement.read(.string("s1")) == .unreadable)
     }
 
-    @Test("favourites and own stations read their statement by the rule", .needsTheSources)
-    func syncReadsTheRule() throws {
-        let text = try Self.code("Sources/Networking/UserChoiceCloudSync.swift")
-        #expect(text.components(separatedBy: "StationStatement.read(").count - 1 == 2)
-        // The comment is read in the raw file: the squeezed text drops comments.
-        let raw = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/UserChoiceCloudSync.swift"))
-        #expect(!raw.contains("the other device writes it again"))
+    /// What another device said about a station of this one.
+    enum Said: CaseIterable, Sendable {
+        case unreadable, otherKind, removal
+        var value: UserChoiceValue? {
+            switch self {
+            case .unreadable: .data(Data("{".utf8))
+            case .otherKind: .bool(true)
+            case .removal: nil
+            }
+        }
+    }
+
+    /// The device holds a favourite, a station entered by hand and a chosen
+    /// stream; the other device's newer statements arrive in one round.
+    @Test("a statement this build cannot read leaves the favourite, the own station and the chosen stream; a removal takes them",
+          arguments: Said.allCases)
+    @MainActor
+    func anUnreadableStatementTakesNothing(_ said: Said) throws {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let favorite = Self.station("radio:rb:kept")
+        let manual = Self.station("radio:manual:kept")
+        RadioStore.replaceFavorites([favorite], defaults: own.defaults)
+        RadioStore.addManualAdopted(manual, defaults: own.defaults)
+        let chosen = RadioMapping.variantKey(for: favorite)
+        RadioStore.setSelectedVariantAdopted(key: chosen, streamURL: "https://example.org/hd", defaults: own.defaults)
+        try #require(RadioStore.selectedVariantURL(for: favorite, defaults: own.defaults) == "https://example.org/hd")
+        let cloud = UserChoiceFakeCloud()
+        let entry = Self.entry(said.value, t: 9_000).plist
+        cloud.storage = [UserChoiceCloudSync.blobKey: [
+            UserChoiceCatalog.favoritePrefix + favorite.id: entry,
+            UserChoiceCatalog.manualStationPrefix + manual.id: entry,
+            UserChoiceCatalog.variantPrefix + chosen: entry,
+        ]]
+        let sync = UserChoiceCloudSync(defaults: own.defaults, cloud: cloud, syncEnabled: { true },
+                                       now: { 10_000 }, idFormSettled: { true })
+        sync.reconcile()
+        let stays = said != .removal
+        #expect(RadioStore.favorites(defaults: own.defaults).contains { $0.id == favorite.id } == stays, "\(said): the favourite")
+        #expect(RadioStore.manualStations(defaults: own.defaults).contains { $0.id == manual.id } == stays, "\(said): the own station")
+        #expect((RadioStore.selectedVariantURL(for: favorite, defaults: own.defaults) != nil) == stays, "\(said): the chosen stream")
     }
 
     private static func station(_ id: String) -> RadioStation {
@@ -75,19 +128,6 @@ struct CollectedYellowTests {
         #expect(read.unreadable.sorted() == ["s1", "s2", "s5", "s6"])
     }
 
-    @Test("the last-heard ring reads its statements by the rule, and a station is decoded in one place", .needsTheSources)
-    func recentsReadTheRule() throws {
-        let sync = try Self.code("Sources/Networking/UserChoiceCloudSync.swift")
-        #expect(sync.contains("UserChoiceMerge.recentElements("))
-        #expect(sync.components(separatedBy: "decode(RadioStation.self").count - 1 == 0)
-        var decoders: [String: Int] = [:]
-        for (name, text) in ProjectFileIntegrityTests.sourceTexts() {
-            let count = text.components(separatedBy: "decode(RadioStation.self").count - 1
-            if count > 0 { decoders[name] = count }
-        }
-        #expect(decoders == ["StationStatement.swift": 1], "a station decoded beside the statement rule: \(decoders)")
-    }
-
     @Test("a chosen stream statement: a stream, a tombstone, or unreadable")
     func variantStatement() {
         let read = { ChoiceStatement<String>.read($0, \.text) }
@@ -95,12 +135,6 @@ struct CollectedYellowTests {
         #expect(read(Self.entry(nil, t: 1)) == .tombstone)
         #expect(read(Self.entry(.bool(true), t: 1)) == .unreadable)
         #expect(read(Self.entry(nil, t: 1, unknownKind: true)) == .unreadable)
-    }
-
-    @Test("the chosen stream reads its statement by the rule", .needsTheSources)
-    func variantReadsTheRule() throws {
-        let text = try Self.code("Sources/Networking/UserChoiceCloudSync.swift")
-        #expect(text.contains(#"switch ChoiceStatement.read(entry, \.text) { case .value(let url): RadioStore.setSelectedVariantAdopted"#))
     }
 }
 #endif

@@ -24,6 +24,13 @@ nonisolated enum SourcePageWrite {
         onPage == readAtOpen ? nil : onPage
     }
 
+    /// What a page shows after a load that may have changed the stored
+    /// choice, and what it writes: a choice made on the page during the load
+    /// wins and is written, otherwise the stored one is shown.
+    static func afterLoad<Choice: Equatable>(before: Choice, onPage: Choice, stored: Choice) -> (page: Choice, write: Choice?) {
+        onPage == before ? (stored, nil) : (onPage, onPage)
+    }
+
     /// Whether leaving the page stores the fields: only for the stored
     /// address, user and password. Another address, user or password is a
     /// draft: leaving stores none of it, and the button signs in with what

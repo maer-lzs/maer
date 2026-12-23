@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
 @testable import Maer
 
 /// The music works of Project Gutenberg (class M of the Library of
@@ -21,6 +22,45 @@ struct GutenbergMusicTests {
     static func stock(_ entries: [CatalogStockEntry]) -> CatalogStock {
         CatalogStock(surface: CatalogSource.gutenberg.rawValue, takenAt: Date().timeIntervalSince1970,
                      watermark: nil, entries: entries)
+    }
+
+    /// Runs `body` while the app knows exactly these works as music, and
+    /// puts back what it knew. `body` does not suspend, so no other case
+    /// sees it.
+    static func knowing<T>(_ ids: Set<String>, _ body: () throws -> T) rethrows -> T {
+        func tell(_ ids: Set<String>) {
+            GutenbergMusic.note(stock(ids.map {
+                CatalogStockEntry(id: $0, title: $0, creator: nil, subjects: [], downloads: nil, licenseurl: nil, year: nil, music: true)
+            }))
+        }
+        let before = GutenbergMusic.known
+        tell(ids)
+        defer { tell(before) }
+        return try body()
+    }
+
+    /// A service that holds this stock of Gutenberg, from no file.
+    static func service(_ entries: [CatalogStockEntry], defaults: UserDefaults) async -> CatalogStockService {
+        let stock = stock(entries)
+        let service = CatalogStockService(fetch: CatalogStockRetryTests.FailingFetch(), onWiFi: { true }, retryDefaults: defaults,
+                                          decode: { _ in CatalogStockStore.Reading(stock: stock, file: "present") },
+                                          fileStands: { _ in true })
+        // The load tells the app which works are music.
+        let known = GutenbergMusic.known
+        _ = await service.awaitStock(CatalogSource.gutenberg.rawValue)
+        GutenbergMusic.note(Self.stock(known.map {
+            CatalogStockEntry(id: $0, title: $0, creator: nil, subjects: [], downloads: nil, licenseurl: nil, year: nil, music: true)
+        }))
+        return service
+    }
+
+    static func provider(_ own: OwnFolder) -> FreeCatalogProvider {
+        FreeCatalogProvider(ablage: Ablage(directory: own.url))
+    }
+
+    static func book(_ number: Int) -> GutenbergClient.Book {
+        GutenbergClient.Book(id: number, title: "Work \(number)", authors: nil, languages: ["en"],
+                             formats: ["audio/mpeg": "https://www.gutenberg.org/files/\(number)/\(number)-m/\(number)-m-001.mp3"], subjects: nil)
     }
 
     @Test("the rule: one class is exactly M")
@@ -66,11 +106,13 @@ struct GutenbergMusicTests {
             Issue.record("no shelf"); return
         }
         #expect(!shelf.compactMap(\.identifier).contains("gut:1"))
-        GutenbergMusic.note(stock)
-        let book = GutenbergClient.Book(id: 1, title: "Work 1", authors: nil, languages: ["en"],
-                                        formats: ["audio/mpeg": "https://www.gutenberg.org/files/1/1-m/1-m-001.mp3"], subjects: nil)
-        #expect(FreeCatalogProvider.shared.remember(gutenberg: book) == nil, "a known music work came as an audiobook")
-        #expect(FreeCatalogProvider.shared.remember(gutenberg: book, includingMusic: true) != nil)
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let provider = Self.provider(own)
+        Self.knowing(["gut:1"]) {
+            #expect(provider.remember(gutenberg: Self.book(1)) == nil, "a known music work came as an audiobook")
+            #expect(provider.remember(gutenberg: Self.book(2)) != nil, "a book left the audiobooks")
+        }
     }
 
     @Test("in: the classical lane holds only the music works, in popularity order")
@@ -81,7 +123,7 @@ struct GutenbergMusicTests {
     }
 
     @Test("the tile: the composer is the author, the performers are the narrators")
-    func parts() {
+    func parts() throws {
         let liszt = GutenbergMusic.parts(authors: "Edison Concert Band; Liszt, Franz, 1811-1886 [Composer]")
         #expect(liszt == .init(composer: "Franz Liszt", performer: "Edison Concert Band"))
         let sousa = GutenbergMusic.parts(authors: "United States Marine Band [Performer]; Sousa, John Philip, 1854-1932 [Composer]")
@@ -89,7 +131,9 @@ struct GutenbergMusicTests {
         let ian = GutenbergMusic.parts(authors: "Ian, Janis, 1951- [Performer]")
         #expect(ian == .init(composer: "Janis Ian", performer: nil))
         #expect(GutenbergMusic.parts(authors: nil) == .init(composer: nil, performer: nil))
-        let item = FreeCatalogProvider.shared.remember(gutenbergMusic: Self.entry(10173, music: true, downloads: 1,
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let item = Self.provider(own).remember(gutenbergMusic: Self.entry(10173, music: true, downloads: 1,
             authors: "Edison Concert Band; Liszt, Franz, 1811-1886 [Composer]"))
         #expect(item?.media?.metadata?.authorName == "Franz Liszt")
         #expect(item?.media?.metadata?.narratorName == "Edison Concert Band")
@@ -101,15 +145,21 @@ struct GutenbergMusicTests {
         #expect(!MediaFamily.isMusicByForm("gut:10173", markedForm: nil))
     }
 
-    @Test("Fence: the classical page shows the Gutenberg lane, search marks a known music work", .needsTheSources)
-    func surfaces() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
+    @Test("the classical page carries the Gutenberg row")
+    func theClassicalPage() {
+        #expect(ViewParts.holds(ArchiveMusicPage.self, GutenbergMusicRow.self))
+        #expect(!ViewParts.holds(ArchiveMusicShelfPage.self, GutenbergMusicRow.self), "the precondition: the type tells a page without the row")
+    }
+
+    @Test("the search finds a music work and says where it stands, a book carries the source alone")
+    func theSearch() throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let results = Self.knowing(["gut:1"]) {
+            GlobalSearchModel.gutenbergResults([Self.book(1), Self.book(2)], provider: Self.provider(own))
         }
-        let page = try code("Sources/Views/Music/ArchiveMusicPages.swift")
-        let classical = try #require(page.range(of: "if area.isClassicalPage {"))
-        #expect(page[classical.upperBound...].prefix(400).contains("GutenbergMusicRow("))
-        #expect(try code("Sources/ViewModels/GlobalSearchModel.swift").contains("remember(gutenberg: $0, includingMusic: true)"))
+        #expect(results.map(\.id) == ["gut:1", "gut:2"], "the search left a work out")
+        #expect(results.map(\.sourceLabel) == ["Project Gutenberg · " + String(localized: "Classical"), "Project Gutenberg"])
     }
 
     @Test("all the music works, for the page behind the row, in popularity order")
@@ -119,21 +169,22 @@ struct GutenbergMusicTests {
         #expect(GutenbergMusic.all(stock, classical: nil).map(\.id) == ["gut:3", "gut:4", "gut:1"])
     }
 
-    @Test("the row says what the rights are, like Musopen")
-    func rights() {
-        #expect(!GutenbergMusic.rightsNotice.isEmpty)
+    @Test("the row leads to the page of its own half and shows the sentence of the rights", arguments: [true, false])
+    func rowLeadsToPage(classical: Bool) async throws {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let row = GutenbergMusicRow(playerCoordinator: CoordinatorRig.make(provider: MockProvider()),
+                                    stockService: await Self.service([], defaults: own.defaults), classical: classical)
+        let drawn = row.row(of: [Maer.LibraryItem(id: "gut:1", media: nil, addedAt: nil)])
+        #expect(ViewParts.parts(of: RowHeading<MusicRoute>.self, in: drawn).map(\.destination) == [.gutenbergMusic(classical: classical)])
+        #expect(GutenbergMusic.rightsNotice.contains("Project Gutenberg"), "the sentence names no source")
+        #expect(ViewParts.parts(of: String.self, in: drawn).contains(GutenbergMusic.rightsNotice), "the row says nothing about the rights")
     }
 
-    @Test("Fence: the row leads to its page and shows its sentence, the page is a route of the music tab", .needsTheSources)
-    func rowLeadsToPage() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let row = try code("Sources/Views/Music/GutenbergMusicRow.swift")
-        #expect(row.contains("RowHeading.entry(verbatim: \"Project Gutenberg\", destination: MusicRoute.gutenbergMusic(classical: classical))"))
-        #expect(row.contains("Text(GutenbergMusic.rightsNotice)"))
-        let navigation = try code("Sources/Views/Music/MusicNavigation.swift")
-        #expect(navigation.contains("case .gutenbergMusic(let classical):\n                GutenbergMusicPage("))
+    @Test("the route opens the page of the half it names", arguments: [true, false])
+    func theRouteOpensThePage(classical: Bool) {
+        let page = MusicRoute.gutenbergMusic(classical: classical).page(playerCoordinator: CoordinatorRig.make(provider: MockProvider()))
+        #expect(ViewParts.parts(of: GutenbergMusicPage.self, in: page).map(\.classical) == [classical])
     }
 
     @Test("the rule of art music: the 132 music works of the dump, 28 art music, each as measured", .needsTheSources)
@@ -174,14 +225,21 @@ struct GutenbergMusicTests {
         #expect(GutenbergMusic.all(stock, classical: false).map(\.id) == ["gut:2"])
     }
 
-    @Test("Fence: the music page has its own Gutenberg row among the free catalogues, in the music group", .needsTheSources)
-    func musicPageRow() throws {
+    @Test("the Browse row of the music page takes in the Gutenberg works that are not art music; its lane belongs to the music", .ownStores)
+    func musicPageRow() async throws {
         #expect(BrowseSection.gutenbergMusic.group == .music)
         #expect(BrowseSection.gutenbergMusic.sourceKeys == ["gutenberg"])
-        let browse = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/BrowseRow.swift"), encoding: .utf8))
-        #expect(browse.contains("CatalogShelfEntries.gutenbergMusicFill(classical: false, stocks: stockService)"))
-        let music = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/MusicView.swift"), encoding: .utf8))
-        #expect(music.contains("case .gutenbergMusic:"))
+        try #require(AppStorageKeys.gutenbergSourceActive, "the precondition: the source is on, as it is by default")
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let service = await Self.service([
+            CatalogStockEntry(id: "gut:900001", title: "Aria", creator: nil, subjects: ["Operas"], downloads: 3, licenseurl: nil, year: nil, music: true),
+            CatalogStockEntry(id: "gut:900002", title: "Song", creator: nil, subjects: ["Popular music"], downloads: 9, licenseurl: nil, year: nil, music: true)],
+            defaults: own.defaults)
+        let view = MusicView(playerCoordinator: CoordinatorRig.make(provider: MockProvider()),
+                             freeCatalogStore: FreeCatalogStore(online: { false }), stockService: service)
+        let row = try #require(ViewParts.parts(of: BrowseRow.self, in: view.browseRow).first, "the music page draws no Browse row")
+        #expect(row.tiles.map(\.id) == ["music:gut:900002"])
     }
 
     @Test("a Gutenberg shelf of the books counts what it shows, without the music works")
@@ -196,31 +254,32 @@ struct GutenbergMusicTests {
         #expect(total == 2, "the shelf counts the music works it leaves out: \(String(describing: total))")
     }
 
-    @Test("Fence: one Gutenberg music tile with its menu serves the row and the page", .needsTheSources)
-    func oneTileWithMenu() throws {
-        let row = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/GutenbergMusicRow.swift"), encoding: .utf8))
-        #expect(row.components(separatedBy: "GutenbergMusicTile(item: item, playerCoordinator: playerCoordinator)").count - 1 == 2)
-        #expect(row.components(separatedBy: "FreeCatalogBookTile(item: item, placeholderSystemImage: \"music.note\") {").count - 1 == 1,
-                "a tile built by hand beside the one")
-        let tile = try #require(row.range(of: "struct GutenbergMusicTile: View {"))
-        let body = row[tile.upperBound...].prefix(900)
-        #expect(body.contains(".contextMenu {") && body.contains("CatalogDetailsButton(itemId: item.id)") && body.contains("CatalogQueueButtons(itemId: item.id)"))
-        let music = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/GutenbergMusic.swift"), encoding: .utf8))
-        let lane = try #require(music.range(of: "static func lane("))
-        #expect(music[lane.upperBound...].prefix(400).contains("let ordered = all(stock, classical: classical)"), "lane repeats the start of all")
+    @Test("the row and the page draw the one Gutenberg music tile, whose menu has details and Up Next and no download")
+    func oneTileWithMenu() {
+        #expect(ViewParts.mentions(type(of: Self.drawnRow()), GutenbergMusicTile.self), "the row draws another tile")
+        #expect(ViewParts.holds(GutenbergMusicPage.self, GutenbergMusicTile.self), "the page draws another tile")
+        #expect(ViewParts.holds(GutenbergMusicTile.self, FreeCatalogBookTile.self))
+        #expect(ViewParts.holds(GutenbergMusicTile.self, CatalogDetailsButton.self), "the menu has no details")
+        #expect(ViewParts.holds(GutenbergMusicTile.self, CatalogQueueButtons.self), "the menu has no Up Next")
+        #expect(!ViewParts.holds(GutenbergMusicTile.self, MusicDownloadMenuItems.self), "a book by its kind offers the download of music")
+        #expect(ViewParts.holds(MusopenItemTile.self, MusicDownloadMenuItems.self), "the precondition: the type tells a menu with the download")
     }
 
-    @Test("Fence: the music page in its sections carries the Gutenberg row of the rest, after Musopen", .needsTheSources)
-    func musicSections() throws {
-        let view = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/MusicView.swift"), encoding: .utf8))
-        let start = try #require(view.range(of: "private var catalogSections: some View {"))
-        let body = view[start.upperBound...]
-        let musopen = try #require(body.range(of: "MusopenRow(playerCoordinator: playerCoordinator)"))
-        let row = try #require(body.range(of: "GutenbergMusicRow(playerCoordinator: playerCoordinator, stockService: stockService, classical: false)"),
-                               "the music page shows no Gutenberg row in its sections")
-        #expect(musopen.upperBound <= row.lowerBound)
-        let source = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/GutenbergMusicRow.swift"), encoding: .utf8))
-        #expect(source.contains("classical: classical)") && source.contains("MusicRoute.gutenbergMusic(classical: classical)"))
+    private static func drawnRow() -> some View {
+        GutenbergMusicRow(playerCoordinator: CoordinatorRig.make(provider: MockProvider()), stockService: CatalogStockService.shared).row(of: [])
+    }
+
+    @Test("the music page in its sections carries Musopen and the Gutenberg works that are not art music, in this order", .ownStores)
+    func musicSections() async throws {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let view = MusicView(playerCoordinator: CoordinatorRig.make(provider: MockProvider()),
+                             freeCatalogStore: FreeCatalogStore(online: { false }),
+                             stockService: await Self.service([], defaults: own.defaults))
+        let sections = view.catalogSections
+        #expect(ViewParts.parts(of: GutenbergMusicRow.self, in: sections).map(\.classical) == [false],
+                "the music page shows no Gutenberg row of the rest in its sections")
+        #expect(ViewParts.order(of: [GutenbergMusicRow.self, MusopenRow.self], in: sections) == ["MusopenRow", "GutenbergMusicRow"])
     }
 }
 #endif

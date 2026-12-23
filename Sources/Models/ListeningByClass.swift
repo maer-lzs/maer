@@ -84,6 +84,23 @@ nonisolated enum ListeningByClass {
         return rows
     }
 
+    /// The rows of the statistics' shows from the measured seconds per
+    /// title. `title` names a show, given its id and its heard episodes.
+    static func topShows(seconds: [String: Int], limit: Int, atLeast: Double,
+                         title: (_ showId: String, _ episodes: [String]) -> String?) -> [(id: String, title: String, seconds: Double)] {
+        let measured = shows(seconds: seconds, showId: AppStorageKeys.podcastShowId(forEpisodeId:))
+        let episodes = episodesByShow(seconds.keys, showId: AppStorageKeys.podcastShowId(forEpisodeId:))
+        return namedTop(measured, limit: limit, atLeast: atLeast) { title($0, episodes[$0] ?? []) }
+    }
+
+    /// What stands below those rows: where every title's seconds travel the
+    /// line names no device, else only this device's titles count.
+    static func showsFooter(itemsTravel: Bool) -> String {
+        itemsTravel
+            ? String(localized: "Measured while you listen in Mär, from when it began counting.")
+            : String(localized: "Measured while you listen in Mär on this device, from when it began counting.")
+    }
+
     /// Top entries of a per-key second count, longest first. Ties resolve by
     /// key so two devices rank the same list identically. `atLeast` keeps
     /// out what was barely heard, before the limit, so it takes no place.

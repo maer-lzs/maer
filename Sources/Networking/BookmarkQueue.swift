@@ -61,13 +61,16 @@ final class BookmarkQueue {
     /// aside, never read as empty and written over.
     func refusedOps() -> [Operation] {
         CorruptStore.load([Operation].self, defaultsKey: AppStorageKeys.refusedBookmarkOps,
-                          defaults: AppStorageKeys.store, label: "refused bookmarks").value ?? []
+                          defaults: store, label: "refused bookmarks").value ?? []
     }
     /// The offline copy of the server's list, one entry per title in rows;
     /// it leaves with its book (`CarrierRowStores.cleanupPerBookRows`).
-    private var cacheRows: BookmarkCacheRows { BookmarkCacheRows.matching(AppStorageKeys.store) }
+    private var cacheRows: BookmarkCacheRows { BookmarkCacheRows.matching(store) }
 
-    private init() {}
+    /// Where the queue is kept: the app's settings, or the ones a test hands in.
+    private let store: UserDefaults
+
+    init(store: UserDefaults = .standard) { self.store = store }
 
     // MARK: - Pending-Ops
 
@@ -124,7 +127,7 @@ final class BookmarkQueue {
     func pendingOps() -> [Operation] {
         let earlier = rescueAside()
         let outcome = CorruptStore.load([Operation].self, defaultsKey: opsKey,
-                                        label: "bookmark queue")
+                                        defaults: store, label: "bookmark queue")
         readFailed = outcome.blocksEmptySave
         var ops = outcome.value ?? []
         var changed = false
@@ -157,7 +160,7 @@ final class BookmarkQueue {
         }
         if changed || still.count != remnants.count { save(ops) }
         if still.count != remnants.count {
-            AppStorageKeys.set(still.isEmpty ? nil : still, for: AppStorageKeys.unreadableBookmarkOps)
+            AppStorageKeys.set(still.isEmpty ? nil : still, for: AppStorageKeys.unreadableBookmarkOps, in: store)
         }
         return ops
     }
@@ -168,16 +171,16 @@ final class BookmarkQueue {
     /// history says so once. Answers its readable entries, nil when there
     /// was nothing new to rescue.
     private func rescueAside() -> [Operation]? {
-        let defaults = AppStorageKeys.store
+        let defaults = store
         guard let raw = defaults.data(forKey: CorruptStore.asideKey(opsKey)) else { return nil }
         let token = String(ContentToken.of([raw.base64EncodedString()]))
         guard defaults.string(forKey: AppStorageKeys.rescuedBookmarkAside) != token else { return nil }
         let rescue = Self.rescued(from: raw)
         let kept = rescue?.unreadable ?? [raw]
         if !kept.isEmpty {
-            AppStorageKeys.set(unreadableOps() + kept, for: AppStorageKeys.unreadableBookmarkOps)
+            AppStorageKeys.set(unreadableOps() + kept, for: AppStorageKeys.unreadableBookmarkOps, in: store)
         }
-        AppStorageKeys.set(token, for: AppStorageKeys.rescuedBookmarkAside)
+        AppStorageKeys.set(token, for: AppStorageKeys.rescuedBookmarkAside, in: store)
         let ops = rescue?.ops ?? []
         Logger.library.error("bookmark queue rescued: \(ops.count) entries read, \(kept.count) kept raw")
         history.append(SyncHistory.entry(
@@ -203,7 +206,7 @@ final class BookmarkQueue {
         // A queue that does not encode is not written: the write of nothing
         // would empty the stored queue.
         do {
-            AppStorageKeys.set(try JSONEncoder().encode(ops), for: opsKey)
+            AppStorageKeys.set(try JSONEncoder().encode(ops), for: opsKey, in: store)
         } catch {
             Logger.library.error("bookmark queue NOT saved: it does not encode")
             return
@@ -302,13 +305,13 @@ final class BookmarkQueue {
         // A list kept before that does not read goes aside first, so the
         // write that follows keeps it recoverable instead of replacing it.
         CorruptStore.setAsideUnreadable([Operation].self, defaultsKey: AppStorageKeys.refusedBookmarkOps,
-                                        defaults: AppStorageKeys.store, label: "refused bookmarks")
+                                        defaults: store, label: "refused bookmarks")
         // bearable, because a failure is said in its line and the refused stay queued
         guard let data = try? JSONEncoder().encode(refusedOps() + ops) else {
             Logger.library.error("refused bookmarks not kept: the list did not encode, they stay queued")
             return false
         }
-        AppStorageKeys.set(data, for: AppStorageKeys.refusedBookmarkOps)
+        AppStorageKeys.set(data, for: AppStorageKeys.refusedBookmarkOps, in: store)
         let back = refusedOps()
         return ops.allSatisfy { back.contains($0) }
     }
@@ -320,7 +323,7 @@ final class BookmarkQueue {
         // A list that does not encode is not written: the write of nothing
         // would forget every refused bookmark, not only this one.
         do {
-            AppStorageKeys.set(try JSONEncoder().encode(rest), for: AppStorageKeys.refusedBookmarkOps)
+            AppStorageKeys.set(try JSONEncoder().encode(rest), for: AppStorageKeys.refusedBookmarkOps, in: store)
         } catch {
             Logger.library.error("bookmark refused list NOT saved: it does not encode")
             return false
@@ -354,7 +357,7 @@ final class BookmarkQueue {
 
     /// The entries this build could not read, raw, each on its own.
     func unreadableOps() -> [Data] {
-        AppStorageKeys.store.array(forKey: AppStorageKeys.unreadableBookmarkOps) as? [Data] ?? []
+        store.array(forKey: AppStorageKeys.unreadableBookmarkOps) as? [Data] ?? []
     }
 
     /// Whether a refused delete is done all the same: the server says the

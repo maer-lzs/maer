@@ -12,15 +12,14 @@ import Foundation
 /// resumes it. A pause the person made during the interruption did not
 /// clear that wish, so its end started playback again.
 @MainActor
-@Suite(.serialized)
 struct PauseDuringInterruptionTests {
-    @Test("a pause during an interruption holds after it ends")
+    @Test("a pause during an interruption holds after it ends", .heldTrack, .ownStores)
     func aPauseDuringTheInterruptionHolds() async throws {
         let id = "pause-interruption-\(UUID().uuidString)"
-        let server = HaltStandTests.Server(file: "/dev/null", position: 5)
+        let server = HaltStandTests.Server(file: try HeldTrack.address(), position: 5)
         let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: id))
-        defer { model.stop(); ListeningStore.clearBackup(id) }
+        defer { model.stop() }
         model.isPlaying = true
         model.handleInterruption(began: true, shouldResume: false)
         #expect(model.resumeAfterInterruption, "the precondition: the interruption wants to resume")

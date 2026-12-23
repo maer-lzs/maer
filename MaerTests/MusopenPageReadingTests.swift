@@ -5,6 +5,7 @@
 
 #if canImport(Testing)
 import Foundation
+import Synchronization
 import Testing
 @testable import Maer
 
@@ -76,17 +77,28 @@ struct MusopenPageReadingTests {
         #expect(!state.failed)
     }
 
-    @Test("the page reads through the one reading and shows the line with its retry", .needsTheSources)
-    func thePageReadsThroughIt() throws {
-        let page = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/MusopenViews.swift"), encoding: .utf8))
-        #expect(page.contains("MusopenLoader.readAll(reading) { reading = $0 }"))
-        let loader = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/MusopenLoader.swift"), encoding: .utf8))
-        #expect(loader.contains("MusopenPageReading.readAll(start, maxAnswers: MusopenCatalog.readingLimit,"))
-        #expect(page.contains("if reading.showsFailedLine {"))
-        #expect(page.contains("LoadFailedView(form: .line"))
-        #expect(page.contains("if reading.readsOnAppear { await readAll() }"), "the page does not read on when it appears again")
+    @Test("the loader of the page reads every answer within its limit, tells the page after each, and notes the catalog as read only when nothing failed")
+    func thePageReadsThroughIt() async {
+        let before = MusopenLoader.musopenReadToEnd
+        defer { MusopenLoader.musopenReadToEnd = before }
+        let asked = Mutex(0)
+        var clients = CatalogClients.live
+        // A source that always points on: only the limit ends the reading.
+        clients.musopen = MusopenSeam(row: { _, _ in MusopenCatalog.Page() }, next: { _ in
+            let count = asked.withLock { $0 += 1; return $0 }
+            return (MusopenCatalog.Page(), Cursor(category: 0, token: "t\(count)"))
+        })
+        var shown = 0
+        MusopenLoader.musopenReadToEnd = false
+        let whole = await MusopenLoader.readAll(using: clients) { _ in shown += 1 }
+        #expect(asked.withLock { $0 } == MusopenCatalog.readingLimit, "the loader reads past its limit")
+        #expect(shown > 1 && !whole.failed, "the page is not told between the answers")
+        #expect(MusopenLoader.musopenReadToEnd, "a reading to its limit does not count as read")
+
+        clients.musopen = MusopenSeam(row: { _, _ in MusopenCatalog.Page() }, next: { _ in throw URLError(.notConnectedToInternet) })
+        let failed = await MusopenLoader.readAll(using: clients)
+        #expect(failed.failed)
+        #expect(!MusopenLoader.musopenReadToEnd, "a failed reading counts as read, so the end of a movement never reads again")
     }
 
     /// Left in the middle of the reading, the page stands half read when it

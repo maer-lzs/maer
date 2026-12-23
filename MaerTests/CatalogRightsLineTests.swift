@@ -42,29 +42,5 @@ struct CatalogRightsLineTests {
         #expect(!CatalogRightsLine.termsApply(year: "1990").sealed)
         #expect(!CatalogRightsLine.unknown.sealed)
     }
-
-    @Test("the book page, the page of an album or a recording and the player draw the one section; no other surface builds a rights line", .needsTheSources)
-    func oneSection() throws {
-        func source(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(
-                try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let section = try source("Sources/Views/CatalogDetailExtras.swift")
-        #expect(section.contains("CatalogRightsLine.of(itemId: itemId, licence: licence, year: year)"),
-                "the section decides its line itself")
-        let page = try source("Sources/Views/CatalogSourcePage.swift")
-        #expect(page.contains("CatalogRightsSection(itemId: itemId, year: detail.media.metadata?.publishedYear?.value,"),
-                "the page of an album or a recording draws another rights line")
-        let player = try source("Sources/Views/PlayerView.swift")
-        #expect(player.contains("CatalogRightsSection(itemId: id, year: viewModel.item?.media.metadata?.publishedYear?.value,"),
-                "the player draws another rights line")
-        // Stock: the seal stands in the section alone.
-        var sealed: [String] = []
-        for (name, text) in ProjectFileIntegrityTests.sourceTexts(in: ["Sources"])
-        where !name.hasSuffix("CatalogDetailExtras.swift") && text.contains("\"checkmark.seal\"") {
-            sealed.append(name)
-        }
-        #expect(sealed.isEmpty, "a rights line of its own in \(sealed)")
-    }
 }
 #endif

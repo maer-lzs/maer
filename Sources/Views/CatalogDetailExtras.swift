@@ -110,9 +110,8 @@ struct LibriVoxTakeoverSection: View {
     @State private var librariesFailed = false
     @State private var showLibraryPicker = false
     @Environment(\.holdDownload) private var holdDownload
-    @State private var localSubscribed = false
-    /// Why the local-only feed was not subscribed, said beside the menu.
-    @State private var localRefusal: String?
+    /// The local-only feed: subscribed, or why not, said beside the menu.
+    @State private var localFeed = LocalFeedMark()
 
     private var book: LibriVoxBook? {
         catalogFacts.librivoxBook(item.id)
@@ -205,14 +204,14 @@ struct LibriVoxTakeoverSection: View {
                         }
                     }
                 } label: {
-                    Label(localSubscribed ? "Subscribed locally, no server sync" : "Add to Library…",
-                          systemImage: localSubscribed ? "checkmark.circle" : "plus.circle")
+                    Label(localFeed.subscribed ? "Subscribed locally, no server sync" : "Add to Library…",
+                          systemImage: localFeed.subscribed ? "checkmark.circle" : "plus.circle")
                         .font(.subheadline)
                 }
-                .disabled(localSubscribed)
+                .disabled(localFeed.subscribed)
                 .accessibilityIdentifier("librivox-import-menu")
-                if let localRefusal {
-                    HintLine(systemImage: "exclamationmark.triangle.fill") { Text(localRefusal) }
+                if let refusal = localFeed.refusal {
+                    HintLine(systemImage: "exclamationmark.triangle.fill") { Text(refusal) }
                 }
             }
         }
@@ -255,20 +254,8 @@ struct LibriVoxTakeoverSection: View {
     private func subscribeLocally() {
         guard let rss = book?.url_rss, !rss.isEmpty else { return }
         Task {
-            switch await PodcastSubscriptions.shared.subscribeUnlessOnServer(urlString: rss) {
-            case .subscribed, .subscribedUnchecked:
-                localSubscribed = true
-                localRefusal = nil
-            case .onServer:
-                localRefusal = String(localized: "Subscribed on Audiobookshelf")
-            case .setOut:
-                localRefusal = String(localized: "Audiobookshelf could not be read, so shows that may be subscribed there were not added here. Try again when the server is reachable.")
-            case .notSubscribed:
-                localSubscribed = false
-            case .keptApart(let title):
-                localSubscribed = false
-                localRefusal = PodcastSubscriptions.keptApartSentence(title)
-            }
+            let answer = await PodcastSubscriptions.shared.subscribeUnlessOnServer(urlString: rss)
+            localFeed = localFeed.after(answer)
         }
     }
 }

@@ -40,24 +40,18 @@ struct SubscribeTapTests {
     /// The tap's end on the remembered episodes, per answer: the browsed
     /// half and the kept rows stay unless a subscription stands, and a
     /// failure is said.
-    @Test("a failed or set-out tap keeps the remembered episodes and says so, a subscription clears them")
-    func aFailedTapKeepsTheHeardEpisodes() {
-        let suite = "tap-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let subs = PodcastSubscriptions.shared
-        defer { subs.tapFailureNotice = nil; subs.tapFailureAlreadyHeld = false; subs.serverUnreadNotice = false }
-
-        for tap in [SubscribeTap.failed(sentence: "The feed could not be loaded."), .alreadyHeld(sentence: "Held."),
-                    .setOut, .subscribed, .heldOnServer] {
+    @Test("a failed or set-out tap keeps the remembered episodes and says so, a subscription clears them", .ownStores,
+          arguments: [SubscribeTap.failed(sentence: "The feed could not be loaded."), .alreadyHeld(sentence: "Held."),
+                      .setOut, .subscribed, .heldOnServer])
+    func aFailedTapKeepsTheHeardEpisodes(_ tap: SubscribeTap) async throws {
+        let defaults = AppStorageKeys.store
+        try await OwnPodcastStore.run { subs in
             let store = BrowsedEpisodes()
-            let heard = show(feedURL: "https://x.example/feed-\(UUID().uuidString)")
+            let heard = show(feedURL: "https://x.example/feed")
             let guid = heard.episodes[0].guid
             store.remember(show: heard)
             store.keepListened(guid: guid, defaults: defaults)
             #expect(store.listened(guid: guid, defaults: defaults) != nil, "the precondition: heard and kept")
-            subs.tapFailureNotice = nil
-            subs.serverUnreadNotice = false
 
             PodcastSubscribeBadge.settle(tap, feedURL: heard.feedURL, browsed: store, defaults: defaults)
 
@@ -80,20 +74,6 @@ struct SubscribeTapTests {
                 #expect(subs.tapFailureNotice == nil && !subs.serverUnreadNotice, "a subscription says a failure")
             }
         }
-    }
-
-    /// The badge's one way: both branches hand their answer to `settle`, no
-    /// forgetting outside it, no discarded server answer.
-    @Test("the subscription path of the badge forgets only in settle and discards no answer", .needsTheSources)
-    func theBadgeForgetsOnlyInSettle() throws {
-        let squeezed = try FetchAnswerTests.squeezedSource("Sources/Views/Podcasts/PodcastComponents.swift")
-        #expect(!squeezed.contains("_ = await ABSPodcastProvider.shared.subscribeOnServer"),
-                "the server branch discards its answer again")
-        let forgets = squeezed.components(separatedBy: ".forgetListened(").count - 1
-        #expect(forgets == 1, "forgetListened stands outside settle: \(forgets)")
-        let settleBody = squeezed.components(separatedBy: "static func settle(").dropFirst().first ?? ""
-        #expect(settleBody.contains("case .subscribed, .heldOnServer: PodcastRecommendationsStore.shared.remove"),
-                "the forgetting is not bound to a standing subscription")
     }
 }
 #endif

@@ -12,19 +12,6 @@ import Foundation
 /// stands. A listing that lost an item is not the whole library, and a
 /// book that lost a file is not shown with its parts shifted.
 struct JellyfinIdentifiedListTests {
-    private func code(_ path: String) throws -> String {
-        try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8)
-    }
-
-    /// The text of the function named `name` in `code`, to the end of its
-    /// body (the first closing brace at the indent of a member).
-    private func function(_ name: String, in code: String) throws -> Substring {
-        let start = try #require(code.range(of: "func \(name)("))
-        let rest = code[start.upperBound...]
-        let end = rest.range(of: "\n    }\n")?.lowerBound ?? rest.endIndex
-        return rest[..<end]
-    }
-
     private func items(_ count: Int, from first: Int = 0) throws -> [JFItem] {
         try (first..<(first + count)).map {
             try JSONDecoder().decode(JFItem.self, from: Data(#"{"Id":"f\#($0)"}"#.utf8))
@@ -45,13 +32,6 @@ struct JellyfinIdentifiedListTests {
         #expect(throws: (any Error).self) {
             _ = try JSONDecoder().decode(JFItemsResult.self, from: Data(#"{"Items":[{"Id":"a","Name":7}]}"#.utf8))
         }
-    }
-
-    @Test("Fence: every Jellyfin item list leaves out what has no id", .needsTheSources)
-    func everyListIsIdentified() throws {
-        let models = try code("Sources/Models/JellyfinModels.swift")
-        #expect(models.contains("nonisolated struct JFItem: IdentifiedEntry"), "an item without an id fails its whole list")
-        #expect(models.contains(".identified(JFItem.self, forKey: .items)"), "the items of an answer go around the rule")
     }
 
     // MARK: A listing that lost an item is not the whole library
@@ -85,13 +65,22 @@ struct JellyfinIdentifiedListTests {
         #expect(JellyfinBookFold.listingTotal(books: 3, lostFiles: 0) == 3)
     }
 
-    @Test("Fence: the audiobooks are listed counted, and the library hands on whether it is whole", .needsTheSources)
-    func theLibraryAsksTheRule() throws {
-        let client = try code("Sources/Networking/JellyfinClient.swift")
-        #expect(try function("audioBooks", in: client).contains("allPagesCounted("),
-                "the audiobooks end at a page that lost a file")
-        let provider = try code("Sources/Providers/JellyfinProvider.swift")
-        #expect(provider.contains("JellyfinBookFold.listingTotal("), "a library that lost books stands as whole")
+    /// Two files of one book, and with `lost` a third that came without an id.
+    private static func listing(lost: Bool) -> String {
+        let whole = #"{"Id":"f1","Name":"One","Type":"AudioBook","ParentId":"folder","Album":"Book","IndexNumber":1,"RunTimeTicks":1000000000},{"Id":"f2","Name":"Two","Type":"AudioBook","ParentId":"folder","Album":"Book","IndexNumber":2,"RunTimeTicks":1000000000}"#
+        let nameless = #",{"Name":"Three","Type":"AudioBook","ParentId":"folder","Album":"Book","IndexNumber":3}"#
+        return #"{"Items":[\#(whole)\#(lost ? nameless : "")]}"#
+    }
+
+    @Test("the provider's books library names a total above its books after a listing that lost a file, else their number",
+          arguments: [true, false])
+    @MainActor func theLibraryAsksTheRule(lost: Bool) async throws {
+        let stand = try await JellyfinStand.start(["/Users/u/Items?ParentId=v-books": Self.listing(lost: lost)])
+        defer { stand.stop() }
+        let page = try await stand.provider.fetchLibraryItemsPage(libraryId: JellyfinProvider.libraryId(booksViewId: "v-books"),
+                                                                  limit: 500, page: 0)
+        #expect(page.items.count == 1)
+        #expect((page.total > page.items.count) == lost, "total \(page.total) of \(page.items.count) books")
     }
 
     // MARK: A book that lost a file is not shown
@@ -102,11 +91,17 @@ struct JellyfinIdentifiedListTests {
         #expect(JellyfinBookFold.mayShow(lostFiles: 0))
     }
 
-    @Test("Fence: the folded book asks whether a file was lost, and refuses with the sentence there is", .needsTheSources)
-    func theFoldedBookAsksTheRule() throws {
-        let detail = try function("foldedBookDetail", in: try code("Sources/Providers/JellyfinProvider.swift"))
-        #expect(detail.contains("JellyfinBookFold.mayShow(") && detail.contains("throw JellyfinClient.JellyfinError.decoding"),
-                "a book that lost a file is shown with its parts shifted")
+    @Test("the page of a folded book opens whole and is refused when its folder lost a file")
+    @MainActor func theFoldedBookAsksTheRule() async throws {
+        let stand = try await JellyfinStand.start(["/Users/u/Items/folder": #"{"Id":"folder","Name":"Book","Type":"Folder"}"#,
+                                                   "/Users/u/Items?ParentId=folder": Self.listing(lost: false)])
+        defer { stand.stop() }
+        let itemId = "jf:book:" + JellyfinBookFold.foldedRawId(parentId: "folder", album: "Book")
+        #expect(try await stand.provider.fetchItemDetail(itemId: itemId).media.tracks?.map(\.contentUrl) == ["f1", "f2"])
+        stand.answer("/Users/u/Items?ParentId=folder", Self.listing(lost: true))
+        await #expect(throws: JellyfinClient.JellyfinError.decoding, "a book that lost a file is shown with its parts shifted") {
+            _ = try await stand.provider.fetchItemDetail(itemId: itemId)
+        }
     }
 }
 #endif

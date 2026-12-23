@@ -14,18 +14,12 @@ import Foundation
 /// cannot sign in to it. The status line names what stayed.
 @MainActor
 struct PrivateFeedsSwitchTests {
-    private func fresh() throws -> UserDefaults {
-        let name = "private-feeds-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defaults.removePersistentDomain(forName: name)
-        return defaults
-    }
-
     private static let none: (String) -> PodcastFeedAuth.Access = { _ in .absent }
 
     @Test("point 1: why a feed stays home, one reason each, the same set as staysHome")
-    func theReasons() throws {
-        let defaults = try fresh()
+    func theReasons() {
+        let stand = OwnDefaults(), defaults = stand.defaults
+        defer { stand.remove() }
         let own: Set<String> = ["home.example"]
         let marked = "https://marked.example/feed.xml"
         defaults.set([PodcastIdentity.feedKey(marked)], forKey: AppStorageKeys.premiumMarkedFeeds)
@@ -61,8 +55,9 @@ struct PrivateFeedsSwitchTests {
     /// premium step too: a sign-in an earlier run left in the keychain for
     /// the same feed does not reach it.
     @Test("a sign-in left in the keychain does not reach a reason asked with its own access")
-    func aLeftoverSignInStaysOutOfTheReason() throws {
-        let defaults = try fresh()
+    func aLeftoverSignInStaysOutOfTheReason() {
+        let stand = OwnDefaults(), defaults = stand.defaults
+        defer { stand.remove() }
         let free = "https://free-\(UUID().uuidString.lowercased()).example/feed.xml"
         let leftover = FeedAccessUnknownTests.keychain(PodcastIdentity.feedKey(free), .value("anna\ngeheim"))
         let reason = PodcastFeedAuth.$reading.withValue(leftover) {
@@ -92,8 +87,9 @@ struct PrivateFeedsSwitchTests {
     }
 
     @Test("point 2: the switch is off by default and holds for its own server only, by the server's one name")
-    func theSwitchPerServer() throws {
-        let defaults = try fresh()
+    func theSwitchPerServer() {
+        let stand = OwnDefaults(), defaults = stand.defaults
+        defer { stand.remove() }
         let a = "https://abs.example"
         let b = "https://other.example"
         #expect(!AppStorageKeys.absPrivateFeeds(server: a, defaults: defaults), "on by default")

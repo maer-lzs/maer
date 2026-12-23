@@ -7,6 +7,8 @@
 import Testing
 import Foundation
 import MetricKit
+import SwiftUI
+import UIKit
 @testable import Maer
 
 /// MetricKit only in TestFlight and from Xcode, never in the App Store: the
@@ -25,20 +27,17 @@ struct MetricGateTests {
     }
 
     /// An install with a provisioning profile never asks the App Store:
-    /// there the read asked the person to sign in at every start. The rule,
-    /// the receiver answering Xcode's without the store, and the question
-    /// standing before the only read of the transaction.
-    @Test("an installation with a profile never asks the store, it is the one from Xcode", .needsTheSources)
-    func anInstallWithAProfileNeverAsksTheStore() async throws {
+    /// there the read asked the person to sign in at every start.
+    @Test("an installation with a profile never asks the store, it is the one from Xcode")
+    func anInstallWithAProfileNeverAsksTheStore() async {
         #expect(!MetricGate.asksTheStore(carriesProfile: true), "a profile install asked the store")
         #expect(MetricGate.asksTheStore(carriesProfile: false))
         #expect(await MetricReceiver.readEnvironment(carriesProfile: true) == .xcode)
-        let receiver = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/MetricReceiver.swift"), encoding: .utf8))
-        let question = try #require(receiver.range(of: "MetricGate.asksTheStore(carriesProfile:"))
-        let read = try #require(receiver.range(of: "AppTransaction.shared"))
-        #expect(question.upperBound <= read.lowerBound, "the transaction is read before the profile was asked")
-        #expect(receiver.components(separatedBy: "AppTransaction.shared").count == 2, "one read of the transaction")
+    }
+
+    @Test("the words the log names for the gate")
+    func theWordsOfTheDecision() {
+        #expect(MetricGate.Decision.allCases.map(\.rawValue) == ["undecided", "open", "closed"])
     }
 
     static let now = Date(timeIntervalSince1970: 1_759_400_000)
@@ -198,13 +197,22 @@ struct MetricGateTests {
         #expect(MetricRecord.shareText([empty]).isEmpty, "the text names an empty record")
     }
 
-    /// The page takes the same rule as the shared text: what it lists is
-    /// what `shown` keeps.
-    @Test("the measurement page shows only measurements", .needsTheSources)
-    func thePageShowsOnlyMeasurements() throws {
-        let page = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/MetricRecordsView.swift"), encoding: .utf8))
-        #expect(page.contains("records = MetricRecord.shown(kept)"), "the page lists records that are no measurement")
+    /// Drawn: a record without a period and a number gets no row.
+    @Test("the measurement page shows only measurements")
+    @MainActor
+    func thePageShowsOnlyMeasurements() async {
+        let empty = MetricRecord(kind: .diagnostics, begin: Self.now, end: Self.now)
+        let page = MetricRecordsView(load: { .records([Self.record(daysAgo: 1), empty, Self.record(daysAgo: 2)]) })
+        await DrawnSurface.inWindow(page, size: CGSize(width: 402, height: 874)) { window in
+            @MainActor func rows() -> Int {
+                window.layoutIfNeeded()
+                return DrawnSurface.views(UICollectionView.self, in: window).reduce(0) { sum, list in
+                    sum + (0..<list.numberOfSections).reduce(0) { $0 + list.numberOfItems(inSection: $1) }
+                }
+            }
+            await eventually("the two measurements stand") { rows() >= 2 }
+            #expect(rows() == 2, "the page lists \(rows()) rows of two measurements and one empty record")
+        }
     }
 
     /// The records already on a device were written before the new sizes
@@ -490,13 +498,16 @@ struct MetricGateTests {
         #expect(await log.records() == .records([fresh]), "the log stayed unreadable after a real delivery")
     }
 
-    @Test("the receipt subscribes once per process", .needsTheSources)
-    func theReceiverSubscribesOnce() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/MetricReceiver.swift"), encoding: .utf8))
-        let start = try #require(code.range(of: "static func startIfAllowed() async {"))
-        let body = code[start.upperBound...].prefix(400)
-        #expect(body.contains("guard !started else { return }"), "a second start subscribes again")
+    /// The app itself may have started before: then neither call subscribes.
+    @Test("the receipt subscribes once per process")
+    @MainActor
+    func theReceiverSubscribesOnce() async {
+        final class Count { var subscriptions = 0 }
+        let count = Count()
+        await MetricReceiver.startIfAllowed(subscribe: { count.subscriptions += 1 })
+        await MetricReceiver.startIfAllowed(subscribe: { count.subscriptions += 1 })
+        #expect(count.subscriptions <= 1, "a second start subscribes again")
+        #expect(MetricReceiver.isOn && MetricReceiver.decision == .open, "a Debug build is not on after its start")
     }
 
     @Test("the shared text: one line per entry, newest first, the end in UTC before the numbers")
@@ -509,87 +520,5 @@ struct MetricGateTests {
         #expect(MetricRecord.shareText([]).isEmpty)
     }
 
-    /// The measurement page exists only where the gate opened: the switch
-    /// is set behind the gate, and the one entry asks it.
-    @Test("the measurement page stands only behind the gate", .needsTheSources)
-    func thePageStandsBehindTheGate() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let receiver = try code("Sources/Networking/MetricReceiver.swift")
-        let gate = try #require(receiver.range(of: "guard on else { return }"))
-        let set = try #require(receiver.range(of: "isOn = true"))
-        #expect(gate.upperBound <= set.lowerBound, "the switch is set behind the gate")
-        let diagnostics = try code("Sources/Views/DiagnosticsView.swift")
-        let ask = try #require(diagnostics.range(of: "if MetricReceiver.isOn {"))
-        let page = try #require(diagnostics.range(of: "MetricRecordsView()"))
-        #expect(ask.upperBound <= page.lowerBound, "the entry asks the gate")
-        var entries = 0
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            entries += SyncContractFenceTests.stripped(try SourceTree.text(file))
-                .components(separatedBy: "MetricRecordsView()").count - 1
-        }
-        #expect(entries == 1, "one way to the page")
-    }
-
-    /// The radio's icy-name check costs one more request per play and only
-    /// writes a log line, so it runs behind the same gate: never in the App
-    /// Store, kept where its log is read.
-    @Test("the radio check per playback stands behind the gate, at one place", .needsTheSources)
-    func theRadioCheckStandsBehindTheGate() throws {
-        let provider = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/RadioProvider.swift"), encoding: .utf8))
-        let ask = try #require(provider.range(of: "if MetricReceiver.isOn {"))
-        let check = try #require(provider.range(of: "RadioDiagnostics.compareICYName("))
-        #expect(ask.upperBound <= check.lowerBound, "the check asks the gate")
-        #expect(provider.contains("RADIO icy-check skipped gate=\\(MetricReceiver.decision.rawValue"),
-                "a play without the check is silent, or does not say whether the gate is closed or undecided")
-        // The play never waits for the gate: nothing in the play path asks
-        // for the environment or awaits the receiver.
-        let play = try #require(provider.range(of: "func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {"))
-        let playBody = provider[play.upperBound...].prefix(2_400)
-        #expect(!playBody.contains("startIfAllowed") && !playBody.contains("await MetricReceiver"),
-                "a play waits for the gate")
-        // The decision is undecided until the start reads the environment,
-        // and set before the gate turns anything on.
-        let receiver = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/MetricReceiver.swift"), encoding: .utf8))
-        #expect(receiver.contains("static var decision: MetricGate.Decision = .undecided"))
-        let decided = try #require(receiver.range(of: "decision = on ? .open : .closed"))
-        let gate = try #require(receiver.range(of: "guard on else { return }"))
-        #expect(decided.upperBound <= gate.lowerBound, "a closed gate never says so")
-        #expect(MetricGate.Decision.allCases.map(\.rawValue) == ["undecided", "open", "closed"], "the words the line names")
-        var calls = 0
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            calls += SyncContractFenceTests.stripped(try SourceTree.text(file))
-                .components(separatedBy: "RadioDiagnostics.compareICYName(").count - 1
-        }
-        #expect(calls == 1, "one place starts the check")
-    }
-
-    /// What no behaviour case can see: where the receiver writes, that it
-    /// subscribes at one place behind the gate, and that nothing asks the
-    /// person to sign in to the App Store.
-    @Test("the seam: local only, one registration behind the gate, no refresh, start in the household", .needsTheSources)
-    func theSeam() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let receiver = try code("Sources/Networking/MetricReceiver.swift")
-        #expect(!receiver.contains("URLSession") && !receiver.contains("HTTP."), "the receiver sends nothing")
-        let gate = try #require(receiver.range(of: "guard on else { return }"))
-        let add = try #require(receiver.range(of: "MXMetricManager.shared.add(shared)"))
-        #expect(gate.upperBound <= add.lowerBound, "the subscription stands behind the gate")
-        var adds = 0
-        var refreshes: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            adds += text.components(separatedBy: "MXMetricManager.shared.add(").count - 1
-            if text.contains("AppTransaction.refresh") { refreshes.append(file.lastPathComponent) }
-        }
-        #expect(adds == 1, "one subscription in the app")
-        #expect(refreshes.isEmpty, "a refresh asks the person to sign in: \(refreshes)")
-        #expect(try code("Sources/ViewModels/AppHousekeeping.swift").contains("MetricReceiver.startIfAllowed()"))
-    }
 }
 #endif

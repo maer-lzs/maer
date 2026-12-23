@@ -97,7 +97,7 @@ nonisolated enum PodcastFeedAuth {
     /// only when the keychain took it.
     @discardableResult
     static func set(feedKey: String, user: String, password: String,
-                    now: Date = Date(), defaults: UserDefaults = .standard,
+                    now: Date = Date(), defaults: UserDefaults = AppStorageKeys.store,
                     writing: (String, String, String) -> Bool = write,
                     deleting: (String) -> Void = { KeychainStore.delete(forKey: $0) }) -> Bool {
         if user.isEmpty && password.isEmpty {
@@ -128,6 +128,13 @@ nonisolated enum PodcastFeedAuth {
         ErrorSentence.notStored(status: KeychainStore.failedStatus(forKey: key(feedKey)))
     }
 
+    /// Stores the sign-in a person typed for a feed: nil when it landed, the
+    /// sentence for the form when the keychain did not take it.
+    static func refusal(storing feedKey: String, user: String, password: String) -> String? {
+        guard set(feedKey: feedKey, user: user, password: password) else { return notStoredSentence(feedKey: feedKey) }
+        return nil
+    }
+
     /// Puts back a sign-in that stood before a failed add, with the moment
     /// it had: stamped now, it would win every merge against a newer sign-in
     /// of another device. Booked only for a write that landed, as `set`.
@@ -148,7 +155,7 @@ nonisolated enum PodcastFeedAuth {
 
     /// When this feed's sign-in was last written on this device (ms), nil
     /// when it has none. Only the moment, never the secret.
-    static func moment(feedKey: String, defaults: UserDefaults = .standard) -> Double? {
+    static func moment(feedKey: String, defaults: UserDefaults = AppStorageKeys.store) -> Double? {
         ((defaults.dictionary(forKey: stampsKey) as? [String: Double]) ?? [:])[feedKey]
     }
 
@@ -157,7 +164,7 @@ nonisolated enum PodcastFeedAuth {
     /// **Nil when the keychain could not be listed**, which a caller must
     /// keep apart from "this person has none": writing a block from the
     /// second reading would delete every credential the other devices hold.
-    static func all(defaults: UserDefaults = .standard) -> [String: FeedAuthBlock.Entry]? {
+    static func all(defaults: UserDefaults = AppStorageKeys.store) -> [String: FeedAuthBlock.Entry]? {
         guard let items = KeychainStore.values(withPrefix: prefix) else { return nil }
         let stamps = (defaults.dictionary(forKey: stampsKey) as? [String: Double]) ?? [:]
         var out: [String: FeedAuthBlock.Entry] = [:]
@@ -186,7 +193,7 @@ nonisolated enum PodcastFeedAuth {
     /// witness can let it fail; the runner passes nothing.
     static func apply(_ entries: [String: FeedAuthBlock.Entry],
                       mine: [String: FeedAuthBlock.Entry]?,
-                      defaults: UserDefaults = .standard,
+                      defaults: UserDefaults = AppStorageKeys.store,
                       writing: (String, FeedAuthBlock.Credentials) -> Bool = { write(feedKey: $0, credentials: $1) }) {
         guard let mine else { return }
         var wrote = false
@@ -305,7 +312,7 @@ nonisolated enum PodcastFeedAuth {
     /// False when one did not land; the next round tries again. The reads
     /// back tell "not there" from "not readable", as `rested` does.
     static func replaceForNewOwner(with incoming: [String: FeedAuthBlock.Entry], leaving: Set<String>,
-                                   defaults: UserDefaults = .standard,
+                                   defaults: UserDefaults = AppStorageKeys.store,
                                    saving: (String, String, Bool) -> Bool = save,
                                    reading: (String) -> KeychainRead = KeychainStore.read(forKey:),
                                    deleting: (String) -> Void = { KeychainStore.delete(forKey: $0) }) -> Bool {

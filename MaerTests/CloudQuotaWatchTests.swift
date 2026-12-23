@@ -29,57 +29,5 @@ import Foundation
         #expect(watch.observerRegistrations == 1)
     }
 
-    /// The fence the order asks for, in the form that cannot drift: NOBODY
-    /// observes the change notification without asking why it fired.
-    ///
-    /// A test would have watched one call site; this watches the CLASS. The
-    /// defect it replaces was exactly of that shape. The check existed, in
-    /// one of four places, and the one place bailed out when a switch was off.
-    ///
-    /// Read from the source path baked in at compile time; where the sources
-    /// are not readable (a device run, a copied checkout) the case reports
-    /// nothing rather than failing on its environment. Like the pbxproj fence.
-    @Test(.needsTheSources) func everyObserverOfTheChangeNotificationAsksWhy() throws {
-        let sources = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources")
-        var offenders: [String] = []
-        var seen = 0
-        for url in SourceTree.files(under: sources) where url.pathExtension == "swift" {
-            guard let text = try? SourceTree.text(url),
-                  text.contains("didChangeExternallyNotification") else { continue }
-            seen += 1
-            // The watch itself IS the answer. It may name the constant.
-            if url.lastPathComponent == "CloudQuotaWatch.swift" { continue }
-            if !text.contains("CloudQuotaWatch") { offenders.append(url.lastPathComponent) }
-        }
-        #expect(seen > 0, "der Zaun hat keine Quelldatei gelesen, also misst er nichts")
-        #expect(offenders.isEmpty,
-                "diese Beobachter prüfen den Grund nicht: \(offenders.joined(separator: ", "))")
-    }
-
-    /// And the counter-direction: nobody re-implements the comparison either.
-    /// Two derivations of "the channel is full" would disagree on a screen.
-    @Test(.needsTheSources) func nobodyElseNamesTheQuotaConstant() throws {
-        let sources = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources")
-        var offenders: [String] = []
-        for url in SourceTree.files(under: sources) where url.pathExtension == "swift" {
-            guard url.lastPathComponent != "CloudQuotaWatch.swift",
-                  let text = try? SourceTree.text(url),
-                  text.contains("NSUbiquitousKeyValueStoreQuotaViolationChange") else { continue }
-            offenders.append(url.lastPathComponent)
-        }
-        #expect(offenders.isEmpty,
-                "die Regel steht doppelt: \(offenders.joined(separator: ", "))")
-        // And inside the watch the constant stands once, in the rule the
-        // note asks.
-        let own = try String(contentsOf: sources.appendingPathComponent("Networking/CloudQuotaWatch.swift"), encoding: .utf8)
-        let code = own.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
-        #expect(code.components(separatedBy: "NSUbiquitousKeyValueStoreQuotaViolationChange").count - 1 == 1,
-                "the note compares past the rule")
-        #expect(code.contains("guard isQuotaViolation(reason)"))
-    }
 }
 #endif

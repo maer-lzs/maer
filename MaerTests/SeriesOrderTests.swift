@@ -33,11 +33,33 @@ struct SeriesOrderTests {
         #expect(before((nil, "a"), (nil, "b"), ascending: false))
     }
 
-    @Test("both places sort by the one order and turn no series list around afterwards", .needsTheSources)
-    func onePlace() throws {
-        let model = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/LibraryViewModel.swift"))
-        #expect(model.components(separatedBy: "seriesOrder(a.item.media?.metadata?.seriesName, a.item.title,").count - 1 == 2)
-        #expect(!model.contains("sortedAll.reversed()"))
+    @Test("the list and the stacks take the one order in both directions, and nothing turns them around afterwards",
+          arguments: [true, false])
+    func onePlace(ascending: Bool) {
+        let books: [(id: String, series: String?)] = [
+            ("beta 1", "Beta #1"), ("alone b", nil), ("alpha 10", "Alpha #10"), ("beta 2", "Beta #2"),
+            ("alpha 2", "Alpha #2"), ("alone a", nil),
+        ]
+        let entries = books.map { book in
+            LibraryEntry(item: LibraryItem(id: book.id, media: LibraryItemMedia(
+                metadata: LibraryItemMetadata(title: book.id, authorName: nil, narratorName: nil, seriesName: book.series,
+                                              genres: nil, publishedYear: nil, description: nil),
+                duration: 100, chapters: nil, tracks: nil), addedAt: nil), progress: nil)
+        }
+        let alpha = ["alpha 2", "alpha 10"], beta = ["beta 1", "beta 2"]
+        let expected = (ascending ? alpha + beta : beta + alpha) + ["alone a", "alone b"]
+        let list = LibraryViewModel.sortedFiltered(entries: entries, sort: .serie, ascending: ascending,
+                                                   filter: .alle, downloadedIds: [])
+        #expect(list.map(\.id) == expected, "the list")
+        let stacks = LibraryViewModel.seriesGrouped(entries: entries, ascending: ascending, filter: .alle, downloadedIds: [])
+        let shown = stacks.flatMap { stack -> [String] in
+            switch stack {
+            case .single(let entry): [entry.id]
+            case .series(_, let entries): entries.map(\.id)
+            }
+        }
+        #expect(shown == expected, "the stacks")
+        #expect(stacks.count == 4, "two stacks and two single books")
     }
 }
 #endif

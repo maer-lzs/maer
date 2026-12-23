@@ -8,42 +8,94 @@ import Testing
 import Foundation
 @testable import Maer
 
-/// Providers that show what is not so or say
-/// nothing, and the access and cost of what a feed names.
-@Suite(.serialized)
+/// Providers that show what is not so or say nothing, and the access and
+/// cost of what a feed names.
+@Suite(.ownStores)
 struct ProviderShowTests {
-    private func source(_ path: String) throws -> String {
-        try FetchAnswerTests.squeezedSource(path)
+    @Test("a change of server or account empties the music sources' memories")
+    @MainActor
+    func aChangeOfServerEmptiesTheMemories() async throws {
+        let sub = try await SubsonicStand.start([
+            "getPlaylist": #""playlist": {"id": "p", "name": "P", "entry": [{"id": "s1", "title": "One", "artist": "Anna", "albumId": "a1", "coverArt": "c1", "playCount": 4}]}"#,
+            "getStarred2": #""starred2": {"album": [{"id": "a1", "name": "A"}]}"#])
+        defer { sub.stop() }
+        let list = "sub:playlist:p"
+        _ = try await sub.provider.fetchItemDetail(itemId: list)
+        #expect(await sub.provider.albumIsFavourite(itemId: "sub:album:a1"))
+        #expect(sub.provider.trackPlayCounts(forItemId: list) == [4])
+        #expect(await sub.provider.songIds(forItemId: list) == ["s1"])
+        #expect(await sub.provider.playlistMosaicCoverIDs(forItemId: list) == ["c1"])
+        #expect(await sub.provider.playlistArtistNames(forItemId: list) == ["Anna"])
+        // The settings of this case name no server, so nothing is asked
+        // afterwards and only what was kept could answer.
+        sub.provider.reloadConfig()
+        #expect(sub.provider.albumFavouriteSet == nil, "the starred albums survive a change of server")
+        #expect(sub.provider.trackPlayCounts(forItemId: list).isEmpty)
+        #expect(await sub.provider.songIds(forItemId: list).isEmpty)
+        #expect(await sub.provider.playlistMosaicCoverIDs(forItemId: list).isEmpty)
+        #expect(await sub.provider.playlistArtistNames(forItemId: list).isEmpty)
+
+        let jf = try await JellyfinStand.start([
+            "/Playlists/p/Items": #"{"Items": [{"Id": "s1", "Name": "One", "AlbumId": "a1", "UserData": {"PlayCount": 4}}]}"#,
+            "/Users/u/Items": #"{"Items": [{"Id": "a1", "Name": "A"}]}"#])
+        defer { jf.stop() }
+        let other = "jf:playlist:p"
+        _ = try await jf.provider.fetchItemDetail(itemId: other)
+        #expect(await jf.provider.albumIsFavourite(itemId: "jf:album:a1"))
+        #expect(jf.provider.trackPlayCounts(forItemId: other) == [4])
+        #expect(await jf.provider.songIds(forItemId: other) == ["s1"])
+        jf.provider.reloadConfig()
+        #expect(jf.provider.albumFavouriteSet == nil, "the favorite albums survive a change of server")
+        #expect(jf.provider.trackPlayCounts(forItemId: other).isEmpty)
+        #expect(await jf.provider.songIds(forItemId: other).isEmpty)
     }
 
-    private func body(_ path: String, after head: String, length: Int = 1500) throws -> Substring {
-        let text = try source(path)
-        let start = try #require(text.range(of: head), "\(head) is gone, the witness measures nothing")
-        return text[start.upperBound...].prefix(length)
+    /// The pictures of the playlists on Jellyfin answer only over a client:
+    /// the settings then name a second server, whose list has another cover.
+    @Test("a playlist of the next Jellyfin server shows its own pictures")
+    @MainActor
+    func theNextJellyfinServerShowsItsOwnPictures() async throws {
+        let before = try await JellyfinStand.start(["/Playlists/p/Items": #"{"Items": [{"Id": "s1", "AlbumId": "a1"}]}"#])
+        let next = try await JellyfinStand.start(["/Playlists/p/Items": #"{"Items": [{"Id": "s2", "AlbumId": "a2"}]}"#])
+        defer { before.stop(); next.stop() }
+        #expect(await before.provider.playlistMosaicCoverIDs(forItemId: "jf:playlist:p") == ["a1"])
+        Self.signIn(to: next)
+        before.provider.reloadConfig()
+        #expect(await before.provider.playlistMosaicCoverIDs(forItemId: "jf:playlist:p") == ["a2"],
+                "the pictures of the former server stand on the next one's list")
     }
 
-    @Test("point 18: a change of server or account empties the music sources' memories", .needsTheSources)
-    func aChangeOfServerEmptiesTheMemories() throws {
-        let subsonic = try body("Sources/Providers/SubsonicProvider.swift", after: "func reloadConfig() {")
-        for reset in ["starredAlbumIds = nil", "songsByItemId = [:]", "playCountsByItemId = [:]",
-                      "playlistMosaicCache = [:]", "playlistArtistCache = [:]"] {
-            #expect(subsonic.contains(reset), "the Subsonic memory survives a change of server: \(reset)")
-        }
-        let jellyfin = try body("Sources/Providers/JellyfinProvider.swift", after: "func reloadConfig() {")
-        for reset in ["favoriteAlbumIds = nil", "songsByItemId = [:]", "playCountsByItemId = [:]", "playlistMosaicCache = [:]"] {
-            #expect(jellyfin.contains(reset), "the Jellyfin memory survives a change of server: \(reset)")
-        }
+    /// The settings of this case name the Jellyfin server of `stand`.
+    @MainActor
+    static func signIn(to stand: JellyfinStand) {
+        AppStorageKeys.jellyfinServerURLValue = stand.server.url().absoluteString
+        AppStorageKeys.jellyfinUsernameValue = "hoerer"
+        AppStorageKeys.jellyfinUserIdValue = "u"
+        AppStorageKeys.setJellyfinToken("token-2")
+        AppStorageKeys.jellyfinEnabledValue = true
     }
 
-    @Test("point 19: a failed fetch of the favorites is no empty set", .needsTheSources)
-    func aFailedFavoritesFetchIsNoEmptySet() throws {
-        #expect(!(try source("Sources/Providers/SubsonicProvider.swift")).contains("Set((try? await client.starredAlbums("),
-                "a failed fetch of the starred albums counts as none starred")
-        #expect(!(try source("Sources/Providers/JellyfinProvider.swift")).contains("Set((try? await client.favoriteAlbums("),
-                "a failed fetch of the favorite albums counts as none")
+    @Test("a failed fetch of the favorites is no empty set: the next look asks again")
+    @MainActor
+    func aFailedFavoritesFetchIsNoEmptySet() async throws {
+        let sub = try await SubsonicStand.start(["getStarred2": #""starred2": {"album": [{"id": "a1", "name": "A"}]}"#])
+        defer { sub.stop() }
+        sub.block("getStarred2")
+        #expect(await !sub.provider.albumIsFavourite(itemId: "sub:album:a1"))
+        #expect(sub.provider.albumFavouriteSet == nil, "a failed fetch of the starred albums counts as none starred")
+        sub.block("getStarred2", false)
+        #expect(await sub.provider.albumIsFavourite(itemId: "sub:album:a1"))
+
+        let jf = try await JellyfinStand.start(["/Users/u/Items": #"{"Items": [{"Id": "a1", "Name": "A"}]}"#])
+        defer { jf.stop() }
+        jf.block("/Users/u/Items")
+        #expect(await !jf.provider.albumIsFavourite(itemId: "jf:album:a1"))
+        #expect(jf.provider.albumFavouriteSet == nil, "a failed fetch of the favorite albums counts as none")
+        jf.block("/Users/u/Items", false)
+        #expect(await jf.provider.albumIsFavourite(itemId: "jf:album:a1"))
     }
 
-    @Test("point 20: a source that failed keeps its last stands in the union's progress")
+    @Test("a source that failed keeps its last stands in the union's progress")
     func aFailedSourceKeepsItsStands() {
         let a = ["sub:1": BookProgress(fraction: 0.2, isFinished: false, lastUpdate: 1)]
         let b = ["jf:2": BookProgress(fraction: 0.6, isFinished: false, lastUpdate: 1)]
@@ -52,27 +104,40 @@ struct ProviderShowTests {
         #expect(merged["jf:2"] != nil, "the stands of the source that failed vanished for this pass")
     }
 
-    @Test("point 20: the union asks the rule and says a failed source's stands are not known", .needsTheSources)
-    func theUnionAsksTheProgressRule() throws {
-        let union = try source("Sources/Providers/MusicUnion.swift")
-        #expect(union.contains("Self.progress(answers:") && union.contains("func progressKnown(itemId:"),
-                "the union's progress is the answer of the sources that answered")
+    @Test("the union keeps the last stands of a source that fails and says they are not known")
+    @MainActor
+    func theUnionAsksTheProgressRule() async throws {
+        let sub = InMemoryMusicServer(prefix: "sub"), jf = InMemoryMusicServer(prefix: "jf")
+        sub.progress = ["sub:album:1": BookProgress(fraction: 0.2, isFinished: false, lastUpdate: 1)]
+        jf.progress = ["jf:album:2": BookProgress(fraction: 0.6, isFinished: false, lastUpdate: 1)]
+        let union = MusicUnion(sources: [sub, jf])
+        #expect(try await union.fetchAllProgress().count == 2)
+        #expect(await union.progressKnown(itemId: "jf:album:2"))
+        jf.refuses = [.progress]
+        let after = try await union.fetchAllProgress()
+        #expect(after["jf:album:2"]?.fraction == 0.6, "the stands of the source that failed vanished for this pass")
+        #expect(after["sub:album:1"] != nil)
+        #expect(await !union.progressKnown(itemId: "jf:album:2"), "the stands of the source that failed count as known")
+        #expect(await union.progressKnown(itemId: "sub:album:1"))
     }
 
-    @Test("point 21: a file of endless length gives a finite chapter end")
+    @Test("a file of endless length gives a finite chapter end")
     func anEndlessFileGivesAFiniteEnd() {
         #expect(LocalLibrary.chapterEnd(start: 10, duration: 50) == 60)
         #expect(LocalLibrary.chapterEnd(start: 10, duration: .infinity).isFinite, "an endless file gives an endless chapter")
         #expect(LocalLibrary.chapterEnd(start: 10, duration: .nan).isFinite)
     }
 
-    @Test("point 21: the local library takes the chapter end by the rule", .needsTheSources)
-    func theLibraryAsksTheChapterRule() throws {
-        #expect(try source("Sources/Providers/LocalLibrary.swift").contains("Self.chapterEnd(start:"),
-                "the chapter end adds a length that may be endless")
+    @Test("the chapters of a book in several files follow each other, and an endless file adds nothing")
+    func theLibraryAsksTheChapterRule() {
+        let chapters = LocalLibrary.chapters(ofFiles: [("one.mp3", 60), ("two.mp3", .infinity), ("three.mp3", 30)])
+        #expect(chapters.map(\.start) == [0, 60, 60], "the chapter after an endless file starts nowhere: \(chapters)")
+        #expect(chapters.map(\.end) == [60, 60, 90])
+        #expect(chapters.map(\.title) == ["one", "two", "three"])
+        #expect(chapters.map(\.id) == [0, 1, 2])
     }
 
-    @Test("point 22: a length or a time mark that is endless or no number is none")
+    @Test("a length or a time mark that is endless or no number is none")
     func anEndlessNumberIsNone() {
         #expect(FreeCatalog.seconds("1:30") == 90)
         #expect(FreeCatalog.seconds("inf") == nil, "an endless track length is taken")
@@ -82,7 +147,7 @@ struct ProviderShowTests {
         #expect(PodcastTranscript.timestamp("nan") == nil)
     }
 
-    @Test("point 23: an expired dead mark does not keep an item from being marked dead again")
+    @Test("an expired dead mark does not keep an item from being marked dead again")
     func anExpiredMarkMarksAgain() throws {
         let suite = "dead-items-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -96,7 +161,7 @@ struct ProviderShowTests {
                 "an expired mark kept the item from being marked dead again")
     }
 
-    @Test("point 24: a refresh that did not get its answers keeps the list it holds and stamps nothing")
+    @Test("a refresh that did not get its answers keeps the list it holds and stamps nothing")
     func aFailedRefreshKeepsTheList() {
         #expect(PodcastRecommendationsStore.lands(failedQueries: 0, held: 12, sameRound: true) == (true, true))
         #expect(PodcastRecommendationsStore.lands(failedQueries: 0, held: 0, sameRound: true) == (true, true))
@@ -106,26 +171,74 @@ struct ProviderShowTests {
         #expect(moved.take == false && moved.stamp == false, "a change of language during the run was written over")
     }
 
-    @Test("point 24: the refresh counts its failed questions and asks the rule", .needsTheSources)
-    func theRefreshAsksTheRule() throws {
-        let store = try source("Sources/Providers/PodcastRecommendationsStore.swift")
-        #expect(store.contains("Self.lands(failedQueries:"), "the refresh takes any pool and stamps it fresh")
+    /// A directory whose charts name `shows`, or fail while `isDown`.
+    @MainActor
+    private final class Charts {
+        var shows = ["https://feeds.example/one.xml"]
+        var isDown = false
+        var redirects: [RedirectGuard] = []
+        /// Runs while a chart is under way.
+        var meanwhile: (() -> Void)?
+
+        var directory: ITunesDirectory {
+            ITunesDirectory(fetch: { [self] request, redirects in
+                self.redirects.append(redirects)
+                meanwhile?()
+                if isDown { throw URLError(.notConnectedToInternet) }
+                let named = shows.map { "{\"collectionName\": \"\($0)\", \"feedUrl\": \"\($0)\"}" }.joined(separator: ",")
+                let answer = request.url?.path.contains("lookup") == true
+                    ? "{\"results\": [\(named)]}"
+                    : #"{"feed": {"entry": [{"id": {"attributes": {"im:id": "1"}}}]}, "results": []}"#
+                return (Data(answer.utf8), nil)
+            })
+        }
     }
 
-    @Test("point 25: charts whose every storefront failed are a failure, not an empty list")
+    @Test("a refresh without an answer, or for a former language, keeps the list and is asked again")
+    @MainActor
+    func theRefreshAsksTheRule() async throws {
+        let charts = Charts()
+        let store = PodcastRecommendationsStore(directory: { charts.directory })
+        await store.refreshIfNeeded()
+        #expect(store.results.map(\.feedURL) == ["https://feeds.example/one.xml"], "the precondition: a list is held")
+
+        charts.shows = ["https://feeds.example/two.xml"]
+        charts.isDown = true
+        store.invalidateForLanguageChange()
+        await store.refreshIfNeeded()
+        #expect(store.results.map(\.feedURL) == ["https://feeds.example/one.xml"], "questions without an answer emptied the list")
+
+        charts.isDown = false
+        charts.meanwhile = { charts.meanwhile = nil; store.invalidateForLanguageChange() }
+        await store.refreshIfNeeded()
+        #expect(store.results.map(\.feedURL) == ["https://feeds.example/one.xml"], "a pool for the former language replaced the list")
+
+        await store.refreshIfNeeded()
+        #expect(store.results.map(\.feedURL) == ["https://feeds.example/two.xml"], "a refresh that did not land counted as fresh")
+        let asked = charts.redirects.count
+        await store.refreshIfNeeded()
+        #expect(charts.redirects.count == asked, "a list that landed is asked again at once")
+    }
+
+    @Test("charts whose every storefront failed are a failure, not an empty list")
     func failedChartsThrow() {
         #expect(DirectoryCharts.failed(answered: 0, asked: 3), "every storefront failed and the charts are empty")
         #expect(!DirectoryCharts.failed(answered: 1, asked: 3))
         #expect(!DirectoryCharts.failed(answered: 0, asked: 0))
     }
 
-    @Test("point 25: the charts ask the rule", .needsTheSources)
-    func theChartsAskTheRule() throws {
-        #expect(try source("Sources/Providers/PodcastDirectory.swift").contains("DirectoryCharts.failed("),
-                "the charts answer an empty list when every storefront failed")
+    @Test("the charts throw when no storefront answered, and answer an empty list only when one did")
+    @MainActor
+    func theChartsAskTheRule() async throws {
+        let charts = Charts()
+        charts.isDown = true
+        await #expect(throws: DirectoryCharts.AllFailed.self) { _ = try await charts.directory.topPodcasts(genreId: nil) }
+        charts.isDown = false
+        charts.shows = []
+        #expect(try await charts.directory.topPodcasts(genreId: nil).isEmpty)
     }
 
-    @Test("point 26: a redirect to another origin leaves the feed's access behind")
+    @Test("a redirect to another origin leaves the feed's access behind")
     func aRedirectToAnotherOriginDropsTheAccess() throws {
         var request = URLRequest(url: try #require(URL(string: "https://cdn.example/feed.xml")))
         request.setValue("Basic c2VjcmV0", forHTTPHeaderField: "Authorization")
@@ -137,12 +250,11 @@ struct ProviderShowTests {
         #expect(same.value(forHTTPHeaderField: "Authorization") != nil, "the access stays on its own origin")
     }
 
-    /// Point 26, the decision on it, measured at the wire: the session drops
-    /// `Authorization` at every redirect, its own origin too (measured with
-    /// local servers), so a private feed that redirects on its own server
-    /// arrived there without its access. It comes back on the same origin,
-    /// as on Android, and never goes to another.
-    @Test("point 26: at the wire, a redirect on the feed's own origin carries its access once, to another port none")
+    /// The session drops `Authorization` at every redirect, its own origin
+    /// too, so a private feed that redirects on its own server would arrive
+    /// there without its access. It comes back on the same origin and never
+    /// goes to another.
+    @Test("at the wire, a redirect on the feed's own origin carries its access once, to another port none")
     @MainActor
     func theAccessFollowsOnlyItsOwnOrigin() async throws {
         let origin = try HeaderRedirectMeasureTests.RecordingHost(body: Data("<rss/>".utf8), contentType: "application/rss+xml")
@@ -169,7 +281,7 @@ struct ProviderShowTests {
         }
     }
 
-    @Test("point 27: a transcript is fetched only over https and read only up to its limit")
+    @Test("a transcript is fetched only over https and read only up to its limit")
     func aTranscriptIsFetchedOnlyWhereItMay() throws {
         #expect(PodcastTranscript.fetchable(try #require(URL(string: "https://cdn.example/t.vtt"))))
         #expect(!PodcastTranscript.fetchable(try #require(URL(string: "file:///etc/hosts"))), "a feed names a file of the device")
@@ -178,18 +290,58 @@ struct ProviderShowTests {
         #expect(!PodcastTranscript.accepts(byteCount: 50_000_000), "a transcript of any size is read whole")
     }
 
-    @Test("point 27: the transcript asks both rules and the directory follows no foreign redirect", .needsTheSources)
-    func theTranscriptAndTheDirectoryAskTheirRules() throws {
-        let transcript = try source("Sources/Providers/PodcastTranscript.swift")
-        #expect(transcript.contains("Self.fetchable(") || transcript.contains("PodcastTranscript.fetchable("),
-                "the transcript fetches any address")
-        #expect(transcript.contains("accepts(byteCount:"), "the transcript reads any size")
-        let fetches = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/PodcastDirectory.swift"),
-                                 encoding: .utf8)
-            .components(separatedBy: "\n").filter { $0.contains("RequestRetryPolicy.fetch(") }
-        #expect(!fetches.isEmpty, "the directory no longer fetches, the witness measures nothing")
-        let free = fetches.filter { !$0.contains("redirects:") }
-        #expect(free.isEmpty, "the directory follows every redirect: \(free.count) places")
+    @Test("the transcript service asks no address but https and stops at the limit")
+    @MainActor
+    func theTranscriptAsksItsRules() async throws {
+        final class Wire { var asked: [URL?] = []; var sent = 0; var stated: Int? }
+        let wire = Wire()
+        let block = Data(repeating: 0x20, count: 1 << 20)
+        let service = PodcastTranscriptService()
+        service.read = { request in
+            wire.asked.append(request.url)
+            let head = wire.stated.map { ["Content-Length": String($0)] }
+            let body = AsyncThrowingStream<Data, Error>(unfolding: {
+                guard await wire.sent < 64 else { return nil }
+                await MainActor.run { wire.sent += 1 }
+                return block
+            })
+            return (HTTPURLResponse(url: request.url!, statusCode: 200, httpVersion: nil, headerFields: head), body)
+        }
+        for refused in ["file:///etc/hosts", "http://cdn.example/t.vtt"] {
+            #expect(await service.transcript(for: refused) == nil)
+        }
+        #expect(wire.asked.isEmpty, "a feed reached \(wire.asked)")
+        #expect(await service.transcript(for: "https://cdn.example/unstated.vtt") == nil)
+        #expect(wire.sent > 0 && wire.sent < 64, "a transcript of any size is read whole: \(wire.sent) MB")
+        wire.sent = 0
+        wire.stated = 64 << 20
+        #expect(await service.transcript(for: "https://cdn.example/stated.vtt") == nil)
+        #expect(wire.sent == 0, "a body stated beyond the limit is read")
+    }
+
+    @Test("a directory follows a redirect only on its own origin")
+    @MainActor
+    func theDirectoryFollowsNoForeignRedirect() async throws {
+        let charts = Charts()
+        _ = try await charts.directory.topPodcasts(genreId: nil)
+        _ = try await charts.directory.search("term")
+        let index = PodcastIndexDirectory(key: "key", secret: nil, fetch: { _, redirects in
+            charts.redirects.append(redirects)
+            return (Data(#"{"feeds": [], "items": []}"#.utf8), nil)
+        })
+        let before = charts.redirects.count
+        _ = try await index.search("term")
+        _ = try await index.trending()
+        _ = try await index.episodes(feedURL: "https://feeds.example/one.xml")
+        #expect(before >= 3 && charts.redirects.count == before + 3, "a request went another way")
+        let foreign = try #require(URL(string: "https://elsewhere.example/feed"))
+        let task = URLSession.shared.dataTask(with: foreign)
+        let response = try #require(HTTPURLResponse(url: foreign, statusCode: 302, httpVersion: nil, headerFields: nil))
+        for redirects in charts.redirects {
+            redirects.urlSession(.shared, task: task, willPerformHTTPRedirection: response,
+                                 newRequest: URLRequest(url: foreign)) { _ in }
+            #expect(redirects.refused, "the directory follows a redirect to another origin")
+        }
     }
 }
 #endif

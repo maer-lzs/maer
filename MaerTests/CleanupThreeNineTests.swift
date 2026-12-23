@@ -4,16 +4,14 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 #if canImport(Testing)
-import Testing
+import AVFoundation
 import Foundation
+import Testing
 @testable import Maer
 
 /// The cleanup of 3.9: small debts the readers found, each with its witness.
+@Suite(.ownStores)
 struct CleanupThreeNineTests {
-    private static func source(_ path: String) throws -> String {
-        SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-    }
-
     private static func raw(_ path: String) throws -> String {
         try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8)
     }
@@ -31,11 +29,18 @@ struct CleanupThreeNineTests {
         #expect(PlaybackClaimRules.hintClaim(claim: own, ownDeviceId: "spare-id", ownLast: nil, nowMs: now) == own)
     }
 
-    @Test("every reader of the hint hands the own last claim in", .needsTheSources)
-    func readersHandTheOwnClaim() throws {
-        #expect(try Self.source("Sources/Networking/PlaybackClaimSync.swift").contains("ownLast: lastOwnClaim"))
-        #expect(try Self.source("Sources/Views/PlayingNow.swift").contains("ownLast: PlaybackClaimSync.shared.lastOwnClaim"))
-        #expect(try Self.source("Sources/ViewModels/PlayerCoordinator.swift").contains("ownLast: PlaybackClaimSync.shared.lastOwnClaim"))
+    @Test("the runner knows its own last claim again when the lasting device id gives way to the spare one") @MainActor
+    func readersHandTheOwnClaim() {
+        AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
+        let carrier = ClaimCarrierTests.RecordingCarrier()
+        let id = ClaimUnknownIdTests.Box()
+        id.id = "lasting-id"
+        let sync = PlaybackClaimSync(carrier: carrier, deviceId: { id.id }, deviceName: { "iPhone" }, now: { 1_000_000 })
+        sync.claim(itemId: "rss:f:ep", position: 12, playAt: 1_000_000)
+        #expect(sync.lastOwnClaim?.deviceId == "lasting-id", "the precondition: the runner wrote its claim")
+        id.id = "spare-id"
+        sync.poll()
+        #expect(sync.hint == nil, "this device's own claim came back as another device's")
     }
 
     @Test("an unsubscribed show leaves no device keys behind; what travels stays") @MainActor
@@ -53,36 +58,33 @@ struct CleanupThreeNineTests {
         #expect(defaults.string(forKey: PodcastAutoDownload.directionKey(show)) == "newest", "the direction travels and stays")
     }
 
-    @Test("both ways a show is unsubscribed forget its device keys", .needsTheSources)
-    func bothUnsubscribesForget() throws {
-        let code = try Self.source("Sources/Providers/PodcastSubscriptions.swift")
-        #expect(code.components(separatedBy: "PodcastAutoDownload.forgetLocal(").count - 1 == 2)
+    @Test("both ways a show is unsubscribed forget its device keys, and only its own", arguments: [true, false]) @MainActor
+    func bothUnsubscribesForget(byHand: Bool) async throws {
+        let (subs, defaults, cleanup) = try await OwnSubscriptions.storeAndDefaults()
+        defer { cleanup() }
+        let left = OwnSubscriptions.show(try #require(URL(string: "https://left.example/feed")), title: "Left")
+        let kept = OwnSubscriptions.show(try #require(URL(string: "https://kept.example/feed")), title: "Kept")
+        subs._seedForUITest([left, kept])
+        for show in [left, kept] { defaults.set("x", forKey: "podcastAutoDownloadKeep." + show.id) }
+        if byHand {
+            subs.unsubscribe(id: left.id, notesCloud: false)
+        } else {
+            await subs.adoptCloudSubscriptions(added: [], removed: [PodcastIdentity.feedKey(left.feedURL)]).value
+        }
+        #expect(subs.shows.map(\.id) == [kept.id], "the precondition: the show left")
+        #expect(defaults.object(forKey: "podcastAutoDownloadKeep." + left.id) == nil, "the device key of the show stays")
+        #expect(defaults.object(forKey: "podcastAutoDownloadKeep." + kept.id) != nil, "another show lost its device key")
     }
 
-    @Test("routines: no dead picks, the rule's cover says why it may carry access, the lists' comment names their one observer", .needsTheSources)
-    func routineDebts() throws {
-        #expect(!(try Self.source("Sources/Providers/RoutinePlayback.swift")).contains("static func picks("))
-        #expect(try Self.raw("Sources/Providers/RoutinePlayback.swift").contains("stays on this device, so a picture address that carries access is fine"))
-        #expect(!(try Self.raw("Sources/Views/LibraryView.swift")).contains("never observed"))
-    }
-
-    @Test("the widget's rows say why they could not be read", .needsTheSources)
+    @Test("a file of widget rows that does not read is told apart from no file, and gives no rows", .ownWidgetFiles)
     func continueRowsLog() throws {
-        let code = try Self.source("Sources/Models/WidgetShared.swift")
-        let body = try #require(code.components(separatedBy: "static func load() -> ContinueRows?").dropFirst().first)
-            .components(separatedBy: "func save()").first ?? ""
-        #expect(!body.contains("try?"), "a row file that does not read goes silent")
-        // The rows read through the one reader of the files of the app
-        // group, which says it (`AppGroupFile.readFile`).
-        let reader = try #require(code.components(separatedBy: "static func readFile<Value: Decodable>").dropFirst().first)
-            .components(separatedBy: "\n    }").first ?? ""
-        #expect(body.contains("AppGroupFile.readFile(ContinueRows.self") && reader.contains("WidgetLog.logger") && !reader.contains("try?"))
-    }
-
-    @Test("the inventory says where the walk over the old stands runs", .needsTheSources)
-    func signpostRow() throws {
-        let row = try #require(try Self.raw("docs/components.md").split(separator: "\n").first { $0.hasPrefix("| **`PerfSignpost`**") })
-        #expect(!row.contains("vor dem ersten Bild"))
+        #expect(ContinueRows.readFile() == .absent)
+        try Data("no rows".utf8).write(to: try #require(ContinueRows.url))
+        #expect(ContinueRows.readFile() == .unreadable, "a broken file reads as no file")
+        #expect(ContinueRows.load() == nil)
+        #expect(!ContinueRows.mayCut(ContinueRows.readFile()), "a cut would write over the broken file")
+        try Data(#"{"rows":[],"passAtMs":5}"#.utf8).write(to: try #require(ContinueRows.url))
+        #expect(ContinueRows.readFile() == .rows(ContinueRows(rows: [], passAtMs: 5)))
     }
 
     @Test("a tight tab bar names the source it cuts")
@@ -94,9 +96,19 @@ struct CleanupThreeNineTests {
         #expect(roomy.cut.isEmpty)
     }
 
-    @Test("the sound filter's outcome holds its item, not an address a new item can reuse", .needsTheSources)
+    @Test("the outcome of the sound filter goes with its item: a new item at the freed address is never taken for it") @MainActor
     func soundAttachHoldsTheItem() throws {
-        #expect(!(try Self.source("Sources/ViewModels/PlayerViewModel.swift")).contains("soundAttach: (item: ObjectIdentifier"))
+        let address = try #require(URL(string: "file:///no-sound.wav"))
+        var mark: PlayerViewModel.SoundAttachMark?
+        weak var item: AVPlayerItem?
+        autoreleasepool {
+            let made = AVPlayerItem(url: address)
+            item = made
+            mark = PlayerViewModel.SoundAttachMark(item: made, outcome: .noAudioTrack)
+            #expect(mark?.item === made)
+        }
+        #expect(item == nil, "the outcome keeps its item alive")
+        #expect(mark?.item == nil, "the outcome still names an item that is gone")
     }
 
     @Test("the decision pattern lets a one-digit date through on purpose")

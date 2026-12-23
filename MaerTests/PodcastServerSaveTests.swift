@@ -28,13 +28,6 @@ struct PodcastServerSaveTests {
                 "only the old one: the new one is not there yet, the poll asks again")
     }
 
-    @Test("the save to the server notes the episodes before the download and asks the rule", .needsTheSources)
-    func theSaveAsksTheRule() throws {
-        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/PodcastServerSave.swift"))
-        #expect(text.contains("ABSPodcastProvider.serverEpisodeId(in:"))
-        #expect(!text.contains("abs.serverEpisodeId(showId:"), "the lookup by title alone is still asked")
-    }
-
     private func suite() -> UserDefaults {
         UserDefaults(suiteName: "server-save-\(UUID().uuidString)")!
     }

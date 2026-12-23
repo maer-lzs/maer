@@ -198,7 +198,7 @@ actor RadioLogoService {
     /// failure is never a verdict, so nothing happens on the first.
     /// Returns true when the entry was discarded.
     nonisolated static func registerDisplayFailure(stationID: String,
-                                                   defaults: UserDefaults = .standard) -> Bool {
+                                                   defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         var fails = defaults.dictionary(forKey: displayFailsKey) as? [String: Int] ?? [:]
         CorruptStore.setAsideUnlessTable(of: Int.self, defaultsKey: displayFailsKey, defaults: defaults, label: "RADIO logo strikes")
         let count = (fails[stationID] ?? 0) + 1
@@ -215,7 +215,7 @@ actor RadioLogoService {
     /// A successful display load clears the strike. Two failures must be
     /// consecutive, or flaky transport would erode healthy results.
     nonisolated static func clearDisplayStrikes(stationID: String,
-                                                defaults: UserDefaults = .standard) {
+                                                defaults: UserDefaults = AppStorageKeys.store) {
         var fails = defaults.dictionary(forKey: displayFailsKey) as? [String: Int] ?? [:]
         guard fails.removeValue(forKey: stationID) != nil else { return }
         CorruptStore.setAsideUnlessTable(of: Int.self, defaultsKey: displayFailsKey, defaults: defaults, label: "RADIO logo strikes")

@@ -15,7 +15,7 @@ nonisolated struct ActionRefusal: Equatable, Sendable {
     /// The one sentence of a refused action, with its code where there
     /// is one (`ErrorSentence.with`).
     var sentence: String {
-        ErrorSentence.with(String(localized: "The source did not answer."), code: code)
+        ErrorSentence.noAnswer(code: code)
     }
 
     /// Runs `body` through `FetchAnswer`, which logs the reason and keeps

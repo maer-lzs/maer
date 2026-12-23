@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
 import Synchronization
 @testable import Maer
 
@@ -93,13 +94,14 @@ nonisolated enum CatalogLoaderWitness {
                                     freeAudiobooksArea: true, freeClassical: true, netlabels: true,
                                     languages: [])
 
-    static func items(_ outcome: CatalogLoadOutcome) -> [LibraryItem]? {
+    static func items(_ outcome: CatalogLoadOutcome) -> [Maer.LibraryItem]? {
         if case .loaded(let items, _) = outcome { return items }
         return nil
     }
 }
 
 @MainActor
+@Suite(.ownCatalog)
 struct JamendoLoaderWitnessTests {
     typealias W = CatalogLoaderWitness
 
@@ -143,12 +145,17 @@ struct JamendoLoaderWitnessTests {
         #expect(asked.withLock { $0 } == 1, "a filled answer was asked again")
     }
 
-    @Test("the Jamendo page reports an empty answer with a sentence and a button", .needsTheSources)
-    func thePageSaysAnEmptyAnswer() throws {
-        let page = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/MusicLibraryPages.swift"), encoding: .utf8))
-        #expect(page.contains("sentence: \"Jamendo answered without tracks right now.\""))
-        #expect(!page.contains("EmptyStateView(\"Music (Jamendo)\""), "the page falls silent on an empty answer again")
+    @Test("the Jamendo page reports an empty answer with a sentence and a button that asks again")
+    func thePageSaysAnEmptyAnswer() async throws {
+        let asked = Mutex(0)
+        var clients = W.answering()
+        clients.jamendo.popularTracks = { _, _, _, _ in asked.withLock { $0 += 1 }; return [W.track()] }
+        // Without a load under way the page stands as after an empty answer.
+        let page = FreeJamendoPage(playerCoordinator: CoordinatorRig.make(provider: MockProvider()), clients: clients)
+        let said = ViewParts.parts(of: LoadFailedView.self, in: page.body)
+        #expect(said.map(\.sentence) == [Text("Jamendo answered without tracks right now.")])
+        try #require(said.first, "the page is silent on an empty answer").retry()
+        await eventually("the button asks again") { asked.withLock { $0 } > 0 }
     }
 
     @Test("Jamendo shelves: a failing shelf comes as a failure, the others as rows")
@@ -189,50 +196,86 @@ struct JamendoLoaderWitnessTests {
         #expect(asked.withLock { $0 } == 1, "a cancelled page asked on")
     }
 
-    @Test("Jamendo shelves: the first shelf is in place before the second is asked")
+    /// Asked side by side, an answer came back with a broken key in the
+    /// optimized build and the app aborted. Every question gives way to the
+    /// others before it answers, so one running beside it would show here.
+    @Test("Jamendo shelves ask one after another: each is in place before the next is asked")
     func eachShelfShowsOnArrival() async {
-        let shown = Mutex<[String]>([])
-        let shownBeforeSecondAsk = Mutex<[String]?>(nil)
-        let asked = Mutex(0)
+        let events = Mutex<[String]>([])
         var clients = W.answering()
-        clients.jamendo.popularTracks = { _, _, _, _ in
-            let count = asked.withLock { $0 += 1; return $0 }
-            if count == 2 { shownBeforeSecondAsk.withLock { $0 = shown.withLock { $0 } } }
+        clients.jamendo.popularTracks = { _, tags, _, _ in
+            events.withLock { $0.append("ask \(tags)") }
+            for _ in 0..<5 { await Task.yield() }
+            events.withLock { $0.append("answer \(tags)") }
             return [W.track()]
         }
         let shelves = await JamendoLoader.shelves(using: clients) { key, row in
             #expect(row.count == 1)
-            shown.withLock { $0.append(key) }
+            events.withLock { $0.append("show \(key)") }
         }
-        let first = CatalogGenreAxis.musicShelves[0].key
-        #expect(shownBeforeSecondAsk.withLock { $0 } == [first], "the first shelf waited for the second")
-        #expect(shown.withLock { $0 } == CatalogGenreAxis.musicShelves.map(\.key))
+        let inTurn = CatalogGenreAxis.musicShelves.flatMap { shelf -> [String] in
+            let tags = CatalogGenreAxis.musicTags(forShelf: shelf.key)
+            return ["ask \(tags)", "answer \(tags)", "show \(shelf.key)"]
+        }
+        #expect(events.withLock { $0 } == inTurn, "a shelf did not wait for the one before it")
         #expect(shelves.rows.count == CatalogGenreAxis.musicShelves.count)
     }
 
-    @Test("the Jamendo page puts each shelf in place on its arrival", .needsTheSources)
-    func thePageTakesEachShelfOnArrival() throws {
-        let page = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/MusicLibraryPages.swift"), encoding: .utf8))
-        #expect(page.contains("JamendoLoader.shelves { key, row in shelfRows[key] = row }"))
-        #expect(!page.contains("for (key, row) in shelves.rows"), "the page waits for all shelves again")
+    /// The second shelf answers only when the case lets it, so a page that
+    /// waits for all shelves shows none until then.
+    @Test("the Jamendo page puts each shelf in place on its arrival")
+    func thePageTakesEachShelfOnArrival() async throws {
+        let keys = CatalogGenreAxis.musicShelves.prefix(2).map(\.key)
+        let first = CatalogGenreAxis.musicTags(forShelf: keys[0])
+        let (held, hold) = AsyncStream.makeStream(of: Void.self)
+        let waiting = Mutex(false)
+        var clients = W.answering()
+        clients.jamendo.popularTracks = { _, tags, _, _ in
+            // The trove asks without tags, the shelves each with their own.
+            if !tags.isEmpty, tags != first {
+                waiting.withLock { $0 = true }
+                for await _ in held {}
+                return []
+            }
+            return [JamendoTrack(id: "witness-\(UUID().uuidString)", name: "T", artist_name: "A",
+                                 image: "http://127.0.0.1:9/cover.png", audio: nil, shareurl: nil, duration: 60)]
+        }
+        let shown = ViewWindow(NavigationStack {
+            FreeJamendoPage(playerCoordinator: CoordinatorRig.make(provider: MockProvider()), clients: clients)
+        }, size: CGSize(width: 390, height: 800))
+        defer {
+            hold.finish()
+            shown.close()
+        }
+        await eventually("the page asks the second shelf") { waiting.withLock { $0 } }
+        await eventually("the first shelf stands while the second is asked") { shown.scrolls.contains { $0.rows.count == 1 } }
     }
 
-    @Test("Jamendo shelves ask one after another, in no task of their own", .needsTheSources)
-    func shelvesAskInTurn() throws {
-        let loader = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/JamendoLoader.swift"), encoding: .utf8))
-        let start = try #require(loader.range(of: "static func shelves(")).upperBound
-        let rest = loader[start...]
-        let body = String(rest[..<(rest.range(of: "\n    }\n")?.lowerBound ?? rest.endIndex)])
-        #expect(!body.contains("TaskGroup("), "the shelves ask in a task group again")
-        #expect(!body.contains("Task {"), "the shelves ask in tasks of their own again")
-        #expect(!body.contains("async let"), "the shelves ask side by side again")
-        #expect(body.contains("for shelf in CatalogGenreAxis.musicShelves"))
+    @Test("Jamendo shelves ask in the task of their page, in none of their own")
+    func shelvesAskInTurn() async {
+        let foreign = Mutex(0)
+        var clients = W.answering()
+        clients.jamendo.popularTracks = { _, _, _, _ in
+            // A task of its own hashes otherwise than the page's.
+            let here = withUnsafeCurrentTask { $0?.hashValue }
+            if here != PageTask.hash { foreign.withLock { $0 += 1 } }
+            return [W.track()]
+        }
+        let asking = clients
+        _ = await PageTask.$hash.withValue(withUnsafeCurrentTask { $0?.hashValue }) {
+            await JamendoLoader.shelves(using: asking)
+        }
+        #expect(foreign.withLock { $0 } == 0, "the shelves ask in tasks of their own")
+    }
+
+    /// The task the page of a case runs in, handed down to its questions.
+    nonisolated enum PageTask {
+        @TaskLocal static var hash: Int?
     }
 }
 
 @MainActor
+@Suite(.ownCatalog)
 struct ArchiveMusicLoaderWitnessTests {
     typealias W = CatalogLoaderWitness
 
@@ -278,7 +321,7 @@ struct ArchiveMetadataLoaderWitnessTests {
         }
     }
 
-    @Test("withdrawn is measured, and the note lands in the store that is passed")
+    @Test("withdrawn is measured, and the note lands in the store that is passed", .ownStores)
     func withdrawnIsMeasuredAndNotedWhereHandedIn() async throws {
         let suite = "witness-dead-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -288,8 +331,7 @@ struct ArchiveMetadataLoaderWitnessTests {
         #expect(await ArchiveMetadataLoader.isWithdrawn(itemId: id, using: W.answering(liveness: .dead),
                                                         defaults: defaults))
         #expect(!DeadCatalogItems.marked(defaults: defaults).isEmpty, "der Vermerk steht in der gereichten Ablage")
-        #expect(DeadCatalogItems.marked().keys.allSatisfy { !$0.contains("witness-") },
-                "der Vermerk landet nicht in der Ablage der App")
+        #expect(DeadCatalogItems.marked(defaults: AppStorageKeys.store).isEmpty, "the note landed in the settings of the app")
         #expect(!(await ArchiveMetadataLoader.isWithdrawn(itemId: id, using: W.failing(liveness: .unknown),
                                                           defaults: defaults)),
                 "unerreichbar sagt nichts ueber den Eintrag")
@@ -297,6 +339,7 @@ struct ArchiveMetadataLoaderWitnessTests {
 }
 
 @MainActor
+@Suite(.ownCatalog)
 struct FreeCatalogLoaderWitnessTests {
     typealias W = CatalogLoaderWitness
 
@@ -323,18 +366,22 @@ struct FreeCatalogLoaderWitnessTests {
 
     /// Invariant 3: the day's Jamendo answer lands in the handed-in store,
     /// and a run with stand-ins leaves the app's own store as it was.
-    @Test("a run with dummies does not touch the day store of the app")
+    @Test("a run with dummies does not touch the day store of the app", .ownStores)
     func aStandInRunLeavesTheAppStoreAlone() async throws {
         let suite = "witness-day-\(UUID().uuidString)"
         let dayStore = try #require(UserDefaults(suiteName: suite))
         defer { dayStore.removePersistentDomain(forName: suite) }
         let appKey = "catalogShelfStock"
-        let before = UserDefaults.standard.data(forKey: appKey)
+        let song = W.track()
+        let id = try #require(song.id)
+        var clients = W.answering()
+        clients.jamendo.popularTracks = { _, _, _, _ in [song] }
 
-        _ = await FreeCatalogLoader.load(using: W.answering(), gates: W.allOn, dayStore: dayStore)
+        _ = await FreeCatalogLoader.load(using: clients, gates: W.allOn, dayStore: dayStore)
 
-        #expect(dayStore.data(forKey: appKey) != nil, "die gute Antwort steht im gereichten Speicher")
-        #expect(UserDefaults.standard.data(forKey: appKey) == before, "der Speicher der App ist unberuehrt")
+        let kept = try #require(dayStore.data(forKey: appKey), "the store handed in holds nothing")
+        #expect(kept.range(of: Data(id.utf8)) != nil, "the good answer is missing in the store handed in")
+        #expect(AppStorageKeys.store.data(forKey: appKey) == nil, "a run with stand-ins wrote the app's own store")
 
         var failing = W.failing()
         failing.jamendo.clientId = { nil }
@@ -344,6 +391,7 @@ struct FreeCatalogLoaderWitnessTests {
 }
 
 @MainActor
+@Suite(.ownCatalog)
 struct CatalogSourceLoaderWitnessTests {
     typealias W = CatalogLoaderWitness
 
@@ -362,6 +410,7 @@ struct CatalogSourceLoaderWitnessTests {
 }
 
 @MainActor
+@Suite(.ownCatalog)
 struct CatalogPopularSourceWitnessTests {
     typealias W = CatalogLoaderWitness
 

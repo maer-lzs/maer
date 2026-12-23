@@ -53,7 +53,7 @@ struct ArtworkMemoTests {
         Artwork.Memo.remember("feed|b", value: nil, until: 500, now: 100, defaults: defaults)
         #expect(Artwork.Memo.remembered("feed|a", now: 200, defaults: defaults) == .found("https://a.example/cover.jpg"))
         #expect(Artwork.Memo.remembered("feed|b", now: 200, defaults: defaults) == .missing)
-        #expect(Artwork.Memo.remembered("feed|b", now: 600, defaults: defaults) == nil, "ein abgelaufenes Nein ist offen")
+        #expect(Artwork.Memo.remembered("feed|b", now: 600, defaults: defaults) == nil, "an expired no is open")
         #expect(Artwork.Memo.remembered("feed|a", now: 2_000, defaults: defaults) == nil)
         #expect(Artwork.Memo.remembered("feed|unknown", now: 200, defaults: defaults) == nil)
     }
@@ -65,7 +65,7 @@ struct ArtworkMemoTests {
         Artwork.Memo.remember("radio|no", value: nil, until: nil, under: "64-48", now: 100, defaults: defaults)
         Artwork.Memo.remember("radio|yes", value: "commons:A.svg", until: nil, under: "64-48", now: 100, defaults: defaults)
         #expect(Artwork.Memo.remembered("radio|no", under: "64-48", now: 200, defaults: defaults) == .missing)
-        #expect(Artwork.Memo.remembered("radio|no", under: "96-48", now: 200, defaults: defaults) == nil, "andere Schwellen, das Nein wird neu gefragt")
+        #expect(Artwork.Memo.remembered("radio|no", under: "96-48", now: 200, defaults: defaults) == nil, "other thresholds, the no is asked again")
         #expect(Artwork.Memo.remembered("radio|yes", under: "96-48", now: 200, defaults: defaults) == .found("commons:A.svg"))
         // A never-expiring entry counts at any moment.
         #expect(Artwork.Memo.remembered("radio|yes", now: 1e12, defaults: defaults) == .found("commons:A.svg"))
@@ -140,32 +140,18 @@ struct ArtworkMemoTests {
         #expect(outcomes["radio:rb:commons"]?.resolvedAt == 1_000)
     }
 
-    @Test("outside the door nobody names the directory", .needsTheSources)
-    func theDirectoryKeyStaysInTheDoor() throws {
-        var offenders: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let name = file.lastPathComponent
-            let text = try SourceTree.text(file)
-            let namesDirectory = text.contains("\"artworkMemo\"")
-            // The old keys are fenced in `RetiredDocumentsFenceTests`. The
-            // key lives in Models (`ArtworkMemoKey`), so the lever of derived
-            // stores names it without reaching up; the door reads it there.
-            let home = ["Artwork+Memo.swift", "ArtworkMemoKey.swift"]
-            if namesDirectory, !home.contains(name) { offenders.append("\(name) names the directory key") }
-        }
-        #expect(offenders.isEmpty, "\(offenders)")
-    }
-
     @Test("the lever of derived stores clears the directory, every namespace in it")
     func theLeverClearsEveryPrefix() throws {
         let suite = "artwork-memo-lever-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let stock = try OwnFolder()
+        defer { stock.remove() }
         let prefixes = ["feed|", "radio|", "rotation|"]
         for prefix in prefixes {
             Artwork.Memo.remember(prefix + "x", value: "1", until: nil, defaults: defaults)
         }
-        let cleared = DerivedStores.clear(defaults: defaults)
+        let cleared = DerivedStores.clear(defaults: defaults, stocks: CatalogStockStore(folder: stock.url))
         let left = prefixes.filter { !Artwork.Memo.entries(prefix: $0, defaults: defaults).isEmpty }
         #expect(left.isEmpty, "the lever left looked-up entries: \(left)")
         let label = DerivedStores.all.first { $0.key == Artwork.Memo.key }?.label

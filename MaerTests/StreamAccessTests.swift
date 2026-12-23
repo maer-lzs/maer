@@ -5,6 +5,7 @@
 
 #if canImport(Testing)
 import AVFoundation
+import Combine
 import Foundation
 import Network
 import os
@@ -15,7 +16,7 @@ import Testing
 /// same place with the renewed access, after a jump, a wait on the stream,
 /// a pause and a change of file, as often as the access expires.
 @MainActor
-@Suite(.serialized, .timeLimit(.minutes(5)))
+@Suite(.serialized, .timeLimit(.minutes(5)), .ownStores)
 struct StreamAccessTests {
     /// A server of long WAV files that takes only the access it holds now.
     /// An answer under way when the access changes goes on, as measured at
@@ -24,7 +25,12 @@ struct StreamAccessTests {
     /// `bytesPerSecond`, so a far place is not in the player's buffer.
     /// Unchecked because one lock guards what changes.
     nonisolated final class ExpiringHost: @unchecked Sendable {
-        struct Asked: Sendable { let path: String; let access: String; let from: Int; let status: Int }
+        struct Asked: Sendable {
+            let path: String; let access: String; let from: Int; let status: Int
+            /// The question for the end of the redirects, asked before a
+            /// stream is built; the player itself never asks one byte.
+            let endAsk: Bool
+        }
 
         static let rate = 8_000
         private static let heldAt = 44 + 2 * rate * 2
@@ -42,6 +48,9 @@ struct StreamAccessTests {
         private var silent = false
         private var asked: [Asked] = []
         private var open: [ObjectIdentifier: NWConnection] = [:]
+        /// Every connection it took, ended at `stop()`, also one that arrives
+        /// while it stops.
+        private let connections = OpenConnections()
         private(set) var port: UInt16 = 0
 
         init(seconds: Int, bytesPerSecond: Int, cutsAtExpiry: Bool = false, holdsLaterFiles: Bool = false) throws {
@@ -57,6 +66,9 @@ struct StreamAccessTests {
         func served(_ access: String, _ path: String = "/book.wav") -> Int {
             requests.filter { $0.access == access && $0.path == path && $0.status == 206 }.count
         }
+        /// Whether a build was begun since the host fell silent: its question
+        /// for the end comes first and stays without an answer.
+        var buildBegunInSilence: Bool { requests.contains { $0.status == 0 && $0.endAsk } }
         /// The access every file but the first takes, when it is another one.
         func laterFilesTake(_ access: String) { lock.withLock { later = access } }
         private var later: String?
@@ -81,7 +93,8 @@ struct StreamAccessTests {
         }
 
         func start() async throws {
-            listener.newConnectionHandler = { [weak self] connection in
+            listener.newConnectionHandler = { [weak self, connections] connection in
+                connections.hold(connection)
                 connection.start(queue: .global())
                 self?.read(connection)
             }
@@ -102,7 +115,7 @@ struct StreamAccessTests {
 
         func stop() {
             listener.cancel()
-            lock.withLock { Array(open.values) }.forEach { $0.cancel() }
+            connections.end()
         }
 
         private var size: Int { 44 + seconds * Self.rate * 2 }
@@ -133,17 +146,18 @@ struct StreamAccessTests {
                 }
                 let path = lines.first?.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
                 let access = (value("authorization") ?? "").replacingOccurrences(of: "Bearer ", with: "")
+                let endAsk = value("range") == "bytes=0-0"
                 let bounds = (value("range") ?? "bytes=0-").replacingOccurrences(of: "bytes=", with: "")
                     .split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
                 let from = bounds.first.flatMap { $0 } ?? 0
                 let to = min((bounds.count > 1 ? bounds[1] : nil) ?? size - 1, size - 1)
-                let (quiet, taken) = lock.withLock { () -> (Bool, Bool) in
+                let (isQuiet, taken) = lock.withLock { () -> (Bool, Bool) in
                     let taken = access == (path.hasSuffix("-0.wav") ? accepted : later ?? accepted)
-                    asked.append(Asked(path: path, access: access, from: from, status: silent ? 0 : (taken ? 206 : 401)))
+                    asked.append(Asked(path: path, access: access, from: from, status: silent ? 0 : (taken ? 206 : 401), endAsk: endAsk))
                     if taken, !silent { open[ObjectIdentifier(connection)] = connection }
                     return (silent, taken)
                 }
-                if quiet { return }
+                if isQuiet { return }
                 guard taken, from <= to else {
                     let answer = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
                     connection.send(content: Data(answer.utf8), completion: .contentProcessed { _ in connection.cancel() })
@@ -264,9 +278,11 @@ struct StreamAccessTests {
         let host = try await longBook()
         defer { host.stop() }
         let (model, source) = try await playing(host)
+        let before = try #require(model.player?.currentItem)
         host.expire(to: "a2")
         source.access = "a2"
         await model.seek(to: 2800)
+        #expect(model.player?.currentItem !== before, "the jump left the stream with the access before; only a wait would build it anew")
         #expect(await runsPast(model, 2800), "stands at \(model.currentTime)")
         #expect(host.served("a2") > 0, "\(host.requests.suffix(4))")
         model.stop()
@@ -355,7 +371,7 @@ struct StreamAccessTests {
         let host = try ExpiringHost(seconds: 12, bytesPerSecond: 64_000, cutsAtExpiry: true, holdsLaterFiles: true)
         try await host.start()
         let (model, source) = try await playing(host, parts: 2, onTheDevice: onTheDevice)
-        func next() -> AVPlayerItem? { (model.player as? AVQueuePlayer)?.items().dropFirst().first }
+        func next() -> AVPlayerItem? { model.player?.items().dropFirst().first }
         await waitFor { next()?.status == .readyToPlay }
         let loaded = next()?.loadedTimeRanges.map(\.timeRangeValue.duration.seconds).reduce(0, +) ?? 0
         try #require(next()?.status == .readyToPlay && loaded < 12 && model.currentTime < 12,
@@ -368,9 +384,10 @@ struct StreamAccessTests {
     func aReadyFileRefusedAfter() async throws {
         let (host, model, source) = try await readyAndBroken(renewed: "a2")
         defer { host.stop() }
-        await waitFor { model.currentTime >= 12 }
-        // Read closely: the first place shown in the next file is its start.
-        let first = model.currentTime
+        // Heard, not looked at: the first place shown in the next file is its start.
+        var first = 0.0
+        let heard = model.clock.$time.sink { if first < 12 { first = $0 } }
+        defer { heard.cancel() }
         await waitFor { model.currentTime > 16 }
         #expect(first < 13.1, "the start of the file was passed over: \(first)")
         #expect(model.isPlaying && model.currentTime > 16, "stands at \(model.currentTime)")
@@ -396,12 +413,16 @@ struct StreamAccessTests {
     func aStandWithTheSameAccess() async throws {
         let (host, model, source) = try await readyAndBroken(renewed: nil)
         defer { host.stop() }
+        let stream = try #require(model.player?.items().last)
         await waitFor { model.waitsOnTheStream && source.confirmed > 0 }
         #expect(model.waitsOnTheStream && source.confirmed > 0, "the player says it plays, and nobody asked: at \(model.currentTime)")
-        #expect(model._testQueuedTracks() == [1], "\(model._testQueuedTracks())")
+        // No event says that no build begins.
+        try await Task.sleep(for: .seconds(1))
+        #expect(!host.buildBegunInSilence, "the stream was being built anew with the same access")
+        #expect(model._testQueuedTracks() == [1] && model.player?.currentItem === stream, "the stream was built anew: \(model._testQueuedTracks())")
         let place = model.currentTime
         model.pause()
-        await waitFor({ !model.waitsOnTheStream }, seconds: 3)
+        await waitFor { !model.waitsOnTheStream }
         #expect(!model.waitsOnTheStream && abs(model.currentTime - place) < 0.5, "at \(model.currentTime), stood at \(place)")
         model.stop()
     }
@@ -424,9 +445,16 @@ struct StreamAccessTests {
         host.expire(to: "a2")
         await model.seek(to: target)
         var shown: ClosedRange<Double> = model.currentTime...model.currentTime
-        let deadline = Date().addingTimeInterval(10)
-        while Date() < deadline {
+        // Playing past the target, three more seconds show whether a later
+        // file still moves the place; without playing the whole time runs.
+        var end = Date().addingTimeInterval(10)
+        var plays = false
+        while Date() < end {
             shown = min(shown.lowerBound, model.currentTime)...max(shown.upperBound, model.currentTime)
+            if !plays, model.isPlaying, model.currentTime > target + 1 {
+                plays = true
+                end = min(end, Date().addingTimeInterval(3))
+            }
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(host.requests.contains { $0.status == 401 }, "not measured: nothing was refused")
@@ -465,7 +493,12 @@ struct StreamAccessTests {
         // Refused from its first request on: the file never becomes ready.
         host.laterFilesTake("a2")
         let (model, _) = try await playing(host, parts: 3)
-        await waitFor { host.requests.contains { $0.path == "/part-1.wav" && $0.access == "a2" } }
+        // The question for the end of the file goes out with the renewed
+        // access as well, before the file is back in the queue: both are
+        // waited for.
+        await waitFor {
+            host.requests.contains { $0.path == "/part-1.wav" && $0.access == "a2" } && model._testQueuedTracks() == [0, 1, 2]
+        }
         #expect(host.requests.contains { $0.path == "/part-1.wav" && $0.access == "a2" }, "\(host.requests.suffix(5))")
         #expect(model.isPlaying && model.currentTime < 12 && model._testQueuedTracks() == [0, 1, 2], "\(model._testQueuedTracks())")
         model.stop()
@@ -478,11 +511,13 @@ struct StreamAccessTests {
         let host = try await longBook()
         defer { host.stop() }
         let (model, source) = try await playing(host)
+        let before = try #require(model.player?.currentItem)
         model.setPlaybackRate(1.5)
         model.startSleepTimer(minutes: 30, remember: false)
         host.expire(to: "a2")
         source.access = "a2"
         await model.seek(to: 2800)
+        #expect(model.player?.currentItem !== before, "not measured: the stream was not built anew")
         #expect(model.currentTime >= 2799 && model.currentTime < 2830, "\(model.currentTime)")
         #expect(model.player?.rate == 1.5 && model.playbackRate == 1.5)
         #expect((model.sleepTimerRemaining ?? 0) > 1700)
@@ -498,9 +533,16 @@ struct StreamAccessTests {
         host.expire(to: "a2")
         await model.seek(to: 2800)
         var lowest = model.currentTime
-        let deadline = Date().addingTimeInterval(12)
-        while Date() < deadline {
+        // The stream built anew plays past the place: two more seconds, then
+        // the way is over; without playing the whole time runs.
+        var end = Date().addingTimeInterval(12)
+        var plays = false
+        while Date() < end {
             lowest = min(lowest, model.currentTime)
+            if !plays, host.served("a2") > 0, model.isPlaying, model.currentTime > 2801 {
+                plays = true
+                end = min(end, Date().addingTimeInterval(2))
+            }
             try await Task.sleep(for: .milliseconds(10))
         }
         #expect(host.served("a2") > 0, "not measured: the stream was never built anew")
@@ -519,7 +561,9 @@ struct StreamAccessTests {
         // No event says that no queue is built: the asks after 2 s and
         // before the next one fall into this window.
         try await Task.sleep(for: .seconds(9))
+        #expect(!host.buildBegunInSilence, "the stream was being built anew with the same access")
         #expect(model.player?.currentItem === before, "the stream was built anew with the same access")
+        #expect(source.confirmed > 0, "not measured: the source was never asked")
         #expect(source.confirmed <= 3, "asked \(source.confirmed) times in nine seconds")
         #expect(model.waitsOnTheStream, "the wait is not shown")
         model.stop()
@@ -543,22 +587,37 @@ struct StreamAccessTests {
         model.stop()
     }
 
-    @Test("a pause, a stop or another place while the source is asked wins: nothing is built for it", .needsAudio)
-    func aPauseWhileTheSourceIsAsked() async throws {
+    /// What the person does while the source is asked.
+    nonisolated enum Meanwhile: CaseIterable, Sendable { case pause, stop, jump }
+
+    @Test("a pause, a stop or another place while the source is asked wins: nothing is built for the place before", .needsAudio,
+          arguments: Meanwhile.allCases)
+    func aPauseWhileTheSourceIsAsked(meanwhile: Meanwhile) async throws {
         let host = try await longBook()
         defer { host.stop() }
         let (model, source) = try await playing(host)
+        defer { source.held = false }
         source.held = true
         host.expire(to: "a2")
         await model.seek(to: 2800)
-        await waitFor({ source.confirmed > 0 }, seconds: 5)
+        await waitFor { source.confirmed > 0 }
+        try #require(source.confirmed > 0, "not measured: the source was never asked")
         let before = model.player?.currentItem
-        model.pause()
+        switch meanwhile {
+        case .pause: model.pause()
+        case .stop: model.stop()
+        case .jump: await model.seek(to: 600)
+        }
         source.held = false
-        // No event says that the answer built nothing.
-        try await Task.sleep(for: .seconds(1))
-        #expect(!model.isPlaying && model.player?.rate == 0)
-        #expect(model.player?.currentItem === before, "a paused title was built anew")
+        if meanwhile == .jump {
+            #expect(await runsPast(model, 600), "stands at \(model.currentTime)")
+        } else {
+            // No event says that the answer built nothing.
+            try await Task.sleep(for: .seconds(1))
+            #expect(!model.isPlaying && host.served("a2") == 0, "a title that was left asked for its stream again")
+            #expect(model.player?.currentItem === (meanwhile == .pause ? before : nil), "a title that was left was built anew")
+            #expect((model.player?.rate ?? 0) == 0)
+        }
         model.stop()
     }
 

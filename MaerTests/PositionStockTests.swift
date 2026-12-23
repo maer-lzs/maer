@@ -452,60 +452,6 @@ struct PositionStockTests {
 
     // MARK: - The fence
 
-    /// Reads of a position key from the defaults: exactly one, the load of
-    /// the stock. Anywhere else the keys are only named where they are
-    /// defined or classified.
-    static let namedOnly: [String: String] = [
-        "AppStorageKeys.swift": "defines the two keys",
-        "UserChoiceSync.swift": "classifies the key families, reads no value",
-        "DerivedStores.swift": "lists the user-owned prefixes for a fence, reads no value",
-    ]
-
-    @Test("Nobody reads or writes localPosition. or flushedPosition., except the loading and the clearing of the old keys", .needsTheSources)
-    func noOneReadsPositionKeys() throws {
-        let files = ProjectFileIntegrityTests.sourceFiles()
-        try #require(files.contains { $0.lastPathComponent == "ListeningStore.swift" },
-                     "the finder sees the store whose stock this protects")
-        let spellings = ["AppStorageKeys.localPosition(", "AppStorageKeys.flushedPosition(",
-                         "\"localPosition.", "\"flushedPosition."]
-        var outside: [String: Int] = [:]
-        for file in files where file.lastPathComponent != "ListeningStore.swift" {
-            let source = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            let hits = spellings.reduce(0) { $0 + source.components(separatedBy: $1).count - 1 }
-            if hits > 0 { outside[file.lastPathComponent] = hits }
-        }
-        #expect(Set(outside.keys) == Set(Self.namedOnly.keys), "named only where defined or classified: \(outside)")
-
-        let storeFile = try #require(files.first { $0.lastPathComponent == "ListeningStore.swift" })
-        let store = SyncContractFenceTests.stripped(try SourceTree.text(storeFile))
-        for read in ["array(forKey:", "object(forKey:", "string(forKey:", "data(forKey:"] {
-            #expect(!store.contains(read), "the store reads no single key: \(read)")
-        }
-        #expect(store.components(separatedBy: "dictionaryRepresentation()").count - 1 == 1,
-                "one read of the whole domain")
-        let load = try #require(store.range(of: "private static func loadFromDefaults"))
-        let scan = try #require(store.range(of: "dictionaryRepresentation()"))
-        let nextFunc = store.range(of: "static func", range: load.upperBound..<store.endIndex)
-        #expect(scan.lowerBound > load.lowerBound && scan.lowerBound < (nextFunc?.lowerBound ?? store.endIndex),
-                "and it is the load of the stock")
-
-        // Since the move, nothing writes the keys; the one removal is the
-        // retirement of the old keys.
-        let lines = store.split(separator: "\n").map(String.init)
-        let writes = lines.filter { $0.contains(".set(") && ($0.contains("AppStorageKeys.localPosition(")
-                                                             || $0.contains("AppStorageKeys.flushedPosition(")) }
-        #expect(writes.isEmpty, "no position key is written: \(writes)")
-        let removals = lines.filter { $0.contains("removeObject(") && ($0.contains("AppStorageKeys.localPosition(")
-                                                                       || $0.contains("AppStorageKeys.flushedPosition(")) }
-        #expect(removals.count == 2, "one removal per family: \(removals)")
-        let retire = try #require(store.range(of: "static func retireLegacyKeys"))
-        let afterRetire = store.range(of: "static func", range: retire.upperBound..<store.endIndex)?.lowerBound ?? store.endIndex
-        for removal in removals {
-            let at = try #require(store.range(of: removal))
-            #expect(at.lowerBound > retire.lowerBound && at.lowerBound < afterRetire, "only in the retirement: \(removal)")
-        }
-    }
-
     /// A defaults object that counts its walks over the whole domain.
     nonisolated final class WalkCountingDefaults: UserDefaults {
         let walks = Mutex(0)

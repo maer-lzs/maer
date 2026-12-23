@@ -61,18 +61,74 @@ struct GPodderPushRulesTests {
         #expect(!GPodderPushRules.isAfterCursor(entryMs: 999.0 * 1000, cursorSeconds: cursor))
     }
 
-    /// A source fence beside the rule: the runner uses the rule, and the
-    /// bare `try?` around the real-time upload is gone.
-    @Test("the runner uses the rule, and the real-time push no longer discards an error silently", .needsTheSources)
-    func theRunnerUsesTheRule() throws {
-        let file = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.lastPathComponent == "GPodderSync.swift" })
-        let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-        #expect(text.contains("GPodderPushRules.Throttle"), "the throttle is the rule's")
-        #expect(text.contains("cursorAfterPush(gatheredAtSeconds:"), "the cursor is the rule's")
-        #expect(!text.contains("try? await GPodderClient(config: config).uploadEpisodeActions"),
-                "the real-time push swallows its failure without a line")
-        #expect(text.contains("noteFailure("), "a failed push takes its mark back")
+    /// The rule as the player meets it: the server refuses the first push,
+    /// and the next tick, a second later and one second on, goes out well
+    /// within the eight seconds the refused one would have held.
+    @Test("a push the server refuses frees the window for the next tick", .ownStores)
+    @MainActor
+    func aRefusedPushFreesTheWindow() async throws {
+        let server = try await OwnPodcastStore.gpodder(episodes: { .status(500) })
+        defer { server.stop() }
+        OwnPodcastStore.signIn(to: server)
+        try #require(GPodderSync.followsTheSubscriptions(on: MaerDatabase.restingShelf, quietly: true),
+                     "gpodder rests in this host, so no push goes out")
+        try await OwnPodcastStore.run { subs in
+            let feed = "https://push.example/feed.xml"
+            subs._testFeedFetcher = { _ in .show(OwnPodcastStore.show(feed)) }
+            let subscribed = await subs.subscribe(urlString: feed, notesCloud: false)
+            try #require(subscribed)
+            let episode = try #require(subs.shows.first?.episodes.first?.guid)
+            let sync = GPodderSync()
+            sync.notePlayback(itemId: episode, position: 100, duration: 1800)
+            await eventually("the first push reaches the server") { server.requests.count == 1 }
+            await eventually("the next tick goes out", within: .seconds(5)) {
+                sync.notePlayback(itemId: episode, position: 101, duration: 1800)
+                return server.requests.count > 1
+            }
+            let bodies = try server.requests.prefix(2).map { try JSONDecoder().decode([Sent].self, from: $0.body) }
+            #expect(bodies.map { $0.map(\.position) } == [[100], [101]])
+            #expect(bodies.first?.first?.podcast == feed)
+        }
+    }
+
+    /// The gathering rule over two real rounds: the person hears on while
+    /// the first round's upload is on its way, and the second round sends
+    /// the later position.
+    @Test("a position heard while the upload runs goes out with the next round", .ownStores)
+    @MainActor
+    func aPositionHeardDuringTheUploadGoesNext() async throws {
+        let feed = "https://during.example/feed.xml"
+        let episode = try #require(OwnPodcastStore.show(feed).episodes.first?.guid)
+        let own = try #require(OwnStores.current)
+        let heard: @Sendable (Double) -> Void = { position in
+            ListeningStore.store(episode, entry: [position, Date().timeIntervalSince1970 * 1000, 1800], epoch: nil, in: own.defaults)
+        }
+        let server = try await OwnPodcastStore.gpodder(subscriptions: [feed], episodes: {
+            heard(250)
+            return .json(#"{"timestamp": 7}"#)
+        })
+        defer { server.stop() }
+        OwnPodcastStore.signIn(to: server)
+        try #require(GPodderSync.followsTheSubscriptions(on: MaerDatabase.restingShelf, quietly: true),
+                     "gpodder rests in this host, so no round runs")
+        try await OwnPodcastStore.run { subs in
+            subs._testFeedFetcher = { _ in .show(OwnPodcastStore.show(feed)) }
+            let subscribed = await subs.subscribe(urlString: feed, notesCloud: false)
+            try #require(subscribed)
+            heard(100)
+            let sync = GPodderSync()
+            let first = await sync.reconcile(), second = await sync.reconcile()
+            #expect(first.error == nil && second.error == nil)
+            let bodies = try server.requests.filter { $0.method == "POST" && $0.path.contains("/episodes/") }
+                .map { try JSONDecoder().decode([Sent].self, from: $0.body) }
+            #expect(bodies.map { $0.map(\.position) } == [[100], [250]], "the position heard during the upload never goes out")
+        }
+    }
+
+    /// What of an episode action the witness reads.
+    private struct Sent: Decodable {
+        let podcast: String
+        let position: Int
     }
 }
 #endif

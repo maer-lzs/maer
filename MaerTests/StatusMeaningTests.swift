@@ -79,44 +79,30 @@ struct StatusMeaningTests {
 /// booked for seven days; a refusal, a pause and a server error book
 /// nothing, so the next appearance asks again.
 struct FeedArtworkRefusalTests {
-    @Test("over the carrier: 404 and an image-less head book a no, 429 and 500 book nothing")
-    @MainActor func aRefusalLeavesNoNegativeMemo() async {
-        let suite = "feed-artwork-refusal-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        // The source switch is a global default: set it, then put it back.
-        let key = ExternalSources.feedArtwork.storageKey
-        let was = UserDefaults.standard.object(forKey: key)
-        UserDefaults.standard.set(true, forKey: key)
-        defer {
-            if let was { UserDefaults.standard.set(was, forKey: key) }
-            else { UserDefaults.standard.removeObject(forKey: key) }
-        }
+    @Test("over the carrier: 404 and an image-less head book a no, 429 and 500 book nothing", .ownStores,
+          arguments: [(200, true), (404, true), (429, false), (500, false)])
+    @MainActor func aRefusalLeavesNoNegativeMemo(status: Int, booked: Bool) async throws {
+        let own = try #require(OwnStores.current)
+        let host = StatusHost(status: status, body: Data("<rss><channel><title>x</title></channel></rss>".utf8))
+        let service = FeedArtworkService(suite: own.suite)
+        let feed = "https://example.org/feed-\(status).xml"
+        #expect(await service.artworkURL(feedURL: feed, fetch: { await host.answer($0) }) == nil)
+        #expect(await host.asked == 1, "the service must have asked the host")
+        // The store lists its entries without the namespace prefix, under
+        // the key of the address.
+        let entries = Artwork.Memo.entries(prefix: "feed|", defaults: own.reopened)
+        #expect(entries.keys.sorted() == (booked ? [PodcastIdentity.feedKey(feed)] : []),
+                booked ? "a clean no is not booked" : "a failure leaves a negative memo")
+    }
 
-        func run(status: Int, body: String = "") async -> (booked: Bool, asked: Int) {
-            let host = StatusHost(status: status, body: Data(body.utf8))
-            let service = FeedArtworkService(suite: suite)
-            let feed = "https://example.org/feed-\(status).xml"
-            _ = await service.artworkURL(feedURL: feed, fetch: { await host.answer($0) })
-            // The store lists its entries without the namespace prefix, under
-            // the key of the address.
-            let entry = Artwork.Memo.entries(prefix: "feed|", defaults: defaults)[PodcastIdentity.feedKey(feed)]
-            return (entry != nil, await host.asked)
-        }
-        // The clean way first: a head that names no image is a no, and it
-        // proves the way reaches the host and the store.
-        let imageless = await run(status: 200, body: "<rss><channel><title>x</title></channel></rss>")
-        #expect(imageless.asked == 1, "the service must have asked the host")
-        #expect(imageless.booked, "a head without an image is a clean no")
-        let gone = await run(status: 404)
-        #expect(gone.asked == 1)
-        #expect(gone.booked, "a feed that is gone has no picture, booked")
-        let throttled = await run(status: 429)
-        #expect(throttled.asked == 1)
-        #expect(!throttled.booked, "a pause leaves no negative memo")
-        let broken = await run(status: 500)
-        #expect(broken.asked == 1)
-        #expect(!broken.booked, "a server error leaves no negative memo")
+    @Test("a picture not looked up while its source is off is asked nowhere", .ownStores)
+    @MainActor func aSwitchedOffSourceIsNotAsked() async throws {
+        let own = try #require(OwnStores.current)
+        AppStorageKeys.set(false, for: ExternalSources.feedArtwork.storageKey)
+        let host = StatusHost(status: 404)
+        let service = FeedArtworkService(suite: own.suite)
+        #expect(await service.artworkURL(feedURL: "https://example.org/feed-off.xml", fetch: { await host.answer($0) }) == nil)
+        #expect(await host.asked == 0, "a source that is off was asked")
     }
 }
 #endif

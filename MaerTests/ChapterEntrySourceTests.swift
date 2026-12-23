@@ -32,6 +32,7 @@ struct ChapterEntryStandTests {
 }
 
 @MainActor
+@Suite(.ownStores, .ownWidgetFiles)
 struct ChapterEntryStandModelTests {
     /// A book of two chapters whose last chapter played as an entry to the
     /// book's end.
@@ -183,6 +184,7 @@ struct BookChapterSourceTests {
 
 /// The end of a chain is the book's end.
 @MainActor
+@Suite(.ownStores, .ownWidgetFiles)
 struct ChapterEntryChainFinishTests {
     @Test("the end of a chain's last chapter tells the server the book is finished, marks it here and advances once", .needsAudio)
     func theChainsEndFinishesTheBook() async throws {
@@ -251,19 +253,6 @@ struct ChapterDetailWayTests {
             try await BookChapterSource.detail(isDownloaded: false, cached: { nil }, fetch: { throw Offline() })
         }
     }
-
-    @Test("the chain and the rows of its entries read the detail on the open's way", .needsTheSources)
-    func oneWay() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let chain = try #require(ABSPodcastRefreshTests.body(of: "func addChapter(",
-                                                             in: try code("Sources/ViewModels/PlayerCoordinator.swift")))
-        #expect(chain.contains("session.chapterDetail("), "adding a chapter asks the source past a download")
-        #expect(!chain.contains("fetchItemDetail("), "adding a chapter fetches its detail on its own way")
-        #expect(try code("Sources/AppSession.swift").contains("try await chapterDetail($0)"),
-                "the rows of chapter entries fetch past a download")
-    }
 }
 
 /// A chain whose book stands at its end without being finished.
@@ -282,21 +271,6 @@ struct ChapterEntryChainAtTheEndTests {
                                               isPodcast: ItemNamespace.isPodcastEpisode, bingeNext: { _ in nil },
                                               seriesEnabled: false, seriesNext: { _ in nil })
         #expect(hit?.id == "rss:feed:a", "the advance stopped at the chain: \(hit?.id ?? "nil")")
-    }
-}
-
-/// A chapter that cannot be added says why.
-@MainActor
-struct ChapterEntryChainRefusalTests {
-    @Test("a chapter that cannot be added says why through the notice the other refusals use", .needsTheSources)
-    func theRefusalIsSaid() throws {
-        let coordinator = SyncContractFenceTests.stripped(
-            try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerCoordinator.swift"),
-                       encoding: .utf8))
-        let body = try #require(ABSPodcastRefreshTests.body(of: "func addChapter(", in: coordinator))
-        // The detail failed, fewer than two chapters, none left to add.
-        #expect(body.components(separatedBy: "sayOpenFailure(").count - 1 == 3,
-                "a refusal to add a chapter is not said like the others")
     }
 }
 #endif

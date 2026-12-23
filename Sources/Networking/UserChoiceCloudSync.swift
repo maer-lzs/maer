@@ -170,7 +170,7 @@ final class UserChoiceCloudSync {
         // The moment a list was heard reaches the one sync of the app; a
         // witness's own sync never takes the store's hook.
         if self === Self.shared {
-            PlaylistPlaysStore.onNoted = { [weak self] id in self?.notePlaylistPlay(id: id) }
+            hearPlaylistPlays()
         }
         forgetRetired()
         guard syncEnabled() else { return }
@@ -181,6 +181,11 @@ final class UserChoiceCloudSync {
             self, selector: #selector(knownServersChanged),
             name: KnownServers.didChange, object: nil)
         reconcile()
+    }
+
+    /// From now on a moment noted in the store travels with this sync.
+    func hearPlaylistPlays() {
+        PlaylistPlaysStore.onNoted = { [weak self] id in self?.notePlaylistPlay(id: id) }
     }
 
     /// The carrier delivers: it flushes once on start and wakes the
@@ -263,7 +268,8 @@ final class UserChoiceCloudSync {
         try JSONEncoder().encode(station)
     }
 
-    /// The encoding the three ways by hand use; the witnesses set a refusing one.
+    /// The encoding the three ways by hand and the round use; the witnesses
+    /// set one that refuses or one they can recognise.
     var stationEncode: (RadioStation) throws -> Data = UserChoiceCloudSync.encodeStation
 
     /// A station's value, or nil with a line when it does not encode. A
@@ -1072,7 +1078,7 @@ final class UserChoiceCloudSync {
         for station in RadioStore.favorites(defaults: defaults)
         where !UserChoiceCatalog.isHarnessSeed(id: station.id) {
             let key = UserChoiceCatalog.favoritePrefix + station.id
-            if let entry = Self.stationEntry(station, stamp: stamps[key]) { out[key] = entry }
+            if let entry = Self.stationEntry(station, stamp: stamps[key], encode: stationEncode) { out[key] = entry }
         }
         // The chosen stream variant of a station, one statement per key.
         for (key, url) in RadioStore.allVariantSelections(defaults: defaults) {
@@ -1083,7 +1089,7 @@ final class UserChoiceCloudSync {
         for station in RadioStore.manualStations(defaults: defaults)
         where !UserChoiceCatalog.isHarnessSeed(id: station.id) {
             let key = UserChoiceCatalog.manualStationPrefix + station.id
-            if let entry = Self.stationEntry(station, stamp: stamps[key]) { out[key] = entry }
+            if let entry = Self.stationEntry(station, stamp: stamps[key], encode: stationEncode) { out[key] = entry }
         }
         // The last-heard stations, stamped with their play moment: the
         // stamp when the play noted, else the ring's own time for stock
@@ -1093,7 +1099,7 @@ final class UserChoiceCloudSync {
         where !UserChoiceCatalog.isHarnessSeed(id: station.id) {
             let key = UserChoiceCatalog.recentStationPrefix + station.id
             let stamp = stamps[key] ?? recentTimes[station.id].map { $0 * 1000 }
-            if let entry = Self.stationEntry(station, stamp: stamp) { out[key] = entry }
+            if let entry = Self.stationEntry(station, stamp: stamp, encode: stationEncode) { out[key] = entry }
         }
         // When each list was last heard, stamped like the stations: the
         // note's stamp, else the moment itself.

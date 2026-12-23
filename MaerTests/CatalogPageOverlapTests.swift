@@ -37,16 +37,57 @@ struct CatalogPageOverlapTests {
                 "a catalogue page without shelves speaks after its rows")
     }
 
-    @Test("the source page writes the line after every pass of the shelves", .needsTheSources)
-    func thePageSaysItAfterEachPass() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/CatalogSourcePage.swift"), encoding: .utf8))
-        #expect(code.contains("logOverlap(by: \"open\")") && code.contains("logOverlap(by: \"stock\")"),
-                "a pass of the shelves ends without the line")
-        #expect(code.contains("CatalogPageOverlap.count(rows: split.rows.map"),
-                "the line counts what the page draws, the split")
-        #expect(code.contains("CatalogPageOverlap.speaks(feedBased: source.isFeedBased"),
-                "the line asks the rule whether this page has rows to count")
+    private static func items(_ ids: [String]) -> [LibraryItem] {
+        ids.map { LibraryItem(id: $0, media: nil, addedAt: nil) }
+    }
+
+    /// A source page that holds these stocks, over a store of its own whose
+    /// row of new readings holds `new`.
+    @MainActor private static func page(_ source: CatalogSource, popular: [String], new: [String] = [],
+                                        shelves: [String: [String]] = [:], decades: [String: [String]] = [:],
+                                        answered: Bool = true) async -> CatalogSourcePage {
+        var sources = CatalogSourceLoader.SourceRows()
+        sources.librivoxNew = items(new)
+        let loaded = sources
+        let store = FreeCatalogStore(online: { true }, loadRows: { FreeCatalogLoader.Rows() },
+                                     loadSources: { publish in
+                                         publish?({ $0 = loaded })
+                                         return loaded
+                                     })
+        await store.ensureSourcesLoaded()
+        await eventually("the store shows its rows") { store.storedSourceRows.librivoxNew.map(\.id) == new }
+        var paging = CatalogPaging()
+        paging.items = items(popular)
+        return CatalogSourcePage(source: source, playerCoordinator: CoordinatorRig.make(provider: MockProvider()), store: store,
+                                 paging: paging, shelfStock: shelves.mapValues { (items: items($0), total: nil) },
+                                 shelvesLoaded: answered, decadeStock: decades.mapValues { (items: items($0), total: nil) })
+    }
+
+    /// The names of the passes that end with the line hold
+    /// `CatalogRuleFenceTests/everyPassOfTheShelvesEndsWithItsLine`.
+    @Test("the line counts the rows the page draws; a feed page and a pass without an answer write none", .ownStores)
+    @MainActor func thePageSaysItAfterEachPass() async throws {
+        let caller = "witness-\(UUID().uuidString)"
+        let began = Date()
+        let shelf = try #require(CatalogGenreAxis.librivoxShelves.first?.key)
+        await Self.page(.librivox, popular: ["lv:a"], shelves: [shelf: ["lv:b"]], answered: false).logOverlap(by: caller)
+        await Self.page(.oerr, popular: ["lv:a"]).logOverlap(by: caller)
+        let page = await Self.page(.librivox, popular: ["lv:a", "lv:b", "lv:c"], new: ["lv:b", "lv:d"], shelves: [shelf: ["lv:c", "lv:d"]])
+        page.logOverlap(by: caller)
+        let rows = page.overviewRows.rows.map { $0.map(\.id) }
+        var lines: [String] = []
+        await eventually("the line of the pass") {
+            do {
+                lines = try AppLogLines.library(since: began, prefix: "CATALOG page source=").filter { $0.contains("by=\(caller) ") }
+            } catch {
+                Issue.record("the log cannot be read: \(error)")
+                return true
+            }
+            return !lines.isEmpty
+        }
+        #expect(lines.count == 1, "a page without rows to count wrote a line")
+        #expect(rows.filter { !$0.isEmpty }.count == 3 && Set(rows.joined()).count == 4, "the precondition: three rows with four titles")
+        #expect(lines.first?.hasPrefix("CATALOG page source=librivox by=\(caller) rows=3 titles=4 duplicates=0 ") == true)
     }
 
     private struct Title: Identifiable { let id: String }
@@ -105,20 +146,31 @@ struct CatalogPageOverlapTests {
                 "a row without a stock of its own is no emptied row")
     }
 
-    /// The page draws the split and its rows read their share of it, so no
-    /// row cuts its own stock past the rule.
-    @Test("the source page draws the distribution, no row cuts its stock itself", .needsTheSources)
-    func thePageDrawsTheSplit() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/CatalogSourcePage.swift"), encoding: .utf8))
-        let page = try #require(code.range(of: "struct CatalogSourcePage: View"))
-        let next = code.range(of: "struct CatalogPopularPage", range: page.upperBound..<code.endIndex)
-        let body = code[page.upperBound..<(next?.lowerBound ?? code.endIndex)]
-        #expect(body.contains("CatalogPageOverlap.balanced(stocks, buffer: 0,"), "the overview does not split its rows, Popular first as the buffer")
-        #expect(!body.contains("RowPreview.cut("), "a row of the overview cuts its own stock again")
-        #expect(body.components(separatedBy: "LazyHStack").count - 1 == 1, "a row of the overview draws its own strip")
-        #expect(body.components(separatedBy: "previewStrip(").count - 1 == 5,
-                "the one strip and its four rows (popular, new at LibriVox, shelf, decade)")
+    @Test("the source page draws the distribution, every row its share: Popular, the new readings, the shelves, the decades", .ownStores)
+    @MainActor func thePageDrawsTheSplit() async throws {
+        /// The titles of every strip the page draws, from top to bottom.
+        func strips(_ page: CatalogSourcePage) -> [[String]] {
+            ViewParts.drawn(in: page.catalogGrid) { value in
+                ((value as? any ForEachCells)?.cellData as? [LibraryItem]).flatMap { $0.isEmpty ? nil : $0.map(\.id) }
+            }
+        }
+        func split(_ stocks: [[String]]) -> [[String]] {
+            CatalogPageOverlap.balanced(stocks.map(Self.items), buffer: 0, limit: RowPreview.limit).map { $0.map(\.id) }
+        }
+        let keys = CatalogGenreAxis.librivoxShelves.prefix(2).map(\.key)
+        try #require(keys.count == 2)
+        let popular = (1...30).map { "lv:p\($0)" }
+        let new = ["lv:p1", "lv:n1", "lv:n2"]
+        let first = ["lv:p2", "lv:n1"] + (1...20).map { "lv:s\($0)" }
+        let second = ["lv:p3", "lv:s1", "lv:t1"]
+        let librivox = strips(await Self.page(.librivox, popular: popular, new: new, shelves: [keys[0]: first, keys[1]: second]))
+        #expect(librivox == split([popular, new, first, second]))
+        #expect(librivox.map(\.count).max() == RowPreview.limit, "a row shows more than the limit")
+        #expect(Set(librivox.joined()).count == librivox.joined().count, "a title stands twice on the page")
+
+        let decade = try #require(CatalogGenreAxis.decadeShelves.first?.key)
+        let radio = strips(await Self.page(.oldTimeRadio, popular: popular, new: new, shelves: [keys[0]: first], decades: [decade: second]))
+        #expect(radio == split([popular, first, second]), "old time radio has no new readings, and its decades follow the shelves")
     }
 }
 #endif

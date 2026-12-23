@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
+import Foundation
 import Testing
 @testable import Maer
 
@@ -16,13 +17,11 @@ struct PlayableItemTests {
     @MainActor
     @Test("a catalogue id answers a playable item after a cold start")
     func catalogIdsResolveOnDemand() {
-        // Nothing was fetched this session. The cache is empty for these.
-        let song = AppSession.shared.playableItem(forId: "lva:coldstart-album#3")
-        #expect(song?.id == "lva:coldstart-album#3")
-        let album = AppSession.shared.playableItem(forId: "lva:coldstart-album")
-        #expect(album != nil)
-        let book = AppSession.shared.playableItem(forId: "lv:12345")
-        #expect(book != nil)
+        // Names no run has seen, so no cache of the session knows them.
+        let run = UUID().uuidString
+        for id in ["lva:cold-\(run)#3", "lva:cold-\(run)", "lv:\(run)"] {
+            #expect(AppSession.shared.playableItem(forId: id)?.id == id, "\(id) went dead")
+        }
     }
 
     @MainActor
@@ -35,8 +34,8 @@ struct PlayableItemTests {
         // `WitnessStateFenceTests`).
         #expect(SyncCarried.resolve(itemId: "sub:never-seen", carried: nil, known: nil, sourceConfigured: false).item == nil)
         #expect(SyncCarried.resolve(itemId: "jf:never-seen", carried: nil, known: nil, sourceConfigured: false).item == nil)
-        #expect(AppSession.shared.playableItem(forId: "radio:never-seen") == nil)
-        #expect(AppSession.shared.playableItem(forId: "weird:namespace") == nil)
+        #expect(AppSession.shared.playableItem(forId: "radio:never-\(UUID().uuidString)") == nil)
+        #expect(AppSession.shared.playableItem(forId: "weird:never-\(UUID().uuidString)") == nil)
     }
 
     /// The advancer's decision with on-demand resolution: a queue holding only
@@ -47,7 +46,8 @@ struct PlayableItemTests {
         let next = QueueContinuation.nextPlayable(
             ids: ids,
             isPlayable: { _ in true },
-            resolves: { id in id.hasPrefix("lva:") })   // the cache miss, the stub answer
+            // Nothing is known here and no server is set up: the seam's own answer.
+            resolves: { SyncCarried.resolve(itemId: $0, carried: nil, known: nil, sourceConfigured: false).item != nil })
         #expect(next == "lva:cold#2")
     }
 }

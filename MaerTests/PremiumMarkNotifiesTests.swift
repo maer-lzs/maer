@@ -20,57 +20,19 @@ import Combine
 struct PremiumMarkNotifiesTests {
     /// On BEHAVIOR: the change reports itself. The case holds the
     /// promise that was previously kept by hand in four places.
-    @Test("The mark notifies by itself", .timeLimit(.minutes(1)))
-    func themarkNotifiesItself() async {
-        let defaults = UserDefaults(suiteName: "premium-mark-test")!
-        defaults.removePersistentDomain(forName: "premium-mark-test")
-        var seen = 0
-        let (heard, mark) = AsyncStream.makeStream(of: Void.self)
-        let token = PodcastSubscriptions.shared.objectWillChange.sink { _ in seen += 1; mark.yield(()) }
-        defer { token.cancel() }
-
-        PodcastSubscriptions.setManualPremium(true, feedURL: "https://example.org/feed.xml",
-                                              defaults: defaults)
-        // The notification runs through a MainActor task, like the cloud
-        // note beside it: the case waits for it to arrive, not for a time;
-        // the time limit makes a missing one fail instead of hang.
-        for await _ in heard { break }
-        #expect(seen > 0, "die Markierung aendert etwas, ohne dass eine Flaeche davon erfaehrt")
-
-        // And the thing itself really happened, otherwise the case would check
-        // only a publisher.
-        #expect(PodcastSubscriptions.isManuallyMarkedPremium("https://example.org/feed.xml",
-                                                             defaults: defaults))
-        defaults.removePersistentDomain(forName: "premium-mark-test")
-    }
-
-    /// And the count: no caller still triggers the publisher itself. Whoever
-    /// does it again has spread the duty back over the callers.
-    @Test("No surface triggers the subscription publisher itself after a mark", .needsTheSources)
-    func noSurfacePokesThePublisher() throws {
-        let allowed: [String: String] = [
-            "Sources/Providers/PodcastSubscriptions.swift":
-                "die Ablage selbst: dort steht die Aenderung und dort steht die Meldung",
-            "Sources/Views/Podcasts/PodcastPlayState.swift":
-                "ein anderer Speicher mit eigenem Publisher, nicht der Abo-Speicher",
-        ]
-        var offenders: [String] = []
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Sources")
-        for url in SourceTree.files(under: root) where url.pathExtension == "swift" {
-            let relative = SourceTree.relativePath(of: url)
-            if allowed[relative] != nil { continue }
-            let code = try SourceTree.text(url)
-                .split(separator: "\n", omittingEmptySubsequences: false)
-                .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-                .joined(separator: "\n")
-            if code.contains("subs.objectWillChange.send()")
-                || code.contains("PodcastSubscriptions.shared.objectWillChange.send()") {
-                offenders.append(relative)
-            }
+    @Test("The mark notifies by itself, when it is set and when it goes", .ownStores, arguments: [true, false])
+    func themarkNotifiesItself(_ marked: Bool) async throws {
+        let feed = "https://example.org/feed.xml"
+        let defaults = AppStorageKeys.store
+        try await OwnPodcastStore.run { subs in
+            if !marked { defaults.set([PodcastIdentity.feedKey(feed)], forKey: AppStorageKeys.premiumMarkedFeeds) }
+            var seen = 0
+            let token = subs.objectWillChange.sink { _ in seen += 1 }
+            defer { token.cancel() }
+            PodcastSubscriptions.setManualPremium(marked, feedURL: feed, defaults: defaults)
+            await eventually("a surface hears of the mark") { seen > 0 }
+            #expect(PodcastSubscriptions.isManuallyMarkedPremium(feed, defaults: defaults) == marked)
         }
-        #expect(offenders.isEmpty,
-                "eine Flaeche meldet die Aenderung wieder selbst: \(offenders)")
     }
 }
 #endif

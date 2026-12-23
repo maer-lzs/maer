@@ -17,6 +17,12 @@ nonisolated enum BrowseMix {
         case books, recommended, music
     }
 
+    /// The placeholder of a tile of the music share. A work not started yet
+    /// has no form; this share is music.
+    static func musicPlaceholder(for id: String, started: ProgressMark.StartedForm?) -> String {
+        MediaFamily.placeholderSymbol(for: id, markedForm: started ?? .album)
+    }
+
     /// The shares in `Share` order, from what each one holds.
     static func startShares<T>(recommended: [T], music: [T], books: [T]) -> [[T]] {
         Share.allCases.map { share in
@@ -238,6 +244,16 @@ nonisolated enum TabBrowse {
                          absPodcasts: Bool, podcastShows: Int) -> Bool {
         let server = hasServer(for: tab, absSignedIn: absSignedIn, musicServer: musicServer, absPodcasts: absPodcasts)
         return tab == .podcasts ? server || podcastShows > 0 : server
+    }
+
+    /// Whether the audiobooks tab draws its offer from outside: the catalog
+    /// row's switch holds in both forms. The one row hides with its last
+    /// source; the sections each ask theirs.
+    static func showsBooksOffer(_ form: Form, rowVisible: Bool, anySourceActive: Bool) -> Bool {
+        switch form {
+        case .row: rowVisible && anySourceActive
+        case .sections: rowVisible
+        }
     }
 
     /// With stock of its own the one Browse row, without any the sections.

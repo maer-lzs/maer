@@ -193,6 +193,9 @@ final class SyncQueue {
     /// Where the hold and the owed forgets stand: on the device, so an app
     /// ended between the new token and the forget starts with them.
     private let defaults: UserDefaults
+    /// The history a pass that reached a server stands in; a witness hands
+    /// its own.
+    var history: () -> any SyncHistoryStoring = { SyncHistoryStore.shared }
 
     /// One held server: the user it was held for, and whether the switch
     /// was marked (the sign-in passed the point where the new account holds).
@@ -665,7 +668,7 @@ final class SyncQueue {
         for key in serverProgressPerTarget.keys.sorted() {
             guard let name = SyncHistory.progressSourceName(key: key, musicName: musicNames[key]) else { continue }
             let sent = sentPerTarget[key] ?? 0
-            SyncHistoryStore.shared.record(SyncHistory.entry(
+            history().record(SyncHistory.entry(
                 service: .absProgress, direction: .up,
                 counters: [.init(key: .positionsUp, value: sent)],
                 duration: Date().timeIntervalSince(flushStarted),

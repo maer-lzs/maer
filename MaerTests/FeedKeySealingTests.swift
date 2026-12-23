@@ -238,17 +238,33 @@ struct FeedKeySealingTests {
         #expect(keys.code == Self.codeX, "the code stays")
     }
 
-    @Test("the app reads its keys at the device's door, the page has no code any more", .needsTheSources)
-    func theDeviceWiring() throws {
-        let flat = try FetchAnswerTests.squeezedSource("Sources/Networking/FeedAuthSync.swift")
-        // The app's runner names no keys, so it takes the device's; it gets
-        // the account and the shelf a change of account needs.
-        #expect(flat.contains("static let shared = AccessFollowers.enrolled(FeedAuthSync( identity: { AccessFollowers.identity }, shelf: MaerDatabase.restingShelf))"),
-                "the app's runner takes the device's keys")
-        #expect(flat.contains("keys: Keys = .device"))
-        #expect(flat.contains("feed: { FeedKeyStore.held(for: $0) }"))
-        #expect(flat.contains("Logger.library.notice(\"FEEDKEY held=\\(held ? \"yes\" : \"no\", privacy: .public)\")"),
-                "the log says whether the key is held, never the key")
+    /// The runner of the app names no keys, so it takes the device's.
+    @Test("the app's runner seals with the feed key of the keychain, forgets the code there, and its log never names the key", .ownStores)
+    func theDeviceWiring() async throws {
+        FeedKeyStore.keep(Self.feedK, for: Self.access.baseURL)
+        try #require(KeychainStore.save(Self.codeX, forKey: DeviceLinkCodeStore.keychainKey))
+        try #require(PodcastFeedAuth.set(feedKey: "a", user: "anna", password: "geheim-anna"))
+        let transport = MaerSyncCarrierTests.FakeTransport()
+        let session = MaerSyncSession(transport: transport, announcer: MaerSyncCarrierTests.FakeAnnouncer(),
+                                      access: { Self.access }, deviceId: { "dev-phone" }, defaults: AppStorageKeys.store)
+        let runner = FeedAuthSync()
+        let start = Date()
+        runner.start(session: session, by: "witness")
+        for _ in 0..<3 { await session.refresh(by: "witness"); await runner.settled() }
+        _ = await runner.noteLocalChange(by: "witness")
+
+        let stored = try #require(transport.documents[MaerSyncCarrierTests.FakeTransport.key(MaerSyncSession.feedAuthKind, "dev-phone")],
+                                  "the runner put no block up")
+        guard case .plaintext(let plain) = FeedAuthCrypto.open(stored.body, code: nil, feed: Self.feedK),
+              case .entries(let entries) = FeedAuthBlock.decode(plain) else {
+            Issue.record("the block does not open with the feed key of the keychain")
+            return
+        }
+        #expect(entries["a"]?.credentials.user == "anna", "the block does not carry the credentials of the keychain")
+        #expect(DeviceLinkCodeStore.current() == nil, "the code stays though the own block sealed with the feed key stands")
+        let lines = try AppLogLines.library(since: start, prefix: "FEEDKEY ")
+        #expect(lines.contains("FEEDKEY held=yes"), "\(lines)")
+        #expect(!lines.contains { $0.contains(Self.feedK.base64EncodedString()) }, "the log names the key")
     }
 }
 #endif

@@ -42,20 +42,13 @@ struct GPodderHistoryPointerTests {
         #expect(GPodderParking.split(many, isKnownEpisode: { _ in false }, isFollowedFeed: { _ in true }).parked.count == GPodderParking.most)
     }
 
-    @Test("Signing out takes both pointers and the parked states along; the fetch then asks from zero")
+    @Test("Signing out takes both pointers and the parked states along; the fetch then asks from zero", .ownStores)
     func signingOutForgetsThePointers() {
-        let kept = GPodderSync.historyPointerKeys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
-        let keptAccount = [AppStorageKeys.gpodderServerURL, AppStorageKeys.gpodderUsername]
-            .map { ($0, UserDefaults.standard.object(forKey: $0)) }
-        let password = AppStorageKeys.gpodderStoredPassword?.reveal() ?? ""
-        defer {
-            for (key, value) in kept + keptAccount { UserDefaults.standard.set(value, forKey: key) }
-            AppStorageKeys.setGpodderPassword(password)
-        }
         AppStorageKeys.set(1_700_000_000, for: AppStorageKeys.gpodderEpisodeSince)
         AppStorageKeys.set(1_700_000_000.0, for: AppStorageKeys.gpodderLastEpisodePush)
         GPodderParking.save([play("https://cdn.example/e1.mp3", feed: "https://feed.example/show.xml")])
-        GPodderSync.shared.disconnect(shelf: nil)
+        #expect(GPodderParking.load().count == 1, "the precondition: one state is parked")
+        GPodderSync().disconnect(shelf: nil)
         #expect(AppStorageKeys.int(AppStorageKeys.gpodderEpisodeSince) == nil, "the pull would ask from the old marker")
         #expect(AppStorageKeys.double(AppStorageKeys.gpodderLastEpisodePush) == nil, "stands before the old push marker would never go out")
         #expect(GPodderParking.load().isEmpty)

@@ -11,6 +11,7 @@ import Foundation
 /// Cold-start regression: cache-first render, spinner only without a
 /// cache, stored-library fast path with fallback when the library vanished.
 @MainActor
+@Suite(.ownStores)
 struct ColdStartCacheTests {
 
     private func item(_ id: String, title: String = "T") -> LibraryItem {
@@ -51,7 +52,7 @@ struct ColdStartCacheTests {
                              items: [item("b1"), item("b2")],
                              progress: ["b1": BookProgress(fraction: 0.4, isFinished: false, lastUpdate: 1)])
 
-        let provider = MockProvider()   // never queried by the cache render
+        let provider = MockProvider()
         let vm = LibraryViewModel(provider: provider, database: home.database)
         await vm.showCachedLibraryIfAvailable()
 
@@ -60,6 +61,7 @@ struct ColdStartCacheTests {
         #expect(vm.entries.first(where: { $0.id == "b1" })?.progress?.fraction == 0.4)
         #expect(!vm.isShowingOfflineCache, "cache at start is not an offline state")
         #expect(!vm.isLoading)
+        #expect(provider.asked.isEmpty, "the cached render asked the server: \(provider.asked)")
     }
 
     @Test("No cache → no render (spinner path of the first install)")
@@ -187,7 +189,8 @@ struct ColdStartCacheTests {
         provider.available = false
         let vm = LibraryViewModel(provider: provider, database: home.database)
         await vm.loadLibrary()
-        #expect(!vm.entries.map(\.id).contains("fresh"), "the precondition: the source was not asked")
+        #expect(!vm.entries.map(\.id).contains("fresh"), "a source that is switched off showed its book")
+        #expect(provider.asked.isEmpty, "a source that is switched off was asked: \(provider.asked)")
         await vm.showCachedLibraryIfAvailable()
         #expect(vm.entries.isEmpty, "a load without a source fell back to the cache: \(vm.entries.map(\.id))")
     }
@@ -206,7 +209,8 @@ struct ColdStartCacheTests {
         provider.unknownAccess = true
         let vm = LibraryViewModel(provider: provider, database: home.database)
         await vm.loadLibrary()
-        #expect(!vm.entries.map(\.id).contains("fresh"), "the precondition: the source was not asked")
+        #expect(!vm.entries.map(\.id).contains("fresh"), "a source without its access showed a book")
+        #expect(provider.asked.isEmpty, "a source whose access does not read was asked: \(provider.asked)")
         await vm.showCachedLibraryIfAvailable()
         #expect(vm.entries.map(\.id).contains("stale"), "a load before the access read counted: \(vm.entries.map(\.id))")
 
@@ -218,42 +222,32 @@ struct ColdStartCacheTests {
 
     // MARK: - Stored library id
 
-    /// Snapshot/restore the global selected-library key.
-    private func withSelectedLibrary(_ id: String?, _ body: () async -> Void) async {
-        let key = AppStorageKeys.selectedLibraryId
-        let saved = UserDefaults.standard.string(forKey: key)
-        defer {
-            if let saved { UserDefaults.standard.set(saved, forKey: key) }
-            else { UserDefaults.standard.removeObject(forKey: key) }
-        }
-        if let id { UserDefaults.standard.set(id, forKey: key) }
-        else { UserDefaults.standard.removeObject(forKey: key) }
-        await body()
-    }
-
-    @Test("Stored id loads directly (fast path)")
+    /// Two libraries, of which the chosen one is not the first, and a list of
+    /// libraries that does not arrive: only the way straight to the chosen
+    /// one shows its book.
+    @Test("a stored library loads directly, without waiting for the list of libraries")
     func storedIdFastPath() async throws {
         let provider = MockProvider()
-        provider.items = [item("x")]
+        provider.itemsByLibrary = ["a-first": [item("other")], "chosen": [item("x")]]
+        provider.failLibraries = true
+        AppStorageKeys.set("chosen", for: AppStorageKeys.selectedLibraryId)
         let vm = LibraryViewModel(provider: provider, database: MaerDatabase(path: ":memory:"))
-        await withSelectedLibrary("mock-lib") {
-            await vm.loadLibrary()
-        }
-        #expect(vm.entries.map(\.id).contains("x"))
+        await vm.loadLibrary()
+        let shown = vm.entries.map(\.id)
+        #expect(shown.contains("x") && !shown.contains("other"), "shown: \(shown), asked: \(provider.asked)")
         #expect(vm.errorMessage == nil)
     }
 
-    @Test("Vanished stored id falls back to the resolved library")
+    @Test("a stored library the server no longer has falls back to one it has")
     func vanishedStoredIdFallsBack() async throws {
         let provider = MockProvider()
-        provider.items = [item("y")]
-        // Direct load with the stale id fails; validation lists only "mock-lib".
-        provider.failForLibraryIds = ["gone-lib"]
+        provider.itemsByLibrary = ["mock-lib": [item("y")]]
+        AppStorageKeys.set("gone-lib", for: AppStorageKeys.selectedLibraryId)
         let vm = LibraryViewModel(provider: provider, database: MaerDatabase(path: ":memory:"))
-        await withSelectedLibrary("gone-lib") {
-            await vm.loadLibrary()
-        }
+        await vm.loadLibrary()
+        #expect(provider.asked.contains("page 0 gone-lib"), "the precondition: the stored library was asked first: \(provider.asked)")
         #expect(vm.entries.map(\.id).contains("y"), "must fall back to the existing library")
+        #expect(vm.errorMessage == nil)
     }
 
     /// The rows are an image of the servers. After a start that could not

@@ -19,7 +19,8 @@ struct RestCostTwinsTests {
 
     @Test("point 47: the parse of the Gutenberg file, the upload body, the opening of the sign-in blocks and the decode of a loaded cover run off the main thread")
     func heavyWorkLeavesTheMainThread() async throws {
-        for seam in ["parsedGutenberg", "writeUploadBody", "openedBodies", "thumbnailOffMain", "pictureOffMain"] {
+        let seams = ["parsedGutenberg", "writeUploadBody", "openedBodies", "thumbnailOffMain", "pictureOffMain"]
+        for seam in seams {
             OffMainProbe.forget(seam)
         }
         _ = await CatalogStockFetch.parsedGutenberg("")
@@ -29,7 +30,8 @@ struct RestCostTwinsTests {
         _ = await FeedAuthSync.openedBodies([:], except: "own", code: nil, feed: nil)
         _ = await ImageCache.thumbnailOffMain(Data(), maxPixelSize: 10)
         _ = await Artwork.pictureOffMain(Data())
-        for seam in ["parsedGutenberg", "writeUploadBody", "openedBodies", "thumbnailOffMain", "pictureOffMain"] {
+        for seam in seams {
+            #expect(OffMainProbe.ran(seam), "\(seam) did not note where it ran")
             #expect(!OffMainProbe.ranOnMain(seam), "\(seam) ran on the main thread")
         }
     }
@@ -53,23 +55,6 @@ struct RestCostTwinsTests {
         #expect(stats.count == 2, "the row without a tombstone has two fields")
         #expect(CarrierRowCodec.record(stats, withTombstone: false)?.payload == payload)
         #expect(CarrierRowCodec.record(["x"], withTombstone: true) == nil)
-    }
-
-    @Test("point 48: the twins are one: the codec in one place, one follow, the playlists and the choices on the family path", .needsTheSources)
-    func theTwinsAreOne() throws {
-        let sources = ProjectFileIntegrityTests.sourceTexts(in: ["Sources"])
-        let codecs = sources.filter { $0.1.contains("Data(base64Encoded: row[") }.map(\.0).sorted()
-        #expect(codecs == ["CarrierRowCodec.swift"], "a row codec beside the one: \(codecs)")
-        let follows = sources.filter { $0.1.contains("CarrierWay.mustChange(") }.map(\.0).sorted()
-        #expect(follows.count == 1, "the follow of the carriers stands more than once: \(follows)")
-        let carriers = try FetchAnswerTests.squeezedSource("Sources/Networking/MaerSyncCarriers.swift")
-        // The entry points `writePlaylists` and `writeChoices` stay, one line
-        // each onto the shared path, like `writeClaim` for the families per
-        // device; the twins are the paths behind them.
-        let twins = ["func flushPlaylists(", "func sendPlaylists(", "func takePlaylists(",
-                     "func flushChoices(", "func sendChoices(", "func takeChoices("]
-            .filter { carriers.contains($0) }
-        #expect(twins.isEmpty, "the playlists and the choices keep their own path: \(twins)")
     }
 
     // MARK: 49: one walk
@@ -130,7 +115,9 @@ struct RestCostTwinsTests {
                 }
             }
         }
-        for _ in 0..<200 where seen.withLock({ $0.isEmpty }) { await Task.yield() }
+        await eventually("the automatic flight runs") { seen.withLock { $0.count } > 0 }
+        let before = seen.withLock { $0 }
+        try #require(before == [false], "the precondition: the automatic flight runs")
         let second = Task {
             try await LookupOccasion.deliberate {
                 try await flights.value(for: "k") {
@@ -139,7 +126,7 @@ struct RestCostTwinsTests {
                 }
             }
         }
-        for _ in 0..<200 where seen.withLock({ $0.count < 2 }) { await Task.yield() }
+        await eventually("the deliberate caller gets a flight of its own") { seen.withLock { $0.count } > 1 }
         #expect(seen.withLock { $0.contains(true) }, "the deliberate caller rode in the automatic flight")
         opener.yield()
         opener.finish()

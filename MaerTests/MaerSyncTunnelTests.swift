@@ -15,8 +15,9 @@ import Foundation
 /// measured is the part only the tunnel can get wrong: one handshake serves
 /// many requests, an ended session costs one handshake and one retry, two
 /// requests never overtake each other, and a changed key stops everything
-/// before a handshake is sent.
+/// before a handshake is sent. The keys are held in the keychain of the case.
 @MainActor
+@Suite(.ownStores)
 struct MaerSyncTunnelTests {
     /// The service, as far as the tunnel can tell.
     actor FakeService {
@@ -126,7 +127,6 @@ struct MaerSyncTunnelTests {
     @Test("one handshake carries many requests, and inside travels the ordinary request including the token")
     func oneHandshakeCarriesManyRequests() async throws {
         let base = host()
-        defer { KeychainStore.delete(forKey: ServiceKeyPin.account(for: base)!) }
         let service = FakeService()
         await service.set { method, target, body in
             (200, ["ETag": "3", "X-Maer-Format": "1"], Data("\(method) \(target) \(body.count)".utf8))
@@ -147,7 +147,6 @@ struct MaerSyncTunnelTests {
     @Test("an ended session costs one handshake and one repetition, nothing else")
     func anEndedSessionCostsOneHandshakeAndOneRetry() async throws {
         let base = host()
-        defer { KeychainStore.delete(forKey: ServiceKeyPin.account(for: base)!) }
         let service = FakeService()
         let tunnel = tunnel(service, at: base)
         _ = try await tunnel.exchange(method: "GET", target: "/v1/doc/stands", headers: [:], body: Data())
@@ -169,12 +168,11 @@ struct MaerSyncTunnelTests {
     @Test("a lost answer uses up the line: the next request negotiates anew instead of never opening again")
     func aLostReplySpendsTheLine() async throws {
         let base = host()
-        defer { KeychainStore.delete(forKey: ServiceKeyPin.account(for: base)!) }
         let service = FakeService()
         let lose = LoseOnce()
-        // The measured case of 24.09.: the service took the request and
-        // counted its reply, the connection broke before the reply arrived
-        // (urlError -1005), and every reply after it failed to open.
+        // The service took the request and counted its reply, the connection
+        // broke before the reply arrived (urlError -1005): over the same line
+        // no later reply would open.
         let tunnel = MaerSyncTunnel(base: base) { request in
             let answer = try await service.answer(request)
             if request.value(forHTTPHeaderField: "X-Maer-Session") != nil, await lose.take() {
@@ -198,7 +196,6 @@ struct MaerSyncTunnelTests {
     @Test("two requests never overtake each other: five at once all open")
     func requestsNeverOvertakeEachOther() async throws {
         let base = host()
-        defer { KeychainStore.delete(forKey: ServiceKeyPin.account(for: base)!) }
         let service = FakeService()
         let tunnel = tunnel(service, at: base)
         // Without the chain, five sealed at once would reach the fake in
@@ -220,15 +217,8 @@ struct MaerSyncTunnelTests {
     @Test("a damaged held key asks like a changed one: the handshake throws the changed key with not readable as the held side, before anything goes out")
     func aDamagedKeyAsks() async throws {
         let base = host()
-        let account = try #require(ServiceKeyPin.account(for: base))
-        defer { KeychainStore.delete(forKey: account) }
         // Bytes that do not decode: the pin is there and damaged.
-        let item: [String: Any] = [kSecClass as String: kSecClassGenericPassword, kSecAttrService as String: KeychainStore.service,
-                                   kSecAttrAccount as String: account, kSecAttrSynchronizable as String: kCFBooleanFalse as Any,
-                                   kSecValueData as String: Data([0xFF, 0xFE, 0xFD]),
-                                   kSecAttrAccessible as String: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]
-        SecItemDelete(item as CFDictionary)
-        #expect(SecItemAdd(item as CFDictionary, nil) == errSecSuccess)
+        try #require(OwnStores.current).keychain.spoil(try #require(ServiceKeyPin.account(for: base)))
         #expect(ServiceKeyPin.read(for: base) == .damaged, "the precondition: the pin reads damaged")
         let service = FakeService()
         let tunnel = tunnel(service, at: base)
@@ -239,18 +229,9 @@ struct MaerSyncTunnelTests {
         #expect(await service.handshakes == 0, "nothing was sent to whoever offered the key")
     }
 
-    @Test("Fence: the tunnel asks the one rule of a meeting and keeps no branch of its own for a damaged key", .needsTheSources)
-    func tunnelAsksTheRule() throws {
-        let tunnel = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Networking/MaerSyncTunnel.swift"), encoding: .utf8))
-        #expect(tunnel.contains("ServiceKeyTrust.meeting(pin:"))
-        #expect(!tunnel.contains("pin == .damaged"))
-    }
-
     @Test("a different key halts everything before a handshake goes out")
     func aDifferentKeyStopsBeforeAnyHandshake() async throws {
         let base = host()
-        defer { KeychainStore.delete(forKey: ServiceKeyPin.account(for: base)!) }
         #expect(ServiceKeyPin.hold("9ER6-Z3JE-79VH-BMG1-TNSX-1AJ2", for: base))
         let service = FakeService()
         let tunnel = tunnel(service, at: base)
@@ -265,7 +246,6 @@ struct MaerSyncTunnelTests {
     @Test("the door sends the three paths and the sign-in through the tunnel")
     func theDoorGoesThroughTheTunnel() async throws {
         let base = host()
-        defer { KeychainStore.delete(forKey: ServiceKeyPin.account(for: base)!) }
         let service = FakeService()
         await service.set { method, target, body in
             if target == "/v1/token" { return (200, [:], Data("{\"token\": \"t-9\"}".utf8)) }

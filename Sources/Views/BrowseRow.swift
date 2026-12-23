@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import SwiftUI
+import OSLog
 
 /// One tile of the Browse row: a recommended show, a free-music title,
 /// or a tile of the catalog mix (a radio-play feed or a catalog title).
@@ -82,8 +83,32 @@ struct BrowseRow: View {
     }
 
     /// Marks only where the row mixes kinds (`BrowseMix.marksKinds`).
-    private var marksKinds: Bool {
+    var marksKinds: Bool {
         BrowseMix.marksKinds(tiles.map(\.kind))
+    }
+}
+
+/// Start's Browse: the one row of the mixed shares, none without tiles,
+/// and a log line for each share that is on but stands empty.
+struct StartBrowse: View {
+    let tiles: [BrowseTile]
+    let dropReasons: [String]
+    let reason: (PodcastSearchResult) -> String
+    @ObservedObject var playerCoordinator: PlayerCoordinator
+
+    var body: some View {
+        Group {
+            if !tiles.isEmpty {
+                BrowseRow(tiles: tiles,
+                          reason: reason,
+                          playerCoordinator: playerCoordinator)
+            }
+        }
+        .task(id: dropReasons) {
+            for reason in dropReasons {
+                Logger.library.notice("BROWSE share dropped \(reason, privacy: .public)")
+            }
+        }
     }
 }
 
@@ -108,9 +133,7 @@ struct BrowseTileView: View {
         case .music(let item):
             FreeCatalogBookTile(
                 item: item,
-                // A work not started yet has no form; this share is music.
-                placeholderSystemImage: MediaFamily.placeholderSymbol(
-                    for: item.id, markedForm: ListeningStore.startedForm(item.id) ?? .album),
+                placeholderSystemImage: BrowseMix.musicPlaceholder(for: item.id, started: ListeningStore.startedForm(item.id)),
                 onTap: {
                     CatalogDetailsPage.open(itemId: item.id, unstartedForm: .album,
                                             pushMusicRoute: pushMusicRoute.run,
@@ -154,16 +177,15 @@ struct BrowsePage: View {
     var area: BrowseSection.Group? = nil
     @ObservedObject private var recommendations = PodcastRecommendationsStore.shared
     /// The kept stocks: the Gutenberg lane comes once its stock is held.
-    @ObservedObject private var stockService = CatalogStockService.shared
-    @Environment(\.verticalSizeClass) private var verticalSizeClass
+    @ObservedObject var stockService = CatalogStockService.shared
     /// Where a title's cover is, as its tile asks.
     @Environment(\.itemRouter) private var router
     /// The old-records lane, from the row's own query (`ShellacSection.rowTitles`).
-    @State private var oldRecords: [LibraryItem] = []
+    @State var oldRecords: [LibraryItem] = []
     /// The charts lane: the first genre of the charts page.
-    @State private var charts: [PodcastSearchResult] = []
+    @State var charts: [PodcastSearchResult] = []
 
-    private var sections: [BrowseSection] {
+    var sections: [BrowseSection] {
         BrowseSection.shown(in: area, isAllowed: Self.isAllowed)
     }
 
@@ -185,67 +207,15 @@ struct BrowsePage: View {
     }
 
     var body: some View {
-        GeometryReader { geo in
-            if BookDetailLayout.of(width: geo.size.width, height: geo.size.height,
-                                   compactHeight: verticalSizeClass == .compact) == .twoColumns {
-                let halves = BrowseSection.columns(sections)
-                FoldColumns { _ in
-                    // The leading column ends before the fold: its rows do
-                    // not reach past it toward the side column.
-                    lanes(halves.leading)
-                        .environment(\.sideColumnReach, 0)
-                } trailing: { _ in
-                    lanes(halves.trailing,
-                          continued: BrowseSection.continuedGroups(leading: halves.leading, trailing: halves.trailing))
-                }
-            } else {
-                lanes(sections)
-            }
-        }
-        .navigationTitle(Text("Browse"))
-        .navigationBarTitleDisplayMode(.inline)
-        .task(id: sections) { await load() }
-    }
-
-    /// The areas of some sections, each its title over one row with a tile
-    /// per source, in one scroll. An area `continued` from the leading
-    /// column keeps its title's room here but not the title
-    /// (`BrowseSection.continuedGroups`).
-    private func lanes(_ shown: [BrowseSection], continued: Set<BrowseSection.Group> = []) -> some View {
-        ScrollView {
-            VStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing) {
-                ForEach(BrowseSection.Group.allCases) { group in
-                    let inGroup = shown.filter { $0.group == group }
-                    if !inGroup.isEmpty {
-                        VStack(alignment: .leading, spacing: 10) {
-                            Text(Self.title(group))
-                                .font(.headline).foregroundStyle(.secondary)
-                                .padding(.horizontal)
-                                .opacity(continued.contains(group) ? 0 : 1)
-                                .accessibilityHidden(continued.contains(group))
-                            ScrollView(.horizontal) {
-                                LazyHStack(alignment: .top, spacing: 12) {
-                                    ForEach(inGroup) { section in
-                                        entry(section)
-                                            .cardRowSlot()
-                                    }
-                                }
-                                .padding(.horizontal)
-                            }
-                            .rowReachesUnderSideColumn()
-                        }
-                    }
-                }
-            }
-            .padding(.top, TabContentLayout.topInset)
-            .bottomBarClearance()
-        }
-        .reportsBottomBarScroll()
+        BrowseColumns(sections: sections) { entry($0) }
+            .navigationTitle(Text("Browse"))
+            .navigationBarTitleDisplayMode(.inline)
+            .task(id: sections) { await load() }
     }
 
     /// A lane's tiles, from the stores the tabs' rows read. An area whose
     /// switch is off asks nothing and its lane keeps the heading alone.
-    private func tiles(_ section: BrowseSection) -> [BrowseTile] {
+    func tiles(_ section: BrowseSection) -> [BrowseTile] {
         let languages = SuggestionLanguages.current()
         switch section {
         case .recommendations:
@@ -295,66 +265,58 @@ struct BrowsePage: View {
         #if DEBUG
         if UITestSeed.isActive { return }
         #endif
-        var steps: [BrowseLoad.Step] = []
-        if sections.contains(where: { $0.group == .books }) {
-            steps.append { await freeCatalogStore.ensureSourcesLoaded() }
-        }
-        if sections.contains(.recommendations) {
-            steps.append { await recommendations.refreshIfNeeded() }
-        }
-        if sections.contains(.oldRecords), AppStorageKeys.shellacActive, oldRecords.isEmpty {
-            steps.append {
-                if let titles = await ShellacSection.rowTitles() { oldRecords = titles }
-            }
-        }
-        if sections.contains(.charts), charts.isEmpty, let chip = CatalogGenreAxis.hoerspielChips.first {
-            steps.append {
-                if let pool = await CatalogGenreAxis.chartPool(for: chip).value { charts = pool }
-            }
-        }
-        await BrowseLoad.together(steps)
+        await BrowseLoad.together(wanted.map(step))
     }
 
-    private static func title(_ group: BrowseSection.Group) -> LocalizedStringKey {
-        switch group {
-        case .podcasts: "Podcasts"
-        case .music: "Music"
-        case .books: "Audiobooks and Radio Plays"
-        }
+    /// The loads this page starts now.
+    var wanted: [BrowseLoad.Lane] {
+        BrowseLoad.wanted(sections, oldRecordsActive: AppStorageKeys.shellacActive, holdsOldRecords: !oldRecords.isEmpty,
+                          holdsCharts: !charts.isEmpty, hasChartGenre: CatalogGenreAxis.hoerspielChips.first != nil)
     }
 
-    /// A source's tile leads to the surface its covers come from.
-    @ViewBuilder
-    private func entry(_ section: BrowseSection) -> some View {
-        switch section {
+    private func step(_ lane: BrowseLoad.Lane) -> BrowseLoad.Step {
+        switch lane {
+        case .sources:
+            return { await freeCatalogStore.ensureSourcesLoaded() }
         case .recommendations:
-            source(section, Text("Recommended"), destination: PodcastRoute.recommendations)
-        case .charts:
-            source(section, Text("Popular Radio-Play Podcasts"), destination: PodcastRoute.charts)
-        case .classical:
-            source(section, Text("Classical"), destination: MusicRoute.archiveMusic(ArchiveMusicCatalog.classical))
-        case .netlabels:
-            source(section, Text("Netlabels"), destination: MusicRoute.archiveMusic(ArchiveMusicCatalog.netlabels))
+            return { await recommendations.refreshIfNeeded() }
         case .oldRecords:
-            source(section, Text("Old Records"), destination: MusicRoute.shellacArea)
-        case .jamendo:
-            source(section, Text("Music (Jamendo)"), destination: MusicRoute.freeJamendo)
-        case .librivox:
-            source(section, Text(verbatim: CatalogSource.librivox.title), destination: FreeAudiobooksRoute.source(.librivox))
-        case .gutenberg:
-            source(section, Text(verbatim: CatalogSource.gutenberg.title), destination: FreeAudiobooksRoute.source(.gutenberg))
-        case .archiveBooks:
-            source(section, Text(verbatim: CatalogSource.archiveBooks.title), destination: FreeAudiobooksRoute.source(.archiveBooks))
-        case .oldTimeRadio:
-            source(section, Text(verbatim: CatalogSource.oldTimeRadio.title), destination: FreeAudiobooksRoute.source(.oldTimeRadio))
-        case .publicFeeds:
-            source(section, Text(verbatim: CatalogSource.oerr.title), destination: FreeAudiobooksRoute.oerrCountries)
-        case .independentFeeds:
-            source(section, Text(verbatim: CatalogSource.independents.title), destination: FreeAudiobooksRoute.source(.independents))
-        case .musopen:
-            source(section, Text(verbatim: "Musopen"), destination: MusicRoute.musopen)
-        case .gutenbergMusic:
-            source(section, Text(verbatim: "Project Gutenberg"), destination: MusicRoute.gutenbergMusic(classical: false))
+            return { if let titles = await ShellacSection.rowTitles() { oldRecords = titles } }
+        case .charts:
+            return {
+                if let chip = CatalogGenreAxis.hoerspielChips.first,
+                   let pool = await CatalogGenreAxis.chartPool(for: chip).value { charts = pool }
+            }
+        }
+    }
+
+    /// A source's tile leads to the surface its covers come from
+    /// (`BrowseDestination`).
+    @ViewBuilder
+    func entry(_ section: BrowseSection) -> some View {
+        switch BrowseDestination.of(section) {
+        case .podcasts(let route): source(section, Self.name(section), destination: route)
+        case .music(let route): source(section, Self.name(section), destination: route)
+        case .books(let route): source(section, Self.name(section), destination: route)
+        }
+    }
+
+    private static func name(_ section: BrowseSection) -> Text {
+        switch section {
+        case .recommendations: Text("Recommended")
+        case .charts: Text("Popular Radio-Play Podcasts")
+        case .classical: Text("Classical")
+        case .netlabels: Text("Netlabels")
+        case .oldRecords: Text("Old Records")
+        case .jamendo: Text("Music (Jamendo)")
+        case .librivox: Text(verbatim: CatalogSource.librivox.title)
+        case .gutenberg: Text(verbatim: CatalogSource.gutenberg.title)
+        case .archiveBooks: Text(verbatim: CatalogSource.archiveBooks.title)
+        case .oldTimeRadio: Text(verbatim: CatalogSource.oldTimeRadio.title)
+        case .publicFeeds: Text(verbatim: CatalogSource.oerr.title)
+        case .independentFeeds: Text(verbatim: CatalogSource.independents.title)
+        case .musopen: Text(verbatim: "Musopen")
+        case .gutenbergMusic: Text(verbatim: "Project Gutenberg")
         }
     }
 
@@ -367,6 +329,105 @@ struct BrowsePage: View {
                                 candidates: shown.prefix(RowPreview.limit).map { $0.coverCandidate(router.coverURL) },
                                 problem: shown.isEmpty ? problem(section) : nil, destination: destination)
             .accessibilityIdentifier("browse-source-\(section.rawValue)")
+    }
+}
+
+/// The areas of the Browse page, one scroll in a narrow window and two
+/// columns divided at the fold in a wide one. `entry` draws a source.
+struct BrowseColumns<Entry: View>: View {
+    let sections: [BrowseSection]
+    @ViewBuilder var entry: (BrowseSection) -> Entry
+    @Environment(\.verticalSizeClass) private var verticalSizeClass
+
+    var body: some View {
+        GeometryReader { geo in
+            if BookDetailLayout.of(width: geo.size.width, height: geo.size.height,
+                                   compactHeight: verticalSizeClass == .compact) == .twoColumns {
+                let halves = BrowseSection.columns(sections)
+                FoldColumns { _ in
+                    // The leading column ends before the fold: its rows do
+                    // not reach past it toward the side column.
+                    lanes(halves.leading)
+                        .environment(\.sideColumnReach, 0)
+                } trailing: { _ in
+                    lanes(halves.trailing,
+                          continued: BrowseSection.continuedGroups(leading: halves.leading, trailing: halves.trailing))
+                }
+            } else {
+                lanes(sections)
+            }
+        }
+    }
+
+    /// The areas of some sections, each its title over one row with a tile
+    /// per source, in one scroll. An area `continued` from the leading
+    /// column keeps its title's room here but not the title
+    /// (`BrowseSection.continuedGroups`).
+    private func lanes(_ shown: [BrowseSection], continued: Set<BrowseSection.Group> = []) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing) {
+                ForEach(BrowseSection.Group.allCases) { group in
+                    let inGroup = shown.filter { $0.group == group }
+                    if !inGroup.isEmpty {
+                        VStack(alignment: .leading, spacing: 10) {
+                            Text(Self.title(group))
+                                .font(.headline).foregroundStyle(.secondary)
+                                .padding(.horizontal)
+                                .opacity(continued.contains(group) ? 0 : 1)
+                                .accessibilityHidden(continued.contains(group))
+                            ScrollView(.horizontal) {
+                                LazyHStack(alignment: .top, spacing: 12) {
+                                    ForEach(inGroup) { section in
+                                        entry(section)
+                                            .cardRowSlot()
+                                    }
+                                }
+                                .padding(.horizontal)
+                            }
+                            .rowReachesUnderSideColumn()
+                        }
+                    }
+                }
+            }
+            .padding(.top, TabContentLayout.topInset)
+            .bottomBarClearance()
+        }
+        .reportsBottomBarScroll()
+    }
+
+    private static func title(_ group: BrowseSection.Group) -> LocalizedStringKey {
+        switch group {
+        case .podcasts: "Podcasts"
+        case .music: "Music"
+        case .books: "Audiobooks and Radio Plays"
+        }
+    }
+}
+
+/// The surface a source's tile on the Browse page opens: the one its
+/// covers come from, as the route of the stack it belongs to.
+enum BrowseDestination: Hashable {
+    case podcasts(PodcastRoute)
+    case music(MusicRoute)
+    case books(FreeAudiobooksRoute)
+
+    static func of(_ section: BrowseSection) -> BrowseDestination {
+        switch section {
+        case .recommendations: .podcasts(.recommendations)
+        case .charts: .podcasts(.charts)
+        case .classical: .music(.archiveMusic(ArchiveMusicCatalog.classical))
+        case .netlabels: .music(.archiveMusic(ArchiveMusicCatalog.netlabels))
+        case .oldRecords: .music(.shellacArea)
+        case .jamendo: .music(.freeJamendo)
+        case .musopen: .music(.musopen)
+        case .gutenbergMusic: .music(.gutenbergMusic(classical: false))
+        case .librivox: .books(.source(.librivox))
+        case .gutenberg: .books(.source(.gutenberg))
+        case .archiveBooks: .books(.source(.archiveBooks))
+        case .oldTimeRadio: .books(.source(.oldTimeRadio))
+        case .publicFeeds: .books(.oerrCountries)
+        case .independentFeeds: .books(.source(.independents))
+        }
     }
 }
 
@@ -404,27 +465,32 @@ struct BrowseSourceTile<Destination: Hashable>: View {
     let candidates: [BrowseSourceCovers.Candidate]
     var problem: String?
     let destination: Destination
+    /// Asks a feed for its image: the one lookup of every tile that shows it.
+    var imageOf: @Sendable (String) async -> URL? = { await FeedArtwork.channelImage(feedURL: $0) }
     /// The feeds asked so far; nil for one that answered without an image.
     @State private var fetched: [String: URL?] = [:]
 
-    var body: some View {
-        NavigationLink(value: destination) {
-            VStack(alignment: .leading, spacing: 6) {
-                PlaylistArtwork(playlistID: mosaicID,
-                                coverURLs: BrowseSourceCovers.covers(candidates, fetched: fetched),
-                                glyph: BrowseSourceCovers.glyph(for: glyphGroup))
-                name
-                    .font(.headline)
-                    .foregroundStyle(.primary)
+    /// The mosaic, under it the name and the reason it stands empty.
+    var card: some View {
+        VStack(alignment: .leading, spacing: 6) {
+            PlaylistArtwork(playlistID: mosaicID,
+                            coverURLs: BrowseSourceCovers.covers(candidates, fetched: fetched),
+                            glyph: BrowseSourceCovers.glyph(for: glyphGroup))
+            name
+                .font(.headline)
+                .foregroundStyle(.primary)
+                .lineLimit(2)
+            if let problem {
+                Text(problem)
+                    .font(.caption).foregroundStyle(.secondary)
                     .lineLimit(2)
-                if let problem {
-                    Text(problem)
-                        .font(.caption).foregroundStyle(.secondary)
-                        .lineLimit(2)
-                }
             }
-            .contentShape(.rect)
         }
+        .contentShape(.rect)
+    }
+
+    var body: some View {
+        NavigationLink(value: destination) { card }
         .buttonStyle(.plain)
         // Like every card in a row: past the first accessibility size the
         // name breaks inside its words in the slot's width.
@@ -436,10 +502,11 @@ struct BrowseSourceTile<Destination: Hashable>: View {
             // The tile stays a moment before a feed is asked (`TileDwell`);
             // the answers land together, so the next round asks only what
             // is still missing.
+            let imageOf = imageOf
             let answers = await TileDwell.standing {
                 await withTaskGroup(of: (String, URL?).self) { group in
                     for feed in asked {
-                        group.addTask { (feed, await FeedArtwork.channelImage(feedURL: feed)) }
+                        group.addTask { (feed, await imageOf(feed)) }
                     }
                     var answers: [(String, URL?)] = []
                     for await answer in group { answers.append(answer) }
@@ -460,6 +527,23 @@ struct BrowseSourceTile<Destination: Hashable>: View {
 /// Each step publishes its own lane; none waits for another.
 enum BrowseLoad {
     typealias Step = @MainActor @Sendable () async -> Void
+
+    /// What the page may have to load.
+    nonisolated enum Lane: Equatable, Sendable {
+        case sources, recommendations, oldRecords, charts
+    }
+
+    /// The loads of a page with these sections, each only while its section
+    /// stands and the page does not hold its answer yet.
+    nonisolated static func wanted(_ sections: [BrowseSection], oldRecordsActive: Bool, holdsOldRecords: Bool,
+                                   holdsCharts: Bool, hasChartGenre: Bool) -> [Lane] {
+        var lanes: [Lane] = []
+        if sections.contains(where: { $0.group == .books }) { lanes.append(.sources) }
+        if sections.contains(.recommendations) { lanes.append(.recommendations) }
+        if sections.contains(.oldRecords), oldRecordsActive, !holdsOldRecords { lanes.append(.oldRecords) }
+        if sections.contains(.charts), !holdsCharts, hasChartGenre { lanes.append(.charts) }
+        return lanes
+    }
 
     static func together(_ steps: [Step]) async {
         await withTaskGroup(of: Void.self) { group in

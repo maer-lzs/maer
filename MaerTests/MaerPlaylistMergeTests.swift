@@ -293,28 +293,6 @@ struct MaerPlaylistMergeTests {
         #expect(sameSnapshot(Self.fullSnapshot, Self.fullSnapshot))
     }
 
-    /// The removal marks of two snapshots are compared in one place: no
-    /// source outside the rule compares them by hand.
-    @Test("the removal marks of two snapshots are compared only by the rule", .needsTheSources)
-    func onlyTheRuleComparesRemovalMarks() throws {
-        let sources = SourceTree.root.appendingPathComponent("Sources")
-        var offenders: [String] = []
-        let files = SourceTree.files(under: sources).filter { $0.pathExtension == "swift" }
-        for file in files where file.lastPathComponent != "MaerPlaylistMerge.swift" {
-            let code = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            if Self.comparesRemovalMarks(code) { offenders.append(file.lastPathComponent) }
-        }
-        #expect(!files.isEmpty, "the fence found no sources")
-        #expect(offenders.isEmpty, "removal marks compared by hand in \(offenders)")
-        // Calibration: the form the sync had before.
-        #expect(Self.comparesRemovalMarks("x || outcome.tombstones != local.tombstones"))
-        #expect(!Self.comparesRemovalMarks("tombstones: outcome.tombstones"))
-    }
-
-    nonisolated static func comparesRemovalMarks(_ code: String) -> Bool {
-        code.contains(#/tombstones\s*[!=]=|[!=]=\s*\w+\.tombstones/#)
-    }
-
     /// The id a rescued loser came from: the local side first, then the
     /// cloud side, and only the very version, device name included.
     @Test("the id of a rescued version is the list under which exactly this version stood")

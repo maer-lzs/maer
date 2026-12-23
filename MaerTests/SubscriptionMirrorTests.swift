@@ -31,26 +31,7 @@ struct SubscriptionMirrorTests {
                                                ownHosts: [], access: { _ in .absent }))
     }
 
-    @Test("the pass asks the rule before it creates, the server downloads nothing by itself, a held back creation says so", .needsTheSources)
-    func thePassAsksTheRule() throws {
-        let sync = try FetchAnswerTests.squeezedSource("Sources/Providers/PodcastSubscriptionSync.swift")
-        #expect(sync.contains("switch decide(reason: reason(show.feedURL), includePrivate: includePrivate, refreshMissed: abs.lastRefreshMissed) {"))
-        #expect(sync.contains("reason: @MainActor (String) -> PodcastSubscriptions.HomeReason? = { PodcastSubscriptions.homeReason($0) }"),
-                "the pass of the app asks another rule than the app's")
-        #expect(sync.contains("autoDownload: false"))
-        #expect(sync.contains("SUBSYNC create held"))
-        let provider = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Providers/ABSPodcastProvider.swift"))
-        #expect(provider.contains("lastRefreshMissed = fetched.failures"))
-    }
-
-    @Test("no pass runs by itself: only the button of the source page mirrors", .needsTheSources)
-    func onlyTheButtonMirrors() throws {
-        let sync = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Providers/PodcastSubscriptionSync.swift"))
-        #expect(!sync.contains("autoReconcileIfNeeded"))
-        let tab = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/PodcastsView.swift"))
-        #expect(!tab.contains("PodcastSubscriptionSync.autoReconcileIfNeeded"))
-        let page = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/PodcastSourceView.swift"))
-        #expect(page.contains("PodcastSubscriptionSync.reconcile(refreshExistingCovers: true)"))
-    }
+    // The pass itself runs in `SubscriptionMirrorSeamTests`; that it is
+    // called by the button alone is a row of `OnePlaceFenceTests`.
 }
 #endif

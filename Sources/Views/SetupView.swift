@@ -98,9 +98,17 @@ struct ABSLoginForm: View {
     @ObservedObject var viewModel: AuthViewModel
 
     private var hasCredentials: Bool {
-        switch viewModel.loginMode {
-        case .password: return !SourcePageWrite.typed(viewModel.username).isEmpty && !viewModel.password.isEmpty
-        case .token: return !SourcePageWrite.typed(viewModel.apiToken).isEmpty
+        Self.hasCredentials(viewModel.loginMode, username: viewModel.username,
+                            password: viewModel.password, token: viewModel.apiToken)
+    }
+
+    /// Whether the fields hold what the way of signing in asks for: a user or
+    /// a token of only spaces is none, a password counts as typed.
+    nonisolated static func hasCredentials(_ mode: AuthViewModel.LoginMode, username: String,
+                                           password: String, token: String) -> Bool {
+        switch mode {
+        case .password: return !SourcePageWrite.typed(username).isEmpty && !password.isEmpty
+        case .token: return !SourcePageWrite.typed(token).isEmpty
         }
     }
 

@@ -22,10 +22,29 @@ struct SourceOffClearsRowTests {
         #expect(rows.gutenberg.map(\.id) == ["g"])
     }
 
-    @Test("the pass of the sources empties the rows of the sources switched off first", .needsTheSources)
-    func thePassClearsFirst() throws {
-        let store = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/FreeCatalogStore.swift"))
-        #expect(store.contains("publish { CatalogRowKeep.clearOff(&$0, allowed: \\.isAllowed) }"))
+    @Test("a pass empties the row of a source switched off since the last one before it asks the others", .ownStores)
+    func thePassClearsFirst() async {
+        final class Seen {
+            var store: FreeCatalogStore?
+            var shown: [[String]] = []
+        }
+        let seen = Seen()
+        let store = FreeCatalogStore(online: { true }, loadSources: { publish in
+            let rows = seen.store?.storedSourceRows
+            seen.shown.append((rows?.librivoxPopular ?? []).map(\.id) + (rows?.gutenberg ?? []).map(\.id))
+            var answer = CatalogSourceLoader.SourceRows()
+            answer.librivoxPopular = [ABSServerSwitchTests.Server.book("l")]
+            answer.gutenberg = [ABSServerSwitchTests.Server.book("g")]
+            let published = answer
+            if seen.shown.count == 1 { publish?({ $0 = published }) }
+            return answer
+        }, runIndex: { _ in })
+        seen.store = store
+        await store.ensureSourcesLoaded()
+        AppStorageKeys.set(false, for: ExternalSources.librivox.storageKey)
+        await store.retrySources()
+        #expect(seen.shown == [[], ["g"]], "the row of the source switched off stood while the next pass ran")
+        #expect(store.storedSourceRows.gutenberg.map(\.id) == ["g"])
     }
 }
 #endif

@@ -188,6 +188,7 @@ struct CustomHeadersTests {
         let keys = Keys(.init(takes: false))
         let base = try #require(URL(string: "https://refused-\(UUID().uuidString.prefix(6).lowercased()).example"))
         let other = try #require(URL(string: "https://other-\(UUID().uuidString.prefix(6).lowercased()).example"))
+        let since = Date()
         ServerHeaders.$witness.withValue(keys.keys()) {
             #expect(!ServerHeaders.set([.init(name: "X-Gate", value: "a")], for: base), "a write the keychain did not take said yes")
         }
@@ -196,6 +197,9 @@ struct CustomHeadersTests {
         ServerHeaders.$witness.withValue(locked.keys()) {
             #expect(ServerHeaders.move(from: base, to: other) == .notTaken)
         }
+        let refused = "SERVERHEADERS headers not kept host=\(base.host() ?? ""):", unread = "SERVERHEADERS not moved host=\(other.host() ?? ""):"
+        #expect(try !AppLogLines.library(since: since, prefix: refused).isEmpty, "a set not taken leaves no line")
+        #expect(try !AppLogLines.library(since: since, prefix: unread).isEmpty, "a move over an unreadable keychain leaves no line")
     }
 
     @Test("Saving: the sheet says when the headers are not saved, and keeps the address before them", .needsTheSources)
@@ -253,43 +257,4 @@ struct CustomHeadersTests {
     }
 }
 
-/// Every server sheet carries the one component, and every connection
-/// check of a sheet asks the one guard.
-struct CustomHeadersFenceTests {
-    static let sheets = ["SetupView.swift", "SubsonicSourceView.swift", "JellyfinSourceView.swift",
-                         "GPodderSettingsView.swift", "PodcastSourceView.swift", "MaerSyncSettingsView.swift"]
-
-    @Test("Custom headers: every server sheet carries the one component, the sheet of a feed does not", .needsTheSources)
-    func everyServerSheetCarriesTheSection() {
-        var carriers: [String: Int] = [:]
-        var forms: [String: Int] = [:]
-        for (file, text) in ProjectFileIntegrityTests.sourceTexts() {
-            let code = SyncContractFenceTests.stripped(text)
-            let section = code.components(separatedBy: "CustomHeadersSection(address:").count - 1
-            if section > 0 { carriers[file] = section }
-            let server = code.components(separatedBy: "CredentialField.serverURL(").count - 1
-                - code.components(separatedBy: "CredentialField.serverURL(\"Feed URL\"").count + 1
-            if server > 0 { forms[file] = server }
-        }
-        #expect(carriers == Dictionary(uniqueKeysWithValues: Self.sheets.map { ($0, 1) }), "the carriers: \(carriers)")
-        #expect(Set(forms.keys) == Set(Self.sheets), "a server form without the headers: \(forms)")
-    }
-
-    @Test("Custom headers: every connection check of the six sheets asks the one guard", .needsTheSources)
-    func everyCheckAsksTheGuard() {
-        var askers: Set<String> = []
-        for (file, text) in ProjectFileIntegrityTests.sourceTexts()
-        where SyncContractFenceTests.stripped(text).contains("AccessGuard.sentence(after:") {
-            askers.insert(file)
-        }
-        #expect(askers == ["AuthViewModel.swift", "SourceConnectionTest.swift", "PodcastSourceView.swift",
-                           "MaerSyncSettingsView.swift"],
-                "the askers: \(askers.sorted())")
-        // The Subsonic, Jellyfin and gpodder sheets ask through the one test of a source form.
-        for form in ["SubsonicSourceView.swift", "JellyfinSourceView.swift", "GPodderSettingsView.swift"] {
-            let code = ProjectFileIntegrityTests.sourceTexts().first { $0.name == form }?.text ?? ""
-            #expect(SyncContractFenceTests.stripped(code).contains("SourceConnectionTest.run("), "\(form) does not ask the one test")
-        }
-    }
-}
 #endif

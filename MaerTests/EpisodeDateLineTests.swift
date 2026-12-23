@@ -67,25 +67,14 @@ struct EpisodeDateLineTests {
         #expect(EpisodeDateLine.text(ms: nil).isEmpty && EpisodeDateLine.text(ms: 0).isEmpty)
     }
 
-    @Test("Every surface with an episode date asks the one rule", .needsTheSources)
-    func everySurfaceAsksTheOneRule() throws {
-        func source(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let helpers = try source("Sources/Views/Podcasts/PodcastHelpers.swift")
-        let dateText = try #require(functionBody(of: "func relativeDateText(_ item: LibraryItem) -> String {", in: helpers))
-        #expect(dateText.contains("EpisodeDateLine.text(ms: item.addedAt)"))
-        let components = try source("Sources/Views/Podcasts/PodcastComponents.swift")
-        #expect(components.contains("Text(EpisodeDateLine.text(ms: info.lastUpdated))"), "the show tile, Last updated")
-        // The episode row, the continue row's fallback (in the cards' status
-        // words) and the episode page go through relativeDateText.
-        #expect(components.components(separatedBy: "relativeDateText(item)").count - 1 == 1)
-        let statusWords = try source("Sources/Views/CardStatusLine.swift")
-        #expect(statusWords.contains("relativeDateText(item)"), "the continue card's fallback date")
-        let detail = try source("Sources/Views/Podcasts/PodcastEpisodeDetailView.swift")
-        #expect(detail.contains("relativeDateText(item)"))
-        // No episode date is formatted past the rule any more.
-        #expect(!components.contains("info.lastUpdated / 1000"))
+    @Test("the date line of an episode is the rule's: an episode ahead names its appointment, one without a moment nothing")
+    @MainActor
+    func theLineOfAnEpisodeAsksTheRule() {
+        func line(_ addedAt: Double?) -> String { relativeDateText(LibraryItem(id: "rss:k:1", media: nil, addedAt: addedAt)) }
+        let inTenDays = (Date().timeIntervalSince1970 + 10 * 86_400) * 1000
+        #expect(line(inTenDays) == EpisodeDateLine.text(ms: inTenDays))
+        #expect(!line(inTenDays).isEmpty)
+        #expect(line(nil).isEmpty)
     }
 }
 #endif

@@ -35,8 +35,7 @@ extension AppStorageKeys {
     /// unlock), and the sync waits instead of showing the server a new device.
     static var gpodderDeviceIdValue: String? {
         StoredIdentity.resolve(defaultsKey: "gpodderDeviceId", shelfKey: StoredIdentity.ShelfKey.gpodderDeviceId,
-                               label: "gpodder device id", defaults: .standard,
-                               shelf: identityShelf(for: .standard)) {
+                               label: "gpodder device id", defaults: store, shelf: keychainShelf) {
             "maer-" + UUID().uuidString.prefix(8).lowercased()
         }
     }
@@ -46,8 +45,7 @@ extension AppStorageKeys {
     /// unlock), and no client is built instead of a new device.
     static var jellyfinDeviceIdValue: String? {
         StoredIdentity.resolve(defaultsKey: jellyfinDeviceId, shelfKey: StoredIdentity.ShelfKey.jellyfinDeviceId,
-                               label: "jellyfin device id", defaults: .standard,
-                               shelf: identityShelf(for: .standard)) {
+                               label: "jellyfin device id", defaults: store, shelf: keychainShelf) {
             UUID().uuidString
         }
     }

@@ -27,18 +27,13 @@ struct MaerPlaylistCloudSyncTests {
         func refresh(by caller: String) async {}
     }
 
-    @Test("a local change reaches the carrier without a restart and without the far side")
+    @Test("a local change reaches the carrier without a restart and without the far side", .ownStores)
     func aLocalChangeReachesTheCarrierByItself() async throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("playlist-send-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let was = UserDefaults.standard.object(forKey: AppStorageKeys.podcastICloudSync)
-        UserDefaults.standard.set(true, forKey: AppStorageKeys.podcastICloudSync)
-        defer {
-            if let was { UserDefaults.standard.set(was, forKey: AppStorageKeys.podcastICloudSync) }
-            else { UserDefaults.standard.removeObject(forKey: AppStorageKeys.podcastICloudSync) }
-        }
+        AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
 
         let store = MaerPlaylists(database: MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path))
         let carrier = RecordingCarrier()

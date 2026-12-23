@@ -146,16 +146,28 @@ struct NowPlayingPresentationTests {
         #expect(tracks.map { $0.metadata?.artist } == ["Ayato", nil])
     }
 
-    /// Music from a catalogue names the playing song and its artist like
-    /// a music server: the song from its chapter, the artist by the rule.
-    @Test("Music from a catalog names the running song and its artist like a music server", .needsTheSources)
-    func catalogueMusicNamesItsSong() throws {
-        let lock = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(
-            "Sources/ViewModels/PlayerViewModel+NowPlaying.swift"), encoding: .utf8))
-        #expect(lock.contains("songTitle: currentMusicSong?.title ?? (chapters.count > 1 ? currentChapter?.title : nil)"))
-        let model = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(
-            "Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8))
-        #expect(model.contains("songArtist: track?.metadata?.artist"), "the artist skips the playing track")
+    @Test("music from a catalogue names the song that plays and its artist, not the album and its author", .ownStores, .ownWidgetFiles) @MainActor
+    func catalogueMusicNamesItsSong() async {
+        let id = "jam:album-\(UUID().uuidString)"
+        let songs = [("First Song", "First Artist"), ("Second Song", "Second Artist")]
+        let detail = LibraryItemDetail(
+            id: id,
+            media: LibraryItemMedia(
+                metadata: LibraryItemMetadata(title: "The Album", authorName: "The Label", narratorName: nil, seriesName: nil,
+                                              genres: nil, publishedYear: nil, description: nil),
+                duration: 200,
+                chapters: songs.enumerated().map { ABSChapter(id: $0.offset, start: Double($0.offset) * 100, end: Double($0.offset + 1) * 100, title: $0.element.0) },
+                tracks: songs.enumerated().map {
+                    ABSAudioTrack(index: $0.offset, startOffset: Double($0.offset) * 100, duration: 100, contentUrl: "/song-\($0.offset).mp3",
+                                  metadata: ABSFileMetadata(size: nil, title: $0.element.0, artist: $0.element.1))
+                }),
+            userMediaProgress: nil)
+        let model = PlayerViewModel(provider: FileOrUnreachableProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { model.stop() }
+        await model.load(item: detail)
+        #expect(model.isMusicItem, "the precondition: the album is music")
+        #expect(model.nowPlayingTitle == "First Song")
+        #expect(model.nowPlayingSubtitle == "First Artist", "the artist of the song is \(model.nowPlayingSubtitle ?? "-")")
     }
 
     /// The surfaces read the one answer: the artist from `musicArtist`, the

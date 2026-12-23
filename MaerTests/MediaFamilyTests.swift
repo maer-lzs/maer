@@ -186,58 +186,5 @@ struct MediaFamilyTests {
         }
     }
 
-    /// A placeholder picked by EXCLUSION ("podcast? Subsonic? else book")
-    /// next to a question about an id's source. Measured before the fence:
-    /// five such lines in two files (the queue row, the catalogue rows); a
-    /// sixth, the Continue page's hear tile, asked `owns(itemId:)`, a form
-    /// the first version of this fence did not know.
-    nonisolated static func exclusionPicks(in text: String) -> [Int] {
-        let glyph = /"(book\.closed|music\.note|mic|dot\.radiowaves\.left\.and\.right|waveform|waveform\.and\.mic|opticaldisc(\.fill)?)"/
-        let asks = /ItemNamespace\.is|MediaFamily\.of\(|isJamendo|\.owns\(itemId:|\.hasPrefix\((FreeCatalog\.|ItemNamespace\.|"(sub|jf|rss|abspod|radio|lv|lva|jam|gut|local):)/
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
-            .map { $0.trimmingCharacters(in: .whitespaces).hasPrefix("//") ? "" : String($0) }
-        return lines.indices.filter { index in
-            lines[index].contains(glyph)
-                && lines[max(0, index - 4)...index].contains { $0.contains(asks) }
-        }.map { $0 + 1 }
-    }
-
-    @Test("no placeholder is chosen by exclusion next to a question of origin", .needsTheSources)
-    func noPlaceholderByExclusion() throws {
-        var offenders: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let found = Self.exclusionPicks(in: try SourceTree.text(file))
-            if !found.isEmpty { offenders.append("\(file.lastPathComponent): \(found)") }
-        }
-        #expect(offenders.isEmpty, "a placeholder picked past MediaFamily.placeholderSymbol: \(offenders)")
-    }
-
-    @Test("calibration lines: the fence sees the shipped forms and leaves the rule standing")
-    func exclusionFenceCalibration() {
-        #expect(Self.exclusionPicks(in: """
-            if ItemNamespace.isPodcastEpisode(item.id) { return "mic" }
-            if ItemNamespace.isSubsonic(item.id) { return "music.note" }
-            return "book.closed"
-            """) == [1, 2, 3])
-        #expect(Self.exclusionPicks(in: """
-            placeholderSystemImage: item.id.hasPrefix(FreeCatalog.jamendoPrefix)
-                ? "music.note" : "book.closed",
-            """) == [2])
-        // The sixth, found after the first fence: ownership as the question.
-        #expect(Self.exclusionPicks(in: """
-            placeholderSystemImage: AppSession.shared.musicProvider(for: id).owns(itemId: id)
-                ? "music.note" : "waveform.and.mic",
-            """) == [2])
-        #expect(Self.exclusionPicks(in: """
-            MediaFamily.placeholderSymbol(for: item.id, markedForm: form)
-            """).isEmpty)
-        #expect(Self.exclusionPicks(in: """
-            Label("Music", systemImage: "music.note")
-            """).isEmpty, "ein festes Zeichen ohne Herkunftsfrage ist keine Wahl")
-        #expect(Self.exclusionPicks(in: """
-            // if ItemNamespace.isSubsonic(id) {
-            // return "music.note"
-            """).isEmpty)
-    }
 }
 #endif

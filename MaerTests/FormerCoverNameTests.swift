@@ -15,7 +15,6 @@ import UIKit
 /// gate still asks for the new one, and the sweep keeps the old file while
 /// today's name has no kept cover.
 @MainActor
-@Suite(.serialized)
 struct FormerCoverNameTests {
     /// A square of `side` pixels (scale 1, so the pixel count tells the files apart).
     private func png(_ side: Int) -> Data {
@@ -37,9 +36,11 @@ struct FormerCoverNameTests {
     }
 
     @Test("the former names of an Audiobookshelf cover: the name by address, then the name of the address without raw")
-    func theFormerNameIsTheNameWithoutRaw() {
+    func theFormerNameIsTheNameWithoutRaw() throws {
         let tag = UUID().uuidString
-        let cache = ImageCache.shared
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let cache = ImageCache(root: own.url)
         #expect(cache.formerNames(for: address(tag, raw: true))
                 == [ImageCache.addressName(for: address(tag, raw: true)), ImageCache.addressName(for: address(tag, raw: false))])
         #expect(cache.formerNames(for: address(tag, raw: false)) == [ImageCache.addressName(for: address(tag, raw: false))])
@@ -50,10 +51,11 @@ struct FormerCoverNameTests {
     func theOldCoverAnswersWhenNoNewOneStands() async throws {
         let tag = UUID().uuidString
         let url = address(tag, raw: true)
-        let cache = ImageCache.shared
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let cache = ImageCache(root: own.url)
         let former = try #require(cache.formerNames(for: url).first)
         #expect(cache.testPlacePersistent(png(64), named: former), "the precondition: the old cover is kept")
-        defer { cache.testRemovePersistent(named: former) }
         #expect(!cache.testIsPersistent(url), "the precondition: nothing under today's name")
         #expect(pixels(await cache.image(for: url)) == 64)
         #expect(await cache.thumbnail(for: url) != nil)
@@ -66,14 +68,12 @@ struct FormerCoverNameTests {
     func theNewCoverWinsOverTheOld() async throws {
         let tag = UUID().uuidString
         let url = address(tag, raw: true)
-        let cache = ImageCache.shared
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let cache = ImageCache(root: own.url)
         let former = try #require(cache.formerNames(for: url).first)
         #expect(cache.testPlacePersistent(png(64), named: former))
         #expect(cache.testPlacePersistent(png(32), for: url))
-        defer {
-            cache.testRemovePersistent(named: former)
-            cache.testRemovePersistent(named: cache.testKey(for: url))
-        }
         #expect(pixels(await cache.image(for: url)) == 32)
     }
 
@@ -88,15 +88,24 @@ struct FormerCoverNameTests {
         #expect(moves.isEmpty, "the sweep moved the old cover of a download down")
     }
 
-    @Test("the sweep counts the former names among the active ones", .needsTheSources)
-    func theSweepCountsTheFormerNames() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/ImageCache.swift"), encoding: .utf8))
-        let start = try #require(code.range(of: "func performMaintenance(")).upperBound
-        let rest = code[start...]
-        let sweep = String(rest[..<(rest.range(of: "\n    }\n")?.lowerBound ?? rest.endIndex)])
-        #expect(sweep.contains("activeNames.union(Self.keptFormerNames(formers, persistent: persistentNames))"))
-        #expect(sweep.contains("active: active,"), "the tier moves ignore the former names")
+    @Test("a sweep over the downloads leaves the cover under its former name, until today's stands")
+    func theSweepCountsTheFormerNames() async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let cache = ImageCache(root: own.url)
+        let url = address("book", raw: true)
+        // The last former name: the address without raw.
+        let former = try #require(cache.formerNames(for: url).last)
+        let orphan = cache.testKey(for: address("gone", raw: true))
+        for name in [former, orphan] { #expect(cache.testPlacePersistent(png(64), named: name)) }
+        await cache.performMaintenance(activeCoverURLs: [url], knowsAll: true).value
+        #expect(cache.testIsPersistent(named: former), "the sweep took the old cover of a download down")
+        #expect(!cache.testIsPersistent(named: orphan), "the sweep moved nothing, so it proves nothing")
+
+        #expect(cache.testPlacePersistent(png(32), for: url))
+        await cache.performMaintenance(activeCoverURLs: [url], knowsAll: true).value
+        #expect(!cache.testIsPersistent(named: former), "the old cover stays beside today's for good")
+        #expect(cache.testIsPersistent(url), "today's cover of a download went down")
     }
 }
 #endif

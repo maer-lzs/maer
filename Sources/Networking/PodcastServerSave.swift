@@ -54,17 +54,26 @@ final class PodcastServerSave {
         if await abs.downloadEpisode(showId: info.showId, episode: info.feed) != nil { return }
 
         // Server downloads asynchronously. Poll until the episode appears, then handoff.
-        for _ in 0..<12 {
-            try? await Task.sleep(nanoseconds: 5_000_000_000)
+        let appeared = await Self.awaitedEpisode {
             await abs.refresh()
-            if let serverId = ABSPodcastProvider.serverEpisodeId(in: abs.episodes(ofShow: info.showId), title: info.feed.title,
-                                                                 publishedAt: info.feed.publishedAt, before: before) {
-                await migrateProgress(from: rssItemId, to: serverId, duration: info.feed.duration)
-                pending[rssItemId] = nil
-                return
-            }
+            return ABSPodcastProvider.serverEpisodeId(in: abs.episodes(ofShow: info.showId), title: info.feed.title,
+                                                      publishedAt: info.feed.publishedAt, before: before)
+        }
+        guard let serverId = appeared else { return }
+        await migrateProgress(from: rssItemId, to: serverId, duration: info.feed.duration)
+        pending[rssItemId] = nil
+    }
+
+    /// The id under which the server holds the saved episode: asked twelve
+    /// times, each after a pause; nil when it never appears, and that is said.
+    static func awaitedEpisode(pause: () async -> Void = { try? await Task.sleep(nanoseconds: 5_000_000_000) },
+                               lookUp: () async -> String?) async -> String? {
+        for _ in 0..<12 {
+            await pause()
+            if let serverId = await lookUp() { return serverId }
         }
         Logger.library.notice("PODCAST server save: the episode did not appear on the server after twelve tries, the handover waits for the next pass")
+        return nil
     }
 
     /// Move the local/iCloud progress of the rss episode onto the server episode
@@ -105,7 +114,7 @@ final class PodcastServerSave {
     /// stand regardless wrote the older position over the newer one on the
     /// server, the overwrite the move keeps out locally.
     static func moveStand(from old: String, to new: String,
-                          in defaults: UserDefaults = .standard) -> [Double]? {
+                          in defaults: UserDefaults = AppStorageKeys.store) -> [Double]? {
         guard let arriving = ListeningStore.backup(old, in: defaults), arriving.count >= 2 else { return nil }
         ListeningStore.move(from: old, to: new, in: defaults)
         guard let winner = ListeningStore.backup(new, in: defaults), winner == arriving else { return nil }

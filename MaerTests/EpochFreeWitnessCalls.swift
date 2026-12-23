@@ -13,15 +13,15 @@ import Foundation
 // of the test target alone hand `nil` on, and the app does not see them.
 
 extension ListeningStore {
-    static func store(_ itemId: String, entry: [Double], in defaults: UserDefaults = .standard) {
+    static func store(_ itemId: String, entry: [Double], in defaults: UserDefaults = AppStorageKeys.store) {
         store(itemId, entry: entry, epoch: nil, in: defaults)
     }
 
-    static func noteFlushed(_ itemId: String, position: Double, atMs: Double, in defaults: UserDefaults = .standard) {
+    static func noteFlushed(_ itemId: String, position: Double, atMs: Double, in defaults: UserDefaults = AppStorageKeys.store) {
         noteFlushed(itemId, position: position, atMs: atMs, epoch: nil, in: defaults)
     }
 
-    static func clearBackup(_ itemId: String, in defaults: UserDefaults = .standard) {
+    static func clearBackup(_ itemId: String, in defaults: UserDefaults = AppStorageKeys.store) {
         clearBackup(itemId, epoch: nil, in: defaults)
     }
 }

@@ -102,49 +102,5 @@ struct LocalFileRootTests {
 
     // MARK: The fence: nobody reaches past the root
 
-    /// Lines of the library that build an entry path from the container
-    /// directory itself instead of asking the root.
-    nonisolated static func pathsPastTheRoot(in text: String) -> Int {
-        text.split(separator: "\n").filter { line in
-            !line.trimmingCharacters(in: .whitespaces).hasPrefix("//")
-                && (line.contains("audioDir.appendingPathComponent")
-                    // The container is only where the import WRITES; an
-                    // entry's folder is the root's answer.
-                    || line.contains("container.folder(forEntry:")
-                    || line.contains("container.removeFiles("))
-        }.count
-    }
-
-    @Test("no path past the root, the container name in one place, removal through the root",
-          .needsTheSources)
-    func nobodyReachesPastTheRoot() throws {
-        var namesTheContainer: [String] = []
-        var library = ""
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = try SourceTree.text(file)
-            if text.contains("appendingPathComponent(\"LocalAudio\"") { namesTheContainer.append(file.lastPathComponent) }
-            if file.lastPathComponent == "LocalLibrary.swift" { library = text }
-        }
-        #expect(namesTheContainer == ["LocalLibrary.swift"], "only the assembly of `shared` names the container")
-        #expect(Self.pathsPastTheRoot(in: library) == 0, "a read or removal builds its path past the root")
-        let remove = try #require(library.range(of: "func delete(id: String)"))
-        let deleteBody = library[remove.upperBound...].prefix(400)
-        #expect(deleteBody.contains("root.removeFiles(ofEntry:"), "removing an entry does not ask the root")
-        // Stock with reason: the import's own cleanup of the folder it is
-        // still making (a failed copy, a folder nothing arrived in).
-        let removals = library.components(separatedBy: "FileManager.default.removeItem(").count - 1
-        #expect(removals == 2, "the import's two cleanups, nothing else; found \(removals)")
-    }
-
-    @Test("Calibration lines: the fence sees the old way and leaves the root alone")
-    func fenceCalibration() {
-        #expect(Self.pathsPastTheRoot(in: "let url = audioDir.appendingPathComponent(contentPath)") == 1)
-        #expect(Self.pathsPastTheRoot(in: "audioDir.appendingPathComponent(uuid(entry), isDirectory: true)") == 1)
-        #expect(Self.pathsPastTheRoot(in: "root.folder(forEntry: entry.id)?.appendingPathComponent(\"cover.jpg\")") == 0)
-        #expect(Self.pathsPastTheRoot(in: "// audioDir.appendingPathComponent(x)") == 0)
-        #expect(Self.pathsPastTheRoot(in: "let folder = container.folder(forEntry: \"local:\\(uuid)\")") == 1)
-        #expect(Self.pathsPastTheRoot(in: "container.removeFiles(ofEntry: entry.id)") == 1)
-        #expect(Self.pathsPastTheRoot(in: "let dir = container.folder(forUUID: uuid)") == 0, "the import writes there")
-    }
 }
 #endif

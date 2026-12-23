@@ -5,15 +5,13 @@
 
 #if canImport(Testing)
 import Foundation
+import os
 import Testing
 @testable import Maer
 
 /// Every way a source sends asks for the consent at its own door, and a
 /// server's own headers travel to a public plain http address only with it.
 struct CleartextDoorTests {
-    /// What sends from a source's code.
-    static let sendingCalls = ["HTTP.data(", "HTTP.SignInFlow(", "HTTP.upload(", "RequestRetryPolicy.fetch(", "URLSession("]
-
     /// Every function of a text with its head (from `func` to the opening
     /// brace) and its body, read to its matching brace.
     static func functions(in text: String) -> [(name: String, head: String, body: String)] {
@@ -36,39 +34,6 @@ struct CleartextDoorTests {
             found.append((name, String(text[head.lowerBound..<open]), String(text[open...end])))
         }
         return found
-    }
-
-    @Test("the reader of functions: a body to its matching brace, nested braces read through")
-    func theReaderReadsFunctions() {
-        let text = "func a() { if x { y() } HTTP.data(r) }\nfunc b() { z() }"
-        let read = Self.functions(in: text)
-        #expect(read.map(\.name) == ["a", "b"])
-        #expect(read.first?.body == "{ if x { y() } HTTP.data(r) }")
-        #expect(Self.functions(in: "func c(x: Int) -> URL? { nil }").first?.head == "func c(x: Int) -> URL? ")
-    }
-
-    /// The clients whose addresses carry the sign-in to the player and the
-    /// picture loader.
-    static let addressBuilders = ["Sources/Networking/APIClient.swift", "Sources/Networking/SubsonicClient.swift",
-                                  "Sources/Networking/JellyfinClient.swift"]
-
-    @Test("Fence: every function of a client that builds an address on the server's base asks for the consent", .needsTheSources)
-    func everyAddressAsks() throws {
-        var silent: [String] = []
-        var building = 0
-        for path in Self.addressBuilders {
-            let text = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-            for function in Self.functions(in: text) where function.head.contains("-> URL?")
-                && (function.body.contains("baseURL") || function.body.contains("base()")) {
-                building += 1
-                if !function.body.contains("CleartextConsent.mayReach(") {
-                    silent.append("\((path as NSString).lastPathComponent) \(function.name)")
-                }
-            }
-        }
-        // Five since the cover and the author image share one token address.
-        #expect(building >= 5, "the fence read too few builders: \(building)")
-        #expect(silent.isEmpty, "an address with the sign-in is built without asking: \(silent)")
     }
 
     @Test("the stream and picture addresses of a public plain address exist only with the consent; over https always")
@@ -99,23 +64,6 @@ struct CleartextDoorTests {
                         "Sources/Networking/PinchflatClient.swift", "Sources/ViewModels/AuthViewModel.swift",
                         "Sources/Networking/TokenRenewal.swift"]
 
-    @Test("every function of a source that sends asks for the consent in its own body", .needsTheSources)
-    func everySendingFunctionAsks() throws {
-        var silent: [String] = []
-        var sending = 0
-        for path in Self.doors {
-            let text = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-            for function in Self.functions(in: text) where Self.sendingCalls.contains(where: function.body.contains) {
-                sending += 1
-                if !function.body.contains("CleartextConsent.mayReach(") {
-                    silent.append("\((path as NSString).lastPathComponent) \(function.name)")
-                }
-            }
-        }
-        #expect(sending >= 8, "the fence read too few doors: \(sending)")
-        #expect(silent.isEmpty, "a door sends without asking: \(silent)")
-    }
-
     @Test("the sign-in of Audiobookshelf sends nothing to a public plain address without the consent")
     func theSignInAsks() async throws {
         let base = try #require(URL(string: "http://signin-\(UUID().uuidString.prefix(8).lowercased()).example.com"))
@@ -136,42 +84,55 @@ struct CleartextDoorTests {
                 "kept: \(kept.map(\.base.absoluteString))")
     }
 
-    @Test("all four ways out read the consented list, the form reads the whole table", .needsTheSources)
-    func theWaysOutReadTheConsentedList() throws {
-        let headers = try FetchAnswerTests.squeezedSource("Sources/Networking/ServerHeaders.swift")
-        #expect(headers.contains("static func apply(to request: inout URLRequest) { guard let entries = outgoing() else { return }"),
-                "the door reads the whole table")
-        #expect(headers.contains("ServerHeaderRule.consented("), "the list is not filtered")
-        #expect(headers.contains("static func stored(for base: URL) -> [ServerHeaderRule.Header]? { guard let entries = entries() else { return nil }"),
-                "the form no longer sees every header")
-        let stream = try #require(headers.range(of: "static func stream(for url: URL"))
-        #expect(headers[stream.upperBound...].prefix(200).contains("outgoing()"), "the stream reads the whole table")
-        #expect(try FetchAnswerTests.squeezedSource("Sources/Networking/Retry.swift").contains("ServerHeaders.outgoing()"),
-                "the retried way reads the whole table")
-        #expect(try FetchAnswerTests.squeezedSource("Sources/Networking/FileDownloader.swift").contains("ServerHeaders.outgoing()"),
-                "the downloads read the whole table")
+    /// The table holds a server at a public plain address and one at home;
+    /// the person agreed to neither, so only the one at home may be reached.
+    @Test("the ways out lay no header on a server without the consent; the form still shows it")
+    func theWaysOutReadTheConsentedList() async throws {
+        let unique = UUID().uuidString.prefix(8).lowercased()
+        let open = try #require(URL(string: "http://gate-\(unique).example.com"))
+        let home = try #require(URL(string: "http://gate-\(unique).home.arpa"))
+        let header = ServerHeaderRule.Header(name: "X-Gate", value: "geheim-7")
+        try await ServerHeaders.$witness.withValue(MemoryHeaderKeys().keys()) {
+            for base in [open, home] { #expect(ServerHeaders.set([header], for: base)) }
+            func laid(on base: URL) -> String? {
+                var request = URLRequest(url: base.appendingPathComponent("api/me"))
+                ServerHeaders.apply(to: &request)
+                return request.value(forHTTPHeaderField: header.name)
+            }
+            #expect(laid(on: home) == header.value, "the precondition: a server with the consent gets its header")
+            #expect(laid(on: open) == nil, "a request without the consent carries the header")
+            #expect(ServerHeaders.needsPlan(home) && !ServerHeaders.needsPlan(open), "a stream without the consent waits for its headers")
+            #expect(await ServerHeaders.stream(for: open.appendingPathComponent("a.mp3"), sourceHeaders: [:]) == .plain)
+            let atHome = try followed(to: home, header: header.name)
+            let atOpen = try followed(to: open, header: header.name)
+            #expect(atHome == header.value, "the precondition: a redirect brings the header of its target")
+            #expect(atOpen == nil, "a redirect brings the header without the consent")
+            #expect(ServerHeaders.stored(for: open) == [header], "the form no longer shows the header")
+        }
     }
 
-    @Test("Fence: no way out reads the whole table; only the list of the ways out, the keychain's check and the form do", .needsTheSources)
-    func noWayOutReadsTheWholeTable() throws {
-        let texts = ProjectFileIntegrityTests.sourceTexts(in: ["Sources"])
-        let outside = texts.filter { $0.name != "ServerHeaders.swift" && SyncContractFenceTests.stripped($0.text).contains("ServerHeaders.entries(") }
-        #expect(outside.isEmpty, "a way out reads the whole table: \(outside.map(\.name))")
-        let headers = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/ServerHeaders.swift"), encoding: .utf8))
-        let readers = Self.functions(in: headers)
-            .filter { $0.body.contains("entries()") || $0.body.contains("entries(now:") }
-            .map(\.name)
-        #expect(Set(readers) == ["outgoing", "admit", "stored"], "the whole table is read by \(readers.sorted())")
+    /// The header the request of a redirect to `target` carries.
+    private func followed(to target: URL, header: String) throws -> String? {
+        let start = try #require(URL(string: "https://start.example.com/a"))
+        let answer = try #require(HTTPURLResponse(url: start, statusCode: 302, httpVersion: nil, headerFields: nil))
+        // Never resumed: the rule of the redirect is asked by hand.
+        let task = URLSession.shared.dataTask(with: start)
+        defer { task.cancel() }
+        let next = OSAllocatedUnfairLock<URLRequest?>(initialState: nil)
+        RedirectGuard.following().urlSession(.shared, task: task, willPerformHTTPRedirection: answer,
+                                             newRequest: URLRequest(url: target)) { request in next.withLock { $0 = request } }
+        return try #require(next.withLock { $0 }).value(forHTTPHeaderField: header)
     }
 
-    @Test("a refusal for want of the consent is its own case with a line in the log", .needsTheSources)
+    @Test("a refusal for want of the consent has its own sentence and a line in the log with the host")
     func theRefusalIsItsOwnCase() throws {
-        let sentence = try FetchAnswerTests.squeezedSource("Sources/Models/ErrorSentence.swift")
-        #expect(sentence.contains("as? CleartextRefusal"), "the refusal falls into the fallback unseen")
-        #expect(ErrorSentence.of(CleartextRefusal(host: "x.example.com"))
+        let host = "refused-\(UUID().uuidString.prefix(8).lowercased()).example.com"
+        let since = Date()
+        #expect(ErrorSentence.of(CleartextRefusal(host: host))
                 == String(localized: "This server is reached without encryption. Please confirm it briefly in the settings."),
                 "the refusal says the fallback")
+        let lines = try AppLogLines.library(since: since, prefix: "CLEARTEXT refused")
+        #expect(lines.contains { $0.contains("host=\(host)") }, "the refusal is silent: \(lines)")
     }
 }
 #endif

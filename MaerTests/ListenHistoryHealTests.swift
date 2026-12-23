@@ -41,9 +41,7 @@ struct ListenHistoryHealTests {
 
     @Test("A title that was missing when writing arrives with the next note of the same state, without new listening")
     func aMissingTitleArrivesWithoutANewListen() {
-        let log = PodcastListenLog.shared
-        log._resetForTest()
-        defer { log._resetForTest() }
+        let log = PodcastListenLog(database: OwnDatabase.make(), identity: { nil })
         let guid = "rss:heal:\(UUID().uuidString)"
         // The reconcile wrote it while the episode was not in the stock.
         log.noteIfPlayed(guid: guid, duration: 600, episodeTitle: "", showTitle: "", feedURL: "",
@@ -59,9 +57,7 @@ struct ListenHistoryHealTests {
 
     @Test("The history fills in on reading what is resolvable today; what is not resolvable stays empty and is named")
     func theHistoryFillsWhatResolves() throws {
-        let log = PodcastListenLog.shared
-        log._resetForTest()
-        defer { log._resetForTest() }
+        let log = PodcastListenLog(database: OwnDatabase.make(), identity: { nil })
         let known = "rss:heal:\(UUID().uuidString)"
         let gone = "rss:heal:\(UUID().uuidString)"
         for guid in [known, gone] {
@@ -74,37 +70,10 @@ struct ListenHistoryHealTests {
         #expect(rows.first { $0.guid == gone }?.episodeTitle == "", "nothing is invented for what does not resolve")
     }
 
-    @Test("The row shows a name for a missing title, omits a missing show and a wrong date", .needsTheSources)
-    func theRowNamesWhatIsMissing() throws {
-        let view = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Podcasts/PodcastHistoryView.swift"), encoding: .utf8))
-        let row = try #require(functionBody(of: "private func rowContent(", in: view))
-        #expect(row.contains("PodcastListenLog.shownDate(entry)"))
-        #expect(row.contains("subtitle: entry.showTitle"), "the show is not the second line")
-        #expect(!row.contains("Date(timeIntervalSince1970: entry.playedAt"), "no date is drawn past the rule")
-        // The row itself is the one row of both histories.
-        let shared = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/HistoryRow.swift"), encoding: .utf8))
-        #expect(shared.contains("String(localized: \"Title unknown\")"))
-        #expect(shared.contains("Self.secondLine(subtitle: subtitle"), "the second line is built beside the one rule")
-        #expect(!shared.contains("HStack"), "the second line stands as columns again")
-    }
-
-    /// The page and its tile are called "Hörverlauf" in German; the empty
-    /// page says it with the same word.
-    @Test("in German the history is called „Hörverlauf“, on the tile and on the empty page", .needsTheSources)
-    func theGermanNameIsHoerverlauf() throws {
-        let data = try Data(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
-        let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let strings = try #require(json["strings"] as? [String: [String: Any]])
-        func german(_ key: String) -> String? {
-            ((strings[key]?["localizations"] as? [String: Any])?["de"] as? [String: Any])
-                .flatMap { $0["stringUnit"] as? [String: Any] }?["value"] as? String
-        }
-        #expect(german("Listening History") == "Hörverlauf")
-        #expect(german("No listening history yet") == "Noch kein Hörverlauf")
-        let old = strings.keys.filter { german($0)?.contains("Gehört-Verlauf") == true }
-        #expect(old.isEmpty, "the old name still stands: \(old.sorted())")
+    @Test("The row shows a name for a missing title and the title where there is one")
+    func theRowNamesWhatIsMissing() {
+        #expect(HistoryRow.shownTitle("") == String(localized: "Title unknown"))
+        #expect(HistoryRow.shownTitle("Folge") == "Folge")
     }
 
     /// The second line is one text: who, then how long ago. At a large size

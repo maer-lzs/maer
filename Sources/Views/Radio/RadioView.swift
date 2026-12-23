@@ -784,7 +784,7 @@ struct RadioView: View {
         }
     }
 
-    private static func nationalPopular(_ countryCode: String?) async -> (stations: [RadioStation], failed: Bool, code: Int?) {
+    static func nationalPopular(_ countryCode: String?) async -> (stations: [RadioStation], failed: Bool, code: Int?) {
         guard let countryCode else {
             // WITHOUT a country the list is the WORLD top-votes.
             // Measured: US/FR/IR/RU/GB in the first 40, one German station.

@@ -80,11 +80,5 @@ struct HeldWritesCapTests {
         #expect(ListeningStore.backup("rss:x2", in: defaults)?.first == 600, "the tick before the move went with it")
         #expect(ListeningStore.backup("rss:x", in: defaults)?.first == 40)
     }
-
-    @Test("the line of a kept write comes only when the count grew", .needsTheSources)
-    func theLineOnlyWhenItGrew() throws {
-        let store = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Models/ListeningStore.swift"))
-        #expect(store.contains("if grew { Logger.library.notice(\"STAND write kept after a failed read, kept=\\(count)\") }"))
-    }
 }
 #endif

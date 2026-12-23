@@ -7,6 +7,7 @@
 import Testing
 import CoreGraphics
 import Foundation
+import SwiftUI
 @testable import Maer
 
 /// Pure geometry of the full-player dismiss zones. The audited failure
@@ -19,19 +20,6 @@ struct PlayerDismissZoneTests {
         #expect(PlayerDismissZones.sideStripWidth == 20)
         #expect(PlayerDismissZones.scrubberInset > PlayerDismissZones.sideStripWidth)
     }
-
-    /// The live row stands where the scrubber stands, with a menu at its
-    /// edge: both take the one inset, so neither lies under a strip.
-    @Test("the live row takes the scrubber's inset", .needsTheSources)
-    func theLiveRowTakesTheScrubbersInset() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/PlayerView.swift"), encoding: .utf8))
-        let live = try #require(code.range(of: "private var liveRow: some View {"), "the precondition: the live row was read")
-        let body = code[live.upperBound...].prefix(600)
-        #expect(body.contains(".padding(.horizontal, PlayerDismissZones.scrubberInset)"),
-                "the live row has its own number for the inset")
-    }
-
 
     @Test func topStripCoversWholeCoverAreaInPortrait() {
         // Portrait: the strip extends down to the controls edge (the cover has
@@ -172,18 +160,23 @@ struct PlayerDismissZoneTests {
         #expect(NoticePlacement.linesUnderControls(shown: nil, held: nil, pillHasRoom: false, error: nil).isEmpty)
     }
 
-    @Test("the line under the controls asks the same answer as the pill", .needsTheSources)
+    /// Drawn: the line stands where the pill has no room, and only there.
+    @Test("the line under the controls appears exactly where the pill has no room")
+    @MainActor
     func theLineAsksTheSlotOfThePill() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let notices = PlaybackNotices(expirySeconds: 60, ablage: Ablage(directory: folder.url))
+        notices.show(.cannotPlay("Kein Titel"), title: nil)
+        try #require(notices.held != nil, "the precondition: the error is held")
+        func height(pillHasRoom: Bool) -> CGFloat {
+            DrawnSurface.size(VStack(spacing: 0) {
+                Color.clear.frame(height: 10)
+                ControlsNoticeLines(notices: notices, error: nil)
+            }.environment(\.noticePillHasRoom, pillHasRoom), width: 300).height
         }
-        let overlay = try code("Sources/Views/FullPlayerOverlay.swift")
-        #expect(overlay.contains(".onChange(of: slot != nil, initial: true) { _, hasRoom in pillHasRoom = hasRoom }"),
-                "the overlay does not hand the pill's room on")
-        #expect(overlay.contains(".environment(\\.noticePillHasRoom, pillHasRoom)"), "the controls do not hear the pill's room")
-        #expect(try code("Sources/Views/PlayerView.swift")
-            .contains("ControlsNoticeLines(notices: coordinator.notices, error: viewModel.errorMessage)"),
-                "the controls do not show the line")
+        #expect(height(pillHasRoom: true) == 10, "the sentence stands twice")
+        #expect(height(pillHasRoom: false) > 20, "the sentence stands nowhere")
     }
 }
 #endif

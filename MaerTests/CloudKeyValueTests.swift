@@ -13,16 +13,22 @@ import Foundation
 /// family takes its store from the door, and every start of the UI harness
 /// says so with an argument.
 struct CloudKeyValueTests {
-    @Test("On the simulator the door leads to memory, not to the account")
+    /// Whether this run is one whose store must lie in memory.
+    nonisolated static var asksTheMemoryDoor: Bool {
+        #if targetEnvironment(simulator)
+        return ProcessInfo.processInfo.environment["MAER_LIVE_KVS"] != "1"
+        #else
+        return false
+        #endif
+    }
+
+    @Test("On the simulator the door leads to memory, not to the account",
+          .enabled(if: CloudKeyValueTests.asksTheMemoryDoor, "only a simulator run without MAER_LIVE_KVS=1 has the store in memory"))
     @MainActor
     func theDoorLeadsToMemoryOnTheSimulator() {
-        #if targetEnvironment(simulator)
-        if ProcessInfo.processInfo.environment["MAER_LIVE_KVS"] != "1" {
-            #expect(!CloudKeyValue.isLive, "a simulator build must never reach a real account")
-            #expect(CloudKeyValue.notificationObject == nil)
-            #expect(CloudKeyValue.store is InMemoryCloudStore)
-        }
-        #endif
+        #expect(!CloudKeyValue.isLive, "a simulator build must never reach a real account")
+        #expect(CloudKeyValue.notificationObject == nil)
+        #expect(CloudKeyValue.store is InMemoryCloudStore)
     }
 
     @Test("The store behind the door speaks the protocol like the real one")
@@ -41,55 +47,5 @@ struct CloudKeyValueTests {
     }
 
     // MARK: - Fences
-
-    /// The only file that may name the real store is the door itself.
-    @Test("Only the door names the real store", .needsTheSources)
-    func onlyTheDoorNamesTheRealStore() throws {
-        var offenders: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() where file.lastPathComponent != "CloudKeyValue.swift" {
-            let text = try SourceTree.text(file)
-            if text.contains("NSUbiquitousKeyValueStore.default") { offenders.append(file.lastPathComponent) }
-        }
-        #expect(offenders.isEmpty, "these files reach the real store past the door: \(offenders)")
-    }
-
-    /// Between `XCUIApplication()` and its `.launch()` a harness argument
-    /// must be set: the app started by a UI test is a different process,
-    /// and only the argument tells it so. Pure over one file's text, so
-    /// the red probe feeds the checker.
-    nonisolated static func launchesWithoutHarnessMarker(in text: String) -> Int {
-        var count = 0
-        var search = text.startIndex
-        while let start = text.range(of: "XCUIApplication()", range: search..<text.endIndex) {
-            guard let launch = text.range(of: ".launch()", range: start.upperBound..<text.endIndex) else { break }
-            if !text[start.upperBound..<launch.lowerBound].contains("-uitest") { count += 1 }
-            search = launch.upperBound
-        }
-        return count
-    }
-
-    @Test("Every launch site of the UI tests sets a harness argument", .needsTheUITests)
-    func everyUILaunchCarriesTheMarker() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let files = SourceTree.files(under: root.appendingPathComponent("MaerUITests"))
-            .filter { $0.pathExtension == "swift" }
-        #expect(!files.isEmpty)
-        var offenders: [String] = []
-        for file in files {
-            let bare = Self.launchesWithoutHarnessMarker(in: try SourceTree.text(file))
-            if bare > 0 { offenders.append("\(file.lastPathComponent): \(bare)") }
-        }
-        #expect(offenders.isEmpty, "UI tests that start the app without a harness argument: \(offenders)")
-        // Red probes on the checker, both directions.
-        #expect(Self.launchesWithoutHarnessMarker(in: """
-            let app = XCUIApplication()
-            app.launch()
-            """) == 1)
-        #expect(Self.launchesWithoutHarnessMarker(in: """
-            let app = XCUIApplication()
-            app.launchArguments += ["-uitest-harness"] + extra
-            app.launch()
-            """) == 0)
-    }
 }
 #endif

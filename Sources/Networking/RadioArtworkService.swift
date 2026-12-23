@@ -21,6 +21,17 @@ actor RadioArtworkService {
     private var covers: [String: URL] = [:]     // cacheKey → resolved CAA front URL
     private var missing: Set<String> = []       // cacheKey with no usable cover
 
+    /// Asks MusicBrainz, and the picture door for an address; a witness
+    /// hands in its own answers.
+    private let lookUp: @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse?)
+    private let verdict: @Sendable (URL) async -> Artwork.Verdict
+
+    init(lookUp: @escaping @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse?) = { try await RequestRetryPolicy.fetch($0) },
+         verdict: @escaping @Sendable (URL) async -> Artwork.Verdict = { await Artwork.verdict(for: $0) }) {
+        self.lookUp = lookUp
+        self.verdict = verdict
+    }
+
     func artwork(artist: String, title: String) async -> UIImage? {
         guard RadioArtworkLookup.shouldLookup(artist: artist, title: title) else { return nil }
         let key = RadioArtworkLookup.cacheKey(artist: artist, title: title)
@@ -39,7 +50,7 @@ actor RadioArtworkService {
         request.setValue("application/json", forHTTPHeaderField: "Accept")
         let data: Data
         do {
-            let (body, http) = try await RequestRetryPolicy.fetch(request)
+            let (body, http) = try await lookUp(request)
             if let status = http?.statusCode, !(200...299).contains(status) {
                 // Only "there is none" is an answer about this recording. A
                 // refusal or a pause books nothing, so the next song asks
@@ -78,7 +89,7 @@ actor RadioArtworkService {
         // identifying user agent) and caches the picture. Only an absence
         // is remembered: a refusal, a rest or a transport failure says
         // nothing about the cover, and the next song asks again.
-        switch await Artwork.verdict(for: url) {
+        switch await verdict(url) {
         case .picture(let answer): return answer.image
         case .absent:
             missing.insert(key)

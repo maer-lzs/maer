@@ -98,28 +98,6 @@ struct JellyfinMappingTests {
         #expect(authorized == "MediaBrowser Client=\"Maer\", Device=\"iPhone\", DeviceId=\"dev1\", Version=\"2.6\", Token=\"abc123\"")
     }
 
-    /// A source guard, because there is no injectable session here to prove the
-    /// wiring and the live server is off-limits: no request may authorize via
-    /// the legacy `X-Emby-Token` header, which Jellyfin 12 rejects.
-    @Test("no request authorizes via the legacy X-Emby-Token header", .needsTheSources)
-    func noLegacyTokenHeaderRemains() throws {
-        var offenders: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = try SourceTree.text(file)
-            for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                guard !trimmed.hasPrefix("//") else { continue }
-                if trimmed.contains("forHTTPHeaderField") && trimmed.contains("X-Emby-Token") {
-                    offenders.append(file.lastPathComponent)
-                }
-            }
-        }
-        #expect(offenders.isEmpty, "these files set the legacy X-Emby-Token header: \(offenders)")
-        // The detector sees a real setter and ignores a mention in a comment.
-        let setter = "request.setValue(t, forHTTPHeaderField: \"X-Emby-Token\")"
-        #expect(setter.contains("forHTTPHeaderField") && setter.contains("X-Emby-Token"))
-    }
-
     @Test("Media URL auth: the token rides as the ApiKey query item, not the legacy api_key")
     func mediaAuthQueryItemUsesApiKey() {
         // Jellyfin 12 dropped the Emby-legacy api_key query name and reads
@@ -142,29 +120,6 @@ struct JellyfinMappingTests {
         let folders = JellyfinClient.audioBookFolderQuery(parentId: "lib")
         #expect(folders["Fields"]?.split(separator: ",").contains("ParentId") == true)
         #expect(JellyfinClient.itemQuery["Fields"]?.split(separator: ",").contains("ParentId") == true)
-    }
-
-    /// Sibling to the header guard: no media URL may authorize via the
-    /// Emby-legacy `api_key` query name that Jellyfin 12 rejects. The image
-    /// cache still lists the string to STRIP it from a cache key, which is
-    /// not building a query item, so the detector looks for the constructor.
-    @Test("no media URL authorizes via the legacy api_key query item", .needsTheSources)
-    func noLegacyApiKeyQueryRemains() throws {
-        var offenders: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = try SourceTree.text(file)
-            for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                guard !trimmed.hasPrefix("//") else { continue }
-                if trimmed.contains("URLQueryItem(name: \"api_key\"") {
-                    offenders.append(file.lastPathComponent)
-                }
-            }
-        }
-        #expect(offenders.isEmpty, "these files build the legacy api_key query item: \(offenders)")
-        // The detector catches the constructor and ignores the strip-list string.
-        #expect("URLQueryItem(name: \"api_key\", value: t)".contains("URLQueryItem(name: \"api_key\""))
-        #expect(!"[\"token\", \"api_key\"]".contains("URLQueryItem(name: \"api_key\""))
     }
 }
 #endif

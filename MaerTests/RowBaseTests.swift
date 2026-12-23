@@ -33,12 +33,22 @@ struct RowBaseTests {
                 "the precondition: the plan alone does not tell them apart")
     }
 
-    @Test("the start line of the statistics names the base, not only the plan", .needsTheSources)
-    func theStatsStartLineNamesTheBase() throws {
-        let stats = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/ListeningStats.swift"), encoding: .utf8))
-        let line = try #require(stats.split(separator: "\n").first { $0.contains("STATS start:") }, "the start line is gone")
-        #expect(line.contains("base=\\(base.basis"), "the start line names the plan, not the base")
+    /// A start over 37 readable days and one that does not decode. The plan
+    /// stands in the line too; only the base says that rows were seen.
+    @Test("the start line of the statistics names the base, not only the plan")
+    @MainActor
+    func theStatsStartLineNamesTheBase() async throws {
+        let database = OwnDatabase.make()
+        let connection = try database.connection()
+        let days = try await KeyedRowStore<Int>(connection: connection, table: .statsDay)
+        try await days.apply(previous: [:], current: Dictionary(uniqueKeysWithValues: (0..<37).map { ("day-\($0)", 60) }))
+        _ = try await connection.run("INSERT INTO stats_day (key, payload) VALUES (?, ?)",
+                                     [.text("day-bad"), .blob(Data("no number".utf8))])
+        let since = Date()
+        let stats = ListeningStatsStore(carrier: OwnStats.StillCarrier(), database: database)
+        #expect(stats.ownData.secondsPerDay.count == 37, "the precondition: the readable days are read")
+        let lines = try AppLogLines.library(since: since, prefix: "STATS start: days=37 items=0 ")
+        #expect(lines.contains { $0.contains("base=unknown(seen) ") }, "the start line does not name the base: \(lines)")
     }
 
     @Test("Skipped rows make the base unknown, never fresh, and it keeps what was read")

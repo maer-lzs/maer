@@ -52,22 +52,14 @@ struct ImportGuidesTests {
         #expect(ImportGuide.overcast.steps.contains { $0.contains("All data") })
     }
 
-    /// The password sentence is ONE key: the guide carries it as its own
-    /// note sentence, and the sign-in sheet renders the same constant. A
-    /// second wording on either surface would drift.
-    @Test("The Pocket Casts password sentence is a key on both surfaces", .needsTheSources)
-    func pocketCastsPrivacyLineIsShared() throws {
+    @Test("The Pocket Casts guide carries the password sentence the sign-in shows")
+    func pocketCastsPrivacyLineIsShared() {
         #expect(ImportGuide.pocketCasts.notes.contains(ImportGuide.pocketCastsPrivacyLine))
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let sheet = try String(contentsOf: root.appendingPathComponent("Sources/Views/Podcasts/ForeignImportSheet.swift"), encoding: .utf8)
-        #expect(sheet.contains("ImportGuide.pocketCastsPrivacyLine"))
-        #expect(!sheet.contains("are sent to Pocket Casts only"), "the sheet carries its own wording of the sentence")
+        #expect(ImportGuide.allCases.filter { $0.notes.contains(ImportGuide.pocketCastsPrivacyLine) } == [.pocketCasts])
     }
 
-    @Test("The checkmark is measured: only an import that brought something sets it")
+    @Test("The checkmark is measured: only an import that brought something sets it", .ownStores)
     func doneIsMeasured() {
-        ImportGuidesDone._resetForTest()
-        defer { ImportGuidesDone._resetForTest() }
         #expect(!ImportGuidesDone.isDone(.overcast))
         ImportGuidesDone.mark(.opml)
         #expect(ImportGuidesDone.isDone(.overcast))

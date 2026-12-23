@@ -15,7 +15,7 @@ import Testing
 /// the same steps the settings forms take, and through the client the app
 /// builds from what is stored.
 @MainActor
-@Suite(.serialized)
+@Suite(.ownStores)
 struct ServerAddressSwitchTests {
     @Test("a switch is another host, port or path, not the scheme, the spelling or the slash")
     func whatIsASwitch() {
@@ -43,30 +43,19 @@ struct ServerAddressSwitchTests {
         #expect(ServerAddressSwitch.serverKey(of: "https://jf.a.example:8096/Jellyfin/") == "jf.a.example:8096/jellyfin")
     }
 
-    /// The stored Jellyfin values, put back after the witness.
-    private struct JellyfinStand {
-        let url = AppStorageKeys.jellyfinServerURLValue
-        let user = AppStorageKeys.jellyfinUsernameValue
-        let userId = AppStorageKeys.jellyfinUserIdValue
-        let token = AppStorageKeys.jellyfinStoredToken?.reveal() ?? ""
-        let password = AppStorageKeys.jellyfinStoredPassword?.reveal() ?? ""
-        func restore() {
-            AppStorageKeys.jellyfinServerURLValue = url
-            AppStorageKeys.jellyfinUsernameValue = user
-            AppStorageKeys.jellyfinUserIdValue = userId
-            AppStorageKeys.setJellyfinToken(token)
-            AppStorageKeys.setJellyfinPassword(password)
-        }
+    /// The page of Jellyfin stores its fields; gives the password field after.
+    @discardableResult
+    private func saveJellyfin(_ url: String, user: String = "", field: String = "") -> String {
+        JellyfinSourceView.keep(serverURL: url, username: user, password: field)
     }
 
-    /// The steps of the Jellyfin form for a new address: ask, then store;
-    /// gives the field's text after the save.
+    /// The page of Subsonic stores its fields, the user and the password
+    /// after the step of the address.
     @discardableResult
-    private func saveJellyfin(_ url: String, field: String = "") -> String {
-        let kept = JellyfinProvider.passwordAfterAddress(url, typed: field)
-        JellyfinProvider.forgetAccessOnSwitch(to: url)
-        AppStorageKeys.jellyfinServerURLValue = url
-        if !kept.isEmpty { AppStorageKeys.setJellyfinPassword(kept) }
+    private func saveSubsonic(_ url: String, user: String = "", field: String = "") -> String {
+        let kept = SubsonicSourceView.storeAddress(serverURL: url, username: user, password: field).password
+        if !user.isEmpty { AppStorageKeys.subsonicUsernameValue = user }
+        if !kept.isEmpty { AppStorageKeys.setSubsonicPassword(kept) }
         return kept
     }
 
@@ -84,23 +73,77 @@ struct ServerAddressSwitchTests {
                 "the password of the stored user went to the new one")
     }
 
-    @Test("the three forms ask the account rule even without an address in the field, and before they write the user", .needsTheSources)
-    func theFormsAskBeforeTheUserIsWritten() throws {
-        let forms = [("Sources/Views/SubsonicSourceView.swift", "SubsonicProvider.forgetAccessOnSwitch(to: address, user: newUser)", "subsonic"),
-                     ("Sources/Views/JellyfinSourceView.swift", "JellyfinProvider.forgetAccessOnSwitch(to: address, user: newUser)", "jellyfin"),
-                     ("Sources/Views/GPodderSettingsView.swift", "GPodderSync.forgetAccessOnSwitch(to: address, user: newUser, typed: password)", "gpodder")]
-        for (file, ask, family) in forms {
-            let form = try FetchAnswerTests.squeezedSource(file)
-            #expect(form.contains("let address = trimmedURL.isEmpty ? AppStorageKeys.\(family)ServerURLValue : trimmedURL"),
-                    "\(file) asks the rule only with a typed address")
-            let asked = try #require(form.range(of: ask), "\(file) does not ask the rule")
-            let written = try #require(form.range(of: "AppStorageKeys.\(family)UsernameValue = trimmedUser"), "\(file) writes no user")
-            #expect(asked.lowerBound < written.lowerBound, "\(file) writes the user before the rule is asked")
+    /// Written before the rule is asked, the new name would be the stored
+    /// one, and no switch would show.
+    @Test("another user typed with the address field empty: each of the three pages forgets the access before, keeps the address and stores the user")
+    func theFormsAskBeforeTheUserIsWritten() {
+        AppStorageKeys.jellyfinServerURLValue = "https://jf.a.example"
+        AppStorageKeys.jellyfinUsernameValue = "anna"
+        AppStorageKeys.setJellyfinToken("token-anna")
+        AppStorageKeys.setJellyfinPassword("pw-anna")
+        #expect(saveJellyfin("", user: "ben", field: "pw-anna").isEmpty)
+        #expect(AppStorageKeys.jellyfinStoredToken == nil && AppStorageKeys.jellyfinStoredPassword == nil, "Jellyfin keeps the access")
+        #expect(AppStorageKeys.jellyfinServerURLValue == "https://jf.a.example" && AppStorageKeys.jellyfinUsernameValue == "ben")
+
+        AppStorageKeys.subsonicServerURLValue = "https://sub.a.example"
+        AppStorageKeys.subsonicUsernameValue = "anna"
+        AppStorageKeys.setSubsonicPassword("pw-anna")
+        let generation = MusicAccountSwitch.generation
+        #expect(saveSubsonic("", user: "ben", field: "pw-anna").isEmpty)
+        #expect(AppStorageKeys.subsonicStoredPassword == nil, "Subsonic keeps the password")
+        #expect(MusicAccountSwitch.generation == generation + 1, "the pages of the account before stay")
+        #expect(AppStorageKeys.subsonicServerURLValue == "https://sub.a.example")
+
+        AppStorageKeys.gpodderServerURLValue = "https://gp.a.example"
+        AppStorageKeys.gpodderUsernameValue = "anna"
+        AppStorageKeys.setGpodderPassword("pw-anna")
+        AppStorageKeys.set(["https://feed.example/a"], for: AppStorageKeys.gpodderLastSyncedFeeds)
+        #expect(GPodderSettingsView.keep(serverURL: "", username: "ben", password: "pw-anna").password.isEmpty)
+        #expect(AppStorageKeys.gpodderStoredPassword == nil, "gpodder keeps the password")
+        #expect(AppStorageKeys.stringArray(AppStorageKeys.gpodderLastSyncedFeeds) == nil, "gpodder keeps the rounds of the account before")
+        #expect(AppStorageKeys.gpodderServerURLValue == "https://gp.a.example" && AppStorageKeys.gpodderUsernameValue == "ben")
+    }
+
+    /// A server that takes every access; the user behind each is `users`.
+    private func audiobookshelf(users: [String: String]) async throws -> LoopbackServer {
+        try await LoopbackServer.start { request in
+            guard request.path == "/api/me" else { return .answer(.json(#"{"libraries":[]}"#)) }
+            guard let id = users[request.header("Authorization") ?? ""] else { return .answer(.status(404)) }
+            return .answer(.json(#"{"id":"\#(id)"}"#))
         }
     }
 
-    @Test("Audiobookshelf: a failed question about the user is no switch; two identifiers or an answer without an identifier for a known user are one", .needsTheSources)
-    func aFailedAskIsNoSwitch() throws {
+    @Test("Audiobookshelf: a sign-in again whose question about the user fails keeps the noted user; without a note the stored token is asked who it belongs to")
+    func theSignInAsksWhoSignedIn() async throws {
+        func signInAgain(at server: LoopbackServer) async -> Bool {
+            KeychainStore.save(server.url().absoluteString, forKey: KeychainKey.serverURL)
+            KeychainStore.save("old", forKey: KeychainKey.apiToken)
+            let auth = AuthViewModel()
+            auth.loginMode = .token
+            auth.apiToken = "new"
+            await auth.connect()
+            return auth.apiClient.token == "new"
+        }
+        func asked(_ server: LoopbackServer) -> [String?] {
+            server.requests.filter { $0.path == "/api/me" }.map { $0.header("Authorization") }
+        }
+        let silent = try await audiobookshelf(users: [:])
+        defer { silent.stop() }
+        AppStorageKeys.set("u-1", for: AppStorageKeys.absSignedInUser)
+        #expect(await signInAgain(at: silent))
+        #expect(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == "u-1", "a failed ask erases the noted user")
+        #expect(asked(silent) == ["Bearer new"], "a noted user is not asked for again")
+
+        let answering = try await audiobookshelf(users: ["Bearer new": "u-1", "Bearer old": "u-1"])
+        defer { answering.stop() }
+        AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInUser)
+        #expect(await signInAgain(at: answering))
+        #expect(asked(answering) == ["Bearer new", "Bearer old"], "a sign-in without a note does not ask who the stored token belongs to")
+        #expect(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == "u-1")
+    }
+
+    @Test("Audiobookshelf: a failed question about the user is no switch; two identifiers or an answer without an identifier for a known user are one")
+    func aFailedAskIsNoSwitch() {
         typealias Rule = ServerAddressSwitch
         let a = "https://abs.a.example"
         #expect(!Rule.signInSwitches(fromAddress: a, storedUser: "u-1", toAddress: a, answer: .notRead),
@@ -116,13 +159,6 @@ struct ServerAddressSwitchTests {
                 "an unknown stored user counted as another")
         #expect(Rule.signInSwitches(fromAddress: a, storedUser: "u-1", toAddress: "https://abs.b.example", answer: .notRead),
                 "another server is another account, asked or not")
-        let auth = try FetchAnswerTests.squeezedSource("Sources/ViewModels/AuthViewModel.swift")
-        #expect(auth.contains("case .id(let stored) = await Self.userId(of: apiClient, side: \"stored\") { formerUser = stored }"),
-                "a stored sign-in without a noted user does not ask the server with the stored token")
-        #expect(auth.contains("let switched = ServerAddressSwitch.signInSwitches(fromAddress: formerAddress, storedUser: formerUser, toAddress: url.absoluteString, answer: answer)"))
-        #expect(auth.contains("if userId != nil || switched { AppStorageKeys.set(userId, for: AppStorageKeys.absSignedInUser) }"),
-                "a failed ask erases the noted user")
-        #expect(auth.contains("AUTH user id not read side="), "a failed ask for the user passes in silence")
     }
 
     @Test("the waiting positions of a server go when the user switches, those of other servers stay")
@@ -142,8 +178,6 @@ struct ServerAddressSwitchTests {
 
     @Test("Jellyfin: another user at the same address forgets the access, user id and password of the earlier one")
     func anotherUserForgetsTheAccess() {
-        let stand = JellyfinStand()
-        defer { stand.restore() }
         let url = "https://jf-user-\(UUID().uuidString.prefix(6)).example"
         AppStorageKeys.jellyfinServerURLValue = url
         AppStorageKeys.jellyfinUsernameValue = "anna"
@@ -164,15 +198,6 @@ struct ServerAddressSwitchTests {
 
     @Test("gpodder: a new address forgets the password and round state of the stored account, a typed password stays")
     func gpodderForgetsOnAnAddressSwitch() {
-        let url = AppStorageKeys.gpodderServerURLValue, user = AppStorageKeys.gpodderUsernameValue
-        let password = AppStorageKeys.gpodderStoredPassword?.reveal() ?? ""
-        let synced = AppStorageKeys.stringArray(AppStorageKeys.gpodderLastSyncedFeeds)
-        defer {
-            AppStorageKeys.gpodderServerURLValue = url
-            AppStorageKeys.gpodderUsernameValue = user
-            AppStorageKeys.setGpodderPassword(password)
-            AppStorageKeys.set(synced, for: AppStorageKeys.gpodderLastSyncedFeeds)
-        }
         let a = "https://gp-a-\(UUID().uuidString.prefix(6)).example"
         AppStorageKeys.gpodderServerURLValue = a
         AppStorageKeys.gpodderUsernameValue = "anna"
@@ -191,13 +216,6 @@ struct ServerAddressSwitchTests {
 
     @Test("gpodder: the stored password reads back as written, and the configured state follows it")
     func gpodderPasswordReadsBack() {
-        let url = AppStorageKeys.gpodderServerURLValue, user = AppStorageKeys.gpodderUsernameValue
-        let password = KeychainStore.load(forKey: KeychainKey.gpodderPassword)?.reveal() ?? ""
-        defer {
-            AppStorageKeys.gpodderServerURLValue = url
-            AppStorageKeys.gpodderUsernameValue = user
-            AppStorageKeys.setGpodderPassword(password)
-        }
         AppStorageKeys.gpodderServerURLValue = "https://gp-c-\(UUID().uuidString.prefix(6)).example"
         AppStorageKeys.gpodderUsernameValue = "anna"
         AppStorageKeys.setGpodderPassword("pw-anna")
@@ -223,8 +241,6 @@ struct ServerAddressSwitchTests {
 
     @Test("Jellyfin: a new address forgets the password of A, one typed for B stays")
     func aNewJellyfinAddressForgetsThePasswordOfA() {
-        let stand = JellyfinStand()
-        defer { stand.restore() }
         AppStorageKeys.jellyfinServerURLValue = "https://jf.a.example"
         AppStorageKeys.setJellyfinPassword("password-of-a")
         #expect(saveJellyfin("https://jf.b.example", field: "password-of-a").isEmpty, "the field writes the password of A back")
@@ -242,8 +258,6 @@ struct ServerAddressSwitchTests {
 
     @Test("Jellyfin: a new address, no address of the client carries the token of A")
     func aNewJellyfinAddressCarriesNoTokenOfA() throws {
-        let stand = JellyfinStand()
-        defer { stand.restore() }
         AppStorageKeys.jellyfinServerURLValue = "https://jf.a.example"
         AppStorageKeys.jellyfinUsernameValue = "hoerer"
         AppStorageKeys.setJellyfinToken("token-of-a")
@@ -261,8 +275,6 @@ struct ServerAddressSwitchTests {
 
     @Test("Jellyfin: only the scheme differs, the token stays")
     func onlyTheSchemeKeepsTheToken() throws {
-        let stand = JellyfinStand()
-        defer { stand.restore() }
         AppStorageKeys.jellyfinServerURLValue = "http://jf.a.example"
         AppStorageKeys.jellyfinUsernameValue = "hoerer"
         AppStorageKeys.setJellyfinToken("token-of-a")
@@ -276,8 +288,6 @@ struct ServerAddressSwitchTests {
 
     @Test("Jellyfin: the callback of a client of A writes nothing after the switch, at the same server it does")
     func aFormerClientKeepsNothingAfterTheSwitch() throws {
-        let stand = JellyfinStand()
-        defer { stand.restore() }
         AppStorageKeys.jellyfinServerURLValue = "https://jf.a.example"
         AppStorageKeys.jellyfinUsernameValue = "hoerer"
         AppStorageKeys.setJellyfinToken("token-of-a")
@@ -298,29 +308,8 @@ struct ServerAddressSwitchTests {
         #expect(AppStorageKeys.jellyfinStoredToken == "token-of-b" && AppStorageKeys.jellyfinUserIdValue == "user-of-b")
     }
 
-    /// The stored Subsonic values, put back after the witness.
-    private struct SubsonicStand {
-        let url = AppStorageKeys.subsonicServerURLValue
-        let user = AppStorageKeys.subsonicUsernameValue
-        let password = AppStorageKeys.subsonicStoredPassword?.reveal() ?? ""
-        let servers: [String]
-        let modes: [String?]
-        init(servers: [String]) {
-            self.servers = servers
-            modes = servers.map { AppStorageKeys.string("subsonicSignIn.\($0)") }
-        }
-        func restore() {
-            AppStorageKeys.subsonicServerURLValue = url
-            AppStorageKeys.subsonicUsernameValue = user
-            AppStorageKeys.setSubsonicPassword(password)
-            for (server, mode) in zip(servers, modes) { AppStorageKeys.set(mode, for: "subsonicSignIn.\(server)") }
-        }
-    }
-
     @Test("Jellyfin: the stored password and token read back as written, and go when emptied")
     func jellyfinSecretsReadBack() {
-        let stand = JellyfinStand()
-        defer { stand.restore() }
         AppStorageKeys.setJellyfinPassword("pw-hoerer")
         AppStorageKeys.setJellyfinToken("tok-hoerer")
         #expect(KeychainStore.load(forKey: KeychainKey.jellyfinPassword) == Secret("pw-hoerer"))
@@ -336,29 +325,22 @@ struct ServerAddressSwitchTests {
     /// into the app is not asked: a test host may carry one.
     @Test("PodcastIndex: the secret reads back as written, and an old value in the defaults moves into the keychain once")
     func podcastIndexSecretReadsBackAndMoves() {
-        let keptSecret = KeychainStore.load(forKey: KeychainKey.podcastIndexSecret)?.reveal() ?? ""
-        let keptOld = UserDefaults.standard.string(forKey: AppStorageKeys.podcastIndexSecret)
-        defer {
-            AppStorageKeys.setPodcastIndexSecret(keptSecret)
-            UserDefaults.standard.set(keptOld, forKey: AppStorageKeys.podcastIndexSecret)
-        }
+        AppStorageKeys.set("pi-before", for: AppStorageKeys.podcastIndexSecret)
         AppStorageKeys.setPodcastIndexSecret("pi-written")
         #expect(KeychainStore.load(forKey: KeychainKey.podcastIndexSecret) == Secret("pi-written"))
-        #expect(UserDefaults.standard.string(forKey: AppStorageKeys.podcastIndexSecret) == nil)
+        #expect(AppStorageKeys.string(AppStorageKeys.podcastIndexSecret) == nil, "the old value stays beside the new one")
 
         AppStorageKeys.setPodcastIndexSecret("")
-        UserDefaults.standard.set("pi-old", forKey: AppStorageKeys.podcastIndexSecret)
+        AppStorageKeys.set("pi-old", for: AppStorageKeys.podcastIndexSecret)
         // Read through the effective secret: `podcastIndexConfigured` asks the
         // key first and, without one on the test host, never reads the secret.
         _ = AppStorageKeys.podcastIndexEffectiveSecret
         #expect(KeychainStore.load(forKey: KeychainKey.podcastIndexSecret) == Secret("pi-old"), "the old value did not move")
-        #expect(UserDefaults.standard.string(forKey: AppStorageKeys.podcastIndexSecret) == nil, "the old value stayed in the defaults")
+        #expect(AppStorageKeys.string(AppStorageKeys.podcastIndexSecret) == nil, "the old value stayed in the settings")
     }
 
     @Test("Subsonic: the stored password reads back as written, and the configured state follows it")
     func subsonicPasswordReadsBack() {
-        let stand = SubsonicStand(servers: [])
-        defer { stand.restore() }
         AppStorageKeys.subsonicServerURLValue = "https://sub-c-\(UUID().uuidString.prefix(6).lowercased()).example/sub"
         AppStorageKeys.subsonicUsernameValue = "hoerer"
         AppStorageKeys.setSubsonicPassword("pw-hoerer")
@@ -377,8 +359,6 @@ struct ServerAddressSwitchTests {
     func subsonicWithoutAPasswordAsksAsToday() throws {
         let run = UUID().uuidString.prefix(6).lowercased()
         let server = "nopw-\(run).example/sub"
-        let stand = SubsonicStand(servers: [server])
-        defer { stand.restore() }
         AppStorageKeys.subsonicServerURLValue = "https://\(server)"
         AppStorageKeys.subsonicUsernameValue = "hoerer"
         AppStorageKeys.setSubsonicPassword("")
@@ -408,8 +388,6 @@ struct ServerAddressSwitchTests {
     func aNewSubsonicAddressCarriesNoKeyOfA() throws {
         let run = UUID().uuidString.prefix(6).lowercased()
         let serverA = "a-\(run).example/sub", serverB = "b-\(run).example/sub"
-        let stand = SubsonicStand(servers: [serverA, serverB])
-        defer { stand.restore() }
         AppStorageKeys.subsonicServerURLValue = "https://\(serverA)"
         AppStorageKeys.subsonicUsernameValue = "hoerer"
         AppStorageKeys.setSubsonicPassword("key-of-a")
@@ -421,9 +399,7 @@ struct ServerAddressSwitchTests {
         #expect(before.absoluteString.contains("key-of-a"), "the precondition: A signs in with its key")
 
         // The form: the field is filled with the stored key, then saved.
-        let kept = SubsonicProvider.passwordAfterAddress("https://\(serverB)", typed: "key-of-a")
-        AppStorageKeys.subsonicServerURLValue = "https://\(serverB)"
-        if !kept.isEmpty { AppStorageKeys.setSubsonicPassword(kept) }
+        let kept = saveSubsonic("https://\(serverB)", field: "key-of-a")
         #expect(kept.isEmpty, "the field writes the key of A back")
         #expect(AppStorageKeys.subsonicStoredPassword == nil, "the key of A is still stored")
         let url = SubsonicProvider.storedClient()?.mediaURL("stream", ["id": "x"])
@@ -439,8 +415,6 @@ struct ServerAddressSwitchTests {
     func aTokenServerForgetsThePasswordOfA() {
         let run = UUID().uuidString.prefix(6).lowercased()
         let serverA = "a-\(run).example/sub"
-        let stand = SubsonicStand(servers: [serverA])
-        defer { stand.restore() }
         AppStorageKeys.subsonicServerURLValue = "https://\(serverA)"
         AppStorageKeys.setSubsonicPassword("password-of-a")
         AppStorageKeys.set(nil, for: "subsonicSignIn.\(serverA)")
@@ -453,28 +427,6 @@ struct ServerAddressSwitchTests {
         #expect(SubsonicProvider.passwordAfterAddress("http://\(serverA)", typed: "password-of-a").isEmpty,
                 "an address without encryption writes the password of A back")
         #expect(AppStorageKeys.subsonicStoredPassword == nil, "the password of A would travel without encryption")
-    }
-
-    @Test("both forms and the Quick Connect sign-in ask the rule before they write an address, and only they write one", .needsTheSources)
-    func bothFormsAskBeforeTheyWrite() throws {
-        let quickConnect = try FetchAnswerTests.squeezedSource("Sources/Providers/JellyfinProvider.swift")
-        #expect(quickConnect.contains("keep(signed.userName) storeToken(signed.token)"),
-                "the Quick Connect sign-in keeps its token before the account went the one way")
-        let jellyfin = try FetchAnswerTests.squeezedSource("Sources/Views/JellyfinSourceView.swift")
-        #expect(jellyfin.contains("JellyfinProvider.finishQuickConnect(client: client, secret: start.secret) { user in Self.keep(serverURL: address, username: user, password: \"\") }"),
-                "the Quick Connect sign-in stores its account past the page's one way")
-        #expect(jellyfin.contains("password = JellyfinProvider.passwordAfterAddress(address, user: newUser, typed: password) JellyfinProvider.forgetAccessOnSwitch(to: address, user: newUser) if !trimmedURL.isEmpty { AppStorageKeys.jellyfinServerURLValue = trimmedURL }"))
-        let subsonic = try FetchAnswerTests.squeezedSource("Sources/Views/SubsonicSourceView.swift")
-        #expect(subsonic.contains("password = SubsonicProvider.passwordAfterAddress(address, user: newUser, typed: password) SubsonicProvider.forgetAccessOnSwitch(to: address, user: newUser) if !trimmedURL.isEmpty { AppStorageKeys.subsonicServerURLValue = trimmedURL }"))
-        var writers: [String] = []
-        for (file, text) in ProjectFileIntegrityTests.sourceTexts() where file != "UITestSeed.swift" {
-            let squeezed = FetchAnswerTests.squeezed(text)
-            if squeezed.contains("jellyfinServerURLValue =") || squeezed.contains("subsonicServerURLValue =") {
-                writers.append(file)
-            }
-        }
-        #expect(writers.sorted() == ["JellyfinSourceView.swift", "SubsonicSourceView.swift"],
-                "another writer of an address: \(writers)")
     }
 }
 #endif

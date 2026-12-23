@@ -129,16 +129,6 @@ struct MaerSyncRefusalRingTests {
         #expect(page.heard.last == false, "the page did not hear the end of the rest: \(page.heard)")
     }
 
-    @Test("Fence: the rests are written only where a change rings the page", .needsTheSources)
-    func theRestsRingInOnePlace() throws {
-        let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"))
-        let declaration = try #require(source.range(of: "private var rests: [String: MaerSyncRest] = [:]"),
-                                       "the declaration of the rests")
-        let after = source[declaration.upperBound...].prefix(200)
-        #expect(after.contains("didSet") && after.contains("onRefusalChange?()"),
-                "a change of the rests does not ring the page")
-    }
-
     // MARK: - What must keep working
 
     @Test("the refusal of a shrink rings, and the page reads that it tries again")

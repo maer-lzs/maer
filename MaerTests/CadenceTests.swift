@@ -11,6 +11,7 @@ import Foundation
 /// The cadence of the ten-second loop and of the widget, counted per hour
 /// from the rules the loop asks (place 4).
 @MainActor
+@Suite(.ownStores, .ownWidgetFiles)
 struct CadenceTests {
 
     /// What the loop asks for in one hour, by path: its wake-ups, the
@@ -115,32 +116,36 @@ struct CadenceTests {
         #expect(snapshot.shown(at: Date()) == .init(fraction: 0.25, remainingText: "1 h"))
     }
 
-    /// The tick does not reload the widget; a jump and a change of rate,
-    /// which move what the widget runs on from, do.
-    @Test("the tick does not reload the widget; a jump and a new rate write the snapshot", .needsAudio)
+    /// The tick keeps the place on the device again and again, and does not
+    /// reload the widget; a jump and a change of rate, which move what the
+    /// widget runs on from, do.
+    @Test("the tick keeps the place every five seconds and does not reload the widget; a jump and a new rate write the snapshot", .needsAudio)
     func onlyStateChangesWriteTheWidget() async throws {
-        let ticks = TickWorkTests()
-        let file = try ticks.tone(seconds: 12)
+        let file = try TickWorkTests().tone(seconds: 30)
         defer { try? FileManager.default.removeItem(at: file) }
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: false),
                                     localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { model.stop() }
+        #expect(model.localSaveSeconds == 5, "a crash loses more than five seconds of the place")
+        model.localSaveSeconds = 1
+        model.answerInOwnSettings()
         let id = "cadence-\(UUID().uuidString)"
-        await model.load(item: TrackFileSizeTests.book(id, path: file.path, size: 1, seconds: 12))
+        func kept() -> Double { ListeningStore.backup(id)?.first ?? 0 }
+        await model.load(item: TrackFileSizeTests.book(id, path: file.path, size: 1, seconds: 30))
         model.play()
-        await ticks.waitFor { model.currentTime >= 1 }
+        await eventually("the tick kept the place") { kept() > 0 }
         let afterPlay = model.widgetWrites
-        // The tick's local save comes every five seconds and carried the
-        // widget's write: the witness waits for that save itself, not for
-        // a time, and the widget must not be written there.
-        let before = ListeningStore.backup(id)
-        await ticks.waitFor({ ListeningStore.backup(id) != before }, seconds: 12)
-        try #require(ListeningStore.backup(id) != before, "the precondition: the tick saved locally")
+        // Three saves, so more than the first one is seen.
+        for _ in 0..<2 {
+            let before = kept()
+            await eventually("the tick kept the place again") { kept() > before }
+        }
+        #expect(abs(kept() - model.currentTime) < 3, "the place kept is \(kept()), the player is at \(model.currentTime)")
         #expect(model.widgetWrites == afterPlay, "the tick wrote the widget")
         await model.seek(to: 5)
         #expect(model.widgetWrites == afterPlay + 1, "a jump writes the widget")
         model.setPlaybackRate(1.5)
         #expect(model.widgetWrites == afterPlay + 2, "a new rate writes the widget")
-        model.stop()
     }
 }
 #endif

@@ -13,7 +13,7 @@ import Combine
 /// shared state and the auto-download's half minute, and no rule reaches
 /// the queue or the context.
 @MainActor
-@Suite(.serialized)
+@Suite(.ownStores)
 struct RoutinePlaybackTests {
     private static let feedURL = "https://feeds.example/routine.xml"
     private static var key: String { PodcastIdentity.feedKey(feedURL) }
@@ -76,7 +76,6 @@ struct RoutinePlaybackTests {
 
         // The live judgement is the shared one: a mark only in the
         // listening store, read through `podcastPlayState`, moves the rule.
-        defer { ListeningStore.clearBackup(Self.id(1)) }
         ListeningStore.store(Self.id(1), entry: [ProgressMark.playedSentinel, Date().timeIntervalSince1970])
         #expect(Self.picks(next, state: { podcastPlayState(for: $0) }) == [Self.id(2)])
     }
@@ -208,18 +207,10 @@ struct RoutinePlaybackTests {
         }
     }
 
-    /// The page shows the answer of the moment: it observes each source the
-    /// answer reads, holds it once per pass, and every source tells.
-    @Test("the page of a list observes each source of the answer, and each source reports in", .needsTheSources)
-    func thePageObservesEverySource() throws {
-        let pages = try FetchAnswerTests.squeezedSource("Sources/Views/Music/MusicLibraryPages.swift")
-        let page = try #require(pages.range(of: "struct MaerPlaylistPage: View {")).upperBound
-        let body = String(pages[page...].prefix(4000))
-        #expect(body.contains("@ObservedObject private var store = MaerPlaylists.shared"))
-        #expect(body.contains("@ObservedObject private var answerSources = RoutineAnswerSources.shared"))
-        #expect(body.components(separatedBy: "RoutinePlayback.held(").count == 2, "held once per pass")
-        #expect(body.contains("if let line = held?.lines[id] { RoutineRuleRow(line: line,"), "a rule shows its line")
-
+    /// The page observes one object (`MusicDoorFenceTests`); each source the
+    /// answer reads tells it.
+    @Test("each source of the answer moves the one object the page of a list observes")
+    func thePageObservesEverySource() {
         // Each source reaches the one object the page observes.
         final class Counter { var changes = 0 }
         let counter = Counter()
@@ -231,12 +222,6 @@ struct RoutinePlaybackTests {
         NetworkMonitor.shared.objectWillChange.send()
         #expect(counter.changes == 3, "the network")
         withExtendedLifetime(watching) {}
-        // Marks adopted from another device and new episodes both move the
-        // listening revision the page observes.
-        let state = try FetchAnswerTests.squeezedSource("Sources/Views/Podcasts/PodcastPlayState.swift")
-        #expect(state.contains("ListeningRevision.shared.bump(\"podcast store reload\")"))
-        let subscriptions = try FetchAnswerTests.squeezedSource("Sources/Providers/PodcastSubscriptions.swift")
-        #expect(subscriptions.contains("ListeningRevision.shared.bump(\"subscriptions\")"))
     }
 
     @Test("the rule in words is stated by the reading device, from the kind in the id")
@@ -250,58 +235,6 @@ struct RoutinePlaybackTests {
         let picked = show.episodes.map { podcastLibraryItem(show: show, episode: $0) }
         #expect(RoutineWords.answer(.play(picked)) == [picked[0].title, picked[1].title].formatted(.list(type: .and)))
         #expect(picked[0].title == "Folge 1", "the precondition: an episode names itself")
-    }
-
-    /// Both play buttons of a list, the shortcut's request and Siri's play
-    /// start through the one door, and the door hands the first place's
-    /// resume to `playInOrder`.
-    @Test("both play buttons of a list start through RoutinePlayback.start, and the start passes the resuming on", .needsTheSources)
-    func bothButtonsStartThroughTheOneDoor() throws {
-        var starts: [String: Int] = [:]
-        var bare: [String] = []
-        for file in ProjectFileIntegrityTests.sourceTexts() {
-            let code = SyncContractFenceTests.stripped(file.text)
-            let count = code.components(separatedBy: "RoutinePlayback.start(").count - 1
-            if count > 0 { starts[file.name] = count }
-            if !["RoutineRule.swift", "RoutinePlayback.swift"].contains(file.name), code.contains("RoutineRule(id:") || code.contains("RoutineRule.init(id:") {
-                bare.append(file.name)
-            }
-        }
-        // The car starts a list in one place (`startList`), which the row of
-        // a routine or a mixed list, its cover on Start and the cover of a
-        // device list in the music tab call with the list's id. A podcast
-        // folder starts from its tile in the row and on the page of all
-        // folders, and from its page, in order and shuffled.
-        #expect(starts == ["PlaylistCard.swift": 1, "MusicLibraryPages.swift": 1, "LibraryView.swift": 1, "AppShortcuts.swift": 1,
-                           "CarPlaySceneDelegate.swift": 1, "PodcastFolderViews.swift": 4])
-        #expect(bare.isEmpty, "a rule is read for playback in one place: \(bare)")
-        let door = try FetchAnswerTests.squeezedSource("Sources/Providers/RoutinePlayback.swift")
-        #expect(door.contains("resuming: start.fromRule)"))
-        // Every way to shuffle a Mär playlist carries the rule picks to
-        // `playInOrder`, and `playInOrder` asks the one decision.
-        let card = try FetchAnswerTests.squeezedSource("Sources/Views/Music/PlaylistCard.swift")
-        #expect(card.contains("await ShufflePlayButton.start(pool: source.shuffleDraw, isOnline: isOnline, coordinator: playerCoordinator, contextSource: source.title)"),
-                "the corner starts through the button's door, so an empty draw says why")
-        #expect(!card.contains("playerCoordinator.shufflePlay("), "the corner passes the door again")
-        #expect(card.contains("let start = RoutinePlayback.held(list, in: store).start let pool = ShufflePool.of(start.items, resuming: start.fromRule)"))
-        let page = try FetchAnswerTests.squeezedSource("Sources/Views/Music/MusicLibraryPages.swift")
-        #expect(page.contains("{ .of(playable, resuming: start.fromRule) }"))
-        let button = try FetchAnswerTests.squeezedSource("Sources/Views/Music/ShufflePlayButton.swift")
-        #expect(button.contains("if case .songs(let items, let resuming) = drawn { await coordinator.shufflePlay(items: items, contextSource: contextSource, resuming: resuming)"))
-        let coordinator = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerCoordinator.swift")
-        #expect(coordinator.contains("contextSource: contextSource ?? String(localized: \"Shuffle\"), resuming: resuming)"))
-        #expect(coordinator.contains("await open(item: first, restart: Self.restartsFirst(items, resuming: resuming), preservesContext: true)"))
-        // The shortcut is the third caller; it reads the answer, the buttons
-        // leave it.
-        #expect(door.contains("@discardableResult static func start("))
-        #expect(door.contains("return !start.items.isEmpty"))
-        // Only the start writes why a rule picks nothing; the page asks the
-        // answer on every pass.
-        #expect(door.contains("logAbsence(rule, said) return said.items"))
-        let answer = door.components(separatedBy: "static func answer(_ rule: RoutineRule, in show: PodcastShow?, online: Bool, state:").dropFirst().first?
-            .components(separatedBy: "static func logAbsence").first ?? ""
-        #expect(!answer.isEmpty, "the finder must still find the answer")
-        #expect(!answer.contains("Logger"), "the answer writes no line")
     }
 
     // MARK: - Adding
@@ -351,27 +284,6 @@ struct RoutinePlaybackTests {
                 "an episode is no rule")
     }
 
-    /// The show page offers the rules of a followed feed through the one
-    /// playlist action, the offer follows a successful add only, and only
-    /// its button switches the downloads on.
-    @Test("the page of a followed show offers the rules through the one action, and only the answer switches on the auto-download", .needsTheSources)
-    func theShowPageOffersTheRules() throws {
-        let page = try FetchAnswerTests.squeezedSource("Sources/Views/Podcasts/PodcastShowView.swift")
-        #expect(page.contains("private var routineShow: PodcastShow? { PodcastFolder.fileable(storedShow) }"))
-        #expect(page.contains("if let show = routineShow { Menu { ForEach(RoutineRule.offered(feedKey:"))
-        #expect(page.contains("AddToPlaylistButton(itemId: rule.id, knownTitles: [rule.id: show.title], label: RoutineWords.rule(rule.kind))"))
-        let sheet = try FetchAnswerTests.squeezedSource("Sources/Views/Music/AddToPlaylistSheet.swift")
-        #expect(sheet.contains("if outcome == .added { offeringAutoDownload = RoutinePlayback.autoDownloadOffer(for: expanded.ids) }"))
-        var switching: [String: Int] = [:]
-        for file in ProjectFileIntegrityTests.sourceTexts() {
-            let count = SyncContractFenceTests.stripped(file.text).components(separatedBy: "PodcastAutoDownload.setEnabled(").count - 1
-            if count > 0 { switching[file.name] = count }
-        }
-        #expect(switching == ["PodcastGeneralSettings.swift": 1, "AddToPlaylistSheet.swift": 1])
-        // The button switches the show on first; after a rule "next" it sets the direction too.
-        #expect(sheet.contains("Button(\"Download Automatically\") { PodcastAutoDownload.setEnabled(show.id, true)"))
-    }
-
     // MARK: - Where a routine stands
 
     @Test("a list with a rule is a routine, also with a rule this build does not read")
@@ -385,27 +297,14 @@ struct RoutinePlaybackTests {
         #expect(!list([]).isRoutine)
     }
 
-    /// Routines stand on Start and nowhere in the Music tab: its row and
-    /// its deck read the device lists through the one rule of the home.
-    @Test("Routines appear on Start and not in the Music tab, neither in the row nor in the count", .needsTheSources)
-    func routinesStandOnStartOnly() throws {
-        let music = try FetchAnswerTests.squeezedSource("Sources/Views/Music/MusicView.swift")
-        #expect(music.contains("private var musicLists: [MaerPlaylists.Playlist] { maerPlaylists.playlists.filter { $0.home == .music } }"))
-        #expect(music.components(separatedBy: "maerPlaylists.playlists").count - 1 == 1, "every reader goes through musicLists")
-        // The playlist row is built where the tab and the car ask it, from
-        // the lists whose home is music.
-        #expect(music.contains("SharedRows.musicPlaylists(server: sortedPlaylists, router: router)"))
-        #expect(try FetchAnswerTests.squeezedSource("Sources/ViewModels/SharedRows.swift")
-            .contains("let device = playlists(at: .music).map"))
-        #expect(music.contains("count: vm.playlists.count + musicLists.count"))
-        #expect(PlaylistHome.of(kinds: [.music], isRoutine: true) == .start, "a routine stands on Start whatever it holds")
-        let home = try FetchAnswerTests.squeezedSource("Sources/Views/HomeView.swift")
-        #expect(home.contains("private var routinesSection: some View { PlaylistHomeSection(home: .start, playerCoordinator: playerCoordinator) }"))
-        // Only the section observes the lists; Start's root does not redraw for them.
-        #expect(!home.contains("MaerPlaylists.shared"), "Start observes the lists itself")
-        let list = try FetchAnswerTests.squeezedSource("Sources/Views/Music/PlaylistNameList.swift")
-        let section = list.components(separatedBy: "struct PlaylistHomeSection: View {").dropFirst().first ?? ""
-        #expect(section.contains("@ObservedObject private var maerPlaylists = MaerPlaylists.shared"))
+    /// The music tab and the car read the lists whose home is music, Start
+    /// those of its own (`MusicDoorFenceTests`, `PlaylistSurfaceFenceTests`).
+    @Test("a routine stands on Start whatever it holds")
+    func routinesStandOnStartOnly() {
+        let kinds: [MediaType?] = [.music, .podcasts, .audiobooks, .radio, nil]
+        for kind in kinds { #expect(PlaylistHome.of(kinds: [kind], isRoutine: true) == .start, "\(String(describing: kind))") }
+        #expect(PlaylistHome.of(kinds: kinds, isRoutine: true) == .start)
+        #expect(PlaylistHome.of(kinds: [], isRoutine: true) == .start)
     }
 
     // MARK: - The shortcut
@@ -427,25 +326,19 @@ struct RoutinePlaybackTests {
     /// A request that comes before the lists are read waits and says
     /// nothing; when the list arrives it starts. Only a read store that
     /// lacks the list says so.
-    @Test("a request before the lists are read waits quietly and starts afterwards, after reading an unknown one is missing with a sentence", .needsTheSources)
-    func aRequestBeforeTheListsWaits() throws {
+    @Test("a request before the lists are read waits quietly and starts afterwards, after reading an unknown one is missing")
+    func aRequestBeforeTheListsWaits() {
         let morning = MaerPlaylists.Playlist(id: "a", name: "Morgens", updatedAt: 0, itemIds: ["rule:newest:aaaa"])
         #expect(RoutinePlayback.request("a", in: [], complete: false) == .wait)
         #expect(RoutinePlayback.request("a", in: [morning], complete: false) == .start(morning))
         #expect(RoutinePlayback.request("a", in: [morning], complete: true) == .start(morning))
         #expect(RoutinePlayback.request("x", in: [morning], complete: true) == .missing)
-        let root = try FetchAnswerTests.squeezedSource("Sources/Views/LibraryView.swift")
-        #expect(root.contains("switch RoutinePlayback.request(id, in: lists.playlists, complete: !lists.startIncomplete) { case .wait: Logger.library.notice("),
-                "waiting keeps the request, says nothing and writes its line")
-        #expect(root.contains(".onReceive(routineLists.$playlists.dropFirst()) { _ in guard ResumeRequest.pendingRoutineId != nil else { return }"),
-                "the waiting request goes on when the lists arrive")
-        #expect(root.contains("if !(await RoutinePlayback.start(list, in: lists, on: playerCoordinator)) { routineRequestFailed("))
     }
 
     /// A waiting routine request has an end: a later request takes its
     /// place, and leaving the foreground ends it, each with its line.
-    @Test("a waiting request of a routine ends at a later request and when the app leaves the foreground", .needsTheSources)
-    func aWaitingRoutineRequestHasAnEnd() throws {
+    @Test("a waiting request of a routine ends at a later request and when it is told to")
+    func aWaitingRoutineRequestHasAnEnd() {
         typealias Row = (routine: String?, pending: Bool, item: String?, want: ResumeRequest.Order)
         let rows: [Row] = [
             ("r", false, nil, .routine("r")),
@@ -458,20 +351,12 @@ struct RoutinePlaybackTests {
         for row in rows {
             #expect(ResumeRequest.order(routineId: row.routine, pending: row.pending, itemId: row.item) == row.want, "\(row)")
         }
-        let root = try FetchAnswerTests.squeezedSource("Sources/Views/LibraryView.swift")
-        #expect(root.contains("switch ResumeRequest.order(routineId: ResumeRequest.pendingRoutineId, pending: ResumeRequest.pending, itemId: ResumeRequest.pendingItemId) { case .routine(let id): await handlePendingRoutine(id) return case .nothing: return case .resume(let endsRoutine): if endsRoutine { ResumeRequest.endRoutineWait("),
-                "a request beside the routine's came later and is carried out")
-        #expect(root.contains("if newPhase == .background { updateQuickActions() ResumeRequest.endRoutineWait("),
-                "leaving the foreground ends the wait")
-        let intents = try FetchAnswerTests.squeezedSource("Sources/AppShortcuts.swift")
-        #expect(intents.contains("ResumeRequest.pending = false ResumeRequest.pendingItemId = nil ResumeRequest.pendingRoutineId = routine.id"),
-                "the routine's request clears the older ones, so one beside it is later")
-        #expect(intents.contains("if let standing = ResumeRequest.standing(routineId: ResumeRequest.pendingRoutineId, pending: ResumeRequest.pending, itemId: ResumeRequest.pendingItemId) { Logger.library.notice("),
-                "a request that gives way leaves its line")
         #expect(ResumeRequest.standing(routineId: nil, pending: false, itemId: nil) == nil)
         #expect(ResumeRequest.standing(routineId: "r", pending: true, itemId: "t") == "routine r, title, continue")
-        let request = try FetchAnswerTests.squeezedSource("Sources/MaerApp.swift")
-        #expect(request.contains("guard let id = pendingRoutineId else { return } pendingRoutineId = nil Logger.library.notice("))
+        // Set and ended without a wait between, so the app's root never sees it.
+        ResumeRequest.pendingRoutineId = "r"
+        ResumeRequest.endRoutineWait("witness")
+        #expect(ResumeRequest.pendingRoutineId == nil)
     }
 
     @Test("the shortcuts learn the routines only when one comes, goes or changes its name")

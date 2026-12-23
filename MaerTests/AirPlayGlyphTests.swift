@@ -4,30 +4,57 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 #if canImport(Testing)
-import AVFoundation
-import Foundation
+import AVKit
+import SwiftUI
 import Testing
+import UIKit
 @testable import Maer
 
 /// The AirPlay mark of the mini player wears the bar's own foreground, as
 /// the pause beside it does: SwiftUI draws it, so the glass under the bar
 /// adapts it; the system's route picker lies over it unseen and takes the
-/// tap. It keeps no colour of its own for a route in use: the device's
-/// picture showed the accent of an active route on dark glass.
+/// tap. It keeps no colour of its own for a route in use: the accent of an
+/// active route is nearly lost on dark glass.
+@MainActor
 struct AirPlayGlyphTests {
-    @Test("Fence: the mini player draws the AirPlay mark in its own foreground and lets the picker take the tap unseen", .needsTheSources)
-    func miniBarDrawsIt() throws {
-        let bar = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Views/MiniPlayerBar.swift"), encoding: .utf8))
-        let button = bar.components(separatedBy: "private var airPlayButton: some View {").dropFirst().first?
-            .components(separatedBy: "private var playButton").first ?? ""
-        #expect(button.contains("Image(systemName: \"airplay.audio\")"))
-        // No colour of its own for a route in use: the device's picture
-        // showed the accent of an active route, nearly lost on dark glass.
-        #expect(button.contains(".foregroundStyle(.primary)"))
-        #expect(!button.contains("AppTheme.accent") && !button.contains("routeActive"), "the mark keeps a colour of its own for a route in use")
-        #expect(button.contains("AirPlayButton(tintColor: .clear)"), "the picker still draws the mark in its own colour")
-        #expect(!button.contains("tintColor: .label"))
+    private static let size = CGSize(width: 44, height: 48)
+
+    @Test("the picker lies over the whole mark and draws nothing, with and without a route in use")
+    func thePickerIsUnseen() async throws {
+        let mark = MiniPlayerBar.airPlayMark(glyph: .title2, height: Self.size.height)
+        try await DrawnSurface.inWindow(mark, size: Self.size) { window in
+            await eventually("the picker stands in the window") {
+                window.layoutIfNeeded()
+                return !DrawnSurface.views(AVRoutePickerView.self, in: window).isEmpty
+            }
+            let picker = try #require(DrawnSurface.views(AVRoutePickerView.self, in: window).first)
+            #expect(picker.tintColor.cgColor.alpha == 0, "the picker draws the mark in a colour of its own")
+            #expect(picker.activeTintColor?.cgColor.alpha == 0, "a route in use shows in a colour of its own")
+            // The system may lay it out a little taller than the mark.
+            #expect(picker.bounds.width >= Self.size.width && picker.bounds.height >= Self.size.height, "the tap misses the picker: \(picker.bounds.size)")
+        }
+    }
+
+    @Test("the mark is drawn in the primary colour of the appearance", arguments: [UIUserInterfaceStyle.light, .dark])
+    func theMarkWearsTheForeground(style: UIUserInterfaceStyle) async throws {
+        // The window is as small as the mark: the safe area of the screen
+        // would push the mark out of it.
+        let mark = MiniPlayerBar.airPlayMark(glyph: .title2, height: Self.size.height).ignoresSafeArea()
+        try await DrawnSurface.inWindow(mark, size: Self.size, style: style) { window in
+            // A window shows its first picture a moment after it stands.
+            await eventually("the mark is drawn") {
+                (try? DrawnSurface.pixels(window).all.map(\.brightest)).map { Set($0).count > 1 } ?? false
+            }
+            let drawn = try DrawnSurface.pixels(window).all
+            let ink = drawn.map(\.brightest)
+            if style == .dark {
+                #expect((ink.max() ?? 0) > 225, "no white mark in the dark appearance")
+            } else {
+                #expect((ink.min() ?? 255) < 30, "no black mark in the light appearance")
+            }
+            let widest = drawn.map(\.spread).max() ?? 255
+            #expect(widest < 12, "the mark has a colour of its own")
+        }
     }
 }
 #endif

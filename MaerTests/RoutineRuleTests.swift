@@ -100,15 +100,22 @@ struct RoutineRuleTests {
     }
 
     /// The order "next" reads is the auto-download's own, with the judgement
-    /// handed in: no second function that would answer "where does the
-    /// listener stand" differently.
-    @Test("next asks PodcastAutoDownloadRules.nextInOrder, no second order", .needsTheSources)
+    /// handed in, so both answer "where does the listener stand" alike.
+    @Test("next picks what the automatic download in order picks first")
     func nextAsksTheOneOrder() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/RoutineRule.swift"), encoding: .utf8))
-        #expect(code.components(separatedBy: "PodcastAutoDownloadRules.nextInOrder(").count - 1 == 1)
-        for own in ["anchorIndex", "runGap", ".sorted"] {
-            #expect(!code.contains(own), "the routine builds an order of its own: \(own)")
+        let rule = try #require(RoutineRule(kind: .next(count: 3), feedKey: "aaaa"))
+        // Every mix of heard, begun and unheard over five episodes, given
+        // out of order.
+        for mix in 0..<243 {
+            let marks = (0..<5).map { index in (mix / [1, 3, 9, 27, 81][index]) % 3 }
+            let episodes = [3, 1, 5, 2, 4].map { number in
+                RoutineRule.Episode(guid: "e\(number)", pubDate: Double(number), isPlayed: marks[number - 1] == 1,
+                                    isStarted: marks[number - 1] == 2, isDownloaded: false)
+            }
+            func has(_ mark: Int) -> (String) -> Bool { { guid in marks[(Int(guid.dropFirst()) ?? 1) - 1] == mark } }
+            let first = PodcastAutoDownloadRules.nextInOrder(episodes.map { .init(guid: $0.guid, pubDate: $0.pubDate) },
+                                                             isPlayed: has(1), isStarted: has(2), isDownloaded: { _ in false }, limit: 3)
+            #expect(rule.resolve(episodes, online: true) == (first.isEmpty ? .absent(.nothingNext) : .play(first)), "\(marks)")
         }
     }
 
@@ -141,7 +148,6 @@ struct RoutineRuleTests {
 /// Adding keeps one rule per show; two devices can still each add one to
 /// the same list. The merge keeps the newer side's and settles there.
 @MainActor
-@Suite(.serialized)
 struct RoutineMergeTests {
     private final class RecordingCarrier: PlaylistCarrier {
         var name: String { "recording" }
@@ -159,20 +165,17 @@ struct RoutineMergeTests {
 
     @Test("two devices with a different rule each for the same show settle on one, that of the newer side, afterwards over five rounds no write")
     func twoRulesOfOneShowSettleOnOne() throws {
-        let restore = SyncSwitchProbe.armOn()
-        defer { restore() }
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("routine-merge-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
+        let folder = try OwnFolder()
+        let settings = [OwnDefaults(), OwnDefaults()]
+        defer { folder.remove(); settings.forEach { $0.remove() } }
         let carrier = RecordingCarrier()
-        func device(_ name: String) -> (store: MaerPlaylists, runner: MaerPlaylistCloudSync) {
-            let store = MaerPlaylists(database: MaerDatabase(path: directory.appendingPathComponent("\(name).sqlite").path))
+        func device(_ name: String, _ own: OwnDefaults) -> (store: MaerPlaylists, runner: MaerPlaylistCloudSync) {
+            let store = MaerPlaylists(database: folder.database("\(name).sqlite"), defaults: own.defaults)
             return (store, MaerPlaylistCloudSync(carrier: carrier, playlists: store, itemIdMap: { $0 },
-                                                 deviceName: { name }, idFormSettled: { true }))
+                                                 deviceName: { name }, idFormSettled: { true }, syncEnabled: { true }))
         }
-        let a = device("Geraet-A")
-        let b = device("Geraet-B")
+        let a = device("Geraet-A", settings[0])
+        let b = device("Geraet-B", settings[1])
         let list = a.store.create(name: "Morgens")
         _ = a.store.add(itemId: "rss:f:e1", to: list.id)
         a.runner.reconcile()

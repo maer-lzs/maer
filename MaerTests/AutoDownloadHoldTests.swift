@@ -152,18 +152,25 @@ struct AutoDownloadHoldTests {
         #expect(cloud.writes == 0, "settled: two more rounds on both devices write nothing")
     }
 
-    @Test("the automation runs only over shows that are on on this device, and on asks only the device values", .needsTheSources)
-    func offNeverLoads() throws {
-        let helpers = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Podcasts/PodcastHelpers.swift"), encoding: .utf8))
-        let run = try #require(functionBody(of: "wifi: () async -> Bool = { await NetworkStatus.isOnWiFi() }) async {", in: helpers))
-        #expect(run.contains("for show in shows where isEnabled(show.id) {"))
-        #expect(run.components(separatedBy: "dm.download(").count - 1 == 1, "one download site, inside the loop over enabled shows")
-        let stored = try #require(functionBody(of: "static func storedEnabled(", in: helpers))
-        #expect(!stored.contains("irection"), "on or off never reads the direction")
-        let general = try #require(functionBody(of: "static func generalEnabled(", in: helpers))
-        #expect(!general.contains("generalDirectionKey") && !general.contains("directionKey"),
-                "on or off for all shows never reads the travelling direction")
+    @Test("a show that is off on this device is neither fetched nor tidied over its count, and a direction, its own or for all, switches nothing on")
+    func offNeverLoads() async {
+        let s = AutoDownloadByHandTests.Show(keep: 1, direction: .inOrder)
+        defer { s.end() }
+        let defaults = s.settings.defaults
+        defaults.set("inOrder", forKey: PodcastAutoDownload.generalDirectionKey)
+        #expect(!PodcastAutoDownload.generalEnabled(defaults: defaults), "the direction for all switched on")
+        defaults.removeObject(forKey: PodcastAutoDownload.flagKey(s.show.id))
+        #expect(PodcastAutoDownload.storedEnabled(s.show.id, defaults: defaults) == nil, "the show's direction speaks for its switch")
+        let disk = AutoDownloadByHandTests.Disk()
+        disk.downloaded = [s.e[1], s.e[2]]
+        s.own([s.e[1], s.e[2]])
+        await s.run(disk)
+        defaults.set(false, forKey: PodcastAutoDownload.flagKey(s.show.id))
+        await s.run(disk)
+        #expect(disk.asked.isEmpty && disk.deleted.isEmpty, "asked \(disk.asked), went \(disk.deleted)")
+        defaults.set(true, forKey: PodcastAutoDownload.flagKey(s.show.id))
+        await s.run(disk)
+        #expect(disk.asked == [s.e[4]], "switched on it runs: \(disk.asked)")
     }
 }
 #endif

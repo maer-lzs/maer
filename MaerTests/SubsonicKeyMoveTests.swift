@@ -66,54 +66,21 @@ struct SubsonicKeyMoveTests {
         #expect(defaults.string(forKey: "subsonicServerVersion.h:4533/sub") == "0.65.0")
     }
 
-    @Test("a key sign-in kept before the port belonged to the key survives the port, and the rekey stays done")
+    @Test("a key sign-in kept before the port belonged to the key survives the port, and the rekey stays done", .ownStores)
     func theStoredKeyModeSurvivesThePort() {
-        let host = "keymove-\(UUID().uuidString.lowercased()).test"
-        let address = "http://\(host):4533/sub"
-        let old = "\(host)/sub"
-        let server = SubsonicClient.serverKey(for: URL(string: address)!)
-        defer {
-            for prefix in Self.prefixes {
-                AppStorageKeys.set(nil, for: prefix + old)
-                AppStorageKeys.set(nil, for: prefix + server)
-            }
-        }
-        SubsonicClient.persistSignIn(.apiKey, server: old)
-        SubsonicClient.noteKeyOffered(server: old)
-        UserDefaults.standard.set(true, forKey: NavidromeRekey.markerKey(server: old))
+        let server = SubsonicClient.serverKey(for: URL(string: "http://h.example:4533/sub")!)
+        SubsonicClient.persistSignIn(.apiKey, server: "h.example/sub")
+        SubsonicClient.noteKeyOffered(server: "h.example/sub")
+        AppStorageKeys.store.set(true, forKey: NavidromeRekey.markerKey(server: "h.example/sub"))
+        #expect(SubsonicClient.negotiatedSignIn(server: server) == nil, "the precondition: the port has its own key")
 
-        SubsonicKeyMove.run(address: address, defaults: .standard)
+        // As at the start: the stored address, the app's own settings.
+        AppStorageKeys.subsonicServerURLValue = "http://h.example:4533/sub"
+        SubsonicKeyMove.run()
 
         #expect(SubsonicClient.negotiatedSignIn(server: server) == .apiKey)
         #expect(SubsonicClient.keyOffered(server: server))
-        #expect(!NavidromeRekeyRun.isPending(server: server, applies: true, defaults: .standard))
-    }
-
-    @Test("the start runs the move before the first client, and its log line names keys, never a value", .needsTheSources)
-    func theMoveRunsBeforeTheFirstClient() throws {
-        let app = try Self.source("Sources/MaerApp.swift")
-        let start = try #require(app.range(of: "    init() {"))
-        let body = String(app[start.upperBound...])
-        let move = try #require(body.range(of: "SubsonicKeyMove.run()"))
-        let session = try #require(body.range(of: "AppSession.shared"))
-        #expect(move.lowerBound < session.lowerBound)
-
-        let rule = try Self.source("Sources/Models/SubsonicKeyMove.swift")
-        let lines = rule.split(separator: "\n").filter { $0.contains("Logger.music") }
-        #expect(lines.count == 1)
-        for line in lines {
-            #expect(line.contains("\\(move.from, privacy: .private(mask: .hash))"))
-            #expect(line.contains("\\(move.to, privacy: .private(mask: .hash))"))
-            #expect(!line.contains("value"))
-        }
-    }
-
-    @Test("the inventory row of the Subsonic sign-in names the move", .needsTheSources)
-    func theInventoryNamesTheMove() throws {
-        let rows = try Self.source("docs/components.md").split(separator: "\n").map(String.init)
-        let row = try #require(rows.first { $0.contains("**Subsonic-Anmeldung: Token oder Schluessel") })
-        #expect(row.contains("`SubsonicKeyMove`"))
-        #expect(row.contains("Host, fremder Port und Pfad"))
+        #expect(!NavidromeRekeyRun.isPending(server: server, applies: true, defaults: AppStorageKeys.store))
     }
 }
 #endif

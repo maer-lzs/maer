@@ -2,7 +2,7 @@
 # test-lauf.sh: the witnesses of the run script (scripts/lauf.sh), its
 # selection (scripts/lauf/auswahl.py) and the pre-push hook. Builds a
 # throwaway repository with a bare origin and a second remote, replaces
-# xcodebuild and simctl by stubs through the environment, and asks the script
+# xcodebuild, swift and simctl by stubs through the environment, and asks the script
 # about each case. No simulator runs. One case, the history of this week,
 # reads the real repository. Prints one line per case and exits non-zero when
 # any case goes the wrong way.
@@ -98,6 +98,60 @@ if [ "${1:-}" = build ]; then
     cat "$LAUF_STUB_DIR/warnings-release" 2>/dev/null
     exit 0
 fi
+# With the file meanwhile someone commits while the tests run, once; with
+# the file meanwhile-back someone takes an open change back.
+meanwhile() {
+    if mv "$LAUF_STUB_DIR/meanwhile-back" "$LAUF_STUB_DIR/meanwhile-back.done" 2>/dev/null; then git checkout -q -- Sources; return 0; fi
+    mv "$LAUF_STUB_DIR/meanwhile" "$LAUF_STUB_DIR/meanwhile.done" 2>/dev/null || return 0
+    echo "// meanwhile" >> Sources/Models/Lonely.swift
+    git commit -q --no-verify -am "A commit during the run"
+}
+# The split final run: the built suite names its cases (the file suites, a
+# suite per line, two cases each), and a part prints the count of the cases it
+# was given; with the file part-short it says one less, with part-cut it ends
+# without its closing line, with part-red it is red, with part-stands it
+# begins a case and never comes back, writing on into its log.
+if [ "${1:-}" = test-without-building ]; then
+    echo "split $*" >> "$log"
+    prev=""; given=0; list=""; udid=""
+    for arg in "$@"; do
+        [ "$prev" = "-test-enumeration-output-path" ] && list="$arg"
+        [ "$prev" = "-destination" ] && udid="${arg#id=}"
+        case "$arg" in -only-testing:*) given=$((given + 2)); echo "part $udid ${arg#-only-testing:}" >> "$log";; esac
+        prev="$arg"
+    done
+    if [ -n "$list" ]; then
+        python3 -c 'import json, sys
+suites = open(sys.argv[1]).read().split()
+json.dump({"values": [{"enabledTests": [{"identifier": f"MaerTests/{s}/{c}()"} for s in suites for c in "ab"]}]}, open(sys.argv[2], "w"))' "$LAUF_STUB_DIR/suites" "$list"
+        exit 0
+    fi
+    [ "$udid" = "$(cat "$LAUF_STUB_DIR/part-short" 2>/dev/null)" ] && given=$((given - 1))
+    [ "$udid" = "$(cat "$LAUF_STUB_DIR/part-cut" 2>/dev/null)" ] && exit 0
+    meanwhile
+    if [ "$udid" = "$(cat "$LAUF_STUB_DIR/part-stands" 2>/dev/null)" ]; then
+        # With the file red-before-stand a case is red before the part stands.
+        [ -f "$LAUF_STUB_DIR/red-before-stand" ] && echo "✘ Test \"the row keeps four buttons\" recorded an issue at RowTests.swift:12:5: Expectation failed"
+        echo "◇ Test \"the one that waits\" started."
+        for _ in $(seq 1 40); do echo "a line of the system"; sleep 1; done
+        exit 0
+    fi
+    if [ "$udid" = "$(cat "$LAUF_STUB_DIR/part-red" 2>/dev/null)" ]; then
+        echo "✘ Test \"the row keeps four buttons\" failed after 0.1 seconds with 1 issue."
+        echo "✘ Test run with $given tests in 1 suite failed after 0.1 seconds with 1 issue."
+        echo "end 0 65" >> "$log"; exit 65
+    fi
+    echo "✔ Test run with $given tests in 1 suite passed after 0.1 seconds."
+    exit 0
+fi
+if [ "${1:-}" = build-for-testing ]; then
+    echo "split-build $*" >> "$log"
+    prev=""; for arg in "$@"; do
+        [ "$prev" = "-derivedDataPath" ] && { mkdir -p "$arg/Build/Products"; echo run > "$arg/Build/Products/a.xctestrun"; }
+        prev="$arg"
+    done
+    exit 0
+fi
 # The file warnings holds compiler lines the test build prints.
 cat "$LAUF_STUB_DIR/warnings" 2>/dev/null
 now() { python3 -c 'import time; print(int(time.time()*1000))'; }
@@ -129,6 +183,7 @@ done
 # while it ended its test session.
 [ -f "$LAUF_STUB_DIR/stubborn" ] && trap '' TERM
 sleep "${LAUF_STUB_SLEEP:-0}"
+meanwhile
 if [ -f "$LAUF_STUB_DIR/flaky" ]; then
     # A case that fails in four of its repetitions, two issues each, written
     # as the real xcodebuild writes a repeated run: a start line per
@@ -260,6 +315,46 @@ cat > "$STUB/memory_pressure" <<'EOF'
 echo "The system has 17179869184 (1048576 pages with a page size of 16384)."
 echo "System-wide memory free percentage: $(cat "$LAUF_STUB_DIR/mem" 2>/dev/null || echo 65)%"
 EOF
+# swift stands for the two packages of the first stage: it logs the package,
+# its nice value, its folder and its filters, and passes with 7 cases. One of
+# the files swift-red, swift-empty, swift-broken and swift-halt names the
+# package (fences or rules) that is red, runs no case, does not build or ends
+# before any case; swift-slow holds seconds, and with swift-litter a fence
+# leaves a file in the tree it reads.
+cat > "$STUB/swift" <<'EOF'
+#!/bin/bash
+log="$LAUF_STUB_DIR/swift.log"
+what="$1"; shift
+package=""; scratch=""; filters=""
+while [ $# -gt 0 ]; do
+    case "$1" in
+        --package-path) package="$2"; shift;;
+        --scratch-path) scratch="$2"; shift;;
+        --filter) filters="$filters $2"; shift;;
+    esac
+    shift
+done
+name="$(basename "$package")"
+[ -f "$package/Package.swift" ] || { echo "error: no package at $package"; exit 1; }
+mkdir -p "$scratch"
+echo "$what $name nice=$(ps -o nice= -p $$ | tr -d ' ') tree=${package%/tools/*} scratch=$scratch filters=$filters" >> "$log"
+echo "swift $name" >> "$LAUF_STUB_DIR/order.log"
+is() { [ "$(cat "$LAUF_STUB_DIR/$1" 2>/dev/null)" = "$name" ]; }
+sleep "$(cat "$LAUF_STUB_DIR/swift-slow" 2>/dev/null || echo 0)"
+[ -f "$LAUF_STUB_DIR/swift-litter" ] && echo "left behind" > "${package%/tools/*}/Sources/Left.swift"
+if is swift-broken; then
+    echo "$package/Tests/A.swift:1:1: error: cannot find 'missing' in scope"
+    echo "error: fatalError"; exit 1
+fi
+is swift-halt && { echo "error: the manifest did not load"; exit 1; }
+if is swift-empty; then echo "✔ Test run with 0 tests in 0 suites passed after 0.001 seconds."; exit 0; fi
+if is swift-red; then
+    echo "✘ Test \"a planted $name offender is found\" recorded an issue at A.swift:12:5: Expectation failed"
+    echo "✘ Test run with 7 tests in 2 suites failed after 0.1 seconds with 1 issue."; exit 1
+fi
+echo "✔ Test run with 7 tests in 2 suites passed after 0.1 seconds."
+exit 0
+EOF
 # nm and the demangler read the program as text: a stub program is its own
 # list of symbols.
 printf '#!/bin/bash\nfor a in "$@"; do [ -f "$a" ] && grep -E "^[0-9a-f]+ [A-Za-z-] " "$a"; done; exit 0\n' > "$STUB/nm"
@@ -267,7 +362,7 @@ printf '#!/bin/bash\nfor a in "$@"; do [ -f "$a" ] && grep -E "^[0-9a-f]+ [A-Za-
 # names of its fields as text, not as symbols.
 printf '#!/bin/bash\nfor a in "$@"; do [ -f "$a" ] && cat "$a"; done; exit 0\n' > "$STUB/strings"
 printf '#!/bin/bash\ncat\n' > "$STUB/demangle"
-chmod +x "$STUB/xcodebuild" "$STUB/simctl" "$STUB/sysctl" "$STUB/nm" "$STUB/demangle" "$STUB/strings" "$STUB/top" "$STUB/memory_pressure"
+chmod +x "$STUB/swift" "$STUB/xcodebuild" "$STUB/simctl" "$STUB/sysctl" "$STUB/nm" "$STUB/demangle" "$STUB/strings" "$STUB/top" "$STUB/memory_pressure"
 # The stubs of the testbeds of the scripts (test-hooks.sh, test-lauf.sh):
 # each logs its call and whether the mark of a run inside a testbed was set,
 # and ends green, red with one red case, or without its last line. The
@@ -289,7 +384,7 @@ export LAUF_PRUEFSTAND_HOOKS="$STUB/bench-hooks" LAUF_PRUEFSTAND_LAUF="$STUB/ben
 unset LAUF_IM_PRUEFSTAND
 export LAUF_NM="$STUB/nm" LAUF_DEMANGLE="$STUB/demangle" LAUF_STRINGS="$STUB/strings"
 export LAUF_TOP="$STUB/top" LAUF_MEMORY_PRESSURE="$STUB/memory_pressure"
-export LAUF_XCODEBUILD="$STUB/xcodebuild" LAUF_SIMCTL="$STUB/simctl" LAUF_SYSCTL="$STUB/sysctl" LAUF_STUB_DIR="$STUB"
+export LAUF_SWIFT="$STUB/swift" LAUF_XCODEBUILD="$STUB/xcodebuild" LAUF_SIMCTL="$STUB/simctl" LAUF_SYSCTL="$STUB/sysctl" LAUF_STUB_DIR="$STUB"
 export LAUF_ABLAGE="$DEV/ablage" LAUF_BAU="$DEV/bau" LAUF_TEMP_ROOTS="$TEMP/" LAUF_MIN_GB=0
 export LAUF_WARTE_S=4 LAUF_TICK_S=1
 export LAUF_SIM_DEVICES="$DEV/devices" LAUF_STILLES_GERAET=Witness_Silent_UID
@@ -297,13 +392,13 @@ export LAUF_ARCHIVE="$DEV/archives"
 # The copied hooks read the list of names and the shapes of a decision from
 # the fences of the real tree; without the second every push of a witness
 # was refused.
-export MAER_ROLE_FENCE="$REAL/MaerTests/PublicReadmeFenceTests.swift"
-export MAER_DECISION_FENCE="$REAL/MaerTests/ProjectFileIntegrityTests.swift"
+export MAER_ROLE_FENCE="$REAL/tools/fences/Tests/FenceTests/TextGate/PublicReadmeFenceTests.swift"
+export MAER_DECISION_FENCE="$REAL/tools/fences/Tests/FenceTests/Repository/CommentReader.swift"
 unset LAUF_PUSH
 clear_stub() { rm -f "$STUB/xcodebuild.log" "$STUB/simctl.log" "$STUB/sysctl.log" "$STUB/red" "$STUB/booted-foreign" "$STUB/load" \
     "$STUB/order.log" "$STUB/booted-once" "$STUB/booted" "$STUB/load-after-boot" "$STUB/release-symbols" "$STUB/keep-program" "$STUB/stale-stamp" "$STUB/moved" "$STUB/privacy-fails" "$STUB/keychain-fails" "$STUB/sticky" "$STUB/stuck" "$STUB/listapps-fails" "$STUB"/uninstalled.* \
     "$STUB/idle" "$STUB/mem" "$STUB/top.log" "$STUB/warnings" "$STUB/warnings-release" "$STUB/dia" "$STUB/dia-release" "$STUB/empty" \
-    "$STUB/broken" "$STUB/nothing-ran" "$STUB/bench.log" "$STUB/bench-red" "$STUB/bench-abort" "$STUB/pin"; }
+    "$STUB/broken" "$STUB/nothing-ran" "$STUB/part-short" "$STUB/part-cut" "$STUB/part-red" "$STUB/part-stands" "$STUB/bench.log" "$STUB/bench-red" "$STUB/bench-abort" "$STUB/pin" "$STUB"/swift-* "$STUB/swift.log" "$STUB"/meanwhile* "$STUB/red-before-stand"; }
 # A simulator the script has not seen: its mark is gone, the next final run erases it.
 forget_marks() { rm -f "$DEV"/bau/*/stand; }
 
@@ -322,14 +417,23 @@ printf 'enum PlaybackSkip {}\n' > Sources/Models/PlaybackSkip.swift
 printf 'struct Lonely {}\n' > Sources/Models/Lonely.swift
 printf 'struct Gone {}\n' > Sources/Models/Gone.swift
 printf 'struct RowView {}\n' > Sources/Views/RowView.swift
-printf 'struct PlaybackSkipTests { let s = PlaybackSkip.self }\n' > MaerTests/PlaybackSkipTests.swift
-printf 'struct PlayerToolsTests { let s = PlaybackSkip.self }\n' > MaerTests/PlayerToolsTests.swift
-printf 'struct SoundCurveTests {}\n' > MaerTests/SoundCurveTests.swift
-printf 'struct RowViewTests { let v = RowView.self }\n' > MaerTests/RowViewTests.swift
-printf 'struct GoneTests { let g = Gone.self }\n' > MaerTests/GoneTests.swift
-printf 'struct FenceTests {}\n' > MaerTests/FenceTests.swift
-printf 'struct DocsTests {}\n' > MaerTests/DocsTests.swift
-printf 'struct MeasureTests {}\n' > MaerTests/MeasureTests.swift
+printf 'struct PlaybackSkipTests {\n    @Test func one() {}\n    let s = PlaybackSkip.self\n}\n' > MaerTests/PlaybackSkipTests.swift
+printf 'struct PlayerToolsTests {\n    @Test func one() {}\n    let s = PlaybackSkip.self\n}\n' > MaerTests/PlayerToolsTests.swift
+printf 'struct SoundCurveTests {\n    @Test func one() {}\n}\n' > MaerTests/SoundCurveTests.swift
+printf 'struct RowViewTests {\n    @Test func one() {}\n    let v = RowView.self\n}\n' > MaerTests/RowViewTests.swift
+printf 'struct GoneTests {\n    @Test func one() {}\n    let g = Gone.self\n}\n' > MaerTests/GoneTests.swift
+printf 'struct FenceTests {\n    @Test func one() {}\n}\n' > MaerTests/FenceTests.swift
+printf 'struct DocsTests {\n    @Test func one() {}\n}\n' > MaerTests/DocsTests.swift
+printf 'struct MeasureTests {\n    @Test func one() {}\n}\n' > MaerTests/MeasureTests.swift
+# The two packages: a fence over a document, one over the sources, a rule.
+mkdir -p tools/fences/Tests/FenceTests/TextGate tools/rules/Tests/RuleTests tools/probe
+printf '// fences\n' > tools/fences/Package.swift
+printf '// rules\n' > tools/rules/Package.swift
+printf 'extension TextGate {\n    @Suite struct PageFenceTests { let page = "docs/a.md" }\n}\n' > tools/fences/Tests/FenceTests/TextGate/PageFenceTests.swift
+printf 'extension SourceFences {\n    @Suite struct RowFenceTests { let row = "Sources/Views" }\n}\n' > tools/fences/Tests/FenceTests/RowFenceTests.swift
+printf '@Suite struct SkipRuleTests { let s = PlaybackSkip.self }\n' > tools/rules/Tests/RuleTests/SkipRuleTests.swift
+printf 'base\n' > tools/probe/data.txt
+printf 'struct ProbeDataTests {\n    @Test func one() {}\n    let data = "tools/probe/data.txt"\n}\n' > MaerTests/ProbeDataTests.swift
 printf 'base\n' > docs/a.md
 printf 'readme\n' > README.md
 printf '// project\n' > Maer.xcodeproj/project.pbxproj
@@ -628,7 +732,7 @@ second_start="$(echo "$starts" | sed -n 2p | cut -d' ' -f2)"
 note="$(git notes --ref=lauf show HEAD 2>/dev/null)"
 git checkout -q -B eine-laufzeit scheibe
 change Sources/Models/PlaybackSkip.swift "// one runtime" "A change with one runtime"
-git notes --ref=lauf add -f -m "lauf art=abschluss laufzeiten=27 ergebnis=gruen baum=$(git rev-parse HEAD^{tree})" HEAD
+git notes --ref=lauf add -f -m "lauf art=abschluss laufzeiten=27 ergebnis=gruen zaeune=7 regeln=7 baum=$(git rev-parse HEAD^{tree})" HEAD
 out="$(bash scripts/lauf.sh push zweig 2>&1)"; rc=$?
 git checkout -q scheibe
 if [ "$(echo "$starts" | wc -l | tr -d ' ')" = 2 ] && echo "$starts" | head -1 | grep -q "AAAA2700" && echo "$starts" | sed -n 2p | grep -q "BBBB1860" \
@@ -640,7 +744,7 @@ if [ "$(echo "$starts" | wc -l | tr -d ' ')" = 2 ] && echo "$starts" | head -1 |
 git checkout -q -B weiter scheibe
 change Sources/Models/PlaybackSkip.swift "// later" "A commit after the run"
 out="$(bash scripts/lauf.sh push zweig 2>&1)"; rc=$?
-git notes --ref=lauf add -f -m "lauf art=abschluss laufzeiten=27,18.6 ergebnis=gruen baum=$(git rev-parse scheibe^{tree})" HEAD
+git notes --ref=lauf add -f -m "lauf art=abschluss laufzeiten=27,18.6 ergebnis=gruen zaeune=7 regeln=7 baum=$(git rev-parse scheibe^{tree})" HEAD
 out2="$(bash scripts/lauf.sh push zweig 2>&1)"; rc2=$?
 git checkout -q scheibe
 if [ $rc -ne 0 ] && [ $rc2 -ne 0 ] && [ -z "$(git ls-remote origin refs/heads/weiter)" ] \
@@ -661,7 +765,7 @@ if [ $r1 -ne 0 ] && [ $r2 -ne 0 ] && [ $r3 -ne 0 ] && [ "$(git ls-remote origin 
 # 32. A change only at a brace or at whitespace still selects: a test file
 # selects itself, a source file the tests naming its types.
 git checkout -q -B klammer "$BASE"
-printf 'struct SoundCurveTests {\n}\n' > MaerTests/SoundCurveTests.swift
+printf 'struct SoundCurveTests\n{\n    @Test func one() {}\n}\n' > MaerTests/SoundCurveTests.swift
 printf 'enum PlaybackSkip {\n}\n' > Sources/Models/PlaybackSkip.swift
 git add -A && git commit -q --no-verify -m "Move two braces"
 out="$(plan)"
@@ -1116,7 +1220,7 @@ if [ $r1 -ne 0 ] && [ $r2 -ne 0 ] && [ ! -s "$STUB/xcodebuild.log" ]; then
 # function; the note of its red selection proves it, and the code follows.
 r8_branch r8-huelle
 printf 'struct Shell { func work() -> Int { 0 } }\n' > Sources/Models/Shell.swift
-printf 'struct ShellTests { let s = Shell.self }\n' > MaerTests/ShellTests.swift
+printf 'struct ShellTests {\n    @Test func one() {}\n    let s = Shell.self\n}\n' > MaerTests/ShellTests.swift
 git add -A && git commit -q --no-verify -m "A witness with an empty shell of the new function"
 clear_stub; touch "$STUB/red"; fixture red bash scripts/lauf.sh auswahl --basis "$(git rev-parse origin/dev)"
 shell_note="$(git notes --ref=lauf show HEAD 2>/dev/null)"
@@ -1502,7 +1606,7 @@ fi
 # whose attribute stood in its own line was dropped without a word, and a
 # fence among them never ran in a selection.
 clear_stub
-printf '@Suite struct AttrSameLineTests {}\n@Suite(.serialized) final class AttrArgsTests {}\n@MainActor @Suite struct AttrTwoTests {}\n@MainActor\nstruct AttrAboveTests {}\nprivate struct AttrHelper {}\n' > MaerTests/AttrTests.swift
+printf '@Suite struct AttrSameLineTests {\n    @Test func one() {}\n}\n@Suite(.serialized) final class AttrArgsTests {\n    @Test func one() {}\n}\n@MainActor @Suite struct AttrTwoTests {\n    @Test func one() {}\n}\n@MainActor\nstruct AttrAboveTests {\n    @Test func one() {}\n}\nprivate struct AttrHelper {}\n' > MaerTests/AttrTests.swift
 git add -A && git commit -q --no-verify -m "Suites with their attribute in the line of the type"
 bash scripts/lauf.sh auswahl --basis HEAD~1 >/dev/null 2>&1; rc_attr=$?
 start_attr="$(grep '^start' "$STUB/xcodebuild.log" 2>/dev/null | head -1)"
@@ -1714,9 +1818,8 @@ fi
 restore_dev
 clear_stub
 
-# The text gate: lauf.sh texte runs the selection of the staged change in a
-# throwaway worktree of the staged tree and marks that tree when it is
-# green; the commit hook asks for the mark (scripts/hooks/test-hooks.sh).
+# The text gate: lauf.sh texte runs the fences that read a document at the
+# staged tree, without a simulator, and marks that tree when it is green; the commit hook asks for the mark (scripts/hooks/test-hooks.sh).
 fresh_branch texte
 printf '%s\n' "a line of the documents" >> docs/a.md
 git add docs/a.md
@@ -1727,16 +1830,16 @@ marked() { grep -q "^texte baum=$staged ergebnis=gruen" "$marks" 2>/dev/null; }
 # 105. A green run of the text fences marks exactly the staged tree.
 rm -f "$marks"; clear_stub
 out_texte="$(bash scripts/lauf.sh texte 2>&1)"; rc_texte=$?
-if [ $rc_texte = 0 ] && marked; then
+if [ $rc_texte = 0 ] && marked && grep -q "faelle=7 sekunden=[0-9]" "$marks"; then
     ok "105 a green run of the text fences marks the staged tree"
 else
     fail "105 a green run of the text fences marks the staged tree" "rc=$rc_texte $(cat "$marks" 2>/dev/null) $out_texte"
 fi
 
 # 106. A red run marks nothing and names its red cases.
-rm -f "$marks"; clear_stub; touch "$STUB/red"
+rm -f "$marks"; clear_stub; echo fences > "$STUB/swift-red"
 out_red="$(bash scripts/lauf.sh texte 2>&1)"; rc_red=$?
-if [ $rc_red -ne 0 ] && ! marked && echo "$out_red" | grep -q "the row keeps four buttons"; then
+if [ $rc_red -ne 0 ] && ! marked && echo "$out_red" | grep -q "a planted fences offender is found"; then
     ok "106 a red run of the text fences marks nothing and names its cases"
 else
     fail "106 a red run of the text fences marks nothing and names its cases" "rc=$rc_red $(cat "$marks" 2>/dev/null) $out_red"
@@ -1751,17 +1854,416 @@ else
     fail "107 a run of the text fences that stops before the tests marks nothing" "rc=$rc_halt $(cat "$marks" 2>/dev/null) $out_halt"
 fi
 
-# 108. A copy that cannot run the fences, without xcodebuild, marks nothing
-# and says so.
+# 108. A copy that cannot run the fences, without swift, marks nothing and
+# says so.
 rm -f "$marks"; clear_stub
-out_none="$(LAUF_XCODEBUILD="$WORK/no-xcodebuild" bash scripts/lauf.sh texte 2>&1)"; rc_none=$?
-if [ $rc_none -ne 0 ] && ! marked && echo "$out_none" | grep -q "xcodebuild"; then
-    ok "108 without xcodebuild the text fences mark nothing"
+out_none="$(LAUF_SWIFT="$WORK/no-swift" bash scripts/lauf.sh texte 2>&1)"; rc_none=$?
+if [ $rc_none -ne 0 ] && ! marked && echo "$out_none" | grep -q "kein swift"; then
+    ok "108 without swift the text fences mark nothing"
 else
-    fail "108 without xcodebuild the text fences mark nothing" "rc=$rc_none $(cat "$marks" 2>/dev/null) $out_none"
+    fail "108 without swift the text fences mark nothing" "rc=$rc_none $(cat "$marks" 2>/dev/null) $out_none"
 fi
 git reset -q --hard HEAD
 rm -f "$marks"; clear_stub
+
+# 198. The text gate starts no simulator and no build of the app, runs the
+# fences over the documents alone, at the staged tree and not at the open
+# one, and names the suites of the app it leaves for the selection.
+printf '%s\n' "a line of the documents" >> docs/a.md; git add docs/a.md
+printf '%s\n' "an open line" >> docs/a.md
+printf 'struct AskPageTests {\n    @Test func one() {}\n    let page = "docs/a.md"\n}\n' > MaerTests/AskPageTests.swift; git add MaerTests/AskPageTests.swift
+staged="$(git write-tree)"
+out_gate="$(bash scripts/lauf.sh texte 2>&1)"; rc_gate=$?
+stand="$LAUF_BAU/stand/baum"
+if [ $rc_gate = 0 ] && marked && [ ! -e "$STUB/xcodebuild.log" ] && [ ! -e "$STUB/simctl.log" ] \
+    && [ "$(cat "$STUB/swift.log" | wc -l | tr -d ' ')" = 1 ] && grep -q "^test fences .*tree=$stand .*filters= TextGate\$" "$STUB/swift.log" \
+    && [ "$(tail -1 "$stand/docs/a.md")" = "a line of the documents" ] && echo "$out_gate" | grep -q "sie brauchen die App: .*AskPageTests"; then
+    ok "198 the text gate runs the document fences alone, at the staged tree, without a simulator"
+else
+    fail "198 the text gate runs the document fences alone, at the staged tree, without a simulator" "rc=$rc_gate $(cat "$STUB/swift.log" 2>/dev/null) $out_gate"
+fi
+git reset -q --hard HEAD; rm -f "$marks"; clear_stub
+
+# 199. A staged change of code beside the document pulls no suite and no
+# testbed into the gate; they stay for the selection.
+printf '%s\n' "a line of the documents" >> docs/a.md
+printf '%s\n' "extension PlaybackSkip {}" >> Sources/Models/PlaybackSkip.swift
+printf '%s\n' "a line" >> scripts/lauf/bench-witness.txt
+git add docs/a.md Sources/Models/PlaybackSkip.swift scripts/lauf/bench-witness.txt; staged="$(git write-tree)"
+bash scripts/lauf.sh texte >/dev/null 2>&1; rc_code=$?
+if [ $rc_code = 0 ] && marked && [ ! -e "$STUB/xcodebuild.log" ] && [ ! -e "$STUB/bench.log" ] && grep -q "filters= TextGate\$" "$STUB/swift.log"; then
+    ok "199 code beside a document pulls nothing into the text gate"
+else
+    fail "199 code beside a document pulls nothing into the text gate" "rc=$rc_code $(cat "$STUB/swift.log" "$STUB/xcodebuild.log" "$STUB/bench.log" 2>/dev/null)"
+fi
+git reset -q --hard HEAD; rm -f "$marks"; clear_stub
+
+# 200. A new fence that reads a document runs in the gate without an entry,
+# wherever its file lies and whether it names a page or the folder; one over
+# the sources in the same file does not. A reader without a suite the gate
+# can name stops it. The readers that need the app are named whole, past a
+# helper in a folder below the tests.
+printf 'extension SourceFences {\n    @Suite struct NewPageFenceTests {\n        @Test("the page") func page() { read("docs/new.md") }\n    }\n}\n\nextension SourceFences {\n    @Suite struct NewRowFenceTests { let row = "Sources" }\n}\n\nextension SourceFences {\n    @Suite struct NewFolderFenceTests {\n        @Test("the folder") func folder() { read(in: ["docs"]) }\n    }\n}\n' > tools/fences/Tests/FenceTests/NewFenceTests.swift
+printf '%s\n' "a line of the documents" >> docs/a.md
+mkdir -p MaerTests/StandIns
+printf 'func pageReader() { read("docs/a.md") }\n' > MaerTests/StandIns/FakePage.swift
+printf 'struct InnerPageTests {\n    @Test func one() { read("docs/a.md") }\n}\n' > MaerTests/StandIns/InnerPageTests.swift
+printf 'struct ZetaPageTests {\n    @Test func one() { read("docs/a.md") }\n}\n' > MaerTests/ZetaPageTests.swift
+git add docs/a.md MaerTests tools/fences/Tests/FenceTests/NewFenceTests.swift; staged="$(git write-tree)"
+said_new="$(bash scripts/lauf.sh texte 2>&1)"; rc_new=$?
+later="$(echo "$said_new" | grep "erst in der Auswahl")"
+printf 'extension SourceFences {\n    @Test("no suite") func bare() { read("docs/new.md") }\n}\n' > tools/fences/Tests/FenceTests/BareFenceTests.swift
+git add tools/fences/Tests/FenceTests/BareFenceTests.swift; staged_bare="$(git write-tree)"
+bash scripts/lauf.sh texte >/dev/null 2>&1; rc_bare=$?
+if [ $rc_new = 0 ] && has "$(echo "$later" | tr ' ' '\n')" InnerPageTests && has "$(echo "$later" | tr ' ' '\n')" ZetaPageTests && marked && grep -qF "filters= TextGate [./]NewFolderFenceTests/ [./]NewPageFenceTests/" "$STUB/swift.log" && ! grep -q "NewRowFenceTests" "$STUB/swift.log" \
+    && [ $rc_bare -ne 0 ] && ! grep -q "^texte baum=$staged_bare" "$marks"; then
+    ok "200 a new fence over a document runs in the text gate without an entry"
+else
+    fail "200 a new fence over a document runs in the text gate without an entry" "rc=$rc_new bare=$rc_bare later=$later $(cat "$STUB/swift.log" 2>/dev/null)"
+fi
+git reset -q --hard HEAD; rm -f "$marks"; clear_stub
+
+# 201. The gate has a limit of two minutes; a run over it says so with both
+# numbers.
+printf '%s\n' "a line of the documents" >> docs/a.md; git add docs/a.md; staged="$(git write-tree)"
+limit="$(sed -n 's/^TEXTE_S="${LAUF_TEXTE_S:-\([0-9]*\)}"$/\1/p' "$REAL/scripts/lauf.sh")"
+quick="$(bash scripts/lauf.sh texte 2>&1)"; rc_quick=$?
+echo 2 > "$STUB/swift-slow"
+slow="$(LAUF_TEXTE_S=1 bash scripts/lauf.sh texte 2>&1)"; rc_slow=$?
+if [ "${limit:-999}" -le 120 ] && [ $rc_quick = 0 ] && ! echo "$quick" | grep -q "ZU LANGSAM" && [ $rc_slow = 0 ] \
+    && echo "$slow" | grep -qE "ZU LANGSAM: die Textzaeune brauchten [2-9] s, erlaubt sind 1 s"; then
+    ok "201 the text gate has a limit of two minutes and says when it is over it"
+else
+    fail "201 the text gate has a limit of two minutes and says when it is over it" "limit=$limit quick=$rc_quick slow=$rc_slow $slow"
+fi
+rm -f "$marks"; clear_stub
+
+# 202. No green out of nothing: a run without a case, one that does not
+# build, a package that is not there and a tree a fence wrote into mark
+# nothing. The run after the last begins with a tree of its own again.
+wrong=""
+for way in empty broken halt; do
+    clear_stub; echo fences > "$STUB/swift-$way"
+    bash scripts/lauf.sh texte >/dev/null 2>&1; rc_way=$?
+    { [ $rc_way -ne 0 ] && ! marked; } || wrong="$wrong $way(rc=$rc_way)"
+done
+clear_stub; touch "$STUB/swift-litter"
+bash scripts/lauf.sh texte >/dev/null 2>&1; rc_way=$?
+{ [ $rc_way -ne 0 ] && ! marked; } || wrong="$wrong litter(rc=$rc_way)"
+clear_stub; bash scripts/lauf.sh texte >/dev/null 2>&1; rc_way=$?
+{ [ $rc_way = 0 ] && marked; } || wrong="$wrong after-litter(rc=$rc_way)"
+rm -f "$marks"; clear_stub
+git rm -q -r tools/fences; staged="$(git write-tree)"
+bash scripts/lauf.sh texte >/dev/null 2>&1; rc_way=$?
+{ [ $rc_way -ne 0 ] && ! marked; } || wrong="$wrong no-package(rc=$rc_way)"
+if [ -z "$wrong" ]; then ok "202 a text gate that measured nothing marks nothing"; else fail "202 a text gate that measured nothing marks nothing" "$wrong"; fi
+git reset -q --hard HEAD; rm -f "$marks"; clear_stub; rm -f "$LAUF_ABLAGE"/rot-*.log
+
+# 203. The standing tree holds one run at a time: a lock of a run that is
+# gone is taken over, one of a run that lives is waited for and then named.
+printf '%s\n' "a line of the documents" >> docs/a.md; git add docs/a.md; staged="$(git write-tree)"
+lock="$LAUF_BAU/stand/schloss"; mkdir -p "$lock"
+sleep 0 & gone=$!; wait "$gone"; echo "$gone" > "$lock/pid"
+bash scripts/lauf.sh texte >/dev/null 2>&1; rc_gone=$?
+marked && was_marked=1 || was_marked=""
+rm -f "$marks"; mkdir -p "$lock"; echo $$ > "$lock/pid"
+held="$(LAUF_WARTE_S=1 bash scripts/lauf.sh texte 2>&1)"; rc_held=$?
+if [ $rc_gone = 0 ] && [ -n "$was_marked" ] && [ $rc_held -ne 0 ] && ! marked && echo "$held" | grep -q "belegt ($$," && [ -d "$lock" ]; then
+    ok "203 the standing tree is held by one run at a time"
+else
+    fail "203 the standing tree is held by one run at a time" "gone=$rc_gone held=$rc_held $held"
+fi
+rm -rf "$lock"; git reset -q --hard HEAD; rm -f "$marks"; clear_stub
+
+# The first stage: tools/fences and tools/rules before every simulator.
+
+marks_p="$(git rev-parse --path-format=absolute --git-common-dir)/lauf/pakete"
+# 204. Every kind of run begins with both packages, at low priority, before
+# any call of simctl or xcodebuild; the note names the cases of both.
+fresh_branch stufe-eins; wrong=""
+change Sources/Models/PlaybackSkip.swift "// first" "A change for the first stage"
+bench_count() { cat "$STUB/bench.log" 2>/dev/null | grep -c "^bench $1 "; }
+first_two() { head -2 "$STUB/order.log" 2>/dev/null | paste -sd ',' -; }
+for way in "auswahl --basis $DEV_NOW" voll abschluss "wiederhole PlannedQueueTests 2" zwischen; do
+    git notes --ref=lauf remove HEAD >/dev/null 2>&1; clear_stub; rm -f "$marks_p"
+    bash scripts/lauf.sh $way >/dev/null 2>&1; rc_way=$?
+    [ $rc_way = 0 ] && [ "$(first_two)" = "swift fences,swift rules" ] && ! grep -v "nice=[1-9]" "$STUB/swift.log" | grep -q . \
+        || wrong="$wrong ${way%% *}(rc=$rc_way $(first_two))"
+    case "$way" in wiederhole*) continue;; esac
+    git notes --ref=lauf show HEAD 2>/dev/null | grep -q "ergebnis=gruen .*zaeune=7 regeln=7" || wrong="$wrong ${way%% *}-note"
+done
+if [ -z "$wrong" ]; then ok "204 every kind of run begins with the fences and the rules"; else fail "204 every kind of run begins with the fences and the rules" "$wrong"; fi
+
+# 205. A red, a package without a case, one that does not build and one that
+# is not there stop every kind before a simulator and leave no green note.
+wrong=""
+no_app() { [ ! -e "$STUB/xcodebuild.log" ] && [ ! -e "$STUB/simctl.log" ] && ! git notes --ref=lauf show HEAD 2>/dev/null | grep -q "ergebnis=gruen"; }
+for way in "auswahl --basis $DEV_NOW" voll abschluss verteilt "wiederhole PlannedQueueTests 2" zwischen; do
+    git notes --ref=lauf remove HEAD >/dev/null 2>&1; clear_stub; rm -f "$marks_p"; echo fences > "$STUB/swift-red"
+    said="$(bash scripts/lauf.sh $way 2>&1)"; rc_way=$?
+    [ $rc_way -ne 0 ] && no_app && echo "$said" | grep -q "a planted fences offender is found" || wrong="$wrong ${way%% *}(rc=$rc_way)"
+done
+for state in "red rules" "empty fences" "empty rules" "broken rules" "halt fences"; do
+    git notes --ref=lauf remove HEAD >/dev/null 2>&1; clear_stub; echo "${state#* }" > "$STUB/swift-${state% *}"
+    bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1; rc_way=$?
+    [ $rc_way -ne 0 ] && no_app || wrong="$wrong $state(rc=$rc_way)"
+done
+clear_stub; git rm -q -r tools/rules; git commit -q --no-verify -m "The rules go"
+said="$(bash scripts/lauf.sh auswahl --basis "$DEV_NOW" 2>&1)"; rc_way=$?
+[ $rc_way -ne 0 ] && no_app && echo "$said" | grep -q "kein Paket tools/rules" || wrong="$wrong no-package(rc=$rc_way)"
+clear_stub
+LAUF_SWIFT="$WORK/no-swift" bash scripts/lauf.sh voll >/dev/null 2>&1; rc_way=$?
+[ $rc_way -ne 0 ] && no_app || wrong="$wrong no-swift(rc=$rc_way)"
+rm -f "$LAUF_ABLAGE"/rot-*.log
+if [ -z "$wrong" ]; then ok "205 a first stage that is not green stops every kind before a simulator"; else fail "205 a first stage that is not green stops every kind before a simulator" "$wrong"; fi
+
+# 206. A red fence at a commit of the fences is a red of R8, with its cases;
+# one that does not build is none, and a red fence at a commit of only the
+# tests of the app is none either: its witnesses never ran.
+wrong=""
+fresh_branch stufe-rot; clear_stub; echo fences > "$STUB/swift-red"
+change tools/fences/Tests/FenceTests/RowFenceTests.swift "// a red fence" "Red: a fence"
+fixture red bash scripts/lauf.sh auswahl --basis "$DEV_NOW"
+git notes --ref=lauf show HEAD 2>/dev/null | grep -q "art=rot gebaut=ja gelaufen=14 rot=1 .*faelle=a planted fences offender is found" || wrong="$wrong note"
+clear_stub; change Sources/Models/PlaybackSkip.swift "// after the fence" "The code after the fence"
+bash scripts/lauf.sh r8 stufe-rot >/dev/null 2>&1; rc_way=$?
+[ $rc_way = 0 ] || wrong="$wrong r8(rc=$rc_way)"
+fresh_branch stufe-rot-bau; clear_stub; echo fences > "$STUB/swift-broken"
+change tools/fences/Tests/FenceTests/RowFenceTests.swift "// no build" "Red: a fence that does not build"
+said="$(bash scripts/lauf.sh auswahl --basis "$DEV_NOW" 2>&1)"; rc_way=$?
+{ [ $rc_way -ne 0 ] && [ "$(red_notes)" = 0 ] && echo "$said" | grep -q "Bau gescheitert: kein Rot"; } || wrong="$wrong broken(rc=$rc_way)"
+fresh_branch stufe-rot-app; clear_stub; echo fences > "$STUB/swift-red"
+change MaerTests/PlaybackSkipTests.swift "// a witness" "Red: a witness beside a red fence"
+bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1; rc_way=$?
+{ [ $rc_way -ne 0 ] && [ "$(red_notes)" = 0 ]; } || wrong="$wrong app(rc=$rc_way)"
+rm -f "$LAUF_ABLAGE"/rot-*.log; clear_stub
+if [ -z "$wrong" ]; then ok "206 a red fence is a red of R8 only at a commit of the fences"; else fail "206 a red fence is a red of R8 only at a commit of the fences" "$wrong"; fi
+
+# 207. A change of only the packages runs the packages alone, starts no
+# simulator, and its note says that no runtime was asked; the push of a
+# package takes it, a final run it is not.
+fresh_branch nachzug-pakete; clear_stub
+change tools/fences/Tests/FenceTests/RowFenceTests.swift "enum PlaybackSkip {}" "A fence alone"
+change tools/rules/Tests/RuleTests/SkipRuleTests.swift "// a rule" "A rule alone"
+said="$(bash scripts/lauf.sh auswahl --basis "$DEV_NOW" --nur-zeigen 2>&1)"
+bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1; rc_way=$?
+only_note="$(git notes --ref=lauf show HEAD 2>/dev/null)"
+bash scripts/lauf.sh vermerk "$(git rev-parse HEAD)" auswahl >/dev/null 2>&1; rc_note=$?
+bash scripts/lauf.sh vermerk "$(git rev-parse HEAD)" abschluss 27,18.6 >/dev/null 2>&1; rc_final=$?
+if has "$said" "art: pakete" && ! echo "$said" | grep -q "^datei " && [ $rc_way = 0 ] && [ ! -e "$STUB/xcodebuild.log" ] && [ ! -e "$STUB/simctl.log" ] \
+    && echo "$only_note" | grep -q "art=auswahl laufzeiten=keine ergebnis=gruen .*zaeune=7 regeln=7" && [ $rc_note = 0 ] && [ $rc_final = 1 ]; then
+    ok "207 a change of only the packages runs the packages alone"
+else
+    fail "207 a change of only the packages runs the packages alone" "rc=$rc_way note=$only_note $rc_note/$rc_final $said"
+fi
+
+# 208. A change of a package beside a source selects as the source alone
+# does; another folder under tools/ selects the suites that name it.
+fresh_branch nachzug-pakete-mit; clear_stub
+change tools/fences/Tests/FenceTests/RowFenceTests.swift "struct RowView {}" "A fence that names a type of the app"
+change Sources/Models/Lonely.swift "extension Lonely {}" "A lonely source"
+mixed="$(bash scripts/lauf.sh auswahl --basis "$DEV_NOW" --nur-zeigen 2>&1)"
+change tools/probe/data.txt "a line" "Data of a tool"
+probe_said="$(bash scripts/lauf.sh auswahl --basis HEAD~1 --nur-zeigen 2>&1)"
+if ! has "$mixed" "art: pakete" && has "$mixed" "datei FenceTests" && ! has "$mixed" "datei RowViewTests" \
+    && has "$probe_said" "datei ProbeDataTests" && ! has "$probe_said" "art: pakete"; then
+    ok "208 a package selects by itself nothing, another tool the suites that name it"
+else
+    fail "208 a package selects by itself nothing, another tool the suites that name it" "$mixed / $probe_said"
+fi
+
+# 209. The packages build outside the tree, one place per tree, and the place
+# of a tree that is gone is removed.
+fresh_branch stufe-ort; clear_stub; wrong=""
+change tools/rules/Tests/RuleTests/SkipRuleTests.swift "// a place" "A rule for the place"
+mkdir -p "$LAUF_BAU/pakete/0815"; echo "$WORK/no-such-tree" > "$LAUF_BAU/pakete/0815/baum"
+bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1; rc_way=$?
+grep -q "scratch=$LAUF_BAU/pakete/[0-9]*/fences " "$STUB/swift.log" 2>/dev/null || wrong="$wrong place"
+grep -q "tree=$REPO scratch=" "$STUB/swift.log" 2>/dev/null || wrong="$wrong tree"
+[ $rc_way = 0 ] && [ ! -e "$LAUF_BAU/pakete/0815" ] || wrong="$wrong gone(rc=$rc_way)"
+if [ -z "$wrong" ]; then ok "209 the packages build outside the tree and leave no place of a tree that is gone"; else fail "209 the packages build outside the tree and leave no place of a tree that is gone" "$wrong $(cat "$STUB/swift.log" 2>/dev/null)"; fi
+git checkout -q texte; clear_stub
+
+# 212. Every suite of a selection reaches xcodebuild: a helper in a folder
+# below the tests cuts the list neither before nor after it, a suite in that
+# folder and one behind a modifier run, and an extension with tests names the
+# suite it extends. The same for a change of a document alone.
+fresh_branch auswahl-ganz; clear_stub; wrong=""
+mkdir -p MaerTests/StandIns
+printf 'struct FakeLonely { let l = Lonely.self }\nfunc sourceFiles() {}\n' > MaerTests/StandIns/FakeLonely.swift
+printf 'func pageReader() { read("docs/a.md") }\n' > MaerTests/StandIns/FakePage.swift
+printf 'extension OuterSuites {\n    // Lonely\n    @Test func a() {}\n}\n' > MaerTests/PartTests.swift
+printf '@Suite nonisolated struct InnerTests {\n    @Test func one() { read("docs/a.md") }\n    let l = Lonely.self\n}\n' > MaerTests/StandIns/InnerTests.swift
+printf 'struct ZetaTests {\n    @Test func one() { read("docs/a.md") }\n    let l = Lonely.self\n}\n' > MaerTests/ZetaTests.swift
+git add -A; git commit -q --no-verify -m "A helper in a folder of its own"
+change Sources/Models/Lonely.swift "extension Lonely {}" "A source a helper names"
+bash scripts/lauf.sh auswahl --basis HEAD~1 >/dev/null 2>&1; rc_way=$?
+start_all="$(grep '^start' "$STUB/xcodebuild.log" 2>/dev/null | head -1)"
+for suite in FenceTests InnerTests ZetaTests OuterSuites; do echo "$start_all" | grep -qE -- "-only-testing:MaerTests/$suite( |$)" || wrong="$wrong $suite"; done
+echo "$start_all" | grep -q "MaerTests/FakeLonely" && wrong="$wrong helper"
+[ $rc_way = 0 ] || wrong="$wrong rc=$rc_way"
+clear_stub; change docs/a.md "a line" "A document alone"
+bash scripts/lauf.sh auswahl --basis HEAD~1 >/dev/null 2>&1; rc_way=$?
+start_page="$(grep '^start' "$STUB/xcodebuild.log" 2>/dev/null | head -1)"
+for suite in InnerTests ZetaTests; do echo "$start_page" | grep -qE -- "-only-testing:MaerTests/$suite( |$)" || wrong="$wrong page:$suite"; done
+[ $rc_way = 0 ] || wrong="$wrong page:rc=$rc_way"
+if [ -z "$wrong" ]; then ok "212 every suite of a selection reaches the run"; else fail "212 every suite of a selection reaches the run" "$wrong $start_all"; fi
+
+# 213. A commit made while a run measures gets no note, and neither does a
+# run that began on open files.
+wrong=""
+for way in "auswahl --basis $DEV_NOW" voll abschluss; do
+    fresh_branch waehrend; clear_stub
+    change Sources/Models/PlaybackSkip.swift "// measured" "A change that is measured"
+    touch "$STUB/meanwhile"
+    said="$(bash scripts/lauf.sh $way 2>&1)"; rc_way=$?
+    [ "$(git log -1 --format=%s)" = "A commit during the run" ] || wrong="$wrong ${way%% *}-no-commit"
+    { [ $rc_way -ne 0 ] && [ -z "$(git notes --ref=lauf show HEAD 2>/dev/null)" ] && echo "$said" | grep -q "waehrend des Laufs geaendert"; } || wrong="$wrong ${way%% *}(rc=$rc_way)"
+done
+fresh_branch waehrend-offen; clear_stub
+echo "// open" >> Sources/Models/PlaybackSkip.swift; touch "$STUB/meanwhile"
+bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1; rc_way=$?
+[ -z "$(git status --porcelain)" ] || wrong="$wrong open-stays"
+[ -z "$(git notes --ref=lauf show HEAD 2>/dev/null)" ] || wrong="$wrong open(rc=$rc_way)"
+# The same content at the end does not heal an open beginning.
+fresh_branch waehrend-zurueck; clear_stub
+echo "// open" >> Sources/Models/PlaybackSkip.swift; touch "$STUB/meanwhile-back"
+bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1; rc_way=$?
+{ [ -z "$(git status --porcelain)" ] && [ -e "$STUB/meanwhile-back.done" ]; } || wrong="$wrong back-stays-open"
+[ -z "$(git notes --ref=lauf show HEAD 2>/dev/null)" ] || wrong="$wrong back(rc=$rc_way)"
+if [ -z "$wrong" ]; then ok "213 a note goes only to the tree a run began at"; else fail "213 a note goes only to the tree a run began at" "$wrong"; fi
+
+# 216. A note without the cases of the packages, as a run script without the
+# first stage writes it, is taken at no commit that holds the fences; at one
+# from before them it is.
+fresh_branch nachzug-altes-skript; clear_stub; wrong=""
+change docs/a.md "an old script" "A commit an old script measured"
+old_note() { git notes --ref=lauf add -f -m "lauf art=abschluss laufzeiten=27,18.6 ergebnis=gruen baum=$(git rev-parse 'HEAD^{tree}') $1" HEAD 2>/dev/null; }
+judged() { said="$(bash scripts/lauf.sh vermerk "$(git rev-parse HEAD)" abschluss 27,18.6 2>&1)"; rc_way=$?; }
+old_note "datum=2026-12-22T10:00:00"; judged
+{ [ $rc_way = 1 ] && echo "$said" | grep -q "nennt keine Zaeune und Regeln"; } || wrong="$wrong without($rc_way)"
+old_note "zaeune=0 regeln=2"; judged; [ $rc_way = 1 ] || wrong="$wrong none-ran($rc_way)"
+old_note "zaeune=7 regeln=7"; judged; [ $rc_way = 0 ] || wrong="$wrong with($rc_way)"
+git rm -q -r tools/fences; git commit -q --no-verify -m "A tree from before the fences"
+old_note "datum=2026-12-22T10:00:00"; judged; [ $rc_way = 0 ] || wrong="$wrong before($rc_way)"
+if [ -z "$wrong" ]; then ok "216 a note that names no fences is no note at a tree that holds them"; else fail "216 a note that names no fences is no note at a tree that holds them" "$wrong $said"; fi
+
+# 221. A package that ran fewer cases than stand written is red; a mark in a
+# string is no case.
+fresh_branch stufe-anzahl; clear_stub; wrong=""
+{ for i in 1 2 3 4 5 6 7; do printf '    @Test("%s") func case%s() {}\n' $i $i; done; printf '    let sample = "@Test(a)"\n'; } > tools/rules/Tests/RuleTests/ManyTests.swift
+git add -A; git commit -q --no-verify -m "Seven cases"
+bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1; rc_way=$?
+[ $rc_way = 0 ] || wrong="$wrong seven(rc=$rc_way)"
+change tools/rules/Tests/RuleTests/ManyTests.swift '    @MainActor @Test("8") func case8() {}' "Eight cases"
+said="$(bash scripts/lauf.sh auswahl --basis "$DEV_NOW" 2>&1)"; rc_way=$?
+{ [ $rc_way -ne 0 ] && echo "$said" | grep -q "tools/rules: nur 7 von 8 Faellen gelaufen"; } || wrong="$wrong eight(rc=$rc_way)"
+rm -f "$LAUF_ABLAGE"/rot-*.log
+if [ -z "$wrong" ]; then ok "221 a package that ran fewer cases than written is red"; else fail "221 a package that ran fewer cases than written is red" "$wrong $said"; fi
+
+# 218. A change of the two fences the commit hooks read runs both testbeds,
+# although only a package changed, and a red one leaves no green note.
+wrong=""
+for file in TextGate/PublicReadmeFenceTests Repository/CommentReader; do
+    fresh_branch nachzug-haken-quelle; clear_stub
+    mkdir -p "$(dirname "tools/fences/Tests/FenceTests/$file")"
+    change "tools/fences/Tests/FenceTests/$file.swift" "// a name" "A name the hooks read"
+    bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1; rc_way=$?
+    { [ $rc_way = 0 ] && [ "$(bench_count hooks)" = 1 ] && [ "$(bench_count lauf)" = 1 ] && [ ! -e "$STUB/simctl.log" ] \
+        && git notes --ref=lauf show HEAD 2>/dev/null | grep -q "laufzeiten=keine .*pruefstaende=hooks,lauf"; } || wrong="$wrong $file(rc=$rc_way)"
+done
+git notes --ref=lauf remove HEAD >/dev/null 2>&1; clear_stub; touch "$STUB/bench-red"
+bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1; rc_way=$?
+{ [ $rc_way -ne 0 ] && ! git notes --ref=lauf show HEAD 2>/dev/null | grep -q "ergebnis=gruen"; } || wrong="$wrong red(rc=$rc_way)"
+if [ -z "$wrong" ]; then ok "218 the fences the hooks read run the testbeds of the hooks"; else fail "218 the fences the hooks read run the testbeds of the hooks" "$wrong"; fi
+
+# 219. A changed helper selects the suites that use it, through another
+# helper too, also one whose comment shows a case and one that stands in a
+# suite; a changed string catalog selects the suites that name it.
+fresh_branch nachzug-helfer; clear_stub; wrong=""
+mkdir -p MaerTests/StandIns
+printf 'struct FakeHost {}\n' > MaerTests/StandIns/FakeHost.swift
+printf 'struct FakeServer { let host = FakeHost() }\nextension String {\n    static let fakeName = "a"\n}\n' > MaerTests/StandIns/FakeServer.swift
+printf 'struct HostTests {\n    @Test func one() {}\n    let s = FakeServer()\n}\n' > MaerTests/HostTests.swift
+printf 'struct NameTests {\n    @Test func one() {}\n    let n: String = .fakeName\n}\n' > MaerTests/NameTests.swift
+printf 'struct WordTests {\n    @Test func one() {}\n    let file = "Sources/Localizable.xcstrings"\n}\n' > MaerTests/WordTests.swift
+printf '/// Used so:\n///\n///     @Test("a case", .ownStores)\nstruct OwnStoresTrait {}\nextension Trait {\n    static var ownStores: Self { Self() }\n}\n' > MaerTests/StandIns/OwnStoresTrait.swift
+printf 'struct StoreTests {\n    @Test("a", .ownStores) func one() {}\n}\n' > MaerTests/StoreTests.swift
+printf 'struct BothTests {\n    @Test func one() {}\n    static func reader() {}\n}\n' > MaerTests/BothTests.swift
+printf 'struct LeanTests {\n    @Test func one() { BothTests.reader() }\n}\n' > MaerTests/LeanTests.swift
+echo '{}' > Sources/Localizable.xcstrings
+git add -A; git commit -q --no-verify -m "Helpers and a catalog"
+change MaerTests/StandIns/FakeHost.swift "// a line" "The inner helper"
+said="$(bash scripts/lauf.sh auswahl --basis HEAD~1 --nur-zeigen 2>&1)"
+has "$said" "datei HostTests" || wrong="$wrong through-a-helper"
+{ has "$said" "datei FakeHost" || has "$said" "datei FakeServer" || has "$said" "datei SoundCurveTests"; } && wrong="$wrong too-much"
+change MaerTests/StandIns/FakeServer.swift "// a line" "The outer helper"
+has "$(bash scripts/lauf.sh auswahl --basis HEAD~1 --nur-zeigen 2>&1)" "datei NameTests" || wrong="$wrong member"
+change MaerTests/StandIns/OwnStoresTrait.swift "// a line" "A helper that shows a case in its comment"
+said="$(bash scripts/lauf.sh auswahl --basis HEAD~1 --nur-zeigen 2>&1)"
+{ has "$said" "datei StoreTests" && ! has "$said" "datei OwnStoresTrait"; } || wrong="$wrong sample-in-a-comment"
+change MaerTests/BothTests.swift "// a line" "A suite that holds a helper"
+said="$(bash scripts/lauf.sh auswahl --basis HEAD~1 --nur-zeigen 2>&1)"
+{ has "$said" "datei BothTests" && has "$said" "datei LeanTests"; } || wrong="$wrong helper-in-a-suite"
+change Sources/Localizable.xcstrings "" "The catalog"
+has "$(bash scripts/lauf.sh auswahl --basis HEAD~1 --nur-zeigen 2>&1)" "datei WordTests" || wrong="$wrong catalog"
+if [ -z "$wrong" ]; then ok "219 a helper and a catalog select the suites that use them"; else fail "219 a helper and a catalog select the suites that use them" "$wrong $said"; fi
+
+# 220. A run ended during the first stage leaves no program, no store, no
+# lock and no note.
+fresh_branch stufe-abbruch; clear_stub; wrong=""
+change Sources/Models/PlaybackSkip.swift "// ended early" "A change whose first stage is ended"
+echo 20 > "$STUB/swift-slow"
+for way in auswahl zwischen; do
+    rm -f "$STUB/swift.log"
+    # reason: started in the background and ended by the case, which reads what the run left.
+    bash scripts/lauf.sh $way >/dev/null 2>&1 &
+    run=$!; for i in $(seq 1 100); do [ -s "$STUB/swift.log" ] && break; sleep 0.2; done
+    kill -TERM "$run" 2>/dev/null; wait "$run" 2>/dev/null
+    for i in $(seq 1 60); do pgrep -f "$STUB/swift" >/dev/null || break; sleep 0.2; done
+    pgrep -f "$STUB/swift" >/dev/null && wrong="$wrong $way-program"
+    [ -s "$STUB/swift.log" ] || wrong="$wrong $way-never-began"
+    [ ! -e "$LAUF_BAU/stand/schloss" ] || wrong="$wrong $way-lock"
+    [ -z "$(ls -A "$LAUF_ABLAGE" 2>/dev/null | grep -v '^rot-')" ] || wrong="$wrong $way-store"
+    [ -z "$(git notes --ref=lauf show HEAD 2>/dev/null)" ] || wrong="$wrong $way-note"
+done
+if [ -z "$wrong" ]; then ok "220 a run ended in its first stage leaves nothing behind"; else fail "220 a run ended in its first stage leaves nothing behind" "$wrong"; fi
+git checkout -q texte; clear_stub
+
+# 211. wiederhole runs the packages only when no green mark of them stands
+# for the same content: after a green selection they rest, after an open
+# change or a new file they run, and a red stage leaves no mark. The staged
+# change stays as it was.
+fresh_branch nachzug-marke; clear_stub; rm -f "$marks_p"; wrong=""
+change Sources/Models/PlaybackSkip.swift "// marked" "A change for the mark"
+again() { rm -f "$STUB/swift.log"; bash scripts/lauf.sh wiederhole PlannedQueueTests 2 >/dev/null 2>&1; rc_way=$?; ran_p="$(cat "$STUB/swift.log" 2>/dev/null | wc -l | tr -d ' ')"; }
+echo rules > "$STUB/swift-red"
+bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1; rc_way=$?
+{ [ $rc_way -ne 0 ] && [ ! -e "$marks_p" ]; } || wrong="$wrong red-marked"
+clear_stub; bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1; rc_way=$?
+{ [ $rc_way = 0 ] && grep -q "^pakete baum=$(git rev-parse 'HEAD^{tree}') ergebnis=gruen .*zaeune=7 regeln=7" "$marks_p" 2>/dev/null; } || wrong="$wrong unmarked"
+again; { [ $rc_way = 0 ] && [ "$ran_p" = 0 ] && grep -q '^start' "$STUB/xcodebuild.log"; } || wrong="$wrong marked($rc_way/$ran_p)"
+echo "// open" >> Sources/Models/Lonely.swift
+again; { [ $rc_way = 0 ] && [ "$ran_p" = 2 ]; } || wrong="$wrong open($rc_way/$ran_p)"
+again; [ "$ran_p" = 0 ] || wrong="$wrong open-again($ran_p)"
+echo "struct Fresh {}" > Sources/Models/Fresh.swift
+again; [ "$ran_p" = 2 ] || wrong="$wrong new-file($ran_p)"
+[ -z "$(git diff --cached --name-only)" ] || wrong="$wrong staged"
+rm -f Sources/Models/Fresh.swift; git checkout -q -- .
+again; [ "$ran_p" = 0 ] || wrong="$wrong back($ran_p)"
+rm -f "$LAUF_ABLAGE"/rot-*.log
+if [ -z "$wrong" ]; then ok "211 wiederhole runs the packages only without a green mark for the same content"; else fail "211 wiederhole runs the packages only without a green mark for the same content" "$wrong"; fi
+git checkout -q texte; clear_stub
+
+# 210. The lists of this tree name test files that are there, and the hooks
+# read their names and shapes from files that are there.
+wrong=""
+for name in $(sed 's/#.*//' "$REAL/scripts/lauf/zaeune.txt" "$REAL/scripts/lauf/nur-voll.txt") $(sed 's/#.*//' "$REAL/scripts/lauf/karte.txt" | awk '{ for (i = 2; i <= NF; i++) print $i }'); do
+    [ -n "$(find "$REAL/MaerTests" -name "$name.swift" | head -1)" ] || wrong="$wrong $name"
+done
+(unset MAER_ROLE_FENCE MAER_DECISION_FENCE; echo "A plain message" > "$WORK/plain.txt"; python3 -I -B "$REAL/scripts/hooks/rules.py" msg "$WORK/plain.txt") >/dev/null 2>&1; rc_way=$?
+[ $rc_way = 0 ] || wrong="$wrong rules.py(rc=$rc_way)"
+if [ -z "$wrong" ]; then ok "210 the lists and the hooks name files that are there"; else fail "210 the lists and the hooks name files that are there" "$wrong"; fi
 
 # 109. The selection of a change of a document, the changelog or a readme
 # runs every suite that reads them: in a copy of the real tree, each path
@@ -1770,7 +2272,7 @@ rm -f "$marks"; clear_stub
 real_copy="$WORK/real-copy"
 git clone -q --no-hardlinks "$REAL" "$real_copy" 2>/dev/null
 cp -R "$REAL/scripts/." "$real_copy/scripts/"
-printf '%s\n' 'struct ZZReaderProbeTests { let path = "docs/components.md" }' > "$real_copy/MaerTests/ZZReaderProbeTests.swift"
+printf 'struct ZZReaderProbeTests {\n    @Test func one() {}\n    let path = "docs/components.md"\n}\n' > "$real_copy/MaerTests/ZZReaderProbeTests.swift"
 unchosen=""
 for path in docs/components.md CHANGELOG.md README.md; do
     readers="$(cd "$real_copy" && grep -l -E 'needsTheDocs|"docs/|"CHANGELOG\.md"|"README' MaerTests/*.swift | xargs -n1 basename | sed 's/\.swift$//' | sort)"
@@ -1905,23 +2407,24 @@ if [ $rc_b9 -ne 0 ] && [ -z "$(head_note)" ] && echo "$out_b9" | grep -q "failur
 else
     fail "118 a testbed without its last line notes neither green nor red" "rc=$rc_b9 note=$(head_note) $out_b9"
 fi
-# 119. lauf.sh texte runs the testbeds its staged change touches, as the
-# selection does, and marks nothing when one is red.
+# 119. lauf.sh texte leaves the testbeds to the selection, which runs them
+# for the same commit and notes nothing green when one is red.
 fresh_branch bench-texte; clear_stub
 printf '%s\n' "a line beside the hooks" >> scripts/hooks/bench-witness.txt
 printf '%s\n' "a line of the documents" >> docs/a.md
 git add scripts/hooks/bench-witness.txt docs/a.md
-staged_b="$(git write-tree)"
 marks_b="$(git rev-parse --path-format=absolute --git-common-dir)/lauf/texte"
 rm -f "$marks_b"; touch "$STUB/bench-red"
 bash scripts/lauf.sh texte >/dev/null 2>&1; rc_b10=$?
-hooks_b10="$(bench_calls hooks)"
-if [ $rc_b10 -ne 0 ] && [ "$hooks_b10" = 1 ] && ! grep -q "^texte baum=$staged_b" "$marks_b" 2>/dev/null; then
-    ok "119 the run of the text fences runs the touched testbeds and marks nothing when one is red"
+texte_b10="$(bench_calls hooks)"
+git commit -q --no-verify -m "A line beside the hooks and one of the documents"
+bash scripts/lauf.sh auswahl --basis "$DEV_NOW" >/dev/null 2>&1; rc_b10s=$?
+if [ $rc_b10 = 0 ] && [ "$texte_b10" = 0 ] && [ $rc_b10s -ne 0 ] && [ "$(bench_calls hooks)" = 1 ] && ! head_note | grep -q "ergebnis=gruen"; then
+    ok "119 the text gate leaves the testbeds to the selection"
 else
-    fail "119 the run of the text fences runs the touched testbeds and marks nothing when one is red" "rc=$rc_b10 hooks=$hooks_b10 $(cat "$marks_b" 2>/dev/null)"
+    fail "119 the text gate leaves the testbeds to the selection" "texte=$rc_b10/$texte_b10 auswahl=$rc_b10s hooks=$(bench_calls hooks) note=$(head_note)"
 fi
-git reset -q --hard HEAD; rm -f "$marks_b"
+rm -f "$marks_b"
 restore_dev; clear_stub
 
 # 120. Every way to a note goes through the one entry `measured`: outside
@@ -1957,22 +2460,20 @@ unpin() {
     git worktree prune
 }
 
-# 121. texte: a worktree that cannot be removed is said twice, with its
-# path, and the run ends with 6, its mark written.
+# 121. texte adds no worktree: its standing tree is none, so nothing of it
+# can stay behind in the list of git.
 fresh_branch wt-texte; clear_stub; unpin
 printf '%s\n' "a line of the documents" >> docs/a.md; git add docs/a.md
-staged_w="$(git write-tree)"
 marks_w="$(git rev-parse --path-format=absolute --git-common-dir)/lauf/texte"; rm -f "$marks_w"
-touch "$STUB/pin"
-out_w1="$(TMPDIR="$wt_places" bash scripts/lauf.sh texte 2>&1)"; rc_w1=$?
-left_w1="$(throwaways | head -1)"
-said_w1="$(echo "$out_w1" | grep -c "Wegwerf-Worktree blieb stehen: $left_w1")"
-if [ $rc_w1 = 6 ] && [ -n "$left_w1" ] && [ "$said_w1" -ge 2 ] && grep -q "^texte baum=$staged_w ergebnis=gruen" "$marks_w" 2>/dev/null; then
-    ok "121 texte says a worktree it cannot remove, twice, and ends with 6"
+trees_before="$(git worktree list --porcelain)"
+TMPDIR="$wt_places" bash scripts/lauf.sh texte >/dev/null 2>&1; rc_w1=$?
+if [ $rc_w1 = 0 ] && [ "$(git worktree list --porcelain)" = "$trees_before" ] && [ -z "$(throwaways)" ] \
+    && [ ! -e "$LAUF_BAU/stand/schloss" ] && [ -z "$(git status --porcelain | grep -v '^M  docs/a.md$')" ]; then
+    ok "121 texte adds no worktree and leaves the tree and its lock as they were"
 else
-    fail "121 texte says a worktree it cannot remove, twice, and ends with 6" "rc=$rc_w1 left=$left_w1 said=$said_w1 $(echo "$out_w1" | tail -3)"
+    fail "121 texte adds no worktree and leaves the tree and its lock as they were" "rc=$rc_w1 $(git worktree list) $(git status --porcelain)"
 fi
-unpin; git reset -q --hard HEAD; rm -f "$marks_w"
+git reset -q --hard HEAD; rm -f "$marks_w"
 
 # 122. zwischen: the same, with the path, its note written, the run ends with 6.
 fresh_branch wt-zwischen; clear_stub; unpin
@@ -2085,10 +2586,10 @@ unpin; restore_dev; clear_stub
 fresh_branch hook-note; clear_stub
 change Sources/Models/PlaybackSkip.swift "// a marked final run" "A change with a marked final run"
 marked_c="$(git rev-parse HEAD)"
-git notes --ref=lauf add -f -m "lauf art=abschluss laufzeiten=27,18.6 ergebnis=gruen baum=$(git rev-parse 'HEAD^{tree}') datum=2026-12-22T10:00:00 pruefstaende=marke" HEAD
+git notes --ref=lauf add -f -m "lauf art=abschluss laufzeiten=27,18.6 ergebnis=gruen zaeune=7 regeln=7 baum=$(git rev-parse 'HEAD^{tree}') datum=2026-12-22T10:00:00 pruefstaende=marke" HEAD
 change Sources/Models/PlaybackSkip.swift "// a clean final run" "A change with a clean final run"
 clean_c="$(git rev-parse HEAD)"
-git notes --ref=lauf add -f -m "lauf art=abschluss laufzeiten=27,18.6 ergebnis=gruen baum=$(git rev-parse 'HEAD^{tree}') datum=2026-12-22T10:00:00 pruefstaende=lauf" HEAD
+git notes --ref=lauf add -f -m "lauf art=abschluss laufzeiten=27,18.6 ergebnis=gruen zaeune=7 regeln=7 baum=$(git rev-parse 'HEAD^{tree}') datum=2026-12-22T10:00:00 pruefstaende=lauf" HEAD
 hook_push() { # <hooks dir> <ref> <sha> [release]
     printf '%s %s %s %s\n' "$3" "$3" "$2" "$( [ "$2" = refs/heads/dev ] && echo "$DEV_NOW" || echo 0000000000000000000000000000000000000000)" \
         | LAUF_PUSH=1 LAUF_RELEASE="${4:-}" bash "$1/pre-push" origin "$WORK/origin.git" 2>&1
@@ -2438,7 +2939,7 @@ stopped() {
 }
 went() { [ "$RC" = 0 ] || wrong="$wrong [$1: rc=$RC $(echo "$SAID" | tail -1 | cut -c1-90)]"; }
 green_note() { # <kind> [commit]: a green note at its own tree
-    git notes --ref=lauf add -f -m "lauf art=$1 laufzeiten=27,18.6 ergebnis=gruen baum=$(git rev-parse "${2:-HEAD}^{tree}") datum=2026-12-22T10:00:00" "${2:-HEAD}" 2>/dev/null
+    git notes --ref=lauf add -f -m "lauf art=$1 laufzeiten=27,18.6 ergebnis=gruen zaeune=7 regeln=7 baum=$(git rev-parse "${2:-HEAD}^{tree}") datum=2026-12-22T10:00:00" "${2:-HEAD}" 2>/dev/null
 }
 server_state() { git ls-remote origin | grep -v refs/notes/; }
 hook_line() { # <local ref> <sha> <remote ref> [release]
@@ -2506,7 +3007,7 @@ rules_verdict "155 an order git did not read is no answer"
 
 # 156. The judgement of a note: its tree, the note itself.
 wrong=""
-git notes --ref=lauf add -f -m "lauf art=abschluss laufzeiten=27,18.6 ergebnis=gruen baum=1111111111111111111111111111111111111111" "$order_c" 2>/dev/null
+git notes --ref=lauf add -f -m "lauf art=abschluss laufzeiten=27,18.6 ergebnis=gruen zaeune=7 regeln=7 baum=1111111111111111111111111111111111111111" "$order_c" 2>/dev/null
 with_git "" bash scripts/lauf.sh vermerk "$order_c" abschluss 27,18.6
 { [ $RC = 1 ] && echo "$SAID" | grep -q "passt nicht"; } || wrong="$wrong whole(rc=$RC)"
 with_git '\^\{tree\}$' bash scripts/lauf.sh vermerk "$order_c" abschluss 27,18.6; unanswered tree
@@ -2666,7 +3167,7 @@ rules_verdict "165 release stops at what git did not say"
 # 166. The selection: a search git did not finish found not nothing.
 fresh_branch git-choice; wrong=""
 printf 'enum Alt {}\n' >> Sources/Models/Lonely.swift
-printf 'struct AltTests { let a = Alt.self }\n' > MaerTests/AltTests.swift
+printf 'struct AltTests {\n    @Test func one() {}\n    let a = Alt.self\n}\n' > MaerTests/AltTests.swift
 git add -A; git commit -q --no-verify -m "A second type in a file"; alt_base="$(git rev-parse HEAD)"
 printf 'struct Lonely {}\n' > Sources/Models/Lonely.swift
 git add -A; git commit -q --no-verify -m "The second type goes"
@@ -2817,6 +3318,20 @@ done
 rules_verdict "172 a fetch that failed is said, and the run goes on"
 restore_dev; git fetch -q origin; clear_stub
 
+# 217. A selection that does not read whole runs nothing and notes nothing:
+# tests that lead to no suite, and a name without a file. The text gate runs
+# no suite of the app and takes no such list.
+fresh_branch auswahl-lose; clear_stub; wrong=""
+printf '@Test func alone() { _ = Lonely.self }\n' > MaerTests/LooseTests.swift
+git add -A; git commit -q --no-verify -m "A test without a suite"
+said="$(bash scripts/lauf.sh auswahl --basis HEAD~1 2>&1)"; rc_loose=$?
+{ [ $rc_loose = 2 ] && echo "$said" | grep -q "LooseTests gehoeren zu keiner Suite" && [ ! -s "$STUB/xcodebuild.log" ]; } || wrong="$wrong auswahl(rc=$rc_loose)"
+[ -z "$(git notes --ref=lauf show HEAD 2>/dev/null)" ] || wrong="$wrong auswahl-note"
+{ sed -n '/^types_of_files() {/,/^}/p' "$REAL/scripts/lauf.sh"; echo 'ROOT="$PWD"; printf "FenceTests\nNoSuchTests\nZetaTests\n" | types_of_files'; } > "$WORK/types.sh"
+bash "$WORK/types.sh" >/dev/null 2>&1 && wrong="$wrong no-file-unread"
+if [ -z "$wrong" ]; then ok "217 a selection that does not read whole notes nothing"; else fail "217 a selection that does not read whole notes nothing" "$wrong $said"; fi
+fresh_branch auswahl-ende; clear_stub
+
 # 104. A fixture that wants red counts only a run that reached the tests and
 # was red there: a run that stops before them (here at the disk) ends with 1
 # as well, and is no red.
@@ -2829,6 +3344,95 @@ if echo "$halted" | grep -q "^FAIL fixture" && echo "$halted_run" | grep -q "^FA
 else
     fail "104 a run that stops before the tests is no red of a fixture" "the fixture took the halt as red: red ${halted:-no output} / red-run ${halted_run:-no output}"
 fi
+
+# 190. The split final run: one build, every suite in exactly one part per
+# runtime, a suite nobody listed included, and the note of a final run.
+git checkout -q -b split "$BASE"
+export LAUF_SIMS_27="Maer-Abschluss-27 Maer-Test-Bau" LAUF_SIMS_18="Maer-Abschluss-18"
+# What an earlier case measured at the same tree would count as well.
+afresh() { rm -f "$LAUF_BAU/gemessen.json"; }
+split_note() { git notes --ref=lauf show HEAD 2>/dev/null | grep "art=abschluss"; }
+printf 'AlphaTests\nBetaTests\nGammaTests\n' > "$STUB/suites"
+change Sources/Models/PlaybackSkip.swift "// split" "A change for the split run"
+clear_stub; afresh; echo AAAA2700-0000-0000-0000-000000000000 > "$STUB/part-red"
+out_split_red="$(bash scripts/lauf.sh verteilt 2>&1)"; rc_split_red=$?; note_split_red="$(split_note)"
+clear_stub; afresh; echo BBBB1860-0000-0000-0000-000000000000 > "$STUB/part-short"
+out_split_short="$(bash scripts/lauf.sh verteilt 2>&1)"; rc_split_short=$?; note_split_short="$(split_note)"
+clear_stub; afresh; echo C1F0240C-E988-41D2-9081-4CFF0B8EA34B > "$STUB/part-cut"
+out_split_cut="$(bash scripts/lauf.sh verteilt 2>&1)"; rc_split_cut=$?; note_split_cut="$(split_note)"
+if [ $rc_split_red = 1 ] && [ -z "$note_split_red" ] && echo "$out_split_red" | grep -q "the row keeps four buttons"; then
+    ok "190 a red part leaves no note and names its case"; else fail "190 a red part leaves no note and names its case" "rc=$rc_split_red note=$note_split_red $out_split_red"; fi
+if [ $rc_split_short = 3 ] && [ -z "$note_split_short" ] && echo "$out_split_short" | grep -q "nicht gemessen, Faelle 5 von 6"; then
+    ok "191 a part that ran fewer cases than given is not measured"; else fail "191 a part that ran fewer cases than given is not measured" "rc=$rc_split_short note=$note_split_short $out_split_short"; fi
+if [ $rc_split_cut = 3 ] && [ -z "$note_split_cut" ]; then
+    ok "192 a part without its closing line is not measured"; else fail "192 a part without its closing line is not measured" "rc=$rc_split_cut note=$note_split_cut $out_split_cut"; fi
+rm -f "$LAUF_ABLAGE"/rot-*.log
+clear_stub; afresh; echo NewTests >> "$STUB/suites"
+out_split="$(bash scripts/lauf.sh verteilt 2>&1)"; rc_split=$?
+parts_27="$(grep -E '^part (AAAA2700|C1F0240C)' "$STUB/xcodebuild.log" | sed 's/.* //' | sort | tr '\n' ' ')"
+parts_18="$(grep '^part BBBB1860' "$STUB/xcodebuild.log" | sed 's/.* //' | sort | tr '\n' ' ')"
+all_suites="MaerTests/AlphaTests MaerTests/BetaTests MaerTests/GammaTests MaerTests/NewTests "
+if [ $rc_split = 0 ] && split_note | grep -q "laufzeiten=27,18.6 ergebnis=gruen" && [ "$(grep -c '^split-build' "$STUB/xcodebuild.log")" = 1 ] \
+    && [ "$parts_27" = "$all_suites" ] && [ "$parts_18" = "$all_suites" ] && [ -z "$(ls -A "$LAUF_ABLAGE" 2>/dev/null)" ] \
+    && [ ! -s "$STUB/booted" ]; then
+    ok "193 a green split run built once, ran every suite once per runtime and writes the final note"
+else fail "193 a green split run built once, ran every suite once per runtime and writes the final note" "rc=$rc_split 27=$parts_27 18=$parts_18 booted=$(cat "$STUB/booted" 2>/dev/null) $out_split"; fi
+clear_stub; afresh; echo open > open.txt
+out_split_dirty="$(bash scripts/lauf.sh verteilt 2>&1)"; rc_split_dirty=$?; rm -f open.txt
+: > "$STUB/suites"
+out_split_none="$(bash scripts/lauf.sh verteilt 2>&1)"; rc_split_none=$?
+if [ $rc_split_dirty != 0 ] && echo "$out_split_dirty" | grep -q open.txt && [ $rc_split_none = 3 ]; then
+    ok "194 the split run refuses an open tree, and a suite without cases is not measured"
+else fail "194 the split run refuses an open tree, and a suite without cases is not measured" "$rc_split_dirty $out_split_dirty / $rc_split_none $out_split_none"; fi
+# A commit of its own: the green run above left its note at the one before.
+change Sources/Models/PlaybackSkip.swift "// stands" "A change for the parts that hang"
+printf 'AlphaTests\nBetaTests\n' > "$STUB/suites"
+clear_stub; afresh; echo BBBB1860-0000-0000-0000-000000000000 > "$STUB/part-stands"
+out_split_stands="$(LAUF_STEHT_S=3 bash scripts/lauf.sh verteilt 2>&1)"; rc_split_stands=$?
+if [ $rc_split_stands = 3 ] && [ -z "$(split_note)" ] && echo "$out_split_stands" | grep -q 'steht seit 3 s, zuletzt begonnen: "the one that waits"'; then
+    ok "195 a part that names no further case is ended, named and not measured"
+else fail "195 a part that names no further case is ended, named and not measured" "rc=$rc_split_stands $out_split_stands"; fi
+# 196. A part that hangs is given to the other simulator, and the run is green.
+clear_stub; afresh; echo AAAA2700-0000-0000-0000-000000000000 > "$STUB/part-stands"
+out_split_again="$(LAUF_STEHT_S=3 bash scripts/lauf.sh verteilt 2>&1)"; rc_split_again=$?
+hung_suite="$(grep '^part AAAA2700' "$STUB/xcodebuild.log" | sed 's/.* //')"
+if [ $rc_split_again = 0 ] && split_note | grep -q "ergebnis=gruen" && [ -n "$hung_suite" ] \
+    && grep -q "^part C1F0240C.* $hung_suite\$" "$STUB/xcodebuild.log"; then
+    ok "196 the suites of a part that hangs run on the other simulator"
+else fail "196 the suites of a part that hangs run on the other simulator" "rc=$rc_split_again suite=$hung_suite $out_split_again"; fi
+# 197. A run after a red at the same tree runs only what is not green yet,
+# and its note names what was red there before; another tree begins anew.
+change Sources/Models/PlaybackSkip.swift "// again" "A second change for the split run"
+clear_stub; afresh; echo AAAA2700-0000-0000-0000-000000000000 > "$STUB/part-red"
+fixture red-run bash scripts/lauf.sh verteilt
+red_suite="$(grep '^part AAAA2700' "$STUB/xcodebuild.log" | sed 's/.* //')"
+clear_stub; out_split_rest="$(bash scripts/lauf.sh verteilt 2>&1)"; rc_split_rest=$?
+rest="$(grep '^part ' "$STUB/xcodebuild.log" | sed 's/.* //' | sort | tr '\n' ' ')"; note_split_rest="$(split_note)"
+change Sources/Models/PlaybackSkip.swift "// other" "A third change for the split run"
+clear_stub; out_split_other="$(bash scripts/lauf.sh verteilt 2>&1)"; rc_split_other=$?
+other="$(grep -c '^part ' "$STUB/xcodebuild.log")"
+if [ $rc_split_rest = 0 ] && echo "$note_split_rest" | grep -q "vorher_rot=Fall_the_row_keeps_four_buttons" && ! split_note | grep -q "vorher_rot" && [ "$rest" = "$red_suite " ] && [ $rc_split_other = 0 ] && [ "$other" = 4 ]; then
+    ok "197 the run after a red takes up only what is not green at this tree"
+else fail "197 the run after a red takes up only what is not green at this tree" "rc=$rc_split_rest red=$red_suite rest=$rest other=$other $out_split_rest $out_split_other"; fi
+# 214. A commit made while the parts run gets no note, and what they said is
+# not kept as green for any tree.
+change Sources/Models/PlaybackSkip.swift "// meanwhile" "A fourth change for the split run"
+clear_stub; afresh; touch "$STUB/meanwhile"
+out_split_mean="$(bash scripts/lauf.sh verteilt 2>&1)"; rc_split_mean=$?
+if [ $rc_split_mean = 1 ] && [ "$(git log -1 --format=%s)" = "A commit during the run" ] && [ -z "$(split_note)" ] \
+    && [ ! -e "$LAUF_BAU/gemessen.json" ] && echo "$out_split_mean" | grep -q "waehrend des Laufs geaendert"; then
+    ok "214 a commit during the split run gets no note"
+else fail "214 a commit during the split run gets no note" "rc=$rc_split_mean note=$(split_note) $out_split_mean"; fi
+# 215. A red said before a part hangs stays a red, although its suites are
+# green on the other simulator.
+clear_stub; afresh; echo AAAA2700-0000-0000-0000-000000000000 > "$STUB/part-stands"; touch "$STUB/red-before-stand"
+out_split_lost="$(LAUF_STEHT_S=3 bash scripts/lauf.sh verteilt 2>&1)"; rc_split_lost=$?
+if [ $rc_split_lost = 1 ] && [ -z "$(split_note)" ] && echo "$out_split_lost" | grep -q "the row keeps four buttons"; then
+    ok "215 a red before a part hangs stays a red"
+else fail "215 a red before a part hangs stays a red" "rc=$rc_split_lost note=$(split_note) $out_split_lost"; fi
+rm -f "$LAUF_ABLAGE"/rot-*.log
+unset LAUF_SIMS_27 LAUF_SIMS_18
+git checkout -q dev; git branch -q -D split; reset_base
 
 # 103. A fixture that runs lauf.sh and throws its output away checks what
 # it got: it goes through the helper fixture, keeps its return in a

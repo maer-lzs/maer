@@ -35,12 +35,16 @@ struct ContinueHeardTests {
         #expect(ContinueSources.started(positions: positions, serverKnows: []).map(\.id) == ["lv:midway"])
     }
 
-    @Test("both classes ask the one answer; the played rule stands once in the collection", .needsTheSources)
-    func oneAnswer() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/ContinueSources.swift"), encoding: .utf8))
-        #expect(code.components(separatedBy: "ProgressMark.isPlayed(").count - 1 == 1)
-        #expect(code.components(separatedBy: "heard(id, stored: stored").count - 1 == 2)
+    @Test("a book and an episode leave the row by the same answer", arguments: [
+        [ProgressMark.playedSentinel, 1.0], [1_795, 1.0, 1_800], [600, 1.0, 1_800], [600, 1.0], [899, 1.0, 900],
+    ])
+    func oneAnswer(stored: [Double]) {
+        #expect(ContinueSources.started(positions: ["lv:title": stored], serverKnows: []).isEmpty
+                == ContinueSources.heard("lv:title", stored: stored, otherDuration: 0).isHeard,
+                "the books ask another answer")
+        #expect(ContinueSources.startedEpisodes(positions: ["rss:feed:title": stored], episodeIsFollowed: { _ in false }).isEmpty
+                == ContinueSources.heard("rss:feed:title", stored: stored, otherDuration: 0).isHeard,
+                "the episodes ask another answer")
     }
 }
 #endif

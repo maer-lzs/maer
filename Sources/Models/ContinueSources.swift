@@ -173,7 +173,7 @@ nonisolated enum ContinueSources {
     static func positionless(in defaults: [String: Any],
                              serverKnows: Set<String>,
                              hiddenMarkers: [String: Double] = [:],
-                             deadStore: UserDefaults = .standard) -> [Extra] {
+                             deadStore: UserDefaults = AppStorageKeys.store) -> [Extra] {
         positionless(positions: ListeningStore.positions(inDictionary: defaults), serverKnows: serverKnows,
                      hiddenMarkers: hiddenMarkers, deadStore: deadStore)
     }
@@ -182,7 +182,7 @@ nonisolated enum ContinueSources {
     static func positionless(positions: [String: [Double]],
                              serverKnows: Set<String>,
                              hiddenMarkers: [String: Double] = [:],
-                             deadStore: UserDefaults = .standard) -> [Extra] {
+                             deadStore: UserDefaults = AppStorageKeys.store) -> [Extra] {
         var out: [Extra] = []
         for (id, stored) in positions {
             guard isLocallyTracked(id), !serverKnows.contains(id), stored.count >= 2 else { continue }

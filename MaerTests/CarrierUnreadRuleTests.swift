@@ -32,19 +32,5 @@ struct CarrierUnreadRuleTests {
         }
         return found
     }
-
-    @Test("every carrier states the rule about unread rows in the one place", .needsTheSources)
-    func everyCarrierUsesTheOnePlace() throws {
-        let rule = try Self.sites(of: ".forgetUntilRead(")
-        #expect(rule == ["CloudKitStandCarrier.swift": 1, "CloudKitPlaylistCarrier.swift": 1, "CloudKitStatsCarrier.swift": 1,
-                         "CloudKitChoiceCarrier.swift": 1, "MaerSyncCarriers.swift": 2],
-                "the six carriers of the rule: \(rule)")
-        // The stamps of the choices wait for their rows too, but hold no
-        // token or version to forget.
-        let waits = try Self.sites(of: ".whenRead")
-        #expect(waits == ["UserChoiceCloudSync.swift": 2], "a carrier waits for its rows past the rule: \(waits)")
-        let merges = try Self.sites(of: "in run }")
-        #expect(merges == ["CarrierRows.swift": 1], "a carrier merges read rows on its own: \(merges)")
-    }
 }
 #endif

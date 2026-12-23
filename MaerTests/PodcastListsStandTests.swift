@@ -25,17 +25,5 @@ struct PodcastListsStandTests {
         #expect(shown == ["abs", "mixed"], "\(shown)")
         #expect(PodcastFolder.nameLists([folder], itemIds: \.itemIds).isEmpty, "a tab with folders only shows no name list")
     }
-
-    @Test("the Podcasts tab draws the name list under the folders, and the name list leaves the folders out", .needsTheSources)
-    func theTabDrawsIt() throws {
-        let tab = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/PodcastsView.swift"), encoding: .utf8))
-        #expect(tab.contains("PlaylistHomeSection(home: .podcasts, playerCoordinator: playerCoordinator)"),
-                "a podcast list that stays a list stands on no surface")
-        let section = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/PlaylistNameList.swift"), encoding: .utf8))
-        #expect(section.contains("PodcastFolder.nameLists(SharedRows.playlists(at: home), itemIds: \\.itemIds)"),
-                "the name list shows the folders a second time")
-    }
 }
 #endif

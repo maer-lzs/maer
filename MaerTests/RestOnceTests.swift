@@ -30,11 +30,11 @@ struct RestOnceTests {
         #expect(MaerPlaylistMerge.unite(older, newer, list: "l").itemIds == ["a", "b", "c", "d", "e"])
     }
 
-    @Test("Fence: the union asks a set whether an entry is in, not the list it builds", .needsTheSources)
-    func theUnionAsksASet() throws {
-        let merge = try Self.text("Sources/Models/MaerPlaylistMerge.swift")
-        #expect(!merge.contains("!ids.contains(item)") && merge.contains("seen.insert(item).inserted"),
-                "every entry walks the whole list again")
+    @Test("an entry stands once in the union, however often either side lists it")
+    func anEntryStandsOnceInTheUnion() {
+        let newer = MaerPlaylistMerge.Entry(name: "l", updatedAt: 200, itemIds: ["a", "b", "a"])
+        let older = MaerPlaylistMerge.Entry(name: "l", updatedAt: 100, itemIds: ["c", "b", "c", "a"])
+        #expect(MaerPlaylistMerge.unite(newer, older, list: "l").itemIds == ["a", "b", "c"])
     }
 
     // MARK: the days of the statistics
@@ -48,11 +48,14 @@ struct RestOnceTests {
 
     // MARK: the patterns of a part number
 
-    @Test("Fence: the patterns of a part number are built once, and a broken one says so", .needsTheSources)
+    @Test("the four patterns of a part number all build, and they are built once: every title asks the same ones")
     func thePatternsOnce() throws {
-        let order = try Self.text("Sources/Models/PodcastWorkOrder.swift")
-        #expect(!order.contains("try? NSRegularExpression(") && order.contains("static let numberPatterns"),
-                "four patterns are built again for every title, and a broken one is silent")
+        let first = PodcastWorkOrder.numberPatterns.map(\.regex)
+        try #require(first.count == 4, "a pattern did not build and was left out")
+        let titles = ["A (1/8)", "A 2/8", "A Teil 3 von 8", "A Folge 4"]
+        #expect(titles.map { PodcastWorkOrder.part(fromTitle: $0)?.index } == [1, 2, 3, 4])
+        let again = PodcastWorkOrder.numberPatterns.map(\.regex)
+        #expect(zip(first, again).allSatisfy { $0 === $1 }, "the patterns are built again for every title")
     }
 
     // MARK: the age of a logo
@@ -77,78 +80,63 @@ struct RestOnceTests {
 
     // MARK: the grid of books
 
-    @Test("Fence: the grid of books counts its columns and its cell width in one place", .needsTheSources)
-    func theGridOnce() throws {
-        let grid = try Self.text("Sources/Views/BookGridComponents.swift")
-        #expect(Self.count("(minColumnWidth + gridSpacing)", in: grid) == 1, "two grids repeat the same sum")
+    @Test("the grid of books: as many columns of 108 pt as fit with 16 pt between and beside them, never none, the cells sharing the rest",
+          arguments: [(0, 3, 132), (100, 1, 68), (263, 1, 231), (264, 2, 108), (402, 3, 338.0 / 3),
+                      (1_024, 8, 110)] as [(CGFloat, Int, CGFloat)])
+    func theGrid(width: CGFloat, columns: Int, cell: CGFloat) {
+        #expect(BookGridMetrics.columnCount(width: width) == columns)
+        #expect(abs(BookGridMetrics.cellWidth(width: width) - cell) < 0.001)
     }
 
     // MARK: attributes and doc comments
 
-    @Test("Fence: no attribute stands above the doc comment of what it marks", .needsTheSources)
-    func theAttributeBelowTheComment() throws {
-        var hits: [String] = []
-        for file in SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources")) where file.pathExtension == "swift" {
-            let lines = try SourceTree.text(file).components(separatedBy: "\n")
-                .map { $0.trimmingCharacters(in: .whitespaces) }
-            for (index, line) in lines.enumerated().dropLast()
-            where line.range(of: #"^@[A-Za-z]+(\(.*\))?$"#, options: .regularExpression) != nil
-                && lines[index + 1].hasPrefix("///") {
-                hits.append("\(SourceTree.relativePath(of: file)):\(index + 1)")
-            }
-        }
-        #expect(hits.isEmpty, "the doc comment no longer reaches the declaration: \(hits)")
-    }
-
     // MARK: the shortcuts
 
-    @Test("Fence: the audiobook query is the book query", .needsTheSources)
-    func theAudiobookQueryIsTheBookQuery() throws {
-        let shortcuts = try Self.text("Sources/AppShortcuts.swift")
-        let audiobook = shortcuts.components(separatedBy: "struct AudiobookQuery").dropFirst().first?
-            .components(separatedBy: "struct BookQuery").first ?? ""
-        #expect(!audiobook.isEmpty && !audiobook.contains("BookQuery.current()"), "the audiobook query repeats the book query")
+    @Test("a query hands back what the ids name, in the order of the ids; an unknown id is left out, the first of two with one id answers")
+    func theEntitiesOnce() {
+        let items = [("a", 1), ("b", 2), ("a", 3), ("c", 4)]
+        let picked = EntityPick.picked(["c", "gone", "a", "b"], from: items, id: { $0.0 })
+        #expect(picked.map(\.1) == [4, 1, 2])
+        #expect(EntityPick.picked([], from: items, id: { $0.0 }).isEmpty)
     }
 
-    @Test("Fence: the shortcuts pick entities for their ids in one place", .needsTheSources)
-    func theEntitiesOnce() throws {
-        let shortcuts = try Self.text("Sources/AppShortcuts.swift")
-        // The pick by the same id; the books and the episodes find theirs
-        // through their outward ids, a rule of their own.
-        #expect(!shortcuts.contains(".first { $0.id == id }") && shortcuts.contains("EntityPick.picked("),
-                "every query picks its entities itself")
+    @Test("a suggestion of any kind is the first twelve entries, in their order")
+    func theSuggestionsOnce() {
+        #expect(BookQuery.suggested(in: Array(1...20)) == Array(1...12))
+        #expect(BookQuery.suggested(in: ["a", "b"]) == ["a", "b"])
     }
 
-    @Test("Fence: the shortcuts suggest the first entries in one place", .needsTheSources)
-    func theSuggestionsOnce() throws {
-        let shortcuts = try Self.text("Sources/AppShortcuts.swift")
-        // The cut itself; the answer to an ask is bounded by the same number
-        // and passes it on.
-        #expect(Self.count("prefix(BookQuery.suggestionLimit)", in: shortcuts)
-                + Self.count("prefix(suggestionLimit)", in: shortcuts) == 1,
-                "every query cuts its suggestions itself")
-    }
-
-    @Test("Fence: the shortcuts order episodes newest first in one place", .needsTheSources)
-    func theNewestFirstOnce() throws {
-        let shortcuts = try Self.text("Sources/AppShortcuts.swift")
-        #expect(Self.count("sorted { $0.pubDate > $1.pubDate }", in: shortcuts) == 1, "two orders of the newest episode")
-    }
-
-    @Test("Fence: an intent brings the app to the front in one place", .needsTheSources)
-    func theFrontOnce() throws {
-        let both = try Self.text("Sources/AppShortcuts.swift") + Self.text("Sources/Models/WidgetShared.swift")
-        #expect(Self.count("continueInForeground(nil, alwaysConfirm: false)", in: both) == 1,
-                "every command brings the app to the front itself")
+    @Test("a show offers and starts its newest episode first, whatever order the show holds them in")
+    func theNewestFirstOnce() {
+        func episode(_ name: String, _ published: Double) -> PodcastEpisode {
+            PodcastEpisode(guid: "rss:feed:\(name)", title: name, audioURL: "https://example.org/\(name).mp3",
+                           pubDate: published, duration: 60)
+        }
+        let show = PodcastShow(id: "feed:show", title: "Show", author: nil, artworkURL: nil, description: nil,
+                               feedURL: "https://example.org/feed",
+                               episodes: [episode("middle", 2_000), episode("old", 1_000), episode("new", 3_000)])
+        #expect(EpisodeOffer.offeredNewestFirst(show).map(\.title) == ["new", "middle", "old"])
+        #expect(EpisodeOffer.episodes(from: [show]).map(\.title) == ["new", "middle", "old"])
+        #expect(EpisodeOffer.showStart(show, state: { _ in .unplayed }) == "rss:feed:new")
     }
 
     // MARK: the routing of the session
 
-    @Test("Fence: the session routes an id by the one rule of its namespace", .needsTheSources)
-    func theSessionAsksTheNamespace() throws {
-        let session = try Self.text("Sources/AppSession.swift")
-        #expect(!session.contains("hasPrefix(\"") && session.contains("ItemNamespace.source(of:"),
-                "the session spells the namespaces again")
+    @Test("the session hands every namespace to the provider of its source, a catalogue's by the list of the catalogues")
+    @MainActor
+    func theSessionAsksTheNamespace() {
+        let session = AppSession.shared
+        #expect(session.provider(for: "local:a") is LocalProvider)
+        #expect(session.provider(for: "abspod:a:b") is ABSPodcastProvider)
+        #expect(session.provider(for: "rss:a:b") is RSSProvider)
+        #expect(session.provider(for: "sub:a") is SubsonicProvider)
+        #expect(session.provider(for: "jf:a") is JellyfinProvider)
+        #expect(session.provider(for: "radio:a") is RadioProvider)
+        for prefix in FreeCatalog.allPrefixes {
+            #expect(session.provider(for: prefix + "a") is FreeCatalogProvider, "\(prefix) reaches another source")
+        }
+        #expect(session.provider(for: "other:a") is UnknownSourceProvider)
+        #expect(session.provider(for: "li_a").providerId == session.provider.providerId, "an id without a namespace is the library's")
     }
 
     // MARK: the conflict page
@@ -161,13 +149,6 @@ struct RestOnceTests {
                               feedURL: "https://example.org/feed", episodes: [])
         let feed = PodcastIdentity.normalizeFeedURL("https://example.org/feed")
         #expect(GPodderConflictResolutionView.titlesByFeed([one, two])[feed] == "One")
-    }
-
-    @Test("Fence: the conflict page takes its conflicting feeds once per drawing", .needsTheSources)
-    func theConflictsOnce() throws {
-        let page = try Self.text("Sources/Views/GPodderConflictResolutionView.swift")
-        #expect(!page.contains("private var localOnly") && !page.contains("private var serverOnly"),
-                "each read of either side compares the feeds again")
     }
 }
 #endif

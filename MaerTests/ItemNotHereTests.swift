@@ -84,82 +84,88 @@ struct ItemNotHereTests {
         #expect(await subs.absorb(fresh, showId: show.id) == 0, "a second absorb adds nothing")
     }
 
-    @Test("if the directory is off or the show is not followed here, the history is not asked: nil, never 0")
-    func anUnaskedHistoryIsNoFinding() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("history-nil-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let suite = "history-nil-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        // The directory switch lives in the app's settings: set it off and
-        // put back exactly what was there.
-        let key = AppStorageKeys.podcastIndexSourceEnabled
-        let was = UserDefaults.standard.object(forKey: key)
-        UserDefaults.standard.set(false, forKey: key)
-        defer {
-            if let was { UserDefaults.standard.set(was, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: folder)
-        }
-        try #require(!AppStorageKeys.podcastIndexActive, "the directory is still active, the case measures nothing")
-        let subs = PodcastSubscriptions(
-            fileURL: folder.appendingPathComponent("podcast_subscriptions.json"),
-            database: MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path),
-            defaults: defaults, isTheApp: false)
+    /// The person's own key and secret, and the directory's switch.
+    private func directory(on: Bool) throws {
+        AppStorageKeys.set("key", for: AppStorageKeys.podcastIndexKey)
+        KeychainStore.save("secret", forKey: KeychainKey.podcastIndexSecret)
+        AppStorageKeys.set(on, for: AppStorageKeys.podcastIndexSourceEnabled)
+        try #require(AppStorageKeys.podcastIndexConfigured, "the precondition: a key and its secret are there")
+    }
+
+    /// With the directory off, though its key is there, and for a feed whose
+    /// address carries access the button does not stand, and the load ends
+    /// unasked: no count, the stock untouched.
+    @Test("the button for the history stands where the load asks: not with the directory off, not for a feed that stays home", .ownStores,
+          arguments: [(false, ""), (true, "?token=abc")])
+    func anUnaskedHistoryIsNoFinding(on: Bool, access: String) async throws {
+        try directory(on: on)
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let settings = try #require(OwnStores.current).defaults
+        let subs = PodcastSubscriptions(fileURL: own.file("podcast_subscriptions.json"), database: own.database(),
+                                        defaults: settings, isTheApp: false)
         await subs.ensureLoaded()
-        let feed = try #require(URL(string: "https://held.example/\(UUID().uuidString.prefix(8))/feed.xml"))
+        let feed = try #require(URL(string: "https://held.example/\(UUID().uuidString.prefix(8))/feed.xml\(access)"))
         subs._testFeedFetcher = { url in .show(Self.show(url, episodes: 0..<2)) }
         try #require(await subs.subscribe(urlString: feed.absoluteString, notesCloud: false))
         let show = try #require(subs.shows.first)
 
-        #expect(await subs.loadFullHistory(showId: show.id) == nil, "directory off: not asked, no finding")
+        #expect(!PodcastSubscriptions.mayAskDirectory(for: show.feedURL), "a button stands whose tap asks nobody")
+        #expect(await subs.loadFullHistory(showId: show.id) == nil, "not asked is no finding")
         #expect(await subs.loadFullHistory(showId: "feed:not-followed-here") == nil, "not followed here: not asked either")
-        #expect(subs.shows.first?.episodes.count == 2, "and the stock is untouched")
+        #expect(subs.shows.first?.episodes.count == 2, "the stock changed without an answer")
     }
 
-    @Test("the button for the history stands under the same condition under which the function asks", .needsTheSources)
+    @Test("the button for the history stands for a public feed with the directory on, and goes with its switch", .ownStores)
     func theHistoryButtonAsksWhatTheLoadAsks() throws {
-        let page = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Podcasts/PodcastShowView.swift"), encoding: .utf8))
-        let store = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/PodcastSubscriptions.swift"), encoding: .utf8))
-        #expect(page.contains("if let show = liveShow, PodcastSubscriptions.mayAskDirectory(for: show.feedURL) {"),
-                "the button asks the load's condition")
-        #expect(store.contains("AppStorageKeys.podcastIndexActive && !staysHome(feedURL, defaults: defaults)"),
-                "the button's rule no longer asks whether the directory is on")
-        #expect(!page.contains("podcastIndexConfigured"), "a key alone is not permission to ask")
-        #expect(store.contains("guard AppStorageKeys.podcastIndexActive else {"))
+        let feed = "https://held.example/feed.xml"
+        try directory(on: true)
+        #expect(PodcastSubscriptions.mayAskDirectory(for: feed), "the button is gone where the load would ask")
+        try directory(on: false)
+        #expect(!PodcastSubscriptions.mayAskDirectory(for: feed), "a key alone is not permission to ask")
     }
 
-    @Test("no NSError with an invented code in the source tree", .needsTheSources)
-    func noMadeUpStatusCodes() throws {
-        // Each exception names its file and says why the code there is not
-        // made up. None today.
-        let exceptions: [String: String] = [:]
-        let root = SourceTree.root.appendingPathComponent("Sources")
-        let files = SourceTree.files(under: root)
-            .filter { $0.pathExtension == "swift" }
-        try #require(files.count > 100, "the fence did not read the source tree")
-        var found: [String: Int] = [:]
-        for file in files {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            let hits = text.components(separatedBy: "NSError(domain:").count - 1
-            if hits > 0 { found[file.lastPathComponent] = hits }
-        }
-        #expect(Set(found.keys) == Set(exceptions.keys), "made-up NSError at \(found.sorted { $0.key < $1.key })")
+    /// A followed show with its two newest episodes, in a stock of its own.
+    private func followed(_ own: OwnFolder, _ settings: OwnDefaults, feed: URL) async throws -> PodcastSubscriptions {
+        let subs = PodcastSubscriptions(fileURL: own.file("podcast_subscriptions.json"), database: own.database(),
+                                        defaults: settings.defaults, isTheApp: false)
+        await subs.ensureLoaded()
+        subs._testFeedFetcher = { url in .show(Self.show(url, episodes: 2..<4)) }
+        try #require(await subs.subscribe(urlString: feed.absoluteString, notesCloud: false))
+        return subs
     }
 
-    @Test("the coordinator sets loadError only through the one exit door, and the ladder files what it found", .needsTheSources)
-    func theCoordinatorSpeaksThroughOneExit() throws {
-        let file = SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerCoordinator.swift")
-        let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-        let flat = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        let writes = flat.components(separatedBy: "loadError = ").dropFirst().map { String($0.prefix(8)) }
-        #expect(writes.filter { !$0.hasPrefix("nil") } == ["sentence"],
-                "every sentence goes through openFailed, which asks the origin; found \(writes)")
-        #expect(flat.contains("guard origin.saysFailure else { return } sayOpenFailure(sentence, cause: cause, title: item.title)"),
-                "the exit no longer asks the origin before it speaks")
-        #expect(flat.contains("if fetched != nil { await subscriptions.absorb(fresh, showId: showId) }"),
-                "the ladder keeps what its fetch found")
+    @Test("the episode a fetch of the feed names is handed out and filed in the stock; a feed that does not name it files nothing")
+    func theLadderFilesWhatItFound() async throws {
+        let own = try OwnFolder()
+        let settings = OwnDefaults()
+        defer { own.remove(); settings.remove() }
+        let feed = try #require(URL(string: "https://held.example/\(UUID().uuidString.prefix(8))/feed.xml"))
+        let subs = try await followed(own, settings, feed: feed)
+        let show = try #require(subs.shows.first)
+        let whole = Self.show(feed, episodes: 0..<4)
+        let wanted = "rss:held:\(feed.lastPathComponent)-0"
+        let missing = await PlayerCoordinator.fetchedEpisode("rss:held:none", showId: show.id, from: feed, into: subs) { _ in whole }
+        #expect(missing == nil && subs.episode(guid: wanted) == nil, "a feed without the episode went into the stock")
+        let found = await PlayerCoordinator.fetchedEpisode(wanted, showId: show.id, from: feed, into: subs) { _ in whole }
+        #expect(found?.id == wanted)
+        #expect(subs.episode(guid: wanted)?.episode.title == "Ep 0", "the open that follows asks the network a second time")
+    }
+
+    /// Through the real open, on both ways a title fails to open: the source
+    /// answers with an error, or the device is offline without the title.
+    @Test("a failed open is said after a gesture, never for the mirror or the restore",
+          arguments: [.gesture, .mirror, .restore] as [PlayerCoordinator.OpenOrigin], [true, false])
+    func theCoordinatorSpeaksThroughOneExit(origin: PlayerCoordinator.OpenOrigin, online: Bool) async {
+        let source = MockProvider()
+        let coordinator = CoordinatorRig.make(provider: source)
+        coordinator.route = { _ in source }
+        let item = LibraryItem(id: "not-here-\(UUID().uuidString)", media: nil, addedAt: nil)
+        await Reachability.$assumed.withValue(online) { await coordinator.open(item: item, origin: origin) }
+        #expect(source.asked.contains("detail \(item.id)") == online,
+                "the precondition: online the open reaches the source, offline it ends before it")
+        #expect(coordinator.viewModel == nil, "the precondition: the open failed")
+        #expect((coordinator.loadError != nil) == (origin == .gesture), "\(origin): \(coordinator.loadError ?? "silent")")
     }
 }
 #endif

@@ -34,24 +34,7 @@ struct SourcesWidgetsShowTests {
         #expect(ResumeRequest.pending)
     }
 
-    @Test("every continue goes through the one door", .needsTheSources)
-    func everyContinueGoesThroughTheDoor() throws {
-        var setters: [String: Int] = [:]
-        for file in ProjectFileIntegrityTests.sourceTexts(in: ["Sources"]) {
-            let n = FetchAnswerTests.squeezed(file.text).components(separatedBy: "ResumeRequest.pending = true").count - 1
-            if n > 0 { setters[file.name] = n }
-        }
-        #expect(setters.isEmpty, "a continue set beside the door leaves a named title waiting: \(setters)")
-    }
-
     // MARK: A tap on a new episode at a cold start
-
-    @Test("the cold start of the library carries out a tap that came before it", .needsTheSources)
-    func theColdStartCarriesTheTap() throws {
-        let library = try code("Sources/Views/LibraryView.swift")
-        #expect(library.contains("await handlePendingResumeRequest() await handlePendingPodcastRequest()"),
-                "a tap on a new episode before the library listens is never read")
-    }
 
     // MARK: The lock screen after a change of server
 
@@ -85,25 +68,30 @@ struct SourcesWidgetsShowTests {
         #expect(stopped.itemId == "li_a")
     }
 
-    @Test("the end of the app writes the paused snapshot", .needsTheSources)
-    func theEndWritesThePause() throws {
-        let app = try code("Sources/MaerApp.swift")
-        let end = app.components(separatedBy: "publisher(for: UIApplication.willTerminateNotification)) { _ in").dropFirst().first?
-            .components(separatedBy: "}").first ?? ""
-        #expect(end.contains("stopWidgetPlayback()"), "the end of the app leaves the widget playing")
-        #expect(app.contains(".stopped(at:"), "the end does not pause the snapshot")
-    }
-
-    /// An end without the notice (the system ends the app, a crash, an app
-    /// already suspended swiped away) leaves the snapshot playing. A process
-    /// that starts has no player running, so its start pauses the snapshot.
-    @Test("the start of the app pauses a snapshot left playing", .needsTheSources)
-    func theStartWritesThePause() throws {
-        let app = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/MaerApp.swift"), encoding: .utf8)
-        let start = app.components(separatedBy: "\n    init() {").dropFirst().first ?? ""
-        #expect(!start.isEmpty, "the precondition: the app has its start")
-        let body = start.components(separatedBy: "\n    }\n").first ?? ""
-        #expect(body.contains("Self.stopWidgetPlayback()"), "a start leaves a widget playing that no player plays")
+    /// Both the start of the app (after an end without the notice) and its
+    /// end run this step.
+    @Test("the step of the app's start and end pauses a widget left playing, and leaves a paused one")
+    @MainActor
+    func theStepPausesTheWidget() throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        try AppGroup.$ownContainer.withValue(own.url) {
+            MaerApp.stopWidgetPlayback()
+            #expect(WidgetSnapshot.load() == nil, "a widget appears where none was")
+            let playing = try #require(WidgetSnapshot.of(itemId: "li_a", title: "A", author: nil, kindSymbol: "book",
+                                                         isLive: false, position: 60, duration: 600, rate: 1, isPlaying: true,
+                                                         now: Date().timeIntervalSince1970, minutesAhead: 5, remaining: { _ in nil }))
+            playing.save()
+            try #require(WidgetSnapshot.load()?.isPlaying == true, "the precondition: the widget plays")
+            MaerApp.stopWidgetPlayback()
+            let stopped = try #require(WidgetSnapshot.load())
+            #expect(!stopped.isPlaying, "a widget plays on that no player plays")
+            #expect(stopped.itemId == "li_a")
+            let file = try #require(WidgetSnapshot.snapshotURL)
+            let paused = try Data(contentsOf: file)
+            MaerApp.stopWidgetPlayback()
+            #expect(try Data(contentsOf: file) == paused, "a paused widget changes")
+        }
     }
 
     // MARK: The answer to a silent push
@@ -112,13 +100,6 @@ struct SourcesWidgetsShowTests {
     func aPushWithoutCarrierAnswersNoData() {
         #expect(AppDelegate.pushResult(asked: 0) == .noData, "a push that fetched nothing claims new data")
         #expect(AppDelegate.pushResult(asked: 2) == .newData)
-    }
-
-    @Test("the push answers by the carriers it asked", .needsTheSources)
-    func thePushAnswersByItsCarriers() throws {
-        let app = try code("Sources/MaerApp.swift")
-        #expect(app.contains("return Self.pushResult(asked: await CarrierRefreshers.refresh(zone: zone, by: \"push\"))"),
-                "the push answers new data whatever it fetched")
     }
 
     // MARK: The rows a query of Siri or the search reads
@@ -151,29 +132,7 @@ struct SourcesWidgetsShowTests {
         #expect(await BookQuery.diskReads(of: store) == 2)
     }
 
-    /// The kept reading is keyed by the change count of its own connection,
-    /// which counts only that connection's writes. It holds because the
-    /// library file has one writer and the queries run in the app on it:
-    /// the database opens one connection of its own and the catalog one on
-    /// its own file, and the widget does not compile the queries.
-    @Test("the library has one writing connection and the queries run beside it", .needsTheSources, .needsTheProjectFile)
-    func theQueriesShareTheWriter() throws {
-        var opened: [String: Int] = [:]
-        for file in ProjectFileIntegrityTests.sourceTexts(in: ["Sources"]) {
-            let n = FetchAnswerTests.squeezed(file.text).components(separatedBy: "SQLiteConnection(path:").count - 1
-            if n > 0 { opened[file.name] = n }
-        }
-        #expect(opened == ["MaerDatabase.swift": 1, "CatalogRowStore.swift": 1],
-                "another connection writes beside the one the queries key on: \(opened)")
-        let project = try SourceTree.text(SourceTree.root.appendingPathComponent("Maer.xcodeproj/project.pbxproj"))
-        let widget = project.components(separatedBy: "Exceptions for \"Sources\" folder in \"MaerWidgetsExtension\" target").dropFirst().first?
-            .components(separatedBy: "};").first ?? ""
-        #expect(!widget.isEmpty, "the widget's list of sources was not found")
-        #expect(!widget.contains("AppShortcuts.swift") && !widget.contains("Storage/"),
-                "the widget runs the queries or the rows in a process of its own")
-    }
-
-    private static func item(_ id: String) -> Maer.LibraryItem {
+    static func item(_ id: String) -> Maer.LibraryItem {
         Maer.LibraryItem(id: id,
                     media: LibraryItemMedia(metadata: LibraryItemMetadata(title: id, authorName: "A", narratorName: nil,
                                                                           seriesName: nil, genres: nil, publishedYear: nil,

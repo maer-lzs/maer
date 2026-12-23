@@ -70,21 +70,32 @@ struct SharedLinkOpensTests {
         #expect(PodcastFeedAuth.requestAccess(.absent, sendsAccess: true) == .none)
     }
 
-    @Test("the open asks no state of the device, and the link's read of a feed goes without its access", .needsTheSources)
-    func theOpenerAsksOnlyTheLink() throws {
-        let code = SyncContractFenceTests.stripped(
-            try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/SharedLinkOpener.swift"),
-                       encoding: .utf8))
-        let outcome = try #require(ABSPodcastRefreshTests.body(of: "func outcome(for url: URL)", in: code))
-        #expect(outcome.contains("SharedLink.opens("), "the open does not ask the link's own rule")
-        #expect(!outcome.contains("staysHome"), "the open asks what the device keeps at home")
-        let live = try #require(ABSPodcastRefreshTests.body(of: "static func live(", in: code))
-        #expect(!live.contains("PodcastSubscriptions.staysHome"), "the live open still asks the device")
-        #expect(live.contains("sendsAccess: false"), "a link's read of a feed carries the device's access")
-        let feeds = SyncContractFenceTests.stripped(
-            try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/PodcastSubscriptions.swift"),
-                       encoding: .utf8))
-        #expect(feeds.contains("PodcastFeedAuth.requestAccess("), "the feed request decides its header elsewhere")
+    @Test("the app's own open: a feed that stays home on this device for its sign-in opens from a link", .ownStores)
+    func aFeedWithASignInHereOpens() async throws {
+        let home = "https://feeds.example.org/private-\(UUID().uuidString).xml"
+        PodcastFeedAuth.set(feedKey: PodcastIdentity.feedKey(home), user: "u", password: "p")
+        try #require(PodcastSubscriptions.staysHome(home, ownHosts: [], access: { PodcastFeedAuth.access(feedKey: $0) }),
+                     "the precondition: this device keeps the feed at home")
+        let outcome = await SharedLinkOpener.live(knows: { _ in false }).outcome(for: try link(.show(feedURL: home, .init())))
+        #expect(outcome == .show(feedURL: home), "the device's own state refused the link")
+    }
+
+    @Test("the app's own open reads a feed without the sign-in this device holds for it, and keeps its episodes for the visit", .ownStores)
+    func theLinksReadLeavesTheSignInHere() async throws {
+        let body = Data("<rss><channel><title>T</title><item><title>E</title><guid>g</guid><enclosure url=\"https://a.example/1.mp3\"/></item></channel></rss>".utf8)
+        let server = try await LoopbackServer.start { _ in .answer(.file(body, type: "application/rss+xml")) }
+        defer { server.stop() }
+        let address = server.url("/feed-\(UUID().uuidString).xml")
+        // A server the person entered keeps its http address.
+        KnownServers.remember(server.url().absoluteString, service: .audiobookshelf)
+        PodcastFeedAuth.set(feedKey: PodcastIdentity.feedKey(address.absoluteString), user: "u", password: "p")
+        _ = await PodcastSubscriptions.fetchOutcome(feedURL: address)
+        try #require(server.requests.last?.header("Authorization") != nil, "the control: the device's own read carries its sign-in")
+        let before = server.requests.count
+        let read = await SharedLinkOpener.live(knows: { _ in false }).browse(address.absoluteString)
+        #expect(read == .read, "the link's read of a feed that answers: \(read)")
+        #expect(server.requests.count == before + 1, "the link asked \(server.requests.count - before) times")
+        #expect(server.requests.last?.header("Authorization") == nil, "a link's read of a feed carries the device's sign-in")
     }
 }
 #endif

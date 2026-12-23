@@ -186,6 +186,7 @@ struct ChapterEntryRuleTests {
 }
 
 @MainActor
+@Suite(.ownStores, .ownWidgetFiles)
 struct ChapterEntryQueueTests {
     @Test("a chapter entry enters the queue as its book can; a book heard to its end takes its chapters along, a start does not")
     func theQueueKnowsChapters() {
@@ -332,12 +333,10 @@ struct ChapterEntryQueueTests {
         #expect(ended == 1, "the precondition: the range ended")
         // The person plays on, past the chapter, as a book.
         model.play()
-        for _ in 0..<100 where model.currentTime < first.end + ChapterEntryRules.endGrace + 1 {
-            try await Task.sleep(nanoseconds: 100_000_000)
-        }
+        await eventually("the book played past the chapter") { model.currentTime >= first.end + ChapterEntryRules.endGrace + 1 }
         #expect(!model.playsChapterEntry, "the book still plays as a chapter entry after the person played on")
         await model.seek(to: model.duration - 2)
-        for _ in 0..<100 where finished.isEmpty { try await Task.sleep(nanoseconds: 100_000_000) }
+        await eventually("the book's end came") { !finished.isEmpty }
         #expect(finished == [id], "the book's end did not reach the end of a title")
         #expect(model.isFinished, "the book heard to its end is not finished on the device")
         #expect(server.finishedWrites >= 1, "the server never heard the book is finished")
@@ -349,41 +348,6 @@ struct ChapterEntryQueueTests {
 struct ChapterEntryFenceTests {
     private static func code(_ path: String) throws -> String {
         SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-    }
-
-    @Test("the chapter form is spelled only in the namespace, and only the chapter lists of a book build an entry", .needsTheSources)
-    func theFormLivesInTheNamespace() throws {
-        var spelling: [String] = []
-        var building: [String] = []
-        for url in SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources")) where url.pathExtension == "swift" {
-            let path = SourceTree.relativePath(of: url)
-            let text = try Self.code(path)
-            if text.contains("\"chapter:") || text.contains("\"chapters:"),
-               path != "Sources/Models/ItemNamespace.swift" { spelling.append(path) }
-            if text.contains("chapterEntryId("),
-               !["Sources/Models/ItemNamespace.swift", "Sources/Models/ChapterEntryRules.swift"].contains(path) {
-                building.append(path)
-            }
-        }
-        #expect(spelling.isEmpty, "the chapter form is spelled outside the namespace: \(spelling)")
-        // The two chapter lists and "Add Chapter" (`addChapter`) build single
-        // entries; the queue builds the links of a chain (`chapterEnded`).
-        #expect(building.sorted() == ["Sources/Providers/PlayQueue.swift", "Sources/ViewModels/PlayerCoordinator.swift",
-                                      "Sources/Views/BookDetailScreen.swift", "Sources/Views/ChapterListView.swift"],
-                "entries are built here: \(building)")
-        for path in ["Sources/Views/BookDetailScreen.swift", "Sources/Views/ChapterListView.swift"] {
-            let page = try Self.code(path)
-            #expect(page.contains("ChapterEntryRules.offersChapters("), "\(path) offers chapters without the rule")
-            #expect(page.contains("offersPlaylist: false"), "\(path) offers a chapter for a playlist")
-        }
-    }
-
-    @Test("the inputs of every advance resolve a chapter entry to its book and ask its chapter", .needsTheSources)
-    func theAdvanceResolvesChapters() throws {
-        let coordinator = try Self.code("Sources/ViewModels/PlayerCoordinator.swift")
-        let inputs = try #require(ABSPodcastRefreshTests.body(of: "private func advanceInputs()", in: coordinator))
-        #expect(inputs.contains("ChapterEntryRules.resolves("), "the advance starts an entry without asking its chapter")
-        #expect(inputs.contains("ItemNamespace.bookOrSelf("), "the advance asks the source for the entry's id instead of its book")
     }
 }
 #endif

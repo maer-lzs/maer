@@ -24,26 +24,30 @@ struct GutenbergMusicRow: View {
         } else if AppStorageKeys.gutenbergSourceActive,
            let stock = stockService.stock(CatalogSource.gutenberg.rawValue) {
             let items = CatalogShelfEntries.gutenbergMusic(GutenbergMusic.lane(stock, rows: RowPreview.limit, on: Date(), classical: classical))
-            if !items.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    RowHeading.entry(verbatim: "Project Gutenberg", destination: MusicRoute.gutenbergMusic(classical: classical))
-                        .accessibilityIdentifier(classical ? "classical-gutenberg-section" : "music-gutenberg-section")
-                    Text(GutenbergMusic.rightsNotice)
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal)
-                    ScrollView(.horizontal) {
-                        LazyHStack(alignment: .top, spacing: 14) {
-                            ForEach(items) { item in
-                                GutenbergMusicTile(item: item, playerCoordinator: playerCoordinator)
-                                    .cardRowSlot(spacing: 14)
-                            }
-                        }
-                        .padding(.horizontal)
+            if !items.isEmpty { row(of: items) }
+        }
+    }
+
+    /// The heading onto the page of the same works, the sentence of their
+    /// rights, the tiles.
+    func row(of items: [LibraryItem]) -> some View {
+        VStack(alignment: .leading, spacing: 8) {
+            RowHeading.entry(verbatim: "Project Gutenberg", destination: MusicRoute.gutenbergMusic(classical: classical))
+                .accessibilityIdentifier(classical ? "classical-gutenberg-section" : "music-gutenberg-section")
+            Text(GutenbergMusic.rightsNotice)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+                .padding(.horizontal)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(items) { item in
+                        GutenbergMusicTile(item: item, playerCoordinator: playerCoordinator)
+                            .cardRowSlot(spacing: 14)
                     }
-                    .rowReachesUnderSideColumn()
                 }
+                .padding(.horizontal)
             }
+            .rowReachesUnderSideColumn()
         }
     }
 }

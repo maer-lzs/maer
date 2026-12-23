@@ -52,7 +52,7 @@ struct SchemelessAddressTests {
         }
     }
 
-    @Test("a Jellyfin client takes an address without a scheme as https, and one with a scheme as before")
+    @Test("a Jellyfin client takes an address without a scheme as https, and one with a scheme as before", .ownStores)
     func aJellyfinClientReadsAnAddressWithoutAScheme() throws {
         func image(_ address: String) -> String? {
             JellyfinClient(serverURL: address, username: "u", password: "p", deviceId: "d",
@@ -63,8 +63,8 @@ struct SchemelessAddressTests {
         #expect(image("https://") == nil, "an address without a host builds a request")
         // A plain public address builds its picture only with the consent.
         let plain = Self.withScheme.filter { $0.hasPrefix("http://") }
+        #expect(image(plain[0]) == nil, "a plain public address is asked without the consent")
         for address in plain { CleartextConsent.give(address) }
-        defer { for address in plain { CleartextConsent.forget(address) } }
         for address in Self.withScheme {
             var trimmed = address
             while trimmed.hasSuffix("/") { trimmed.removeLast() }
@@ -83,21 +83,25 @@ struct SchemelessAddressTests {
         }
     }
 
-    @Test("the three clients read by the one rule", .needsTheSources)
-    func theClientsReadByTheOneRule() throws {
-        let subsonic = try FetchAnswerTests.squeezedSource("Sources/Networking/SubsonicClient.swift")
-        #expect(subsonic.contains("nonisolated static func address(_ setting: String) -> URL? { ServerAddressSwitch.address(of: setting) }"))
-        let jellyfin = try FetchAnswerTests.squeezedSource("Sources/Networking/JellyfinClient.swift")
-        #expect(jellyfin.contains("guard let url = ServerAddressSwitch.address(of: raw) else { throw JellyfinError.badURL }"))
-        let gpodder = try FetchAnswerTests.squeezedSource("Sources/Networking/GPodderSync.swift")
-        #expect(gpodder.contains("nonisolated static func baseURL(from stored: String) -> URL? { ServerAddressSwitch.address(of: stored) }"))
-        #expect(gpodder.contains("let url = Self.baseURL(from: AppStorageKeys.gpodderServerURLValue)"),
-                "the config reads the address on its own")
-        let readiness = try FetchAnswerTests.squeezedSource("Sources/Models/SourceReadiness.swift")
-        #expect(readiness.contains("if ServerAddressSwitch.address(of: address) == nil { return .unreadableAddress }"))
-        let pinchflat = try FetchAnswerTests.squeezedSource("Sources/Networking/PinchflatClient.swift")
-        #expect(pinchflat.contains("nonisolated static func normalizedServerURL(from raw: String) -> URL? { ServerAddressSwitch.address(of: raw) }"),
-                "Pinchflat reads by the one rule")
+    /// Typed forms with and without a server in them. No plain public
+    /// address: a picture of it would wait for the consent.
+    nonisolated static let typed = ["h.example/sub", " h.example ", "HTTPS://h.example/sub/", "https://h.example:8443/a", "http://127.0.0.1:8096",
+                                    "h.example:8096", "", "   ", "https://", "://x", "http://", "/only/a/path"]
+
+    @Test("Subsonic, Jellyfin, gpodder, Pinchflat and the pages read every typed address as the one rule does",
+          .ownStores, arguments: Self.typed)
+    func theClientsReadByTheOneRule(_ typed: String) {
+        let read = ServerAddressSwitch.address(of: typed)
+        #expect(SubsonicClient.address(typed) == read, "Subsonic")
+        #expect(GPodderSync.baseURL(from: typed) == read, "gpodder")
+        #expect(PinchflatClient.normalizedServerURL(from: typed) == read, "Pinchflat")
+        let picture = JellyfinClient(serverURL: typed, username: "u", password: "p", deviceId: "d",
+                                     accessToken: "tok", userId: "user").imageURL(itemId: "it", maxWidth: 100)
+        #expect(picture?.host == read?.host && picture?.port == read?.port && picture?.scheme?.lowercased() == read?.scheme?.lowercased(),
+                "Jellyfin asks \(picture?.host ?? "no server")")
+        let missing = SourceReadiness.missing(active: true, sourceEnabled: true, servesAnything: true, address: typed, username: "u")
+        let isEmpty = typed.trimmingCharacters(in: .whitespaces).isEmpty
+        #expect(missing == (isEmpty ? .address : read == nil ? .unreadableAddress : nil), "the pages")
     }
 
     @Test("gpodder names an unreadable address with the sentence of SourceReadiness, an empty one as before")
@@ -112,13 +116,18 @@ struct SchemelessAddressTests {
                 "a readable address without a config is the old case")
     }
 
-    @Test("the three requests of gpodder without a config ask the one sentence", .needsTheSources)
-    func gpodderAsksTheRuleEverywhere() throws {
-        let gpodder = try FetchAnswerTests.squeezedSource("Sources/Networking/GPodderSync.swift")
-        let asked = "guard let config else { return Self.notReadySentence(address: AppStorageKeys.gpodderServerURLValue, username: AppStorageKeys.gpodderUsernameValue) }"
-        #expect(gpodder.components(separatedBy: asked).count - 1 == 3, "test, conflict resolution and continuing ask the rule")
-        #expect(gpodder.components(separatedBy: "String(localized: \"Please fill in server, username and password.\")").count - 1 == 1,
-                "the sentence stands once, in the rule")
+    @Test("the test, the resolution of a conflict and continuing name an unreadable address, and missing fields as before", .ownStores,
+          arguments: ["https://", ""])
+    func gpodderAsksTheRuleEverywhere(_ address: String) async {
+        AppStorageKeys.gpodderServerURLValue = address
+        AppStorageKeys.gpodderUsernameValue = "u"
+        let sentence = address.isEmpty ? String(localized: "Please fill in server, username and password.")
+            : SourceReadiness.unreadableAddress.sentence
+        let gpodder = GPodderSync.shared
+        #expect(await gpodder.testConnection() == sentence, "the test")
+        #expect(await gpodder.continueWithThisAccount() == sentence, "continuing")
+        let snapshot = GPodderSync.ConflictSnapshot(localNorms: [], serverNorms: [], localRaw: [:], serverRaw: [:])
+        #expect(await gpodder.applyConflictResolution(GPodderConflictResolution.Actions(), snapshot: snapshot) == sentence, "the resolution")
     }
 
     @Test("Pinchflat reads an address as the one rule does, an empty scheme too")
@@ -127,43 +136,6 @@ struct SchemelessAddressTests {
             #expect(PinchflatClient.normalizedServerURL(from: typed) == ServerAddressSwitch.address(of: typed), "\(typed) reads otherwise")
         }
         #expect(PinchflatClient.normalizedServerURL(from: "://x") == nil, "an empty scheme names no server")
-    }
-
-    @Test("Pinchflat says the sentence of SourceReadiness, its own left the catalog", .needsTheSources)
-    func pinchflatSaysTheOneSentence() throws {
-        let page = try FetchAnswerTests.squeezedSource("Sources/Views/PodcastSourceView.swift")
-        #expect(page.contains("pinchflatStatus = SourceReadiness.unreadableAddress.sentence"))
-        let catalog = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"), encoding: .utf8)
-        #expect(!catalog.contains("\"That does not look like a server address.\""), "the old sentence stands nowhere and left the catalog")
-    }
-
-    @Test("the inventory names the unreadable address and writes the counterpart in German", .needsTheSources)
-    func theInventoryNamesTheRest() throws {
-        let inventory = try String(contentsOf: SourceTree.root.appendingPathComponent("docs/components.md"), encoding: .utf8)
-        let rows = inventory.split(separator: "\n").map(String.init)
-        let readiness = try #require(rows.first { $0.contains("Die Bereitschaft einer Quelle: `SourceReadiness`") })
-        #expect(readiness.contains("`.address`/`.unreadableAddress`/`.account`"))
-        let radio = try #require(rows.first { $0.hasPrefix("| `RadioMapping` · `ICYMetadata`") })
-        #expect(radio.contains("Android und Desktop: Sammelpunkt, ohne Gegenstueck bisher"))
-        #expect(!radio.contains("collection point"))
-    }
-
-    @Test("the sentence of an unreadable address stands in all five languages", .needsTheSources)
-    func theSentenceStandsInEveryLanguage() throws {
-        let data = try Data(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
-        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        let strings = try #require(json?["strings"] as? [String: Any], "the catalog was not read")
-        let key = "This address cannot be read. Enter it like https://music.example.org."
-        let entry = strings[key] as? [String: Any]
-        #expect(entry != nil, "the key is not in the catalog")
-        let localizations = entry?["localizations"] as? [String: Any] ?? [:]
-        func value(_ language: String) -> String? {
-            ((localizations[language] as? [String: Any])?["stringUnit"] as? [String: Any])?["value"] as? String
-        }
-        #expect(value("de") == "Diese Adresse lässt sich nicht lesen. Gib sie so ein: https://music.example.org.")
-        for language in ["es", "fr", "it"] {
-            #expect(value(language)?.contains("https://music.example.org") == true, "\(language) has no sentence")
-        }
     }
 
     @Test("the place of an address keeps umlaut, space and escaped space as before")

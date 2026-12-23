@@ -96,26 +96,5 @@ struct BookmarkProgressMathTests {
         #expect(BookmarkProgressMath.progress(fromStand: [10, 1_700_000_000_000], duration: nil) == nil)
         #expect(BookmarkProgressMath.progress(fromStand: nil, duration: 600) == nil)
     }
-
-    /// Every source whose continue lives on the device asks the one rule;
-    /// a second copy is how the drift came.
-    @Test("every source with local continue listening asks the same rule, no copy of its own", .needsTheSources)
-    func everyLocalContinueAsksTheOneRule() throws {
-        func code(_ name: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(
-                contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/\(name)"), encoding: .utf8))
-        }
-        let expected = ["JellyfinProvider.swift": (stand: 2, own: 0), "SubsonicProvider.swift": (stand: 2, own: 1),
-                        "RSSProvider.swift": (stand: 1, own: 0), "LocalProvider.swift": (stand: 1, own: 0)]
-        for (file, count) in expected {
-            // Whitespace collapsed: a call broken after its parenthesis is
-            // the same call.
-            let text = try code(file).replacingOccurrences(of: #"\(\s+"#, with: "(", options: .regularExpression)
-            let stand = text.components(separatedBy: "BookmarkProgressMath.progress(fromStand:").count - 1
-            let own = text.components(separatedBy: "BookmarkProgressMath.progress(currentTime:").count - 1
-            #expect(stand == count.stand, "\(file): \(stand) asks of the stand rule")
-            #expect(own == count.own, "\(file): \(own) own progress from a position (only a server bookmark may)")
-        }
-    }
 }
 #endif

@@ -77,6 +77,26 @@ struct FeedLockIndexStoreTests {
         #expect(subs.isPremium(feedURL: Self.feed), "a sign-in that arrived from another device")
     }
 
+    @Test("a removed login and the hand-over to another account renew the index of the real listing", .ownStores)
+    func everyChangePassesTheDoor() throws {
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let own = AppStorageKeys.store
+        let subs = PodcastSubscriptions(fileURL: folder.file("podcast_subscriptions.json"), database: folder.database(),
+                                        defaults: own, isTheApp: false)
+        let key = Self.key
+        #expect(!subs.isPremium(feedURL: Self.feed), "the precondition: no login")
+        try #require(PodcastFeedAuth.set(feedKey: key, user: "u", password: "p", defaults: own))
+        #expect(subs.isPremium(feedURL: Self.feed), "a login saved")
+        PodcastFeedAuth.remove(feedKey: key)
+        #expect(!subs.isPremium(feedURL: Self.feed), "a login removed: the tile keeps its lock")
+        let entry = FeedAuthBlock.Entry(credentials: FeedAuthBlock.Credentials(user: "u", password: Secret("p")), at: 1)
+        try #require(PodcastFeedAuth.replaceForNewOwner(with: [key: entry], leaving: []))
+        #expect(subs.isPremium(feedURL: Self.feed), "the logins of the account signed in now")
+        try #require(PodcastFeedAuth.replaceForNewOwner(with: [:], leaving: [key]))
+        #expect(!subs.isPremium(feedURL: Self.feed), "a login that rests with the account before keeps its lock here")
+    }
+
     @Test("a mark by hand renews the index")
     func aMarkRenewsTheIndex() throws {
         let (subs, defaults, done) = try Self.store()
@@ -100,56 +120,5 @@ struct FeedLockIndexStoreTests {
 }
 
 struct FeedLockFenceTests {
-    private static func text(_ path: String) throws -> String {
-        SyncContractFenceTests.stripped(try SourceTree.text(SourceTree.root.appendingPathComponent(path)))
-    }
-
-    @Test("Fence: no view asks the keychain for a feed's lock; the two places that need its three answers are named", .needsTheSources)
-    func noViewReadsTheKeychainForALock() throws {
-        var premium: [String] = []
-        var access: [String] = []
-        for file in SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources/Views"))
-        where file.pathExtension == "swift" {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            let name = SourceTree.relativePath(of: file)
-            // The static questions read the keychain per feed; a view asks
-            // the store, which reads its index. `premiumFeeds` came in after
-            // the measurement found the snapshot of the podcast sections.
-            if text.contains("isPremiumFeed(") || text.contains("premiumAnswer(")
-                || text.contains("PodcastSubscriptions.premiumFeeds(") { premium.append(name) }
-            let reads = text.components(separatedBy: "PodcastFeedAuth.access(").count - 1
-            if reads > 0 { access.append("\(name): \(reads)") }
-        }
-        #expect(premium.isEmpty, "a view asks the keychain for a lock: \(premium)")
-        // The banner of a refused show needs the keychain's three answers
-        // (waits for the unlock); the add of a feed reads it in its button.
-        #expect(access.sorted() == ["Sources/Views/PodcastSourceView.swift: 1", "Sources/Views/Podcasts/PodcastShowView.swift: 1"],
-                "a view reads a feed's sign-in: \(access)")
-    }
-
-    @Test("Fence: every write and removal of a feed's sign-in goes through the door that renews the index", .needsTheSources)
-    func everyChangePassesTheDoor() throws {
-        let auth = try Self.text("Sources/Networking/PodcastFeedAuth.swift")
-        var missing: [String] = []
-        for body in auth.components(separatedBy: "static func ").dropFirst() {
-            let name = String(body.prefix(while: { $0 != "(" && $0 != "<" }))
-            let end = body.components(separatedBy: "\n    }").first ?? body
-            let changes = end.contains("writing(feedKey") || end.contains("writing(key")
-                || end.contains("saving(key(") || end.contains("deleting(key(") || end.contains("delete(forKey: key(")
-            if changes, !end.contains("changed()") { missing.append(name) }
-        }
-        #expect(missing.isEmpty, "a sign-in changes past the door, the tiles keep the old lock: \(missing)")
-    }
-
-    /// Measured at the frames: with `.contentTransition(.identity)` alone the
-    /// target symbol still lacked a frame; without an animation of its colour
-    /// it stood in every one. The pill still glides.
-    @Test("Fence: the symbol of a tab changes its colour without an animation", .needsTheSources)
-    func theTabSymbolHasNoTransition() throws {
-        let bar = try Self.text("Sources/Views/MediaTabBar.swift")
-        let symbol = bar.components(separatedBy: "let symbol = Image(systemName: cell.systemImage)").dropFirst().first?
-            .components(separatedBy: "let word").first ?? ""
-        #expect(symbol.contains(".transaction { $0.animation = nil }"), "the symbol fades out and in on every switch")
-    }
 }
 #endif

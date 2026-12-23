@@ -10,7 +10,8 @@ import Foundation
 
 /// A link's read of a feed carries nothing of this device: no sign-in, no
 /// headers it keeps for the server, no cookie. Measured at a host on the
-/// loopback, with the device's read of the same feed as the control.
+/// loopback, with the device's read of the same feed as the control. The
+/// cookie stands in the app's one jar under a path no other case asks for.
 @MainActor
 struct LinkReadCarriesNothingTests {
     static let feed = Data("<rss><channel><title>T</title></channel></rss>".utf8)
@@ -23,7 +24,7 @@ struct LinkReadCarriesNothingTests {
         let url = try #require(URL(string: "http://127.0.0.1:\(host.port)/feed-\(UUID().uuidString.prefix(8)).xml"))
         let key = PodcastIdentity.feedKey(url.absoluteString)
         let keys = ServerHeadersWayTests().headers(port: Int(host.port))
-        let cookie = try #require(HTTPCookie(properties: [.domain: "127.0.0.1", .path: "/", .name: "maer-probe",
+        let cookie = try #require(HTTPCookie(properties: [.domain: "127.0.0.1", .path: url.path, .name: "maer-probe",
                                                           .value: "c-\(UUID().uuidString.prefix(6))", .originURL: url]))
         HTTPCookieStorage.shared.setCookie(cookie)
         defer { HTTPCookieStorage.shared.deleteCookie(cookie) }
@@ -58,11 +59,11 @@ struct LinkReadCarriesNothingTests {
         try await origin.start()
         try await target.start()
         defer { origin.stop(); target.stop() }
-        let goal = try #require(URL(string: "http://127.0.0.1:\(target.port)/feed.xml"))
+        let goal = try #require(URL(string: "http://127.0.0.1:\(target.port)/feed-\(UUID().uuidString.prefix(8)).xml"))
         origin.redirect(to: goal)
         let start = try #require(URL(string: "http://127.0.0.1:\(origin.port)/start/feed.xml"))
         let keys = ServerHeadersWayTests().headers(port: Int(target.port))
-        let cookie = try #require(HTTPCookie(properties: [.domain: "127.0.0.1", .path: "/", .name: "maer-hop",
+        let cookie = try #require(HTTPCookie(properties: [.domain: "127.0.0.1", .path: goal.path, .name: "maer-hop",
                                                           .value: "h-\(UUID().uuidString.prefix(6))", .originURL: goal]))
         HTTPCookieStorage.shared.setCookie(cookie)
         defer { HTTPCookieStorage.shared.deleteCookie(cookie) }
@@ -109,17 +110,24 @@ struct LinkReadCarriesNothingTests {
         #expect(PodcastFeedAuth.headers(for: .unknown) == nil)
     }
 
-    @Test("the live open asks whether this device follows the feed, and the Basic header has one builder", .needsTheSources)
-    func theWiring() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
+    @Test("the live open of a feed that refuses asks for a sign-in only while this device does not follow it", .ownStores)
+    func theWiring() async throws {
+        let server = try await LoopbackServer.start { _ in .answer(.status(401)) }
+        defer { server.stop() }
+        let feed = server.url("/feed.xml").absoluteString
+        KnownServers.remember(server.url().absoluteString, service: .maerSync)
+        try await OwnPodcastStore.run { subs in
+            let opener = SharedLinkOpener.live(knows: { _ in false })
+            let unknown = await opener.browse(feed)
+            #expect(unknown == .signInNeeded)
+            #expect(!server.requests.isEmpty, "the feed was not asked")
+
+            subs._testFeedFetcher = { .show(OwnPodcastStore.show($0.absoluteString)) }
+            let subscribed = await subs.subscribe(urlString: feed, notesCloud: false)
+            try #require(subscribed)
+            let followed = await opener.browse(feed)
+            #expect(followed == .failed, "a feed this device follows said it asks for a sign-in")
         }
-        let opener = try code("Sources/ViewModels/SharedLinkOpener.swift")
-        let live = try #require(ABSPodcastRefreshTests.body(of: "static func live(", in: opener))
-        #expect(live.contains("feedRead(outcome, follows: follows)") && live.contains("let follows = await MainActor.run"),
-                "the live open does not hand the read whether this device follows the feed")
-        let auth = try code("Sources/Networking/PodcastFeedAuth.swift")
-        #expect(auth.components(separatedBy: "base64EncodedString()").count - 1 == 1, "the Basic header is built twice")
     }
 }
 #endif

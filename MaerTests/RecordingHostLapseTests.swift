@@ -28,13 +28,5 @@ struct RecordingHostLapseTests {
         }
         #expect(host.lapsedConnections >= 1, "the request did not reach this stand-in, so its port was free")
     }
-
-    @Test("Fence: the cases of a lapsed end let their stand-in lapse, never stop it in the middle", .needsTheSources)
-    func noStandInStopsInTheMiddle() throws {
-        let text = try String(contentsOf: SourceTree.root.appendingPathComponent("MaerTests/SignInStreamTests.swift"), encoding: .utf8)
-        let lines = text.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-        #expect(lines.filter { $0 == "lapsing.lapse()" }.count == 2, "the cases do not let their stand-in lapse")
-        #expect(!lines.contains("lapsing.stop()"), "a stand-in stops in the middle of a case")
-    }
 }
 #endif

@@ -63,6 +63,23 @@ extension PlayerSourceTarget {
         case .radioStation, .radioStationLink: .radio
         }
     }
+
+    /// The page a target pushes in its tab; the stack finds the page by the
+    /// type of the value. A book's page is found by its id alone.
+    @MainActor var route: any Hashable {
+        switch self {
+        case .book(let itemId): itemId
+        case .catalogBook(let itemId): FreeAudiobooksRoute.catalogBook(itemId: itemId)
+        case .podcastShow(let feedURL): PodcastRoute.show(feedURL: feedURL)
+        case .podcastEpisode(let itemId): PodcastRoute.episode(itemId: itemId)
+        case .podcastLatest: PodcastRoute.latestAll
+        case .musicAlbum(let item): MusicRoute.album(item)
+        case .musicArtist(let artist): MusicRoute.artist(artist)
+        case .radioStation(let station): RadioRoute.station(station)
+        case .radioStationLink(let uuid, let gap): RadioRoute.stationLink(uuid: uuid, gap: gap)
+        case .catalogAlbum(let itemId): MusicRoute.catalogAlbum(itemId)
+        }
+    }
 }
 
 /// Gate 2: the environment-based wiring was fragile. A mount
@@ -74,6 +91,13 @@ extension PlayerSourceTarget {
 @MainActor
 final class PlayerSourceRouter {
     static let shared = PlayerSourceRouter()
+    /// Where the diagnosis line goes: the app's log.
+    private let log: (String) -> Void
+
+    init(log: @escaping (String) -> Void = { Logger.library.notice("\($0, privacy: .public)") }) {
+        self.log = log
+    }
+
     /// Registered by LibraryView; nil only before the library ever mounted.
     var handler: ((PlayerSourceTarget) -> Void)?
 
@@ -82,7 +106,7 @@ final class PlayerSourceRouter {
     var canRoute: Bool { handler != nil }
 
     func open(_ target: PlayerSourceTarget) {
-        Logger.library.notice("PLAYERSOURCE route target=\(target.logged, privacy: .public) handler=\(self.handler != nil)")
+        log("PLAYERSOURCE route target=\(target.logged) handler=\(handler != nil)")
         handler?(target)
     }
 }

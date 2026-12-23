@@ -202,7 +202,7 @@ struct GutenbergDumpTearTests {
         defer { try? FileManager.default.removeItem(at: folder) }
         try partial.append(Data("head".utf8), after: 0, total: 4586, tags: [GutenbergRoute.mirrorHost: "v1"])
         #expect(partial.loadTags() == [GutenbergRoute.mirrorHost: "v1"])
-        CatalogStockStore.shared.clear(in: folder)
+        CatalogStockStore(folder: folder).clear()
         let after = try FileManager.default.contentsOfDirectory(atPath: folder.path)
         #expect(after.isEmpty, "left after the lever: \(after)")
     }
@@ -351,13 +351,6 @@ struct GutenbergDumpTearTests {
         let ranges = host.ranges.withLock { $0 }
         #expect(works?.map(\.id) == Self.works)
         #expect(ranges.count == 2 && ranges[0].contains("bytes=0-") && ranges[1].contains("bytes=2000-"), "\(ranges)")
-    }
-
-    @Test("only the rule adds pieces to the file, and the app reads the dump through the door in pieces", .needsTheSources)
-    func theRuleIsTheOneWayOntoTheFile() throws {
-        let text = try FetchAnswerTests.squeezedSource("Sources/Networking/CatalogStockFetch.swift")
-        #expect(text.components(separatedBy: "DumpSliceAppend.appends(").count == 2, "the rule is asked in one place")
-        #expect(text.contains("HTTP.chunks(for: request, lane: .mass)"), "the app does not read the dump in chunks")
     }
 }
 #endif

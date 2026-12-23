@@ -14,4 +14,10 @@ nonisolated enum PlaylistNaming {
         let name = SourcePageWrite.typed(raw)
         return name.isEmpty ? nil : name
     }
+
+    /// The name a list's page shows: the one its rename gave, else the one
+    /// the page was opened with.
+    static func shown(renamed: String?, opened: String) -> String {
+        renamed ?? opened
+    }
 }

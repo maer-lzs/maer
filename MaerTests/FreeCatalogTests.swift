@@ -193,20 +193,50 @@ struct FreeCatalogTests {
         #expect(try ArchiveDecoder.decodePopular(empty).isEmpty)
     }
 
-    @Test("A shuffle that starts nothing says why", .needsTheSources)
-    func shuffleSaysWhy() throws {
-        let file = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.path.hasSuffix("/Sources/Providers/CatalogShuffle.swift") })
-        let source = try SourceTree.text(file)
-        // The three catch blocks, both empty draws and a Jamendo draw without
-        // a key reach the notice channel; the book draw through its handed-in
-        // end, which the live draw ties to it.
-        #expect(source.components(separatedBy: "sayFailure(").count - 1 == 6,
-                "two music catch blocks, the missing key, the empty music draw, the book draw's end and the definition")
-        #expect(source.contains("guard !items.isEmpty else {\n            sayFailure("))
-        #expect(source.contains("fail: { sayFailure($0, coordinator: coordinator, title: source.title) }"))
-        #expect(source.contains("guard let pick = items.randomElement() else {\n                fail("))
-        #expect(source.contains("fail(ErrorSentence.of(error))"))
+    /// Each draw of the menus, asked of a source that fails, that holds
+    /// nothing, and that was cancelled: the first two reach the notice
+    /// channel with their sentence under the name of what was drawn, the
+    /// last says nothing. A Jamendo draw without a key has its own case in
+    /// `CatalogAreaShuffleTests`.
+    @MainActor
+    @Test("A shuffle that starts nothing says why, under the name of what was drawn", arguments: ["music", "jamendo", "books"])
+    func shuffleSaysWhy(draw: String) async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        func sentence(_ answer: Error?) async -> (said: String?, title: String?, started: Int) {
+            let notices = PlaybackNotices(expirySeconds: 60, ablage: Ablage(directory: own.file(UUID().uuidString)))
+            let coordinator = CoordinatorRig.make(provider: MockProvider(), notices: notices)
+            var started = 0
+            var ends = CatalogShuffle.Ends()
+            ends.context = PlaybackContext()
+            ends.archive = { _, _, _ in if let answer { throw answer }; return [] }
+            ends.heldTracks = { _ in nil }
+            ends.jamendo = { _, _, _ in if let answer { throw answer }; return [] }
+            ends.albumSongs = { _ in [] }
+            ends.play = { _, _, _ in started += 1 }
+            switch draw {
+            case "music": await CatalogShuffle.play(area: ArchiveMusicCatalog.netlabels, coordinator: coordinator, ends: ends)
+            case "jamendo": await CatalogShuffle.drawJamendo(tags: [], coordinator: coordinator, ends: ends)
+            default:
+                await CatalogShuffle.playBook(source: .gutenberg, coordinator: coordinator,
+                                              draw: { if let answer { throw answer }; return [] })
+            }
+            return (coordinator.loadError, notices.log.last?.title, started)
+        }
+        let name = switch draw {
+        case "music": ArchiveMusicCatalog.netlabels.title
+        case "jamendo": String(localized: "Music (Jamendo)")
+        default: CatalogSource.gutenberg.title
+        }
+        let refused = await sentence(APIError.http(503, ""))
+        #expect(refused.said == ErrorSentence.of(APIError.http(503, "")) && refused.started == 0, "a failed draw said \(refused.said ?? "nothing")")
+        #expect(refused.title == name, "the notice of a failed draw names \(refused.title ?? "nothing")")
+        let empty = await sentence(nil)
+        #expect(empty.said == String(localized: "Shuffle found nothing to play this time. Please try again.") && empty.started == 0,
+                "an empty draw said \(empty.said ?? "nothing")")
+        #expect(empty.title == name, "the notice of an empty draw names \(empty.title ?? "nothing")")
+        let left = await sentence(CancellationError())
+        #expect(left.said == nil && left.title == nil && left.started == 0, "a draw whose page was left said \(left.said ?? "nothing")")
     }
 
     @Test("A release with only a high fixed-rate MP3 still has tracks; the lowest rate wins")
@@ -350,45 +380,33 @@ struct FreeCatalogTests {
     @Test("importer state — failed stays at ITS book, cancel is neutral, busy refuses, and a book without audio asks no server")
     @MainActor
     func importerState() async throws {
-        let importer = LibriVoxImporter.shared
-        importer.cancel()   // clean slate
+        var asked: [String] = []
+        let importer = LibriVoxImporter(listing: { asked.append($0); return [] })
         #expect(!importer.busy)
         // A book without downloadable sections fails WITHOUT network: the
         // sections are judged before the server is asked for duplicates.
-        // Measured: the ABS client of the test host points at a silent
-        // loopback host for this case, so an ask would hang the run (it
-        // did once against `example.invalid`, waiting for DNS).
-        let stand = try await BulkImportTests.Stand.start(.silent)
-        defer { stand.stop() }
-        let client = AppSession.shared.apiClient
-        let before = client.baseURL
-        client.updateBaseURL(URL(string: "http://127.0.0.1:\(stand.port)")!)
-        defer { client.updateBaseURL(before) }
         let empty = LibriVoxBook(id: "42", title: "T", language: nil,
                                  totaltimesecs: nil, url_iarchive: nil,
                                  url_librivox: nil, url_rss: nil,
                                  authors: nil, sections: [], genres: nil)
         importer.start(book: empty, itemId: "lv:42", libraryId: "L", folderId: "F")
-        // The run task is async. Poll for the terminal phase; a silent host
-        // answers nothing within this window, so reaching `.failed` proves
-        // the server was not asked.
-        for _ in 0..<100 {
-            if case .failed = importer.phase { break }
-            try await Task.sleep(nanoseconds: 20_000_000)
-        }
-        #expect(stand.requestCount == 0, "a book without audio asked the server")
-        guard case .failed = importer.phase else {
-            Issue.record("expected .failed, got \(importer.phase)"); return
-        }
+        #expect(importer.busy, "an import that has begun is not busy")
+        // A second import while one runs is refused.
+        importer.start(book: empty, itemId: "lv:43", libraryId: "L", folderId: "F")
+        #expect(importer.activeBookId == "lv:42", "a second import took the place of the first")
+        await eventually("the import of a book without audio ends") { !importer.busy }
+        #expect(asked.isEmpty, "a book without audio asked the server")
+        #expect(importer.phase == .failed(String(localized: "This book has no downloadable audio.")))
         #expect(importer.activeBookId == "lv:42")
         #expect(!importer.busy)
         // Retry path: reset returns to a clean idle.
         importer.reset()
         #expect(importer.activeBookId == nil)
-        if case .idle = importer.phase {} else { Issue.record("reset must yield idle") }
-        // Cancel is ALWAYS neutral, never an error.
+        #expect(importer.phase == .idle, "reset must yield idle")
+        // Cancel is ALWAYS neutral, never an error, also in the middle of an import.
+        importer.start(book: empty, itemId: "lv:42", libraryId: "L", folderId: "F")
         importer.cancel()
-        if case .idle = importer.phase {} else { Issue.record("cancel must yield idle") }
+        #expect(importer.phase == .idle && importer.activeBookId == nil, "cancel must yield idle")
     }
 
     /// The duplicate check could not list the library: no answer, so nothing
@@ -397,15 +415,10 @@ struct FreeCatalogTests {
     @Test("if the library cannot be read, the import loads nothing and says so")
     @MainActor
     func aFailedDuplicateCheckImportsNothing() async throws {
-        let importer = LibriVoxImporter.shared
-        importer.cancel()
-        let library = try await BulkImportTests.Stand.start(.unavailable)
+        var asked: [String] = []
+        let importer = LibriVoxImporter(listing: { asked.append($0); throw APIError.http(503, "") })
         let audio = try await BulkImportTests.Stand.start(.silent)
-        defer { library.stop(); audio.stop(); importer.cancel() }
-        let client = AppSession.shared.apiClient
-        let before = client.baseURL
-        client.updateBaseURL(URL(string: "http://127.0.0.1:\(library.port)")!)
-        defer { client.updateBaseURL(before) }
+        defer { audio.stop(); importer.cancel() }
         let book = LibriVoxBook(id: "43", title: "Witness Book", language: nil,
                                 totaltimesecs: nil, url_iarchive: nil, url_librivox: nil, url_rss: nil,
                                 authors: nil,
@@ -414,10 +427,8 @@ struct FreeCatalogTests {
                                                                 playtime: nil)],
                                 genres: nil)
         importer.start(book: book, itemId: "lv:43", libraryId: "L", folderId: "F")
-        for _ in 0..<250 {
-            if case .failed = importer.phase { break }
-            try await Task.sleep(nanoseconds: 20_000_000)
-        }
+        await eventually("the import ends or asks for the audio") { !importer.busy || audio.requestCount > 0 }
+        #expect(asked == ["L"], "the duplicate check asked \(asked)")
         #expect(audio.requestCount == 0, "a section was downloaded although the library could not be listed")
         guard case .failed(let sentence) = importer.phase else {
             Issue.record("expected .failed, got \(importer.phase)"); return
@@ -440,7 +451,9 @@ struct FreeCatalogTests {
         let withGenres = books.first { !($0.genres ?? []).isEmpty }
         let book = try #require(withGenres, "corpus must contain a book with genres")
 
-        let item = FreeCatalogProvider.shared.remember(book: book)
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let item = FreeCatalogProvider(ablage: Ablage(directory: own.url)).remember(book: book)
         let genres = try #require(item.media?.metadata?.genres)
         #expect(!genres.isEmpty)
         // The epoch entry stays in. The axis filters it, not the transport.
@@ -491,9 +504,11 @@ struct FreeCatalogTests {
     }
 
     @Test("every path into the catalog gives a title without a title the same replacement, and it does not travel along")
-    @MainActor func everyIntakeNamesTheUntitled() {
+    @MainActor func everyIntakeNamesTheUntitled() async throws {
         let untitled = String(localized: "Untitled")
-        let provider = FreeCatalogProvider.shared
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let provider = FreeCatalogProvider(ablage: Ablage(directory: own.url))
         func doc(_ identifier: String, _ title: String?) -> ArchivePopularDoc {
             ArchivePopularDoc(identifier: identifier, title: title.map { ArchiveStringList([$0]) }, creator: nil,
                               downloads: nil, runtime: nil, licenseurl: nil, year: nil, subject: nil)
@@ -506,24 +521,40 @@ struct FreeCatalogTests {
                                 url_iarchive: nil, url_librivox: nil, url_rss: nil,
                                 authors: nil, sections: nil, genres: nil)
         #expect(provider.remember(book: book).title == untitled)
+        let gutenberg = GutenbergDecoder.Book(id: 777_003, title: nil, authors: nil, languages: nil,
+                                              formats: ["audio/mpeg": "https://www.gutenberg.org/files/777003/mp3/777003-01.mp3"], subjects: nil)
+        #expect(provider.remember(gutenberg: gutenberg, includingMusic: true)?.title == untitled, "a work of the live list")
+        let music = CatalogStockEntry(id: "gut:777004", title: "777004", creator: nil, subjects: [], downloads: nil,
+                                      licenseurl: nil, year: nil, music: true)
+        #expect(provider.remember(gutenbergMusic: music)?.title == untitled, "a music work of the stock")
+        let recording = MusopenCatalog.Recording(pageId: 777_005, title: " ", artistHTML: nil, duration: 60, licence: .publicDomain,
+                                                 audioURL: URL(string: "https://upload.example.invalid/a.ogg")!, pageURL: nil)
+        #expect(provider.remember(recording: recording)?.title == untitled, "a recording of Musopen")
+        let track = JamendoTrack(id: "777006", name: nil, artist_name: nil, image: nil,
+                                 audio: "https://x.example.invalid/a.mp3", shareurl: nil, duration: 60)
+        #expect(provider.remember(track: track)?.title == untitled, "a track of Jamendo")
+        provider.fetchJamendoTrack = { _ in track }
+        #expect(try await provider.fetchItemDetail(itemId: "jam:777006").media.metadata?.title == untitled, "the opened title")
         // Each device names it in its own language; the snapshot carries no name.
         #expect(SyncCarried.usableTitle(untitled, for: "lva:truyenmp3-HeiadV6YHLI") == nil)
         #expect(SyncCarried.usableTitle("Untitled", for: "lva:truyenmp3-HeiadV6YHLI") == nil)
     }
 
-    @Test("the catalog provider takes the replacement at every entry point", .needsTheSources)
-    func theProviderTakesTheNameAtEveryIntake() throws {
-        let provider = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/FreeCatalogProvider.swift"), encoding: .utf8))
-        // Eight since the music works of Gutenberg (`remember(gutenbergMusic:)`).
-        // A Gutenberg tile wraps the same intake in `tileTitle`; both forms count.
-        #expect(provider.components(separatedBy: "title: FreeCatalog.shownTitle(").count - 1
-                + provider.components(separatedBy: "title: FreeCatalog.tileTitle(FreeCatalog.shownTitle(").count - 1 == 8,
-                "an intake shows the source's title unchecked")
-        #expect(!provider.contains("String(localized: \"Unknown Title\")"))
-        let page = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/CatalogSourcePage.swift"), encoding: .utf8))
-        #expect(page.contains("title: FreeCatalog.shownTitle(meta.title?.joined, itemId: itemId)"), "the quick head of a series page")
+    /// The head a series page shows before its parts are read. That the page
+    /// takes it is a fence over the tree.
+    @Test("the quick head of a series page names a title without a title the same, and keeps what the source states")
+    func theQuickHeadNamesTheUntitled() throws {
+        func head(_ json: String, itemId: String) throws -> LibraryItemMetadata? {
+            let meta = try JSONDecoder().decode(ArchiveDecoder.MetadataResponse.Meta.self, from: Data(json.utf8))
+            let head = ArchiveSeriesPage.quickHead(meta, itemId: itemId)
+            #expect(head.id == itemId)
+            return head.media.metadata
+        }
+        let untitled = String(localized: "Untitled")
+        #expect(try head("{}", itemId: "lva:witness")?.title == untitled)
+        #expect(try head(#"{"title":"HeiadV6YHLI"}"#, itemId: "lva:truyenmp3-HeiadV6YHLI")?.title == untitled, "an identifier shown as a title")
+        let stated = try head(#"{"title":"Der Zauberlehrling","creator":"Goethe","description":"Ein Gedicht"}"#, itemId: "lva:witness")
+        #expect(stated?.title == "Der Zauberlehrling" && stated?.authorName == "Goethe" && stated?.description == "Ein Gedicht")
     }
 }
 
@@ -604,7 +635,7 @@ struct FreeCatalogSelectionTests {
     /// (a LibriVox book, a 78 rpm record): plain seconds with a fraction and
     /// "MM:SS". A dot is the fraction of the last place, so the track list
     /// and the runtime of the card read one file the same.
-    @Test("the length of an archive.org file: measured raw values, the dot is a fraction, both paths read the same", .needsTheSources)
+    @Test("the length of an archive.org file: measured raw values, the dot is a fraction, both paths read the same")
     func oneReaderOfAFileLength() throws {
         #expect(FreeCatalog.fileLength("640.61") == 640.61)
         #expect(FreeCatalog.fileLength("10:40") == 640)
@@ -619,11 +650,14 @@ struct FreeCatalogSelectionTests {
         #expect(FreeCatalog.runtimeSeconds("16:31.09") == Double(16 * 3600 + 31 * 60 + 9))
         let card = FreeCatalog.runtimeSeconds(fromFiles: [(format: "VBR MP3", length: "16:31.09")]) ?? 0
         #expect(abs(card - 991.09) < 0.001, "the card reads the file length another way: \(card)")
-        // Both ways to a file length go through the one reader.
-        let code = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(
-            "Sources/Models/FreeCatalog.swift"), encoding: .utf8))
-        #expect(code.components(separatedBy: "fileLength(file.length)").count - 1 == 2, "a way to a file length reads it itself")
-        #expect(!code.contains("seconds(file.length)"), "the track list reads the length another way again")
+        // The track list reads it the same, and the next part starts there.
+        let tracks = FreeCatalog.archiveTracks(identifier: "record", files: [
+            ArchiveFile(name: "a1.mp3", length: "16:31.09", title: nil, format: "VBR MP3"),
+            ArchiveFile(name: "a2.mp3", length: "640.61", title: nil, format: "VBR MP3"),
+        ])
+        try #require(tracks.count == 2)
+        #expect(abs((tracks[0].duration ?? 0) - 991.09) < 0.001, "the track list reads the file length another way: \(tracks[0].duration ?? 0)")
+        #expect(abs((tracks[1].startOffset ?? 0) - 991.09) < 0.001 && tracks[1].duration == 640.61)
     }
 
     @Test("a write leaves out what no longer answers, with a rolling span too: an entry past its span goes")
@@ -907,19 +941,6 @@ struct CatalogGenreAxisTests {
         }
     }
 
-    /// Both ways to an archive title ask the one bound: no source picks a
-    /// cap from the series question by itself.
-    @Test("the bound of an archive title is chosen in one place", .needsTheSources)
-    func anArchiveTitlesBoundIsChosenOnce() throws {
-        var askers: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let code = try SourceTree.text(file)
-            if code.contains("isCuratedSeriesCollection(") { askers.append(file.lastPathComponent) }
-        }
-        #expect(askers.sorted() == ["ArchiveItemForm.swift", "FreeCatalog.swift"],
-                "the series question is asked outside the one bound: \(askers.sorted())")
-    }
-
     @Test("Gutenberg path filter — readings in, music examples out")
     func gutenbergAudiobookFilter() {
         // Measured on the full stock: readings live under /mp3/ (885) and
@@ -989,6 +1010,8 @@ struct CatalogGenreAxisTests {
     @Test("every shelf key in the axis has a display title")
     func shelvesAreComplete() {
         let titles = Set(CatalogGenreAxis.librivoxShelves.map(\.key))
+        #expect(!CatalogGenreAxis.librivoxAxis.isEmpty, "an empty axis has no shelf to ask")
+        #expect(CatalogGenreAxis.librivoxShelves.allSatisfy { !$0.title.isEmpty } == true)
         for shelf in Set(CatalogGenreAxis.librivoxAxis.values) {
             #expect(titles.contains(shelf), "shelf without title: \(shelf)")
         }
@@ -1247,7 +1270,9 @@ struct CatalogGenreAxisTests {
             runtime: "1:00:00", licenseurl: nil,
             year: ArchiveStringList(["1927"]),
             subject: ArchiveStringList(["Opera"]))
-        let provider = FreeCatalogProvider.shared
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let provider = FreeCatalogProvider(ablage: Ablage(directory: own.url))
         let item = try #require(provider.remember(popular: doc))
         #expect(item.media?.metadata?.publishedYear?.value == "1927")
         #expect(item.media?.metadata?.genres == ["Opera"])
@@ -1390,11 +1415,13 @@ struct CatalogGenreAxisTests {
     }
 
     @Test("Jamendo names decode HTML entities at the read-in point")
-    func jamendoEntitiesDecode() {
+    func jamendoEntitiesDecode() throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
         let track = JamendoTrack(id: "w1", name: "Song &quot;Alpha&quot;",
                                  artist_name: "Bessonn&amp;sa", image: nil,
                                  audio: "https://x/a.mp3", shareurl: nil, duration: 60)
-        let item = FreeCatalogProvider.shared.remember(track: track)
+        let item = FreeCatalogProvider(ablage: Ablage(directory: own.url)).remember(track: track)
         #expect(item?.title == "Song \"Alpha\"")
         #expect(item?.author == "Bessonn&sa")
     }

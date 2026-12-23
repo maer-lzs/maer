@@ -78,25 +78,45 @@ struct BooksonicBookmarkTests {
                                             songs: songs, stamp: { _ in 1 }) == nil)
     }
 
-    /// The bookmarks are asked at every open and every read of progress,
-    /// never from a list kept for the process: a stand another device wrote
-    /// since is seen before this device writes. An open whose read failed
-    /// writes no bookmark until a read succeeds. The provider is one
-    /// instance without a client to hand in, so this is read at the source.
-    @Test("Subsonic: the bookmarks are asked every time, and after a failed read nothing is written", .needsTheSources)
-    func theBookmarksAreAskedEachTime() throws {
-        let source = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/SubsonicProvider.swift"), encoding: .utf8))
-        #expect(!source.contains("bookmarksCache"), "a list of the bookmarks is kept for the process again")
-        #expect(source.contains("guard let client else { throw SubsonicClient.SubsonicError.network }\n        return try await client.getBookmarks()"),
-                "without a client the read says none, and the open clears the hold without a read")
-        #expect(!source.contains("try? await loadBookmarks()"), "a failed read of the bookmarks passes without a line")
-        #expect(source.contains("BOOKMARK read failed by=progress"))
-        #expect(!source.contains("try? await loadBookmarks()\n              let songs"), "the open swallows a failed read")
-        #expect(source.contains("bookmarksUnread.insert(itemId)"), "a failed read at the open is not remembered")
-        let held = try #require(source.range(of: "if bookmarksUnread.contains(itemId) {"), "the write does not ask whether the open read")
-        let write = try #require(source.range(of: "try await client.createBookmark("))
-        #expect(held.lowerBound < write.lowerBound, "the hold stands after the write")
+    /// An album of two songs, 100 s and 200 s, the way `getAlbum` answers it.
+    nonisolated private static let album = #"""
+        "album": {"id": "al-1", "name": "Book", "song": [
+          {"id": "s1", "title": "One", "duration": 100}, {"id": "s2", "title": "Two", "duration": 200}]}
+        """#
+
+    nonisolated private static func mark(song: String, positionMs: Int, changed: String) -> String {
+        #""bookmarks": {"bookmark": [{"position": \#(positionMs), "comment": "sub:album:al-1", "changed": "\#(changed)", "entry": {"id": "\#(song)", "title": "x"}}]}"#
+    }
+
+    @Test("Subsonic: the bookmarks are asked at every read, so the stand another device wrote since is seen")
+    @MainActor func theBookmarksAreAskedEachTime() async throws {
+        let stand = try await SubsonicStand.start([
+            "getAlbum": Self.album, "getBookmarks": Self.mark(song: "s1", positionMs: 30_000, changed: "2026-09-07T18:20:39.067Z")])
+        defer { stand.stop() }
+        #expect(try await stand.provider.fetchAllProgress()["sub:album:al-1"]?.currentTime == 30)
+        #expect(try await stand.provider.fetchItemDetail(itemId: "sub:album:al-1").userMediaProgress?.currentTime == 30)
+        stand.answer("getBookmarks", Self.mark(song: "s2", positionMs: 50_000, changed: "2026-09-07T19:20:39.067Z"))
+        #expect(try await stand.provider.fetchAllProgress()["sub:album:al-1"]?.currentTime == 150, "the read answered from a kept list")
+        #expect(try await stand.provider.fetchItemDetail(itemId: "sub:album:al-1").userMediaProgress?.currentTime == 150,
+                "the open answered from a kept list")
+    }
+
+    @Test("Subsonic: after an open whose bookmarks did not read no bookmark is written until they read")
+    @MainActor func anUnreadOpenWritesNoBookmark() async throws {
+        let stand = try await SubsonicStand.start(["getAlbum": Self.album])
+        defer { stand.stop() }
+        stand.block("getBookmarks")
+        let detail = try await stand.provider.fetchItemDetail(itemId: "sub:album:al-1")
+        #expect(detail.userMediaProgress == nil)
+        // What the write reports is not asked here, only what it sends.
+        try? await stand.provider.updateProgress(itemId: "sub:album:al-1", currentTime: 10, duration: 300, isFinished: false)
+        #expect(stand.asked("createBookmark").isEmpty, "a stand this device never read was written over")
+        stand.block("getBookmarks", false)
+        try await stand.provider.updateProgress(itemId: "sub:album:al-1", currentTime: 110, duration: 300, isFinished: false)
+        let written = stand.asked("createBookmark")
+        #expect(written.map { $0.query("id") } == ["s2"], "the write stayed held after a read")
+        #expect(written.first?.query("position") == "10000")
+        #expect(written.first?.query("comment") == "sub:album:al-1")
     }
 }
 #endif

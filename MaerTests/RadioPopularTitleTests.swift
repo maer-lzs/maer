@@ -30,13 +30,5 @@ struct RadioPopularTitleTests {
             }
         }
     }
-
-    @Test("the row asks the rule, and the sentence with a preposition is gone from the catalog", .needsTheSources)
-    func theRowAsksTheRule() throws {
-        let view = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/Radio/RadioView.swift"))
-        #expect(view.contains("RadioPopularTitle.text(code: code, locale: .current)"))
-        let catalog = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
-        #expect(!catalog.contains("\"Popular in %@\""), "the old key with its preposition is still in the catalog")
-    }
 }
 #endif

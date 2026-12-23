@@ -89,13 +89,24 @@ struct QueueTrackEndTests {
         #expect(!PlayerCoordinator.resolvesToRestart(explicitRestart: false, autoplay: false, isFinished: true))
     }
 
-    @Test("Track end: the start asks the rule with the local mark, not only the server", .needsTheSources)
-    func theStartAsksTheRule() throws {
-        let coordinator = try Self.source("Sources/ViewModels/PlayerCoordinator.swift")
-        #expect(coordinator.contains("isFinished: Self.isFinishedAtOpen("))
-        #expect(coordinator.contains("localMark: ListeningStore.storedEntry(item.id)"),
-                "the same witnesses, in the same order, the player takes its start position from")
-        #expect(!coordinator.contains("isFinished: detail.userMediaProgress?.isFinished == true"))
+    @Test("Track end: a title the device holds as heard opens at its start, though its server says nothing", .ownStores)
+    @MainActor
+    func theStartAsksTheRule() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let id = "heard-\(UUID().uuidString)", begun = "begun-\(UUID().uuidString)"
+        let now = Date().timeIntervalSince1970 * 1000
+        ListeningStore.store(id, entry: [60, now, 60], in: AppStorageKeys.store)
+        ListeningStore.store(begun, entry: [20, now, 60], in: AppStorageKeys.store)
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        var restarted: [String] = []
+        coordinator.onItemRestarted = { restarted.append($0) }
+        await Reachability.$assumed.withValue(true) {
+            await coordinator.open(item: TitleHost.item(id))
+            await coordinator.open(item: TitleHost.item(begun))
+        }
+        #expect(restarted == [id], "the heard title did not start again, or the begun one did: \(restarted)")
     }
 
     // MARK: - The full player
@@ -109,65 +120,39 @@ struct QueueTrackEndTests {
                 "the state after `STANDBY cleared live`: it spun forever")
     }
 
-    /// A title change with the player open: the coordinator drops its model
-    /// and loads, the screen keeps the title it showed until the new one is
-    /// ready. The states of a change, in the order `open` sets them (a
-    /// session, no session while loading, the new session), never show the
-    /// spinner once a session was shown; a load that fails shows its error,
-    /// and a first open still spins.
-    @Test("Full player: a title change shows no loading circle between two titles, the old title stays until the new one", .needsTheSources)
-    func aTitleChangeShowsNoSpinnerBetweenTitles() throws {
-        let change: [(hasSession: Bool, isLoading: Bool, loadError: String?)] = [
-            (true, false, nil), (false, true, nil), (false, true, nil), (true, false, nil),
-        ]
-        var shown = false
-        var seen: [PlayerScreenContent] = []
-        for state in change {
-            let content = PlayerScreenContent.of(hasSession: state.hasSession, isLoading: state.isLoading,
-                                                 loadError: state.loadError, holdsShown: shown)
-            seen.append(content)
-            if content == .player { shown = true }
+    @Test("Full player: a title change shows no loading circle between two titles, the old title stays until the new one", .ownStores)
+    @MainActor
+    func aTitleChangeShowsNoSpinnerBetweenTitles() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let first = "first-\(UUID().uuidString)", second = "second-\(UUID().uuidString)"
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        await Reachability.$assumed.withValue(true) {
+            host.holds = [first, second]
+            let opening = Task { await coordinator.open(item: TitleHost.item(first), autoplay: false) }
+            await eventually("the first title is asked for") { host.asked.contains(first) }
+            #expect(coordinator.screenContent(holdsShown: false) == .loading, "a first open without a title before it spins")
+            host.release(first)
+            await opening.value
+            #expect(coordinator.screenContent(holdsShown: true) == .player)
+            let change = Task { await coordinator.open(item: TitleHost.item(second), autoplay: false) }
+            await eventually("the second title is asked for") { host.asked.contains(second) }
+            #expect(coordinator.viewModel == nil, "the precondition: the change dropped the old session")
+            #expect(coordinator.screenContent(holdsShown: true) == .held, "the player drops to a spinner between two titles")
+            host.release(second)
+            await change.value
+            #expect(coordinator.screenContent(holdsShown: true) == .player && coordinator.activeItem?.id == second)
         }
-        #expect(seen == [.player, .held, .held, .player], "the change showed: \(seen)")
-        #expect(PlayerScreenContent.of(hasSession: false, isLoading: true, loadError: nil, holdsShown: false) == .loading,
-                "a first open without a title before it spins as before")
         #expect(PlayerScreenContent.of(hasSession: false, isLoading: false, loadError: "x", holdsShown: true) == .error("x"),
                 "a failed load hides its error behind the old title")
-        // The screen asks the rule with what it showed, and the order in
-        // `open` that makes the gap is the one above.
-        let screen = try Self.source("Sources/Views/PlayerScreen.swift")
-        #expect(screen.contains("holdsShown: shown != nil"), "the screen does not tell the rule what it showed")
-        #expect(screen.contains("case .player, .held:"), "the held title is drawn by another branch than the running one")
-        let coordinator = try Self.source("Sources/ViewModels/PlayerCoordinator.swift")
-        let drop = try #require(coordinator.range(of: "viewModel = nil beginOwnSession(item, origin: origin)"), "open no longer drops its model")
-        let load = try #require(coordinator.range(of: "isLoading = true"), "open no longer marks the load")
-        let swap = try #require(coordinator.range(of: "viewModel = newViewModel"), "open no longer swaps the model")
-        #expect(drop.lowerBound < load.lowerBound && load.lowerBound < swap.lowerBound,
-                "the order of the change moved; the states above no longer describe it")
-    }
-
-    /// The held player stays on screen, and a play on it would run on a model
-    /// already stopped (claim, lock screen and widget for the old title). It
-    /// takes no input of any kind, and the one grip that says so blocks the
-    /// accessibility tree with the finger.
-    @Test("Full player: the held old title accepts no input, neither finger nor VoiceOver nor switch control", .needsTheSources)
-    func theHeldPlayerTakesNoInput() throws {
-        let screen = try Self.source("Sources/Views/PlayerScreen.swift")
-        #expect(screen.contains(".takesInput(content == .player)"), "the held player is not closed by the input grip")
-        #expect(!screen.contains(".allowsHitTesting("), "the screen blocks the finger alone again")
-        let library = try Self.source("Sources/Views/LibraryView.swift")
-        let start = try #require(library.range(of: "func takesInput(_ takes: Bool) -> some View {"), "the input grip is gone")
-        let end = try #require(library.range(of: "}", range: start.upperBound..<library.endIndex))
-        let grip = library[start.upperBound..<end.lowerBound]
-        #expect(grip.contains("allowsHitTesting(takes)"), "the grip lets the finger in: \(grip)")
-        #expect(grip.contains("accessibilityHidden(!takes)"), "the grip lets the accessibility tree in: \(grip)")
     }
 
     /// The pill above the mini bar used to read a value nobody published:
     /// measured, a hint that came without a change of `isPlaying` showed only
     /// on an unrelated redraw. Every notice of the model goes into the one
     /// channel, which the pill observes itself, in both places.
-    @Test("Status notice: every notice of the model arrives in the channel, both pills read it there", .needsTheSources)
+    @Test("Status notice: every notice of the model arrives in the channel, which publishes it")
     @MainActor
     func theChannelCarriesTheHint() throws {
         let id = "rss:hint-carry:\(UUID().uuidString)"
@@ -188,63 +173,76 @@ struct QueueTrackEndTests {
         #expect(model.isPlaying == playing, "the precondition: the hint came without a change of isPlaying")
         #expect(published > 0, "the channel says the hint arrived")
         #expect(notices.shown == .serverAdopted, "the channel carries the hint: \(String(describing: notices.shown))")
-        let library = try Self.source("Sources/Views/LibraryView.swift")
-        #expect(library.contains("ResumeMessageBanner(notices: playerCoordinator.notices"),
-                "the pill above the mini bar does not read the channel")
-        let player = try Self.source("Sources/Views/FullPlayerOverlay.swift")
-        #expect(player.contains("ResumeMessageBanner(notices: coordinator.notices)"),
-                "the pill in the full player does not read the channel")
-        #expect(player.contains("PlayerDismissZones.noticeSlot("),
-                "the pill in the full player stands outside the free space the controls leave")
     }
 
-    /// An open by id that resolves nothing starts nothing; the line is the
-    /// only trace of that tap.
-    @Test("Opening by an identifier that does not resolve: nothing plays, a line says so", .needsTheSources)
-    func anUnresolvedOpenLeavesALine() throws {
-        let source = try Self.source("Sources/ViewModels/PlayerCoordinator.swift")
-        let start = try #require(source.range(of: "func open(itemId: String) async {"), "the open by id is gone")
-        let body = source[start.upperBound...].prefix(400)
-        #expect(body.contains("guard let item = await AppSession.shared.resolveItem(forId: itemId) else { Logger.player.notice(\"OPEN unresolved"),
-                "an open that resolves nothing returns without a line")
-        // And the resolver keeps why its detail fetch failed, cancellation
-        // apart, instead of swallowing it.
-        let session = try Self.source("Sources/AppSession.swift")
-        let resolver = try #require(session.range(of: "func resolveItem(forId itemId: String) async -> LibraryItem? {"))
-        let resolve = session[resolver.upperBound...].prefix(900)
-        #expect(!resolve.contains("try? await provider(for: itemId).fetchItemDetail"), "the resolver swallows the fetch error again")
-        #expect(resolve.contains("if !error.isCancellation { Logger.player.notice(\"RESOLVE detail failed"),
-                "the resolver's failed fetch leaves no line with its reason")
+    /// The line that says it is held by `PlayerViewWiresFenceTests`.
+    @Test("Opening by an identifier that does not resolve plays nothing and leaves the running title", .ownStores)
+    @MainActor
+    func anUnresolvedOpenLeavesALine() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let running = "running-\(UUID().uuidString)"
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        await Reachability.$assumed.withValue(true) {
+            await coordinator.open(item: TitleHost.item(running), autoplay: false)
+            let model = coordinator.viewModel
+            await coordinator.open(itemId: "rss:nobody-\(UUID().uuidString):gone")
+            #expect(coordinator.activeItem?.id == running && coordinator.viewModel === model, "a tap that resolved nothing took the player")
+        }
+        #expect(host.asked == [running], "something was opened: \(host.asked)")
     }
 
-    @Test("Full player: it closes on nothing, and only the current opening run ends the loading", .needsTheSources)
-    func thePlayerClosesOnNothing() throws {
-        let overlay = try Self.source("Sources/Views/FullPlayerOverlay.swift")
-        #expect(overlay.contains(".onChange(of: coordinator.screenContent == .nothing, initial: true)"))
-        #expect(overlay.contains("if isEmpty { slideOutAndDismiss() }"))
-        let screen = try Self.source("Sources/Views/PlayerScreen.swift")
-        #expect(screen.contains("switch content") && screen.contains("coordinator.screenContent(holdsShown: shown != nil)")
-                    && screen.contains("PlayerScreenContent.of(hasSession: viewModel != nil && activeItem != nil"))
-        #expect(screen.components(separatedBy: "ProgressView(").count - 1 == 1,
-                "one spinner, the one for loading; the bare one is gone")
-        let coordinator = try Self.source("Sources/ViewModels/PlayerCoordinator.swift")
-        // A stale open ending the load while a newer one loads would read as
-        // nothing and close the player under the newer one.
-        #expect(coordinator.contains("defer { if openGate.isCurrent(generation) { isLoading = false } }"))
-        #expect(!coordinator.contains("defer { isLoading = false }"))
+    /// An open that a newer one overtook ends while the newer one still
+    /// loads: read as nothing, the player would close under it.
+    @Test("Full player: only the current open ends the loading", .ownStores)
+    @MainActor
+    func thePlayerClosesOnNothing() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let overtaken = "overtaken-\(UUID().uuidString)", newer = "newer-\(UUID().uuidString)"
+        host.holds = [overtaken, newer]
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        await Reachability.$assumed.withValue(true) {
+            let first = Task { await coordinator.open(item: TitleHost.item(overtaken), autoplay: false) }
+            await eventually("the first title is asked for") { host.asked.contains(overtaken) }
+            let second = Task { await coordinator.open(item: TitleHost.item(newer), autoplay: false) }
+            await eventually("the newer title is asked for") { host.asked.contains(newer) }
+            host.release(overtaken)
+            await first.value
+            #expect(coordinator.screenContent == .loading, "the overtaken open ended the loading of the newer one")
+            host.release(newer)
+            await second.value
+            #expect(coordinator.screenContent == .player && coordinator.activeItem?.id == newer)
+        }
     }
 
-    @Test("Full player: Mark as heard empties the session only when nothing follows", .needsTheSources)
-    func markingHandsOverWhenSomethingFollows() throws {
-        let coordinator = try Self.source("Sources/ViewModels/PlayerCoordinator.swift")
-        let start = try #require(coordinator.range(of: "func markPlayedAndAdvance(itemId: String) {"))
-        let body = String(coordinator[start.upperBound...].prefix(900))
-        let leave = try #require(body.range(of: "leaveBothLists(itemId)"))
-        // One answer, asked once and handed on to the advance.
-        let ask = try #require(body.range(of: "let next = resolveAdvance(after: itemId) if next == nil {"))
-        let clear = try #require(body.range(of: "viewModel = nil"))
-        #expect(leave.lowerBound < ask.lowerBound, "out of the lists before asking what follows")
-        #expect(ask.lowerBound < clear.lowerBound, "the session is cleared only inside the nothing-follows branch")
+    @Test("Full player: Mark as heard empties the session only when nothing follows", .ownStores)
+    @MainActor
+    func markingHandsOverWhenSomethingFollows() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let heard = "heard-\(UUID().uuidString)", next = "next-\(UUID().uuidString)"
+        defer { for id in [heard, next] { ListeningStore.clearBackup(id) } }
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        await Reachability.$assumed.withValue(true) {
+            await coordinator.open(item: TitleHost.item(heard), autoplay: false)
+            // The heard title stands in the lists itself: it must not follow itself.
+            coordinator.orders.playLast(heard)
+            coordinator.orders.playLast(next)
+            coordinator.markPlayedAndAdvance(itemId: heard)
+            #expect(coordinator.viewModel != nil, "the player empties though a title follows")
+            await eventually("the next title is open") {
+                coordinator.activeItem?.id == next && coordinator.viewModel != nil && !coordinator.isChangingTitle
+            }
+            #expect(!coordinator.orders.contains(heard), "the heard title stays in Up Next")
+            coordinator.orders.remove(next)
+            coordinator.markPlayedAndAdvance(itemId: next)
+            #expect(coordinator.viewModel == nil && coordinator.activeItem == nil, "the player keeps a title nothing follows")
+            #expect(coordinator.screenContent == .nothing)
+        }
     }
 
     // MARK: - Music of both servers
@@ -259,29 +257,5 @@ struct QueueTrackEndTests {
         }
     }
 
-    @Test("Music: no isSubsonic where music is meant, and the lyrics ask the server of the title", .needsTheSources)
-    func noSubsonicStandsForMusic() throws {
-        var all = ""
-        for file in ProjectFileIntegrityTests.sourceFiles() where !file.path.hasSuffix("/ItemNamespace.swift")
-            && !file.path.hasSuffix("/MusicSourceRule.swift") {
-            all += FetchAnswerTests.squeezed(try SourceTree.text(file)) + "\n"
-        }
-        #expect(all.contains("MusicSourceRule.isServerMusic("), "the precondition: the sources were read")
-        #expect(all.components(separatedBy: "ItemNamespace.isSubsonic(").count - 1 == 0)
-        #expect(all.components(separatedBy: "ItemNamespace.isJellyfin(").count - 1 == 0)
-        let lyrics = try Self.source("Sources/Views/Music/Lyrics.swift")
-        #expect(lyrics.contains("AppSession.shared.musicProvider(for: itemId).lyrics(songId: songId)"))
-        #expect(!lyrics.contains("musicProvider(for: songId)"),
-                "a bare song id carries no namespace and reached the first server")
-    }
-
-    @Test("Queue: the view fetches the detail through the one question and shows every entry", .needsTheSources)
-    func theQueueViewShowsEveryEntry() throws {
-        let view = try Self.source("Sources/Views/PlayQueueView.swift")
-        #expect(view.contains("guard SyncCarried.resolvesOnDemand("))
-        #expect(!view.contains("guard ItemNamespace.isCatalog(id)"))
-        #expect(view.contains("} else if let reason = router.resolve(id, nil).reason {"),
-                "an entry that cannot play here says why instead of vanishing")
-    }
 }
 #endif

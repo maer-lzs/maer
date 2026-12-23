@@ -79,7 +79,7 @@ nonisolated enum CorruptStore {
     /// recoverable). Only nothing under the key is fresh: a value that is no
     /// data at all is as unreadable as data that does not decode.
     static func load<T: Decodable>(_ type: T.Type, defaultsKey key: String,
-                                   defaults: UserDefaults = .standard,
+                                   defaults: UserDefaults = AppStorageKeys.store,
                                    label: String,
                                    log: Logger = Logger.library) -> Outcome<T> {
         guard let stored = defaults.object(forKey: key) else { return .fresh }
@@ -110,7 +110,7 @@ nonisolated enum CorruptStore {
     /// refused. A later unreadable value replaces an earlier aside copy:
     /// the last failure is the interesting one, and the line says so.
     static func setAsideUnreadable<T: Decodable>(_ type: T.Type, defaultsKey key: String,
-                                                 defaults: UserDefaults = .standard,
+                                                 defaults: UserDefaults = AppStorageKeys.store,
                                                  label: String,
                                                  log: Logger = Logger.library) {
         guard let stored = defaults.object(forKey: key) else { return }

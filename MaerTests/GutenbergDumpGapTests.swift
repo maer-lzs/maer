@@ -89,15 +89,6 @@ struct GutenbergDumpGapTests {
         #expect(pauses.all.allSatisfy { $0 <= .seconds(8) }, "a gap over the ceiling: \(pauses.all)")
     }
 
-    @Test("Fence: the comment of the retry names which statuses rest at the door and which wait here", .needsTheSources)
-    func theCommentSaysWhatIsTrue() throws {
-        let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/CatalogStockFetch.swift"))
-        let branch = try #require(source.range(of: "if DumpRetry.retries(status: http.statusCode) {"), "the retry of a slice")
-        let comment = source[..<branch.lowerBound].suffix(900)
-        #expect(comment.contains("503") && comment.contains("spacing"),
-                "the comment over the retry does not say that only 429 and 503 rest and the others wait here")
-    }
-
     // MARK: - What must keep working
 
     @Test("a 429 with Retry-After waits only at the door: the run does not wait a second time")

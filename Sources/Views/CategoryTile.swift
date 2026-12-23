@@ -122,6 +122,9 @@ struct CategoryDeckEntry: Identifiable {
     /// The accessibility handle of the tile; nil derives one from the id.
     var accessibilityId: String? = nil
     let action: () -> Void
+
+    /// The handle the deck gives the tile.
+    var handle: String { accessibilityId ?? "deck-tier-\(id)" }
 }
 
 /// THE deck of category tiles: two columns where the width allows, one
@@ -160,7 +163,7 @@ struct CategoryDeckGrid: View {
     private func tile(_ entry: CategoryDeckEntry) -> some View {
         CategoryTile(title: entry.title, systemImage: entry.systemImage,
                      count: entry.count,
-                     accessibilityId: entry.accessibilityId ?? "deck-tier-\(entry.id)",
+                     accessibilityId: entry.handle,
                      action: entry.action)
     }
 }

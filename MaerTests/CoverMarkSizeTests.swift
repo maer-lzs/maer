@@ -91,26 +91,5 @@ struct CoverMarkSizeTests {
         return found
     }
 
-    @Test("Fence: every mark of the inventory takes its size from the rule and none of its own", .needsTheSources)
-    func everyMarkAsksTheRule() throws {
-        for entry in Self.inventory {
-            let source = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-                .appendingPathComponent(entry.file), encoding: .utf8))
-            let found = Self.faults(of: entry.mark, in: source)
-            #expect(found.isEmpty, "\(found)")
-        }
-        let row = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Views/MediaRowContent.swift"), encoding: .utf8))
-        #expect(row.contains("OfflineUnavailableBadge(size: .row)"), "the row draws its own offline mark")
-    }
-
-    @Test("Counter probe: the fence tears for a mark with a size of its own and for an entry without its mark")
-    func theFenceTears() {
-        let own = "struct Probe: View { var body: some View { Image(systemName: \"x\").font(.caption2).frame(width: CoverMarkSize.diameter(.tile, size)) } }"
-        #expect(Self.faults(of: "struct Probe", in: own) == ["struct Probe has a size of its own: .font(.caption2)"])
-        #expect(Self.faults(of: "struct Gone", in: own) == ["struct Gone is not in its file"])
-        let bare = "struct Bare: View { var body: some View { Image(systemName: \"x\") } }"
-        #expect(Self.faults(of: "struct Bare", in: bare) == ["struct Bare takes no size from CoverMarkSize"])
-    }
 }
 #endif

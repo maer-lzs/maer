@@ -240,20 +240,98 @@ struct CarrierAccountTests {
         #expect(try rig.transport.stands()["rss:a:5"] == [50, 5_000], "a carried account dropped the carrier's write")
     }
 
-    // MARK: Fences
+    // MARK: Every way of the five carriers
 
-    @Test("case 7: every dropped read or write says its family and other account", .needsTheSources)
-    func droppedSaysOtherAccount() throws {
-        let code = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"),
-                              encoding: .utf8)
-        #expect(code.contains(#"MAERSYNC \(family, privacy: .public) \(way, privacy: .public) dropped: other account"#))
+    private struct Five {
+        let stands: MaerSyncStandCarrier
+        let claims: MaerSyncClaimCarrier
+        let stats: MaerSyncStatsCarrier
+        let playlists: MaerSyncPlaylistCarrier
+        let choices: MaerSyncChoiceCarrier
+
+        init(_ session: MaerSyncSession) {
+            stands = MaerSyncStandCarrier(session: session)
+            claims = MaerSyncClaimCarrier(session: session)
+            stats = MaerSyncStatsCarrier(session: session)
+            playlists = MaerSyncPlaylistCarrier(session: session)
+            choices = MaerSyncChoiceCarrier(session: session)
+        }
     }
 
-    @Test("case 9: every read and write of the five carriers asks the one place", .needsTheSources)
-    func everyCarrierAsksTheOnePlace() throws {
-        let code = try FetchAnswerTests.squeezedSource("Sources/Networking/MaerSyncCarriers.swift")
-        // stands 2, claim 3, stats 2, playlists 2, choices 2
-        #expect(code.components(separatedBy: "session.carries(account,").count - 1 == 11)
+    /// B signed in and read, with a document of another device of B in
+    /// every family; the carriers were made while A was signed in.
+    private func fiveOfAUnderB(_ rig: Rig) async throws -> Five {
+        var pots: Pots = [:]
+        await read(rig)
+        let five = Five(rig.session)
+        signIn(rig, as: MaerSyncIdentityTests.identityB, pots: &pots)
+        let foreign = PlaybackClaim(deviceId: "dev-b", itemId: "rss:b:1", t: 1_700_000_000_000, position: 5, deviceName: "B")
+        let documents: [(kind: String, scope: String, body: Data)] = [
+            (MaerSyncSession.standsKind, "", try MaerSyncStandsWire.encode(["rss:b:1": [5, 9_000]])),
+            (MaerSyncSession.claimKind, "dev-b", try MaerSyncClaimWire.encode(foreign)),
+            (MaerSyncSession.statsKind, "dev-b", try MaerSyncStatsWire.encode(pot)),
+            (MaerSyncSession.playlistsKind, "", try MaerSyncPlaylistWire.encode(lists)),
+            (MaerSyncSession.choicesKind, "", try MaerSyncChoiceWire.encode(["sort.b": UserChoiceEntry(value: .string("b"), t: 1).plist])),
+        ]
+        for document in documents { rig.transport.foreignWrite(kind: document.kind, scope: document.scope, body: document.body) }
+        await read(rig)
+        return five
+    }
+
+    /// The eleven ways a carrier can touch the session, all once.
+    private func goEveryWay(_ five: Five) {
+        _ = five.stands.stands()
+        five.stands.write(upserts: ["rss:a:9": [9, 9_000]], removing: ["rss:b:1"], by: "witness")
+        _ = five.claims.claims()
+        five.claims.write(claim)
+        five.claims.remove(deviceId: "dev-b")
+        _ = five.stats.pots()
+        five.stats.publish(pot, deviceId: "dev-a", by: "witness")
+        _ = five.playlists.held()
+        five.playlists.store(MaerPlaylistMerge.Snapshot())
+        _ = five.choices.loadBlob()
+        five.choices.storeBlob(["sort.a": UserChoiceEntry(value: .string("a"), t: 2).plist])
+    }
+
+    @Test("case 7: every dropped read or write says its family and other account")
+    func droppedSaysOtherAccount() async throws {
+        let rig = rig()
+        defer { UserDefaults().removePersistentDomain(forName: rig.suite) }
+        let five = try await fiveOfAUnderB(rig)
+        let since = Date()
+        goEveryWay(five)
+        let lines = Set(try AppLogLines.library(since: since, prefix: "MAERSYNC "))
+        for family in ["stands", "claim", "stats", "playlists", "choices"] {
+            for way in ["read", "write"] {
+                #expect(lines.contains("MAERSYNC \(family) \(way) dropped: other account"), "no line for \(family) \(way)")
+            }
+        }
+    }
+
+    @Test("case 9: no read and no write of the five carriers of A touches what B holds, and B's own five read it")
+    func noWayOfTheFiveCarriersCrosses() async throws {
+        let rig = rig()
+        defer { UserDefaults().removePersistentDomain(forName: rig.suite) }
+        let five = try await fiveOfAUnderB(rig)
+        let ofB = Five(rig.session)
+        #expect(ofB.stands.stands()["rss:b:1"] == [5, 9_000] && ofB.claims.claims().map(\.deviceId) == ["dev-b"]
+                && ofB.stats.pots()["dev-b"] == pot && ofB.playlists.held().lists["l1"] != nil
+                && ofB.choices.loadBlob()["sort.b"] != nil, "the precondition: B's carriers read all five families")
+        #expect(five.stands.stands().isEmpty, "stands read")
+        #expect(five.claims.claims().isEmpty, "claim read")
+        #expect(five.stats.pots().isEmpty, "stats read")
+        #expect(five.playlists.held().lists.isEmpty, "playlists read")
+        #expect(five.choices.loadBlob().isEmpty, "choices read")
+
+        // The session takes a write into its state at once, before it sends.
+        let session = rig.session
+        let playlists = session.playlistsBody, choices = session.choicesBody
+        goEveryWay(five)
+        #expect(session.stands == ["rss:b:1": [5, 9_000]], "stands write")
+        #expect(Array(session.claims.keys) == ["dev-b"], "claim write or removal")
+        #expect(Array(session.statsBodies.keys) == ["dev-b"], "stats write")
+        #expect(session.playlistsBody == playlists, "playlists write")
+        #expect(session.choicesBody == choices, "choices write")
     }
 }
 #endif

@@ -38,24 +38,19 @@ struct PlaybackRateRangeTests {
         }
     }
 
-    @Test("the setter keeps the speed, and the three lists of speeds share the rule's bounds", .needsTheSources)
-    func theSetterAndTheLists() throws {
-        let player = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"))
-        let setter = try #require(player.range(of: "    func setPlaybackRate(_ rate: Float) {"))
-        #expect(player[setter.upperBound...].prefix(300).contains("PlaybackRateRule.kept(rate)"), "the setter takes any number")
-        for (file, name) in [("Sources/Views/PlaybackMenus.swift", "static let rates"),
-                             ("Sources/Views/SettingsView.swift", "private static let speedSteps"),
-                             ("Sources/Views/Podcasts/PodcastShowSettingsSheet.swift", "private let rates")] {
-            let text = try SourceTree.text(SourceTree.root.appendingPathComponent(file))
-            let line = try #require(text.components(separatedBy: "\n").first { $0.contains(name) }, "\(file): no list")
-            let numbers = try #require(line.split(separator: "[").last?.split(separator: "]").first)
-                .split(separator: ",").compactMap { Float($0.trimmingCharacters(in: .whitespaces)) }
-            #expect(numbers.min() == PlaybackRateRule.range.lowerBound && numbers.max() == PlaybackRateRule.range.upperBound,
-                    "\(file): \(numbers)")
-            // The same steps in every list: a show at one speed reads the
-            // same step in the player's menu.
-            #expect(numbers == SpeedMenu.rates.map(Float.init), "\(file) offers other steps: \(numbers)")
-        }
+    @Test("whatever speed is set, the player takes one from the range", arguments: [(Float(50), Float(2.0)), (0.5, 0.8), (0, 1.0), (-2, 1.0), (1.25, 1.25)])
+    @MainActor
+    func theSetterKeepsTheRange(asked: Float, kept: Float) {
+        // No title is loaded, so the speed is stored for none.
+        let model = PlayerViewModel(provider: MockProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        model.setPlaybackRate(asked)
+        #expect(model.playbackRate == kept, "\(asked) became \(model.playbackRate)")
+    }
+
+    @Test("the player's menu offers the whole range and nothing beyond it")
+    func theMenuSpansTheRange() {
+        #expect(SpeedMenu.rates.map(Float.init).min() == PlaybackRateRule.range.lowerBound)
+        #expect(SpeedMenu.rates.map(Float.init).max() == PlaybackRateRule.range.upperBound)
     }
 }
 #endif

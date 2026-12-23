@@ -41,22 +41,18 @@ struct SearchReturnTests {
     }
 
     /// Home, a tap on a tab and a new search set the stack to its root too,
-    /// and the depth falls as on the way back. They are no way back: every
-    /// root of the library's stacks is set in one place, which forgets the
-    /// search set aside first.
-    @Test("Home and a tap on a tab do not bring back a search that was set aside", .needsTheSources)
-    func aJumpToTheRootForgetsTheSearch() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/LibraryView.swift"), encoding: .utf8))
-        #expect(code.components(separatedBy: "= NavigationPath()").count - 1 == 1,
-                "a stack is set to its root past returnToRoot, and a search set aside comes back with it")
-        let root = try #require(code.range(of: "private func returnToRoot(_ type: MediaType) {"), "the one place of the root")
-        let body = code[root.upperBound...].prefix(200)
-        #expect(body.contains("searchReturn.forget()\n        navigationPaths[type] = NavigationPath()"),
-                "the root is set before the search set aside is forgotten")
-        // Five calls and the declaration.
-        #expect(code.components(separatedBy: "returnToRoot(").count - 1 >= 6,
-                "Home, the tab tap, the fallback to Home and the new search no longer go through the one place")
+    /// and the depth falls as on the way back. They are no way back: the one
+    /// place that sets a root forgets the search set aside, however deep the
+    /// stack was.
+    @Test("a jump to the root does not bring back a search that was set aside", arguments: [1, 2, 5])
+    func aJumpToTheRootForgetsTheSearch(_ depth: Int) {
+        var search = SearchReturn()
+        search.opensPage()
+        #expect(search.pathChanged(from: 0, to: 1, showing: true) == .stepAside)
+        if depth > 1 { #expect(search.pathChanged(from: 1, to: depth, showing: false) == .none) }
+        search.forget()
+        #expect(search.pathChanged(from: depth, to: 0, showing: false) == .none, "the search came back by itself")
+        #expect(search.pathChanged(from: 0, to: 1, showing: true) == .close, "the next push is a new way out")
     }
 
     @Test("the page opens from the state the search was in, and returns there")

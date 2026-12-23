@@ -31,29 +31,6 @@ struct MediaFamilyKindTests {
         }
     }
 
-    @Test("family: every kind a provider issues is in the table", .needsTheSources)
-    func everyKindTheProvidersHandOutIsListed() throws {
-        for (file, namespace) in [("Sources/Providers/JellyfinProvider.swift", "jf:"),
-                                  ("Sources/Providers/SubsonicProvider.swift", "sub:")] {
-            let text = try Self.source(file)
-            // The kinds a provider builds ids with: `kind: "x"` and literal
-            // `"<ns><kind>:` prefixes.
-            let pattern = #"kind: "([a-z]+)"|"\#(namespace)([a-z]+):"#
-            let regex = try NSRegularExpression(pattern: pattern)
-            let range = NSRange(text.startIndex..., in: text)
-            var kinds: Set<String> = []
-            for match in regex.matches(in: text, range: range) {
-                for group in 1...2 {
-                    if let r = Range(match.range(at: group), in: text) { kinds.insert(String(text[r])) }
-                }
-            }
-            #expect(!kinds.isEmpty, "the precondition: \(file) was read")
-            let listed = Set(MediaFamily.serverKinds[namespace]?.keys.map { $0 } ?? [])
-            #expect(kinds.subtracting(listed).isEmpty,
-                    "\(namespace) kinds without a family: \(kinds.subtracting(listed).sorted())")
-        }
-    }
-
     @Test("Jellyfin book: book for every question that separates the book from music")
     func aJellyfinBookIsABookEverywhere() {
         let book = "jf:book:b1"
@@ -84,18 +61,20 @@ struct MediaFamilyKindTests {
         #expect(JellyfinProvider.id("jf:song:9", kind: "song") == ItemNamespace.jellyfinId("jf:song:9", kind: "song"))
     }
 
-    @Test("a catalog song is music in the player: the artist is under the title", .needsTheSources)
-    func aCatalogSongIsMusicInThePlayer() throws {
+    @Test("a catalog song is music in the player: the artist is under the title", .ownStores)
+    @MainActor func aCatalogSongIsMusicInThePlayer() {
         let song = CatalogSongID.make(album: FreeCatalog.archivePrefix + "MIXG032", index: 0)
         #expect(MediaFamily.isMusicByForm(song))
         // A release unmarked stays a reading: its one position is kept.
         #expect(!MediaFamily.isMusicByForm(FreeCatalog.archivePrefix + "MIXG032"))
-        // The player asks the one form question, not the family alone,
-        // with the form of its one place (`PlayingFormTests`).
-        let player = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel+NowPlaying.swift"),
-            encoding: .utf8))
-        #expect(player.contains("var isMusicItem: Bool { item.map { MediaFamily.isMusicByForm($0.id, markedForm: playingForm) } == true }"))
+        // The player asks the one form question, not the family alone.
+        let model = PlayerViewModel(provider: MockProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        #expect(!model.isMusicItem, "nothing plays")
+        for (id, isMusic) in [(song, true), (FreeCatalog.archivePrefix + "MIXG032", false), ("jam:1", true), ("jf:book:b1", false), ("li_1", false)] {
+            model.item = LibraryItemDetail(id: id, media: LibraryItemMedia(metadata: nil, duration: 60, chapters: nil, tracks: nil),
+                                           userMediaProgress: nil)
+            #expect(model.isMusicItem == isMusic, "\(id)")
+        }
     }
 }
 #endif

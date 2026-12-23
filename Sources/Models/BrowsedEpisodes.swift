@@ -105,7 +105,7 @@ nonisolated final class BrowsedEpisodes: Sendable {
 
     /// Writes the episode down. Called where a POSITION comes into being, so
     /// only what was actually listened to is kept.
-    func keepListened(guid: String, defaults: UserDefaults = .standard) {
+    func keepListened(guid: String, defaults: UserDefaults = AppStorageKeys.store) {
         guard let found = episode(guid: guid), !found.episode.audioURL.isEmpty else { return }
         var stored = Self.writableRecords(defaults)
         guard stored[guid] == nil else { return }
@@ -125,7 +125,7 @@ nonisolated final class BrowsedEpisodes: Sendable {
         defaults.set(data, forKey: Self.storeKey)
     }
 
-    func listened(guid: String, defaults: UserDefaults = .standard) -> Kept? {
+    func listened(guid: String, defaults: UserDefaults = AppStorageKeys.store) -> Kept? {
         Self.storedRecords(defaults)[guid]
     }
 
@@ -135,7 +135,7 @@ nonisolated final class BrowsedEpisodes: Sendable {
     }
 
     /// Every kept row: the input of the co-listened rule (`CoListened`).
-    func allListened(defaults: UserDefaults = .standard) -> [Kept] {
+    func allListened(defaults: UserDefaults = AppStorageKeys.store) -> [Kept] {
         Array(Self.storedRecords(defaults).values)
     }
 
@@ -186,7 +186,7 @@ nonisolated final class BrowsedEpisodes: Sendable {
 
     /// A subscription takes the show over: the remembered episodes of that
     /// address then belong to the subscription stock, and that is the one truth.
-    func forgetListened(feedURL: String, defaults: UserDefaults = .standard) {
+    func forgetListened(feedURL: String, defaults: UserDefaults = AppStorageKeys.store) {
         let key = PodcastIdentity.normalizeFeedURL(feedURL)
         let all = Self.writableRecords(defaults)
         let stored = all.filter {
@@ -201,7 +201,7 @@ nonisolated final class BrowsedEpisodes: Sendable {
     }
 
     #if DEBUG
-    func _testReset(defaults: UserDefaults = .standard) {
+    func _testReset(defaults: UserDefaults = AppStorageKeys.store) {
         byGuid.withLock { $0 = [:] }
         defaults.removeObject(forKey: Self.storeKey)
     }

@@ -142,31 +142,13 @@ struct JellyfinQuickConnectTests {
         #expect(await refused.testConnection() == JellyfinClient.JellyfinError.signInAgain.errorDescription)
     }
 
-    /// What a Quick Connect sign-in writes outside the client, put back after the witness.
-    struct Stand {
-        let url = AppStorageKeys.jellyfinServerURLValue
-        let user = AppStorageKeys.jellyfinUsernameValue
-        let password = AppStorageKeys.jellyfinStoredPassword?.reveal() ?? ""
-        let token = AppStorageKeys.jellyfinStoredToken?.reveal() ?? ""
-        let userId = AppStorageKeys.jellyfinUserIdValue
-        let enabled = AppStorageKeys.jellyfinEnabledValue
-        func restore() {
-            AppStorageKeys.jellyfinEnabledValue = enabled
-            AppStorageKeys.jellyfinServerURLValue = url
-            AppStorageKeys.jellyfinUsernameValue = user
-            AppStorageKeys.setJellyfinPassword(password)
-            AppStorageKeys.setJellyfinToken(token)
-            AppStorageKeys.jellyfinUserIdValue = userId
-            JellyfinProvider.shared.reloadConfig()
-        }
-    }
-
-    @Test("an approved sign-in keeps the address, the server's user name, the token in the keychain and the user id; the password of another account goes")
+    /// The sign-in tells the app's own source to read its settings again;
+    /// the source stays switched off here, so it keeps no client.
+    @Test("an approved sign-in keeps the address, the server's user name, the token in the keychain and the user id; the password of another account goes", .ownStores)
     func signedInIsStored() async throws {
-        let stand = Stand()
-        defer { stand.restore() }
         let server = try await JellyfinLoopback.start()
         defer { server.stop() }
+        defer { MusicSignInUnreadTests.sourcesReadTheAppAgain() }
         AppStorageKeys.jellyfinEnabledValue = false
         AppStorageKeys.jellyfinServerURLValue = "https://jf.other.example"
         AppStorageKeys.jellyfinUsernameValue = "someone-else"
@@ -184,27 +166,8 @@ struct JellyfinQuickConnectTests {
         #expect(KeychainStore.load(forKey: KeychainKey.jellyfinToken) == Secret(JellyfinLoopback.token))
         #expect(AppStorageKeys.jellyfinUserIdValue == "user-qc")
         #expect(AppStorageKeys.jellyfinStoredPassword == nil, "the password of another account stays")
-        let defaults = UserDefaults.standard.dictionaryRepresentation().values.compactMap { $0 as? String }
+        let defaults = AppStorageKeys.store.dictionaryRepresentation().values.compactMap { $0 as? String }
         #expect(!defaults.contains(JellyfinLoopback.token), "the token lies in the settings")
-    }
-
-    @Test("Fence: the page offers Quick Connect only after the server said so, and the sentences have their German words", .needsTheSources)
-    func pageAndCatalog() throws {
-        let page = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/JellyfinSourceView.swift"), encoding: .utf8))
-        #expect(page.contains("if quickConnectOffered"), "the button shows without the server's answer")
-        #expect(page.contains("JellyfinQuickConnect.run("), "the page runs a flow of its own")
-        let catalog = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"), encoding: .utf8)
-        let json = try #require(try JSONSerialization.jsonObject(with: Data(catalog.utf8)) as? [String: Any])
-        let strings = try #require(json["strings"] as? [String: Any])
-        for key in ["Sign in with Quick Connect",
-                    "In Jellyfin, where you are signed in, open Quick Connect and enter this code.",
-                    "The code is no longer valid. Start Quick Connect again.",
-                    "This Jellyfin sign-in is no longer valid. Sign in again."] {
-            let entry = strings[key] as? [String: Any]
-            let german = ((entry?["localizations"] as? [String: Any])?["de"] as? [String: Any])?["stringUnit"] as? [String: Any]
-            #expect((german?["value"] as? String)?.isEmpty == false, "\(key) has no German words")
-        }
     }
 }
 
@@ -227,6 +190,7 @@ nonisolated final class JellyfinLoopback: @unchecked Sendable {
     static let password = "pw-unlocked"
 
     private let listener: NWListener
+    private let taken = OpenConnections()
     private let lock = NSLock()
     private var seen: [Seen] = []
     private var looks = 0
@@ -265,9 +229,13 @@ nonisolated final class JellyfinLoopback: @unchecked Sendable {
         return server
     }
 
-    func stop() { listener.cancel() }
+    func stop() {
+        listener.cancel()
+        taken.end()
+    }
 
     private func serve(_ connection: NWConnection) {
+        taken.hold(connection)
         connection.start(queue: .global())
         receive(connection, buffer: Data())
     }

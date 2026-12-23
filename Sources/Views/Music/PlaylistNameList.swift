@@ -34,9 +34,7 @@ struct PlaylistHomeSection: View {
         let lists = PodcastFolder.nameLists(SharedRows.playlists(at: home), itemIds: \.itemIds)
         // Start shows routines under their own name until a mixed list joins
         // them; the page of all lists carries the same name.
-        // No list at all is no routine.
-        let named: LocalizedStringKey = !lists.isEmpty && lists.allSatisfy(\.isRoutine) ? "Routines" : "Playlists"
-        let title = (lists.isEmpty ? lastTitle : nil) ?? named
+        let title = (lists.isEmpty ? lastTitle : nil) ?? PlaylistHome.title(of: lists)
         let content = Group {
             if !lists.isEmpty { section(lists, title: title) }
         }

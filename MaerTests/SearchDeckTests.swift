@@ -132,10 +132,14 @@ struct SearchDeckTests {
         #expect(sections(["1984", "¡Hola", "Alpha"]).first?.letter == "#")
     }
 
-    @Test("Fence: the deck cuts its sections by the rule", .needsTheSources)
-    func theDeckAsksTheRule() throws {
-        let deck = try FetchAnswerTests.squeezedSource("Sources/ViewModels/SearchDeck.swift")
-        #expect(deck.contains("LetterSections.letters(of:"), "the deck cuts its letters itself")
+    @Test("the deck cuts its sections by the rule: the letters of the hard titles are the rule's, none twice, no title lost")
+    func theDeckAsksTheRule() {
+        let titles = ["Tango", "Zebra", "Þing", "Øb", "Oa", "Oc", "ßa", "Sa", "Æb", "Aa", "Ac", "1984", "¡Hola"]
+        let deck = SearchDeck.build(entries: titles.map { entry($0, $0) }, shows: [], albums: [])
+        let cut = sections(titles)
+        #expect(deck.letterSections.map(\.letter) == cut.map(\.letter), "the deck cuts its letters itself")
+        #expect(deck.letterSections.map { $0.entries.map(\.id) } == cut.map(\.titles))
+        #expect(Set(deck.letterSections.map(\.letter)).count == deck.letterSections.count)
     }
 }
 #endif

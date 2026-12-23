@@ -744,8 +744,7 @@ RowHeading(title: "Recommended",
     /// token-URL class OR known members-only host).
     @ViewBuilder
     private var premiumSection: some View {
-        // Folded into the subscriptions, the premium shows stand there.
-        let shows = premiumFolded ? [] : premiumShows
+        let shows = PremiumShows.row(premiumShows, folded: premiumFolded)
         if !shows.isEmpty {
             VStack(alignment: .leading, spacing: 10) {
                 // DIE REGEL: every row has a page; the chevron is
@@ -841,9 +840,11 @@ final class PodcastsRecomputeScope: ObservableObject {
     #endif
 
     init() {
-        token = Self.compute()
+        // Held: the sink runs off the run loop and not in the caller's task.
+        let subs = PodcastSubscriptions.shared
+        token = Self.compute(subs)
         Publishers.MergeMany(
-            PodcastSubscriptions.shared.objectWillChange.eraseToAnyPublisher(),
+            subs.objectWillChange.eraseToAnyPublisher(),
             PodcastProgressStore.shared.objectWillChange.eraseToAnyPublisher(),
             // The token reads only which items are downloaded, so the stock
             // is the notifier; a progress step does not recompute the tab.
@@ -861,7 +862,7 @@ final class PodcastsRecomputeScope: ObservableObject {
             #if DEBUG
             self.recomputes += 1
             #endif
-            let fresh = Self.compute()
+            let fresh = Self.compute(subs)
             if fresh != self.token { self.token = fresh }
         }
         .store(in: &cancellables)
@@ -869,8 +870,10 @@ final class PodcastsRecomputeScope: ObservableObject {
 
     /// The token as the stores stand now; internal so a witness compares
     /// the scope's token with it.
-    static func compute() -> String {
-        token(feedURLs: PodcastSubscriptions.shared.shows.map(\.feedURL),
+    static func compute() -> String { compute(PodcastSubscriptions.shared) }
+
+    private static func compute(_ subs: PodcastSubscriptions) -> String {
+        token(feedURLs: subs.shows.map(\.feedURL),
               downloadedIds: DownloadManager.shared.downloadedItemIds,
               counters: ["\(PodcastProgressStore.shared.changeToken)", "\(ABSPodcastProvider.shared.changeToken)", "\(ListeningRevision.shared.value)"])
     }

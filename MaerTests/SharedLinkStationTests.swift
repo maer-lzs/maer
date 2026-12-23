@@ -95,20 +95,21 @@ struct SharedLinkStationTests {
         }
     }
 
-    @Test("Fence: the app asks the Radio Browser switch before it asks the catalog", .needsTheSources)
-    func theOpenerAsksTheSwitchBeforeTheCatalog() throws {
-        let file = SourceTree.root.appendingPathComponent("Sources/ViewModels/SharedLinkOpener.swift")
-        let code = SyncContractFenceTests.stripped(try SourceTree.text(file))
-        let live = try #require(code.components(separatedBy: "static func lookUpStation(").dropFirst().first,
-                                "the precondition: the app looks up stations in one place")
-        let gate = try #require(live.range(of: "guard ExternalSources.isAllowed(ExternalSources.radioBrowser) else { return .sourceOff }"),
-                                "the lookup does not ask the switch")
-        let ask = try #require(live.range(of: "RadioBrowserClient.station(uuid:"), "the lookup does not ask the catalog")
-        #expect(gate.lowerBound < ask.lowerBound, "the catalog is asked before the switch")
-        #expect(code.contains("resolveStation: { await lookUpStation($0) }"), "the opener of the app asks another lookup")
-        let page = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Views/Radio/SharedStationLinkPage.swift"), encoding: .utf8))
-        #expect(page.contains("SharedLinkOpener.lookUpStation("), "Retry asks another lookup")
+    @Test("with Radio Browser switched off the catalog is not asked; switched on, its station, its no and its silence are three answers")
+    func theLookupAsksTheSwitchBeforeTheCatalog() async {
+        var asked: [String] = []
+        func lookUp(isAllowed: Bool, _ answer: Result<RadioStation?, URLError>) async -> SharedLinkOpener.StationLookup {
+            await SharedLinkOpener.lookUpStation(Self.uuid, isAllowed: { isAllowed }) { uuid in
+                asked.append(uuid)
+                return try answer.get()
+            }
+        }
+        #expect(await lookUp(isAllowed: false, .success(Self.catalog)) == .sourceOff)
+        #expect(asked.isEmpty, "the catalog was asked while it is switched off")
+        #expect(await lookUp(isAllowed: true, .success(Self.catalog)) == .found(Self.catalog))
+        #expect(asked == [Self.uuid], "the catalog was asked for \(asked)")
+        #expect(await lookUp(isAllowed: true, .success(nil)) == .unknown, "a station the catalog does not know")
+        #expect(await lookUp(isAllowed: true, .failure(URLError(.timedOut))) == .notLoaded, "a catalog without an answer reads as a no")
     }
 
     @Test("the catalog's query asks the one id")
@@ -116,17 +117,6 @@ struct SharedLinkStationTests {
         let query = RadioBrowserClient.Query.byUUID(uuid: Self.uuid)
         #expect(query.path == "/json/stations/byuuid/\(Self.uuid)")
         #expect(query.queryItems.isEmpty)
-    }
-
-    @Test("Fence: the station from a link reads neither name nor stream from the link", .needsTheSources)
-    func theStationNeverReadsTheLinksFacts() throws {
-        let file = SourceTree.root.appendingPathComponent("Sources/ViewModels/SharedLinkOpener.swift")
-        let code = SyncContractFenceTests.stripped(try SourceTree.text(file))
-        let station = try #require(code.components(separatedBy: "case .station(let uuid, _):").dropFirst().first,
-                                   "the precondition: the station case ignores the link's facts")
-        let body = try #require(station.components(separatedBy: "case .book(").first)
-        #expect(!body.contains("facts") && !body.contains("RadioStation("), "the station is built from the link")
-        #expect(body.contains("resolveStation("), "the station is not asked of the catalog")
     }
 }
 #endif

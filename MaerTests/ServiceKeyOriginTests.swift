@@ -13,6 +13,7 @@ import Testing
 /// for this address, so the key's question follows no redirect off its
 /// origin. A pin this device cannot read now is no pin: the sign-in stops
 /// instead of holding the key on offer over it.
+@MainActor
 struct ServiceKeyOriginTests {
     @Test("a redirect of the key's question is followed only to the same scheme, host and port")
     func sameOrigin() throws {
@@ -33,24 +34,50 @@ struct ServiceKeyOriginTests {
         #expect(ServiceKeyPin.reading(.undecodable) == .damaged, "there but not readable is not gone, and is told apart")
     }
 
-    @Test("Fence: the key is asked without following a redirect off its origin, and an unreadable pin stops the sign-in", .needsTheSources)
-    func wiring() throws {
-        func source(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
+    /// The door with the wires the app gives it, against two real servers.
+    @Test("the key's question of the door and the handshake of its tunnel reach no other server by a redirect", .ownStores)
+    func theQuestionStaysAtItsOrigin() async throws {
+        let foreign = try await LoopbackServer.start { _ in
+            .answer(.json("{\"key\": \"\(Data(repeating: 7, count: 32).base64EncodedString())\"}"))
         }
-        // Every way to the service: requests, the tunnel and the socket.
-        let client = try source("Sources/Networking/MaerSyncClient.swift")
-        #expect(client.contains("redirects: .sameOrigin(as:"), "a request to the service follows a redirect to any host")
-        #expect(!client.contains("{ try await HTTP.data(for: $0, retry: false) }"), "a way to the service keeps the guard that follows every host")
-        #expect(client.contains("HTTP.webSocket(for: request, redirects: .sameOrigin(as:"), "the changes socket follows a redirect to any host")
-        let tunnel = try source("Sources/Networking/MaerSyncTunnel.swift")
-        #expect(!tunnel.contains("{ try await HTTP.data(for: $0, retry: false) }"))
-        #expect(tunnel.contains("ServiceKeyPin.read(for: base)"), "the handshake reads an unreadable pin as none")
-        let signIn = try source("Sources/Networking/MaerSyncSignIn.swift")
-        #expect(signIn.contains("ServiceKeyPin.read(for: base)"))
-        #expect(signIn.contains("return .keyPinUnreadable"))
-        let page = try source("Sources/Views/MaerSyncSettingsView.swift")
-        #expect(page.contains("case .keyPinUnreadable:"))
+        defer { foreign.stop() }
+        let elsewhere = foreign.url("/v2/key").absoluteString
+        let typed = try await LoopbackServer.start { _ in .answer(.redirect(to: elsewhere)) }
+        defer { typed.stop() }
+        let door = MaerSyncHTTP()
+
+        await #expect(throws: (any Error).self) { try await door.serviceKey(at: typed.url()) }
+        #expect(typed.requests.count == 1, "the precondition: the typed address was asked")
+        await #expect(throws: (any Error).self) {
+            _ = try await door.fetch(kind: "stands", scope: "", access: MaerSyncAccess(baseURL: typed.url(), token: "a-token"))
+        }
+        #expect(typed.requests.count == 2, "the precondition: the tunnel asked for the key")
+        #expect(foreign.requests.isEmpty, "the question went to \(foreign.requests.map(\.target)) of another server")
+        #expect(ServiceKeyPin.read(for: typed.url()) == ServiceKeyPin.PinRead.none, "another server's key was held for the typed address")
+    }
+
+    @Test("a held key that cannot be read now stops a sign-in and a handshake: the offered key is not held over it, nothing of the password is asked",
+          .ownStores)
+    func anUnreadablePinStops() async throws {
+        let own = try #require(OwnStores.current)
+        let base = try #require(URL(string: "https://sync.example.test"))
+        #expect(ServiceKeyPin.hold("AAAA-BBBB", for: base))
+        own.keychain.lock()
+
+        let transport = MaerSyncCarrierTests.FakeTransport()
+        let outcome = await MaerSyncSignIn.perform(address: base.absoluteString, owner: "owner-a", password: "a password",
+                                                   device: "dev-a", transport: transport)
+        #expect(outcome == .keyPinUnreadable)
+        #expect(transport.keyRequests == 1 && transport.saltRequests == 0 && transport.tokenRequests == 0)
+
+        let service = MaerSyncTunnelTests.FakeService()
+        await #expect(throws: MaerSyncFailure.unreadable) {
+            _ = try await MaerSyncTunnel.handshake(at: base) { request in try await service.answer(request) }
+        }
+        #expect(await service.handshakes == 0, "a handshake went out against a key nobody could compare")
+
+        own.keychain.lock(false)
+        #expect(ServiceKeyPin.read(for: base) == .held("AAAA-BBBB"), "the held key was written over")
     }
 }
 #endif

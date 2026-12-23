@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import Synchronization
 @testable import Maer
 
 /// The row shows today's pick from the good part of the stock. The stock
@@ -121,15 +122,55 @@ struct CatalogRotationTests {
         #expect(!CatalogRotation.retriesFirst(page: 5, received: nil), "a failed answer counted as an empty page")
     }
 
-    @Test("Fence: the three rotating rows rotate per query in the client, which asks the rule", .needsTheSources)
-    func theRotatingRowsAskTheRule() throws {
-        // The page of the day belongs to each query (one per language), so
-        // the fallback to page 1 is asked where the queries are made.
-        let client = try FetchAnswerTests.squeezedSource("Sources/Networking/FreeCatalogClients.swift")
-        #expect(client.contains("CatalogRotation.retriesFirst("), "a rotating query stands empty behind the end of its stock")
-        let loader = try FetchAnswerTests.squeezedSource("Sources/ViewModels/CatalogSourceLoader.swift")
-        let rotating = loader.components(separatedBy: ".rotating(").count - 1
-        #expect(rotating == 3, "rotating rows that do not rotate per query: \(3 - rotating)")
+    private nonisolated static func doc(_ id: String) -> ArchivePopularDoc {
+        ArchivePopularDoc(identifier: id, title: ArchiveStringList([id]), creator: nil, downloads: 1, runtime: nil,
+                          licenseurl: nil, year: nil, subject: nil, collection: nil)
+    }
+
+    /// The page of the day belongs to each query (one per language), so the
+    /// rows hand a rotation on instead of a page.
+    @Test("the three popularity rows of the catalog page hand on a rotation with their measured stock, not a page")
+    func theRotatingRowsHandOnARotation() async {
+        let asked = Mutex<[String: CatalogPage]>([:])
+        var clients = CatalogLoaderWitness.answering()
+        clients.archive.popularLibriVoxByLanguage = { _, _, _, page in asked.withLock { $0["librivox"] = page }; return [] }
+        clients.archive.audiobooksOutsideLibriVox = { _, _, page, unfiltered in
+            asked.withLock { $0["archive"] = page }
+            return ([], unfiltered)
+        }
+        clients.archive.popularOldTimeRadio = { _, page in asked.withLock { $0["radio"] = page }; return [] }
+        let before = Date()
+        _ = await CatalogSourceLoader.load(using: clients, gates: CatalogLoaderWitness.allOn, keptStock: { _ in nil })
+        let asks = asked.withLock { $0 }.compactMapValues(\.rotation)
+        #expect(asks.mapValues(\.fixedTotal) == ["librivox": 21_711, "archive": 4_257, "radio": 2_309],
+                "a popularity row shows the same page every day")
+        #expect(asks.values.allSatisfy { $0.day >= before && $0.day <= Date() }, "the page belongs to another day")
+    }
+
+    @Test("a rotating query whose page of the day is empty asks page 1 once, and stays empty when that is empty too")
+    func anEmptyDayPageAsksTheFirstPage() async throws {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        // 21,711 titles make 180 pages of twelve; on this day the row stands behind the first.
+        let ask = CatalogRotation.Ask(fixedTotal: 21_711, day: day("2026-08-09"))
+        let dayPage = CatalogRotation.dayPage(ask: ask, remembered: nil, rows: 12)
+        try #require(dayPage > 1)
+        var pages: [Int] = []
+        let filled = try await ArchiveOrgClient.popularAtWithTotal(
+            query: "small", rows: 12, page: .rotating(ask), memory: own.defaults) { _, _, page in
+                pages.append(page)
+                return (page == 1 ? [Self.doc("first")] : [], nil)
+            }
+        #expect(pages == [dayPage, 1])
+        #expect(filled.docs.map(\.identifier) == ["first"], "the row stood empty behind the end of its stock")
+
+        pages = []
+        let empty = try await ArchiveOrgClient.popularAtWithTotal(
+            query: "none", rows: 12, page: .rotating(ask), memory: own.defaults) { _, _, page in
+                pages.append(page)
+                return ([], nil)
+            }
+        #expect(pages == [dayPage, 1] && empty.docs.isEmpty)
     }
 
     @Test("the window of a query is cut from the number its last answer named, else from the fixed one")
@@ -147,17 +188,41 @@ struct CatalogRotationTests {
         #expect(!CatalogRotation.remembers(succeeded: false, total: 600))
     }
 
-    @Test("Fence: the rotating rows rotate by their query, the fixed number only as the fallback", .needsTheSources)
-    func theRowsRotateByTheirQuery() throws {
-        // The three rows of the loader; the shelves of the client keep their
-        // own fixed windows until their own step.
-        let loader = try FetchAnswerTests.squeezedSource("Sources/ViewModels/CatalogSourceLoader.swift")
-        let client = try FetchAnswerTests.squeezedSource("Sources/Networking/FreeCatalogClients.swift")
-        // The window from the remembered number, asked directly or through
-        // the page of the day (`dayPage`, which asks `total`).
-        let remembered = client.contains("CatalogRotation.total(remembered:") || client.contains("CatalogRotation.dayPage(")
-        #expect(loader.range(of: #"CatalogRotation\.page\(total: \d"#, options: .regularExpression) == nil && remembered,
-                "a rotating row cuts its window from a fixed number")
+    @Test("a rotating query cuts its window from the number its own last answer named, also after a restart")
+    func theWindowFollowsTheNumberTheQueryNamed() async throws {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let ask = CatalogRotation.Ask(fixedTotal: 21_711, day: day("2026-08-09"))
+        let dayPage = CatalogRotation.dayPage(ask: ask, remembered: nil, rows: 12)
+        try #require(dayPage > 1)
+        var pages: [Int] = []
+        func asked(_ query: String, memory: UserDefaults, names total: Int?) async throws {
+            _ = try await ArchiveOrgClient.popularAtWithTotal(query: query, rows: 12, page: .rotating(ask), memory: memory) { _, _, page in
+                pages.append(page)
+                return ([Self.doc("a")], total)
+            }
+        }
+        try await asked("german", memory: own.defaults, names: 50)
+        try await asked("german", memory: own.reopened, names: nil)
+        try await asked("german", memory: own.reopened, names: nil)
+        #expect(pages == [dayPage, 1, 1], "fifty titles fill no second page, and an answer without a number keeps the known one")
+        try await asked("english", memory: own.defaults, names: nil)
+        #expect(pages.last == dayPage, "the number of one query cut the window of another")
+    }
+
+    @Test("a failed rotating answer is thrown, no empty page and no number")
+    func aFailedDayPageIsThrown() async throws {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        var pages = 0
+        await #expect(throws: URLError.self) {
+            _ = try await ArchiveOrgClient.popularAtWithTotal(
+                query: "q", rows: 12, page: .rotating(.init(fixedTotal: 21_711, day: day("2026-08-09"))), memory: own.defaults) { _, _, _ in
+                    pages += 1
+                    throw URLError(.timedOut)
+                }
+        }
+        #expect(pages == 1, "a failure was asked again as an empty page")
     }
 
     @Test("the page of the day takes the salt of its shelf and the number its query last named")
@@ -169,23 +234,6 @@ struct CatalogRotationTests {
         // 600 fixed gives five pages (page 4 on day 3); 50 remembered gives one.
         #expect(CatalogRotation.dayPage(ask: .init(fixedTotal: 600, day: day), remembered: 50, rows: 12) == 1,
                 "a shelf of 50 titles rotated over the pages of 600")
-    }
-
-    @Test("Fence: no window is cut from a fixed number, but by the page of the day", .needsTheSources)
-    func noWindowIsCutFromAFixedNumber() throws {
-        // Stocks held on the device count themselves.
-        let allowed: Set<String> = ["ordered.count"]
-        var offenders: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let code = FetchAnswerTests.squeezed(try SourceTree.text(file))
-            let regex = try NSRegularExpression(pattern: #"CatalogRotation\.page\( ?total: ([^,]+),"#)
-            for match in regex.matches(in: code, range: NSRange(code.startIndex..., in: code)) {
-                guard let range = Range(match.range(at: 1), in: code) else { continue }
-                let total = String(code[range]).trimmingCharacters(in: .whitespaces)
-                if !allowed.contains(total) { offenders.append("\(file.lastPathComponent): \(total)") }
-            }
-        }
-        #expect(offenders.isEmpty, "windows cut from a fixed number: \(offenders)")
     }
 }
 #endif

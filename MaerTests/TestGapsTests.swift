@@ -14,40 +14,15 @@ import Testing
 @MainActor
 struct TestGapsTests {
     @Test("the device playlists stop at their bound and say so")
-    func theBoundSaysSo() {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("entry-limit-\(UUID().uuidString)", isDirectory: true)
-        try? FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let store = MaerPlaylists(database: MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path))
+    func theBoundSaysSo() throws {
+        let folder = try OwnFolder(), own = OwnDefaults()
+        defer { folder.remove(); own.remove() }
+        let store = MaerPlaylists(database: folder.database("maer.sqlite"), defaults: own.defaults)
         let full = (0..<MaerPlaylists.entryLimit).map { "jam:\($0)" }
         let list = store.create(name: "Full", itemIds: full)
         #expect(store.playlist(id: list.id)?.itemIds.count == MaerPlaylists.entryLimit)
         #expect(store.add(itemId: "jam:over", to: list.id) == .limitReached(limit: MaerPlaylists.entryLimit))
         #expect(store.playlist(id: list.id)?.itemIds.contains("jam:over") == false)
-    }
-
-    /// The lines with a dash in the docs that are not published, per file,
-    /// measured 13.12.2026. A new line with a dash is refused at the commit;
-    /// this stock only shrinks.
-    nonisolated static let docsDashStock: [String: Int] = [
-        "app-keys.md": 4, "components.md": 341, "katalog-rechtelage.md": 10, "playlist-migration.md": 5,
-    ]
-
-    @Test("the dashes in the docs only shrink", .needsTheDocs)
-    func theDocsDashesOnlyShrink() throws {
-        let docs = SourceTree.root.appendingPathComponent("docs")
-        var counts: [String: Int] = [:]
-        for file in try FileManager.default.contentsOfDirectory(at: docs, includingPropertiesForKeys: nil)
-        where file.pathExtension == "md" {
-            let lines = try String(contentsOf: file, encoding: .utf8).split(separator: "\n")
-            let dashed = lines.filter { $0.contains("\u{2013}") || $0.contains("\u{2014}") }.count
-            if dashed > 0 { counts[file.lastPathComponent] = dashed }
-        }
-        #expect(counts["components.md", default: 0] > 0, "the reader must see the docs")
-        #expect(StockDrift.findings(counts: counts, stock: Self.docsDashStock).isEmpty,
-                "the dashes in the docs: \(StockDrift.findings(counts: counts, stock: Self.docsDashStock))")
-        // The checker: one more dashed line is growth.
-        #expect(!StockDrift.findings(counts: ["components.md": 381], stock: Self.docsDashStock).isEmpty)
     }
 
     @Test("the gpodder fence sees the rule behind first(where:) and contains(where:)")

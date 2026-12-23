@@ -13,7 +13,7 @@ import UIKit
 /// the longest stall while `loadedImage` and `preload` take it from a local
 /// host, and the decode of the whole picture on the main thread, as a view
 /// draws it when the reduced copy is missing. The numbers go to the test
-/// log (`COVERMESS`); the case holds only that the measure ran.
+/// log (`COVERMESS`); the case holds that every cover it timed arrived.
 @MainActor
 @Suite(.serialized)
 struct CoverDecodeMeasureTests {
@@ -37,18 +37,24 @@ struct CoverDecodeMeasureTests {
     @Test("Measurement: the longest stall of the main thread while the image cache takes a 4000 px cover")
     func theLongestStallOfALargeCover() async throws {
         let data = Self.largeCover()
-        let stand = try await BulkImportTests.Stand.start(.answer(status: 200, body: data))
+        let server = try await LoopbackServer.start { _ in .answer(.file(data, type: "image/jpeg")) }
+        defer { server.stop() }
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let cache = ImageCache(root: own.url)
         var loaded = 0.0, preloaded = 0.0
-        var found = false
+        var found = 0, kept = 0
         for _ in 0..<3 {
-            let first = URL(string: "http://127.0.0.1:\(stand.port)/cover-\(UUID().uuidString).jpg")!
+            let first = server.url("/cover-\(UUID().uuidString).jpg")
             loaded = max(loaded, await CarPlayRebuildMeasureTests.stall {
-                found = await ImageCache.shared.loadedImage(for: first, maxPixelSize: 300) != nil || found
+                if await cache.loadedImage(for: first, maxPixelSize: 300) != nil { found += 1 }
             })
-            let second = URL(string: "http://127.0.0.1:\(stand.port)/cover-\(UUID().uuidString).jpg")!
+            let second = server.url("/cover-\(UUID().uuidString).jpg")
             preloaded = max(preloaded, await CarPlayRebuildMeasureTests.stall {
-                await ImageCache.shared.preload(second)
+                await cache.preload(second)
             })
+            await cache.testDiskSettled(second)
+            if cache.testCacheBytes(second) != nil { kept += 1 }
         }
         // The whole picture drawn on the main thread: what a view pays when
         // the cache hands it the full image.
@@ -68,14 +74,15 @@ struct CoverDecodeMeasureTests {
         // The fetch alone, from the same host.
         var fetched = 0.0
         for _ in 0..<3 {
-            let url = URL(string: "http://127.0.0.1:\(stand.port)/cover-\(UUID().uuidString).jpg")!
+            let url = server.url("/cover-\(UUID().uuidString).jpg")
             fetched = max(fetched, await CarPlayRebuildMeasureTests.stall {
                 _ = try? await Artwork.bytes(from: url)
             })
         }
         print(String(format: "COVERMESS bytes=%d loaded_ms=%.1f preload_ms=%.1f made_ms=%.1f fetch_ms=%.1f full_draw_ms=%.1f found=%d",
-                     data.count, loaded, preloaded, made, fetched, drawn, found ? 1 : 0))
-        #expect(data.count > 0)
+                     data.count, loaded, preloaded, made, fetched, drawn, found))
+        #expect(found == 3, "a cover that did not arrive was timed")
+        #expect(kept == 3, "a preload that kept nothing was timed")
     }
 }
 
@@ -99,41 +106,14 @@ struct CoverOffMainTests {
         #expect(result.0.size.width * result.0.scale == 600)
     }
 
-    /// The functions of the image cache that make a picture from bytes, per
-    /// line of `UIImage(data:`, named by the function around it.
-    static func makers() throws -> [String] {
-        let lines = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/ImageCache.swift"),
-                               encoding: .utf8).split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-        var current = ""
-        var out: [String] = []
-        for line in lines {
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            if trimmed.hasPrefix("//") { continue }
-            if let range = trimmed.range(of: "func ") {
-                current = String(trimmed[range.upperBound...].prefix { $0.isLetter || $0.isNumber })
-            }
-            if trimmed.contains("UIImage(data:") { out.append(current) }
-        }
-        return out
-    }
-
-    @Test("Fence: the image cache makes a picture from bytes only in the functions that run off the main thread", .needsTheSources)
-    func picturesAreMadeOffMain() throws {
-        let offMain: Set<String> = ["downsampled", "diskImage"]
-        for maker in try Self.makers() where !offMain.contains(maker) {
-            Issue.record("\(maker) makes a picture from bytes on the main thread")
-        }
-    }
-
-    @Test("Fence: a cover ImageIO cannot reduce is decoded where it is made, off the main thread", .needsTheSources)
-    func theWholeCoverIsDecodedOffMain() throws {
-        let code = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/ImageCache.swift"),
-                              encoding: .utf8)
-        let start = try #require(code.range(of: "nonisolated static func downsampled("))
-        let body = code[start.upperBound...].prefix(2200)
-        let made = body.components(separatedBy: "UIImage(data: data)").count - 1
-        let decoded = body.components(separatedBy: "UIImage(data: data)?.preparingForDisplay()").count - 1
-        #expect(made > 0 && made == decoded, "a whole cover goes to the view undecoded: \(made - decoded) of \(made)")
+    /// A picture made from bytes alone names their type and is decoded at
+    /// its first draw; a decoded one is a plain bitmap and names none.
+    @Test("a cover kept whole is decoded where it is made, whether it is small or cannot be reduced", arguments: [true, false])
+    func theWholeCoverIsDecodedOffMain(isSmall: Bool) throws {
+        let undecoded = try #require(UIImage(data: Self.cover())?.cgImage)
+        try #require(undecoded.utType != nil, "a picture from bytes names no type here, the case measures nothing")
+        let result = try #require(ImageCache.downsampled(Self.cover(), maxPixelSize: isSmall ? 600 : 300, reduces: false))
+        #expect(result.0.cgImage?.utType == nil, "the whole cover goes to the view undecoded")
     }
 }
 #endif

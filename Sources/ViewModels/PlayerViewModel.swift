@@ -204,7 +204,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// The track of the place, for the stand's own file.
     var placeTrackIndex: Int { currentTrackIndex }
     /// Waits for the real durations of an estimated title.
-    private var resolvedWatch: Task<Void, Never>?
+    private(set) var resolvedWatch: Task<Void, Never>?
     /// A later track of this queue that failed to load: the queue ends before
     /// it. At its start playback stops, or, when its local file was dropped
     /// for the server, goes on from there. Cleared by every new queue.
@@ -245,6 +245,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// The tracks of this item that went to Gutenberg's mirror after www
     /// failed them; each goes once (`gutenbergMirrorStep`).
     private var gutenbergMirrored: Set<Int> = []
+    /// Whether www is down for the address of a track; a witness answers itself.
+    var asksGutenberg: @MainActor (URL) async -> Bool = { await GutenbergMirror.probe($0) }
+    /// The step that asks www now; a witness waits for its end.
+    private(set) var mirrorRound: Task<Void, Never>?
     /// The sign-in each stream of this title was last planned with, by the
     /// address of its track, and the one each queued item carries: an item
     /// keeps its own while its address is planned again (`accessChanged`).
@@ -453,6 +457,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// The further tries of a start's reconcile that did not answer in time
     /// (`SyncRules.reconcileRetryDelay`); one at a time.
     var reconcileRetry: Task<Void, Never>?
+    /// The wait between two of these tries; a witness hands in its own.
+    var reconcilePause: @MainActor (Double) async -> Void = PlayerViewModel.retryPause
+    /// The queue of the stands that wait for their server; a witness hands
+    /// in its own.
+    lazy var syncQueue = SyncQueue.shared
     /// The sync round of the last stop, kept so a witness can read the
     /// server after it; the app does not wait for it. A round already in
     /// flight at the stop only queues a follow-up, which this does not
@@ -464,6 +473,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
     /// Last write time of the local position backup (throttle).
     private var lastLocalSaveAt: TimeInterval = 0
+    /// Writes the line of a write the plan held back (`noteHeld`); a witness
+    /// counts them.
+    var saysHeld: @MainActor (SyncOrigin, String, String) -> Void = PlayerViewModel.writeHeld
+    /// How often the tick keeps the position on the device; a witness hands
+    /// in a shorter time.
+    var localSaveSeconds: TimeInterval = 5
     /// When THIS playback started, in ms: set on play, never by the
     /// heartbeat. It rides in every claim as the play time, and the pause
     /// rule compares a foreign play against it; against the last heartbeat
@@ -510,8 +525,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
          localTracks: @escaping (String) -> [Int: URL] = { DownloadManager.shared.localTrackMap(forItemId: $0) },
          isOnline: @escaping () -> Bool = { NetworkMonitor.shared.isConnected },
          estimatedPlaces: EstimatedPlace = .shared,
-         stats: ListeningStatsStore? = nil) {
+         downloads: DownloadManager = .shared,
+         stats: ListeningStatsStore? = nil,
+         systemNotices: NotificationCenter = .default) {
+        self.systemNotices = systemNotices
         self.estimatedPlaces = estimatedPlaces
+        self.downloads = downloads
         self.provider = provider
         self.localTracks = localTracks
         self.isOnline = isOnline
@@ -549,16 +568,28 @@ final class PlayerViewModel: NSObject, ObservableObject {
         }
     }
 
+    /// Where the system says that its media services were reset; a witness
+    /// hands in its own, since every live player hears the app's.
+    private let systemNotices: NotificationCenter
+
+    /// Runs the clock's tick and the answer to a reset of the media
+    /// services. Both come from the system and from no task, so a witness
+    /// puts what its own task holds around them.
+    var answering: @MainActor (() -> Void) -> Void = { $0() }
+
     /// The audio daemon restarted: all player objects are invalid. Rebuild
     /// the queue at the current position (paused), otherwise the app stays
     /// silent until the book is reopened.
     private func observeMediaServicesReset() {
-        mediaResetObserver = NotificationCenter.default.addObserver(
+        mediaResetObserver = systemNotices.addObserver(
             forName: AVAudioSession.mediaServicesWereResetNotification,
             object: AVAudioSession.sharedInstance(),
             queue: .main
         ) { [weak self] _ in
-            Task { @MainActor [weak self] in self?.handleMediaServicesReset() }
+            Task { @MainActor [weak self] in
+                guard let self else { return }
+                self.answering { self.handleMediaServicesReset() }
+            }
         }
     }
 
@@ -667,9 +698,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if let trackAdvanceObserver {
             NotificationCenter.default.removeObserver(trackAdvanceObserver)
         }
-        for observer in [interruptionObserver, routeChangeObserver, mediaResetObserver] + (trackObservers as [NSObjectProtocol?]) {
+        for observer in [interruptionObserver, routeChangeObserver] + (trackObservers as [NSObjectProtocol?]) {
             if let observer { NotificationCenter.default.removeObserver(observer) }
         }
+        if let mediaResetObserver { systemNotices.removeObserver(mediaResetObserver) }
     }
 
     // MARK: - Loading
@@ -990,6 +1022,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// The song this hearing entered into the listening history already
     /// (item and song id), so one hearing writes once.
     private var historyNotedSong: String?
+    /// The history its ticks write to; a witness hands in its own.
+    lazy var listenHistory = ListenHistory.shared
 
     /// The listening history at the five second tick, by the family of the
     /// title (`ListenHistory.family`): a book, or a title the books shelf
@@ -998,7 +1032,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// (`ListenHistory.songHeard`).
     private func noteListeningHistory(id: String, phaseBefore: ProgressMark.PlayState.Phase,
                                       phaseAfter: ProgressMark.PlayState.Phase) {
-        let history = ListenHistory.shared
+        let history = listenHistory
         let family = ListenHistory.family(of: id, markedForm: ListeningStore.backup(id).flatMap(ProgressMark.markedForm),
                                           onBookShelf: AppSession.shared.libraryViewModel.entry(id: id) != nil)
         switch family {
@@ -2154,6 +2188,19 @@ final class PlayerViewModel: NSObject, ObservableObject {
         updateRemoteSkipIntervals(seconds)
     }
 
+    /// A width chosen in Settings: kept under the key of its content, and
+    /// taken at once by the running title when it is of that content. A
+    /// playing song keeps the music width of its own, and a book its own.
+    static func chooseSkipInterval(_ seconds: Double, for content: PlaybackSkip.Content, running: PlayerViewModel?) {
+        switch content {
+        case .spokenWord: AppStorageKeys.skipIntervalValue = seconds
+        case .music: AppStorageKeys.musicSkipIntervalValue = seconds
+        }
+        if let running, running.skipContent == content {
+            running.setSkipInterval(seconds)   // also updates the lock-screen buttons
+        }
+    }
+
     /// The lock-screen buttons show the same width as the player.
     private func updateRemoteSkipIntervals(_ seconds: Double) {
         MPRemoteCommandCenter.shared().skipForwardCommand.preferredIntervals = [NSNumber(value: seconds)]
@@ -2184,104 +2231,115 @@ final class PlayerViewModel: NSObject, ObservableObject {
     private func addTimeObserver() {
         guard let player else { return }
         let interval = CMTime(seconds: 1, preferredTimescale: 1)
-        timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                // Never derive book time from an item that is not ready to
-                // play (e.g. a failed/corrupt track): its position reads 0 and
-                // would yank currentTime back to the track start. That was
-                // the phantom "conflict detected" right after session restore.
-                guard let currentItem = self.player?.currentItem,
-                      currentItem.status == .readyToPlay else { return }
-                // The time now, on the main actor: the one the observer was
-                // called with is older than a jump made in between, and
-                // pulled the new place back.
-                let seconds = currentItem.currentTime().seconds
-                let signpost = PerfSignpost.tick(playing: self.isPlaying)
-                defer { signpost.end() }
-                if let idx = self.itemTrackIndex[ObjectIdentifier(currentItem)], idx != self.currentTrackIndex {
-                    self.currentTrackIndex = idx
-                    // Playback reached the next track: the one after the
-                    // window is asked now.
-                    self.planWindow(from: idx)
-                    self.watchThePlace()
-                    if self.durationsEstimated {
-                        Task { [weak self] in await self?.readRealDurationsAgain(by: "next part") }
-                    }
-                }
-                // Local listening stats: 1 s per tick while playing. The item
-                // rides along so the same second can be seen per station/show
-                // as well. One count, two views.
-                if self.isPlaying {
-                    let counted = Self.listenedWhole(carry: self.listenedCarry,
-                                                     adding: Self.listenedSecondsPerTick(rate: self.playbackRate))
-                    self.listenedCarry = counted.carry
-                    if counted.whole > 0 {
-                        self.statsStore.addSeconds(counted.whole, itemId: self.item?.id)
-                    }
-                }
-                // Absolute book time = start of the current track + position
-                // within this track.
-                let newTime = self.trackAbsoluteStart(self.currentTrackIndex) + seconds
-                if newTime != self.currentTime { self.currentTime = newTime }
-                // Single-track items (podcasts) often ship a wrong/rounded/missing
-                // feed duration, so playback ran past the shown time. Trust the
-                // real asset duration when known, and never let the total fall
-                // below the current position (no overshoot / negative remaining).
-                // Multi-track audiobooks keep their reliable summed duration.
-                if self.tracks.count == 1 {
-                    let assetSeconds = currentItem.duration.seconds
-                    let real = assetSeconds.isFinite && assetSeconds > 0 ? assetSeconds : self.duration
-                    let corrected = max(real, newTime)
-                    if abs(corrected - self.duration) > 0.5 {
-                        self.duration = corrected
-                        // Persist the real duration into the episode model.
-                        // Feeds without/with wrong itunes:duration otherwise
-                        // never get a working played/remaining state in lists.
-                        if let id = self.item?.id, ItemNamespace.isRSS(id),
-                           assetSeconds.isFinite, assetSeconds > 0 {
-                            PodcastSubscriptions.shared.updateEpisodeDuration(guid: id, duration: assetSeconds)
-                        }
-                    }
-                }
-                // The first progress lets an order of Up Next go.
-                self.noteProgress()
-                // Crash safety: keep the position locally. Throttled to every
-                // 5s (UserDefaults writes aren't free). The loss window on crash
-                // is thus at most ~5s instead of 30s.
-                let now = Date().timeIntervalSince1970
-                // The widget runs on from the snapshot's steps for an hour;
-                // a playback that long without a change of state renews them.
-                if self.isPlaying, WidgetSnapshot.needsRenewal(savedAt: self.widgetPlayingSavedAt, now: now,
-                                                                minutesAhead: Self.widgetMinutesAhead) {
-                    self.updateWidgetSnapshot()
-                }
-                if self.isPlaying, now - self.lastLocalSaveAt >= 5, let id = self.item?.id {
-                    self.lastLocalSaveAt = now
-                    self.saveLocalStand(id)
-                    // The widget runs on by itself from the snapshot of the
-                    // last state change; the tick does not reload it.
-                }
-                // The heartbeat of the claim, decided by its own rule.
-                if self.isPlaying { self.refreshClaim(forced: false) }
-                self.updateCurrentChapter()
-                // The system runs the shown time on; the tick writes only a
-                // change or a drift.
-                self.refreshNowPlayingIfDue()
-                // Download-on-play: save a feed-only episode of an ABS show to
-                // the server after ~30 s (no-op if nothing is registered).
-                PodcastServerSave.shared.playbackTick(itemId: self.item?.id, currentTime: self.currentTime)
-                // Check the buffering status here too. Uses the same clean
-                // MainActor context, no separate KVO observer needed.
-                // Published only when it changes: every set wakes each
-                // observer of the model, the same value too.
-                if let currentItem = self.player?.currentItem {
-                    let buffering = self.isPlaying
-                        && currentItem.isPlaybackBufferEmpty
-                        && !currentItem.isPlaybackLikelyToKeepUp
-                    if buffering != self.isBuffering { self.isBuffering = buffering }
+        timeObserverToken = player.addPeriodicTimeObserver(forInterval: interval, queue: .main) { [weak self] time in
+            self?.clockCalled(at: time)
+        }
+    }
+
+    /// What the player's clock calls, outside the main actor. Its time is
+    /// not handed on: a jump made before the tick runs is newer.
+    @discardableResult
+    nonisolated func clockCalled(at _: CMTime) -> Task<Void, Never> {
+        Task { @MainActor [weak self] in
+            guard let self else { return }
+            self.answering { self.tick() }
+        }
+    }
+
+    /// The model's work of each second.
+    private func tick() {
+        // Never derive book time from an item that is not ready to
+        // play (e.g. a failed/corrupt track): its position reads 0 and
+        // would yank currentTime back to the track start. That was
+        // the phantom "conflict detected" right after session restore.
+        guard let currentItem = self.player?.currentItem,
+              currentItem.status == .readyToPlay else { return }
+        // The time now, on the main actor: the one the clock was called
+        // with is older than a jump made in between (`clockCalled`).
+        let seconds = currentItem.currentTime().seconds
+        let signpost = PerfSignpost.tick(playing: self.isPlaying)
+        defer { signpost.end() }
+        if let idx = self.itemTrackIndex[ObjectIdentifier(currentItem)], idx != self.currentTrackIndex {
+            self.currentTrackIndex = idx
+            // Playback reached the next track: the one after the
+            // window is asked now.
+            self.planWindow(from: idx)
+            self.watchThePlace()
+            if self.durationsEstimated {
+                Task { [weak self] in await self?.readRealDurationsAgain(by: "next part") }
+            }
+        }
+        // Local listening stats: 1 s per tick while playing. The item
+        // rides along so the same second can be seen per station/show
+        // as well. One count, two views.
+        if self.isPlaying {
+            let counted = Self.listenedWhole(carry: self.listenedCarry,
+                                             adding: Self.listenedSecondsPerTick(rate: self.playbackRate))
+            self.listenedCarry = counted.carry
+            if counted.whole > 0 {
+                self.statsStore.addSeconds(counted.whole, itemId: self.item?.id)
+            }
+        }
+        // Absolute book time = start of the current track + position
+        // within this track.
+        let newTime = self.trackAbsoluteStart(self.currentTrackIndex) + seconds
+        if newTime != self.currentTime { self.currentTime = newTime }
+        // Single-track items (podcasts) often ship a wrong/rounded/missing
+        // feed duration, so playback ran past the shown time. Trust the
+        // real asset duration when known, and never let the total fall
+        // below the current position (no overshoot / negative remaining).
+        // Multi-track audiobooks keep their reliable summed duration.
+        if self.tracks.count == 1 {
+            let assetSeconds = currentItem.duration.seconds
+            let real = assetSeconds.isFinite && assetSeconds > 0 ? assetSeconds : self.duration
+            let corrected = max(real, newTime)
+            if abs(corrected - self.duration) > 0.5 {
+                self.duration = corrected
+                // Persist the real duration into the episode model.
+                // Feeds without/with wrong itunes:duration otherwise
+                // never get a working played/remaining state in lists.
+                if let id = self.item?.id, ItemNamespace.isRSS(id),
+                   assetSeconds.isFinite, assetSeconds > 0 {
+                    PodcastSubscriptions.shared.updateEpisodeDuration(guid: id, duration: assetSeconds)
                 }
             }
+        }
+        // The first progress lets an order of Up Next go.
+        self.noteProgress()
+        // Crash safety: keep the position locally. Throttled to every
+        // 5s (UserDefaults writes aren't free). The loss window on crash
+        // is thus at most ~5s instead of 30s.
+        let now = Date().timeIntervalSince1970
+        // The widget runs on from the snapshot's steps for an hour;
+        // a playback that long without a change of state renews them.
+        if self.isPlaying, WidgetSnapshot.needsRenewal(savedAt: self.widgetPlayingSavedAt, now: now,
+                                                        minutesAhead: Self.widgetMinutesAhead) {
+            self.updateWidgetSnapshot()
+        }
+        if self.isPlaying, now - self.lastLocalSaveAt >= self.localSaveSeconds, let id = self.item?.id {
+            self.lastLocalSaveAt = now
+            self.saveLocalStand(id)
+            // The widget runs on by itself from the snapshot of the
+            // last state change; the tick does not reload it.
+        }
+        // The heartbeat of the claim, decided by its own rule.
+        if self.isPlaying { self.refreshClaim(forced: false) }
+        self.updateCurrentChapter()
+        // The system runs the shown time on; the tick writes only a
+        // change or a drift.
+        self.refreshNowPlayingIfDue()
+        // Download-on-play: save a feed-only episode of an ABS show to
+        // the server after ~30 s (no-op if nothing is registered).
+        PodcastServerSave.shared.playbackTick(itemId: self.item?.id, currentTime: self.currentTime)
+        // Check the buffering status here too. Uses the same clean
+        // MainActor context, no separate KVO observer needed.
+        // Published only when it changes: every set wakes each
+        // observer of the model, the same value too.
+        if let currentItem = self.player?.currentItem {
+            let buffering = self.isPlaying
+                && currentItem.isPlaybackBufferEmpty
+                && !currentItem.isPlaybackLikelyToKeepUp
+            if buffering != self.isBuffering { self.isBuffering = buffering }
         }
     }
 
@@ -2306,7 +2364,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// be read.
     /// The five-second write of the clock: its own function, so a skip
     /// (estimated durations) returns from here and never ends the clock.
-    private func saveLocalStand(_ id: String) {
+    func saveLocalStand(_ id: String) {
         // The stock decides what a local state IS for this class:
         // a live stream has no end to be at, so it gets no growing
         // number that a later surface would read as progress.
@@ -2351,6 +2409,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// Where the part and the place in it are kept while the durations
     /// are estimated; a witness hands in its own.
     let estimatedPlaces: EstimatedPlace
+    /// Whose cached detail takes the server's progress; a witness hands in
+    /// its own.
+    let downloads: DownloadManager
     private var readingAgain = false
 
     /// The part and the time in it, on this device only.
@@ -2761,15 +2822,15 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// tracks through the mirror (`GutenbergMirror.address`). An absence,
     /// another host or a second failure goes the usual way (`then`).
     /// Returns whether it took the failure.
-    private func gutenbergMirrorStep(index: Int, cause: NoticeCause, then: @escaping () -> Void) -> Bool {
+    func gutenbergMirrorStep(index: Int, cause: NoticeCause, then: @escaping () -> Void) -> Bool {
         guard cause == .server, isOnline(), !gutenbergMirrored.contains(index), localTrackFiles[index] == nil,
               let url = resolveTrackURL(index: index), GutenbergMirror.isMainFile(url) else { return false }
         gutenbergMirrored.insert(index)
         let asked = mirrorMoment()
-        Task { [weak self] in
+        mirrorRound = Task { [weak self, asksGutenberg] in
             // Waits up to the session's 20 s: in the window the title may
             // change, the player stop or the server be signed out.
-            let down = await GutenbergMirror.probe(url)
+            let down = await asksGutenberg(url)
             guard let self else { return }
             switch GutenbergMirrorStep.next(asked: asked, now: self.mirrorMoment(), down: down) {
             case .rebuild:
@@ -2898,9 +2959,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
             NotificationCenter.default.removeObserver(observer)
         }
         trackAdvanceObserver = nil
-        for observer in [interruptionObserver, routeChangeObserver, mediaResetObserver] + (trackObservers as [NSObjectProtocol?]) {
+        for observer in [interruptionObserver, routeChangeObserver] + (trackObservers as [NSObjectProtocol?]) {
             if let observer { NotificationCenter.default.removeObserver(observer) }
         }
+        if let mediaResetObserver { systemNotices.removeObserver(mediaResetObserver) }
         interruptionObserver = nil
         routeChangeObserver = nil
         mediaResetObserver = nil

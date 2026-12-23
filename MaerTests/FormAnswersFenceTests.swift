@@ -5,10 +5,12 @@
 
 #if canImport(Testing)
 import Foundation
+import Security
 import Testing
 @testable import Maer
 
-/// The surfaces that answer the form questions read their one rule.
+/// The surfaces answer the form questions by their one rule.
+@MainActor
 struct FormAnswersFenceTests {
     private static func code(_ path: String) throws -> String {
         try FetchAnswerTests.squeezedSource(path)
@@ -22,94 +24,95 @@ struct FormAnswersFenceTests {
         return String(text[start.lowerBound..<end])
     }
 
-    @Test("a new bookmark is named by the rule of the player's chapter", .needsTheSources)
-    func bookmarkTitleByTheRule() throws {
-        #expect(try Self.code("Sources/Views/BookmarksSheet.swift").contains("BookmarkTitle.suggested(at:"))
+    @Test("a new bookmark is named by the chapter the player names at that time, in a gap by the time")
+    func bookmarkTitleByTheRule() {
+        let player = PlayerViewModel(provider: MockProvider(), stats: OwnStats.make())
+        player.chapters = [ABSChapter(id: 0, start: 0, end: 100, title: "One"), ABSChapter(id: 1, start: 200, end: 300, title: "Two")]
+        let sheet = BookmarksSheet(viewModel: player)
+        #expect(sheet.defaultTitle(for: 50) == "One")
+        #expect(sheet.defaultTitle(for: 250) == "Two")
+        #expect(sheet.defaultTitle(for: 150) == ClockText.position(150))
     }
 
-    @Test("drive mode names its buttons for VoiceOver, as the player does", .needsTheSources)
-    func driveModeIsLabelled() throws {
-        let drive = try Self.code("Sources/Views/DriveModeView.swift")
-        #expect(drive.contains(#".accessibilityLabel(vm.isPlaying ? Text("Pause") : Text("Play"))"#), "play and pause")
-        #expect(drive.contains(#"Text("Skip forward \("#) && drive.contains(#"Text("Skip back \("#), "the skips")
-        #expect(drive.contains(#".accessibilityLabel(Text("Close"))"#), "the close button")
+    /// The server of a song, answering what it is told to.
+    private final class LyricsHost {
+        var lyrics: SongLyrics?
+        var online = false
+        var asked: [String] = []
     }
 
-    @Test("the shuffle button as an icon names itself", .needsTheSources)
-    func shuffleIconIsLabelled() throws {
-        let shuffle = try Self.code("Sources/Views/Music/ShufflePlayButton.swift")
-        let icon = try #require(shuffle.range(of: "case .icon:"))
-        let menu = try #require(shuffle.range(of: "case .menuItem:"))
-        #expect(shuffle[icon.upperBound..<menu.lowerBound].contains(#".accessibilityLabel(Text("Shuffle"))"#))
+    @Test("a lyrics round offline keeps nothing, an answered one is not asked again", .ownStores)
+    func lyricsMemoryByTheRule() async throws {
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let host = LyricsHost()
+        let service = LyricsService(askServer: { _, songId in host.asked.append(songId); return host.lyrics },
+                                    isConnected: { host.online }, folder: folder.url)
+        func ask() async -> SongLyrics? {
+            await service.lyrics(songId: "s1", itemId: "sub:song:s1", artist: nil, title: nil, duration: 60)
+        }
+        #expect(await ask() == nil)
+        host.lyrics = SongLyrics(synced: false, lines: [LyricsLine(start: nil, text: "One line")])
+        #expect(await ask()?.lines.map(\.text) == ["One line"], "the round offline was kept as a no")
+        host.lyrics = nil
+        #expect(await ask()?.lines.map(\.text) == ["One line"], "the lyrics found were not kept")
+        #expect(host.asked == ["s1", "s1"], "a kept answer was asked again: \(host.asked)")
     }
 
-    @Test("a lyrics round keeps its result in memory only by the rule", .needsTheSources)
-    func lyricsMemoryByTheRule() throws {
-        let lyrics = try Self.code("Sources/Views/Music/Lyrics.swift")
-        #expect(lyrics.contains("if LyricsCaching.keeps(hasLyrics: result != nil, outcomes: outcomes) { memory[songId] = result }"))
+    @Test("an entry of the history is headed with the source its run reached, else with its service")
+    func progressPassNamesItsSource() {
+        func entry(_ source: String?) -> SyncHistoryEntry {
+            SyncHistory.entry(service: .absProgress, direction: .up, counters: [], duration: 1, source: source, deviceId: "d")
+        }
+        #expect(SyncHistory.heading(of: entry("Jellyfin"), service: "Audiobookshelf") == "Jellyfin")
+        #expect(SyncHistory.heading(of: entry(nil), service: "Audiobookshelf") == "Audiobookshelf")
     }
 
-    @Test("the play button of a station card is its own element beside the navigation", .needsTheSources)
-    func stationCardPlayIsASibling() throws {
-        let card = try Self.type("struct RadioStationCard", in: "Sources/Views/Radio/RadioComponents.swift",
-                                 until: "struct RadioDetailsButton")
-        #expect(!card.contains(".overlay(alignment: .bottomTrailing)"), "play inside the navigation button's label")
-        #expect(card.contains("\"radio-tile-play\""), "play without its own handle")
+    @Test("pulling to refresh renews the covers of every shelf, Recently Played too")
+    func refreshRenewsRecentCovers() {
+        func title(_ id: String) -> LibraryItem { LibraryItem(id: id, media: nil, addedAt: nil) }
+        let model = MusicViewModel()
+        model.albums = [title("sub:album:a")]
+        model.newest = [title("sub:album:n")]
+        model.frequent = [title("sub:album:f")]
+        model.recent = [title("sub:album:r")]
+        #expect(Set(model.coversToRenew().map(\.id)) == ["sub:album:a", "sub:album:n", "sub:album:f", "sub:album:r"])
     }
 
-    @Test("a pass of the progress queue stands under its source", .needsTheSources)
-    func progressPassNamesItsSource() throws {
-        #expect(try Self.code("Sources/Networking/SyncQueue.swift").contains("SyncHistory.progressSourceName(key:"))
-        #expect(try Self.code("Sources/Views/SyncHistoryView.swift").contains("entry.source ??"))
+    @Test("the playlists of the music place are the server's and Mär's in one list, newest change first, a Mär list with its capsule")
+    func playlistsPageIsMixed() {
+        func server(_ id: String, changedMs: Double) -> PlaylistCardSource {
+            .server(MusicPlaylist(id: id, itemId: "sub:playlist:\(id)", name: id, songCount: 2, duration: nil, changedAt: changedMs))
+        }
+        // The store of the lists keeps seconds, a server list milliseconds.
+        let own = PlaylistCardSource.device(MaerPlaylists.Playlist(id: "maerpl:own", name: "Own", updatedAt: 2_000, itemIds: []))
+        let row = SharedRows.musicPlaylists(of: [server("old", changedMs: 1_000_000), server("new", changedMs: 3_000_000)], and: [own])
+        #expect(row.map(\.title) == ["new", "Own", "old"])
+        #expect(row.map { $0.placeCapsule != nil } == [false, true, false])
     }
 
-    @Test("pulling to refresh renews the covers of Recently Played too", .needsTheSources)
-    func refreshRenewsRecentCovers() throws {
-        #expect(try Self.code("Sources/Views/Music/MusicView.swift").contains("vm.albums + vm.newest + vm.frequent + vm.recent"))
-    }
-
-    @Test("the Playlists page shows the server's lists and the Mär lists, with the capsule", .needsTheSources)
-    func playlistsPageIsMixed() throws {
-        // The page is the last type of its file.
-        let page = try Self.type("struct MusicPlaylistsView", in: "Sources/Views/Music/MusicBrowseViews.swift",
-                                 until: "struct ")
-        #expect(page.contains("SharedRows.musicPlaylists(server:"), "the page lists the server's lists alone")
-        #expect(page.contains("placeCapsule"), "a Mär list without its capsule")
-    }
-
-    @Test("a failed OPML export says so", .needsTheSources)
+    @Test("an export that cannot be written gives the sentence and no file")
     func exportSaysItFailed() throws {
-        #expect(try Self.code("Sources/Views/PodcastSourceView.swift").contains("ErrorSentence.exportFailed(error)"))
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        // A file stands where the folder of exports would be made.
+        let taken = try folder.write(Data("x".utf8), to: "exports")
+        let export = LocalAddress.export("<opml/>", folder: taken)
+        #expect(export.file == nil)
+        #expect(export.sentence?.hasPrefix(String(localized: "Export failed.")) == true, "\(export)")
     }
 
-    @Test("the premium feed's sheet stays open with the sentence when the sign-in did not land", .needsTheSources)
+    @Test("a sign-in of a premium feed the keychain does not take gives the sentence with its code, a landed one none", .ownStores)
     func premiumSheetSaysNotStored() throws {
-        let page = try Self.code("Sources/Views/PodcastSourceView.swift")
-        #expect(page.contains("\"premium-feed-save-error\""))
+        let own = try #require(OwnStores.current)
+        let feed = "feed-1"
+        own.keychain.refuseWrites(errSecInteractionNotAllowed)
+        #expect(PodcastFeedAuth.refusal(storing: feed, user: "u", password: "p")
+                == ErrorSentence.notStored(status: errSecInteractionNotAllowed))
+        own.keychain.refuseWrites(errSecSuccess)
+        #expect(PodcastFeedAuth.refusal(storing: feed, user: "u", password: "p") == nil)
+        #expect(PodcastFeedAuth.signInHeld(feedKey: feed) == true)
     }
 
-    @Test("the playlist sheet says every outcome as it is", .needsTheSources)
-    func sheetSaysEveryOutcome() throws {
-        #expect(!(try Self.code("Sources/Views/Music/AddToPlaylistSheet.swift")).contains("sheetOutcome"))
-    }
-
-    @Test("each source form counts a new password as a draft", .needsTheSources)
-    func formsCountThePassword() throws {
-        for file in ["SubsonicSourceView", "JellyfinSourceView", "GPodderSettingsView"] {
-            let page = try Self.code("Sources/Views/\(file).swift")
-            #expect(page.contains("passwordField: password"), "\(file)")
-        }
-    }
-
-    @Test("the new sentences are in the catalog in every language", .needsTheSources)
-    func sentencesInTheCatalog() throws {
-        let data = try Data(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
-        let strings = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["strings"] as? [String: Any]
-        for key in ["Export failed.", "“%@” no longer exists."] {
-            let entry = strings?[key] as? [String: Any]
-            let languages = Set(((entry?["localizations"] as? [String: Any]) ?? [:]).keys)
-            #expect(languages == ["de", "es", "fr", "it"], "\(key): \(languages)")
-        }
-    }
 }
 #endif

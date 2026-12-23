@@ -87,9 +87,19 @@ struct TickWorkTests {
         return work
     }
 
+    /// Three quiet seconds, played once per run for the cases that read them:
+    /// each reads a number of its own from the same measurement.
+    private static var quietSeconds: Task<Work, any Error>?
+
+    private func measuredWork() async throws -> Work {
+        let measurement = Self.quietSeconds ?? Task { try await TickWorkTests().quietWork(seconds: 3) }
+        Self.quietSeconds = measurement
+        return try await measurement.value
+    }
+
     @Test("quiet playback: the tick does not rewrite the lock screen display and builds no artwork", .needsAudio)
     func quietPlaybackWritesNoLockScreen() async throws {
-        let work = try await quietWork(seconds: 3)
+        let work = try await measuredWork()
         #expect(work.ticks >= 2, "the precondition: the tone played on: \(work)")
         #expect(work.nowPlayingWrites == 0, "lock screen writes per quiet second: \(work)")
         #expect(work.artworkBuilds == 0, "artworks built per quiet second: \(work)")
@@ -101,31 +111,17 @@ struct TickWorkTests {
     /// clock is not woken.
     @Test("quiet playback: the model publishes nothing, the clock the running time, once per second", .needsAudio)
     func quietPlaybackPublishesOnlyTheTime() async throws {
-        let work = try await quietWork(seconds: 3)
+        let work = try await measuredWork()
         #expect(work.ticks >= 2, "the precondition: the tone played on: \(work)")
         #expect(work.publications == 0, "model publications per quiet second: \(work)")
         #expect(work.clockPublications >= 2 && work.clockPublications <= work.ticks + 1,
                 "the clock publishes the time once a second: \(work)")
     }
 
-    /// The views read the model's time only through the clock in a leaf.
-    /// What still reads it directly, per file, with why: none of it in a
-    /// body that observes the model.
-    static let directTimeReads: [String: (count: Int, reason: String)] = [
-        "BookmarksSheet.swift": (1, "an action: the position at the tap, never drawn"),
-        "PlayerView.swift": (1, "an action: where a drag of the slider begins"),
-    ]
-
-    /// The drive page observes the coordinator, which does not move with the
-    /// running time: its progress, its remaining time and its live time are
-    /// each a leaf of the clock, so they move every second.
-    @Test("the drive page draws progress, remaining time and live time from the clock, every second", .needsTheSources)
-    func theDrivePageDrawsTheTimeFromTheClock() throws {
-        let url = SourceTree.root.appendingPathComponent("Sources/Views/DriveModeView.swift")
-        let code = SyncContractFenceTests.stripped(try SourceTree.text(url))
-        #expect(code.components(separatedBy: "PlaybackTimeReader(clock: vm.clock)").count - 1 == 2,
-                "the progress or the live time is no longer a leaf of the clock")
-        #expect(!code.contains(".currentTime"), "the drive page reads the model's time past the clock")
+    /// That the drive page draws both from the clock is held by
+    /// `PlayerViewWiresFenceTests` and `PlayerDoorsFenceTests`.
+    @Test("the drive page writes what is left and what has passed in its short form")
+    func theDrivePageDrawsTheTimeFromTheClock() {
         #expect(DriveModeView.remainingText(time: 600, duration: 4200) == "-1:00 h")
         #expect(DriveModeView.remainingText(time: 3000, duration: 3600) == "-" + DurationText.length(minutes: 10))
         #expect(DriveModeView.elapsedText(3900) == "1:05 h")
@@ -141,42 +137,11 @@ struct TickWorkTests {
         #expect(DriveModeView.elapsedText(3600) == "1:00 h", "an hour keeps the clock form")
     }
 
-    /// Every read of a `.currentTime` property in a view, whatever the model
-    /// is called; a stored progress (`progress?.currentTime`) is a saved
-    /// position, not the running time, and a call `currentTime()` is the
-    /// player's.
-    nonisolated static func modelTimeReads(in code: String) -> Int {
-        code.matches(of: #/(\w+)\??\.currentTime\b(?!\()/#)
-            .filter { !$0.output.1.lowercased().hasSuffix("progress") }
-            .count
-    }
-
-    @Test("the views read the model's time only through the clock; every other place is counted per file, with a reason", .needsTheSources)
-    func viewsReadTheTimeThroughTheClock() {
-        var counts: [String: Int] = [:]
-        for url in SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources/Views")) where url.pathExtension == "swift" {
-            guard let text = try? SourceTree.text(url) else {
-                Issue.record("unreadable: \(SourceTree.relativePath(of: url))")
-                continue
-            }
-            let hits = Self.modelTimeReads(in: SyncContractFenceTests.stripped(text))
-            if hits > 0 { counts[url.lastPathComponent] = hits }
-        }
-        #expect(Self.modelTimeReads(in: "let t = player.currentTime") == 1, "a model under another name slips through")
-        #expect(Self.modelTimeReads(in: "let t = model?.currentTime ?? 0") == 1)
-        #expect(Self.modelTimeReads(in: "x(entry.progress?.currentTime, cached?.userMediaProgress?.currentTime)") == 0,
-                "a stored progress is not the running time")
-        #expect(Self.modelTimeReads(in: "let t = avPlayer.currentTime()") == 0, "the player's call is not the model's time")
-        #expect(StockDrift.findings(counts: counts, stock: Self.directTimeReads.mapValues(\.count)) == [],
-                "a view reads the model's time past the clock, or a stock above the count")
-        #expect(Self.directTimeReads.values.allSatisfy { !$0.reason.isEmpty })
-    }
-
     /// The seconds a witness plays count into statistics of its own: the
     /// app's statistics outlive the run and are the person's listening time.
     @Test("quiet playback of a witness leaves no second in the app's statistics", .needsAudio)
     func aWitnessPlaysIntoItsOwnStatistics() async throws {
-        let work = try await quietWork(seconds: 2)
+        let work = try await measuredWork()
         #expect(work.ticks >= 1, "the precondition: the tone played on: \(work)")
         #expect(ListeningStatsStore.shared.seconds(forItemId: work.itemId) == 0,
                 "the seconds of the witness went into the app's statistics")
@@ -184,7 +149,7 @@ struct TickWorkTests {
 
     @Test("quiet playback: the statistics do not merge the pots every second", .needsAudio)
     func quietPlaybackMergesNoPots() async throws {
-        let work = try await quietWork(seconds: 3)
+        let work = try await measuredWork()
         #expect(work.ticks >= 2, "the precondition: the tone played on: \(work)")
         #expect(work.statsMerges == 0, "merges per quiet second while nobody reads: \(work)")
     }

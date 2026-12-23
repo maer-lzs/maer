@@ -40,15 +40,20 @@ enum ContinueRowsWriter {
     /// the rows changed, or when the new moment leaves out the title of
     /// the player's snapshot that the earlier one let in
     /// (`WidgetRows.passMovesTitle`); covers only for changed rows.
-    static func write(_ rows: [WidgetSourceRow], passAtMs: Double) async {
-        let previous = ContinueRows.load()
+    /// `reload` asks the widget to draw anew, `load` and `save` are the rows
+    /// of the app group; a witness hands in its own.
+    static func write(_ rows: [WidgetSourceRow], passAtMs: Double,
+                      reload: () -> Void = { ContinueRowsWriter.reload() },
+                      load: () -> ContinueRows? = { ContinueRows.load() },
+                      save: (ContinueRows) -> Bool = { $0.save() }) async {
+        let previous = load()
         // A pass computed before the rows written does not write over them.
         guard ContinueBySource.takesPass(passAtMs: passAtMs, storedPassAtMs: previous?.passAtMs) else {
             Logger.library.notice("WIDGET rows not written: the pass is older than the rows written")
             return
         }
         let changed = previous?.rows != rows
-        guard ContinueRows(rows: rows, passAtMs: passAtMs).save() else {
+        guard save(ContinueRows(rows: rows, passAtMs: passAtMs)) else {
             Logger.library.notice("WIDGET rows not written count=\(rows.count, privacy: .public)")
             return
         }
@@ -110,6 +115,15 @@ enum ContinueRowsWriter {
                                                     nowMs: Date().timeIntervalSince1970 * 1000,
                                                     sourceRead: sourceRead)
         await write(kept.rows, passAtMs: kept.passAtMs)
+    }
+
+    /// The same with the source of each title. A source whose access is not
+    /// read yet is not signed out, and its titles stay.
+    static func keepStanding(provider: (String) -> any AudioProvider) async {
+        await keepStanding({ id in
+            let source = provider(id)
+            return ContinueBySource.sourceStands(available: source.isAvailable, accessUnknown: source.accessUnknown)
+        })
     }
 
     /// Asks the Continue widget to draw anew: after its rows and after a

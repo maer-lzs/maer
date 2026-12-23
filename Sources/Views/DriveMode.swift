@@ -16,7 +16,7 @@ import OSLog
 @MainActor
 final class DriveModeController: ObservableObject {
     static let shared = DriveModeController()
-    private init() {}
+    init() {}
 
     @Published private(set) var isActive = false
     /// Dim overlay after ~30 s without touch; any tap lifts it.

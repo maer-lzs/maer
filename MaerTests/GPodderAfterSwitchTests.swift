@@ -100,13 +100,11 @@ struct GPodderAfterSwitchTests {
     /// Going on with this account writes the holder before the keys: when
     /// the holder cannot be written, nothing of the account before changes,
     /// so its return goes on with its own state.
-    @Test("Going on when the holder cannot be written: no key changes")
-    func aFailedHolderChangesNoKey() throws {
-        let kept = Self.keys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
+    @Test("Going on when the holder cannot be written: no key changes", .ownStores)
+    func aFailedHolderChangesNoKey() async throws {
         let (shelf, folder) = shelf()
         defer {
             try? FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: folder.path)
-            for (key, value) in kept { UserDefaults.standard.set(value, forKey: key) }
             try? FileManager.default.removeItem(at: folder)
         }
         AppStorageKeys.set(["kept"], for: AppStorageKeys.gpodderLastSyncedFeeds)
@@ -114,7 +112,9 @@ struct GPodderAfterSwitchTests {
         AppStorageKeys.set(["pending"], for: AppStorageKeys.gpodderPendingRemoveLocal)
         try shelf.setHolding(.init(owner: "account-b"), of: PodcastSubscriptions.shelfFamily)
         try FileManager.default.setAttributes([.posixPermissions: 0o555], ofItemAtPath: folder.path)
-        let error = GPodderSync.shared.continueWithThisAccount(serverURLs: ["https://only-on-server.example/feed"], shelf: shelf)
+        let error = try await OwnPodcastStore.run { _ in
+            GPodderSync().continueWithThisAccount(serverURLs: ["https://only-on-server.example/feed"], shelf: shelf)
+        }
         #expect(error != nil, "the precondition: the holder could not be written")
         let synced = AppStorageKeys.stringArray(AppStorageKeys.gpodderLastSyncedFeeds)
         let leftList = AppStorageKeys.stringArray(AppStorageKeys.gpodderLeftOnServer)
@@ -124,58 +124,30 @@ struct GPodderAfterSwitchTests {
         #expect(pending == ["pending"], "the pending removals went: \(String(describing: pending))")
     }
 
-    private static let keys = [AppStorageKeys.gpodderLastSyncedFeeds, AppStorageKeys.gpodderPendingRemoveLocal,
-                               AppStorageKeys.gpodderPendingRemoveServer, AppStorageKeys.gpodderUserRemovedFeeds,
-                               AppStorageKeys.gpodderLeftOnServer]
-
-    private func show(_ feedURL: String) -> PodcastShow {
-        PodcastShow(id: "rss:\(PodcastIdentity.feedKey(feedURL))", title: "Show", author: "Host",
-                    artworkURL: nil, description: nil, feedURL: feedURL,
-                    episodes: [PodcastEpisode(guid: "\(feedURL)#1", title: "Ep", audioURL: "\(feedURL).mp3",
-                                              pubDate: 1_700_000_000_000, duration: 1800,
-                                              description: nil, imageURL: nil, chaptersURL: nil)])
-    }
-
     /// The two owners: A's feed stands on the gpodder server, B holds the
     /// subscriptions on this device. Every way after the switch.
-    @Test("after the switch: A's feed stays on the gpodder server and never appears for B, by no way; B's feed goes to the server")
+    @Test("after the switch: A's feed stays on the gpodder server and never appears for B, by no way; B's feed goes to the server",
+          .ownStores)
     func noWayTakesTheFeedOfTheAccountBefore() async throws {
-        let subs = PodcastSubscriptions.shared
-        await subs.ensureLoaded()
-        subs._testSetLoaded(true)
-        let run = UUID().uuidString.prefix(8)
-        let aFeed = "https://switch-a.example/\(run)/feed.xml"
-        let bFeed = "https://switch-b.example/\(run)/feed.xml"
-        let shared = "https://switch-s.example/\(run)/feed.xml"
+        try await OwnPodcastStore.run { subs in try await afterTheSwitch(subs) }
+    }
+
+    private func afterTheSwitch(_ subs: PodcastSubscriptions) async throws {
+        let aFeed = "https://switch-a.example/feed.xml"
+        let bFeed = "https://switch-b.example/feed.xml"
+        let shared = "https://switch-s.example/feed.xml"
         let aNorm = PodcastIdentity.normalizeFeedURL(aFeed)
-        let kept = Self.keys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
-        let shows = subs.serverShows, read = subs.serverShowsRead, reader = subs.readServerShows
         let (shelf, folder) = shelf()
-        defer {
-            subs.serverShows = shows
-            subs.serverShowsRead = read
-            subs.readServerShows = reader
-            subs._testFeedFetcher = nil
-            for show in subs.shows where [aFeed, bFeed, shared].contains(show.feedURL) {
-                subs.unsubscribe(id: show.id, notesCloud: false)
-            }
-            for (key, value) in kept { UserDefaults.standard.set(value, forKey: key) }
-            try? FileManager.default.removeItem(at: folder)
-        }
-        for key in Self.keys { UserDefaults.standard.removeObject(forKey: key) }
-        subs.serverShowsRead = { true }
-        subs.serverShows = { [] }
-        subs.readServerShows = {}
-        subs._testFeedFetcher = { url in .show(self.show(url.absoluteString)) }
+        defer { try? FileManager.default.removeItem(at: folder) }
+        subs._testFeedFetcher = { url in .show(OwnPodcastStore.show(url.absoluteString)) }
         for feed in [bFeed, shared] {
             _ = await subs.subscribeUnlessOnServer(urlString: feed, notesCloud: false, isSingleUserAct: false)
         }
-        #expect(subs.shows.contains { $0.feedURL == bFeed } && subs.shows.contains { $0.feedURL == shared },
-                "the precondition: B's subscriptions stand here")
+        #expect(Set(subs.shows.map(\.feedURL)) == [bFeed, shared], "the precondition: B's subscriptions stand here")
         try shelf.setHolding(.init(owner: "account-a"), of: GPodderSync.shelfFamily)
         try shelf.setHolding(.init(owner: "account-b"), of: PodcastSubscriptions.shelfFamily)
         let gpodder = SubscriptionFamilyServerTests.FakeGPodder([aFeed, shared])
-        let sync = GPodderSync.shared
+        let sync = GPodderSync()
         #expect(GPodderSync.rest(on: shelf, quietly: true) == .restsAfterSwitch, "the precondition: gpodder rests")
 
         // The conflict path in the rest: nothing taken, nothing removed.
@@ -198,8 +170,7 @@ struct GPodderAfterSwitchTests {
         // Two rounds: B's feed goes up, A's stays on the server, never here.
         _ = try await sync.syncSubscriptions(gpodder)
         _ = try await sync.syncSubscriptions(gpodder)
-        #expect(gpodder.server.contains(bFeed), "B's feed did not reach the gpodder server")
-        #expect(gpodder.server.contains(aFeed), "A's feed was removed from the gpodder server")
+        #expect(gpodder.server == [aFeed, bFeed, shared], "B's feed goes to the gpodder server, A's stays")
         #expect(!gpodder.uploads.contains { $0.remove.contains(aFeed) })
         #expect(!subs.shows.contains { $0.feedURL == aFeed }, "A's feed came into B's subscriptions")
 
@@ -212,26 +183,21 @@ struct GPodderAfterSwitchTests {
         #expect(AppStorageKeys.stringArray(AppStorageKeys.gpodderLeftOnServer)?.contains(aNorm) != true)
     }
 
-    @Test("disconnecting gpodder signs this device out, nothing changes on the server, and gpodder no longer rests afterwards")
+    @Test("disconnecting gpodder signs this device out, nothing changes on the server, and gpodder no longer rests afterwards",
+          .ownStores)
     func disconnectSignsTheDeviceOut() throws {
-        let stateKeys = [AppStorageKeys.gpodderServerURL, AppStorageKeys.gpodderUsername,
-                         AppStorageKeys.gpodderDeviceRegisteredFor] + Self.keys
-        let kept = stateKeys.map { ($0, UserDefaults.standard.object(forKey: $0)) }
-        let password = AppStorageKeys.gpodderStoredPassword?.reveal() ?? ""
         let (shelf, folder) = shelf()
-        defer {
-            for (key, value) in kept { UserDefaults.standard.set(value, forKey: key) }
-            AppStorageKeys.setGpodderPassword(password)
-            try? FileManager.default.removeItem(at: folder)
-        }
+        defer { try? FileManager.default.removeItem(at: folder) }
         AppStorageKeys.gpodderServerURLValue = "https://gpodder.example"
         AppStorageKeys.gpodderUsernameValue = "someone"
+        AppStorageKeys.setGpodderPassword("gp-value-7")
+        #expect(AppStorageKeys.gpodderStoredPassword != nil, "the precondition: signed in")
         AppStorageKeys.set(["x"], for: AppStorageKeys.gpodderLastSyncedFeeds)
         AppStorageKeys.set(["y"], for: AppStorageKeys.gpodderLeftOnServer)
         try shelf.setHolding(.init(owner: "account-a"), of: GPodderSync.shelfFamily)
         try shelf.setHolding(.init(owner: "account-b"), of: PodcastSubscriptions.shelfFamily)
         #expect(GPodderSync.rest(on: shelf, quietly: true) == .restsAfterSwitch, "the precondition: gpodder rests")
-        GPodderSync.shared.disconnect(shelf: shelf)
+        GPodderSync().disconnect(shelf: shelf)
         #expect(AppStorageKeys.gpodderServerURLValue.isEmpty && AppStorageKeys.gpodderUsernameValue.isEmpty)
         #expect(AppStorageKeys.gpodderStoredPassword == nil)
         #expect(AppStorageKeys.stringArray(AppStorageKeys.gpodderLastSyncedFeeds) == nil)

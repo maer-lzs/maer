@@ -57,7 +57,7 @@ nonisolated enum KnownServers {
     /// later build added) costs that entry, never the list. A whole-list
     /// decode read such a list as empty, and the next success wrote the
     /// empty list back with one entry.
-    static func all(defaults: UserDefaults = .standard) -> [KnownServer] {
+    static func all(defaults: UserDefaults = AppStorageKeys.store) -> [KnownServer] {
         entries(defaults: defaults).compactMap(\.known)
     }
 
@@ -93,7 +93,7 @@ nonisolated enum KnownServers {
     /// it, and the whole list would not be written.
     static func remember(_ url: String, service: KnownServer.Service,
                          now: Double = Date().timeIntervalSince1970,
-                         defaults: UserDefaults = .standard) {
+                         defaults: UserDefaults = AppStorageKeys.store) {
         let trimmed = normalized(url)
         guard !trimmed.isEmpty else { return }
         guard now.isFinite else {
@@ -112,7 +112,7 @@ nonisolated enum KnownServers {
     /// By hand only (long-press on a suggestion). The removed id travels
     /// in the notification: a tombstone in the cloud comes only from this
     /// gesture, never from an entry that is merely absent here.
-    static func forget(_ entry: KnownServer, defaults: UserDefaults = .standard) {
+    static func forget(_ entry: KnownServer, defaults: UserDefaults = AppStorageKeys.store) {
         write(all(defaults: defaults).filter { $0.id != entry.id }, defaults: defaults,
               removed: entry.id)
     }
@@ -124,7 +124,7 @@ nonisolated enum KnownServers {
     /// The sync service and the media servers never stand under each other:
     /// a sync service serves no media, and a media server keeps no sync.
     static func suggestions(for service: KnownServer.Service,
-                            defaults: UserDefaults = .standard) -> [KnownServer] {
+                            defaults: UserDefaults = AppStorageKeys.store) -> [KnownServer] {
         var seen: Set<String> = []
         let list = all(defaults: defaults).sorted { $0.lastSuccessAt > $1.lastSuccessAt }
             .filter { seen.insert("\($0.service.rawValue)|\(ABSServerScope.identity(of: $0.url))").inserted }
@@ -185,7 +185,7 @@ nonisolated enum KnownServers {
     /// first launch after the update.
     static func backfill(_ existing: [(url: String, service: KnownServer.Service)],
                          now: Double = Date().timeIntervalSince1970,
-                         defaults: UserDefaults = .standard) {
+                         defaults: UserDefaults = AppStorageKeys.store) {
         guard defaults.object(forKey: storeKey) == nil else { return }
         var list: [KnownServer] = []
         for entry in existing {

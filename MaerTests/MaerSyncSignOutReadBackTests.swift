@@ -5,7 +5,6 @@
 
 #if canImport(Testing)
 import Foundation
-import OSLog
 import Testing
 @testable import Maer
 
@@ -14,7 +13,7 @@ import Testing
 /// nothing: not in this run, and not after a restart, where the start
 /// deletes it again; only a sign-in takes the address back.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .ownStores)
 struct MaerSyncSignOutReadBackTests {
     /// The address and account of the other sign-in witnesses of the host
     /// (`FeedAuthWayTests`): a sign-in of another account counts as a change
@@ -22,26 +21,22 @@ struct MaerSyncSignOutReadBackTests {
     let base = URL(string: "https://sync.example.test")!
     let owner = "probe"
 
-    /// The host's own access, put back afterwards, with the mark of this
-    /// case's address lifted.
-    final class Stand {
-        /// The host's whole access, item included, as it stood.
-        let host = MaerSyncAccessStand()
-        func restore(_ base: URL) {
-            if let account = FeedKeyStore.account(for: base) { KeychainStore.delete(forKey: account) }
-            MaerSyncSignedOutMark.lift(base)
-            host.putBack()
+    /// The app's one session and the runners behind it are no own stores: a
+    /// sign-in of a case moves them onto the case's access. Here they read
+    /// the app's again. The owner of the stock stays with them.
+    static func sessionReadsTheAppAgain() {
+        OwnSettings.$store.withValue(nil) {
+            KeychainCalls.$own.withValue(nil) {
+                MaerSyncCarriers.session.reloadAccess()
+                AccessFollowers.followAll(by: "witness")
+            }
         }
     }
 
-    /// Signed in at `base`, with a token and a feed key in the keychain,
-    /// from no access: the host's goes for the case and comes back after.
-    private func signedIn() throws -> Stand {
-        let stand = Stand()
-        stand.host.clear()
+    /// Signed in at `base`, with a token and a feed key in the keychain.
+    private func signIn() {
         MaerSyncSignIn.store(MaerSyncAccess(baseURL: base, token: "token-of-a"), owner: owner)
         FeedKeyStore.keep(Data(repeating: 7, count: 32), for: base)
-        return stand
     }
 
     private var feedAccount: String { FeedKeyStore.account(for: base)! }
@@ -57,29 +52,29 @@ struct MaerSyncSignOutReadBackTests {
     final class Asked { var keys: [String] = [] }
 
     private func readBackLines(since: Date) throws -> [String] {
-        let logStore = try OSLogStore(scope: .currentProcessIdentifier)
-        return try logStore.getEntries(at: logStore.position(date: since)).compactMap { $0 as? OSLogEntryLog }
-            .filter { $0.subsystem == AppLogSubsystem.value && $0.category == "library" }
-            .map(\.composedMessage).filter { $0.hasPrefix("MAERSYNC sign-out read back") }
+        try AppLogLines.library(since: since, prefix: "MAERSYNC sign-out read back")
     }
 
     @Test("a sign-in stores the token plainly: the keychain and the stored access read back the same value")
     func aSignInStoresTheToken() throws {
-        let stand = try signedIn()
-        defer { stand.restore(base) }
+        signIn()
+        defer { Self.sessionReadsTheAppAgain() }
         #expect(AppStorageKeys.maerSyncTokenRead.secret?.reveal() == "token-of-a")
         #expect(MaerSyncAccess.stored() == MaerSyncAccess(baseURL: base, token: "token-of-a"))
     }
 
-    @Test("a sign-in stores its token, also over a service access an earlier run left in the app's store")
-    func aSignInOverALeftoverAccess() async throws {
-        try await Leftover.maerSyncAccess { try aSignInStoresTheToken() }
+    @Test("a sign-in stores its token, also over a service access that stands from before")
+    func aSignInOverALeftoverAccess() throws {
+        try #require(AppStorageKeys.setMaerSyncAccess(MaerSyncStoredAccess(url: "https://other.example.test", owner: "other", token: "token-of-other")))
+        try #require(AppStorageKeys.setMaerSyncToken("token-of-other"))
+        try #require(MaerSyncAccess.stored()?.token == "token-of-other", "the precondition: the other access stands")
+        try aSignInStoresTheToken()
     }
 
     @Test("a token the seam leaves standing is read back as standing, in the result and in the log")
     func aTokenThatStaysIsReadBack() throws {
-        let stand = try signedIn()
-        defer { stand.restore(base) }
+        signIn()
+        defer { Self.sessionReadsTheAppAgain() }
         let since = Date()
         let readBack = MaerSyncSignIn.signOut(delete: seam(keeping: KeychainKey.maerSyncToken, asked: Asked()))
         #expect(readBack == MaerSyncSignOutReadBack(token: .stands, feedKey: .gone), "\(readBack)")
@@ -89,16 +84,16 @@ struct MaerSyncSignOutReadBackTests {
 
     @Test("the read back of a sign-out says it when the keychain kept the one item of the access")
     func theReadBackKnowsTheItem() throws {
-        let stand = try signedIn()
-        defer { stand.restore(base) }
+        signIn()
+        defer { Self.sessionReadsTheAppAgain() }
         let readBack = MaerSyncSignIn.signOut(delete: seam(keeping: KeychainKey.maerSyncAccess, asked: Asked()))
         #expect(readBack.access == .stands, "an item the keychain kept read back as gone")
     }
 
     @Test("a sign-out asks the seam for the one item of the access, the token and the feed key once each, and for nothing else")
     func aSignOutDeletesEachKeyOnce() throws {
-        let stand = try signedIn()
-        defer { stand.restore(base) }
+        signIn()
+        defer { Self.sessionReadsTheAppAgain() }
         let asked = Asked()
         MaerSyncSignIn.signOut(delete: seam(keeping: nil, asked: asked))
         #expect(asked.keys.sorted() == [KeychainKey.maerSyncAccess, KeychainKey.maerSyncToken, feedAccount].sorted(), "\(asked.keys)")
@@ -108,30 +103,30 @@ struct MaerSyncSignOutReadBackTests {
 
     @Test("a clean sign-out reads both keys back as gone")
     func aCleanSignOutReadsGone() throws {
-        let stand = try signedIn()
-        defer { stand.restore(base) }
+        signIn()
+        defer { Self.sessionReadsTheAppAgain() }
         let since = Date()
         #expect(MaerSyncSignIn.signOut() == MaerSyncSignOutReadBack(token: .gone, feedKey: .gone))
         let lines = try readBackLines(since: since)
         #expect(lines.contains { $0.contains("token=gone") && $0.contains("feedKey=gone") }, "the line: \(lines)")
     }
 
-    @Test("Fence: the sign-out deletes its keys only through the seam", .needsTheSources)
+    @Test("the sign-out deletes its keys only through the seam: one that deletes nothing leaves all three standing")
     func theTokenGoesOnlyThroughTheSeam() throws {
-        let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncSignIn.swift"))
-        // The body only: the signature names the default of the seam.
-        let head = try #require(source.range(of: "static func signOut("))
-        let open = try #require(source.range(of: "-> MaerSyncSignOutReadBack {", range: head.upperBound..<source.endIndex))
-        let signOut = try #require(String(source[open.upperBound...]).components(separatedBy: "\n    }\n").first)
-        #expect(!signOut.contains("setMaerSyncToken(\"\")"), "the token deleted behind the seam")
-        #expect(!signOut.contains("KeychainStore.delete("), "a key deleted behind the seam")
-        #expect(!signOut.contains("FeedKeyStore.forget("), "the feed key deleted behind the seam")
+        signIn()
+        defer { Self.sessionReadsTheAppAgain() }
+        let keychain = try #require(OwnStores.current).keychain
+        let keys = [KeychainKey.maerSyncAccess, KeychainKey.maerSyncToken, feedAccount]
+        try #require(Set(keychain.accounts).isSuperset(of: keys), "the precondition: \(keychain.accounts)")
+        let readBack = MaerSyncSignIn.signOut(delete: { _ in })
+        #expect(readBack == MaerSyncSignOutReadBack(token: .stands, feedKey: .stands, access: .stands), "\(readBack)")
+        #expect(Set(keychain.accounts).isSuperset(of: keys), "a key was deleted behind the seam: \(keychain.accounts)")
     }
 
     @Test("a token that stayed carries nothing in this run")
     func aStandingTokenCarriesNothing() throws {
-        let stand = try signedIn()
-        defer { stand.restore(base) }
+        signIn()
+        defer { Self.sessionReadsTheAppAgain() }
         MaerSyncSignIn.signOut(delete: seam(keeping: KeychainKey.maerSyncToken, asked: Asked()))
         try #require(KeychainStore.load(forKey: KeychainKey.maerSyncToken) == "token-of-a", "the precondition: the token stayed")
         #expect(MaerSyncAccess.stored() == nil, "the stored access is whole again with the token that stayed")
@@ -140,8 +135,8 @@ struct MaerSyncSignOutReadBackTests {
 
     @Test("after a sign-out with a token that stayed, the next sign-in takes its own token")
     func theNextSignInStartsClean() throws {
-        let stand = try signedIn()
-        defer { stand.restore(base) }
+        signIn()
+        defer { Self.sessionReadsTheAppAgain() }
         MaerSyncSignIn.signOut(delete: seam(keeping: KeychainKey.maerSyncToken, asked: Asked()))
         MaerSyncSignIn.store(MaerSyncAccess(baseURL: base, token: "token-of-b"), owner: owner)
         #expect(MaerSyncAccess.stored()?.token == "token-of-b")
@@ -150,16 +145,13 @@ struct MaerSyncSignOutReadBackTests {
 
     @Test("a token that stayed stays out after a restart: the start deletes it again and reads back, no session takes it")
     func aStandingTokenStaysOutAfterARestart() throws {
-        let stand = try signedIn()
-        defer { stand.restore(base) }
+        signIn()
+        defer { Self.sessionReadsTheAppAgain() }
         MaerSyncSignIn.signOut(delete: seam(keeping: KeychainKey.maerSyncToken, asked: Asked()))
         // The restart: a new session over the keychain as it stands.
-        let suiteName = "maersync-signout-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suiteName)!
-        defer { defaults.removePersistentDomain(forName: suiteName) }
         let transport = MaerSyncCarrierTests.FakeTransport()
         let restarted = MaerSyncSession(transport: transport, announcer: MaerSyncCarrierTests.FakeAnnouncer(),
-                                        access: { MaerSyncAccess.stored() }, deviceId: { "dev-a" }, defaults: defaults)
+                                        access: { MaerSyncAccess.stored() }, deviceId: { "dev-a" }, defaults: AppStorageKeys.store)
         #expect(restarted.access == nil, "after the restart the session takes the token that stayed")
         // The start deletes again; a seam that still keeps it reads back as standing.
         let still = MaerSyncSignIn.repeatSignOutAtStart(delete: seam(keeping: KeychainKey.maerSyncToken, asked: Asked()))
@@ -169,14 +161,6 @@ struct MaerSyncSignOutReadBackTests {
         #expect(cleared?.token == .gone, "\(String(describing: cleared))")
         #expect(KeychainStore.read(forKey: KeychainKey.maerSyncToken) == .missing)
         #expect(transport.requests == 0, "a request went out with the token that stayed")
-    }
-
-    @Test("the app's start repeats a marked sign-out", .needsTheSources)
-    func theStartRepeatsTheSignOut() throws {
-        let sources = try ["Sources/Networking/MaerSyncCarriers.swift", "Sources/ViewModels/AppHousekeeping.swift", "Sources/MaerApp.swift"]
-            .compactMap { try? SourceTree.text(SourceTree.root.appendingPathComponent($0)) }
-            .joined()
-        #expect(sources.contains("MaerSyncSignIn.repeatSignOutAtStart()"), "no start repeats the sign-out")
     }
 }
 #endif

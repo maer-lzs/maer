@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 #if canImport(Testing)
+import AVFoundation
 import Foundation
 import Testing
 @testable import Maer
@@ -166,12 +167,106 @@ struct SourceOutageTests {
         #expect(!works.contains("GutenbergRoute.mirror("), "a kept part carries the address of www")
     }
 
-    @Test("Fence: a Gutenberg track that failed for the server asks www once, then rebuilds at the held place through pglaf", .needsTheSources)
-    func trackFailure() throws {
-        let player = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8))
-        #expect(player.contains("await GutenbergMirror.probe("))
-        #expect(player.contains("rebuildAtHeldPosition(reason: \"gutenberg mirror\")"))
+    /// A player whose one track names www, over a source whose address of the
+    /// track the case can change: the queue that is built again then holds a
+    /// file, and no case asks a host.
+    @MainActor
+    final class Failing {
+        final class Source: AudioProvider {
+            static let www = URL(string: "https://www.gutenberg.org/files/9272/mp3/9272-000.mp3")!
+            var address: URL
+            init(_ address: URL) { self.address = address }
+            var providerId: String { "failing-track" }
+            var keepsMarksOnDevice: Bool { true }
+            var capabilities: ProviderCapabilities { [] }
+            var streamAuthHeaders: [String: String] { [:] }
+            var isAvailable: Bool { true }
+            var accessUnknown: Bool { false }
+            func fetchLibraries() async throws -> [ABSLibrary] { [] }
+            func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] { [] }
+            func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail { Failing.title(itemId) }
+            func coverURL(forItemId itemId: String) -> URL? { nil }
+            func streamURL(forContentPath contentPath: String) -> URL? { address }
+            func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
+            func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
+            func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
+            func createBookmark(itemId: String, time: Double, title: String) async throws {}
+            func deleteBookmark(itemId: String, time: Double) async throws {}
+        }
+
+        static func title(_ id: String) -> LibraryItemDetail {
+            let track = ABSAudioTrack(index: 0, startOffset: 0, duration: 60, contentUrl: "one.mp3", metadata: nil)
+            let words = LibraryItemMetadata(title: "One", authorName: nil, narratorName: nil, seriesName: nil, genres: nil,
+                                            publishedYear: nil, description: nil)
+            return LibraryItemDetail(id: id, media: LibraryItemMedia(metadata: words, duration: 60, chapters: nil, tracks: [track]),
+                                     userMediaProgress: nil)
+        }
+
+        let own: OwnFolder
+        let source: Source
+        let model: PlayerViewModel
+        let first: AVQueuePlayer
+        /// Where the track lies once www was found down.
+        let mirrored: URL
+        var probes: [URL] = []
+        var wentUsual = 0
+
+        init(down: Bool, inTheWindow: @escaping @MainActor (PlayerViewModel) async -> Void = { _ in }) async throws {
+            own = try OwnFolder()
+            let file = own.url.appendingPathComponent("first.wav")
+            mirrored = own.url.appendingPathComponent("mirrored.wav")
+            for url in [file, mirrored] { try SilentAudio.wav(seconds: 60).write(to: url) }
+            source = Source(file)
+            model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+            await model.load(item: Self.title("failing-\(UUID().uuidString)"))
+            first = try #require(model.player, "the precondition: the title loaded")
+            source.address = Source.www
+            model.asksGutenberg = { [unowned self] url in
+                probes.append(url)
+                source.address = mirrored
+                await inTheWindow(model)
+                return down
+            }
+        }
+
+        /// The track fails for the server; returns whether the step took it.
+        func fails(_ cause: NoticeCause = .server) async -> Bool {
+            let taken = model.gutenbergMirrorStep(index: 0, cause: cause, then: { [weak self] in self?.wentUsual += 1 })
+            // may be nil: a step that was not taken starts no round, and the answer says so
+            await model.mirrorRound?.value
+            return taken
+        }
+
+        var playedFile: URL? { (model.player?.currentItem?.asset as? AVURLAsset)?.url }
+
+        func end() { model.stop(); own.remove() }
+    }
+
+    @Test("a Gutenberg track that failed for the server asks www once; www down builds the queue again at the held place, www up goes the usual way", .ownStores, arguments: [true, false])
+    func trackFailure(down: Bool) async throws {
+        let rig = try await Failing(down: down)
+        defer { rig.end() }
+        rig.model.currentTime = 20
+        #expect(await !rig.fails(.network), "a lost connection is not a fault of www")
+        #expect(rig.probes.isEmpty)
+
+        #expect(await rig.fails(), "the failure of the server went past the step")
+        #expect(rig.probes == [Failing.Source.www])
+        #expect(rig.wentUsual == (down ? 0 : 1))
+        if down {
+            #expect(rig.model.player !== rig.first, "the queue that failed still stands")
+            #expect(rig.playedFile == rig.mirrored)
+            #expect(rig.model.currentTime == 20)
+            await eventually("the new queue stands at the held place") {
+                abs((rig.model.player?.currentTime().seconds ?? 0) - 20) < 0.5
+            }
+        } else {
+            #expect(rig.model.player === rig.first)
+        }
+
+        rig.source.address = Failing.Source.www
+        #expect(await !rig.fails(), "the same track asks www a second time")
+        #expect(rig.probes.count == 1)
     }
 
     @Test("after the wait for www: the same title and queue rebuild through pglaf or go the usual way; another title, a stop or a new queue do nothing")
@@ -188,32 +283,41 @@ struct SourceOutageTests {
         #expect(GutenbergMirrorStep.next(asked: asked, now: rebuilt, down: true) == .nothing, "the queue that failed is gone")
     }
 
-    @Test("Fence: the step takes its moment before the wait and asks the rule after it", .needsTheSources)
-    func stepAsksAfterTheWait() throws {
-        let player = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8))
-        let step = try #require(player.range(of: "private func gutenbergMirrorStep("))
-        let body = String(player[step.lowerBound...].prefix(2_000))
-        let moment = try #require(body.range(of: "let asked = mirrorMoment()"))
-        let wait = try #require(body.range(of: "await GutenbergMirror.probe("))
-        let rule = try #require(body.range(of: "GutenbergMirrorStep.next(asked: asked, now: self.mirrorMoment(), down: down)"))
-        #expect(moment.lowerBound < wait.lowerBound && wait.lowerBound < rule.lowerBound)
-        #expect(player.contains("queueBuilds += 1"), "a built queue counts")
+    enum Window: CaseIterable, CustomTestStringConvertible {
+        case stopped, anotherTitle, anotherQueue
+        var testDescription: String { "\(self)" }
     }
 
-    @Test("Fence: a pause in the window keeps the rebuild paused: pause clears isPlaying, the rebuild plays only when it was playing", .needsTheSources)
-    func pauseInTheWindow() throws {
-        let player = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8))
-        let squeezed = player.components(separatedBy: .whitespacesAndNewlines).joined()
-        let pause = try #require(player.range(of: "func pause(caller: String = #function) {"))
-        #expect(String(player[pause.lowerBound...].prefix(600)).contains("isPlaying = false"), "a pause leaves isPlaying set")
-        // The held rebuild goes through the one build of the queue, which
-        // starts sound only when the player was playing when it was built.
-        #expect(squeezed.contains("letwasPlaying=isPlayingplayer=newPlayer"))
-        #expect(squeezed.contains("ifwasPlaying{newPlayer.rate=playbackRate}"))
-        let held = try #require(player.range(of: "private func rebuildAtHeldPosition(reason: String) {"))
-        #expect(String(player[held.lowerBound...].prefix(500)).contains("rebuildAfterLoadFailure(from:"))
+    @Test("a stop, another title or a new queue while www is asked: the answer does nothing, whatever it is", .ownStores,
+          arguments: Window.allCases, [true, false])
+    func stepAsksAfterTheWait(_ window: Window, down: Bool) async throws {
+        final class After { var player: AVQueuePlayer? }
+        let after = After()
+        let rig = try await Failing(down: down) { model in
+            switch window {
+            case .stopped: model.stop()
+            case .anotherTitle: await model.load(item: Failing.title("other-\(UUID().uuidString)"))
+            case .anotherQueue:
+                if let item = model.item { await model.load(item: item) }
+            }
+            after.player = model.player
+        }
+        defer { rig.end() }
+        #expect(await rig.fails())
+        #expect(rig.probes.count == 1, "the precondition: www was asked")
+        #expect(rig.model.player === after.player, "the answer built a queue for a title that is gone")
+        #expect(rig.wentUsual == 0, "the answer stopped a title that did not fail")
+    }
+
+    @Test("a pause while www is asked holds: the new queue stands still; a playing title plays on", .ownStores, arguments: [true, false])
+    func pauseInTheWindow(pauses: Bool) async throws {
+        let rig = try await Failing(down: true) { model in if pauses { model.pause() } }
+        defer { rig.end() }
+        rig.model.isPlaying = true
+        #expect(await rig.fails())
+        #expect(rig.model.player !== rig.first, "the precondition: the queue was built again")
+        #expect(rig.model.isPlaying == !pauses)
+        #expect(rig.model.player?.rate == (pauses ? 0 : rig.model.playbackRate), "a paused title plays by itself, or a playing one fell silent")
     }
 
     // MARK: Radio Browser
@@ -247,14 +351,6 @@ struct SourceOutageTests {
         #expect(RadioStore.showsStaleLine(after: .keep))
         #expect(!RadioStore.showsStaleLine(after: .replace), "an answer takes the line away, also when only a fallback server failed")
         #expect(!RadioStore.showsStaleLine(after: .failed), "nothing stands: the page says it")
-    }
-
-    @Test("Fence: the tab says the line over standing rows and its failed view takes the source's sentence", .needsTheSources)
-    func radioSurfaces() throws {
-        let view = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Views/Radio/RadioView.swift"), encoding: .utf8))
-        #expect(view.contains("RadioStore.showsStaleLine(after:"))
-        #expect(view.contains("RadioFailureLine.sentence(online:"))
     }
 
     // MARK: Removals of a stand

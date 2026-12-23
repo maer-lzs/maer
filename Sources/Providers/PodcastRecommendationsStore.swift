@@ -33,7 +33,11 @@ final class PodcastRecommendationsStore: ObservableObject {
     private var round = 0
 
     static let shared = PodcastRecommendationsStore()
-    private init() {}
+    /// The directory of a refresh; nil when none may be asked.
+    private let chosenDirectory: () -> (any PodcastDirectory)?
+    init(directory: @escaping () -> (any PodcastDirectory)? = { PodcastDirectorySelection.directory() }) {
+        chosenDirectory = directory
+    }
 
     @Published private(set) var results: [PodcastSearchResult] = [] {
         // A CONTENT identity for snapshot consumers. The count alone
@@ -165,7 +169,7 @@ final class PodcastRecommendationsStore: ObservableObject {
         // The ONE selection. Apple off is a hard no-request gate.
         // Without any directory the pool stays empty, honestly: recommending
         // needs a catalog to recommend FROM.
-        guard let directory = PodcastDirectorySelection.directory() else {
+        guard let directory = chosenDirectory() else {
             results = []
             loadedAt = Date()
             Logger.rss.notice("RECO skipped — Apple catalog off, no PodcastIndex key")

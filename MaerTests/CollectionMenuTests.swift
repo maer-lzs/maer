@@ -11,12 +11,6 @@ import Foundation
 /// The long press on an album or a playlist tile offers the same entries
 /// everywhere, from one place (`CollectionMenuItems`).
 struct CollectionMenuTests {
-    static func flat(_ path: String) throws -> String {
-        SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-            .components(separatedBy: .whitespacesAndNewlines).joined()
-    }
-
     @Test("only an archive album has songs to shuffle, a song and a Jamendo title do not")
     func onlyAnArchiveAlbumShuffles() {
         #expect(CollectionMenuItems.shuffles(catalog: "lva:some-release"))
@@ -25,25 +19,27 @@ struct CollectionMenuTests {
         #expect(!CollectionMenuItems.shuffles(catalog: "lv:123"))
     }
 
-    @Test("the entries stand once and in one order, every album and playlist tile takes them", .needsTheSources)
-    func everyTileTakesTheOneMenu() throws {
-        let music = try Self.flat("Sources/Views/Music/MusicView.swift")
-        guard let start = music.range(of: "structCollectionMenuItems:View{"),
-              let end = music.range(of: "extensionCollectionMenuItems{", range: start.upperBound..<music.endIndex)
-        else { Issue.record("CollectionMenuItems is gone"); return }
-        let menu = String(music[start.upperBound..<end.lowerBound])
-        let order = ["Label(\"Play\"", "Label(\"PlayNext\"", "Label(\"PlayLast\"", "ShufflePlayButton(",
-                     "AddToPlaylistButton(", "Label(\"Details\""]
-        let positions = order.map { menu.range(of: $0)?.lowerBound }
-        #expect(!positions.contains(nil), "an entry is missing: \(zip(order, positions).filter { $0.1 == nil }.map(\.0))")
-        #expect(positions.compactMap { $0 } == positions.compactMap { $0 }.sorted(), "the entries changed their order")
-        // The album cell, the playlist card and the catalogue music tiles.
-        #expect(music.contains(".musicItemMenu(item:item,playerCoordinator:playerCoordinator,isAlbum:true)"))
-        #expect(music.contains("ifisAlbum{CollectionMenuItems("))
-        #expect(music.contains("CollectionMenuItems.catalog(item,playerCoordinator:playerCoordinator)"))
-        #expect(try Self.flat("Sources/Views/Music/PlaylistCard.swift").contains(".contextMenu{CollectionMenuItems("))
-        #expect(try Self.flat("Sources/Views/BrowseRow.swift")
-            .contains("CollectionMenuItems.catalog(item,playerCoordinator:playerCoordinator)"))
+    @Test("a collection that can play offers its entries in one order; one that cannot keeps the playlist, the details and the download")
+    func theEntriesOfACollection() {
+        let menu = CollectionMenuItems.entries
+        #expect(menu(true, true, true, false, true, false)
+                == [.play, .playNext, .playLast, .shuffle, .addToPlaylist, .details, .removeFromListenAgain])
+        #expect(menu(false, true, true, false, true, true) == [.addToPlaylist, .details, .download, .removeFromListenAgain])
+        #expect(menu(true, false, false, true, true, true)
+                == [.play, .addToPlaylist, .catalogDetails, .download, .removeFromListenAgain],
+                "a title the queue does not take, a single song, or a catalogue title with its own page")
+    }
+
+    @Test("a catalogue tile offers shuffle for an archive album alone, and the title's page and download for each")
+    func theCatalogueTilesEntries() {
+        func entries(_ id: String) -> [CollectionMenuItems.Entry] {
+            let item = LibraryItem(id: id, media: nil, addedAt: nil)
+            return CollectionMenuItems.catalog(item, playerCoordinator: CoordinatorRig.make(provider: MockProvider())).entries
+        }
+        #expect(entries("lva:some-release") == [.play, .playNext, .playLast, .shuffle, .addToPlaylist, .catalogDetails,
+                                                .download, .removeFromListenAgain])
+        #expect(entries("jam:7") == [.play, .playNext, .playLast, .addToPlaylist, .catalogDetails,
+                                     .download, .removeFromListenAgain])
     }
 }
 #endif

@@ -14,7 +14,7 @@ import Foundation
 /// pair gave, measured on 27.09.2026 over the same strings, so the switch to
 /// `Date.ISO8601FormatStyle` moves no sort.
 struct ServerTimestampTests {
-    static let table: [(String, Double?)] = [
+    nonisolated static let table: [(String, Double?)] = [
         ("2024-03-10T18:22:05Z", 1_710_094_925_000),
         ("2024-03-10T18:22:05.000Z", 1_710_094_925_000),
         ("2024-03-10T18:22:05.8Z", 1_710_094_925_800),
@@ -52,15 +52,15 @@ struct ServerTimestampTests {
         }
     }
 
-    @Test("Both readers of the server timestamps ask the one rule", .needsTheSources)
-    func bothReadersAskTheRule() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let subsonic = try String(contentsOf: root.appendingPathComponent("Sources/Providers/SubsonicProvider.swift"), encoding: .utf8)
-        let playlists = try String(contentsOf: root.appendingPathComponent("Sources/Models/PlaylistPresentation.swift"), encoding: .utf8)
-        #expect(subsonic.contains("return ServerTimestamp.milliseconds(raw)"), "Subsonic created")
-        #expect(playlists.contains("return ServerTimestamp.date(iso)"), "playlist changed")
-        #expect(!subsonic.contains("ISO8601DateFormatter") && !playlists.contains("ISO8601DateFormatter"),
-                "no second parser beside the rule")
+    @Test("an album of Subsonic and the change of a playlist carry the moment of the rule, for every form in the table",
+          arguments: Self.table)
+    func bothReadersAskTheRule(raw: String, expected: Double?) throws {
+        let json = try JSONSerialization.data(withJSONObject: ["id": "a", "created": raw, "played": raw])
+        let album = SubsonicProvider.libraryItem(from: try JSONDecoder().decode(SubsonicAlbum.self, from: json))
+        #expect(album.addedAt == expected, "\(raw) as an album's created")
+        #expect(album.lastPlayedAt == expected, "\(raw) as an album's played")
+        let changed = PlaylistPresentation.changedDate(raw).map { ($0.timeIntervalSince1970 * 1000).rounded() }
+        #expect(changed == expected, "\(raw) as a playlist's changed")
     }
 }
 #endif

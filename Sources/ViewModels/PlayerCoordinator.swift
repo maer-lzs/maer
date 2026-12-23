@@ -118,6 +118,20 @@ final class PlayerCoordinator: ObservableObject {
     /// The title an advance names for an id: the session's answer. A witness
     /// with titles of its own names them here.
     var known: @MainActor (String) -> LibraryItem? = { AppSession.shared.playableItem(forId: $0) }
+    /// The book of a chapter entry where a witness names its own; without
+    /// it the session answers.
+    var resolveBook: (@MainActor (String) async -> LibraryItem?)?
+    /// The chapters and stands of the books, and the detail they are read
+    /// from: the session's, or a witness's own.
+    var bookChapters: BookChapterSource { chapterSource ?? session.bookChapters }
+    var chapterSource: BookChapterSource?
+    var readChapterDetail: (@MainActor (String) async throws -> LibraryItemDetail)?
+    /// Whether the advance may name a title that is not on the device.
+    var isOnline: @MainActor () -> Bool = { NetworkMonitor.shared.isConnected }
+    /// The line of an open whose server left; a witness hears it itself.
+    var saysWithdrawn: @MainActor (String) -> Void = {
+        Logger.player.notice("OPEN withdrawn: its server left, item=\($0, privacy: .private(mask: .hash))")
+    }
     @Published private(set) var isLoading = false
     /// Set while the end of a title opens the next one, across the titles
     /// it skips (`advance(to:)`).
@@ -209,6 +223,29 @@ final class PlayerCoordinator: ObservableObject {
     /// The reading of the Musopen catalog begun with a movement.
     private let musopenPrefetch = MusopenPrefetch()
 
+    /// The app's channel follows the account like the families: built with
+    /// the coordinator at launch, enrolled, and handed to the account signed
+    /// in now. A witness hands in its own files, account and register.
+    static func appNotices(ablage: Ablage = .documents, shelf: RestingShelf? = MaerDatabase.restingShelf,
+                           identity: @escaping () -> String? = { AccessFollowers.identity },
+                           enroll: (PlaybackNotices) -> PlaybackNotices = { AccessFollowers.enrolled($0) }) -> PlaybackNotices {
+        let own = enroll(PlaybackNotices(ablage: ablage, shelf: shelf, identity: identity))
+        own.followAtStart()
+        return own
+    }
+
+    /// Hears the changes of the network from `onChange`: the app's monitor,
+    /// or a witness's own.
+    func followNetwork(_ onChange: (@escaping @MainActor (MaerSyncPath) -> Void) -> Void = { NetworkMonitor.shared.onChange($0) }) {
+        // A load failure that stopped playback is built anew once the
+        // network carries again, without starting: the next play then plays.
+        onChange { [weak self] path in
+            self?.viewModel?.rebuildAfterPathChange(path)
+            // A stream passed for failing is asked again on another network.
+            self?.networkChanged()
+        }
+    }
+
     /// `notices`: a witness hands in a channel of its own (own log file).
     /// `orders` and `context`: the app's own when not given.
     init(provider: any AudioProvider, notices: PlaybackNotices? = nil,
@@ -219,20 +256,9 @@ final class PlayerCoordinator: ObservableObject {
         if let notices {
             self.notices = notices
         } else {
-            // The app's channel follows the account like the families: built
-            // with the coordinator at launch, enrolled, and handed to the
-            // account signed in now.
-            let own = AccessFollowers.enrolled(PlaybackNotices(shelf: MaerDatabase.restingShelf))
-            own.followAtStart()
-            self.notices = own
+            self.notices = Self.appNotices()
         }
-        // A load failure that stopped playback is built anew once the
-        // network carries again, without starting: the next play then plays.
-        NetworkMonitor.shared.onChange { [weak self] path in
-            self?.viewModel?.rebuildAfterPathChange(path)
-            // A stream passed for failing is asked again on another network.
-            self?.networkChanged()
-        }
+        followNetwork()
         // Takeover: a foreign claim on the item THIS device is
         // playing means another device took over on explicit play. This
         // side stands down by itself and pushes its final state (pause()
@@ -363,6 +389,9 @@ final class PlayerCoordinator: ObservableObject {
         activeItem = item
         if openedHere { ownOpenedAtMs = Date().timeIntervalSince1970 * 1000 }
     }
+
+    /// Witness only: how often the question of what follows was asked.
+    private(set) var _testAdvanceQuestions = 0
 
     /// Witness only: this model is the running session.
     func _testAdopt(_ model: PlayerViewModel) { viewModel = model }
@@ -905,7 +934,9 @@ final class PlayerCoordinator: ObservableObject {
     /// leaves the entry where it was and plays nothing.
     private func openChapter(entryId: String, bookId: String, startMs: Int,
                              autoplay: Bool, preservesContext: Bool, origin: OpenOrigin) async {
-        guard let book = await session.resolveItem(forId: bookId) else {
+        let named: LibraryItem?
+        if let resolveBook { named = await resolveBook(bookId) } else { named = await session.resolveItem(forId: bookId) }
+        guard let book = named else {
             Logger.player.notice("CHAPTER entry not opened, its book does not resolve: entry=\(entryId, privacy: .private(mask: .hash))")
             return
         }
@@ -962,11 +993,13 @@ final class PlayerCoordinator: ObservableObject {
     /// (`BookChapterSource.position`), or the card's (`known`) when the card
     /// lies outside the loaded lists.
     func addChapter(bookId: String, title: String, known: Double? = nil) async {
-        var chapters = session.bookChapters.chapters(of: bookId)
+        var chapters = bookChapters.chapters(of: bookId)
         if chapters == nil {
             do {
-                let read = ChapterModel.resolved(detail: try await session.chapterDetail(bookId)).chapters
-                session.bookChapters.note(read, of: bookId)
+                let detail: LibraryItemDetail
+                if let readChapterDetail { detail = try await readChapterDetail(bookId) } else { detail = try await session.chapterDetail(bookId) }
+                let read = ChapterModel.resolved(detail: detail).chapters
+                bookChapters.note(read, of: bookId)
                 chapters = read
             } catch {
                 Logger.player.notice("CHAPTER not added, the detail failed: \(FailureReason.of(error), privacy: .public)")
@@ -979,7 +1012,7 @@ final class PlayerCoordinator: ObservableObject {
             return
         }
         guard let next = AddChapterRule.next(bookId: bookId, chapters: chapters,
-                                             position: session.bookChapters.position(of: bookId, known: known),
+                                             position: bookChapters.position(of: bookId, known: known),
                                              queue: orders.ids) else {
             Logger.player.notice("CHAPTER not added, none left to add")
             sayOpenFailure(String(localized: "No chapter follows from here."), cause: .unknown, title: title)
@@ -993,9 +1026,9 @@ final class PlayerCoordinator: ObservableObject {
     func dropHeardChapters() {
         let heard = orders.ids.filter { id in
             guard id != orders.running, let entry = ItemNamespace.chapterEntry(id),
-                  let chapters = session.bookChapters.chapters(of: entry.bookId) else { return false }
+                  let chapters = bookChapters.chapters(of: entry.bookId) else { return false }
             return AddChapterRule.heard(entryId: id, chapters: chapters,
-                                        bookPosition: session.bookChapters.position(of: entry.bookId))
+                                        bookPosition: bookChapters.position(of: entry.bookId))
         }
         guard !heard.isEmpty else { return }
         Logger.player.notice("CHAPTER heard entries leave Up Next: \(heard.count, privacy: .public)")
@@ -1156,6 +1189,9 @@ final class PlayerCoordinator: ObservableObject {
     /// OPENS its answer, the player line NAMES it; both call this, so the
     /// line can never promise something the end would not play.
     func resolveAdvance(after finishedId: String, natural: Bool = true) -> LibraryItem? {
+        #if DEBUG
+        _testAdvanceQuestions += 1
+        #endif
         let inputs = advanceInputs()
         let queueIds = inputs.queueIds
         let contextIds = inputs.contextIds
@@ -1214,8 +1250,8 @@ final class PlayerCoordinator: ObservableObject {
     private func advanceInputs() -> (queueIds: [String], contextIds: [String], offline: Bool,
                                      isPlayable: (String) -> Bool, resolves: (String) -> Bool,
                                      item: (String) -> LibraryItem?) {
-        let offline = !NetworkMonitor.shared.isConnected
-        let session = self.session
+        let offline = !isOnline()
+        let bookChapters = self.bookChapters
         let downloads = DownloadManager.shared
         return (orders.shownIds, context.shownIds, offline,
                 // A stream that failed before it played is passed for the process.
@@ -1229,8 +1265,8 @@ final class PlayerCoordinator: ObservableObject {
                 { id in
                     let bookId = ItemNamespace.bookOrSelf(id)
                     guard self.known(bookId) != nil else { return false }
-                    return ChapterEntryRules.resolves(id, bookChapters: session.bookChapters.chapters(of: bookId) ?? [],
-                                                      bookPosition: session.bookChapters.position(of: bookId))
+                    return ChapterEntryRules.resolves(id, bookChapters: bookChapters.chapters(of: bookId) ?? [],
+                                                      bookPosition: bookChapters.position(of: bookId))
                 },
                 { self.known($0) })
     }
@@ -1337,6 +1373,12 @@ final class PlayerCoordinator: ObservableObject {
         await restoreLastSession(from: library.entries)
     }
 
+    #if DEBUG
+    /// Witness only: answers a title in place of the chain below, and may
+    /// let another title in while it does.
+    var _testStandbyAnswer: (@MainActor (String) async -> LibraryItem?)?
+    #endif
+
     /// The standby pointer's resolution chain, shared by the start restore,
     /// the live refresh, the play on a foreign claim and the door that
     /// continues listening (`resume`). Every exit writes one line: what was
@@ -1344,6 +1386,9 @@ final class PlayerCoordinator: ObservableObject {
     func resolveStandbyItem(_ lastId: String,
                             entries: [LibraryEntry] = [],
                             allowsShowNewest: Bool) async -> LibraryItem? {
+        #if DEBUG
+        if let _testStandbyAnswer { return await _testStandbyAnswer(lastId) }
+        #endif
         // Podcast episodes resolve through the subscriptions' episode index,
         // which loads asynchronously at startup. Wait for it, otherwise a
         // cold-start restore of a podcast episode races the disk load.
@@ -1377,14 +1422,8 @@ final class PlayerCoordinator: ObservableObject {
         // The show is followed here, the episode not fetched yet (the other
         // device refreshed first): one fetch of that feed names it.
         var fetched: LibraryItem?
-        if let url = PodcastFeedAddress.requestURL(show.feedURL),
-           let fresh = await PodcastSubscriptions.fetchAndParse(feedURL: url) {
-            fetched = fresh.episodes.first(where: { $0.guid == lastId }).map { podcastLibraryItem(show: fresh, episode: $0) }
-            // What the fetch found goes into the stock the resolver reads,
-            // so the open that follows asks the network no second time.
-            // Measured: the ladder found the episode, the resolver did not,
-            // and the iPad showed an error for an episode it had in hand.
-            if fetched != nil { await subscriptions.absorb(fresh, showId: showId) }
+        if let url = PodcastFeedAddress.requestURL(show.feedURL) {
+            fetched = await Self.fetchedEpisode(lastId, showId: showId, from: url, into: subscriptions)
         }
         // Not in the feed: the show's older episodes, the same way the
         // person's "load more" goes, before anything is called missing.
@@ -1395,6 +1434,21 @@ final class PlayerCoordinator: ObservableObject {
         let items = show.episodes.map { podcastLibraryItem(show: show, episode: $0) }
         let newest = items.max(by: { ($0.addedAt ?? 0) < ($1.addedAt ?? 0) })
         return Self.standbyTail(fetched: fetched, showNewest: newest, allowsShowNewest: allowsShowNewest)
+    }
+
+    /// The episode as one fetch of its show's feed names it; nil when the
+    /// feed does not. `fetch` is a seam for the witness.
+    static func fetchedEpisode(_ episodeId: String, showId: String, from url: URL, into subscriptions: PodcastSubscriptions,
+                               fetch: (URL) async -> PodcastShow? = { await PodcastSubscriptions.fetchAndParse(feedURL: $0) })
+        async -> LibraryItem? {
+        guard let fresh = await fetch(url) else { return nil }
+        let fetched = fresh.episodes.first(where: { $0.guid == episodeId }).map { podcastLibraryItem(show: fresh, episode: $0) }
+        // What the fetch found goes into the stock the resolver reads,
+        // so the open that follows asks the network no second time.
+        // Measured: the ladder found the episode, the resolver did not,
+        // and the iPad showed an error for an episode it had in hand.
+        if fetched != nil { await subscriptions.absorb(fresh, showId: showId) }
+        return fetched
     }
 
     /// The tail of the ladder, pure. The fetched episode is the episode. A
@@ -1463,7 +1517,7 @@ final class PlayerCoordinator: ObservableObject {
         let stored = AppStorageKeys.lastPlayedItemIdValue
         let held = activeItem?.id
         // Unknown stamps are not a missing stamp: the standby stays as it is.
-        guard let stamps = UserChoiceCloudSync.shared.localStamps() else {
+        guard let stamps = choiceStamps() else {
             Logger.player.notice("STANDBY kept: the stamps of the choices are not read")
             return
         }
@@ -1503,6 +1557,10 @@ final class PlayerCoordinator: ObservableObject {
             }
         }
     }
+
+    /// The stamps of the choices, nil while they are not read; a witness
+    /// hands in its own.
+    var choiceStamps: () -> [String: Double]? = { UserChoiceCloudSync.shared.localStamps() }
 
     /// What the mirror does, pure. `stored` is the adopted pointer, `held`
     /// the session on the mini player.
@@ -1647,7 +1705,7 @@ final class PlayerCoordinator: ObservableObject {
         if let opening = openGate.openingItemId, owns(opening) {
             openGate.withdraw()
             isLoading = false
-            Logger.player.notice("OPEN withdrawn: its server left, item=\(opening, privacy: .private(mask: .hash))")
+            saysWithdrawn(opening)
         }
         guard let id = activeItem?.id ?? viewModel?.item?.id, owns(id) else { return }
         if replaced { viewModel?.accountReplaced = true }

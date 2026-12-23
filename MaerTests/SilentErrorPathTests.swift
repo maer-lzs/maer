@@ -8,79 +8,90 @@ import Foundation
 import Testing
 @testable import Maer
 
-/// The silent error paths the October reviews named: each `try?` there
-/// says what failed in a line, or carries its reason at the spot
-/// ("bearable, because …"), and each fallback that returned without a
-/// word says why it falls back. The counts are what stays in each file.
+/// The silent error paths: each `try?` in the named files says what failed
+/// in a line, or carries its reason at the spot ("bearable, because …"), and
+/// each fallback says why it falls back. The counts are what stays in each
+/// file. The fallbacks that end in a `catch` are held over the whole tree by
+/// `SilentCatchFenceTests` in `tools/fences`.
+@MainActor
 struct SilentErrorPathTests {
-    /// Unreasoned `try?` per file once the named spots speak: the count
-    /// before, less the spots of the reviews.
-    // STOCK WITHOUT SINGLE REASONS: the count each file keeps once the spots of
-    // the reviews speak; the reason of a single `try?` belongs at the spot.
-    static let after: [String: Int] = [
-        "LiveActivityWidget/ContinueListeningWidget.swift": 0,
-        "Sources/Models/PocketCastsAPI.swift": 0,
-        "Sources/Models/WidgetShared.swift": 5,
-        "Sources/Models/SubsonicModels.swift": 4,
-        "Sources/Networking/DownloadManager.swift": 15,
-        "Sources/Networking/JellyfinClient.swift": 5,
-        "Sources/Networking/GPodderSync.swift": 0,
-        "Sources/Networking/PodcastRefreshService.swift": 0,
-        "Sources/Networking/UserChoiceCloudSync.swift": 1,
-        "Sources/Networking/ResolutionCacheStore.swift": 2,
-        "Sources/Providers/CatalogShuffle.swift": 0,
-        "Sources/Providers/PodcastRecommendationsStore.swift": 2,
-        "Sources/Storage/SQLiteConnection.swift": 0,
-        "Sources/ViewModels/SearchDoor.swift": 0,
-        "Sources/Views/PlayQueueView.swift": 0,
-        "Sources/Views/Music/Lyrics.swift": 4,
-        "Sources/Views/Radio/RadioStationDetailView.swift": 0,
-        "Sources/Views/Radio/RadioComponents.swift": 0,
-        "Sources/Providers/RSSProvider.swift": 0,
-        "Sources/Providers/LibriVoxImporter.swift": 7,
-    ]
-
-    private func source(_ path: String) throws -> String {
-        try SourceTree.text(SourceTree.root.appendingPathComponent(path))
+    @Test("a file that cannot take its right ending is played under the old one, and a line says so")
+    func aRenameThatFailedSpeaks() throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let file = try own.write(Data("fLaC0000".utf8), to: "track.m4b")
+        try FileManager.default.setAttributes([.posixPermissions: 0o500], ofItemAtPath: own.url.path)
+        defer { try? FileManager.default.setAttributes([.posixPermissions: 0o700], ofItemAtPath: own.url.path) }
+        let since = Date()
+        #expect(DownloadManager.repairedAudioURL(file) == file)
+        #expect(try AppLogLines.library(since: since, prefix: "DOWNLOADS file kept under its old ending").isEmpty == false)
     }
 
-    @Test("each named try? says what failed or carries its reason", .needsTheSources)
-    func theNamedTriesSpeak() throws {
-        var found: [String: Int] = [:]
-        for file in Self.after.keys {
-            found[file] = HTTPDoorFenceTests.unreasonedTryLines(in: try source(file))
+    // The lines of the renamed file, the start rows and the round name
+    // nothing of their case, so a neighbour's line may stand in the log too,
+    // and the line of the feed episodes goes to another category: that each
+    // fallback writes its own is held by `SurfacePlaceFenceTests` in
+    // `tools/fences`.
+
+    @Test("start rows of another shape fall back to none, and a line says so")
+    func aSeedOfAnotherShapeSpeaks() async throws {
+        let server = try await LoopbackServer.start { _ in .answer(.json(#"{"shelves": "none"}"#)) }
+        defer { server.stop() }
+        let since = Date()
+        let seed = try await APIClient(baseURL: server.url(), token: "token").fetchLibrarySeed(libraryId: "lib")
+        #expect(seed.continueListening.isEmpty && seed.recentlyAdded.isEmpty)
+        let said = try AppLogLines.library(since: since, prefix: "LIBRARY start rows of another shape")
+        #expect(!said.isEmpty)
+    }
+
+    @Test("feed episodes of another shape give none, and those of the right one are read")
+    func feedEpisodesOfAnotherShape() async throws {
+        let server = try await LoopbackServer.start { _ in .answer(.json(#"{"podcast": {"episodes": [{"title": "Apple"}]}}"#)) }
+        defer { server.stop() }
+        let client = APIClient(baseURL: server.url(), token: "token")
+        #expect(try await client.fetchFeedEpisodes(rssFeed: "https://feeds.example/a").count == 1)
+        server.reply { _ in .answer(.json(#"{"episodes": []}"#)) }
+        #expect(try await client.fetchFeedEpisodes(rssFeed: "https://feeds.example/a").isEmpty)
+    }
+
+    @Test("a round without a feed key and without a code writes nothing, and a line says so")
+    func aRoundWithoutAKeySpeaks() async throws {
+        let transport = MaerSyncCarrierTests.FakeTransport()
+        let keychain = FeedKeySealingTests.Keychain(code: nil, feed: nil, mine: ["a": FeedKeySealingTests.entry("anna", at: 1000)])
+        let (session, runner, defaults, suite) = FeedKeySealingTests.device("dev-bare", transport, keychain)
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let since = Date()
+        runner.start(session: session, by: "witness")
+        await session.refresh(by: "witness")
+        await runner.settled()
+        _ = await runner.noteLocalChange(by: "witness")
+        #expect(FeedKeySealingTests.envelopes(transport).isEmpty, "credentials went out unsealed or sealed with nothing")
+        let said = try AppLogLines.library(since: since, prefix: "FEEDAUTH round ends")
+        #expect(!said.isEmpty)
+    }
+
+    @Test("a saved episode is asked for twelve times; one that never appears is said, one that does ends the asking")
+    func aSaveThatNeverAppearsSpeaks() async throws {
+        var asked = 0, pauses = 0
+        let since = Date()
+        let never = await PodcastServerSave.awaitedEpisode(pause: { pauses += 1 }) { asked += 1; return nil }
+        #expect(never == nil && asked == 12 && pauses == 12)
+        let said = try AppLogLines.library(since: since, prefix: "PODCAST server save: the episode did not appear")
+        #expect(!said.isEmpty)
+        asked = 0
+        let found = await PodcastServerSave.awaitedEpisode(pause: {}) { asked += 1; return asked == 3 ? "abspod:s:e" : nil }
+        #expect(found == "abspod:s:e" && asked == 3)
+    }
+
+    @Test("the lookup of a missing station that failed says its cause")
+    func aFailedLookupSpeaks() async throws {
+        let since = Date()
+        let resolution = await RadioCoreResolve.resolveWithLookups(core: ["Nowhere FM"], pool: [], countryCode: nil) { _ in
+            throw NSError(domain: "lookup", code: 482_133)
         }
-        let drift = found.filter { Self.after[$0.key] != $0.value }.sorted { $0.key < $1.key }
-        #expect(found == Self.after, "try? without a word or a reason, against the count that stays: \(drift)")
-    }
-
-    /// The stretch of `text` from `start` to the first `end` after it.
-    private func stretch(_ text: String, from start: String, to end: String) throws -> Substring {
-        let at = try #require(text.range(of: start), "missing: \(start)")
-        let stop = try #require(text[at.upperBound...].range(of: end), "missing after \(start): \(end)")
-        return text[at.lowerBound..<stop.upperBound]
-    }
-
-    @Test("each named fallback says why it falls back", .needsTheSources)
-    func theFallbacksSpeak() throws {
-        let download = try source("Sources/Networking/DownloadManager.swift")
-        #expect(try stretch(download, from: "try FileManager.default.moveItem(at: url, to: target)", to: "return url").contains("Logger."),
-                "a rename that failed keeps the old address without a word")
-        let api = try source("Sources/Networking/APIClient.swift")
-        #expect(try stretch(api, from: "func fetchLibrarySeed(libraryId: String)", to: "return LibrarySeed()").contains("Logger."),
-                "the start rows fall back to none without a word")
-        #expect(try stretch(api, from: "func fetchFeedEpisodes(rssFeed: String)", to: "return []").contains("Logger."),
-                "an answer of another shape gives no episodes without a word")
-        let feedAuth = try source("Sources/Networking/FeedAuthSync.swift")
-        #expect(try stretch(feedAuth, from: "guard feed != nil || code != nil else {", to: "return").contains("Logger."),
-                "the round ends without a feed key and a code without a word")
-        let save = try source("Sources/Networking/PodcastServerSave.swift")
-        #expect(try stretch(save, from: "for _ in 0..<12 {", to: "\n    }\n").contains("Logger.library.notice(\"PODCAST server save"),
-                "the handover ends after twelve tries without a word")
-        // The lookups of the national and the world core run in one place.
-        let core = try source("Sources/Models/RadioCoreResolve.swift")
-        #expect(try stretch(core, from: "lookupQueries(missName, countryCode: countryCode)", to: "continue").contains("Logger."),
-                "the lookup of a missing station swallows its cause")
+        #expect(resolution.stations.isEmpty)
+        let said = try AppLogLines.library(since: since, prefix: "RADIO lookup of a missing station failed: lookup=482133")
+        #expect(!said.isEmpty)
     }
 }
 #endif

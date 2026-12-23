@@ -25,22 +25,9 @@ struct RadioLogoCacheTests {
                 == .store(logo, commonsFile: "A.png"))
     }
 
-    /// The chain asks the rule and books in one place only, so a second
-    /// write (a failure booked after all) or a switch past the rule shows.
-    @Test("the logo chain books only through the rule, in one place", .needsTheSources)
-    func theChainBooksThroughTheRuleOnly() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/RadioLogoService.swift"),
-            encoding: .utf8))
-        #expect(code.contains("switch Self.booking(outcome)"), "the chain decides past the rule")
-        let writes = code.components(separatedBy: "persistResult(stationID:").count - 1
-        #expect(writes == 2, "one declaration and one booking call, found \(writes - 1) calls")
-    }
-
-    /// The decided case, as numbers: DLF Kultur's P154 logo measures 960×110.
-    /// At the portrait default width of 400 the render's short side lands at
-    /// ~46 px. The gate would reject the very source the decision made
-    /// primary. At 800 it clears the 64 px gate with room.
+    /// A wide word mark as numbers: DLF Kultur's logo measures 960×110. At
+    /// the portrait width of 400 the render's short side lands at 46 px and
+    /// the gate rejects it; at the width the logos ask it clears the gate.
     @Test("the requested width keeps wide wordmark logos above the gate")
     func requestedWidthClearsTheGate() {
         func shortSide(renderWidth: Int, logoW: Double, logoH: Double) -> Int {
@@ -48,11 +35,12 @@ struct RadioLogoCacheTests {
         }
         #expect(!RadioFaviconGate.acceptable(
             pixelWidth: 400, pixelHeight: shortSide(renderWidth: 400, logoW: 960, logoH: 110)))
+        let asked = RadioLogoService.commonsWidth
         #expect(RadioFaviconGate.acceptable(
-            pixelWidth: 800, pixelHeight: shortSide(renderWidth: 800, logoW: 960, logoH: 110)))
-        // And the requested width is actually 800. The URL carries it.
-        let url = ArtistPortraitLookup.commonsThumbURL(fileName: "X.svg", width: 800)
-        #expect(url?.query?.contains("width=800") == true)
+            pixelWidth: asked, pixelHeight: shortSide(renderWidth: asked, logoW: 960, logoH: 110)))
+        // The address carries the width.
+        let url = ArtistPortraitLookup.commonsThumbURL(fileName: "X.svg", width: asked)
+        #expect(url?.query?.contains("width=\(asked)") == true)
     }
 }
 #endif
@@ -106,7 +94,8 @@ struct RadioLogoGateVersioningTests {
 
 struct RadioLogoDataTests {
     @Test("the table carries FILE NAMES, never finished URLs")
-    func storesFileNamesOnly() {
+    func storesFileNamesOnly() throws {
+        try #require(!RadioLogoData.commonsFiles.isEmpty, "the table is empty: the loop below would prove nothing")
         // No entry is a URL; a URL would bake the width in again.
         for (_, file) in RadioLogoData.commonsFiles {
             #expect(!file.contains("http"))
@@ -121,14 +110,14 @@ struct RadioLogoDataTests {
         // for them.
         let hits = ["SWR3", "WDR 2", "Ö3", "1LIVE"]
             .compactMap { RadioLogoData.commonsFile(forName: $0) }
-        #expect(hits.count >= 3, "die Kern-Koepfe sollten in den Daten stehen")
+        #expect(hits.count >= 3, "the heads of the core families are missing from the table")
         #expect(RadioLogoData.commonsFile(forName: "Ein Sender ohne Eintrag") == nil)
     }
 
     /// Family stage of the table: a variant name carries the family
     /// head's mark. Measured 12/122 initial-showing core stations covered,
     /// 0 false heads. The guards ARE the test surface.
-    @Test("Familienkopf deckt Varianten; eigener Eintrag gewinnt; Wortgrenze hart")
+    @Test("the head of a family covers its variants; an entry of its own wins; only at a word boundary")
     func familyHeadCoversVariants() {
         // The variant has no own entry. The family mark answers. The fence
         // rides on a family whose mark is an SVG and scales; a 256×37 raster
@@ -212,7 +201,7 @@ struct RadioLogoBundesligaTests {
                      "Fußball-Bundesliga 2: Spiel 1",
                      "Fußball-Bundesliga 2: Konferenz"] {
             #expect(RadioLogoService.curatedFile(forName: name) == expected,
-                    "\(name) muss das Bundesliga-Logo erben")
+                    "\(name) does not inherit the Bundesliga logo")
         }
     }
 
@@ -233,7 +222,7 @@ struct RadioLogoBundesligaTests {
     func theEntryCannotBeAGateCorpse() {
         let file = RadioLogoData.commonsFile(forName: "Fußball-Bundesliga")
         #expect(file?.lowercased().hasSuffix(".svg") == true,
-                "Raster muesste am width-800-Render gemessen werden — SVG ist die Zusage")
+                "a raster can fall at the gate; only an SVG renders at every width")
     }
 }
 
@@ -309,24 +298,15 @@ struct RadioLogoRefusalTests {
         }
     }
 
-    @Test("over the carrier: a 404 books a no, a 429 and a 500 book nothing")
-    @MainActor func aRefusalLeavesNoNegativeMemo() async {
-        let suite = "radio-logo-refusal-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer { defaults.removePersistentDomain(forName: suite) }
-        // The chain switch is a global default: set it, then put it back.
-        let key = AppStorageKeys.radioLogoChainEnabled
-        let was = UserDefaults.standard.object(forKey: key)
-        UserDefaults.standard.set(true, forKey: key)
-        defer {
-            if let was { UserDefaults.standard.set(was, forKey: key) }
-            else { UserDefaults.standard.removeObject(forKey: key) }
-        }
+    @Test("over the carrier: a 404 books a no, a 429 and a 500 book nothing", .ownStores)
+    @MainActor func aRefusalLeavesNoNegativeMemo() async throws {
+        let defaults = try #require(OwnStores.current).defaults
+        try #require(AppStorageKeys.radioLogoChainEnabledValue, "the precondition: the chain is switched on")
 
         func run(status: Int, station: String,
                  homepage: String? = "https://www.radio.test/") async -> (booked: Bool, asked: Int) {
             let host = Host(status: status)
-            let service = RadioLogoService(wire: { await host.answer($0) }, suite: suite)
+            let service = RadioLogoService(wire: { await host.answer($0) })
             // A one-word name the curated table does not know, with a
             // homepage, so every stage runs and a clean no is one.
             _ = await service.logoURL(stationID: station, name: "Zzzunknownwave", homepage: homepage, stream: nil)
@@ -352,12 +332,26 @@ struct RadioLogoRefusalTests {
         #expect(!unaddressed.booked, "a run without an address booked a no")
     }
 
-    /// The family probe measures nothing when the catalog answers nothing
-    /// readable; it says so loudly instead of passing with a count of zero.
-    @Test("Fence: the family probe stops without stations instead of passing", .needsTheTests)
-    @MainActor func theFamilyProbeNeedsStations() throws {
-        let probe = try FetchAnswerTests.squeezedSource("MaerTests/RadioLogoAuditProbe.swift")
-        #expect(probe.contains("try #require(!stations.isEmpty,"), "an unreadable catalog leaves the probe green")
+    @Test("over the carrier: a logo the chain finds is kept for good and answers the next look without a question; with the switch off nothing is asked", .ownStores)
+    @MainActor func aFoundLogoIsKept() async throws {
+        let stores = try #require(OwnStores.current)
+        let html = #"<html><head><link rel="apple-touch-icon" sizes="512x512" href="https://file.radio.test/icon.png"></head></html>"#
+        let site = Site(page: 200, root: 200, rootHTML: html, icon: png(side: 512))
+        func look() async -> URL? {
+            await RadioLogoService(wire: { await site.answer($0) })
+                .logoURL(stationID: "found", name: "Zzzunknownwave", homepage: "https://www.radio.test/", stream: nil)
+        }
+        stores.defaults.set(false, forKey: AppStorageKeys.radioLogoChainEnabled)
+        #expect(await look() == nil)
+        #expect(await site.asked.isEmpty, "the chain ran with its switch off")
+        stores.defaults.set(true, forKey: AppStorageKeys.radioLogoChainEnabled)
+        #expect(await look()?.absoluteString == "https://file.radio.test/icon.png")
+        let entry = try #require(Artwork.Memo.entries(prefix: "radio|", defaults: stores.defaults)["found"], "the found logo was not kept")
+        #expect(entry.value == "https://file.radio.test/icon.png" && entry.until == nil, "kept as \(entry)")
+        // A new service on the same store, as after a restart of the app.
+        let asked = await site.asked.count
+        #expect(await look()?.absoluteString == "https://file.radio.test/icon.png")
+        #expect(await site.asked.count == asked, "a kept logo asked the net again")
     }
 
     @Test("a run without homepage and stream writes down nothing and says so")
@@ -369,30 +363,26 @@ struct RadioLogoRefusalTests {
         #expect(said == "OHNE ADRESSE (Homepage und Stream fehlen)", "\(said)")
     }
 
-    @Test("two tiles of one station that stand at once run one chain")
-    @MainActor func twoTilesOfOneStationRunOneChain() async {
-        let key = AppStorageKeys.radioLogoChainEnabled
-        let was = UserDefaults.standard.object(forKey: key)
-        UserDefaults.standard.set(true, forKey: key)
-        defer {
-            if let was { UserDefaults.standard.set(was, forKey: key) }
-            else { UserDefaults.standard.removeObject(forKey: key) }
-        }
-        func service(_ host: Host) -> RadioLogoService {
-            RadioLogoService(wire: { await host.answer($0) }, suite: "radio-logo-twice-\(UUID().uuidString)")
-        }
-        // One tile alone: what one chain asks.
+    @Test("two tiles of one station that stand at once run one chain", .ownStores)
+    @MainActor func twoTilesOfOneStationRunOneChain() async throws {
+        try #require(AppStorageKeys.radioLogoChainEnabledValue, "the precondition: the chain is switched on")
+        // One tile alone, outside any stay: what one chain asks. Without an
+        // address nothing is booked, so the second leg asks for itself.
         let alone = Host(status: 404)
-        let one = service(alone)
-        _ = await TileDwell.standing { await one.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: nil, stream: nil) }
+        let one = RadioLogoService(wire: { await alone.answer($0) })
+        _ = await one.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: nil, stream: nil)
         let once = await alone.asked
-        #expect(once > 0, "the precondition: the chain asks the host")
-        // Two tiles of the same station, standing at the same time.
+        try #require(once > 0, "the precondition: the chain asks the host")
+        // Two tiles of the same station that appeared together and have
+        // nearly stood their moment: both wait out the rest of it at once.
         let both = Host(status: 404)
-        let shared = service(both)
-        async let first = TileDwell.standing { await shared.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: nil, stream: nil) }
-        async let second = TileDwell.standing { await shared.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: nil, stream: nil) }
-        _ = await (first, second)
+        let shared = RadioLogoService(wire: { await both.answer($0) })
+        let stay = TileDwell.Stay(began: ContinuousClock.now - TileDwell.lookup + .milliseconds(100))
+        await TileDwell.$stay.withValue(stay) {
+            async let first = shared.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: nil, stream: nil)
+            async let second = shared.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: nil, stream: nil)
+            _ = await (first, second)
+        }
         let asked = await both.asked
         #expect(asked == once, "two tiles ran two chains: \(asked) questions, one chain asks \(once)")
     }

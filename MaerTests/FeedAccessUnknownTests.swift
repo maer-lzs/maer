@@ -97,7 +97,7 @@ struct FeedAccessUnknownTests {
         func coverURL(forItemId itemId: String) -> URL? { nil }
         func streamURL(forContentPath contentPath: String) -> URL? {
             addressesAsked += 1
-            return givesAddresses ? URL(string: "http://127.0.0.1:1/\(contentPath)") : nil
+            return givesAddresses ? URL(string: DeadTrack.address(contentPath)) : nil
         }
         func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
         func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
@@ -166,20 +166,6 @@ struct FeedAccessUnknownTests {
         await failed.load(item: detail)
         #expect(Self.cannotPlaySentence(failed) == String(localized: "Audiobook could not be loaded."),
                 "another failure keeps its sentence")
-    }
-
-    /// A start without a track ends before the queue is built ("No playable
-    /// track found."), so no start reaches a queue that is not built today.
-    /// The fence keeps the mark of the queue before its first way out, so a
-    /// queue that is not built never answers with the mark of the one before.
-    @Test("the mark of the queue is dropped before its first exit", .needsTheSources)
-    func theQueueMarkFallsBeforeItsFirstWayOut() throws {
-        let file = try #require(ProjectFileIntegrityTests.sourceFiles().first { $0.lastPathComponent == "PlayerViewModel.swift" })
-        let source = SyncContractFenceTests.stripped(try SourceTree.text(file))
-        let start = try #require(source.range(of: "private func buildQueue(startingAtTrackIndex"))
-        let reset = try #require(source.range(of: "queueWaitedForSignIn = false", range: start.upperBound..<source.endIndex))
-        let firstGuard = try #require(source.range(of: "guard ", range: start.upperBound..<source.endIndex))
-        #expect(reset.lowerBound < firstGuard.lowerBound, "the mark of the queue before stays past its first way out")
     }
 
     @Test("a feed with an unreadable access is not asked without it")
@@ -273,93 +259,6 @@ struct FeedAccessUnknownTests {
         #expect(RoutinePlayback.snapshot(id, show: show, premium: false)?.coverURL == "https://cdn.example/cover.jpg")
     }
 
-    @Test("every reader of a feed's access reads it through the one place", .needsTheSources)
-    func everyReaderOfAFeedsSignInGoesThroughTheOnePlace() throws {
-        func code(_ relative: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(relative), encoding: .utf8))
-        }
-        let source = try code("Sources/Networking/PodcastFeedAuth.swift")
-        // The live item is read in one place only, through the seam.
-        let liveReads = source.split(separator: "\n").filter {
-            $0.contains("KeychainStore.read(forKey: key(") || $0.contains("KeychainStore.load(forKey: key(")
-        }
-        #expect(liveReads.count == 1 && liveReads.first?.contains("KeychainStore.read(forKey: key(feedKey))") == true,
-                "one read of the live item: \(liveReads)")
-        let credentials = try #require(source.range(of: "static func credentials(feedKey: String)"))
-        let body = String(source[credentials.lowerBound...].prefix(300))
-        #expect(body.contains("access(feedKey: feedKey)") && !body.contains("KeychainStore"),
-                "the credentials come from the three answers")
-        // No other file can name the live item to read it past the place.
-        var namers: [String] = []
-        var seen: Set<String> = []
-        for file in SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources"))
-        where file.pathExtension == "swift" && file.lastPathComponent != "PodcastFeedAuth.swift" {
-            seen.insert(file.lastPathComponent)
-            if try SourceTree.text(file).contains("\"feedAuth.") { namers.append(file.lastPathComponent) }
-        }
-        #expect(seen.contains("PodcastSubscriptions.swift") && seen.contains("FeedAuthSync.swift"),
-                "the readers of the access were among the files read")
-        #expect(namers.isEmpty, "the live item is named outside its place: \(namers)")
-        let subscriptions = try code("Sources/Providers/PodcastSubscriptions.swift")
-        // The feed's request is built in `feedRequest`, which `fetchOutcome` asks.
-        let fetch = try #require(subscriptions.range(of: "static func feedRequest(_ feedURL: URL, sendsAccess: Bool"))
-        let fetchBody = String(subscriptions[fetch.lowerBound...].prefix(1400))
-        #expect(fetchBody.contains("PodcastFeedAuth.access(feedKey:") && !fetchBody.contains("authHeader("),
-                "the fetch asks the three answers, not the header that reads unknown as none")
-    }
-
-    /// The files that answer the headers per title, each declaration with
-    /// the three answers.
-    static let headerAnswerers: [String: (count: Int, reason: String)] = [
-        "AudioProvider.swift": (4, "the requirement per title and per address, each with its default: the source's own headers, always known"),
-        "MusicUnion.swift": (2, "forwards both forms to the title's own source and returns its answer as it is"),
-        "ABSProvider.swift": (1, "per address: the token only to the server's own host"),
-        "ABSPodcastProvider.swift": (1, "per address: forwards to the server's client"),
-        "RSSProvider.swift": (2, "per title only whether the sign-in can be read; per address a feed's Basic auth through PodcastFeedAuth.streamHeaders"),
-    ]
-
-    /// The readers of a feed's sign-in outside its place that read an
-    /// unreadable one as none, each with why that is no request without it.
-    static let signInReaders: [String: (count: Int, reason: String)] = [
-        "PodcastSubscriptions.swift": (1, "the reason for a status after a fetch that went out, so its access was read"),
-        "PodcastSourceView.swift": (5, "adding a feed and its login sheet show and take over a stored login, and a feed with a login stays off the server's subscription, on screens only an unlocked device shows"),
-        "PremiumFeedsSection.swift": (1, "the class label of a managed feed, on a screen only an unlocked device shows"),
-        // PodcastShowView left on 07.12.2026: the remedy of a refused show
-        // reads the sign-in's three answers (`PodcastFeedAuth.access`).
-    ]
-
-    @Test("every answer of the headers carries the three answers, none folds them, every reader of the access is in the stock", .needsTheSources)
-    func everyHeaderAnswerKeepsTheUnknown() {
-        var answerers: [String: Int] = [:]
-        var twoAnswers: [String] = []
-        var folds: [String] = []
-        var readers: [String: Int] = [:]
-        var seen = false
-        for (file, text) in ProjectFileIntegrityTests.sourceTexts() {
-            if file == "DownloadManager.swift" { seen = true }
-            for line in SyncContractFenceTests.stripped(text).split(separator: "\n") {
-                if line.contains("func streamAuthHeaders(forItemId") {
-                    answerers[file, default: 0] += 1
-                    if !line.contains("-> [String: String]?") { twoAnswers.append("\(file): \(line)") }
-                }
-                // A `??` after the call, not one inside its argument.
-                if line.contains(#/streamAuthHeaders\(forItemId:[^)]*\)\s*\?\?/#) { folds.append("\(file): \(line)") }
-                if file != "PodcastFeedAuth.swift",
-                   line.contains("PodcastFeedAuth.credentials(") || line.contains("PodcastFeedAuth.signInHeld(") {
-                    readers[file, default: 0] += 1
-                }
-                if line.contains("authHeader(feedKey:") || line.contains("authHeader(forItemId:") {
-                    folds.append("\(file): \(line)")
-                }
-            }
-        }
-        #expect(seen, "the callers of the headers were among the files read")
-        #expect(answerers == Self.headerAnswerers.mapValues(\.count), "the answerers of the headers: \(answerers)")
-        #expect(twoAnswers.isEmpty, "an answer without the unknown: \(twoAnswers)")
-        #expect(folds.isEmpty, "the unknown is folded into none: \(folds)")
-        #expect(readers == Self.signInReaders.mapValues(\.count), "the readers of a feed's sign-in: \(readers)")
-    }
-
     @Test("a sign-in that cannot be read now is no missing one: the reason of a refused token feed and the class of its row")
     func anUnreadableSignInIsNoMissingOne() {
         let url = "https://premium.example/feed.xml?token=abc"
@@ -386,15 +285,6 @@ struct FeedAccessUnknownTests {
                                                     signIn: PodcastFeedAuth.signInHeld(feedKey: key)) == .accessRefused)
             #expect(PremiumFeedsSection.classLabel(url) == String(localized: "Token URL"))
         }
-    }
-
-    @Test("Fence: no caller folds the three answers of a feed's sign-in into yes or no", .needsTheSources)
-    func noCallerFoldsTheThreeAnswers() throws {
-        var found: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() where try SourceTree.text(file).contains("hasCredentials(feedKey:") {
-            found.append(file.lastPathComponent)
-        }
-        #expect(found == [], "folds the unknown into no: \(found)")
     }
 }
 #endif

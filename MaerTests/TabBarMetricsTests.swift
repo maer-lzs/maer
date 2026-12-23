@@ -45,25 +45,6 @@ import UIKit
         #expect(TabBarMetrics.Capsule.verticalPadding == 11)
     }
 
-    /// The fourth device crash of this class: the sizing
-    /// engine's off-main reach cannot be enumerated. Data-pure candidates
-    /// trapped, `nonisolated` candidates trapped (ObservationCenter reached a
-    /// live isolated reference no fix could name). The class is only dead
-    /// while the engine is unused, so the fence is a BAN with no allowlist:
-    /// `ViewThatFits(` does not appear in Sources at all. `MeasuredFits` /
-    /// `MeasuredLadder` are the replacements. They decide on the main
-    /// render path and need no off-main guarantee.
-    @Test(.needsTheSources) func viewThatFitsIsBannedRepoWide() throws {
-        let sources = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources")
-        for url in SourceTree.files(under: sources) where url.pathExtension == "swift" {
-            let text = try SourceTree.text(url)
-            #expect(!text.contains("ViewThatFits("),
-                    "\(url.lastPathComponent): ViewThatFits ist nach vier Geraete-Crashes verboten (e111072) — MeasuredFits/MeasuredLadder nehmen")
-        }
-    }
-
 }
 
 #endif

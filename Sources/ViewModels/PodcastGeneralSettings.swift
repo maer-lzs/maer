@@ -111,6 +111,14 @@ enum PodcastGeneralField: String, CaseIterable, Identifiable {
         }
     }
 
+    /// A pick in the show's sheet: its own value, or nil to follow all shows
+    /// again. False when it is the stored value, which writes nothing.
+    func choose(_ raw: String?, showId: String) -> Bool {
+        guard raw != stored(showId) else { return false }
+        if let raw { setOwn(raw, showId: showId) } else { clear(showId) }
+        return true
+    }
+
     /// The show follows the general value again.
     func clear(_ showId: String) {
         switch self {

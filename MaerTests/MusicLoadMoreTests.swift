@@ -9,30 +9,33 @@ import Foundation
 @testable import Maer
 
 /// A page of the music tab whose next page failed says so under what it
-/// shows, with a way to try again, as the albums do; the failure is no
-/// longer the page's sentence only while the page is empty.
+/// shows, with a way to try again, as the albums do; the failure is the
+/// page's sentence only while the page is empty.
+@MainActor
 struct MusicLoadMoreTests {
-    @Test("the songs, a genre and the Jamendo shelf say a failed next page under what they show", .needsTheSources)
-    @MainActor func aFailedNextPageIsSaid() throws {
-        let pages = try FetchAnswerTests.squeezedSource("Sources/Views/Music/MusicLibraryPages.swift")
-        #expect(pages.contains("if errorText != nil && !songs.isEmpty { LoadFailedView(form: .line, sentence: \"Could not load more.\")"),
-                "the songs page says nothing when its next page fails")
-        #expect(pages.contains("if failure != nil && !(albums.isEmpty && songs.isEmpty) { LoadFailedView(form: .line, sentence: \"Could not load more.\")"),
-                "a genre page says nothing when its next page fails")
-        #expect(pages.contains("} else if !items.isEmpty && loadFailed { LoadFailedView(form: .line, sentence: \"Could not load more.\")"),
-                "the Jamendo shelf drops its trigger without a word")
+    /// That the songs, a genre, the Jamendo shelf and the old records ask
+    /// this one rule is held by the fence `everyDecisionIsAsked`.
+    @Test("a failed next page is said under what the page shows, on an empty page the failure is the page's own")
+    func aFailedNextPageIsSaid() {
+        #expect(LoadFailedView.saysNextPage(failed: true, showsNothing: false), "a page says nothing when its next page fails")
+        #expect(!LoadFailedView.saysNextPage(failed: true, showsNothing: true), "an empty page says its failure twice")
+        #expect(!LoadFailedView.saysNextPage(failed: false, showsNothing: false))
+        #expect(!LoadFailedView.saysNextPage(failed: false, showsNothing: true))
     }
 
     /// The old records ask only for the shelves still missing: a shelf that
-    /// failed or that a cancel cut off comes at the next visit, and a failed
-    /// shelf beside loaded ones is said with a way to try again.
-    @Test("the old records load the missing shelves and say a failed one beside loaded ones", .needsTheSources)
-    @MainActor func theOldRecordsLoadWhatIsMissing() throws {
-        let page = try FetchAnswerTests.squeezedSource("Sources/Views/Music/ArchiveMusicPages.swift")
-        #expect(!page.contains("guard rows.isEmpty else { return }"), "one loaded shelf keeps the rest from ever loading")
-        #expect(page.contains(".filter { rows[$0.key] == nil }"), "the shelves still missing are not asked again")
-        #expect(page.contains("if loadFailed && !rows.values.allSatisfy(\\.isEmpty) { LoadFailedView(form: .line, sentence: \"Could not load more.\")"),
-                "a failed shelf beside loaded ones says nothing")
+    /// failed or that a cancel cut off comes at the next visit.
+    @Test("the old records ask for the missing shelves, the popular row among them, and for no loaded one again")
+    func theOldRecordsLoadWhatIsMissing() throws {
+        let all = ShellacShelvesPage.missing(in: [:]).map(\.key)
+        #expect(all == [ArchiveMusicCatalog.shellacAll.key] + ArchiveMusicCatalog.shellacShelves.map(\.key))
+        try #require(all.count > 2, "the precondition: several shelves")
+        // One loaded, one answered with nothing: both are answers.
+        let answered = [all[1]: [LibraryItem(id: "lva:a", media: nil, addedAt: nil)], all[2]: []]
+        #expect(ShellacShelvesPage.missing(in: answered).map(\.key) == all.filter { answered[$0] == nil },
+                "one loaded shelf keeps the rest from loading, or is asked again")
+        let complete = Dictionary(all.map { ($0, [LibraryItem]()) }, uniquingKeysWith: { first, _ in first })
+        #expect(ShellacShelvesPage.missing(in: complete).isEmpty)
     }
 }
 #endif

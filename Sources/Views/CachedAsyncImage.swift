@@ -125,15 +125,29 @@ struct CachedAsyncImage<Content: View, Placeholder: View>: View {
         loadAttempt = attempt
         let thumbnail = useThumbnail ? (thumbnailMaxPixel ?? ImageCache.defaultThumbnailPixel) : nil
         let answer = await Artwork.image(for: url, thumbnail: thumbnail, attempt: attempt)
-        // The address changed while the door answered: `.task(id:)` cancelled
-        // this load, and its answer belongs to the PREVIOUS address. Written
-        // anyway, it put one show's cover on another's episode.
-        guard !Task.isCancelled else { return }
-        guard let answer else {
-            loadPot = AbsentCovers.contains(url) ? "memo" : ""
-            return
+        switch CoverLanding.of(answer, isCancelled: Task.isCancelled, isAbsent: AbsentCovers.contains(url)) {
+        case .left: return
+        case .missing(let pot): loadPot = pot
+        case .shown(let picture):
+            uiImage = picture.image
+            loadPot = picture.pot
         }
-        uiImage = answer.image
-        loadPot = answer.pot
+    }
+}
+
+/// What a finished load may write into its view.
+enum CoverLanding {
+    /// Nothing: the address changed while the door answered. `.task(id:)`
+    /// cancelled this load, and its answer belongs to the PREVIOUS address.
+    /// Written anyway, it put one show's cover on another's episode.
+    case left
+    /// No picture, and the pot that says so.
+    case missing(pot: String)
+    case shown(Artwork.Answer)
+
+    static func of(_ answer: Artwork.Answer?, isCancelled: Bool, isAbsent: @autoclosure () -> Bool) -> CoverLanding {
+        guard !isCancelled else { return .left }
+        guard let answer else { return .missing(pot: isAbsent() ? "memo" : "") }
+        return .shown(answer)
     }
 }

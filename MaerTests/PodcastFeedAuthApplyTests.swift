@@ -78,13 +78,6 @@ struct PodcastFeedAuthApplyTests {
         #expect(stamps(defaults)["feed-c"] == 1_600_000_000_000, "the login put back is stamped as written now")
     }
 
-    @Test("Fence: the add button puts a login back with the moment it had", .needsTheSources)
-    func theButtonPutsBackWithTheMoment() throws {
-        let page = try FetchAnswerTests.squeezedSource("Sources/Views/PodcastSourceView.swift")
-        #expect(page.contains("PodcastFeedAuth.moment(feedKey: feedKey)") && page.contains("PodcastFeedAuth.putBack("),
-                "a login put back is stamped as written now")
-    }
-
     @Test("a stamp store that does not read is set aside before the next stamp")
     func anUnreadableStampStoreIsSetAside() {
         let (defaults, name) = suite()

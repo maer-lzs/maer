@@ -18,10 +18,10 @@ import Foundation
 /// holds the source already, so the player writes no stand with its access.
 enum ServerLeaving {
     static func forget(_ owns: (String) -> Bool, covers: ImageCache.ServerImageKind, allRows: Bool = false,
-                       replaced: Bool = false, player: PlayerCoordinator? = nil) async {
+                       replaced: Bool = false, player: PlayerCoordinator? = nil, downloads: DownloadManager? = nil) async {
         (player ?? AppSession.shared.playerCoordinator).endPlayback(ownedBy: owns, replaced: replaced)
         await ContinueRowsWriter.forgetServer(owns, allRows: allRows)
         Artwork.forgetServerCovers(of: covers)
-        DownloadManager.shared.forgetHeld(ownedBy: owns)
+        (downloads ?? DownloadManager.shared).forgetHeld(ownedBy: owns)
     }
 }

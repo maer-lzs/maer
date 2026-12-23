@@ -4,24 +4,28 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 #if canImport(Testing)
-import Foundation
+import SwiftUI
 import Testing
 @testable import Maer
 
 /// The two marks that say something went wrong share one colour, from one
 /// place: a download that failed and a feed that refused access.
+@MainActor
 struct FailedMarkToneTests {
-    @Test("Fence: the failed download and the refused feed both wear GlyphTone.alert, and no mark names the colour itself", .needsTheSources)
+    /// The colour that fills most of a drawn mark.
+    private func fill(_ mark: some View) throws -> DrawnSurface.Pixels.Colour {
+        let drawn = try DrawnSurface.pixels(mark, scale: 2)
+        let solid = drawn.all.filter { $0.alpha == 255 && $0.spread > 60 }
+        let counted = Dictionary(grouping: solid) { [$0.red, $0.green, $0.blue] }
+        return try #require(counted.values.max { $0.count < $1.count }?.first, "the mark has no colour")
+    }
+
+    @Test("the failed download and the refused feed both wear the alert tone")
     func oneAlertTone() throws {
-        func source(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
+        let alert = try fill(GlyphTone.alert.frame(width: 22, height: 22))
+        for mark in [StandardCoverMarks(availability: .failed, coverSide: 500), StandardCoverMarks(lock: .refused, coverSide: 500)] {
+            #expect(try fill(mark) == alert)
         }
-        let stack = try source("Sources/Views/CoverGlyphStack.swift")
-        let lock = try source("Sources/Views/Podcasts/PremiumBadge.swift")
-        #expect(stack.contains("static let alert = Color.orange"), "the alert tone has no place of its own")
-        #expect(stack.contains(".background(Circle().fill(GlyphTone.alert))"), "the failed download keeps another colour")
-        #expect(lock.contains(".background(Circle().fill(GlyphTone.alert))"), "the refused feed keeps its own colour")
-        #expect(!lock.contains("Color.orange") && !stack.contains("Circle().fill(AppTheme.accent)"))
     }
 }
 #endif

@@ -14,6 +14,9 @@ enum PlayingNow {
     /// that at its clock (`hint`), and the rule is asked once more here so
     /// a moment handed in by a witness still decides.
     static func momentMs(forId id: String, nowMs: Double = Date().timeIntervalSince1970 * 1000) -> Double? {
+        #if DEBUG
+        if let assumed = PlayingTitle.assumed { return assumed == id ? nowMs : nil }
+        #endif
         let coordinator = AppSession.shared.playerCoordinator
         if coordinator.activeItem?.id == id, coordinator.viewModel?.isPlaying == true { return nowMs }
         guard let claim = PlaybackClaimRules.hintClaim(
@@ -24,3 +27,11 @@ enum PlayingNow {
         return nowMs
     }
 }
+
+#if DEBUG
+/// The title a witness says is playing, for the task that set it and the
+/// tasks that task starts. The app never sets it.
+nonisolated enum PlayingTitle {
+    @TaskLocal static var assumed: String?
+}
+#endif

@@ -24,13 +24,23 @@ struct RssSwitchShowsTests {
         #expect(PodcastShowSources.rssSide(shows, active: true).map(\.id) == shows.map(\.id))
     }
 
-    @Test("the list of active shows asks the RSS switch, as it asks the Audiobookshelf switch", .needsTheSources)
-    func theActiveShowsAskTheSwitch() throws {
-        let text = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PodcastShowSources.swift")
-        #expect(text.contains("PodcastShowMerge.merge(abs: absShows(), rss: rssShows())"),
-                "the active shows take the RSS side without its switch")
-        #expect(text.contains("rssSide(PodcastSubscriptions.shared.shows, active: AppStorageKeys.rssActive)"),
-                "the RSS side of the session asks its switch")
+    /// Audiobookshelf is off, so its side adds nothing from the session.
+    @Test("the list of active shows follows the RSS switch, the subscription stays", .ownStores)
+    @MainActor
+    func theActiveShowsAskTheSwitch() async throws {
+        AppStorageKeys.set(false, for: AppStorageKeys.absPodcastsEnabled)
+        try await OwnPodcastStore.run { subs in
+            let feed = "https://switch.example.com/feed.xml"
+            subs._testFeedFetcher = { _ in .show(OwnPodcastStore.show(feed)) }
+            let subscribed = await subs.subscribe(urlString: feed, notesCloud: false)
+            try #require(subscribed)
+            #expect(PodcastShowSources.active().map(\.feedURL) == [feed])
+            #expect(PodcastShowSources.hasAny())
+            AppStorageKeys.set(false, for: AppStorageKeys.rssEnabled)
+            #expect(PodcastShowSources.active().isEmpty, "RSS is off and its show still shows")
+            #expect(!PodcastShowSources.hasAny())
+            #expect(subs.shows.count == 1, "the subscription went with the switch")
+        }
     }
 }
 #endif

@@ -147,6 +147,11 @@ nonisolated enum PodcastIdentity {
         var withCapitals = 0
         /// Keys shared by addresses that differ: the collisions of today.
         var collisions = 0
+
+        /// The log line of the census: numbers only.
+        func line(shows: Int) -> String {
+            "SUBKEYS census shows=\(shows) withCapitals=\(withCapitals) collisions=\(collisions)"
+        }
     }
 
     /// Counts the census over the addresses of the subscriptions. The

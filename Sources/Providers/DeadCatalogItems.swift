@@ -55,13 +55,13 @@ nonisolated enum DeadCatalogItems {
     /// The marks by their one key; a mark an older build stored under the
     /// other form reads the same (the newer moment wins) and is written in
     /// the one form with the next note.
-    static func marked(defaults: UserDefaults = .standard) -> [String: Double] {
+    static func marked(defaults: UserDefaults = AppStorageKeys.store) -> [String: Double] {
         let stored = (defaults.dictionary(forKey: storeKey) as? [String: Double]) ?? [:]
         return Dictionary(stored.map { (key($0.key), $0.value) }, uniquingKeysWith: max)
     }
 
     static func isDead(_ identifier: String, now: Date = Date(),
-                       defaults: UserDefaults = .standard) -> Bool {
+                       defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         guard let markedAt = marked(defaults: defaults)[key(identifier)] else { return false }
         return now.timeIntervalSince1970 - markedAt < ttlDays * 86_400
     }
@@ -69,7 +69,7 @@ nonisolated enum DeadCatalogItems {
     /// Apply a liveness result. `unknown` writes NOTHING. That is the whole
     /// point of the ladder.
     static func note(_ liveness: Liveness, for id: String,
-                     now: Date = Date(), defaults: UserDefaults = .standard) {
+                     now: Date = Date(), defaults: UserDefaults = AppStorageKeys.store) {
         // Expired marks leave first, before the decision: an expired mark
         // is no mark, so a new measurement marks the item again. Before,
         // they left only after it, and an expired mark kept the item from

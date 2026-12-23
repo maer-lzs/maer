@@ -40,18 +40,18 @@ nonisolated enum PlayedTail {
         AppStorageKeys.podcastShowId(forEpisodeId: id) ?? id
     }
 
-    static func seconds(forItemId id: String, defaults: UserDefaults = .standard) -> Double {
+    static func seconds(forItemId id: String, defaults: UserDefaults = AppStorageKeys.store) -> Double {
         effective(own: stored(ownerId(forItemId: id), defaults: defaults),
                   general: defaults.object(forKey: generalKey) as? Double)
     }
 
     /// The show's or book's own value, nil when it follows the general one.
-    static func stored(_ ownerId: String, defaults: UserDefaults = .standard) -> Double? {
+    static func stored(_ ownerId: String, defaults: UserDefaults = AppStorageKeys.store) -> Double? {
         (defaults.object(forKey: key(ownerId)) as? Double).flatMap { choices.contains($0) ? $0 : nil }
     }
 
     /// The general value, the standard when none was chosen.
-    static func general(defaults: UserDefaults = .standard) -> Double {
+    static func general(defaults: UserDefaults = AppStorageKeys.store) -> Double {
         effective(own: nil, general: defaults.object(forKey: generalKey) as? Double)
     }
 

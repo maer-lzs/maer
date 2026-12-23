@@ -40,18 +40,10 @@ struct PlayerSourceTabTests {
     @Test("a station opens at the radio")
     func radioStation() { #expect(PlayerSourceTarget.radioStation(Self.station).tab == .radio) }
 
-    /// The handler sets the tab once, from the mapping, and nowhere by hand.
-    @Test("the receiver sets the tab exactly once, from the mapping", .needsTheSources)
-    func theHandlerSetsTheTabOnce() throws {
-        let file = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.lastPathComponent == "LibraryView.swift" })
-        let code = try SourceTree.text(file)
-        let start = try #require(code.range(of: "func registerPlayerSourceRouter()"))
-        let end = try #require(code.range(of: "\n    }\n", range: start.upperBound..<code.endIndex))
-        let body = code[start.upperBound..<end.lowerBound]
-        let sets = body.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { $0.hasPrefix("selectedMediaType =") }
-        #expect(sets == ["selectedMediaType = target.tab"], "Reiter von Hand gesetzt: \(sets)")
+    @Test("a link to a station the catalog did not give opens at the radio, a catalog book at the audiobooks")
+    func linkAndCatalogBook() {
+        #expect(PlayerSourceTarget.radioStationLink(uuid: "u", .notLoaded).tab == .radio)
+        #expect(PlayerSourceTarget.catalogBook(itemId: "lv:1").tab == .audiobooks)
     }
 }
 #endif

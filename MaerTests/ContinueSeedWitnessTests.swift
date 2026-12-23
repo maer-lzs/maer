@@ -66,19 +66,40 @@ struct ContinueSeedWitnessTests {
         #expect(shown.progress?.currentTime == 2000)
     }
 
-    @Test("sync and display ask the one rule about waiting states", .needsTheSources)
-    func flushAndDisplayAskTheOneRule() throws {
-        let read = { (path: String) in
-            SyncContractFenceTests.stripped(
-                try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let queue = try read("Sources/Networking/SyncQueue.swift")
-        let library = try read("Sources/ViewModels/LibraryViewModel.swift")
-        #expect(queue.components(separatedBy: "SyncRules.queuedFate(").count - 1 == 1)
-        #expect(library.components(separatedBy: "SyncRules.queuedFate(").count - 1 == 1)
-        #expect(library.contains("if let q = queued[item.id],\n           SyncRules.queuedFate("))
-        let rules = try read("Sources/Models/SyncRules.swift")
-        #expect(!rules.contains("shouldDropQueuedUpdate"), "a second rule for queued states is back")
+    /// A queue in memory, for one pass.
+    private final class Waiting: SyncQueueStorage {
+        var dict: [String: SyncQueue.PendingUpdate]
+        init(_ dict: [String: SyncQueue.PendingUpdate]) { self.dict = dict }
+        func load() -> [String: SyncQueue.PendingUpdate] { dict }
+        func save(_ pending: [String: SyncQueue.PendingUpdate]) { dict = pending }
+        func awaitPendingWrites() async {}
+        let startReadFailed = false
+    }
+
+    /// The server of the case: one title at 1440 of 3600 seconds.
+    @MainActor
+    private final class Host: ProgressSyncAPI {
+        let progress: [String: BookProgress]
+        var written: [Double] = []
+        init(_ progress: [String: BookProgress]) { self.progress = progress }
+        func fetchAllProgress() async throws -> [String: BookProgress] { progress }
+        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws { written.append(currentTime) }
+    }
+
+    @Test("a waiting stand is shown exactly when the sync sends it", .ownStores,
+          arguments: [(0.0, false), (1430.0, false), (1436.0, true), (2000.0, true)])
+    @MainActor
+    func flushAndDisplayAskTheOneRule(waiting: Double, goesOut: Bool) async {
+        let id = "seed-book-old"
+        let now = Date().timeIntervalSince1970 * 1000
+        let progress = [id: BookProgress(fraction: 0.4, isFinished: false, lastUpdate: now - 86_400_000)]
+        let queued = [id: SyncQueue.PendingUpdate(currentTime: waiting, duration: 3600, isFinished: false, queuedAt: now)]
+        let host = Host(progress)
+        let queue = SyncQueue(storage: Waiting(queued), defaults: AppStorageKeys.store)
+        await queue.flush { _ in ProgressTarget(key: "abs", client: host) }
+        #expect(host.written == (goesOut ? [waiting] : []), "the sync sent \(host.written)")
+        let shown = LibraryViewModel.makeEntry(item: Self.book(id, "Seed Book Old"), progress: progress, queued: queued)
+        #expect((shown.progress?.currentTime == waiting) == goesOut, "the row shows \(String(describing: shown.progress))")
     }
 }
 #endif

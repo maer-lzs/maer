@@ -50,76 +50,37 @@ struct DetailColumnsTests {
         #expect(DetailCoverSide.side(columnWidth: 500, height: 701, top: 0).truncatingRemainder(dividingBy: 1) == 0)
     }
 
-    /// The pages that go two-column in a wide window, and the one way each
-    /// takes there.
-    nonisolated static let framedPages: [(file: String, frame: String)] = [
-        ("Sources/Views/BookDetailScreen.swift", "FoldColumns { column in"),
-        ("Sources/Views/Podcasts/PodcastShowView.swift", "DetailListColumns {"),
-        ("Sources/Views/Music/MusicAlbumView.swift", "DetailListColumns {"),
-        ("Sources/Views/Music/MusicBrowseViews.swift", "DetailScrollColumns(spacing:"),
-        ("Sources/Views/Music/MusicLibraryPages.swift", "DetailListColumns {"),
-        ("Sources/Views/Radio/RadioStationDetailView.swift", "DetailScrollColumns(spacing:"),
-        ("Sources/Views/Podcasts/PodcastEpisodeDetailView.swift", "DetailScrollColumns(spacing:"),
-        ("Sources/Views/CatalogSourcePage.swift", "DetailScrollColumns(spacing:"),
-        // The full player, side by side on a display with a fold.
-        ("Sources/Views/PlayerView.swift", "FoldColumns { column in"),
-        // The settings, their sections in two halves.
-        ("Sources/Views/SettingsView.swift", "FoldColumns { _ in"),
-    ]
-
-    @Test("the first character of every list stands equally far from the edge and from the fold", .needsTheSources)
-    func everyListsFirstMarkStandsAtTheGutter() throws {
-        // The album's track number leads its column; the episode row keeps
-        // the page's standard margin, not a smaller one of its own.
-        let bars = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/PopularityBars.swift"), encoding: .utf8))
-        #expect(bars.contains(".frame(width: numberWidth, alignment: .leading)"))
-        let rows = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Podcasts/PodcastComponents.swift"), encoding: .utf8))
-        #expect(rows.contains(".padding(.horizontal, FoldSplit.pageGutter)\n        .padding(.vertical, 10)"))
-        #expect(!rows.contains(".padding(.horizontal, 12)\n        .padding(.vertical, 10)"), "the episode row keeps a margin of its own")
-    }
-
-    @Test("every page with head and content takes the one frame", .needsTheSources)
-    func everyHeadedPageTakesTheFrame() throws {
-        // Every page with the head (`DetailHeaderTests.headedPages`) stands in
-        // one of the frames; pure lists without a head stay in one column.
-        let framed = Set(Self.framedPages.map(\.file))
-        for page in DetailHeaderTests.headedPages {
-            #expect(framed.contains(page.file), "\(page.file) has a head but no frame at the fold")
-        }
-    }
-
-    @Test("book page, show, album and playlist, artist take the one frame", .needsTheSources)
-    func everyDetailPageTakesTheFrame() throws {
-        for page in Self.framedPages {
-            let text = SyncContractFenceTests.stripped(
-                try String(contentsOf: SourceTree.root.appendingPathComponent(page.file), encoding: .utf8))
-            #expect(text.components(separatedBy: page.frame).count - 1 == 1, "\(page.file) builds its own columns")
-        }
-        // The frames divide only through `FoldColumns`, and that only through the rule.
-        let frame = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/FoldColumns.swift"),
-                               encoding: .utf8)
-        #expect(frame.components(separatedBy: "FoldSplit.columns(").count - 1 == 1)
-        #expect(frame.components(separatedBy: "FoldColumns {").count - 1 == 2)
-    }
-
-    @Test("both columns stand equally far from the fold, the span lies in the frame", .needsTheSources)
+    /// Drawn: the ink of a track's number begins at the edge of its row,
+    /// with one digit and with two.
+    @Test("a track's number leads its column, so the first mark stands at the list's edge", arguments: [1, 12])
     @MainActor
-    func bothColumnsStandEquallyFarFromTheFold() throws {
+    func everyListsFirstMarkStandsAtTheGutter(number: Int) throws {
+        let row = TrackRowLabel(lead: .number(number), title: "Title").frame(width: 300).background(Color.white)
+        let drawn = try DrawnSurface.pixels(row, scale: 2)
+        let first = (0..<drawn.width).first { x in (0..<drawn.height).contains { drawn[x, $0].brightest < 200 } }
+        #expect(try #require(first) <= 8, "the number begins \(first ?? -1) pixels from the edge")
+    }
+
+    /// Drawn in a window of the open Duo: the leading column red, the
+    /// trailing one blue, white between them.
+    @Test("both columns stand equally far from the fold, without a fold from the middle of the display",
+          arguments: [CGFloat(455.5), 475.5])
+    @MainActor
+    func bothColumnsStandEquallyFarFromTheFold(foldStart: CGFloat) async throws {
         #expect(FoldColumns<EmptyView, EmptyView>.foldMargin + FoldSplit.pageGutter == FoldSplit.foldDistance)
-        let frame = SyncContractFenceTests.stripped(
-            try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/FoldColumns.swift"), encoding: .utf8))
-        // The leading column's trailing edge and the trailing column's leading edge, once each.
-        #expect(frame.components(separatedBy: ".padding(.trailing, margin)").count - 1 == 1)
-        #expect(frame.components(separatedBy: ".padding(.leading, margin)").count - 1 == 1)
-        #expect(frame.contains("List { rows().rowsTakeTheFoldGutter() }"))
-        // The book page keeps the gutter at the fold: its left column, the chapter heading and rows.
-        let page = SyncContractFenceTests.stripped(
-            try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/BookDetailScreen.swift"), encoding: .utf8))
-        #expect(page.contains(".padding(.leading, 24)\n                .padding(.trailing, FoldSplit.pageGutter)"))
-        #expect(page.contains(".padding(.leading, FoldSplit.pageGutter)\n                    .padding(.trailing, 20)"))
-        #expect(page.contains("EdgeInsets(top: 8, leading: FoldSplit.pageGutter, bottom: 8, trailing: 20)"))
+        let fold: ClosedRange<CGFloat>? = foldStart == 455.5 ? 455.5...495.5 : nil
+        let page = FoldColumns { _ in Color.red } trailing: { _ in Color.blue }
+            .environment(\.foldLine, FoldLine(fold: fold, windowWidth: 951))
+            .ignoresSafeArea()
+        let middle = try await DrawnSurface.inWindow(page, size: CGSize(width: 951, height: 100)) { window in
+            let drawn = try DrawnSurface.pixels(window)
+            return (0..<drawn.width).map { drawn[$0, 50] }
+        }
+        let lastRed = try #require(middle.lastIndex { $0.red > 200 && $0.blue < 100 })
+        let firstBlue = try #require(middle.firstIndex { $0.blue > 200 && $0.red < 100 })
+        let margin = FoldColumns<EmptyView, EmptyView>.foldMargin
+        #expect(abs(CGFloat(lastRed + 1) - (foldStart - margin)) <= 1, "the leading column ends at \(lastRed + 1)")
+        #expect(abs(CGFloat(firstBlue) - ((fold?.upperBound ?? foldStart) + margin)) <= 1, "the trailing column begins at \(firstBlue)")
     }
 
     /// A layout pass in the model of the measured loop: the cover lands on a
@@ -188,22 +149,6 @@ struct DetailColumnsTests {
         #expect(DetailCoverSide.settled(305, measured: 305 - DetailCoverSide.shrinkStep + 0.5) == 305)
     }
 
-    @Test("no detail page measures what stands below the cover; the player keeps its size through the standstill", .needsTheSources)
-    func noDetailPageMeasuresBelowTheCover() throws {
-        // The cover's size comes from the room alone, so it does not change
-        // between the first frame and rest.
-        for file in ["Sources/Views/BookDetailScreen.swift", "Sources/Views/DetailHeader.swift"] {
-            let text = SyncContractFenceTests.stripped(
-                try String(contentsOf: SourceTree.root.appendingPathComponent(file), encoding: .utf8))
-            #expect(!text.contains("DetailCoverSide.settled("), "\(file) settles a measured height")
-            #expect(!text.contains("bottomBarInset"), "\(file) sizes the cover to the playback bar")
-            #expect(!text.contains("belowCover") && !text.contains("noteBelow"), "\(file) measures below the cover")
-        }
-        let player = SyncContractFenceTests.stripped(
-            try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/PlayerView.swift"), encoding: .utf8))
-        #expect(player.contains("controlsHeight = DetailCoverSide.settled(controlsHeight, measured: $0)"))
-    }
-
     @Test("two buttons side by side only where both have full room")
     func twoButtonsSideBySideOnlyWhereTheyFit() {
         let standard = DetailButtonRow.sideBySideMinWidth
@@ -212,15 +157,6 @@ struct DetailColumnsTests {
         #expect(!DetailButtonRow.stacked(width: standard, needs: standard))
         // Large type: the same column stacks them.
         #expect(DetailButtonRow.stacked(width: 407, needs: standard * 1.35))
-    }
-
-    @Test("the book page scales the need of the button row with the type size", .needsTheSources)
-    func theNeedScalesWithTheType() throws {
-        let page = SyncContractFenceTests.stripped(
-            try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/BookDetailScreen.swift"), encoding: .utf8))
-        #expect(page.contains("@ScaledMetric(relativeTo: .body) private var buttonPairWidth: CGFloat = DetailButtonRow.sideBySideMinWidth"))
-        #expect(page.contains("@ScaledMetric(relativeTo: .body) private var compactPairWidth: CGFloat = DetailButtonRow.compactMinWidth"))
-        #expect(page.contains("DetailButtonRow.form(width: width, needs: buttonPairWidth, compactNeeds: compactPairWidth)"))
     }
 
     @Test("between a full row and stacked, the two buttons just fit in one row")
@@ -267,22 +203,14 @@ struct DetailColumnsTests {
         #expect(!PlayerFit.controlsOverflow(controls: 400, viewportHeight: 700, margin: 16))
     }
 
-    @Test("the drag handle stands just below the status bar, the cover its gap below that", .needsTheSources)
-    func theHandleStandsUnderTheStatusBar() throws {
+    @Test("the drag handle stands just below the status bar, the cover its gap below that")
+    func theHandleStandsUnderTheStatusBar() {
         // iPhone 17: reserved top edge 62 pt.
         #expect(PlayerGrabHandle.top(topInset: 62) == 56)
         #expect(PlayerGrabHandle.coverTop(topInset: 62) == 73)
         // No reserved edge: never closer to the display's edge than 6 pt.
         #expect(PlayerGrabHandle.top(topInset: 0) == 6)
         #expect(PlayerGrabHandle.coverTop(topInset: 0) == 23)
-        let read = { (path: String) in
-            SyncContractFenceTests.stripped(
-                try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        #expect(try read("Sources/Views/FullPlayerOverlay.swift")
-            .contains(".padding(.top, PlayerGrabHandle.top(topInset: topInset))"))
-        #expect(try read("Sources/Views/PlayerView.swift")
-            .contains("? 16 : PlayerGrabHandle.coverTop(topInset: topInset) - topInset)"))
     }
 
     @Test("the player's cover, opened, stands equally far from the outer edge and the visible fold")
@@ -298,33 +226,6 @@ struct DetailColumnsTests {
         #expect(left == visibleFold - right, "edge \(left), fold \(visibleFold - right)")
         // The cover stays clear of the band.
         #expect(right < fold.lowerBound)
-    }
-
-    @Test("book page and player carry the one form of the card", .needsTheSources)
-    func bookPageAndPlayerShareTheCard() throws {
-        let page = SyncContractFenceTests.stripped(
-            try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/BookDetailScreen.swift"), encoding: .utf8))
-        #expect(page.contains("let coverForm = DetailCoverCard.form("))
-        #expect(page.contains("heroCover(side: coverForm.side)"))
-        let player = SyncContractFenceTests.stripped(
-            try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/PlayerView.swift"), encoding: .utf8))
-        #expect(player.contains(".frame(width: maxSide, height: maxSide)\n        .clipped()\n        .coverCard()"))
-        // A picture of any aspect ratio fits inside the square, as on the book page.
-        #expect(player.contains("CoverFitting(image: image, pixelSize: pixels, backdrop: .blurredSelf)"))
-        #expect(!player.contains("ScrollView"), "the full player scrolls again")
-        // Upright the cover is as wide as the progress bar under it and takes
-        // the area the controls leave, laid out, not measured.
-        #expect(player.contains("GeometryReader { area in\n                                let side = PlayerFit.uprightCover(\n                                    barWidth: area.size.width - 2 * PlayerDismissZones.scrubberInset,"))
-        // The bar under it takes the same width (`PlayerFit.uprightBar`).
-        #expect(player.contains(".onChange(of: side, initial: true) { _, side in uprightCoverSide = side }"))
-        #expect(player.contains(".frame(maxWidth: uprightCoverSide.flatMap(PlayerFit.uprightBar) ?? .infinity)"))
-        // The content never grows past the window and moves the side column.
-        #expect(player.contains(".padding(columnPlacement?.edge ?? [], columnPlacement?.strip ?? 0)\n            .frame(width: geo.size.width, height: geo.size.height)"))
-        // Beside the side column and at the fold the cover takes the room it has, not the fixed side.
-        // At the fold, side by side, upright, and the definition.
-        #expect(player.components(separatedBy: "cover(maxSide:").count - 1 == 4)
-        #expect(player.contains("private static let coverSide: CGFloat = 300"))
-        #expect(!player.contains("RoundedRectangle(cornerRadius: 12))\n        .shadow("), "the player keeps a card of its own")
     }
 }
 #endif

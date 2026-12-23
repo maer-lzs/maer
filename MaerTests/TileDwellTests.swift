@@ -5,121 +5,183 @@
 
 import Testing
 import Foundation
+import Synchronization
 @testable import Maer
 
 /// Only a tile that stays asks the network: the time counts from
 /// the appearance, a tile that disappears before asks nothing, and
 /// memory and disk answer without a delay.
 struct TileDwellTests {
+    /// A clock that stands until the case moves it, and says which moments
+    /// were waited for.
+    nonisolated final class HandPace: Sendable {
+        private struct State {
+            var waits: [ContinuousClock.Instant] = []
+            var now: ContinuousClock.Instant
+            var waiting: [AsyncStream<Void>.Continuation] = []
+        }
+        let start = ContinuousClock.now
+        private let state: Mutex<State>
+        init() { state = Mutex(State(now: start)) }
+
+        /// How long after the appearance each stay ends, in the order asked.
+        var waits: [Duration] { state.withLock { $0.waits.map { start.duration(to: $0) } } }
+
+        func advance(to moment: Duration) {
+            let waiting = state.withLock { state in
+                state.now = start + moment
+                return state.waiting
+            }
+            for one in waiting { one.yield() }
+        }
+
+        var pace: TileDwell.Pace {
+            TileDwell.Pace(now: { self.state.withLock { $0.now } }, wait: { until in
+                let moved = AsyncStream.makeStream(of: Void.self)
+                self.state.withLock { $0.waits.append(until); $0.waiting.append(moved.continuation) }
+                if self.state.withLock({ $0.now >= until }) { return }
+                for await _ in moved.stream where self.state.withLock({ $0.now >= until }) { return }
+                throw CancellationError()
+            })
+        }
+    }
+
+    /// Asks as a tile that leaves in the middle of its stay, then as one
+    /// that stays, and holds that the network is asked once, after `stay`.
+    private func hold(_ stay: Duration, asks: Count, _ question: @escaping @Sendable (String) async -> Void) async {
+        let pace = HandPace()
+        let leaving = Task { await TileDwell.standing(pace: pace.pace) { await question("gone") } }
+        await eventually("the leaving tile stands") { pace.waits.count == 1 }
+        leaving.cancel()
+        await leaving.value
+        #expect(asks.count == 0, "a tile that left asked the network")
+
+        let staying = Task { await TileDwell.standing(pace: pace.pace) { await question("stays") } }
+        await eventually("the staying tile stands") { pace.waits.count == 2 }
+        #expect(pace.waits == [stay, stay], "the tile stands another time than its question has")
+        #expect(asks.count == 0, "the tile asked before its stay")
+        pace.advance(to: stay)
+        await staying.value
+        #expect(asks.count == 1)
+    }
+
     @Test("Rule: 0.4 s for a cover from the network, 0.8 s for duration, metadata, image and logo; outside a tile nothing waits")
     func outsideAStayNothingWaits() async {
         #expect(TileDwell.cover == .milliseconds(400) && TileDwell.lookup == .milliseconds(800))
-        let clock = ContinuousClock()
-        let started = clock.now
-        #expect(await TileDwell.stood(TileDwell.lookup))
-        #expect(started.duration(to: clock.now) < .milliseconds(100), "a question outside a tile waited")
+        // A wait in a cancelled task ends at once and says so: only a
+        // question that does not wait at all is answered with yes here.
+        func answer(asATile: Bool) async -> Bool {
+            await Task {
+                withUnsafeCurrentTask { $0?.cancel() }
+                return asATile ? await TileDwell.standing { await TileDwell.stood(TileDwell.lookup) } : await TileDwell.stood(TileDwell.lookup)
+            }.value
+        }
+        #expect(await answer(asATile: false), "a question outside a tile waited")
+        #expect(await !answer(asATile: true), "the precondition: a wait shows")
     }
 
-    @Test("Tile: the time counts from the appearance, a second question of the same tile waits only the rest")
+    /// The one case on the real clock: every other moves its own. Only a
+    /// lower bound, so a loaded machine cannot turn it red.
+    @Test("a tile of the app really waits its stay")
+    func aTileWaitsOnTheRealClock() async {
+        let began = ContinuousClock.now
+        let stood = await TileDwell.standing { await TileDwell.stood(.milliseconds(50)) }
+        #expect(stood)
+        #expect(ContinuousClock.now - began >= .milliseconds(50), "a tile that flies past asks at once")
+    }
+
+    @Test("Tile: the time counts from the appearance, a second question of the same tile waits only the rest, a third nothing")
     func theStayCountsFromAppearance() async {
-        let clock = ContinuousClock()
-        let started = clock.now
-        await TileDwell.standing {
-            #expect(await TileDwell.stood(TileDwell.cover))
-            let afterCover = started.duration(to: clock.now)
-            #expect(afterCover >= .milliseconds(400) && afterCover < .milliseconds(700), "cover: \(afterCover)")
-            #expect(await TileDwell.stood(TileDwell.lookup))
-            let afterLookup = started.duration(to: clock.now)
-            #expect(afterLookup >= .milliseconds(800) && afterLookup < .milliseconds(1100), "lookup: \(afterLookup)")
-            let again = clock.now
-            #expect(await TileDwell.stood(TileDwell.cover))
-            #expect(again.duration(to: clock.now) < .milliseconds(50), "a stay already stood waited again")
+        let pace = HandPace()
+        let tile = Task {
+            await TileDwell.standing(pace: pace.pace) {
+                let cover = await TileDwell.stood(TileDwell.cover)
+                let lookup = await TileDwell.stood(TileDwell.lookup)
+                let again = await TileDwell.stood(TileDwell.cover)
+                return [cover, lookup, again]
+            }
         }
+        await eventually("the first question stands") { pace.waits.count == 1 }
+        #expect(pace.waits == [.milliseconds(400)])
+        pace.advance(to: .milliseconds(500))
+        await eventually("the second question stands") { pace.waits.count == 2 }
+        #expect(pace.waits.last == .milliseconds(800), "the second question starts its stay anew")
+        pace.advance(to: .milliseconds(800))
+        #expect(await tile.value == [true, true, true])
+        #expect(pace.waits.count == 2, "a stay already stood waited again")
     }
 
     @Test("Tile: a duration tile that disappears before the time asks nothing; one that stays asks once after 0.8 s")
-    func aRuntimeTileThatLeavesAsksNothing() async throws {
+    func aRuntimeTileThatLeavesAsksNothing() async {
+        let suite = "TileDwellTests-\(UUID().uuidString)"
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
         let asks = Count()
         let service = ArchiveRuntimeService(
-            wire: .init(files: { _ in asks.add(); return [(format: "VBR MP3", length: "300")] }),
-            suiteName: "TileDwellTests-\(UUID().uuidString)")
-        let leaving = Task {
-            await TileDwell.standing { await service.runtimeSeconds(identifier: "gone") }
+            wire: .init(files: { _ in asks.add(); return [(format: "VBR MP3", length: "300")] }), suiteName: suite)
+        await Reachability.$assumed.withValue(true) {
+            await hold(.milliseconds(800), asks: asks) { _ = await service.runtimeSeconds(identifier: $0) }
         }
-        try await Task.sleep(for: .milliseconds(150))
-        leaving.cancel()
-        #expect(await leaving.value == nil)
-        // The service asks only after a stay it stood (`TileDwell.stood`),
-        // inside the call that just returned: no ask can come after it.
-        #expect(asks.count == 0, "a tile that left asked the network")
-        let clock = ContinuousClock()
-        let started = clock.now
-        let seconds = await TileDwell.standing { await service.runtimeSeconds(identifier: "stays") }
-        #expect(seconds == 300)
-        #expect(started.duration(to: clock.now) >= .milliseconds(800), "the tile asked before its stay")
-        #expect(asks.count == 1)
+        #expect(await service.runtimeSeconds(identifier: "stays") == 300)
+        #expect(asks.count == 1, "the answer of the tile was not kept")
     }
 
     @Test("Tile: a feed image is not fetched for a tile that disappears; for one that stays, once")
-    func aFeedImageTileThatLeavesAsksNothing() async throws {
+    func aFeedImageTileThatLeavesAsksNothing() async {
+        let suite = "TileDwellTests-\(UUID().uuidString)"
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
         let asks = Count()
-        let service = FeedArtworkService(suite: "TileDwellTests-\(UUID().uuidString)")
-        let fetch: @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse?) = { _ in
-            asks.add()
-            throw URLError(.timedOut)
+        let service = FeedArtworkService(suite: suite)
+        await Reachability.$assumed.withValue(true) {
+            await hold(.milliseconds(800), asks: asks) { name in
+                _ = await service.artworkURL(feedURL: "https://feeds.example/\(name).xml", fetch: { _ in
+                    asks.add()
+                    throw URLError(.timedOut)
+                })
+            }
         }
-        let leaving = Task {
-            await TileDwell.standing { await service.artworkURL(feedURL: "https://feeds.example/gone.xml", fetch: fetch) }
-        }
-        try await Task.sleep(for: .milliseconds(150))
-        leaving.cancel()
-        _ = await leaving.value
-        // The feed is asked only after a stay it stood (`TileDwell.stood`),
-        // inside the call that just returned: no ask can come after it.
-        #expect(asks.count == 0, "a tile that left asked the feed")
-        let clock = ContinuousClock()
-        let started = clock.now
-        _ = await TileDwell.standing { await service.artworkURL(feedURL: "https://feeds.example/stays.xml", fetch: fetch) }
-        #expect(started.duration(to: clock.now) >= .milliseconds(800), "the tile asked before its stay")
-        #expect(asks.count == 1)
     }
 
-    @Test("Tile: a cover from the network is not fetched for a tile that disappears; for one that stays, after 0.4 s")
+    @Test("Tile: a cover from the network is not fetched for a tile that disappears; for one that stays, after 0.4 s", .ownStores)
     func aCoverTileThatLeavesAsksNothing() async throws {
         // A 404 is absent for the cover door and asked once. A 503 would run
-        // the door's retry ladder after the stay, which is not what this
-        // case measures and cost it seconds.
-        let stand = try await BulkImportTests.Stand.start(.answer(status: 404, body: Data()))
-        defer { stand.stop() }
-        let gone = URL(string: "http://127.0.0.1:\(stand.port)/gone-\(UUID().uuidString).png")!
-        let leaving = Task {
-            await TileDwell.standing { await Artwork.image(for: gone, thumbnail: 100) }
+        // the door's retry ladder after the stay.
+        let asks = Count()
+        let server = try await LoopbackServer.start { _ in asks.add(); return .answer(.status(404)) }
+        defer { server.stop(); AbsentCovers.dropSessionCopy() }
+        AbsentCovers.dropSessionCopy()
+        let run = UUID().uuidString
+        await hold(.milliseconds(400), asks: asks) { name in
+            _ = await Artwork.image(for: server.url("/\(name)-\(run).png"), thumbnail: 100)
         }
-        try await Task.sleep(for: .milliseconds(150))
-        leaving.cancel()
-        _ = await leaving.value
-        #expect(await stand.settledCount(expected: 0) == 0, "a tile that left fetched its cover")
-        let stays = URL(string: "http://127.0.0.1:\(stand.port)/stays-\(UUID().uuidString).png")!
-        let clock = ContinuousClock()
-        let started = clock.now
-        _ = await TileDwell.standing { await Artwork.image(for: stays, thumbnail: 100) }
-        #expect(started.duration(to: clock.now) >= .milliseconds(400), "the tile fetched before its stay")
-        #expect(await stand.settledCount(expected: 1) >= 1, "the tile that stayed never asked")
     }
 
-    @Test("Flight: an answer held for the session comes without a delay, and the metadata doors ask it before the time", .needsTheSources)
+    @Test("Flight: an answer held for the session comes without a stay from both metadata doors; one not held stays first and flies only after it")
     func aKeptAnswerWaitsNothing() async throws {
-        let flights = CoalescedFlights<Int>(capacity: FlightCapacity(entries: 4, bytes: 1000))
-        #expect(await flights.kept(for: "k") == nil)
-        #expect(try await flights.value(for: "k") { (7, 1) } == 7)
-        #expect(await flights.kept(for: "k") == 7, "the answer was not kept")
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let text = SyncContractFenceTests.stripped(try String(contentsOf: root.appendingPathComponent("Sources/Networking/FreeCatalogClients.swift"), encoding: .utf8))
-        for flights in ["metadataOnlyFlights", "metadataFlights"] {
-            let kept = try #require(text.range(of: "\(flights).kept(for: identifier)"), "\(flights) asks no kept answer")
-            let stood = try #require(text[kept.upperBound...].range(of: "TileDwell.stood("), "\(flights) has no stay after the kept answer")
-            let between = text[kept.upperBound..<stood.lowerBound]
-            #expect(!between.contains("\(flights).value(for:"), "\(flights) flies before the stay")
+        let id = "tile-dwell-\(UUID().uuidString)", unknown = "tile-dwell-\(UUID().uuidString)"
+        let answer = try JSONDecoder().decode(ArchiveOrgClient.MetadataResponse.self,
+                                              from: Data(#"{"files":[],"metadata":{"title":"Kept"}}"#.utf8))
+        _ = try await ArchiveOrgClient.metadataFlights.value(for: id) { (answer, 1) }
+        _ = try await ArchiveOrgClient.metadataOnlyFlights.value(for: id) { (answer.metadata, 1) }
+
+        let pace = HandPace()
+        let full = try await TileDwell.standing(pace: pace.pace) { try await ArchiveOrgClient.metadata(identifier: id) }
+        let head = try await TileDwell.standing(pace: pace.pace) { try await ArchiveOrgClient.metadataOnly(identifier: id) }
+        #expect(full.metadata?.title?.joined == "Kept" && head?.title?.joined == "Kept")
+        #expect(pace.waits.isEmpty, "a kept answer waited")
+        await ArchiveOrgClient.forgetMetadata(identifier: id)
+
+        let doors: [@Sendable () async throws -> Void] = [
+            { _ = try await ArchiveOrgClient.metadata(identifier: unknown) },
+            { _ = try await ArchiveOrgClient.metadataOnly(identifier: unknown) },
+        ]
+        for (index, door) in doors.enumerated() {
+            let tile = Task { try await TileDwell.standing(pace: pace.pace) { try await door() } }
+            await eventually("door \(index) stands") { pace.waits.count == index + 1 }
+            #expect(pace.waits.last == .milliseconds(800))
+            #expect(await !ArchiveOrgClient.metadataFlights.isFlying(unknown), "metadata flies before the stay")
+            #expect(await !ArchiveOrgClient.metadataOnlyFlights.isFlying(unknown), "metadataOnly flies before the stay")
+            tile.cancel()
+            await #expect(throws: CancellationError.self) { try await tile.value }
         }
     }
 

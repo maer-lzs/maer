@@ -51,7 +51,9 @@ nonisolated enum LibriVoxClient {
     /// cover of every LibriVox tile hangs off it. Neither `fields=` nor the
     /// bare form brings it back. Since the pass publishes per finished source,
     /// arriving late costs no other row anything.
-    static func newBooks(sinceDays: Int, limit: Int) async throws -> [LibriVoxBook] {
+    static func newBooks(sinceDays: Int, limit: Int,
+                         fetch: (URLRequest) async throws -> (Data, HTTPURLResponse?) = { try await RequestRetryPolicy.fetch($0) })
+        async throws -> [LibriVoxBook] {
         let since = Int(Date().timeIntervalSince1970) - sinceDays * 86_400
         var comp = URLComponents(string: "https://librivox.org/api/feed/audiobooks/")!
         comp.setQuery([
@@ -64,7 +66,7 @@ nonisolated enum LibriVoxClient {
         guard let url = comp.url else { return [] }
         var request = URLRequest(url: url)
         request.timeoutInterval = 45
-        let (data, _) = try await RequestRetryPolicy.fetch(request)
+        let (data, _) = try await fetch(request)
         return try decodeFeed(data)
     }
 
@@ -113,7 +115,8 @@ nonisolated enum GutenbergClient {
     }
 
     static func audiobooksWithTotal(languages: [String], page: Int = 1,
-                                    search: String? = nil, topic: String? = nil)
+                                    search: String? = nil, topic: String? = nil,
+                                    fetch: (URLRequest) async throws -> (Data, HTTPURLResponse?) = { try await RequestRetryPolicy.fetch($0) })
         async throws -> (books: [Book], total: Int?) {
         var comp = URLComponents(string: "https://gutendex.com/books/")!
         var items = [URLQueryItem(name: "mime_type", value: "audio/mpeg"),
@@ -139,7 +142,7 @@ nonisolated enum GutenbergClient {
         let data: Data
         let response: HTTPURLResponse?
         do {
-            (data, response) = try await RequestRetryPolicy.fetch(request)
+            (data, response) = try await fetch(request)
         } catch {
             throw unavailable(error)
         }
@@ -282,11 +285,49 @@ nonisolated enum CatalogShelfSource {
         showsLoadingPlaceholder(surface: source.rawValue)
     }
 
+    /// Whether a surface shows the placeholder of its shelves: its first pass
+    /// is still outstanding, the stored day holds none of them, and the wait
+    /// for them is long enough to be said.
+    ///
+    /// A kept stock means the shelves come from the device, so there is
+    /// no wait to announce. The rule still follows the NUMBER: what
+    /// changed is that the pass is no longer a network question.
+    /// A stock that still loads is a wait as well, and says so.
+    /// The day is read only while the pass is outstanding.
+    static func showsShelfPlaceholder(surface: String, kept: KeptRead.Placeholder, passOutstanding: Bool,
+                                      dayIsEmpty: @autoclosure () -> Bool) -> Bool {
+        let waitsForShelves = passOutstanding && dayIsEmpty()
+        switch kept {
+        case .hidden: return false
+        case .loading: return waitsForShelves
+        case .asToday, .unreadable: return waitsForShelves && showsLoadingPlaceholder(surface: surface)
+        }
+    }
+
+    /// Whether a finished pass over the shelves of a source counts as loaded.
+    /// A cancelled pass is not a finished pass. It must be allowed again.
+    /// Neither is a pass that brought NOTHING and reported NOTHING.
+    ///
+    /// A shelf whose request was cancelled answers with no content and no
+    /// reason, because a cancellation is deliberately not a failure. If
+    /// every shelf answers that way and the pass books itself as loaded,
+    /// the surface loses its placeholder, gets no failure line and stands
+    /// there empty without a word. That is exactly the state the cold
+    /// archive surface was found in.
+    static func passCounts(cancelled: Bool, filled: Int, failed: Int) -> Bool {
+        let emptyAndSilent = filled == 0 && failed == 0
+        return !cancelled && !emptyAndSilent
+    }
+
+    /// One page of an archive.org query with the number behind it; a witness
+    /// answers in its place.
+    typealias ArchiveAsk = (_ query: String, _ rows: Int, _ page: CatalogPage) async throws -> (docs: [ArchivePopularDoc], total: Int?)
+
     /// Which shelves the stored day KNOWS this source has. The warm visit
     /// can draw exactly those and fill them in place, so nothing moves and no
     /// shelf appears that does not exist.
     static func knownShelfKeys(for source: CatalogSource,
-                               defaults: UserDefaults = .standard) -> Set<String> {
+                               defaults: UserDefaults = AppStorageKeys.store) -> Set<String> {
         let day = storedDay(source: source, defaults: defaults)
         return Set(day.compactMap { key, value in
             (value?.books?.isEmpty == false || value?.docs?.isEmpty == false) ? key : nil
@@ -345,7 +386,7 @@ nonisolated enum CatalogShelfSource {
     /// one page. The same class as the memoized keychain read (one IPC per
     /// access in a hot path).
     static func storedDay(surface: String,
-                          defaults: UserDefaults = .standard) -> [String: ShelfStock?] {
+                          defaults: UserDefaults = AppStorageKeys.store) -> [String: ShelfStock?] {
         var out: [String: ShelfStock?] = [:]
         for (id, value) in shelfStore.load(defaults: defaults, rule: shelfRule(forId:)) {
             let head = stockId(surface: surface, shelf: "")
@@ -356,27 +397,28 @@ nonisolated enum CatalogShelfSource {
     }
 
     static func storedDay(source: CatalogSource,
-                          defaults: UserDefaults = .standard) -> [String: ShelfStock?] {
+                          defaults: UserDefaults = AppStorageKeys.store) -> [String: ShelfStock?] {
         storedDay(surface: source.rawValue, defaults: defaults)
     }
 
     /// Writes a clean shelf answer down for the day. An empty shelf is a
     /// clean ANSWER and may be remembered; only a failure may not, and that
     /// one never reaches this line because it throws before.
-    static func remember(_ answer: Answer, surface: String, shelf: String, rows: Int) {
+    static func remember(_ answer: Answer, surface: String, shelf: String, rows: Int,
+                         defaults: UserDefaults = AppStorageKeys.store) {
         let stock: ShelfStock
         switch answer {
         case .archive(let docs, let total):
             guard !docs.isEmpty else {
                 shelfStore.store(.absent, for: stockId(surface: surface, shelf: shelf),
-                                 rule: shelfRule(forId: stockId(surface: surface, shelf: shelf)))
+                                 rule: shelfRule(forId: stockId(surface: surface, shelf: shelf)), defaults: defaults)
                 return
             }
             stock = ShelfStock(total: total, books: nil, docs: Array(docs.prefix(rows)))
         case .gutenberg(let books, let total):
             guard !books.isEmpty else {
                 shelfStore.store(.absent, for: stockId(surface: surface, shelf: shelf),
-                                 rule: shelfRule(forId: stockId(surface: surface, shelf: shelf)))
+                                 rule: shelfRule(forId: stockId(surface: surface, shelf: shelf)), defaults: defaults)
                 return
             }
             stock = ShelfStock(total: total, books: Array(books.prefix(rows)), docs: nil)
@@ -384,7 +426,7 @@ nonisolated enum CatalogShelfSource {
             return
         }
         let id = stockId(surface: surface, shelf: shelf)
-        shelfStore.store(.found(stock), for: id, rule: shelfRule(forId: id))
+        shelfStore.store(.found(stock), for: id, rule: shelfRule(forId: id), defaults: defaults)
     }
 
     /// A shelf served from the KEPT stock, without asking anyone.
@@ -524,7 +566,9 @@ nonisolated enum CatalogShelfSource {
     static func preview(source: CatalogSource, shelf: String, languages: [String],
                         rows: Int, storedDay: [String: ShelfStock?] = [:],
                         keptStock: CatalogStock? = nil,
-                        keptIndex: CatalogStockIndex? = nil) async throws -> (answer: Answer, way: Way) {
+                        keptIndex: CatalogStockIndex? = nil,
+                        dayStore: UserDefaults = AppStorageKeys.store,
+                        ask: ArchiveAsk = { try await ArchiveOrgClient.popularAtWithTotal(query: $0, rows: $1, page: $2) }) async throws -> (answer: Answer, way: Way) {
         // The kept stock answers first: it holds what the query would fetch
         // and orders it by the same popularity. No network at all.
         if shelf == CatalogGenreAxis.browseAllKey {
@@ -543,8 +587,8 @@ nonisolated enum CatalogShelfSource {
         }
         if let stored = storedDay[shelf] { return (answer(from: stored, source: source), .day) }
         let answer = try await page(source: source, shelf: shelf,
-                                    languages: languages, rows: rows)
-        remember(answer, surface: source.rawValue, shelf: shelf, rows: rows)
+                                    languages: languages, rows: rows, ask: ask)
+        remember(answer, surface: source.rawValue, shelf: shelf, rows: rows, defaults: dayStore)
         return (answer, .network)
     }
 
@@ -587,7 +631,9 @@ nonisolated enum CatalogShelfSource {
     static func musicPage(area: ArchiveMusicArea, shelf: String, rows: Int,
                           storedDay: [String: ShelfStock?] = [:],
                           keptStock: CatalogStock? = nil,
-                          keptIndex: CatalogStockIndex? = nil) async throws -> Answer {
+                          keptIndex: CatalogStockIndex? = nil,
+                          dayStore: UserDefaults = AppStorageKeys.store,
+                          ask: ArchiveAsk = { try await ArchiveOrgClient.popularAtWithTotal(query: $0, rows: $1, page: $2) }) async throws -> Answer {
         // The kept stock answers first, exactly as on the book surfaces.
         // archive.org states `downloads` throughout, so the order is the
         // same one the server produced.
@@ -604,10 +650,9 @@ nonisolated enum CatalogShelfSource {
         // No cap on the term list: `subject:` matches exactly, so a longer OR
         // is simply more stock (measured: a factor of nine for 0,05 s).
         let clause = terms.map { "subject:\"\($0)\"" }.joined(separator: " OR ")
-        let hit = try await ArchiveOrgClient.popularWithTotal(
-            query: "\(area.query) AND (\(clause))", rows: rows)
+        let hit = try await ask("\(area.query) AND (\(clause))", rows, 1)
         let answer = Answer.archive(docs: hit.docs, total: hit.total)
-        remember(answer, surface: area.key, shelf: shelf, rows: rows)
+        remember(answer, surface: area.key, shelf: shelf, rows: rows, defaults: dayStore)
         return answer
     }
 
@@ -641,7 +686,8 @@ nonisolated enum CatalogShelfSource {
     static func page(source: CatalogSource, shelf: String, languages: [String],
                      rows: Int, page: Int = 1,
                      keptStock: CatalogStock? = nil,
-                     keptIndex: CatalogStockIndex? = nil) async throws -> Answer {
+                     keptIndex: CatalogStockIndex? = nil,
+                     ask: ArchiveAsk = { try await ArchiveOrgClient.popularAtWithTotal(query: $0, rows: $1, page: $2) }) async throws -> Answer {
         // A decade shelf runs through the same ONE door as a genre shelf,
         // otherwise its chevron would lead to an empty page.
         if CatalogGenreAxis.decadeShelves.contains(where: { $0.key == shelf }) {
@@ -691,9 +737,8 @@ nonisolated enum CatalogShelfSource {
             // same tile.
             // The preview rotates per query, from the number the shelf's last
             // answer named; a deeper page is the page asked.
-            let hit = try await ArchiveOrgClient.popularAtWithTotal(
-                query: "\(base) AND (\(clause))", rows: rows,
-                page: page == 1 ? .rotating(shelfAsk(shelf: shelf)) : .page(page))
+            let hit = try await ask("\(base) AND (\(clause))", rows,
+                                    page == 1 ? .rotating(shelfAsk(shelf: shelf)) : .page(page))
             return .archive(docs: hit.docs, total: hit.total)
         case .gutenberg:
             // gutendex takes ONE topic per request, so this asks the three
@@ -802,21 +847,26 @@ nonisolated enum ArchiveOrgClient {
     }
 
     /// `popularAt` with the number the answer named, for a shelf heading.
-    static func popularAtWithTotal(query: String, rows: Int, page: CatalogPage) async throws
-        -> (docs: [ArchivePopularDoc], total: Int?) {
-        guard let ask = page.rotation else { return try await popularWithTotal(query: query, rows: rows, page: page.stated) }
+    /// `memory` keeps the named number and `one` asks one page; a witness
+    /// hands in its own.
+    static func popularAtWithTotal(query: String, rows: Int, page: CatalogPage,
+                                   memory: UserDefaults = AppStorageKeys.store,
+                                   one: (_ query: String, _ rows: Int, _ page: Int) async throws
+                                       -> (docs: [ArchivePopularDoc], total: Int?) = { try await popularWithTotal(query: $0, rows: $1, page: $2) })
+        async throws -> (docs: [ArchivePopularDoc], total: Int?) {
+        guard let ask = page.rotation else { return try await one(query, rows, page.stated) }
         let key = "rotation|" + query
         var kept: Int?
-        if case .found(let text) = Artwork.Memo.remembered(key) { kept = Double(text).flatMap(WholeNumber.of) }
+        if case .found(let text) = Artwork.Memo.remembered(key, defaults: memory) { kept = Double(text).flatMap(WholeNumber.of) }
         let day = CatalogRotation.dayPage(ask: ask, remembered: kept, rows: rows)
         func keep(_ named: Int?) {
             guard CatalogRotation.remembers(succeeded: true, total: named), let named else { return }
-            Artwork.Memo.remember(key, value: String(named), until: nil)
+            Artwork.Memo.remember(key, value: String(named), until: nil, defaults: memory)
         }
-        var answer = try await popularWithTotal(query: query, rows: rows, page: day)
+        var answer = try await one(query, rows, day)
         keep(answer.total)
         if CatalogRotation.retriesFirst(page: day, received: answer.docs.count) {
-            answer = try await popularWithTotal(query: query, rows: rows, page: 1)
+            answer = try await one(query, rows, 1)
             keep(answer.total)
         }
         return answer
@@ -1254,32 +1304,8 @@ nonisolated enum JamendoClient {
     static func popularTracks(limit: Int, tags: [String] = [], offset: Int = 0,
                               filter: JamendoFilter = .none) async throws -> [JamendoTrack] {
         guard let id = await clientId() else { return [] }
-        var comp = URLComponents(string: "https://api.jamendo.com/v3.0/tracks/")!
-        var items = [
-            URLQueryItem(name: "client_id", value: id),
-            URLQueryItem(name: "format", value: "json"),
-            URLQueryItem(name: "limit", value: String(limit)),
-            URLQueryItem(name: "order", value: "popularity_week"),
-            URLQueryItem(name: "audioformat", value: "mp32"),
-            URLQueryItem(name: "imagesize", value: String(FreeCatalog.jamendoCoverSize)),
-        ]
         let alleTags = tags + filter.extraTags
-        if !alleTags.isEmpty {
-            // Several tags travel separated by a space. Before the one query
-            // setter they were joined with a raw `+`, which the server read
-            // as a space; now a `+` travels as itself, so the separator says
-            // what it meant.
-            items.append(URLQueryItem(name: "fuzzytags", value: alleTags.joined(separator: " ")))
-        }
-        items.append(contentsOf: filter.queryItems)
-        if offset > 0 {
-            items.append(URLQueryItem(name: "offset", value: String(offset)))
-        }
-        // The answer names every track the query holds, for the window of
-        // the row (`CatalogRotation.capped`).
-        items.append(URLQueryItem(name: "fullcount", value: "true"))
-        comp.setQuery(items)
-        guard let url = comp.url else { return [] }
+        guard let url = popularURL(clientId: id, limit: limit, alleTags: alleTags, offset: offset, filter: filter) else { return [] }
         let (data, http) = try await RequestRetryPolicy.fetch(URLRequest(url: url))
         // The retry policy RETURNS a non-2xx once its ladder is exhausted,
         // it does not throw. Unchecked, a 429 body flowed into the decoder
@@ -1299,6 +1325,36 @@ nonisolated enum JamendoClient {
             Artwork.Memo.remember(fullCountKey(tags: alleTags, filter: filter), value: String(full), until: nil)
         }
         return tracks
+    }
+
+    /// The address of a popularity query. `alleTags` are the shelf's and the
+    /// filter's together.
+    static func popularURL(clientId id: String, limit: Int, alleTags: [String], offset: Int, filter: JamendoFilter) -> URL? {
+        var comp = URLComponents(string: "https://api.jamendo.com/v3.0/tracks/")!
+        var items = [
+            URLQueryItem(name: "client_id", value: id),
+            URLQueryItem(name: "format", value: "json"),
+            URLQueryItem(name: "limit", value: String(limit)),
+            URLQueryItem(name: "order", value: "popularity_week"),
+            URLQueryItem(name: "audioformat", value: "mp32"),
+            URLQueryItem(name: "imagesize", value: String(FreeCatalog.jamendoCoverSize)),
+        ]
+        if !alleTags.isEmpty {
+            // Several tags travel separated by a space. Before the one query
+            // setter they were joined with a raw `+`, which the server read
+            // as a space; now a `+` travels as itself, so the separator says
+            // what it meant.
+            items.append(URLQueryItem(name: "fuzzytags", value: alleTags.joined(separator: " ")))
+        }
+        items.append(contentsOf: filter.queryItems)
+        if offset > 0 {
+            items.append(URLQueryItem(name: "offset", value: String(offset)))
+        }
+        // The answer names every track the query holds, for the window of
+        // the row (`CatalogRotation.capped`).
+        items.append(URLQueryItem(name: "fullcount", value: "true"))
+        comp.setQuery(items)
+        return comp.url
     }
 
     /// Where the number of a popularity query is kept: its tags and filter,

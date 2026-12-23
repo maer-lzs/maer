@@ -22,63 +22,33 @@ struct SourceBudgetTests {
     static let hanging = budget * 200
     static let late = budget * 3
 
-    @Test("a hanging source costs the budget, not the page")
+    @Test("a hanging source costs the budget, not the page", .timeLimit(.minutes(1)))
     func hangingSourceIsBounded() async {
-        let started = Date()
-        // The stub of the unreachable Tiny: it never answers.
-        let value = await SourceBudget.value(default: "leer", budget: Self.budget) {
-            try? await Task.sleep(for: .seconds(Self.hanging))
-            return "spaet"
+        // The stub of an unreachable server: it answers only after the page
+        // went on, so a page that waited for it would never go on.
+        let gate = AsyncStream.makeStream(of: Void.self)
+        let value = await SourceBudget.value(default: "empty", budget: Self.budget) {
+            for await _ in gate.stream { break }
+            return "late"
         }
-        let waited = Date().timeIntervalSince(started)
-        #expect(value == "leer")
-        // The budget is waited, not the URLSession time limit (60 s+),
-        // which on the device held the whole page empty.
-        //
-        // The limit measures the STATEMENT, not the machine. With
-        // `Budget + 4` it hung on the load of the full parallel run and
-        // broke repeatedly over five days (measured 8.9 to 11.9 s
-        // against 8 s), without anything ever being wrong with the thing. The
-        // 60-s class discriminates a wide limit just as sharply: the
-        // distance between 12 and 60 carries the sentence, the distance between
-        // 8 and 12 carries only the machine.
-        #expect(waited < Self.hanging / 2)
+        #expect(value == "empty")
+        gate.continuation.finish()
     }
 
-    @Test("a LATE result does not lapse: it applies itself")
+    @Test("a LATE result does not lapse: it applies itself", .timeLimit(.minutes(1)))
     func lateResultAppliesItself() async {
-        // Measurement: artificially slow source (well over the
-        // budget). The surface renders at once without it, and the value
-        // arrives afterwards BY ITSELF (no tab change, no user nudge).
-        actor Late { 
-            var value: String?
-            func set(_ v: String) { value = v }
+        let gate = AsyncStream.makeStream(of: Void.self)
+        let late = AsyncStream.makeStream(of: String.self)
+        let immediate = await SourceBudget.value(default: "empty", budget: Self.budget,
+                                                 onLate: { late.continuation.yield($0) }) {
+            for await _ in gate.stream { break }
+            return "late"
         }
-        let late = Late()
-        let started = Date()
-        let immediate = await SourceBudget.value(default: "leer", budget: Self.budget,
-                                                 onLate: { await late.set($0) }) {
-            // Well past the budget, so the immediate value tells "rendered
-            // at budget" from "waited for the source" (red-probe discipline).
-            try? await Task.sleep(for: .seconds(Self.late))
-            return "spaet"
-        }
-        #expect(immediate == "leer")
-        // What DISTINGUISHES here is the VALUE one line up, not the
-        // time: had the surface waited for the source, there would stand
-        // „spaet" instead of „leer". The time limit is only the coarse guard
-        // against a real hang, and so it deliberately measures wide
-        // enough not to depend on the machine load.
-        #expect(Date().timeIntervalSince(started) < 30)
-        // Wait until the slow source has delivered (generous. The
-        // deadline costs only in the failure case).
-        var seen: String?
-        for _ in 0..<80 {
-            seen = await late.value
-            if seen != nil { break }
-            try? await Task.sleep(for: .milliseconds(200))
-        }
-        #expect(seen == "spaet")
+        #expect(immediate == "empty", "the surface waited for the slow source")
+        // Only now the source answers: no tab change, no nudge of a person.
+        gate.continuation.finish()
+        var arrivals = late.stream.makeAsyncIterator()
+        #expect(await arrivals.next() == "late", "the late value lapsed")
     }
 
     @Test("an answering source is NOT cut off")

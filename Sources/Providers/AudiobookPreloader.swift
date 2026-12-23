@@ -36,19 +36,21 @@ enum AudiobookPreloader {
 
     /// One run: after a book starts (`started`), after one finished
     /// (`finished`, for the next of its series) and at the app's start.
+    /// `downloads` and `onWiFi` are seams for the witness.
     static func run(started: String? = nil, finished: String? = nil,
                     library: LibraryViewModel = AppSession.shared.libraryViewModel,
-                    router: ItemRouter = .live) async {
+                    router: ItemRouter = .live, downloads: DownloadManager = .shared,
+                    onWiFi: @escaping () async -> Bool = { await NetworkStatus.isOnWiFi() }) async {
         await chained {
-            await once(started: started, finished: finished, library: library, router: router)
+            await once(started: started, finished: finished, library: library, router: router, dm: downloads, onWiFi: onWiFi)
         }
     }
 
     private static func once(started: String?, finished: String?,
-                             library: LibraryViewModel, router: ItemRouter) async {
-        let dm = DownloadManager.shared
+                             library: LibraryViewModel, router: ItemRouter,
+                             dm: DownloadManager, onWiFi isOnWiFi: () async -> Bool) async {
         let enabled = AppStorageKeys.bool(AppStorageKeys.audiobookPreloadEnabled, default: false)
-        let onWiFi = await NetworkStatus.isOnWiFi()
+        let onWiFi = await isOnWiFi()
         // Ids downloaded by the automatism and deleted by hand since are no
         // longer its own.
         var mine = owned.filter { dm.isDeletableDownload(itemId: $0) }

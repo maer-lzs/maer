@@ -5,46 +5,53 @@
 
 #if canImport(Testing)
 import Foundation
+import OSLog
 import Testing
 @testable import Maer
 
-/// The error paths left after the first bundle: each says what failed in a
-/// line, or carries its reason where the silence is right.
+/// More error paths that say what failed in a line. The cover lookup and the
+/// generic fill of the recommendations end in a `catch`; those are held over
+/// the whole tree by `SilentCatchFenceTests` in `tools/fences`.
+@MainActor
 struct SilentPathsTwoTests {
-    private static func code(_ path: String) throws -> String {
-        SyncContractFenceTests.stripped(try SourceTree.text(SourceTree.root.appendingPathComponent(path)))
+    /// Unreadable is never empty: the favourite is kept, the line names it.
+    @Test("an unreadable favorite from another device stays and says so")
+    func theUnreadableFavoriteStays() throws {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let id = "radio:rb:\(UUID().uuidString)"
+        let station = RadioStation(id: id, name: "Station", streamURL: "https://radio.example/stream")
+        RadioStore.replaceFavorites([station], defaults: own.defaults)
+        let cloud = UserChoiceFakeCloud()
+        cloud.storage[UserChoiceCloudSync.blobKey] =
+            [UserChoiceCatalog.favoritePrefix + id: ["t": 9_000_000_000_000.0, "v": Data("kaputt".utf8)] as [String: Any]]
+        let sync = UserChoiceCloudSync(defaults: own.defaults, cloud: cloud, syncEnabled: { true },
+                                       now: { 1000 }, idFormSettled: { true })
+        let since = Date()
+        sync.reconcile()
+        #expect(RadioStore.favorites(defaults: own.defaults).map(\.id) == [id])
+        let lines = try AppLogLines.library(since: since, prefix: "CHOICE favourite statement unreadable")
+        #expect(lines.filter { $0.contains(id) }.count > 0, "the lines: \(lines)")
     }
 
-    private static func raw(_ path: String) throws -> String {
-        try SourceTree.text(SourceTree.root.appendingPathComponent(path))
+    /// The lines of any category that carry the error of this test alone.
+    private func lines(since: Date, naming code: Int) throws -> [String] {
+        let store = try OSLogStore(scope: .currentProcessIdentifier)
+        let ofTheApp = NSPredicate(format: "subsystem == %@", AppLogSubsystem.value)
+        return try store.getEntries(at: store.position(date: since), matching: ofTheApp)
+            .compactMap { $0 as? OSLogEntryLog }.map(\.composedMessage).filter { $0.contains(String(code)) }
     }
 
-    @Test("an unreadable favorite from another device stays and says so", .needsTheSources)
-    func theUnreadableFavoriteHasItsReason() throws {
-        let text = try Self.raw("Sources/Networking/UserChoiceCloudSync.swift")
-        let start = try #require(text.range(of: "if key.hasPrefix(UserChoiceCatalog.favoritePrefix) {"))
-        let body = text[start.upperBound...].prefix(500)
-        // Unreadable is never empty: the favourite is kept, the line names it.
-        #expect(body.contains("case .unreadable:") && body.contains("statement unreadable, kept"))
-    }
-
-    @Test("an answer of the cover lookup that does not read says so", .needsTheSources)
-    func theCoverAnswerSpeaks() throws {
-        let text = try Self.code("Sources/Networking/RadioArtworkService.swift")
-        #expect(!text.contains("try? JSONDecoder().decode(MBRecordingResponse.self"))
-    }
-
-    @Test("a file picker that failed says so in a line", .needsTheSources,
-          arguments: ["Sources/Views/LocalFilesView.swift", "Sources/Views/Podcasts/ForeignImportSheet.swift"])
-    func aFailedPickerSpeaks(path: String) throws {
-        #expect(try Self.code(path).contains("case .failure(let error)"))
-    }
-
-    @Test("the generic fill of the recommendations says why it failed", .needsTheSources)
-    func theFillSpeaks() throws {
-        let text = try Self.code("Sources/Providers/PodcastRecommendationsStore.swift")
-        #expect(!text.contains("try? await pi.trending(lang: lang, categories: [])"))
-        #expect(!text.contains("try? await it.topPodcasts()"))
+    @Test("a file picker that failed imports nothing and says so in a line, for local files and for a foreign library")
+    func aFailedPickerSpeaks() async throws {
+        let since = Date()
+        #expect(LocalFilesView.picked(.failure(NSError(domain: "picker", code: 482_131))) == nil)
+        let foreign = await ForeignImportReading.read(.failure(NSError(domain: "picker", code: 482_132)), source: .opml)
+        #expect(foreign.pending == nil && foreign.message == nil)
+        #expect(try lines(since: since, naming: 482_131).count == 1)
+        #expect(try lines(since: since, naming: 482_132).count == 1)
+        let file = URL(fileURLWithPath: "/tmp/a.mp3")
+        #expect(LocalFilesView.picked(.success([file])) == [file])
     }
 }
 #endif

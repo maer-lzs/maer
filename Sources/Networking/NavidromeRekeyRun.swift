@@ -146,7 +146,7 @@ enum NavidromeRekeyRun {
     /// no complete answer (the cover sweep holds on it).
     static func isPending(server: String? = SubsonicProvider.configuredServerKey,
                           applies: Bool = SubsonicProvider.idsAreCanonical,
-                          defaults: UserDefaults = .standard) -> Bool {
+                          defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         guard applies, let server else { return false }
         return !defaults.bool(forKey: NavidromeRekey.markerKey(server: server))
     }
@@ -158,7 +158,7 @@ enum NavidromeRekeyRun {
     static func runIfDue(by caller: String,
                          server: String? = SubsonicProvider.configuredServerKey,
                          applies: Bool = SubsonicProvider.idsAreCanonical,
-                         defaults: UserDefaults = .standard,
+                         defaults: UserDefaults = AppStorageKeys.store,
                          steps: [Step]? = nil) async -> Bool {
         guard isPending(server: server, applies: applies, defaults: defaults), let server else { return false }
         // An occasion that comes while a pass runs (the stamps read while

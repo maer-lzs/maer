@@ -89,62 +89,12 @@ struct MusicSourceNameTests {
         #expect(ItemRouter.empty.sourceLabel("jf:album:1") == nil, "der leere Router antwortet nichts")
     }
 
-    @Test("every music row that two servers can mix asks the capsule, per type", .needsTheSources)
-    func rowsAskTheOneQuestion() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        func body(_ type: String, _ path: String) throws -> String {
-            let text = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
-            return try #require(FinishedDownloadControlTests.body(of: type, in: text), "\(type) nicht gefunden")
-        }
-        let rows: [(type: String, path: String, asks: String)] = [
-            ("MusicSongRow", "Sources/Views/Music/MusicLibraryPages.swift", "router.sourceLabel(entry.item.id)"),
-            ("MaerPlaylistPage", "Sources/Views/Music/MusicLibraryPages.swift", "router.sourceLabel(id)"),
-            ("MusicArtistsView", "Sources/Views/Music/MusicBrowseViews.swift", "router.sourceLabel(artist.itemId)"),
-            // The page asks through the one rule of the mixed lists, which asks
-            // the router per server list (`SharedRows.musicPlaylists`).
-            ("MusicPlaylistsView", "Sources/Views/Music/MusicBrowseViews.swift", "SharedRows.musicPlaylists(server: playlists, router: router)"),
-            ("PlayQueueRow", "Sources/Views/PlayQueueRow.swift", "sourceCapsule: router.sourceLabel(item.id)"),
-            ("SearchScreen", "Sources/Views/SearchScreen.swift", "sourceCapsule: router.sourceLabel(result.id)"),
-            ("MusicAlbumView", "Sources/Views/Music/MusicAlbumView.swift", "router.sourceLabel(item.id)"),
-        ]
-        for row in rows {
-            let text = try body(row.type, row.path)
-            #expect(text.contains(row.asks), "\(row.type) fragt die Kapsel nicht")
-        }
-        // The row that queue and search hand the name to must draw it.
-        let rowContent = try body("MediaRowContent", "Sources/Views/MediaRowContent.swift")
-        #expect(rowContent.contains("if let sourceCapsule { OriginCapsule(compact: true, text: sourceCapsule"),
-                "MediaRowContent zeichnet die gereichte Kapsel nicht")
-        // The deck's artist rows and CarPlay's side line.
-        let search = try body("SearchScreen", "Sources/Views/SearchScreen.swift")
-        #expect(search.contains("capsule: router.sourceLabel(artist.itemId)"))
-        let carPlay = try String(contentsOf: root.appendingPathComponent("Sources/CarPlay/CarPlaySceneDelegate.swift"),
-                                 encoding: .utf8)
-        #expect(carPlay.contains("session.musicSourceLabel(forItemId: item.id)"), "die CarPlay-Nebenzeile nennt den Server nicht")
-    }
-
     @Test("the row capsule keeps its default, its old callers do not change")
     func originCapsuleKeepsItsDefault() {
         let capsule = OriginCapsule()
         #expect(capsule.text == "YouTube")
         #expect(capsule.systemImage == "play.rectangle")
         #expect(OriginCapsule(compact: true, text: "Navidrome", systemImage: nil).systemImage == nil)
-    }
-
-    @Test("a cover capsule, no file draws it itself", .needsTheSources)
-    func oneCoverCapsuleLook() throws {
-        // The look as it stands and as it stood (pill), so neither form
-        // comes back as a copy.
-        let looks = [".background(.black.opacity(0.55), in: Capsule())",
-                     ".background(.black.opacity(0.55), in: RoundedRectangle(cornerRadius: radius"]
-        var own: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() where file.lastPathComponent != "CoverCapsule.swift" {
-            let text = try SourceTree.text(file)
-            if looks.contains(where: text.contains) { own.append(file.lastPathComponent) }
-        }
-        #expect(own.isEmpty, "eine eigene Kopie der Cover-Kapsel: \(own)")
-        let home = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/CoverCapsule.swift"), encoding: .utf8)
-        #expect(home.contains(looks[1]), "the look the fence watches is not the one the capsule draws")
     }
 
     @Test("the failure sentence takes the same names as the capsule")
@@ -155,7 +105,7 @@ struct MusicSourceNameTests {
         #expect(sentence?.contains("Subsonic") == false)
     }
 
-    @Test("the type from the answer is read, stored and overwritten only on change")
+    @Test("the type from the answer is read, stored and overwritten only on change", .ownStores)
     func reportedTypeIsReadAndKept() throws {
         let navidrome = #"{"subsonic-response":{"status":"ok","version":"1.16.1","type":"navidrome","openSubsonic":true}}"#
         let body = try JSONDecoder().decode(SubsonicEnvelope.self, from: Data(navidrome.utf8)).subsonicResponse
@@ -163,8 +113,7 @@ struct MusicSourceNameTests {
         let plain = #"{"subsonic-response":{"status":"ok","version":"1.15.0"}}"#
         #expect(try JSONDecoder().decode(SubsonicEnvelope.self, from: Data(plain.utf8)).subsonicResponse.type == nil)
 
-        let server = "typtest.invalid/\(UUID().uuidString)"
-        defer { AppStorageKeys.set(nil, for: "subsonicType.\(server)") }
+        let server = "typtest.invalid/rest"
         #expect(SubsonicClient.reportedType(server: server) == nil)
         SubsonicClient.persistReportedType("navidrome", server: server)
         #expect(SubsonicClient.reportedType(server: server) == "navidrome")

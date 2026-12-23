@@ -49,11 +49,8 @@ struct ChapterListView: View {
                         }
                         // One chapter into Up Next, with the actions of every title.
                         .contextMenu {
-                            if let itemId, ChapterEntryRules.offersChapters(itemId: itemId, chapters: chapters,
-                                                                             shownAsBook: !isMusic) {
-                                CatalogQueueButtons(itemId: ItemNamespace.chapterEntryId(bookId: itemId,
-                                                                                         startMs: ChapterEntryRules.ms(chapter.start)),
-                                                    offersPlaylist: false)
+                            if let itemId, let offered = ChapterEntryRules.offeredEntry(itemId: itemId, chapter: chapter, chapters: chapters, shownAsBook: !isMusic) {
+                                CatalogQueueButtons(itemId: offered, offersPlaylist: false)
                             }
                         }
                         .listRowBackground(isActive ? AppTheme.accent.opacity(0.12) : nil)

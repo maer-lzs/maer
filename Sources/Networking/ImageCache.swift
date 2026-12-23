@@ -79,7 +79,9 @@ final class ImageCache {
     /// Modern iPhones land at ~1900–2100, iPads at 2200.
     private let maxPixelSize: CGFloat
 
-    private init() {
+    /// The app's cache stands in the app's own folders. A test hands in a
+    /// folder of its own, which then holds both tiers.
+    init(root: URL? = nil) {
         let screen = UIApplication.shared.connectedScenes
             .compactMap { ($0 as? UIWindowScene)?.screen }.first
         let shortSidePixels = screen.map { min($0.bounds.width, $0.bounds.height) * $0.scale } ?? 1500
@@ -109,9 +111,9 @@ final class ImageCache {
         memoryCache.totalCostLimit = Self.fullCoverBudget * Int(maxPixelSize * maxPixelSize) * 4
         thumbCache.countLimit = Self.thumbBudget
         thumbCache.totalCostLimit = Self.thumbBudget * Int(thumbPixelSize * thumbPixelSize) * 4
-        let caches = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
+        let caches = root ?? FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
         diskDirectory = caches.appendingPathComponent("CoverCache", isDirectory: true)
-        let support = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
+        let support = root ?? FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
         persistentDirectory = support.appendingPathComponent("Covers", isDirectory: true)
         for dir in [diskDirectory, persistentDirectory]
         where !FileManager.default.fileExists(atPath: dir.path) {
@@ -125,6 +127,11 @@ final class ImageCache {
                                                object: nil, queue: .main) { [weak self] _ in
             MainActor.assumeIsolated { self?.releaseFullCovers() }
         }
+    }
+
+    /// The limits the two stores in memory carry, for a witness.
+    var memoryLimits: (thumbs: (count: Int, bytes: Int), covers: (count: Int, bytes: Int)) {
+        ((thumbCache.countLimit, thumbCache.totalCostLimit), (memoryCache.countLimit, memoryCache.totalCostLimit))
     }
 
     /// How often memory pressure released the full covers.
@@ -522,14 +529,6 @@ final class ImageCache {
         await renameStep(persistent: persistentDirectory, cache: diskDirectory, moves: moves, waitingAtStart: waitingAtStart)
     }
 
-    /// Test seam: the moves between the tiers for the given moves alone, as
-    /// the sweep runs them, without the moves of neighbouring witnesses.
-    func testApplyTierMoves(_ moves: [TierMove]) async {
-        await Self.applyTierMoves(moves, persistent: persistentDirectory, cache: diskDirectory) { name in
-            await MainActor.run { self.refreshing.contains(name) }
-        }
-    }
-
     /// Test seam: removes a literal name from the persistent tier; false when
     /// nothing stood there.
     @discardableResult
@@ -653,7 +652,7 @@ final class ImageCache {
         let task = Task.detached(priority: .utility) {
             for earlier in previous { await earlier.value }
             await work()
-            for key in keys { await ImageCache.shared.leaveDisk(key, turn: turn) }
+            for key in keys { await self.leaveDisk(key, turn: turn) }
         }
         for key in keys { diskTail[key] = (turn, task) }
     }
@@ -1017,7 +1016,7 @@ final class ImageCache {
             // Already at display size, the bytes to write with it.
             let stored = (image, data)
             let stillCurrent = await MainActor.run {
-                ImageCache.shared.invalidations[cacheKey, default: 0] == startedAt
+                self.invalidations[cacheKey, default: 0] == startedAt
             }
             guard stillCurrent else {
                 Logger.library.notice("COVERCACHE answer overtaken by an invalidation, not written")
@@ -1054,7 +1053,7 @@ final class ImageCache {
                 }
             }
             await MainActor.run {
-                let cache = ImageCache.shared
+                let cache = self
                 // An invalidation that came while this write ran keeps the
                 // address waiting and its memory empty; its removal of the
                 // cache file runs after this work.
@@ -1351,7 +1350,7 @@ final class ImageCache {
     /// and only if it still waits then: a load that landed meanwhile ended
     /// the wait, and its fresh bytes stay. On the main actor only the set of
     /// waiting names is asked; the file is asked in the disk chain.
-    private func clearWaitingFromCache(names: [String]) {
+    func clearWaitingFromCache(names: [String]) {
         for name in names where refreshing.contains(name) {
             let target = diskDirectory.appendingPathComponent(name)
             onDisk(name) { [self] in

@@ -15,22 +15,6 @@ import Foundation
 /// two factories, never by name from anywhere else. Comment lines do not
 /// count.
 struct MaerSyncDoorFenceTests {
-    /// The one file that knows how the service is addressed.
-    nonisolated static let addressHome = "MaerSyncClient.swift"
-
-    /// The service's own path words. Other services have a `/v1/` of
-    /// their own (the catalogue stock does), so the fence asks for the
-    /// words only this service uses.
-    nonisolated static let pathWords = ["v1/doc", "v1/changes", "v1/token", "v1/health"]
-
-    /// Where the session may be named, each with its reason IN the entry.
-    /// The two factories reach it through `MaerSyncCarriers.session`,
-    /// which is the door's name, not the session's.
-    nonisolated static let sessionStock: [String: (count: Int, reason: String)] = [
-        "MaerSyncCarriers.swift": (17, "die Sitzung selbst, ihre DREI Dokumentfamilien (Anspruch, Statistik, Feed-Zugaenge), ihre ZWEI ganzen Dokumente (Playlisten, Wahlen) auf einem Weg, die FUENF Traeger darauf (Topf, Playlist, Wahlen, Anspruch, Statistik) und die Fabrik, die die eine baut"),
-        "FeedAuthSync.swift": (3, "der Laeufer der Feed-Zugaenge haelt die Sitzung selbst, weil es fuer diese Klasse BEWUSST keine Traeger-Naht gibt: sie hat genau einen Transport und darf nie einen zweiten bekommen, denn der zweite waere Apple, und genau das ist es, was hier abgeschafft wird; die dritte Nennung ist der Start aus dem Haushalt, der die Sitzung der Tuer als Vorgabe nimmt, damit der Haushalt sie nicht nennen muss"),
-    ]
-
     /// The files that carry the rules and the runners of the pot and the
     /// claim. None of them may know the service exists.
     nonisolated static let blind = ["PodcastCloudSync.swift", "PlaybackClaimSync.swift", "PlaybackClaim.swift",
@@ -43,52 +27,6 @@ struct MaerSyncDoorFenceTests {
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
                 return !trimmed.hasPrefix("//") && trimmed.contains(token)
             }.count
-    }
-
-    @Test("the paths of the service arise in one file, and only it reads the token", .needsTheSources)
-    func addressesLiveInOneFile() throws {
-        var pathFiles: Set<String> = []
-        var tokenFiles: Set<String> = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = try SourceTree.text(file)
-            for word in Self.pathWords where Self.lines(naming: word, in: text) > 0 {
-                pathFiles.insert(file.lastPathComponent)
-            }
-            // Other services set a bearer header of their own, and other
-            // accesses have a token too; what is this service's alone is
-            // the call that puts its token on a request.
-            if Self.lines(naming: "MaerSyncHeaders.authorization(", in: text) > 0 { tokenFiles.insert(file.lastPathComponent) }
-        }
-        #expect(pathFiles == [Self.addressHome], "the service's paths are built here: \(pathFiles.sorted())")
-        #expect(tokenFiles == [Self.addressHome], "the service's header is put on here: \(tokenFiles.sorted())")
-        #expect(Self.lines(naming: "v1/doc", in: "// the path is v1/doc\nlet p = \"v1/doc\"") == 1)
-    }
-
-    @Test("the runners and the rules do not know the service", .needsTheSources)
-    func runnersAndRulesAreBlind() throws {
-        var offenders: [String] = []
-        var seen = 0
-        for file in ProjectFileIntegrityTests.sourceFiles() where Self.blind.contains(file.lastPathComponent) {
-            seen += 1
-            if Self.lines(naming: "MaerSync", in: try SourceTree.text(file)) > 0 {
-                offenders.append(file.lastPathComponent)
-            }
-        }
-        #expect(seen == Self.blind.count, "every blind file was found: \(seen) of \(Self.blind.count)")
-        #expect(offenders.isEmpty, "these name the service beside the seam: \(offenders)")
-    }
-
-    @Test("the session is named only by the carriers and the factories", .needsTheSources)
-    func theSessionIsNamedOnlyBehindTheSeam() throws {
-        var found: [String: Int] = [:]
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let count = Self.lines(naming: "MaerSyncSession", in: try SourceTree.text(file))
-            guard count > 0 else { continue }
-            found[file.lastPathComponent, default: 0] += count
-        }
-        #expect(!found.isEmpty, "the fence still finds the session")
-        let drift = StockDrift.findings(counts: found, stock: Self.sessionStock.mapValues(\.count))
-        #expect(drift.isEmpty, "the session is reached past the seam, or a stock above the count: \(drift)")
     }
 
     @Test("no address of the service carries the token, and a token in the address is rejected")

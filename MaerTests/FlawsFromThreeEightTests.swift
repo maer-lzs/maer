@@ -27,15 +27,32 @@ struct FlawsFromThreeEightTests {
         }
     }
 
-    @Test("Fence: both offline searches ask the one rule and drop what it does not name", .needsTheSources)
-    func bothSearchesAskTheRule() throws {
-        for path in ["Sources/Providers/SubsonicProvider.swift", "Sources/Providers/JellyfinProvider.swift"] {
-            let code = SyncContractFenceTests.stripped(try String(
-                contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-            let search = try #require(code.range(of: "private func offlineSearch(_ query: String) -> [SearchResult] {"))
-            let body = code[search.upperBound...].prefix(700)
-            #expect(body.contains("guard let kind = SearchResult.offlineKind(of: item.id) else { return nil }"), "\(path)")
-            #expect(!body.contains(": .album"), "\(path) still calls every other kind an album")
+    /// What a music source has met in this run, one of each kind, all with
+    /// the searched word in their name.
+    private static func stock(_ prefix: String) -> [String: LibraryItem] {
+        let ids = ["song:1", "playlist:2", "album:3", "artist:4", "book:5", "genre:6"].map { "\(prefix):\($0)" }
+        return Dictionary(uniqueKeysWithValues: ids.map { id in
+            (id, LibraryItem(id: id, media: LibraryItemMedia(
+                metadata: LibraryItemMetadata(title: "Nachtlied", authorName: nil, narratorName: nil, seriesName: nil,
+                                              genres: nil, publishedYear: nil, description: nil),
+                duration: nil, chapters: nil, tracks: nil), addedAt: nil))
+        })
+    }
+
+    @Test("without the network both music servers find each kind under its own name and drop the kind no result names")
+    func bothOfflineSearchesNameEachKind() async throws {
+        let subsonic = SubsonicProvider(client: try #require(SubsonicClient(serverURL: "https://music.example.test",
+                                                                            username: "hoerer", password: "geheim-42")))
+        subsonic.itemsById = Self.stock("sub")
+        let jellyfin = JellyfinProvider(client: JellyfinClient(serverURL: "https://jf.example.test", username: "hoerer", password: nil,
+                                                               deviceId: "device-offline", accessToken: "token-1", userId: "u"))
+        jellyfin.itemsById = Self.stock("jf")
+        let kinds: [String: SearchResult.Kind] = ["song:1": .song, "playlist:2": .playlist, "album:3": .album, "artist:4": .artist,
+                                                  "book:5": .book]
+        for (prefix, source) in [("sub", subsonic as any SearchableProvider), ("jf", jellyfin as any SearchableProvider)] {
+            let found = try await Reachability.$assumed.withValue(false) { try await source.search(query: "nachtlied") }
+            #expect(Dictionary(uniqueKeysWithValues: found.map { ($0.id, $0.kind) })
+                    == Dictionary(uniqueKeysWithValues: kinds.map { ("\(prefix):\($0.key)", $0.value) }), "\(prefix)")
         }
     }
 
@@ -61,14 +78,18 @@ struct FlawsFromThreeEightTests {
         #expect(SoundSetting(presetID: "off", gain: 2).playedGain == 2)
     }
 
-    @Test("Fence: the filter and the curve use the gain that is played", .needsTheSources)
-    func theFilterUsesThePlayedGain() throws {
-        let tap = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/SoundTap.swift"), encoding: .utf8))
-        #expect(tap.contains("gain = Float(setting.playedGain)"))
-        let curve = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/SoundCurve.swift"), encoding: .utf8))
-        #expect(curve.contains("20 * log10(setting.playedGain)"))
+    @Test("the filter plays and the curve draws the gain that is left beside the bands, not the one that was set")
+    func theFilterUsesThePlayedGain() {
+        for setting in [SoundSetting(presetID: "speech", gain: 2, strength: 4), SoundSetting(presetID: "off", gain: 2),
+                        SoundSetting(presetID: "speech", gain: 2, strength: 1)] {
+            let name = "\(setting.presetID) \(setting.strength)"
+            #expect(SoundChain(setting: setting, sampleRate: 44_100, channels: 1).gain == Float(setting.playedGain), "\(name)")
+            let bandsAlone = SoundSetting(presetID: setting.presetID, gain: 1, strength: setting.strength)
+            let lift = SoundCurve.decibels(setting, at: 1000) - SoundCurve.decibels(bandsAlone, at: 1000)
+            #expect(abs(lift - 20 * log10(setting.playedGain)) < 0.001, "\(name): the curve lifts by \(lift) dB")
+        }
+        #expect(SoundChain(setting: SoundSetting(presetID: "speech", gain: 2, strength: 4), sampleRate: 44_100, channels: 1).gain == 1,
+                "spoken word at 4 is lifted past the ceiling")
     }
 
     // MARK: An open with a jump lands

@@ -343,8 +343,8 @@ git worktree remove --force "$WORK/linked"
 # the whole question with clean and 0, or with refused and 1. A bare 0 is no
 # answer: an empty rules.py ended with 0, and every hook read that as no rule
 # broken (measured 22.12.2026). The cases of pre-push are in test-lauf.sh.
-NAMES="$HOOKS/../../MaerTests/PublicReadmeFenceTests.swift"
-SHAPES="$HOOKS/../../MaerTests/ProjectFileIntegrityTests.swift"
+NAMES="$HOOKS/../../tools/fences/Tests/FenceTests/TextGate/PublicReadmeFenceTests.swift"
+SHAPES="$HOOKS/../../tools/fences/Tests/FenceTests/Repository/CommentReader.swift"
 # rules_copy <name>: a copy of the hooks for a case to break.
 rules_copy() {
     local dir="$WORK/rules/$1"

@@ -9,40 +9,30 @@ import Foundation
 @testable import Maer
 
 /// The name of today's export is one constant beside the folder of exports,
-/// `LocalAddress.exportName`; the page of the source writes through it. The
+/// `LocalAddress.exportName`; the export is written through it. The
 /// name a build before the folder of exports wrote, `oldExportName`, stays a
 /// literal of its own: the start clears that file by it, and it must not
 /// move when today's name changes.
 struct ExportNameFenceTests {
     static let literal = "\"maer-subscriptions.opml\""
 
-    @Test("the page of the source writes the export through the constant", .needsTheSources)
+    @Test("an export stands under today's name in the folder of exports, whole, and an older one is replaced")
     func thePageTakesTheConstant() throws {
-        let page = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/PodcastSourceView.swift"))
-        #expect(page.contains("LocalAddress.exportName"), "die Seite nimmt die Konstante nicht")
-        #expect(!page.contains(Self.literal), "die Seite schreibt den Namen selbst")
-    }
-
-    @Test("the name stands as a literal only beside the folder of exports", .needsTheSources)
-    func theLiteralStaysInLocalAddress() throws {
-        var found: [String: Int] = [:]
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let count = try SourceTree.text(file).components(separatedBy: Self.literal).count - 1
-            if count > 0 { found[file.lastPathComponent, default: 0] += count }
-        }
-        #expect(found == ["LocalAddress.swift": 2], "der Name steht ausserhalb: \(found)")
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let folder = own.file("exports")
+        #expect(LocalAddress.export("<opml>first</opml>", folder: folder).sentence == nil)
+        let file = try #require(LocalAddress.export("<opml>second</opml>", folder: folder).file)
+        #expect(file.lastPathComponent == LocalAddress.exportName)
+        #expect(LocalAddress.exportedFile(file, folder: folder) == file, "the share does not take the file")
+        #expect(try String(contentsOf: file, encoding: .utf8) == "<opml>second</opml>")
+        #expect(try FileManager.default.contentsOfDirectory(atPath: folder.path) == [LocalAddress.exportName])
     }
 
     @Test("today's name and the old one are each the file the app writes and clears")
     func theNames() {
         #expect(LocalAddress.exportName == "maer-subscriptions.opml")
         #expect(LocalAddress.oldExportName == "maer-subscriptions.opml")
-    }
-
-    @Test("the old name stays a literal of its own", .needsTheSources)
-    func theOldNameIsFixed() throws {
-        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/LocalAddress.swift"))
-        #expect(text.contains("static let oldExportName = \(Self.literal)"))
     }
 }
 #endif

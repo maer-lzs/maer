@@ -40,32 +40,36 @@ struct MusopenPrefetchTests {
     @Test("the end of a movement while the reading runs waits for it and starts the next movement")
     func endWaitsForTheReading() async {
         let prefetch = MusopenPrefetch()
-        var reads = 0
-        var finishedReading = false
+        final class Seen {
+            var reads = 0
+            var finishedReading = false
+            var ended = false
+            var started: [String] = []
+        }
+        let seen = Seen()
+        let (gate, opens) = AsyncStream.makeStream(of: Void.self)
         prefetch.begin(title: Self.movement, readToEnd: false) {
-            reads += 1
-            try? await Task.sleep(for: .milliseconds(50))
-            finishedReading = true
+            seen.reads += 1
+            for await _ in gate {}
+            seen.finishedReading = true
             return true
         }
-        var started: [String] = []
-        let outcome = await MusopenReload.run(
-            title: Self.movement, readToEnd: false,
-            read: { await prefetch.result { reads += 1; return true } },
-            stillEnded: { true },
-            resolve: { finishedReading ? "mso:2" : nil },
-            start: { started.append($0) }, log: { _ in })
-        #expect(reads == 1, "the end read a second time")
-        #expect(started == ["mso:2"])
+        let end = Task {
+            await MusopenReload.run(
+                title: Self.movement, readToEnd: false,
+                read: { seen.ended = true; return await prefetch.result { seen.reads += 1; return true } },
+                stillEnded: { true },
+                resolve: { seen.finishedReading ? "mso:2" : nil },
+                start: { seen.started.append($0) }, log: { _ in })
+        }
+        // The movement ends while the reading still stands at its gate.
+        await eventually("the end asks for the reading") { seen.ended }
+        #expect(!seen.finishedReading && seen.started.isEmpty)
+        opens.finish()
+        let outcome = await end.value
+        #expect(seen.reads == 1, "the end read a second time")
+        #expect(seen.started == ["mso:2"])
         #expect(outcome == .started("mso:2"))
-    }
-
-    @Test("Fence: the coordinator begins the reading when a Musopen title begins, and the end waits on it", .needsTheSources)
-    func wiring() throws {
-        let coordinator = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/ViewModels/PlayerCoordinator.swift"), encoding: .utf8))
-        #expect(coordinator.contains("musopenPrefetch.begin("))
-        #expect(coordinator.contains("musopenPrefetch.result"))
     }
 }
 #endif

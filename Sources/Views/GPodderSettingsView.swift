@@ -44,9 +44,7 @@ struct GPodderSettingsView: View {
     /// Where the page offers to disconnect, read from what is stored, not
     /// from the typed fields; read again with every state the page changes.
     private var disconnectPlace: GPodderDisconnectPlace? {
-        GPodderSync.disconnectPlace(
-            signedIn: GPodderSync.isSignedIn(address: AppStorageKeys.gpodderServerURLValue, name: AppStorageKeys.gpodderUsernameValue),
-            rest: rest)
+        GPodderSync.storedDisconnectPlace(rest: rest)
     }
 
     var body: some View {
@@ -319,6 +317,18 @@ struct GPodderSettingsView: View {
     }
 
     private func saveFields() {
+        let kept = Self.keep(serverURL: serverURL, username: username, password: password)
+        password = kept.password
+        if kept.refused { sayNotStored() }
+        if kept.dropped { setStatus(ErrorSentence.encryptionDropped, isError: true) }
+    }
+
+    /// The one way an account is stored from the fields, as on the Jellyfin
+    /// page. Answers the password that stays, whether the keychain refused
+    /// it, and whether the encryption was dropped.
+    static func keep(serverURL: String, username: String, password: String) -> (password: String, refused: Bool, dropped: Bool) {
+        var password = password
+        var refused = false
         // As on the music source page: a transiently EMPTY
         // field must never erase the stored value. The unconditional save on
         // disappear could nuke URL, user AND the keychain password. Clearing
@@ -339,9 +349,9 @@ struct GPodderSettingsView: View {
             AppStorageKeys.gpodderUsernameValue = trimmedUser
         }
         if !password.isEmpty {
-            if !AppStorageKeys.setGpodderPassword(password) { sayNotStored() }
+            if !AppStorageKeys.setGpodderPassword(password) { refused = true }
         }
-        if dropped { setStatus(ErrorSentence.encryptionDropped, isError: true) }
+        return (password, refused, dropped)
     }
 
     /// One round and its report, from the button and after going on with

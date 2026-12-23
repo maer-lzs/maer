@@ -6,33 +6,43 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
 @testable import Maer
 
 /// The player's progress bar is one drawn form on every device: no
 /// thumb, no chapter ticks, it grows while held, and its arithmetic
 /// lives in `ScrubberMath`.
 struct PlatformScrubberTests {
-    @Test("the bar is a shape without a handle and without tick marks, it grows while held", .needsTheSources)
-    func theBarHasNoThumbAndNoTicks() throws {
-        let read = { (path: String) in
-            SyncContractFenceTests.stripped(
-                try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let bar = try read("Sources/Views/PlatformScrubber.swift")
-        #expect(!bar.contains("Circle()"), "the bar carries a thumb again")
-        #expect(!bar.contains("Slider("), "the system slider is back")
-        #expect(bar.contains("let height = dragging ? Self.heldHeight : Self.restHeight"))
-        #expect(PlatformScrubber.heldHeight > PlatformScrubber.restHeight)
-        #expect(bar.contains(".accessibilityAdjustableAction"))
-        let player = try read("Sources/Views/PlayerView.swift")
-        #expect(!player.contains("chapter.start / viewModel.duration"), "chapter ticks are back on the bar")
+    /// Drawn at 300 points by the renderer: a thumb would make some column
+    /// taller than the bar, a tick would change its brightness once more.
+    @Test("the drawn bar has one thickness from end to end and one change, from played to unplayed", arguments: [0.25, 0.5, 0.8])
+    @MainActor
+    func theBarHasNoThumbAndNoTicks(played: Double) throws {
+        let bar = PlatformScrubber(value: .constant(played * 120), range: 0...120, onEditingChanged: { _ in })
+            .frame(width: 300)
+        let drawn = try DrawnPixels(bar, scale: 2)
+        try #require(drawn.width == 600)
+        // The round ends are left out, ten points at each side.
+        let inner = 20..<(drawn.width - 20)
+        let thickness = Set(inner.map { drawn.drawnRows(x: $0) })
+        let rest = Int(PlatformScrubber.height(held: false) * 2)
+        #expect(thickness.allSatisfy { abs($0 - rest) <= 1 }, "the bar is not one thickness: \(thickness.sorted())")
+        let middle = inner.map { drawn.alpha(x: $0, y: drawn.height / 2) }
+        let bright = middle.map { $0 > 0.6 }
+        let changes = zip(bright, bright.dropFirst()).filter { $0 != $1 }.count
+        #expect(changes == 1, "the bar changes \(changes) times between played and unplayed")
+        #expect(bright.first == true && bright.last == false, "the played part is not the bright one")
+        let edge = bright.firstIndex(of: false).map { Double($0 + 20) / 600 } ?? 1
+        #expect(abs(edge - played) < 0.03, "the bright part ends at \(edge), not at \(played)")
+        // Beside the soft edge between the two parts there are two tones.
+        let between = middle.filter { $0 > 0.3 && $0 < 0.8 }.count
+        #expect(between <= 6, "\(between) columns are neither played nor unplayed: marks on the bar")
     }
 
-    // The case that used to stand here asked `PlatformIdiom.isAppOnMac` and
-    // expected false. That measures the MACHINE the suite happens to run on,
-    // not anything this project builds: it would answer the same over any
-    // implementation, and it would go red on a correct build run somewhere
-    // else. Removed rather than fixed, because there is nothing to fix.
+    @Test("the bar grows while a finger holds it")
+    func theBarGrowsWhileHeld() {
+        #expect(PlatformScrubber.height(held: true) > PlatformScrubber.height(held: false))
+    }
 
     // MARK: - The arithmetic, at its edges
 

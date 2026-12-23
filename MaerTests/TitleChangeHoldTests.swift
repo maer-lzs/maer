@@ -73,35 +73,31 @@ struct TitleChangeHoldTests {
         #expect(PlayerScreenContent.of(hasSession: false, isLoading: false, loadError: nil, holdsShown: true) == .nothing)
     }
 
-    @Test("the mini player holds by the rule of the big player and no longer dips away", .needsTheSources)
-    func theMiniHoldsByTheSameRule() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
+    /// The mini player and the big one read this one answer; that each of
+    /// them asks it is held by `PlayerViewWiresFenceTests`.
+    @Test("a title that ends hands over past one that does not start, and the player views hold across both", .ownStores)
+    @MainActor
+    func theMiniHoldsByTheSameRule() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let ended = "ended-\(UUID().uuidString)", dead = "dead-\(UUID().uuidString)", alive = "alive-\(UUID().uuidString)"
+        defer { for id in [ended, dead, alive] { ListeningStore.clearBackup(id) } }
+        host.refuses = [dead]
+        host.holds = [alive]
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        await Reachability.$assumed.withValue(true) {
+            await coordinator.open(item: TitleHost.item(ended), autoplay: false)
+            coordinator.orders.playLast(dead)
+            coordinator.orders.playLast(alive)
+            coordinator.viewModel?.onBookFinished?(ended)
+            await eventually("the title after the dead one is asked for") { host.asked.contains(alive) }
+            #expect(host.asked.contains(dead), "the precondition: the walk met the dead title first")
+            #expect(coordinator.screenContent(holdsShown: true) == .held, "a player view drops its session while the walk goes on")
+            host.release(alive)
+            await eventually("the walk ends at the living title") { coordinator.activeItem?.id == alive && coordinator.viewModel != nil }
+            #expect(coordinator.screenContent(holdsShown: true) == .player)
         }
-        let library = try code("Sources/Views/LibraryView.swift")
-        let squeezed = FetchAnswerTests.squeezed(library)
-        #expect(squeezed.contains("playerCoordinator.screenContent(holdsShown: miniShown != nil)"),
-                "the mini player asks its own rule")
-        #expect(squeezed.contains("if let session = miniDisplayed { MiniPlayerBar("), "the bar draws from the coordinator only")
-        // An open that hangs holds the bar as long as the detail fetch waits
-        // (measured past 10 s): its buttons stay dead, the bar opens the player.
-        #expect(squeezed.contains("controlsLive: miniContent == .player"), "the held bar's buttons act on the stopped session")
-        #expect(!squeezed.contains(".takesInput(miniContent"), "a hanging open leaves a dead bar")
-        let bar = FetchAnswerTests.squeezed(try code("Sources/Views/MiniPlayerBar.swift"))
-        // The transport's call ends with its last argument; the modifier right after it is the one that asks.
-        #expect(bar.contains("MiniPlayerTransport(viewModel: viewModel"), "the bar draws its buttons elsewhere")
-        #expect(bar.contains("onOpenQueue: onOpenQueue) .takesInput(controlsLive)"),
-                "the bar's buttons do not ask whether they are live")
-        #expect(!library.contains("miniPlayerSwapOffset"), "the bar dips below the screen again")
-        let screen = FetchAnswerTests.squeezed(try code("Sources/Views/PlayerScreen.swift"))
-        #expect(screen.contains("coordinator.screenContent(holdsShown: shown != nil)")
-                    && screen.contains("isLoading: isChangingTitle, loadError: loadError, holdsShown: holdsShown"),
-                "a player view holds only while one title loads, not across the titles the advance skips")
-        let coordinator = FetchAnswerTests.squeezed(try code("Sources/ViewModels/PlayerCoordinator.swift"))
-        #expect(coordinator.contains("Task { await self.advance(to: next) }")
-                    && !coordinator.contains("Task { await self.open(item: next, preservesContext: true) }"),
-                "the end of a title opens past the walk")
-        #expect(coordinator.contains("watchForSoundWithoutBar(newViewModel)"), "a model plays unwatched")
     }
 }
 #endif

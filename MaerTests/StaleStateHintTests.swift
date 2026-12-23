@@ -30,16 +30,5 @@ struct StaleStateHintTests {
         #expect(String(localized: offline) == "Offline: zuletzt bekannter Stand")
         #expect(String(localized: server) == "Server nicht erreichbar: zuletzt bekannter Stand")
     }
-
-    @Test("The hint of the tabs takes the rule and the network value, no sentence of its own", .needsTheSources)
-    func theBannerTakesTheRule() throws {
-        let view = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/LibraryView.swift"), encoding: .utf8))
-            .components(separatedBy: .whitespacesAndNewlines).joined()
-        #expect(view.contains("lethint=StaleStateHint.of(isOnline:isOnline)"))
-        #expect(view.contains("Image(systemName:hint.symbol)"))
-        #expect(view.contains("Text(hint.text)"))
-        #expect(!view.contains("\"Offline:lastknownstate\""))
-    }
 }
 #endif

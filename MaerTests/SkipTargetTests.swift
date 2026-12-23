@@ -21,11 +21,18 @@ struct SkipTargetTests {
         #expect(SkipTarget.next(from: 10, by: 30, duration: 0) == 40, "a length not yet known holds no end")
     }
 
-    @Test("the skip keeps the target through the rule", .needsTheSources)
-    func theSkipAsksTheRule() throws {
-        let text = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel.swift")
-        #expect(text.contains("let target = SkipTarget.next(from: pendingSkipTarget ?? currentTime, by: seconds, duration: duration)"),
-                "the skip keeps a target outside the title")
+    @Test("two fast skips at the player: from 5 s, 15 back and at once 30 on lands at 30", .ownStores)
+    @MainActor
+    func theSkipAsksTheRule() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let model = try await host.player("skip-\(UUID().uuidString)")
+        defer { model.stop() }
+        await model.seek(to: 5, userInitiated: false)
+        model.skip(by: -15)
+        model.skip(by: 30)
+        await eventually("both skips have landed") { model.currentTime > 19 }
+        #expect(abs(model.currentTime - 30) < 1, "the second skip counted from \(model.currentTime - 30)")
     }
 }
 #endif

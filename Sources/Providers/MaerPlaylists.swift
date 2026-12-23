@@ -115,15 +115,15 @@ final class MaerPlaylists: ObservableObject {
     private static let tombstoneAsideKey = "maerPlaylistTombstones.unread"
     /// The marks as `PlaylistTombstones` reads them; every writer (a
     /// delete, a merge, a change of owner) keeps what does not read.
-    static var tombstones: [String: Double] {
-        get { PlaylistTombstones.marks(AppStorageKeys.object(tombstoneKey)) }
+    var tombstones: [String: Double] {
+        get { PlaylistTombstones.marks(defaults.object(forKey: Self.tombstoneKey)) }
         set {
-            let raw = AppStorageKeys.object(tombstoneKey)
+            let raw = defaults.object(forKey: Self.tombstoneKey)
             if PlaylistTombstones.isUnread(raw) {
-                AppStorageKeys.set(raw, for: tombstoneAsideKey)
+                defaults.set(raw, forKey: Self.tombstoneAsideKey)
                 Logger.library.error("PLAYLIST deletion marks do not read, set aside, the new marks are written")
             }
-            AppStorageKeys.set(PlaylistTombstones.merged(newValue, over: raw), for: tombstoneKey)
+            defaults.set(PlaylistTombstones.merged(newValue, over: raw), forKey: Self.tombstoneKey)
         }
     }
 
@@ -161,8 +161,12 @@ final class MaerPlaylists: ObservableObject {
     /// Whether the start missed rows (`RowChain.startIncomplete`).
     var startIncomplete: Bool { keeper.startIncomplete }
 
-    /// The database is chosen once; a witness hands in a file of its own.
-    init(database: MaerDatabase = MaerDatabase.shared) {
+    /// The settings that hold the deletion marks.
+    private let defaults: UserDefaults
+
+    /// Database and settings are chosen once; a witness hands in its own.
+    init(database: MaerDatabase = MaerDatabase.shared, defaults: UserDefaults = AppStorageKeys.store) {
+        self.defaults = defaults
         keeper = RowKeeper(database: database, table: .maerPlaylist, label: "PLAYLIST", logsSaves: true)
         self.database = database
         let follower = database.restingShelf.map { ShelfFollower(family: Self.shelfFamily, shelf: $0, label: "PLAYLIST") }
@@ -234,7 +238,7 @@ final class MaerPlaylists: ObservableObject {
                 // lay, with the rows this build cannot read.
                 let unread = try undecodedRows()
                 Logger.library.notice("PLAYLIST owner rest taken at=\(Date().timeIntervalSince1970, privacy: .public) lists=\(self.playlists.count) unread=\(unread?.count ?? 0)")
-                return Resting(lists: playlists, tombstones: Self.tombstones, unread: unread)
+                return Resting(lists: playlists, tombstones: tombstones, unread: unread)
             },
             replace: { rest, _, _ in try replace(with: rest) }) else { return false }
         switch step {
@@ -251,7 +255,7 @@ final class MaerPlaylists: ObservableObject {
     private func replace(with incoming: Resting?) throws {
         // What can throw comes first: a replacement that throws touches nothing.
         let leaving = try undecodedRows() ?? [:]
-        Self.tombstones = incoming?.tombstones ?? [:]
+        tombstones = incoming?.tombstones ?? [:]
         playlists = Self.ordered(Self.keyed(incoming?.lists ?? []))
         // The owner changed, and the lists before rest on the shelf, the
         // rows this build cannot read with them. In the same transaction as
@@ -556,15 +560,22 @@ final class MaerPlaylists: ObservableObject {
         if playlist(id: id)?.itemIds.isEmpty == true { delete(playlistId: id) }
     }
 
+    /// Saves the sheet that edits a folder: `chosen` are the shows checked
+    /// among `candidates`, the subscriptions it offered.
+    func editFolder(_ folder: Playlist, name: String, candidates: [String], chosen: Set<String>) {
+        let edit = PodcastFolder.edit(folder.itemIds, candidates: candidates, chosen: chosen)
+        editFolder(id: folder.id, name: name, join: edit.join, leave: edit.leave)
+    }
+
     func delete(playlistId: String) {
         playlists.removeAll { $0.id == playlistId }
         // A folder's settings leave with it, and the clear travels.
         PodcastFolderSettings.forgetGone([playlistId]) { UserChoiceCloudSync.shared.noteScalar(key: $0, value: $1) }
         // The deletion needs to be a FACT, not the absence of one. Otherwise
         // the next reconcile hands the list back.
-        var marks = Self.tombstones
+        var marks = tombstones
         marks[playlistId] = Date().timeIntervalSince1970
-        Self.tombstones = marks
+        tombstones = marks
         save(emptying: .allowed)
     }
 
@@ -590,7 +601,7 @@ final class MaerPlaylists: ObservableObject {
                                  itemIds: candidate.itemIds, titles: candidate.titles,
                                  snapshots: candidate.snapshots, rescueReason: rescueReason(candidate)))
         }
-        Self.tombstones = marks
+        tombstones = marks
         // Folders the merge took away (deleted on another device): their
         // settings go here too; that device's clear travels on its own.
         let gone = Set(playlists.map(\.id)).subtracting(next.map(\.id))

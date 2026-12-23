@@ -32,20 +32,5 @@ struct GlassScrimTests {
         let ground = Self.darkened(Self.worstGround, by: GlassScrim.darkOpacity)
         #expect((1.05) / (ground + 0.05) >= TextContrast.readable)
     }
-
-    @Test("both forms of the real glass lay the scrim between the glass and what it carries", .needsTheSources)
-    func theGlassLaysTheScrim() throws {
-        let glass = try FetchAnswerTests.squeezedSource("Sources/Views/AdaptiveGlassBackground.swift")
-        let scrim = "content .background(shape.fill(Color.black.opacity(GlassScrim.opacity(dark: isDark)))) .compositingGroup() .glassEffect(.regular, in: shape)"
-        #expect(glass.components(separatedBy: scrim).count - 1 == 2)
-    }
-
-    @Test("the inventory row of the glass names the scrim", .needsTheSources)
-    func theInventoryNamesTheScrim() throws {
-        let rows = try String(contentsOf: SourceTree.root.appendingPathComponent("docs/components.md"), encoding: .utf8)
-            .split(separator: "\n").map(String.init)
-        let row = try #require(rows.first { $0.hasPrefix("| `AdaptiveGlassBackground`") })
-        #expect(row.contains("`GlassScrim`"))
-    }
 }
 #endif

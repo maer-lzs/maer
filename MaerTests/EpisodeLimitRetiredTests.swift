@@ -26,6 +26,7 @@ final class CountingChoiceCloud: UserChoiceCloudStore {
 /// fully heard automatic episode goes after one day, and the whole
 /// history also loads on a browsed show.
 @MainActor
+@Suite(.ownStores)
 struct EpisodeLimitRetiredTests {
     static func show(_ url: URL, episodes: Range<Int>) -> PodcastShow {
         PodcastShow(id: PodcastIdentity.feedKey(url.absoluteString), title: "Grenze",
@@ -38,11 +39,9 @@ struct EpisodeLimitRetiredTests {
                     })
     }
 
-    private func store(in folder: URL, defaults: UserDefaults) -> PodcastSubscriptions {
-        PodcastSubscriptions(
-            fileURL: folder.appendingPathComponent("podcast_subscriptions.json"),
-            database: MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path),
-            defaults: defaults, isTheApp: false)
+    private func store(in folder: OwnFolder, defaults: UserDefaults) -> PodcastSubscriptions {
+        PodcastSubscriptions(fileURL: folder.file("podcast_subscriptions.json"), database: folder.database(),
+                             defaults: defaults, isTheApp: false)
     }
 
     private func device(_ cloud: CountingChoiceCloud, now: Double)
@@ -72,24 +71,16 @@ struct EpisodeLimitRetiredTests {
 
     @Test("a refresh takes no episode from a show, even with an old limit on the device, and a started one stays")
     func aRefreshTakesNothing() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("limit-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let suite = "limit-refresh-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        let closeTheGate = PodcastPublishCountTests.openTheRSSGate()
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let defaults = AppStorageKeys.store
         let run = UUID().uuidString.prefix(8)
         let feed = try #require(URL(string: "https://limit.example/\(run)/feed.xml"))
         let showId = PodcastIdentity.feedKey(feed.absoluteString)
         // A limit an older build left behind, where the old code read it.
         let oldKeys = ["podcastEpisodeLimit.\(showId)", "podcastEpisodeLimitAll"]
-        for key in oldKeys { UserDefaults.standard.set(5, forKey: key) }
-        defer {
-            closeTheGate()
-            for key in oldKeys { UserDefaults.standard.removeObject(forKey: key) }
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: folder)
-        }
-        try #require(AppStorageKeys.rssActive, "das RSS-Tor ist trotz Setzen zu, der Fall misst nichts")
+        for key in oldKeys { defaults.set(5, forKey: key) }
+        try #require(AppStorageKeys.rssActive, "the precondition: the RSS source is on")
         let subs = store(in: folder, defaults: defaults)
         await subs.ensureLoaded()
         subs._testFeedFetcher = { url in .show(Self.show(url, episodes: 0..<20)) }
@@ -108,17 +99,10 @@ struct EpisodeLimitRetiredTests {
 
     @Test("Cut episodes come back from the feed with the next refresh")
     func aRefreshBringsTheFeedBack() async throws {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("limit-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let suite = "limit-back-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        let closeTheGate = PodcastPublishCountTests.openTheRSSGate()
-        defer {
-            closeTheGate()
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: folder)
-        }
-        try #require(AppStorageKeys.rssActive, "das RSS-Tor ist trotz Setzen zu, der Fall misst nichts")
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let defaults = AppStorageKeys.store
+        try #require(AppStorageKeys.rssActive, "the precondition: the RSS source is on")
         let feed = try #require(URL(string: "https://limit.example/\(UUID().uuidString.prefix(8))/feed.xml"))
         let subs = store(in: folder, defaults: defaults)
         await subs.ensureLoaded()
@@ -185,6 +169,19 @@ struct EpisodeLimitRetiredTests {
         #expect(blob(cloud)["freeCatalogsMasterEnabled"] == nil, "the retired master switch came back")
     }
 
+    @Test("a device that does not sync forgets the limit at its start")
+    func aDeviceThatDoesNotSyncForgets() {
+        let own = AppStorageKeys.store
+        for key in ["podcastEpisodeLimit.feed:retired", "podcastEpisodeLimitAll"] { own.set(5, forKey: key) }
+        own.set(true, forKey: "kept")
+        let cloud = CountingChoiceCloud()
+        UserChoiceCloudSync(defaults: own, cloud: cloud, syncEnabled: { false }, idFormSettled: { true }).start()
+        #expect(own.object(forKey: "podcastEpisodeLimit.feed:retired") == nil && own.object(forKey: "podcastEpisodeLimitAll") == nil,
+                "the retired limit stays on a device that does not sync")
+        #expect(own.bool(forKey: "kept"), "a key that is no retired one went too")
+        #expect(cloud.writes == 0)
+    }
+
     @Test("the keys of the limit only remain in the catalog's retirement, no path cuts", .needsTheSources)
     func nothingTrimsAnyMore() throws {
         #expect(UserChoiceCatalog.isRetired("podcastEpisodeLimit.feed:x"))
@@ -205,12 +202,6 @@ struct EpisodeLimitRetiredTests {
             }
         }
         #expect(found == ["UserChoiceSync.swift": ["podcastEpisodeLimit"]], "\(found)")
-        let sync = SyncContractFenceTests.stripped(try String(
-            contentsOf: root.appendingPathComponent("Networking/UserChoiceCloudSync.swift"), encoding: .utf8))
-        let start = try #require(functionBody(of: "func start() {", in: sync))
-        let forget = try #require(start.range(of: "forgetRetired()"))
-        let gate = try #require(start.range(of: "guard syncEnabled() else { return }"))
-        #expect(forget.lowerBound < gate.lowerBound, "a device that does not sync forgets the limit too")
     }
 
     /// The cases live in `Fixtures/Shared/abos/episode-expired.json`, read
@@ -278,32 +269,6 @@ struct EpisodeLimitRetiredTests {
             }
         }
         #expect(failed == nil, "a failed lookup is no finding")
-    }
-
-    @Test("the page loads for a browsed show through the path for the visit, never through the subscription store", .needsTheSources)
-    func thePageLoadsTheBrowsedHistory() throws {
-        let page = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Podcasts/PodcastShowView.swift"), encoding: .utf8))
-        // The surface, not only the way that loads: the section stands under
-        // the capability, and a browsed show has it. It had not, and the
-        // button never showed on a browsed show, while this witness read only
-        // the way that loads.
-        #expect(PodcastShowCapabilities.of(.browsed).fetchesMoreEpisodes, "the button stands on a browsed show")
-        let flat = page.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        #expect(flat.contains("if caps.fetchesMoreEpisodes { Group { if isServerShow { availableSection } else { historySection } }"),
-                "the history section is the one the capability opens")
-        let load = try #require(functionBody(of: "private func loadHistory(", in: page))
-        #expect(load.contains("guard mode == .browsed else { return await subs.loadFullHistory(showId: show.id) }"))
-        #expect(load.contains("await PodcastSubscriptions.browsedHistory(of: show)"))
-        #expect(load.contains("BrowsedEpisodes.shared.remember(show: history.show)"), "the episodes play")
-        #expect(load.contains("return history.added"), "success says how many, never the failure sentence")
-        let section = try #require(functionBody(of: "private var historySection: some View {", in: page))
-        #expect(section.contains("switch await loadHistory(show) {"))
-        let store = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/PodcastSubscriptions.swift"), encoding: .utf8))
-        let browsed = try #require(functionBody(of: "static func browsedHistory(", in: store))
-        #expect(browsed.contains("guard AppStorageKeys.podcastIndexActive else {"), "the same gate as for a followed show")
-        #expect(!browsed.contains("save()") && !browsed.contains("shows["), "nothing is stored")
     }
 }
 #endif

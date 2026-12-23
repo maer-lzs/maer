@@ -60,41 +60,37 @@ struct EpisodeFeedLookupTests {
         }
     }
 
-    static func source(_ path: String) throws -> String {
-        SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path),
-                                                   encoding: .utf8))
+    @Test("the store names the feed of an episode as soon as its show is followed, and no longer once it is not")
+    @MainActor
+    func theStoreKeepsItsTable() async throws {
+        let (subs, close) = try await OwnSubscriptions.store()
+        defer { close() }
+        let addresses = ["https://first.example/feed.xml", "https://second.example/feed.xml"]
+        subs._testFeedFetcher = { url in
+            var show = OwnSubscriptions.show(url, title: url.host ?? "-")
+            show.episodes[0].guid = "rss:table:\(url.host ?? "-")"
+            show.episodes[1].guid = "rss:table:both"
+            return .show(show)
+        }
+        for address in addresses { try #require(await subs.subscribe(urlString: address, notesCloud: false)) }
+        #expect(subs.feedURL(forEpisodeId: "rss:table:first.example") == addresses[0])
+        #expect(subs.feedURL(forEpisodeId: "rss:table:second.example") == addresses[1])
+        let first = try #require(subs.shows.first)
+        #expect(subs.feedURL(forEpisodeId: "rss:table:both") == first.feedURL, "an episode in two shows belongs to the first")
+        subs.unsubscribe(id: first.id, notesCloud: false)
+        let left = try #require(subs.shows.first)
+        #expect(subs.feedURL(forEpisodeId: "rss:table:both") == left.feedURL, "the table still names a show that left")
     }
 
-    @Test("the store answers from the table, built with the rule, never by a search", .needsTheSources)
-    func theStoreReadsTheTable() throws {
-        let text = try Self.source("Sources/Providers/PodcastSubscriptions.swift")
-        let body = try #require(functionBody(of: "func feedURL(forEpisodeId episodeId: String) -> String? {", in: text))
-        #expect(!body.contains(".first {") && !body.contains("episodes.contains"), "the search is back")
-        #expect(body.contains("feedLookup("), "the nine callers read the table through here")
-        let lookup = try #require(functionBody(of: "private func feedLookup(readsHeardOnce: Bool) -> EpisodeFeedLookup {",
-                                               in: text))
-        #expect(lookup.contains("subscribed: feedIndex"), "the lookup answers from the table")
-        #expect(!lookup.contains(".first {") && !lookup.contains("episodes.contains"), "the search is back")
-        let caches = try #require(functionBody(of: "private func rebuildCaches() {", in: text))
-        #expect(caches.contains("feedIndex = EpisodeFeedLookup.index(shows)"))
-    }
-
-    @Test("Start's browsed episodes read the own feeds and the table once per run", .needsTheSources)
-    func theRowsReadOncePerRun() throws {
-        let text = try Self.source("Sources/ViewModels/SharedRows.swift")
-        let body = try #require(functionBody(of: "static func browsedEpisodes() -> [LibraryItem] {", in: text))
-        #expect(body.components(separatedBy: "ownedFeedKeys()").count == 2, "the own feeds once per run")
-        #expect(body.components(separatedBy: "episodeFeeds()").count == 2, "the table once per run")
-        #expect(body.contains("episodeIsFollowed($0, feeds: feeds, owned: owned)"))
-    }
-
-    @Test("Start's task carries the gate's key and asks the gate", .needsTheSources)
-    func startAsksTheGate() throws {
-        let text = try Self.source("Sources/Views/HomeView.swift")
-        #expect(text.contains(".task(id: HomeRecomputeGate.taskKey(isActive: isActive, content: recomputeToken))"))
-        #expect(text.contains("HomeRecomputeGate.shouldCompute("))
-        let token = try #require(functionBody(of: "private var recomputeToken: String {", in: text))
-        #expect(!token.contains("isActive"), "the content token carries the tab again")
+    @Test("a started episode counts as followed by its feed among the own ones; one without a feed counts as followed")
+    @MainActor
+    func aStartedEpisodeIsJudgedByItsFeed() {
+        let feeds = Self.lookup([Self.show("own", episodes: ["rss:o:1"])],
+                                session: ["rss:b:1": "https://browsed.example.org/b.xml"])
+        let owned: Set = [PodcastIdentity.normalizeFeedURL("https://feeds.example.org/own.xml")]
+        #expect(SharedRows.episodeIsFollowed("rss:o:1", feeds: feeds, owned: owned))
+        #expect(!SharedRows.episodeIsFollowed("rss:b:1", feeds: feeds, owned: owned), "a browsed episode falls out of Continue")
+        #expect(SharedRows.episodeIsFollowed("rss:none", feeds: feeds, owned: owned))
     }
 }
 #endif

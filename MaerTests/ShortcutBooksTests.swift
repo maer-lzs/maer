@@ -4,45 +4,15 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 #if canImport(Testing)
+import AppIntents
 import Testing
 import Foundation
+import MediaPlayer
 @testable import Maer
 
 /// The Siri book query reads the rows, the same books the library shows.
-/// The calls a stand-in for the system's search index received.
-@MainActor
-final class SpotlightRecorder {
-    var calls: [String] = []
-    var failAdd = false
-    /// The items the offer is built from.
-    var items: [LibraryItem] = []
-    /// Holds the next removal until it is let go.
-    var holdNextRemoval = false
-    var held: CheckedContinuation<Void, Never>?
-
-    @available(iOS 27, *)
-    func index() -> SpotlightIndex.Index<AudiobookEntity> { index(naming: \.itemId) }
-
-    /// The index of one kind; `name` gives what a call writes for an entity.
-    @available(iOS 27, *)
-    func index<Entity>(naming name: @escaping @Sendable (Entity) -> String) -> SpotlightIndex.Index<Entity> {
-        SpotlightIndex.Index(
-            removeAll: {
-                self.calls.append("remove")
-                if self.holdNextRemoval {
-                    self.holdNextRemoval = false
-                    await withCheckedContinuation { self.held = $0 }
-                }
-            },
-            add: { entities in
-                if self.failAdd { throw URLError(.cannotWriteToFile) }
-                self.calls.append("add " + entities.map(name).sorted().joined(separator: ","))
-            })
-    }
-}
-
 struct ShortcutBooksTests {
-    private func item(_ id: String, title: String?, author: String? = "A") -> LibraryItem {
+    private func item(_ id: String, title: String?, author: String? = "A") -> Maer.LibraryItem {
         LibraryItem(
             id: id,
             media: LibraryItemMedia(
@@ -212,42 +182,74 @@ struct ShortcutBooksTests {
                 "an old last played episode is still found")
     }
 
-    /// The episodes are worked out off the main actor; only the shows are
-    /// read there.
-    @Test("the episodes are worked out off the main actor", .needsTheSources)
-    func theEpisodesAreWorkedOutOffMain() throws {
-        let shortcuts = try FetchAnswerTests.squeezedSource("Sources/AppShortcuts.swift")
-        #expect(shortcuts.contains("let shows = await shows() return await Task.detached(priority: .userInitiated) { work(shows) }.value"))
-        #expect(!shortcuts.contains("EpisodeOffer.episodes(from: PodcastShowSources.active())"), "the episodes are built on the main actor")
-        #expect(shortcuts.contains("let episodes = await PodcastEpisodeQuery.answer(for: ask, lastPlayedId: lastPlayed)"))
+    /// Every episode of every show is too much for the actor that draws the
+    /// screen: the shows are read there, the work runs beside it.
+    @Test("the episodes are worked out off the main actor, from the shows on offer")
+    @available(iOS 27, *)
+    @MainActor
+    func theEpisodesAreWorkedOutOffMain() async {
+        let held = show("k1", title: "Zeitfragen", episodes: [("rss:k1:a", "Eins", 1)])
+        var doors = SiriDoors()
+        doors.shows = { [held] }
+        await SiriDoors.$own.withValue(doors) {
+            let work = await PodcastEpisodeQuery.offMain { shows in (shows.map(\.id), Thread.isMainThread) }
+            #expect(work.0 == ["k1"], "the work got other shows than the ones on offer")
+            #expect(!work.1, "the episodes are built on the main actor")
+            let found = await PodcastEpisodeQuery.answer(for: .search("eins"), lastPlayedId: nil)
+            #expect(found.map(\.itemId) == ["rss:k1:a"])
+        }
     }
 
-    /// The prints of a pass are worked out off the main actor, for both
-    /// kinds through the one way, and the pass waits for them in line.
-    @Test("the prints of a pass are formed off the main actor", .needsTheSources)
-    func thePrintsAreWorkedOutOffMain() throws {
-        let shortcuts = try FetchAnswerTests.squeezedSource("Sources/AppShortcuts.swift")
-        #expect(shortcuts.contains("nonisolated static func prints<Entity: Sendable>(of offer: [Entity]) async -> Set<String> { await Task.detached(priority: .userInitiated) { Set(offer.map(fingerprint)) }.value }"),
-                "the prints are not worked out off the main actor")
-        #expect(shortcuts.contains("let printed = await Self.prints(of: offer) guard pass(offer: printed, indexed: kind.prints) == .replace"),
-                "the pass does not take the prints from beside the main actor")
-        #expect(shortcuts.components(separatedBy: "map(fingerprint)").count == 2, "a print is worked out a second way")
+    /// A field that says where it was read: its text goes into the print.
+    nonisolated private struct WhereRead: CustomStringConvertible, Sendable {
+        var description: String { Thread.isMainThread ? "on the main thread" : "beside it" }
     }
 
-    /// Siri's search asks the stations the door resolves, the one list the
-    /// lookup by id reads.
-    @Test("Siri's search asks the stations the door resolves", .needsTheSources)
-    func theSearchAsksTheStations() throws {
-        let shortcuts = try FetchAnswerTests.squeezedSource("Sources/AppShortcuts.swift")
-        #expect(shortcuts.contains("static func stations() -> [RadioStation] { RadioStore.onHand() }"), "the offer is another list")
-        #expect(shortcuts.contains("let stations = AudioAsk.stations(for: ask, in: RadioStationQuery.stations(), lastPlayedId: lastPlayed)"),
-                "Siri's search does not ask the stations")
-        #expect(shortcuts.contains("+ stations.map { .station(RadioStationEntity($0)) }"), "the stations found are not answered")
-        #expect(shortcuts.contains("let lists = AudioAsk.lists(for: ask, in: await PlaylistQuery.lists().playlists)"), "Siri's search does not ask the lists")
-        #expect(shortcuts.contains("+ lists.map { .playlist(PlaylistEntity($0)) }"), "the lists found are not answered")
-        let radio = try FetchAnswerTests.squeezedSource("Sources/Models/RadioModels.swift")
-        #expect(radio.contains("static func station(forId id: String, defaults: UserDefaults = .standard) -> RadioStation? { onHand(defaults: defaults).first { $0.id == id } }"),
-                "the lookup by id reads another list than the offer")
+    nonisolated private struct Probe: Sendable { let field = WhereRead() }
+
+    @Test("the prints of a pass are formed off the main actor")
+    @available(iOS 27, *)
+    @MainActor
+    func thePrintsAreWorkedOutOffMain() async {
+        #expect(await SpotlightIndex.prints(of: [Probe()]) == ["field:beside it"])
+    }
+
+    /// Siri's search asks every kind on offer, and each hit starts what its
+    /// kind starts.
+    @Test("Siri's search answers with the books, episodes, shows, stations and lists on offer")
+    @available(iOS 27, *)
+    @MainActor
+    func theSearchAsksEveryKind() async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let lists = MaerPlaylists(database: own.database())
+        let list = lists.create(name: "Morgenrunde")
+        _ = lists.create(name: "Abends")
+        let held = show("k1", title: "Morgenmagazin", episodes: [("rss:k1:a", "Morgenlage", 2), ("rss:k1:b", "Wetter", 1)])
+        var doors = SiriDoors()
+        doors.shows = { [held] }
+        doors.stations = { [RadioStation(id: "radio:rb:m", name: "Morgenradio", streamURL: "https://a.example/s"),
+                            RadioStation(id: "radio:rb:n", name: "Nachtradio", streamURL: "https://b.example/s")] }
+        doors.lists = { lists }
+        doors.lastPlayedId = { "radio:rb:n" }
+        let stock = try await bookStock([item("a", title: "Am Morgen"), item("b", title: "Beta")])
+        await BookStock.$own.withValue(stock) {
+            await SiriDoors.$own.withValue(doors) {
+                let found = await PlayableAudioSearch.found(for: .search("morgen")).map { $0.start }
+                #expect(found == [.item("a"), .episode("rss:k1:a"), .episode("rss:k1:b"), .show("k1"), .item("radio:rb:m"), .list(list.id)],
+                        "a kind on offer is not asked: \(found)")
+                let last = await PlayableAudioSearch.found(for: .unnamed).map { $0.start }
+                #expect(last == [.item("radio:rb:n")], "nothing named continues the last played title alone: \(last)")
+            }
+        }
+    }
+
+    /// Rows and tags of a test's own for the book query.
+    private func bookStock(_ items: [Maer.LibraryItem]) async throws -> BookStock {
+        let store = try await LibraryRowStore(connection: try SQLiteConnection(path: ":memory:"))
+        _ = try await store.replaceAll(LibraryDiskCache(items: items, progress: [:]))
+        let owners = OutwardSamples.owners(Dictionary(uniqueKeysWithValues: items.map { ($0.id, OutwardSamples.serverA) }))
+        return BookStock(rows: { store }, tags: { OutwardServerTag.tagOf(owners: owners, salt: OutwardSamples.saltA) })
     }
 
     @Test("the build exports show and episode under the audio domain schema")
@@ -282,8 +284,9 @@ struct ShortcutBooksTests {
         RadioStore.recordRecent(favorite, defaults: defaults)
         #expect(RadioStore.onHand(defaults: defaults).map(\.id) == [favorite.id, manual.id, recent.id],
                 "each station once, favorites first")
-        RadioProvider.shared.remember([session])
-        #expect(RadioProvider.shared.station(forId: session.id) != nil, "the session station resolves for now")
+        let provider = RadioProvider(defaults: defaults)
+        provider.remember([session])
+        #expect(provider.station(forId: session.id) != nil, "the session station resolves for now")
         #expect(!RadioStore.onHand(defaults: defaults).contains { $0.id == session.id }, "a station of the session alone is not offered")
         #expect(RadioStore.station(forId: recent.id, defaults: defaults)?.name == "Zuletzt", "the lookup reads the same list")
     }
@@ -333,41 +336,36 @@ struct ShortcutBooksTests {
     @available(iOS 27, *)
     @MainActor
     func aListStartsThroughTheStartOfLists() async throws {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("siri-lists-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let store = MaerPlaylists(database: MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path))
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let store = MaerPlaylists(database: own.database())
         let mine = store.create(name: "Morgenrunde")
-        let keptStart = PlaylistStart.start
-        let keptSay = PlaylistStart.say
-        defer {
-            PlaylistStart.start = keptStart
-            PlaylistStart.say = keptSay
-        }
         var started: [String] = []
         var said: [String] = []
         var fronts = 0
         var startsSomething = true
-        PlaylistStart.start = { list, _ in
+        var doors = SiriDoors()
+        doors.startList = { list, _ in
             started.append(list.id)
             return startsSomething
         }
-        PlaylistStart.say = { sentence, _ in said.append(sentence) }
-        let front: @MainActor () async throws -> Bool = {
+        doors.say = { sentence, _ in said.append(sentence) }
+        let front: SiriDoors.Front = {
             fronts += 1
             return true
         }
 
-        try await PlaylistStart.run(listId: mine.id, in: store, bringsAppToFront: front)
-        #expect(started == [mine.id], "the list goes through the start of lists")
-        #expect(fronts == 0 && said.isEmpty, "a list that starts stays in the background")
-        startsSomething = false
-        try await PlaylistStart.run(listId: mine.id, in: store, bringsAppToFront: front)
-        #expect(fronts == 1 && said == [PlaylistStart.sentence(for: .start(mine), started: false)], "\(said)")
-        try await PlaylistStart.run(listId: "gone-\(UUID().uuidString)", in: store, bringsAppToFront: front)
-        #expect(started.count == 2, "a list that is not here starts nothing")
-        #expect(fronts == 2 && said.last == PlaylistStart.sentence(for: .missing, started: false), "\(said)")
+        try await SiriDoors.$own.withValue(doors) {
+            try await PlaylistStart.run(listId: mine.id, in: store, bringsAppToFront: front)
+            #expect(started == [mine.id], "the list goes through the start of lists")
+            #expect(fronts == 0 && said.isEmpty, "a list that starts stays in the background")
+            startsSomething = false
+            try await PlaylistStart.run(listId: mine.id, in: store, bringsAppToFront: front)
+            #expect(fronts == 1 && said == [PlaylistStart.sentence(for: .start(mine), started: false)], "\(said)")
+            try await PlaylistStart.run(listId: "gone-\(UUID().uuidString)", in: store, bringsAppToFront: front)
+            #expect(started.count == 2, "a list that is not here starts nothing")
+            #expect(fronts == 2 && said.last == PlaylistStart.sentence(for: .missing, started: false), "\(said)")
+        }
     }
 
     @Test("the build exports the own list under the audio domain schema")
@@ -410,14 +408,24 @@ struct ShortcutBooksTests {
         #expect(BookQuery.suggested(in: many).count == BookQuery.suggestionLimit)
     }
 
-    @Test("both book queries ask the one search and the one limit", .needsTheSources)
-    func bothQueriesAskTheOneSearch() throws {
-        let shortcuts = try FetchAnswerTests.squeezedSource("Sources/AppShortcuts.swift")
-        #expect(!shortcuts.contains("title.localizedCaseInsensitiveContains"), "a book query searches on its own")
-        #expect(!shortcuts.contains("prefix(12)"), "the limit stands twice")
-        // The audiobook query is the book query, in the audio domain's form.
-        #expect(shortcuts.contains("try await BookQuery().entities(matching: string).map(AudiobookEntity.init)"))
-        #expect(shortcuts.contains("return Self.matching(string, in: Self.books(from: now.items, tagOf: now.tagOf))"))
+    @Test("both book queries give the hits of the one search and hold the one limit")
+    @available(iOS 27, *)
+    @MainActor
+    func bothQueriesAskTheOneSearch() async throws {
+        let stock = try await bookStock([item("a", title: "Der Zauberberg", author: "Thomas Mann"),
+                                         item("c", title: "Effi Briest", author: "Theodor Fontane")]
+                                        + (0..<20).map { item("m\($0)", title: "T\($0)", author: "B") })
+        try await BookStock.$own.withValue(stock) {
+            // The author, and an accent the title does not carry.
+            let books = try await BookQuery().entities(matching: "Fontané").map(\.itemId)
+            let audiobooks = try await AudiobookQuery().entities(matching: "Fontané").map(\.itemId)
+            #expect(books == ["c"])
+            #expect(audiobooks == ["c"])
+            let suggestedBooks = try await BookQuery().suggestedEntities().count
+            let suggestedAudiobooks = try await AudiobookQuery().suggestedEntities().count
+            #expect(suggestedBooks == BookQuery.suggestionLimit)
+            #expect(suggestedAudiobooks == BookQuery.suggestionLimit)
+        }
     }
 
     /// The build exports Siri's play under the audio schema, and its search.
@@ -434,26 +442,92 @@ struct ShortcutBooksTests {
         #expect(text.contains("PlayAudioIntent") && text.contains("audio"), "not under the audio schema: \(text.prefix(300))")
     }
 
+    /// What Siri's play did: which title went through the door of continue
+    /// listening, which list through the start of lists, what was said.
+    @MainActor
+    private final class Played {
+        var resumed: [String] = []
+        var lists: [String] = []
+        var said = 0
+        var fronts = 0
+    }
+
+    /// Doors that note into `played`; the way to the front passes through
+    /// the door of continue listening, as the app's own asks for it.
+    @available(iOS 27, *)
+    @MainActor
+    private func doors(_ played: Played, shows: [PodcastShow] = [], lists: MaerPlaylists? = nil,
+                       heard: Set<String> = []) -> SiriDoors {
+        var doors = SiriDoors()
+        doors.shows = { shows }
+        if let lists { doors.lists = { lists } }
+        doors.heard = { heard.contains($0.guid) ? .played : .unplayed }
+        doors.resume = { itemId, front in
+            played.resumed.append(itemId)
+            _ = try await front()
+        }
+        doors.startList = { list, shuffled in
+            played.lists.append("\(list.id) \(shuffled ? "shuffled" : "in order")")
+            return true
+        }
+        doors.say = { _, _ in played.said += 1 }
+        return doors
+    }
+
     /// Siri's play starts a title through the one door of continue
-    /// listening, never a way of its own.
-    @Test("Siri's play goes through the one door of continue listening", .needsTheSources)
-    func thePlayGoesThroughTheDoor() throws {
-        let shortcuts = try FetchAnswerTests.squeezedSource("Sources/AppShortcuts.swift")
-        #expect(shortcuts.contains("switch audioEntity.start { case .item(let itemId): try await ResumeListeningIntent.run(itemId: itemId)"),
-                "Siri's title does not go through the door")
-        #expect(shortcuts.contains("case .list(let listId): try await PlaylistStart.run(listId: listId, shuffled: playbackAttributes.contains(.shuffle), in: PlaylistQuery.lists())"),
-                "Siri's list does not go through the start of lists")
-        #expect(shortcuts.contains("await RoutinePlayback.start(list, in: PlaylistQuery.lists(), on: coordinator, shuffled: shuffled)"),
-                "the start of a list is a way of its own")
-        #expect(shortcuts.contains("case .audiobook(let book): .item(book.itemId) case .episode(let episode): .episode(episode.id) case .show(let show): .show(show.id) case .station(let station): .item(station.id) case .playlist(let list): .list(list.id)"),
-                "a kind starts something else than its id of the app")
-        // An episode leaves with its outward id and starts by its id of the app.
-        #expect(shortcuts.contains("case .episode(let id): let itemId = await PodcastEpisodeQuery.offMain { EpisodeOffer.inner(of: id, in: $0) } try await ResumeListeningIntent.run(itemId: itemId)"),
-                "Siri's episode does not go through the door with its id of the app")
-        #expect(!shortcuts.contains("resume(namedItemId:"), "a way of its own beside the door")
-        let widget = try FetchAnswerTests.squeezedSource("Sources/Models/WidgetShared.swift")
-        #expect(widget.contains("try await Self.run(itemId: itemId) { try await Self.opensApp(self) }"),
-                "the widget's command left the shared run")
+    /// listening, a list through the one start of lists.
+    @Test("Siri's play: a title through the door of continue listening, an episode by its id of the app, a show by its episode, a list through the start of lists")
+    @available(iOS 27, *)
+    @MainActor
+    func thePlayGoesThroughTheDoor() async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let store = MaerPlaylists(database: own.database())
+        let list = store.create(name: "Morgenrunde")
+        // An enclosure address with access: outside the app the episode has another id.
+        let guid = "rss:k1:https://media.example/a.mp3?token=abc"
+        let outward = OutwardEpisodeId.of(guid)
+        try #require(outward != guid, "the precondition: the episode leaves under another id")
+        let shows = [show("k1", title: "Zeitfragen", episodes: [(guid, "Alt", 1), ("rss:k1:b", "Neu", 2)]),
+                     show("k2", title: "Gehoert", episodes: [("rss:k2:a", "Eins", 1)])]
+        let played = Played()
+        let front: SiriDoors.Front = {
+            played.fronts += 1
+            return true
+        }
+        try await SiriDoors.$own.withValue(doors(played, shows: shows, lists: store, heard: ["rss:k2:a"])) {
+            try await SiriPlay.run(.item("li_a"), shuffled: false, bringsAppToFront: front)
+            try await SiriPlay.run(.episode(outward), shuffled: false, bringsAppToFront: front)
+            try await SiriPlay.run(.show("k1"), shuffled: false, bringsAppToFront: front)
+            #expect(played.resumed == ["li_a", guid, "rss:k1:b"], "\(played.resumed)")
+            #expect(played.fronts == 3, "the way to the front does not reach the door")
+            #expect(played.lists.isEmpty && played.said == 0)
+
+            try await SiriPlay.run(.list(list.id), shuffled: false, bringsAppToFront: front)
+            try await SiriPlay.run(.list(list.id), shuffled: true, bringsAppToFront: front)
+            #expect(played.lists == ["\(list.id) in order", "\(list.id) shuffled"], "\(played.lists)")
+            #expect(played.fronts == 3 && played.resumed.count == 3, "a list that starts stays in the background")
+
+            // A show heard to its end, and one that is not here: the app says so.
+            try await SiriPlay.run(.show("k2"), shuffled: false, bringsAppToFront: front)
+            try await SiriPlay.run(.show("gone"), shuffled: false, bringsAppToFront: front)
+            #expect(played.said == 2 && played.fronts == 5 && played.resumed.count == 3)
+        }
+    }
+
+    @Test("each kind Siri may play starts its id of the app")
+    @available(iOS 27, *)
+    @MainActor
+    func eachKindStartsItsId() throws {
+        let offer = try #require(EpisodeOffer.episodes(from: [show("k1", title: "Zeitfragen", episodes: [("rss:k1:a", "Eins", 1)])]).first)
+        let book = BookEntity(id: "outward", itemId: "a", title: "Alpha", author: nil, narrator: nil, series: nil, genres: [])
+        let list = MaerPlaylists.Playlist(id: "l1", name: "Morgenrunde", updatedAt: 0, itemIds: [])
+        let station = RadioStation(id: "radio:rb:s", name: "Sender", streamURL: "https://a.example/s")
+        #expect(PlayableAudio.audiobook(AudiobookEntity(book)).start == .item("a"), "a book starts by its library id, not the outward one")
+        #expect(PlayableAudio.episode(PodcastEpisodeEntity(offer)).start == .episode(offer.outwardId))
+        #expect(PlayableAudio.show(PodcastShowEntity(id: "k1", title: "Zeitfragen")).start == .show("k1"))
+        #expect(PlayableAudio.station(RadioStationEntity(station)).start == .item("radio:rb:s"))
+        #expect(PlayableAudio.playlist(PlaylistEntity(list)).start == .list("l1"))
     }
 
     @Test("the playing title tells Siri its book, only with the outward id")
@@ -573,42 +647,53 @@ struct ShortcutBooksTests {
         #expect(SpotlightIndex.pass(offer: [], indexed: []) == .keep)
     }
 
+    /// Runs `body` with a device search of its own; an index not named
+    /// records into nothing. The app's search is not touched.
+    @available(iOS 27, *)
+    @MainActor
+    private static func ownSearch(books: SpotlightIndex.Index<AudiobookEntity>? = nil,
+                                  shows: SpotlightIndex.Index<PodcastShowEntity>? = nil,
+                                  _ body: @MainActor () async -> Void) async {
+        let stand = SpotlightIndex.Stand(books: books ?? SpotlightRecorder().index(),
+                                         shows: shows ?? SpotlightRecorder().index(naming: \.id))
+        await SpotlightIndex.$ownStand.withValue(stand) { await body() }
+    }
+
     /// The index is set to what is on offer, through the one place, and a
     /// sign out takes every book out; the system index stands in as a list.
     @Test("Spotlight holds exactly the offered books, the sign out takes all out")
     @available(iOS 27, *)
     @MainActor
     func spotlightCarriesTheOffer() async {
-        let kept = SpotlightIndex.index
-        defer { SpotlightIndex.index = kept }
         let index = SpotlightRecorder()
-        SpotlightIndex.index = index.index()
-        let shelf = [item("a", title: "Alpha"), item("b", title: "Beta"), item("unowned", title: "Ohne")]
-        index.items = shelf
-        let tagOf = self.tagOf
-        let offer: @MainActor () async -> [BookEntity] = { BookQuery.books(from: index.items, tagOf: tagOf) }
-        let signedIn: @MainActor () -> Bool = { true }
+        await Self.ownSearch(books: index.index()) {
+            let shelf = [item("a", title: "Alpha"), item("b", title: "Beta"), item("unowned", title: "Ohne")]
+            index.items = shelf
+            let tagOf = self.tagOf
+            let offer: @MainActor () async -> [BookEntity] = { BookQuery.books(from: index.items, tagOf: tagOf) }
+            let signedIn: @MainActor () -> Bool = { true }
 
-        await SpotlightIndex.forget()
-        index.calls = []
-        await SpotlightIndex.reconcile(books: offer, signedIn: signedIn)
-        #expect(index.calls == ["remove", "add a,b"], "the books on offer replace the index, the one without an owner stays out")
-        await SpotlightIndex.reconcile(books: offer, signedIn: signedIn)
-        #expect(index.calls == ["remove", "add a,b"], "the same books change nothing")
-        index.items = [shelf[0]]
-        await SpotlightIndex.reconcile(books: offer, signedIn: signedIn)
-        #expect(index.calls == ["remove", "add a,b", "remove", "add a"], "a book that left goes out")
-        index.failAdd = true
-        index.items = shelf
-        await SpotlightIndex.reconcile(books: offer, signedIn: signedIn)
-        index.failAdd = false
-        await SpotlightIndex.reconcile(books: offer, signedIn: signedIn)
-        #expect(Array(index.calls.suffix(3)) == ["remove", "remove", "add a,b"], "after a failure the next pass sets the index again")
-        await SpotlightIndex.forget()
-        #expect(index.calls.last == "remove", "the sign out takes every book out")
-        let count = index.calls.count
-        await SpotlightIndex.reconcile(books: { [] }, signedIn: signedIn)
-        #expect(index.calls.count == count, "nothing on offer after the sign out changes nothing")
+            await SpotlightIndex.forget()
+            index.calls = []
+            await SpotlightIndex.reconcile(books: offer, signedIn: signedIn)
+            #expect(index.calls == ["remove", "add a,b"], "the books on offer replace the index, the one without an owner stays out")
+            await SpotlightIndex.reconcile(books: offer, signedIn: signedIn)
+            #expect(index.calls == ["remove", "add a,b"], "the same books change nothing")
+            index.items = [shelf[0]]
+            await SpotlightIndex.reconcile(books: offer, signedIn: signedIn)
+            #expect(index.calls == ["remove", "add a,b", "remove", "add a"], "a book that left goes out")
+            index.failAdd = true
+            index.items = shelf
+            await SpotlightIndex.reconcile(books: offer, signedIn: signedIn)
+            index.failAdd = false
+            await SpotlightIndex.reconcile(books: offer, signedIn: signedIn)
+            #expect(Array(index.calls.suffix(3)) == ["remove", "remove", "add a,b"], "after a failure the next pass sets the index again")
+            await SpotlightIndex.forget()
+            #expect(index.calls.last == "remove", "the sign out takes every book out")
+            let count = index.calls.count
+            await SpotlightIndex.reconcile(books: { [] }, signedIn: signedIn)
+            #expect(index.calls.count == count, "nothing on offer after the sign out changes nothing")
+        }
     }
 
     /// A pass that suspends at the index and a sign out asked meanwhile:
@@ -618,27 +703,26 @@ struct ShortcutBooksTests {
     @available(iOS 27, *)
     @MainActor
     func aSignOutDuringAPassLeavesNothing() async {
-        let kept = SpotlightIndex.index
-        defer { SpotlightIndex.index = kept }
         let index = SpotlightRecorder()
-        SpotlightIndex.index = index.index()
-        index.items = [item("a", title: "Alpha"), item("b", title: "Beta")]
-        let tagOf = self.tagOf
-        await SpotlightIndex.forget()
-        index.calls = []
+        await Self.ownSearch(books: index.index()) {
+            index.items = [item("a", title: "Alpha"), item("b", title: "Beta")]
+            let tagOf = self.tagOf
+            await SpotlightIndex.forget()
+            index.calls = []
 
-        index.holdNextRemoval = true
-        let pass = Task { @MainActor in
-            await SpotlightIndex.reconcile(books: { BookQuery.books(from: index.items, tagOf: tagOf) }, signedIn: { true })
+            index.holdNextRemoval = true
+            let pass = Task { @MainActor in
+                await SpotlightIndex.reconcile(books: { BookQuery.books(from: index.items, tagOf: tagOf) }, signedIn: { true })
+            }
+            while index.held == nil { await Task.yield() }
+            let signOut = Task { @MainActor in await SpotlightIndex.forget() }
+            for _ in 0..<20 { await Task.yield() }
+            index.held?.resume()
+            index.held = nil
+            await pass.value
+            await signOut.value
+            #expect(index.calls == ["remove", "add a,b", "remove"], "the sign out runs after the pass: \(index.calls)")
         }
-        while index.held == nil { await Task.yield() }
-        let signOut = Task { @MainActor in await SpotlightIndex.forget() }
-        for _ in 0..<20 { await Task.yield() }
-        index.held?.resume()
-        index.held = nil
-        await pass.value
-        await signOut.value
-        #expect(index.calls == ["remove", "add a,b", "remove"], "the sign out runs after the pass: \(index.calls)")
     }
 
     /// The sign in and the sign out do not wait for the index: the removal
@@ -648,38 +732,27 @@ struct ShortcutBooksTests {
     @available(iOS 27, *)
     @MainActor
     func theSignOutDoesNotWait() async {
-        let kept = SpotlightIndex.index
-        defer { SpotlightIndex.index = kept }
         let index = SpotlightRecorder()
-        SpotlightIndex.index = index.index()
-        index.items = [item("a", title: "Alpha"), item("b", title: "Beta")]
-        let tagOf = self.tagOf
-        await SpotlightIndex.forget()
-        index.calls = []
+        await Self.ownSearch(books: index.index()) {
+            index.items = [item("a", title: "Alpha"), item("b", title: "Beta")]
+            let tagOf = self.tagOf
+            await SpotlightIndex.forget()
+            index.calls = []
 
-        index.holdNextRemoval = true
-        SpotlightIndex.forgetInLine()
-        // The caller is back while the removal is held.
-        let pass = Task { @MainActor in
-            await SpotlightIndex.reconcile(books: { BookQuery.books(from: index.items, tagOf: tagOf) }, signedIn: { true })
+            index.holdNextRemoval = true
+            SpotlightIndex.forgetInLine()
+            // The caller is back while the removal is held.
+            let pass = Task { @MainActor in
+                await SpotlightIndex.reconcile(books: { BookQuery.books(from: index.items, tagOf: tagOf) }, signedIn: { true })
+            }
+            var waited = 0
+            while index.held == nil && waited < 200 { await Task.yield(); waited += 1 }
+            #expect(index.held != nil, "the removal was not queued")
+            index.held?.resume()
+            index.held = nil
+            await pass.value
+            #expect(index.calls == ["remove", "remove", "add a,b"], "the pass ran before the removal: \(index.calls)")
         }
-        var waited = 0
-        while index.held == nil && waited < 200 { await Task.yield(); waited += 1 }
-        #expect(index.held != nil, "the removal was not queued")
-        index.held?.resume()
-        index.held = nil
-        await pass.value
-        #expect(index.calls == ["remove", "remove", "add a,b"], "the pass ran before the removal: \(index.calls)")
-    }
-
-    @Test("Fence: the one place a server leaves queues the removal of the books, it does not await it", .needsTheSources)
-    func theServerLeavesWithoutWaiting() throws {
-        let auth = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/AuthViewModel.swift"), encoding: .utf8))
-        let forget = try #require(auth.range(of: "static func forgetFormerServer("))
-        let body = auth[forget.upperBound...].prefix(600)
-        #expect(body.contains("SpotlightIndex.forgetInLine()"))
-        #expect(!body.contains("await SpotlightIndex.forget()"))
     }
 
     /// A load still under way when the person signs out finishes later and
@@ -688,16 +761,15 @@ struct ShortcutBooksTests {
     @available(iOS 27, *)
     @MainActor
     func aPassAfterTheSignOutAddsNothing() async {
-        let kept = SpotlightIndex.index
-        defer { SpotlightIndex.index = kept }
         let index = SpotlightRecorder()
-        SpotlightIndex.index = index.index()
-        index.items = [item("a", title: "Alpha")]
-        let tagOf = self.tagOf
-        await SpotlightIndex.forget()
-        index.calls = []
-        await SpotlightIndex.reconcile(books: { BookQuery.books(from: index.items, tagOf: tagOf) }, signedIn: { false })
-        #expect(index.calls.isEmpty, "a pass without anyone signed in touches the index: \(index.calls)")
+        await Self.ownSearch(books: index.index()) {
+            index.items = [item("a", title: "Alpha")]
+            let tagOf = self.tagOf
+            await SpotlightIndex.forget()
+            index.calls = []
+            await SpotlightIndex.reconcile(books: { BookQuery.books(from: index.items, tagOf: tagOf) }, signedIn: { false })
+            #expect(index.calls.isEmpty, "a pass without anyone signed in touches the index: \(index.calls)")
+        }
     }
 
     /// The shows on offer are those with an episode on offer; a pass
@@ -745,34 +817,28 @@ struct ShortcutBooksTests {
     @available(iOS 27, *)
     @MainActor
     func aRenameAsksAPass() async {
-        let keptBooks = SpotlightIndex.index
-        let keptShows = SpotlightIndex.showIndex
-        defer {
-            SpotlightIndex.index = keptBooks
-            SpotlightIndex.showIndex = keptShows
-        }
         let books = SpotlightRecorder()
         let shows = SpotlightRecorder()
-        SpotlightIndex.index = books.index(naming: { $0.title ?? "" })
-        SpotlightIndex.showIndex = shows.index(naming: \.title)
-        var title = "Alpha"
-        let book = { [BookEntity(id: "r1", itemId: "a", title: title, author: "A", narrator: nil, series: nil, genres: [])] }
-        await SpotlightIndex.forget()
-        await SpotlightIndex.reconcile(books: { book() }, signedIn: { true })
-        await SpotlightIndex.reconcile(books: { book() }, signedIn: { true })
-        title = "Beta"
-        await SpotlightIndex.reconcile(books: { book() }, signedIn: { true })
-        #expect(books.calls == ["remove", "remove", "add Alpha", "remove", "add Beta"], "\(books.calls)")
+        await Self.ownSearch(books: books.index(naming: { $0.title ?? "" }), shows: shows.index(naming: \.title)) {
+            var title = "Alpha"
+            let book = { [BookEntity(id: "r1", itemId: "a", title: title, author: "A", narrator: nil, series: nil, genres: [])] }
+            await SpotlightIndex.forget()
+            await SpotlightIndex.reconcile(books: { book() }, signedIn: { true })
+            await SpotlightIndex.reconcile(books: { book() }, signedIn: { true })
+            title = "Beta"
+            await SpotlightIndex.reconcile(books: { book() }, signedIn: { true })
+            #expect(books.calls == ["remove", "remove", "add Alpha", "remove", "add Beta"], "\(books.calls)")
 
-        var name = "Eins"
-        let offer: @MainActor () -> [PodcastShowEntity] = { [PodcastShowEntity(id: "s1", title: name)] }
-        await SpotlightIndex.reconcileShows(shows: { [] }, showsRead: { true })
-        shows.calls = []
-        await SpotlightIndex.reconcileShows(shows: offer, showsRead: { true })
-        await SpotlightIndex.reconcileShows(shows: offer, showsRead: { true })
-        name = "Eins neu"
-        await SpotlightIndex.reconcileShows(shows: offer, showsRead: { true })
-        #expect(shows.calls == ["remove", "add Eins", "remove", "add Eins neu"], "\(shows.calls)")
+            var name = "Eins"
+            let offer: @MainActor () -> [PodcastShowEntity] = { [PodcastShowEntity(id: "s1", title: name)] }
+            await SpotlightIndex.reconcileShows(shows: { [] }, showsRead: { true })
+            shows.calls = []
+            await SpotlightIndex.reconcileShows(shows: offer, showsRead: { true })
+            await SpotlightIndex.reconcileShows(shows: offer, showsRead: { true })
+            name = "Eins neu"
+            await SpotlightIndex.reconcileShows(shows: offer, showsRead: { true })
+            #expect(shows.calls == ["remove", "add Eins", "remove", "add Eins neu"], "\(shows.calls)")
+        }
     }
 
     /// The shows on offer follow what the podcast surface shows: at a cold
@@ -785,33 +851,32 @@ struct ShortcutBooksTests {
     @available(iOS 27, *)
     @MainActor
     func theShowsFollowTheSurface() async {
-        let keptShows = SpotlightIndex.showIndex
-        defer { SpotlightIndex.showIndex = keptShows }
         let shows = SpotlightRecorder()
-        SpotlightIndex.showIndex = shows.index(naming: \.id)
-        let feed = show("k1", title: "Zeitfragen", episodes: [("rss:k1:a", "Eins", 1)])
-        var server = feed
-        server.id = "abs-k1"
-        server.episodes = [PodcastEpisode(guid: "abspod:s:e", title: "Eins", audioURL: "https://x.example/a.mp3", pubDate: 1, duration: 0)]
-        var absShows: [PodcastShow] = []
-        let offer: @MainActor () -> [PodcastShowEntity] = { PodcastShowQuery.offer(PodcastShowMerge.merge(abs: absShows, rss: [feed])) }
+        await Self.ownSearch(shows: shows.index(naming: \.id)) {
+            let feed = show("k1", title: "Zeitfragen", episodes: [("rss:k1:a", "Eins", 1)])
+            var server = feed
+            server.id = "abs-k1"
+            server.episodes = [PodcastEpisode(guid: "abspod:s:e", title: "Eins", audioURL: "https://x.example/a.mp3", pubDate: 1, duration: 0)]
+            var absShows: [PodcastShow] = []
+            let offer: @MainActor () -> [PodcastShowEntity] = { PodcastShowQuery.offer(PodcastShowMerge.merge(abs: absShows, rss: [feed])) }
 
-        var read = false
-        let showsRead: @MainActor () -> Bool = { read }
+            var read = false
+            let showsRead: @MainActor () -> Bool = { read }
 
-        await SpotlightIndex.reconcileShows(shows: { [] }, showsRead: { true })
-        shows.calls = []
-        await SpotlightIndex.showsChanged(shows: offer, showsRead: showsRead).value
-        #expect(shows.calls.isEmpty, "before the server's shows are read the index stays: \(shows.calls)")
-        read = true
-        await SpotlightIndex.showsChanged(shows: offer, showsRead: showsRead).value
-        #expect(shows.calls == ["remove", "add k1"], "with the server's shows read and none of them the feed stands: \(shows.calls)")
-        absShows = [server]
-        await SpotlightIndex.showsChanged(shows: offer, showsRead: showsRead).value
-        #expect(shows.calls == ["remove", "add k1", "remove"], "the first read lets the server's copy win: \(shows.calls)")
-        absShows = []
-        await SpotlightIndex.showsChanged(shows: offer, showsRead: showsRead).value
-        #expect(shows.calls == ["remove", "add k1", "remove", "remove", "add k1"], "the switch brings the feed back: \(shows.calls)")
+            await SpotlightIndex.reconcileShows(shows: { [] }, showsRead: { true })
+            shows.calls = []
+            await SpotlightIndex.showsChanged(shows: offer, showsRead: showsRead).value
+            #expect(shows.calls.isEmpty, "before the server's shows are read the index stays: \(shows.calls)")
+            read = true
+            await SpotlightIndex.showsChanged(shows: offer, showsRead: showsRead).value
+            #expect(shows.calls == ["remove", "add k1"], "with the server's shows read and none of them the feed stands: \(shows.calls)")
+            absShows = [server]
+            await SpotlightIndex.showsChanged(shows: offer, showsRead: showsRead).value
+            #expect(shows.calls == ["remove", "add k1", "remove"], "the first read lets the server's copy win: \(shows.calls)")
+            absShows = []
+            await SpotlightIndex.showsChanged(shows: offer, showsRead: showsRead).value
+            #expect(shows.calls == ["remove", "add k1", "remove", "remove", "add k1"], "the switch brings the feed back: \(shows.calls)")
+        }
     }
 
     /// The shows go into the same index through the same line, without the
@@ -820,89 +885,75 @@ struct ShortcutBooksTests {
     @available(iOS 27, *)
     @MainActor
     func spotlightCarriesTheShows() async {
-        let keptBooks = SpotlightIndex.index
-        let keptShows = SpotlightIndex.showIndex
-        defer {
-            SpotlightIndex.index = keptBooks
-            SpotlightIndex.showIndex = keptShows
-        }
         let books = SpotlightRecorder()
         let shows = SpotlightRecorder()
-        SpotlightIndex.index = books.index()
-        SpotlightIndex.showIndex = shows.index(naming: \.id)
-        var offer = [PodcastShowEntity(id: "s1", title: "Eins"), PodcastShowEntity(id: "s2", title: "Zwei")]
-        let current: @MainActor () -> [PodcastShowEntity] = { offer }
+        await Self.ownSearch(books: books.index(), shows: shows.index(naming: \.id)) {
+            var offer = [PodcastShowEntity(id: "s1", title: "Eins"), PodcastShowEntity(id: "s2", title: "Zwei")]
+            let current: @MainActor () -> [PodcastShowEntity] = { offer }
 
-        await SpotlightIndex.reconcileShows(shows: { [] }, showsRead: { true })
-        shows.calls = []
-        await SpotlightIndex.reconcileShows(shows: current, showsRead: { true })
-        #expect(shows.calls == ["remove", "add s1,s2"], "the shows on offer replace their index")
-        await SpotlightIndex.reconcileShows(shows: current, showsRead: { true })
-        #expect(shows.calls == ["remove", "add s1,s2"], "the same shows change nothing")
-        offer = [offer[1]]
-        await SpotlightIndex.reconcileShows(shows: current, showsRead: { true })
-        #expect(shows.calls == ["remove", "add s1,s2", "remove", "add s2"], "a show that left goes out")
-        books.calls = []
-        await SpotlightIndex.forget()
-        #expect(books.calls == ["remove"], "the sign out takes the books out")
-        #expect(shows.calls.count == 4, "the sign out leaves the shows: \(shows.calls)")
-        shows.failAdd = true
-        offer = [PodcastShowEntity(id: "s3", title: "Drei")]
-        await SpotlightIndex.reconcileShows(shows: current, showsRead: { true })
-        shows.failAdd = false
-        await SpotlightIndex.reconcileShows(shows: current, showsRead: { true })
-        #expect(Array(shows.calls.suffix(3)) == ["remove", "remove", "add s3"], "after a failure the next pass sets the shows again")
-    }
-
-    /// One place adds books and shows to the device's search and takes them
-    /// out; the books follow a full list and the sign out, the shows every
-    /// writer of what the podcast surface shows: the subscriptions, the
-    /// server's shows and their archive, and the switch of the sources.
-    @Test("only one place writes Spotlight, after the full list, at the sign out and with the shows of the surface", .needsTheSources)
-    func spotlightHasOnePlace() throws {
-        var writing: [String] = []
-        var reconciling: [String] = []
-        var forgetting: [String] = []
-        var following: [String] = []
-        var asking: [String] = []
-        for (file, text) in ProjectFileIntegrityTests.sourceTexts() {
-            let squeezed = FetchAnswerTests.squeezed(text)
-            if squeezed.contains("indexAppEntities(") || squeezed.contains("deleteAppEntities(")
-                || squeezed.contains("CSSearchableIndex") { writing.append(file) }
-            if squeezed.contains("SpotlightIndex.reconcile(") { reconciling.append(file) }
-            if squeezed.contains("SpotlightIndex.forget(") || squeezed.contains("SpotlightIndex.forgetInLine(") {
-                forgetting.append(file)
-            }
-            if squeezed.contains("SpotlightIndex.reconcileShows(") { following.append(file) }
-            if squeezed.contains("SpotlightIndex.showsChanged(") { asking.append(file) }
+            await SpotlightIndex.reconcileShows(shows: { [] }, showsRead: { true })
+            shows.calls = []
+            await SpotlightIndex.reconcileShows(shows: current, showsRead: { true })
+            #expect(shows.calls == ["remove", "add s1,s2"], "the shows on offer replace their index")
+            await SpotlightIndex.reconcileShows(shows: current, showsRead: { true })
+            #expect(shows.calls == ["remove", "add s1,s2"], "the same shows change nothing")
+            offer = [offer[1]]
+            await SpotlightIndex.reconcileShows(shows: current, showsRead: { true })
+            #expect(shows.calls == ["remove", "add s1,s2", "remove", "add s2"], "a show that left goes out")
+            books.calls = []
+            await SpotlightIndex.forget()
+            #expect(books.calls == ["remove"], "the sign out takes the books out")
+            #expect(shows.calls.count == 4, "the sign out leaves the shows: \(shows.calls)")
+            shows.failAdd = true
+            offer = [PodcastShowEntity(id: "s3", title: "Drei")]
+            await SpotlightIndex.reconcileShows(shows: current, showsRead: { true })
+            shows.failAdd = false
+            await SpotlightIndex.reconcileShows(shows: current, showsRead: { true })
+            #expect(Array(shows.calls.suffix(3)) == ["remove", "remove", "add s3"], "after a failure the next pass sets the shows again")
         }
-        #expect(writing == ["AppShortcuts.swift"], "the device's search is written elsewhere: \(writing)")
-        #expect(reconciling == ["LibraryViewModel.swift"], "\(reconciling)")
-        #expect(forgetting == ["AuthViewModel.swift"], "\(forgetting)")
-        #expect(following.isEmpty, "the shows' pass is asked past the one way: \(following)")
-        #expect(Set(asking) == ["PodcastSubscriptions.swift", "ABSPodcastProvider.swift", "AppSession.swift"], "\(asking)")
-        let server = try FetchAnswerTests.squeezedSource("Sources/Providers/ABSPodcastProvider.swift")
-        #expect(server.contains("episodeHandles = handles changeToken += 1 if #available(iOS 27, *) { SpotlightIndex.showsChanged() } }"),
-                "the server's shows do not ask a pass where they change")
-        #expect(server.contains("AppStorageKeys.set(Array(archivedShowIds), for: Self.archiveKey) changeToken += 1 if #available(iOS 27, *) { SpotlightIndex.showsChanged() } }"),
-                "the archive does not ask a pass")
-        let session = try FetchAnswerTests.squeezedSource("Sources/AppSession.swift")
-        #expect(session.contains("return ContinueBySource.sourceStands(available: source.isAvailable, accessUnknown: source.accessUnknown) } } if #available(iOS 27, *) { SpotlightIndex.showsChanged() } }"),
-                "the switch of the sources does not ask a pass")
-        let library = try FetchAnswerTests.squeezedSource("Sources/ViewModels/LibraryViewModel.swift")
-        // Both load paths end in finishLoad, which follows the full list.
-        #expect(library.contains("cleanUpPerBook(full: full, bookLibraries: bookLibraries) if full != nil, #available(iOS 27, *) { Task { await SpotlightIndex.reconcile() } }"),
-                "the pass does not follow the full list")
-        let subscriptions = try FetchAnswerTests.squeezedSource("Sources/Providers/PodcastSubscriptions.swift")
-        #expect(subscriptions.contains("@Published private var stock: [PodcastShow] = [] { didSet { rebuildCaches() ListeningRevision.shared.bump(\"subscriptions\") if isTheApp, #available(iOS 27, *) { SpotlightIndex.showsChanged() } }"),
-                "the shows' pass does not follow the stock")
     }
 
-    @Test("the info on the playing title carries its book", .needsTheSources)
-    func theNowPlayingInfoCarriesTheBook() throws {
-        let nowPlaying = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel+NowPlaying.swift")
-        #expect(nowPlaying.contains("let identifiers = NowPlayingEntities.identifiers(forItem: item?.id) if !identifiers.isEmpty { info[MPNowPlayingInfoPropertyAppEntityIdentifiers] = identifiers }"),
-                "the now playing info does not name the title's entity")
+    /// The answer for the server's shows is asked right before the prints,
+    /// the removal comes right after them: a task planted in the first has
+    /// run by the second only when the pass gave the main thread free.
+    @Test("a pass leaves the main thread free while the prints are worked out")
+    @available(iOS 27, *)
+    @MainActor
+    func thePassWaitsForThePrintsBesideTheMainThread() async {
+        var ran = false
+        var ranBeforeTheIndex: Bool?
+        let shows = SpotlightIndex.Index<PodcastShowEntity>(removeAll: { ranBeforeTheIndex = ran }, add: { _ in })
+        let offer = (0..<2_000).map { PodcastShowEntity(id: "s\($0)", title: "Show \($0)") }
+        await Self.ownSearch(shows: shows) {
+            await SpotlightIndex.reconcileShows(shows: { offer }, showsRead: {
+                Task { ran = true }
+                return true
+            })
+        }
+        #expect(ranBeforeTheIndex == true, "the prints of a pass are worked out on the main thread")
+    }
+
+    @Test("the info on the playing title carries its book, and none for a title that is no book on offer")
+    @available(iOS 27, *)
+    @MainActor
+    func theNowPlayingInfoCarriesTheBook() {
+        let owned = "li_\(UUID().uuidString)"
+        let owners = OutwardSamples.owners([owned: OutwardSamples.serverA])
+        let stock = BookStock(rows: { nil }, tags: { OutwardServerTag.tagOf(owners: owners, salt: OutwardSamples.saltA) })
+        // Written and read in one turn of the main actor: the info is the
+        // process's, and no other writer comes in between.
+        func identifiers(playing id: String) -> [MPAppEntityIdentifier]? {
+            let model = PlayerViewModel(provider: MockProvider(), stats: OwnStats.make())
+            defer { model.stop() }
+            model.item = LibraryItemDetail(id: id, media: LibraryItemMedia(metadata: nil, duration: nil, chapters: nil, tracks: nil),
+                                          userMediaProgress: nil)
+            model.updateNowPlayingInfo()
+            return MPNowPlayingInfoCenter.default().nowPlayingInfo?[MPNowPlayingInfoPropertyAppEntityIdentifiers] as? [MPAppEntityIdentifier]
+        }
+        BookStock.$own.withValue(stock) {
+            #expect(identifiers(playing: owned)?.count == 1, "the now playing info does not name the title's entity")
+            #expect(identifiers(playing: "li_\(UUID().uuidString)") == nil, "a book without an owner is named")
+        }
     }
 }
 #endif

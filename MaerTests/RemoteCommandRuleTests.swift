@@ -5,6 +5,7 @@
 
 #if canImport(Testing)
 import Testing
+import MediaPlayer
 import Foundation
 @testable import Maer
 
@@ -56,27 +57,48 @@ struct RemoteCommandRuleTests {
         }
     }
 
+    /// Songs of one run, so no stored state of another meets them.
+    private static func songs(_ count: Int) -> [String] {
+        let run = UUID().uuidString.prefix(8)
+        return (1...count).map { "sub:song:\(run)-\($0)" }
+    }
+
     /// The title key's hop to the next title reads the orders AND the
     /// context, by the end's own rule, and keeps the context when it hops
     /// along it: a shuffled list keeps its rest in the context, and a hop
     /// that read only the orders did nothing there.
-    @Test("the hop to the next title reads orders and context by the rule of the title end and keeps the context", .needsTheSources)
-    func theSkipReadsTheContext() throws {
-        let hop = PlaybackAdvance.next(queueIds: [], contextIds: ["sub:song:2", "sub:song:3"],
-                                       isPlayable: { _ in true }, resolves: { _ in true })
-        #expect(hop?.id == "sub:song:2" && hop?.origin == .context, "the rule does not reach the context")
-        let order = PlaybackAdvance.next(queueIds: ["rss:feed:ep"], contextIds: ["sub:song:2"],
-                                         isPlayable: { _ in true }, resolves: { _ in true })
-        #expect(order?.id == "rss:feed:ep" && order?.origin == .order, "the orders lost their place in front")
-        let coordinator = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(
-            "Sources/ViewModels/PlayerCoordinator.swift"), encoding: .utf8))
-        let skip = try #require(ABSPodcastRefreshTests.body(of: "private func nextPlayableTitle()", in: coordinator),
-                                "the skip has no resolution of its own name")
-        #expect(skip.contains("PlaybackAdvance.next(queueIds: inputs.queueIds, contextIds: inputs.contextIds"),
-                "the skip does not read orders and context by the end's rule")
-        #expect(coordinator.contains("open(item: next.item, preservesContext: next.fromContext)"),
-                "a hop along the context drops it")
-        #expect(!coordinator.contains("QueueContinuation.nextPlayable("), "a resolution of the orders alone came back")
+    @Test("the hop to the next title takes the orders first, then the context, and keeps the context it hops along", .ownStores)
+    @MainActor
+    func theSkipReadsTheContext() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let songs = Self.songs(3), order = "hop-\(UUID().uuidString)"
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        await Reachability.$assumed.withValue(true) {
+            await coordinator.open(item: TitleHost.item(songs[0]), autoplay: false)
+            coordinator.context.replace(ids: Array(songs.dropFirst()), source: "Album", whole: songs)
+            #expect(coordinator.viewModel?.handleTitleButton(forward: true) == true, "the press says it did nothing")
+            await eventually("the second song is open") { coordinator.viewModel != nil && coordinator.activeItem?.id == songs[1] }
+            #expect(coordinator.context.ids == [songs[2]] && coordinator.context.sourceTitle == "Album", "the hop dropped the rest of the list")
+            coordinator.orders.playLast(order)
+            #expect(coordinator.viewModel?.handleTitleButton(forward: true) == true)
+            await eventually("the order is open") { coordinator.viewModel != nil && coordinator.activeItem?.id == order }
+            #expect(coordinator.context.ids.isEmpty, "a hop into the orders keeps the context it left")
+        }
+    }
+
+    @Test("with nothing left the hop says so and the song stays", .ownStores)
+    @MainActor
+    func theHopAtTheEnd() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let song = Self.songs(1)[0]
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        await Reachability.$assumed.withValue(true) { await coordinator.open(item: TitleHost.item(song), autoplay: false) }
+        #expect(coordinator.viewModel?.handleTitleButton(forward: true) == false)
+        #expect(coordinator.activeItem?.id == song)
     }
 
     @Test("Back: 1 s goes to the song before, 5 s to the start; a first song with a predecessor goes to the predecessor, the very first to the start")
@@ -166,30 +188,51 @@ struct RemoteCommandRuleTests {
         #expect(q.ids == ["sub:song:x"])
     }
 
-    @Test("The way back depends on the rule and on the stack of the session", .needsTheSources)
-    func theBackWiring() throws {
-        let player = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8))
-            .components(separatedBy: .whitespacesAndNewlines).joined()
-        #expect(player.contains("switchRemoteCommandRule.back(withinTrack:"))
-        #expect(player.contains("hasSongBefore:hasSongBefore?()??false"))
-        let coordinator = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerCoordinator.swift"), encoding: .utf8))
-            .components(separatedBy: .whitespacesAndNewlines).joined()
-        #expect(coordinator.contains("RemoteCommandRule.remembersForBack(leaving:activeItem?.id,starting:item.id)"))
-        #expect(coordinator.contains("self.songsBefore.popLast()"))
-        #expect(coordinator.contains("open(item:previous,restart:true,preservesContext:true)"))
-        // Next after Back: the id is remembered BEFORE opening (afterwards
-        // the running title is already the fetched-back one) and then handed to the one
-        // door of the orders.
-        #expect(coordinator.contains("letorders:PlayQueue") && coordinator.contains("self.orders=orders??PlayQueue.shared"))
-        let remember = try #require(coordinator.range(of: "letleft=self.activeItem?.id"))
-        let open = try #require(coordinator.range(of: "awaitself.open(item:previous,restart:true,preservesContext:true)"))
-        let hand = try #require(coordinator.range(of: "self.orders.returnForNext(leaving:left)"))
-        #expect(remember.lowerBound < open.lowerBound && open.lowerBound < hand.lowerBound)
-        let press = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel+NowPlaying.swift"), encoding: .utf8))
-        #expect(press.contains("switch RemoteCommandRule.kind(forItem: id, markedForm: playingForm)"),"die Taste fragt dieselbe Regel wie der Sperrbildschirm")
+    /// The song before has a stored place in its middle, so an open that
+    /// resumed it would show.
+    @Test("Back in the first seconds opens the song before at its start, and Next brings the left song back", .ownStores)
+    @MainActor
+    func theBackWiring() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let songs = Self.songs(3)
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        var restarted: [String] = []
+        coordinator.onItemRestarted = { restarted.append($0) }
+        await Reachability.$assumed.withValue(true) {
+            await coordinator.open(item: TitleHost.item(songs[0]), autoplay: false)
+            await coordinator.open(item: TitleHost.item(songs[1]), autoplay: false)
+            coordinator.context.replace(ids: [songs[2]], source: "Album", whole: songs)
+            ListeningStore.store(songs[0], entry: [20, Date().timeIntervalSince1970 * 1000, 60], in: AppStorageKeys.store)
+            #expect(restarted.isEmpty, "the precondition: no song started over yet")
+            #expect(coordinator.viewModel?.handleTitleButton(forward: false) == true)
+            await eventually("the song before is open") { coordinator.viewModel != nil && coordinator.activeItem?.id == songs[0] }
+            await eventually("the left song waits in front") { coordinator.orders.ids.first == songs[1] }
+            #expect(restarted == [songs[0]], "the song before resumed instead of starting over: \(restarted)")
+            #expect((coordinator.viewModel?.currentTime ?? 99) < 2, "the song before stands at its stored place")
+            #expect(coordinator.context.ids == [songs[2]], "the way back dropped the list")
+            #expect(coordinator.songsBefore.isEmpty, "the way back remembers the song it left")
+            #expect(coordinator.viewModel?.handleTitleButton(forward: true) == true)
+            await eventually("the left song is back") { coordinator.viewModel != nil && coordinator.activeItem?.id == songs[1] }
+        }
+    }
+
+    @Test("a book before a song is no way back: the first song goes to its own start", .ownStores)
+    @MainActor
+    func noWayBackIntoABook() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let song = Self.songs(1)[0]
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        await Reachability.$assumed.withValue(true) {
+            await coordinator.open(item: TitleHost.item("rss:back-\(UUID().uuidString):ep"), autoplay: false)
+            await coordinator.open(item: TitleHost.item(song), autoplay: false)
+            #expect(coordinator.songsBefore.isEmpty)
+            #expect(coordinator.viewModel?.hasSongBefore?() == false)
+        }
+        #expect(coordinator.activeItem?.id == song)
     }
 
     @Test("The title buttons of the app: songs take the title path, everything else flips chapters")
@@ -214,44 +257,6 @@ struct RemoteCommandRuleTests {
         #expect(String(localized: forward) == "Nächster Titel")
     }
 
-    /// Calls that turn a chapter directly, past the one entry `stepTitle`.
-    /// Comments do not count, and a call counts with any receiver in front.
-    nonisolated static func chapterTurns(in text: String) -> Int {
-        let code = SyncContractFenceTests.stripped(text)
-        return code.matches(of: #/(?:^|[^A-Za-z0-9_])(?:previousChapter|nextChapter)\(\)/#).count
-    }
-
-    @Test("No surface flips past the rule: title buttons and swipe gesture go through stepTitle", .needsTheSources)
-    func noSurfaceTurnsChaptersPastTheRule() throws {
-        #expect(Self.chapterTurns(in: "viewModel.nextChapter()\ncoordinator.viewModel?.previousChapter()\n// viewModel.nextChapter()") == 2,
-                "the finder sees both receivers and skips the comment")
-        var turns: [String: Int] = [:]
-        var steps = 0
-        for file in ProjectFileIntegrityTests.sourceFiles() where file.path.contains("/Sources/Views/") {
-            let text = try SourceTree.text(file)
-            let count = Self.chapterTurns(in: text)
-            if count > 0 { turns[file.lastPathComponent] = count }
-            steps += SyncContractFenceTests.stripped(text).components(separatedBy: "stepTitle(forward:").count - 1
-        }
-        #expect(turns.isEmpty, "views turn chapters past stepTitle: \(turns)")
-        #expect(steps >= 3, "the keys and both swipes call stepTitle, found \(steps)")
-        let player = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8))
-        let body = try #require(functionBody(of: "func stepTitle(forward: Bool) {", in: player))
-            .components(separatedBy: .whitespacesAndNewlines).joined()
-        #expect(body.contains("switchtitleStep{"))
-        #expect(body.contains("jumpToAdjacentTrack(forward:forward)"))
-        let flat = player.components(separatedBy: .whitespacesAndNewlines).joined()
-        #expect(flat.contains("vartitleStep:RemoteCommandRule.AppStep{RemoteCommandRule.appStep(for:RemoteCommandRule.kind(forItem:item?.id,markedForm:playingForm))}"))
-        let view = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/PlayerView.swift"), encoding: .utf8))
-            .components(separatedBy: .whitespacesAndNewlines).joined()
-        for side in ["back", "forward"] {
-            #expect(view.contains("accessibilityLabel(Text(RemoteCommandRule.keyLabels(for:viewModel.titleStep).\(side)))"),
-                    "the \(side) key is named by the same rule it acts on")
-        }
-    }
-
     @Test("The three kinds and their commands")
     func theKinds() {
         typealias E = RemoteCommandRule.Enabled
@@ -260,23 +265,44 @@ struct RemoteCommandRuleTests {
         #expect(RemoteCommandRule.enabled(for: .live) == E(skip: false, track: false))
     }
 
-    @Test("The commands follow the rule per title, and every incoming command writes a line", .needsTheSources)
-    func theWiring() throws {
-        let source = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel+NowPlaying.swift"),
-            encoding: .utf8))
-        let update = try #require(functionBody(of: "func updateNowPlayingInfo() {", in: source))
-            .components(separatedBy: .whitespacesAndNewlines).joined()
-        #expect(update.contains("RemoteCommandRule.enabled(for:"))
-        for command in ["skipForwardCommand.isEnabled=enabled.skip", "skipBackwardCommand.isEnabled=enabled.skip",
-                        "nextTrackCommand.isEnabled=enabled.track", "previousTrackCommand.isEnabled=enabled.track"] {
-            #expect(update.contains(command), "\(command)")
-        }
-        let flat = source.components(separatedBy: .whitespacesAndNewlines).joined()
-        for name in ["noteRemoteCommand(\"skipForward\")", "noteRemoteCommand(\"skipBackward\")",
-                     "noteRemoteCommand(forward?\"nextTrack\":\"previousTrack\")"] {
-            #expect(flat.contains(name), "\(name)")
-        }
+    /// The line each incoming command writes is held by
+    /// `PlayerViewWiresFenceTests`.
+    @Test("The system's commands are on and off by the rule of the loaded title",
+          arguments: [("sub:song:9", RemoteCommandRule.Kind.songs), ("rss:feed:ep-1", .spoken), ("local:book-1", .spoken), ("radio:station-1", .live)])
+    @MainActor
+    func theWiring(id: String, kind: RemoteCommandRule.Kind) throws {
+        let media = LibraryItemMedia(metadata: nil, duration: 60, chapters: nil, tracks: nil)
+        let coordinator = CoordinatorRig.make(provider: MockProvider())
+        coordinator._seedActivePlayerForUITest(item: LibraryItem(id: id, media: media, addedAt: nil),
+                                               detail: LibraryItemDetail(id: id, media: media, userMediaProgress: nil),
+                                               chapters: [], currentChapterIndex: 0, isFallback: false)
+        let model = try #require(coordinator.viewModel)
+        let center = MPRemoteCommandCenter.shared()
+        let want = RemoteCommandRule.enabled(for: kind)
+        for command in [center.skipForwardCommand, center.skipBackwardCommand] { command.isEnabled = !want.skip }
+        for command in [center.nextTrackCommand, center.previousTrackCommand] { command.isEnabled = !want.track }
+        model.updateNowPlayingInfo()
+        #expect(center.skipForwardCommand.isEnabled == want.skip && center.skipBackwardCommand.isEnabled == want.skip, "\(id)")
+        #expect(center.nextTrackCommand.isEnabled == want.track && center.previousTrackCommand.isEnabled == want.track, "\(id)")
+    }
+
+    @Test("the title button of the app steps the title for a song and the chapter for everything else", .ownStores)
+    @MainActor
+    func theAppStepAtThePlayer() async throws {
+        let host = try TitleHost(chapters: [ABSChapter(id: 0, start: 0, end: 30, title: "One"), ABSChapter(id: 1, start: 30, end: 60, title: "Two")])
+        defer { host.remove() }
+        var hops = 0
+        let song = try await host.player(Self.songs(1)[0])
+        song.onQueueSkipRequested = { hops += 1; return true }
+        song.stepTitle(forward: true)
+        #expect(hops == 1, "a song's button turned a chapter")
+        song.stop()
+        let episode = try await host.player("rss:step-\(UUID().uuidString):ep")
+        episode.onQueueSkipRequested = { hops += 1; return true }
+        episode.stepTitle(forward: true)
+        await eventually("the second chapter") { episode.currentTime >= 30 }
+        #expect(hops == 1, "a chapter's button left the title")
+        episode.stop()
     }
 }
 #endif

@@ -232,21 +232,41 @@ struct CatalogIndexTests {
     @MainActor func oneRunAtOnce() async throws {
         let store = try await Self.store()
         let service = Service { _ in Self.page(version: 1, [], next: nil) }
+        // The first run stands in its first question until the second start
+        // is back; a second run would ask by itself and be counted.
+        let (began, beginning) = AsyncStream.makeStream(of: Void.self)
+        let (held, release) = AsyncStream.makeStream(of: Void.self)
         let slow: CatalogIndexRun.Ask = { query in
-            try await Task.sleep(for: .milliseconds(100))
+            beginning.yield(())
+            for await _ in held {}
             return try await service.ask(query)
         }
-        async let first: Void = CatalogIndexRun.runIfDue(store: store, ask: slow, sources: [.archiveBuch, .otr])
-        async let second: Void = CatalogIndexRun.runIfDue(store: store, ask: slow, sources: [.archiveBuch, .otr])
-        _ = await (first, second)
+        let first = Task { await CatalogIndexRun.runIfDue(store: store, ask: slow, sources: [.archiveBuch, .otr]) }
+        var beginnings = began.makeAsyncIterator()
+        _ = await beginnings.next()
+        await CatalogIndexRun.runIfDue(store: store, ask: service.ask, sources: [.archiveBuch, .otr])
+        release.finish()
+        await first.value
         #expect(service.asked.map(\.source).sorted() == ["archive-buch", "otr"], "asked: \(service.asked.map(\.source))")
     }
 
-    @Test("Fence: the door reads the catalogue through the one helper that carries the token", .needsTheSources)
-    func door() throws {
-        let client = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncClient.swift"), encoding: .utf8))
-        #expect(client.contains("MaerSyncAnswer.catalog(\n            try await inside(access, \"GET\", MaerSyncPaths.catalog("))
-        #expect(client.contains("\"v1/katalog/"))
+    @Test("the door reads the catalogue inside the tunnel, with the token and the tag of the page", .ownStores)
+    @MainActor func door() async throws {
+        let service = MaerSyncTunnelTests.FakeService()
+        await service.set { _, _, _ in
+            (200, ["ETag": "\"1-otr-7\""], Data(#"{"katalog_format": 1, "quelle": "otr", "version": 7, "zeilen": [{"id": "lva:a"}]}"#.utf8))
+        }
+        let door = MaerSyncHTTP(tunnels: MaerSyncTunnels { try await service.answer($0) }) { try await service.answer($0) }
+        let access = MaerSyncAccess(baseURL: try #require(URL(string: "https://\(UUID().uuidString.lowercased()).test")), token: Secret("witness"))
+        let query = MaerSyncCatalogQuery(source: "otr", after: "lva:0", count: 5, since: 3, ifNoneMatch: "\"1-otr-6\"")
+        let answer = try await door.catalog(query, access: access)
+        guard case .page(let page) = answer else { Issue.record("no page: \(answer)"); return }
+        #expect(page.version == 7 && page.rows.map(\.id) == ["lva:a"] && page.etag == "\"1-otr-7\"")
+        #expect(await service.innerTargets == ["GET /v1/katalog/otr?seit=3&nach=lva:0&anzahl=5"])
+        #expect(await service.innerHeaders.first?["Authorization"] == "Bearer witness", "the catalogue is asked without the token")
+        #expect(await service.innerHeaders.first?["If-None-Match"] == "\"1-otr-6\"")
+        let outside = await service.plainPaths.filter { $0.contains("katalog") }
+        #expect(outside.isEmpty, "the question travels outside the tunnel")
     }
 }
 #endif

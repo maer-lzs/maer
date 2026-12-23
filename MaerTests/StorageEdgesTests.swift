@@ -32,12 +32,21 @@ struct StorageEdgesTests {
         #expect(try MaerDatabase.readerNeeded(size: 4096) == true)
     }
 
-    @Test("point 10: the rows are settled at the app's ends under a background task", .needsTheSources)
-    func theRowsSettleUnderABackgroundTask() throws {
-        let app = try FetchAnswerTests.squeezedSource("Sources/MaerApp.swift")
-        let start = try #require(app.range(of: "static func settleRows("), "settleRows is gone, the witness measures nothing")
-        let body = app[start.upperBound...].prefix(600)
-        #expect(body.contains("SystemBackgroundWork.app.begin("), "the rows are settled without time from the system: \(body.prefix(300))")
+    /// The time is asked for at once, in the same step as the end of the
+    /// app, and given back only when a write that was under way has landed.
+    @Test("point 10: the rows are settled at the app's ends under a background task", .timeLimit(.minutes(1)))
+    @MainActor
+    func theRowsSettleUnderABackgroundTask() async throws {
+        let time = BulkImportTests.FakeWork()
+        let database = OwnDatabase.make()
+        let history = ListenHistory(database: database, identity: { nil })
+        history.noteHeard(id: "book", family: .book, title: "Buch", subtitle: "")
+        MaerApp.settleRows(under: time)
+        #expect(time.begun == 1, "the rows are settled without time from the system")
+        #expect(time.ended == 0, "the time is given back before the rows landed")
+        await eventually("the time is given back", within: .seconds(30)) { time.ended == 1 }
+        #expect(ListenHistory(database: database, identity: { nil }).history(.book).map(\.id) == ["book"],
+                "the time was given back before the write landed")
     }
 }
 #endif

@@ -30,19 +30,9 @@ struct StockLaneTests {
 
     @Test("the Gutenberg row says loading while its stock loads and stops saying it once the stock is held")
     func theGutenbergRowLeavesLoading() async throws {
-        let suite = "StockLaneTests-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { defaults.removePersistentDomain(forName: suite) }
-        let gate = DispatchSemaphore(value: 0)
-        let stock = CatalogStock(surface: CatalogSource.gutenberg.rawValue, takenAt: 1, entries: [
-            CatalogStockEntry(id: "g1", title: "g1", creator: nil, subjects: ["Music"], downloads: 1, licenseurl: nil, year: nil),
-        ])
-        let service = CatalogStockService(fetch: CatalogStockRetryTests.FailingFetch(), onWiFi: { true }, retryDefaults: defaults,
-                                          decode: { _ in
-                                              _ = gate.wait(timeout: .now() + 2)
-                                              return CatalogStockStore.Reading(stock: stock, file: "present")
-                                          },
-                                          fileStands: { _ in true })
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let (service, gate) = Self.held([], defaults: own.defaults)
         let during = CatalogShelfEntries.gutenbergMusicFill(classical: false, stocks: service, active: true)
         #expect(during.loading, "the row did not say loading while its stock loaded")
         gate.signal()
@@ -55,28 +45,52 @@ struct StockLaneTests {
         SyncContractFenceTests.stripped(try SourceTree.text(SourceTree.root.appendingPathComponent(path)))
     }
 
-    /// Both surfaces that mix Gutenberg among other sources ask the fill and
-    /// draw no placeholder of their own: the mixed row of the Music tab and
-    /// the Browse page take Gutenberg in once the stock is held, so nothing
-    /// below them moves when the load ends. The Gutenberg row of its own
-    /// (`GutenbergMusicRow`, the Music tab in sections) says it loads.
-    @Test("the mixed surfaces ask the fill without a placeholder of their own, the Gutenberg row of its own says it loads", .needsTheSources)
-    func bothSurfacesShowTheLoad() throws {
-        var missing: [String] = []
-        let music = try Self.source("Sources/Views/Music/MusicView.swift")
-        let mixed = music.range(of: "private var browseRow").flatMap { start in
-            music.range(of: "private var catalogSections", range: start.upperBound..<music.endIndex).map { music[start.lowerBound..<$0.lowerBound] }
-        }
-        if let mixed {
-            if !mixed.contains("gutenbergMusicFill(") { missing.append("MusicView.browseRow asks no fill") }
-            if mixed.contains("ShelfPlaceholderRow") { missing.append("MusicView.browseRow draws its own placeholder") }
-        } else {
-            missing.append("MusicView.browseRow not found")
-        }
-        if !(try Self.source("Sources/Views/BrowseRow.swift")).contains("gutenbergMusicFill(") { missing.append("BrowseRow.swift asks no fill") }
-        let own = try Self.source("Sources/Views/Music/GutenbergMusicRow.swift")
-        if !own.contains("KeptRead.placeholder(") || !own.contains("ShelfPlaceholderRow") { missing.append("GutenbergMusicRow says no load") }
-        #expect(missing.isEmpty, "surfaces of the Gutenberg row: \(missing)")
+    /// A service whose stock of Gutenberg holds these music works once the
+    /// gate opens; until then it loads.
+    private static func held(_ works: [String], defaults: UserDefaults) -> (CatalogStockService, DispatchSemaphore) {
+        let gate = DispatchSemaphore(value: 0)
+        let stock = CatalogStock(surface: CatalogSource.gutenberg.rawValue, takenAt: 1, entries: works.map {
+            CatalogStockEntry(id: $0, title: $0, creator: nil, subjects: ["Popular music"], downloads: 1, licenseurl: nil, year: nil, music: true)
+        })
+        let service = CatalogStockService(fetch: CatalogStockRetryTests.FailingFetch(), onWiFi: { true }, retryDefaults: defaults,
+                                          decode: { _ in
+                                              _ = gate.wait(timeout: .now() + 10)
+                                              return CatalogStockStore.Reading(stock: stock, file: "present")
+                                          },
+                                          fileStands: { _ in true })
+        return (service, gate)
+    }
+
+    /// Nothing below a mixed row moves when the load ends: the row of the
+    /// Music tab and the Browse page take Gutenberg in once the stock is
+    /// held. The Gutenberg row of its own says it loads.
+    @Test("while the stock loads the mixed surfaces draw no placeholder of their own and the Gutenberg row says it loads; then all three show the works", .ownStores)
+    func bothSurfacesShowTheLoad() async throws {
+        try #require(AppStorageKeys.gutenbergSourceActive, "the precondition: the source is on, as it is by default")
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let (service, gate) = Self.held(["gut:900002"], defaults: own.defaults)
+        defer { gate.signal() }
+        let coordinator = CoordinatorRig.make(provider: MockProvider())
+        let store = FreeCatalogStore(online: { false })
+        let music = MusicView(playerCoordinator: coordinator, freeCatalogStore: store, stockService: service)
+        let browse = BrowsePage(freeCatalogStore: store, playerCoordinator: coordinator, area: .music, stockService: service)
+        let row = GutenbergMusicRow(playerCoordinator: coordinator, stockService: service, classical: false)
+
+        #expect(ViewParts.parts(of: ShelfPlaceholderRow.self, in: music.browseRow).isEmpty, "the mixed row draws a placeholder")
+        #expect(ViewParts.parts(of: BrowseRow.self, in: music.browseRow).isEmpty)
+        #expect(browse.tiles(.gutenbergMusic).isEmpty)
+        #expect(ViewParts.parts(of: ShelfPlaceholderRow.self, in: row.body).count == 1, "the row does not say that its stock loads")
+
+        gate.signal()
+        let known = GutenbergMusic.known
+        _ = await service.awaitStock(CatalogSource.gutenberg.rawValue)
+        GutenbergMusic.note(GutenbergMusicTests.stock(known.map {
+            CatalogStockEntry(id: $0, title: $0, creator: nil, subjects: [], downloads: nil, licenseurl: nil, year: nil, music: true)
+        }))
+        #expect(ViewParts.parts(of: BrowseRow.self, in: music.browseRow).first?.tiles.map(\.id) == ["music:gut:900002"])
+        #expect(browse.tiles(.gutenbergMusic).map(\.id) == ["music:gut:900002"])
+        #expect(ViewParts.parts(of: ShelfPlaceholderRow.self, in: row.body).isEmpty, "the row still says that its stock loads")
     }
 
     /// The calls that read the stock service: a reader of its stock or

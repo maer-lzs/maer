@@ -46,11 +46,30 @@ struct FlushEpochTests {
         #expect(ListeningStore.backup("rss:y", in: defaults) == nil)
     }
 
-    @Test("the sync round names the epoch of its playback for both", .needsTheSources)
-    func theRoundNamesTheEpoch() throws {
-        let sync = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel+Sync.swift")
-        #expect(sync.contains("atMs: ownStampMs(item.id), epoch: standEpoch)"), "the flush names no epoch")
-        #expect(sync.contains("ListeningStore.clearBackup(item.id, epoch: standEpoch)"), "the cleared backup names no epoch")
+    @Test("a round whose write was on its way while the account changed leaves the new account's stands alone", .heldTrack,
+          .needsAudio, .ownStores, .ownWidgetFiles) @MainActor
+    func theRoundNamesTheEpoch() async throws {
+        let id = "flush-round-\(UUID().uuidString)"
+        // Held: a tick of a real file writes its own place over the one set here.
+        let server = CutOffServer(file: try HeldTrack.address(), position: 5)
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { model.stop() }
+        await model.load(item: try await server.fetchItemDetail(itemId: id))
+        await model.reconcileWithServer()
+        model.isPlaying = true
+        model.currentTime = 20
+        server.holdsNextWrite = true
+        let round = Task { await model.syncProgress(.pause) }
+        await server.untilHolding()
+        // The account changes while the write is on its way; the new one
+        // holds a stand of its own of the same title.
+        ListeningStore.replaceForNewOwner(with: nil, where: { _ in true })
+        ListeningStore.store(id, entry: [44, 1_700_000_000_000, 60], epoch: ListeningStore.ownerEpoch())
+        server.release()
+        await round.value
+        #expect(server.position == 20, "the precondition: the round wrote")
+        #expect(ListeningStore.flushed(id) == nil, "the round noted its push in the new account's stock")
+        #expect(ListeningStore.backup(id) == [44, 1_700_000_000_000, 60], "the round deleted the new account's stand")
     }
 }
 #endif

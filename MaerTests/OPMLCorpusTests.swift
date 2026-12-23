@@ -8,26 +8,6 @@ import Foundation
 import Testing
 @testable import Maer
 
-/// Loads fixture files from the test bundle. They live under
-/// `MaerTests/Fixtures/<subdirectory>`, but the synced folder bundles them
-/// flat (measured 08.10.2026: every fixture at the bundle's root), so the
-/// bundle is asked by name, and the subdirectory says nothing there. The
-/// loader only delivers the bytes. Whether the bundled file is the one
-/// under `Fixtures/`, and whether a caller names the folder that holds it,
-/// is asked by `CorpusFixtureTests`, which needs the tests folder and shows
-/// as skipped without it; inside the loader that comparison fell away
-/// silently in a copy without the tests folder.
-final class CorpusFixtureToken {}
-enum CorpusFixture {
-    nonisolated static func data(_ name: String, ext: String, subdirectory: String) throws -> Data {
-        let bundle = Bundle(for: CorpusFixtureToken.self)
-        let url = bundle.url(forResource: name, withExtension: ext, subdirectory: "Fixtures/\(subdirectory)")
-            ?? bundle.url(forResource: name, withExtension: ext, subdirectory: subdirectory)
-            ?? bundle.url(forResource: name, withExtension: ext)
-        return try Data(contentsOf: try #require(url, "fixture \(name).\(ext) not in test bundle"))
-    }
-}
-
 /// The two questions the loader no longer asks, each a witness of its own
 /// that needs the tests folder.
 struct CorpusFixtureTests {

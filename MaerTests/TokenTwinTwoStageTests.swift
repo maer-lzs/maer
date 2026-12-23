@@ -61,16 +61,21 @@ struct TokenTwinTwoStageTests {
         }
     }
 
-    @Test("The head stage does not fold: between the heads and the full rows the start does not call migrated", .needsTheSources)
-    func theHeadStageDoesNotFold() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let text = try String(contentsOf: root.appendingPathComponent("Sources/Providers/PodcastSubscriptions.swift"),
-                              encoding: .utf8)
-        let heads = try #require(text.range(of: "let heads = try await rows.loadHeads()"))
-        let full = try #require(text.range(of: "rows.loadAllCounted()", range: heads.upperBound..<text.endIndex))
-        let between = text[heads.upperBound..<full.lowerBound]
-        let code = between.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-        #expect(!code.contains { $0.contains("migrated(") }, "the head stage folds again")
+    @Test("The head stage does not fold: between the heads and the full rows both twins stand")
+    func theHeadStageDoesNotFold() async throws {
+        let place = try OwnFolder(), own = OwnDefaults()
+        defer { place.remove(); own.remove() }
+        let old = Self.show("https://premium.example/feed.xml?token=alt", episodes: 2, tag: "alt")
+        let new = Self.show("https://premium.example/feed.xml?token=neu", episodes: 5, tag: "neu")
+        let database = place.database()
+        try await PodcastRowStore(connection: try database.connection()).replaceAll([old, new])
+        let subs = PodcastSubscriptions(fileURL: place.file("podcast_subscriptions.json"),
+                                        database: database, defaults: own.defaults, isTheApp: false)
+        var between: [String]?
+        subs._testBetweenStages = { [weak subs] in between = subs?.shows.map(\.feedURL) }
+        await subs.ensureLoaded()
+        #expect(between == [old.feedURL, new.feedURL], "the head stage folded, on order alone")
+        #expect(subs.shows.map(\.feedURL) == [new.feedURL], "the fuller twin does not survive")
     }
 }
 #endif

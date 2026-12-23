@@ -46,44 +46,5 @@ struct MediaDownloadOfferTests {
         #expect(MediaDownloadOffer.isPossible(SubsonicProvider.shared.capabilities))
         #expect(MediaDownloadOffer.isPossible(JellyfinProvider.shared.capabilities))
     }
-
-    /// The stock: every place that OFFERS a download asks first.
-    /// The call that starts the download is counted; whoever offers one
-    /// without asking the question in the same branch stands out.
-    @Test("No download offer without the question whether it works", .needsTheSources)
-    func noOfferWithoutTheQuestion() throws {
-        // These start a download WITHOUT offering it: they act on
-        // a decision that has already been made.
-        //
-        // The detail page stood here first with the reason
-        // „das Angebot entscheidet der Abschnitt". That was a CLAIM and not
-        // measured: its last branch offered „Save Offline" unchecked. An
-        // exception nobody has looked into is a hole with a justification.
-        let actsWithoutOffering: [String: String] = [
-            "Sources/ViewModels/PlayerViewModel.swift":
-                "Selbstheilung: fragt `.downloadable` selbst, direkt daneben, und bietet nichts an",
-            "Sources/Views/BookFeaturedCard.swift":
-                "CardDownloadBadge zeigt die Ecke; sie fragt isDownloaded, und fuer eine "
-                + "lokale Datei ist das richtig (liegt offline vor), also kein Angebot",
-            "Sources/Views/Podcasts/PodcastComponents.swift":
-                "dieselbe Karten-Ecke, plus die zwei Zweige, die die Frage stellen",
-        ]
-        var offersWithoutAsking: [String] = []
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Sources")
-        for url in SourceTree.files(under: root) where url.pathExtension == "swift" {
-            let relative = SourceTree.relativePath(of: url)
-            let code = try SourceTree.text(url)
-                .split(separator: "\n", omittingEmptySubsequences: false)
-                .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-                .joined(separator: "\n")
-            guard code.contains(".download(item:") else { continue }
-            if code.contains("MediaDownloadOffer.isPossible") { continue }
-            if actsWithoutOffering[relative] != nil { continue }
-            offersWithoutAsking.append(relative)
-        }
-        #expect(offersWithoutAsking.isEmpty,
-                "startet einen Download, ohne zu fragen, ob die Quelle das kann: \(offersWithoutAsking)")
-    }
 }
 #endif

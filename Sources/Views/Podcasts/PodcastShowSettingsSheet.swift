@@ -50,7 +50,7 @@ extension PodcastShowPreferences {
     static func binding(_ path: WritableKeyPath<PodcastShowPreferences, Bool>,
                         of preferences: Binding<PodcastShowPreferences>,
                         showId: String, mode: PodcastShowMode,
-                        defaults: UserDefaults = .standard,
+                        defaults: UserDefaults = AppStorageKeys.store,
                         note: @escaping @MainActor (Any?, String) -> Void = { AppStorageKeys.noteChoice($0, key: $1) }) -> Binding<Bool> {
         Binding(
             get: { preferences.wrappedValue[keyPath: path] },
@@ -85,8 +85,12 @@ struct PodcastShowSettingsSheet: View {
     private var shownRates: [Float] { Self.shownRates(rates, saved: rate) }
 
     /// The picker's choice: it shows the kept speed, and only a pick writes.
-    private var speedSelection: Binding<Float?> {
-        Binding(get: { Self.shownSelection(rate) }, set: { rate = $0 })
+    private var speedSelection: Binding<Float?> { Self.selection(of: $rate) }
+
+    /// The choice over a stored speed: reading it leaves the stored value as
+    /// it is.
+    static func selection(of rate: Binding<Float?>) -> Binding<Float?> {
+        Binding(get: { shownSelection(rate.wrappedValue) }, set: { rate.wrappedValue = $0 })
     }
 
     /// The step the picker shows as chosen for a saved speed: a speed outside
@@ -112,7 +116,12 @@ struct PodcastShowSettingsSheet: View {
     /// all shows.
     private var warnsOfArchive: Bool { PodcastGeneralSettings.warnsOfArchive(own) }
 
-    /// One of the three values a show can take from all shows. The
+    /// The values a show can take from all shows, as the sheet draws them in
+    /// its two sections.
+    static let arrivals: [PodcastGeneralField] = [.newEpisodes, .upNext]
+    static let downloads: [PodcastGeneralField] = [.autoDownload, .direction, .keepDownloaded]
+
+    /// One of the values a show can take from all shows. The
     /// first choice is "As for all shows", the way back from its own value.
     private func generalPicker(_ field: PodcastGeneralField) -> some View {
         Picker(field.name, selection: ownBinding(field)) {
@@ -130,9 +139,7 @@ struct PodcastShowSettingsSheet: View {
         Binding(
             get: { own[field] },
             set: { raw in
-                guard raw != field.stored(showId) else { return }
-                if let raw { field.setOwn(raw, showId: showId) } else { field.clear(showId) }
-                own[field] = field.stored(showId)
+                if field.choose(raw, showId: showId) { own[field] = field.stored(showId) }
             })
     }
 
@@ -217,8 +224,7 @@ struct PodcastShowSettingsSheet: View {
                     }
                 }
                 Section {
-                    generalPicker(.newEpisodes)
-                    generalPicker(.upNext)
+                    ForEach(Self.arrivals) { generalPicker($0) }
                     AppSwitch("Notify About New Episodes", isOn: $notify)
                 } header: {
                     Text("New Episodes")
@@ -233,9 +239,7 @@ struct PodcastShowSettingsSheet: View {
                 Section {
                     // A choice, not a direction for everyone: news shows want
                     // the newest, a backlog wants the beginning.
-                    generalPicker(.autoDownload)
-                    generalPicker(.direction)
-                    generalPicker(.keepDownloaded)
+                    ForEach(Self.downloads) { generalPicker($0) }
                 } header: {
                     Text("Episodes")
                 } footer: {
@@ -293,15 +297,24 @@ struct PodcastShowSettingsSheet: View {
             // values a show can take from all shows write through
             // `ownBinding` instead, which only the hand reaches.
             .onChange(of: rate) { _, new in
-                guard new != AppStorageKeys.float(AppStorageKeys.podcastShowRate(showId)) else { return }
-                AppStorageKeys.setPodcastShowRate(new, showId: showId)
+                Self.writeChange(new, stored: AppStorageKeys.float(AppStorageKeys.podcastShowRate(showId))) {
+                    AppStorageKeys.setPodcastShowRate($0, showId: showId)
+                }
             }
             .onChange(of: notify) { _, on in
-                guard on != AppStorageKeys.podcastNotifyEnabled(showId) else { return }
-                AppStorageKeys.setPodcastNotify(on, showId: showId)
+                Self.writeChange(on, stored: AppStorageKeys.podcastNotifyEnabled(showId)) {
+                    AppStorageKeys.setPodcastNotify($0, showId: showId)
+                }
             }
         }
         .softTopScrollEdge()
+    }
+
+    /// A state of the sheet that changed: written only when the store holds
+    /// another value, so filling the sheet writes nothing.
+    static func writeChange<Value: Equatable>(_ new: Value, stored: Value, write: (Value) -> Void) {
+        guard new != stored else { return }
+        write(new)
     }
 
     /// Every state of the sheet from the store. Only reads: the `onChange`

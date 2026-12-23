@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
 @testable import Maer
 
 /// The pure playlist-card presentation rules.
@@ -23,16 +24,27 @@ struct PlaylistPresentationTests {
 
     /// One cover fills the square (all Mär and server playlists); two and
     /// three keep the mosaic, none keeps the glyph.
-    @Test("a playlist with exactly one cover shows the cover in the whole square, two and three stay a mosaic", .needsTheSources)
-    func oneCoverFillsTheSquare() throws {
+    @Test("a playlist with exactly one cover shows the cover in the whole square, two and three stay a mosaic")
+    @MainActor func oneCoverFillsTheSquare() async throws {
         #expect(PlaylistPresentation.coverFillsSquare(1))
         for count in [0, 2, 3, 9] {
             #expect(!PlaylistPresentation.coverFillsSquare(count), "\(count) covers")
         }
-        let art = FetchAnswerTests.squeezed(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/PlaylistArtwork.swift"), encoding: .utf8))
-        #expect(art.contains("if PlaylistPresentation.coverFillsSquare(coverURLs.count) { tile(coverURLs[0]).frame(width: w, height: w) } else {"),
-                "the artwork asks the one rule")
+        let red = try await ViewPicture.cover(.red), blue = try await ViewPicture.cover(.blue), green = try await ViewPicture.cover(.green)
+        func artwork(_ covers: [URL]) throws -> ViewPicture {
+            try ViewPicture(PlaylistArtwork(playlistID: "x", coverURLs: covers, cornerRadius: 0), width: 200, height: 200)
+        }
+        let one = try artwork([red])
+        for (x, y) in [(5, 5), (195, 5), (100, 100), (5, 195), (195, 195)] {
+            #expect(one[x, y].red > 200 && one[x, y].blue < 60, "one cover leaves \(x), \(y) to something else")
+        }
+        // The two small squares over the big one, the first cover in it.
+        let three = try artwork([red, blue, green])
+        #expect(three[50, 50].blue > 200 && three[150, 50].green > 100 && three[150, 50].red < 60)
+        #expect(three[50, 150].red > 200 && three[150, 150].red > 200)
+        let two = try artwork([red, blue])
+        #expect(two[50, 50].blue > 200 && two[50, 150].red > 200)
+        #expect(two[150, 50].distance(to: two[50, 50]) > 60 && two[150, 50].distance(to: two[50, 150]) > 60, "the third square takes the tint")
     }
 
     @Test("duration text: the one form of a time, H:MM:SS at an hour or more, else M:SS")
@@ -66,15 +78,11 @@ struct PlaylistPresentationTests {
         #expect(sorted.map(\.name) == ["new", "mid", "old", "none"])
     }
 
-    /// ONE playlist row: server and device lists share it, the device lists
-    /// carry the capsule, the "+" card stands once at the end.
-    @Test("A playlist row: capsule only on device lists, the plus once", .needsTheSources)
+    /// A device list and a server list are the same card; the device list
+    /// carries the capsule.
+    @Test("a device list carries its capsule and its name of the world, its stamp in milliseconds")
     @MainActor
-    func onePlaylistRow() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let view = try String(contentsOf: root.appendingPathComponent("Sources/Views/Music/MusicView.swift"), encoding: .utf8)
-        #expect(view.components(separatedBy: "NewPlaylistCard {").count - 1 == 1, "the plus card stands once")
-        #expect(!view.contains("On your server"), "a second row per world came back")
+    func onePlaylistRow() {
         let list = MaerPlaylists.Playlist(id: "l1", name: "Test", updatedAt: 1_700_000_000, itemIds: ["lv:1"])
         let device = PlaylistCardSource.device(list)
         #expect(device.placeCapsule != nil)
@@ -88,36 +96,32 @@ struct PlaylistPresentationTests {
         #expect(PlaylistCard.identifier(for: serverWithCapsule) == "server-playlist-l1")
     }
 
-    /// The card of a device list and its page draw the mosaic from the
-    /// same question, asked as each is drawn: a card built while the
-    /// music server cannot answer yet shows the covers on its next build.
-    @Test("Card and page of a device list take the mosaic from the same source, in every build", .needsTheSources)
+    /// The card of a device list draws the covers its page draws, asked as
+    /// it is drawn: a card built while the music server cannot answer yet
+    /// shows the covers on its next build.
+    @Test("the card of a device list draws the covers its page draws, asked in every build")
     @MainActor
-    func deviceCardAndPageShareTheMosaic() throws {
-        let list = MaerPlaylists.Playlist(id: "l1", name: "Test", updatedAt: 1, itemIds: ["sub:song:1", "sub:song:2"])
+    func deviceCardAndPageShareTheMosaic() async throws {
+        let list = MaerPlaylists.Playlist(id: "l1", name: "Test", updatedAt: 1, itemIds: ["sub:song:1"])
         // Unchecked because the witness and the router's closures it calls
         // run on the main actor.
-        final class Answers: @unchecked Sendable { var ready = false }
+        final class Answers: @unchecked Sendable { var cover: URL? }
         let answers = Answers()
         var router = ItemRouter.empty
-        router.coverURL = { id in answers.ready ? URL(string: "https://music.example/\(id)") : nil }
+        router.coverURL = { _ in answers.cover }
         let card = PlaylistCardSource.device(list, router: router)
         #expect(card.covers?() == [], "no server answer yet")
-        answers.ready = true
-        #expect(card.covers?() == PlaylistCardSource.deviceCovers(list, router: router))
-        #expect(card.covers?().count == 2, "the next draw carries the covers")
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let flat = { (path: String) throws -> String in
-            try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
-                .components(separatedBy: .whitespacesAndNewlines).joined()
+        func picture() throws -> ViewPicture {
+            try ViewPicture(PlaylistCard(source: card, playerCoordinator: CoordinatorRig.make(provider: MockProvider())))
         }
-        let cardCode = try flat("Sources/Views/Music/PlaylistCard.swift")
-        #expect(cardCode.contains("PlaylistArtwork(playlistID:source.id,coverURLs:shownCovers"))
-        #expect(cardCode.contains("source.covers?()??coverURLs"))
-        #expect(cardCode.contains("covers:{deviceCovers(list,router:router)}"))
-        #expect(try flat("Sources/Views/Music/MusicLibraryPages.swift")
-            .contains("PlaylistArtwork(playlistID:playlist.id,coverURLs:PlaylistCardSource.deviceCovers(playlist,router:router,limit:.max))"),
-                "the page keeps every cover")
+        let before = try picture()
+        let red = try await ViewPicture.cover(.red)
+        answers.cover = red
+        #expect(card.covers?() == PlaylistCardSource.deviceCovers(list, router: router) && card.covers?() == [red])
+        let after = try picture()
+        let x = after.width / 2, y = after.width / 4
+        #expect(after[x, y].red > 200 && after[x, y].green < 60, "the next draw carries no cover")
+        #expect(before[x, y].distance(to: after[x, y]) > 60)
     }
 
     /// Each cover once, in list order. The card stops at the mosaic's
@@ -146,7 +150,7 @@ struct PlaylistPresentationTests {
     /// A device list of music server songs met nowhere else: the source has
     /// not named their covers, so the card asks for them and draws what was
     /// learned; the page asks the same question when it shows.
-    @Test("A device list asks for the covers its source does not name yet, and draws what it learned", .needsTheSources)
+    @Test("A device list asks for the covers its source does not name yet, and draws what it learned")
     @MainActor
     func deviceListLearnsItsCovers() async throws {
         let list = MaerPlaylists.Playlist(id: "l-learn", name: "Test", updatedAt: 1,
@@ -172,11 +176,6 @@ struct PlaylistPresentationTests {
         #expect(server.asked == [list.itemIds], "the card asks once, for the list's entries")
         #expect(loaded.covers.map(\.lastPathComponent) == ["al-1"], "the learned cover, once")
         #expect(card.covers?() == loaded.covers, "the card draws what was learned")
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let page = try String(contentsOf: root.appendingPathComponent("Sources/Views/Music/MusicLibraryPages.swift"),
-                              encoding: .utf8).components(separatedBy: .whitespacesAndNewlines).joined()
-        #expect(page.contains("ifletids=playlist?.itemIds,awaitrouter.learnCovers(ids){coverRound+=1}"))
-        #expect(page.contains("letround=coverRound"), "the page's body reads the round")
     }
 
     @Test("realPlaylists keeps only real named playlists (name non-empty and != id), incl. empty ones")
@@ -195,7 +194,7 @@ struct PlaylistPresentationTests {
         #expect(PlaylistPresentation.realPlaylists(input).map(\.id) == ["pl-1", "pl-2"])
     }
 
-    // MARK: - Mosaic cover selection (correction 01.08. Duplicates hard-forbidden)
+    // MARK: - Mosaic cover selection: no album twice
 
     @Test("Regression: per-song cover ids of ONE album collapse to one tile")
     func sameAlbumCollapsesToOneTile() {
@@ -233,28 +232,35 @@ struct PlaylistPresentationTests {
         #expect(ids.count == 3)
     }
 
-    /// The glyph of an empty playlist stands in the middle of the visible
-    /// square: on the big square it sat on the frame's lower edge.
-    @Test("the symbol of an empty playlist sits in the middle of the visible square, not on the large field", .needsTheSources)
-    func theEmptyGlyphIsCentredInTheFrame() throws {
-        let art = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/PlaylistArtwork.swift"), encoding: .utf8))
-        let frame = try #require(art.range(of: ".aspectRatio(1, contentMode: .fit)"), "the card lost its square frame")
-        let glyph = try #require(art.range(of: "Image(systemName: glyph)"), "the empty glyph is gone")
-        #expect(art.contains("var glyph: String = \"music.note.list\""), "a playlist lost its glyph")
-        #expect(frame.upperBound < glyph.lowerBound, "the glyph hangs on a slot inside the frame again")
-        #expect(art.components(separatedBy: "Image(systemName: glyph)").count == 2, "the glyph is drawn twice")
+    /// The white glyph of an empty playlist, on a square of this side.
+    @MainActor
+    private func glyph(side: CGFloat) throws -> CGRect {
+        let picture = try ViewPicture(PlaylistArtwork(playlistID: "x", coverURLs: [], cornerRadius: 0), width: side, height: side)
+        return try #require(picture.box { min($0.red, $0.green, $0.blue) > 200 }, "the empty glyph is gone")
     }
 
-    /// The empty glyph grows with the square, like the radio placeholder:
-    /// a fixed point size stayed small on the larger playlist page.
-    @Test("the symbol of an empty playlist grows with the square, on the card it stays 34 pt", .needsTheSources)
-    func theEmptyGlyphScalesWithTheSquare() throws {
-        let art = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/PlaylistArtwork.swift"), encoding: .utf8))
-        #expect(art.contains(".font(.system(size: geo.size.width * Self.glyphShare))"), "the glyph lost its share of the square")
-        #expect(!art.contains(".font(.system(size: 34))"), "the glyph is a fixed size again")
+    /// The square shows only the upper half of the mosaic's big slot, so a
+    /// glyph on that slot would sit on the square's lower edge.
+    @Test("the symbol of an empty playlist sits in the middle of the visible square", arguments: [120, 200, 400])
+    @MainActor func theEmptyGlyphIsCentredInTheFrame(_ side: Int) throws {
+        let glyph = try glyph(side: CGFloat(side))
+        let tolerance = CGFloat(side) * 0.03
+        #expect(abs(glyph.midX - CGFloat(side) / 2) <= tolerance && abs(glyph.midY - CGFloat(side) / 2) <= tolerance, "\(glyph) in \(side)")
+    }
+
+    /// Like the radio placeholder, not a fixed point size.
+    @Test("the symbol of an empty playlist grows with the square, on the card it stays 34 pt")
+    @MainActor func theEmptyGlyphScalesWithTheSquare() throws {
+        let small = try glyph(side: 200), large = try glyph(side: 400)
+        #expect(abs(large.width / small.width - 2) < 0.15, "\(small.width) on 200, \(large.width) on 400")
         #expect(abs(CardMetrics.featuredCardWidth * PlaylistArtwork.glyphShare - 34) < 1, "the card glyph moved off 34 pt")
+    }
+
+    @Test("a playlist with a cover shows no symbol over it")
+    @MainActor func aCoverCarriesNoGlyph() async throws {
+        let picture = try ViewPicture(PlaylistArtwork(playlistID: "x", coverURLs: [try await ViewPicture.cover(.red)], cornerRadius: 0),
+                                      width: 200, height: 200)
+        #expect(picture.box { min($0.red, $0.green, $0.blue) > 200 } == nil)
     }
 }
 

@@ -26,6 +26,10 @@ nonisolated enum DetailLoadPlan: Equatable {
         return isConnected ? .network : .offlineMissing
     }
 
+    /// Whether a failed fetch is the page's failure; with a stored detail
+    /// it takes nothing away from what is shown.
+    var failureIsThePages: Bool { self == .network }
+
     /// Whether a refresh answer replaces what is shown. An answer WITH
     /// tracks does; an empty one never replaces a stored detail that has
     /// tracks: those files are on the device and play, and a server that

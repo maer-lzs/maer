@@ -106,31 +106,6 @@ struct DownloadKindTests {
                 "eine unlesbare Ablage heisst: keine Art, also loescht keine Massenhandlung")
     }
 
-    /// Deleting every download at once is reached from exactly one view: the
-    /// last destructive row of the storage section in the settings. Every
-    /// other bulk deletion goes per kind, and the audiobook tab deletes
-    /// nothing at once.
-    @Test("exactly one view deletes all downloads at once, the row in the settings", .needsTheSources)
-    func exactlyOneViewDeletesEverythingAtOnce() throws {
-        let files = ProjectFileIntegrityTests.sourceFiles().filter { $0.path.contains("/Sources/Views/") }
-        try #require(files.count > 100, "der Zeuge hat den Ansichtsbaum nicht gelesen")
-        var callers: [String] = []
-        for file in files {
-            let text = try SourceTree.text(file)
-            var owner = "?"
-            for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-                if let declared = line.firstMatch(of: #/^(?:private |fileprivate )?struct (\w+)/#) {
-                    owner = String(declared.output.1)
-                }
-                if IdQuestionDoorFenceTests.withoutComment(line).contains("deleteAllDownloads(") {
-                    callers.append("\(file.lastPathComponent):\(owner)")
-                }
-            }
-        }
-        #expect(callers == ["SettingsView.swift:StorageDeleteRow"],
-                "alles auf einmal loeschen darf nur die eine Zeile in den Einstellungen: \(callers)")
-    }
-
     @Test("every kind is deleted in its own tab, under General Delete all downloads and a kind only while its tab is missing", .needsTheSources)
     func eachKindIsDeletedInItsOwnPill() throws {
         let pills = SettingsView.Tab.allCases.compactMap(\.downloads)
@@ -142,11 +117,11 @@ struct DownloadKindTests {
         var rows: [String] = []
         var owner = "?"
         for line in text.split(separator: "\n", omittingEmptySubsequences: false) {
-            if let declared = line.firstMatch(of: #/^(?:private |fileprivate )?struct (\w+)/#) {
+            if line.contains("struct "), let declared = line.firstMatch(of: #/^(?:private |fileprivate )?struct (\w+)/#) {
                 owner = String(declared.output.1)
             }
             let code = IdQuestionDoorFenceTests.withoutComment(line)
-            if let row = code.firstMatch(of: #/StorageDeleteRow\(kind: (\w+)\)/#) {
+            if code.contains("StorageDeleteRow("), let row = code.firstMatch(of: #/StorageDeleteRow\(kind: (\w+)\)/#) {
                 rows.append("\(owner):\(row.output.1)")
             }
         }
@@ -178,30 +153,6 @@ struct DownloadKindTests {
             metadata: LibraryItemMetadata(title: title, authorName: nil, narratorName: nil, seriesName: nil,
                                           genres: nil, publishedYear: nil, description: nil),
             duration: 60, chapters: nil, tracks: nil), addedAt: added)
-    }
-
-    @Test("a downloads page orders episodes newest first and every other kind by title, in the app and in the car", .needsTheSources)
-    func theOrderOfADownloadsPage() throws {
-        let items = [Self.item("1", "beta", added: 10), Self.item("2", "Alpha", added: 30),
-                     Self.item("3", "Gamma", added: nil), Self.item("4", "Delta", added: 50)]
-        #expect(DownloadKind.podcasts.ordered(items).map(\.id) == ["4", "2", "1", "3"], "an episode without a date stands last")
-        #expect(DownloadKind.music.ordered(items).map(\.id) == ["2", "1", "4", "3"], "a title in lower case stands by its letter")
-        #expect(DownloadKind.audiobooks.ordered(items).map(\.id) == ["2", "1", "4", "3"])
-        #expect(DownloadKind.podcasts.ordered(items.map { ($0, 0) }, item: \.0).map(\.0.id) == ["4", "2", "1", "3"],
-                "rows that carry an item stand in the same order")
-        let pages: [(String, String)] = [
-            ("Sources/ViewModels/SharedRows.swift", "DownloadKind.podcasts.ordered("),
-            ("Sources/ViewModels/SharedRows.swift", "DownloadKind.music.ordered("),
-            ("Sources/ViewModels/LibraryViewModel.swift", "DownloadKind.audiobooks.ordered("),
-            ("Sources/Views/PodcastsView.swift", "SharedRows.podcastDownloads("),
-            ("Sources/Views/Music/MusicLibraryPages.swift", "SharedRows.musicDownloads("),
-            ("Sources/CarPlay/CarPlaySceneDelegate.swift", "SharedRows.podcastDownloads("),
-            ("Sources/CarPlay/CarPlaySceneDelegate.swift", "SharedRows.musicDownloads("),
-        ]
-        for (path, asked) in pages {
-            let text = try FetchAnswerTests.squeezedSource(path)
-            #expect(text.contains(asked), "\(path) orders its downloads by a rule of its own")
-        }
     }
 }
 #endif

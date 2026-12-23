@@ -32,14 +32,5 @@ struct HomeRecomputeTokenTests {
         #expect(Self.token(entries: ["b", "a"]) == Self.token(), "die Bibliothek ist eine Menge")
         #expect(Self.token() == Self.token(), "gleicher Inhalt, gleiches Zeichen")
     }
-
-    @Test("Home's token counts no list", .needsTheSources)
-    func homeCountsNoList() throws {
-        let text = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/HomeView.swift"),
-                              encoding: .utf8)
-        let body = try #require(functionBody(of: "private var recomputeToken: String {", in: text))
-        #expect(!body.contains(".count"), "das Zeichen zaehlt wieder eine Anzahl")
-        #expect(body.contains("HomeRecomputeToken.make("))
-    }
 }
 #endif

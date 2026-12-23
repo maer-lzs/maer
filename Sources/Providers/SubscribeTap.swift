@@ -53,3 +53,32 @@ enum SubscribeTap: Equatable {
         failure.map { .failed(sentence: $0) } ?? .subscribed
     }
 }
+
+/// What the page of a catalog title says of its feed followed on this
+/// device alone: whether it stands, and why it was not subscribed.
+struct LocalFeedMark: Equatable {
+    var subscribed = false
+    /// The sentence beside the menu.
+    var refusal: String?
+
+    /// The mark after an answer of the door. A show Audiobookshelf holds is
+    /// refused with that sentence, and an unread server says so.
+    func after(_ answer: PodcastSubscriptions.LocalSubscription) -> LocalFeedMark {
+        var mark = self
+        switch answer {
+        case .subscribed, .subscribedUnchecked:
+            mark.subscribed = true
+            mark.refusal = nil
+        case .onServer:
+            mark.refusal = String(localized: "Subscribed on Audiobookshelf")
+        case .setOut:
+            mark.refusal = String(localized: "Audiobookshelf could not be read, so shows that may be subscribed there were not added here. Try again when the server is reachable.")
+        case .notSubscribed:
+            mark.subscribed = false
+        case .keptApart(let title):
+            mark.subscribed = false
+            mark.refusal = PodcastSubscriptions.keptApartSentence(title)
+        }
+        return mark
+    }
+}

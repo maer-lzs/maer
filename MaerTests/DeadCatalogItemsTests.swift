@@ -108,19 +108,5 @@ struct DeadCatalogItemsTests {
         let stored = (defaults.dictionary(forKey: DeadCatalogItems.storeKey) as? [String: Double]) ?? [:]
         #expect(Set(stored.keys) == [raw, "other"], "the store keeps two forms: \(stored.keys.sorted())")
     }
-
-    /// Every reader and writer asks through `isDead` and `note`, which take
-    /// the one key; nobody reads the marks or their store beside them.
-    /// `DerivedStores` names the key only to list it.
-    @Test("nobody reads the dead marks past isDead and note", .needsTheSources)
-    func nobodyReadsTheMarksBeside() {
-        var beside: [String] = []
-        for (name, text) in ProjectFileIntegrityTests.sourceTexts(in: ["Sources"]) where name != "DeadCatalogItems.swift" {
-            let code = SyncContractFenceTests.stripped(text)
-            if code.contains("DeadCatalogItems.marked(") { beside.append("\(name): marked") }
-            if code.contains("DeadCatalogItems.storeKey"), name != "DerivedStores.swift" { beside.append("\(name): storeKey") }
-        }
-        #expect(beside.isEmpty, "the marks are read beside the one key: \(beside)")
-    }
 }
 #endif

@@ -71,34 +71,31 @@ struct SyncQueueFlushTests {
         return storage
     }
 
-    /// A queue on a store of its own judges by that store: a signed-in
-    /// server an earlier run left in the app's settings does not hold its
-    /// entries back.
-    @Test("a queue on its own store judges by it, not by a server an earlier run left in the app's settings")
-    func theJudgeReadsTheQueuesStore() async throws {
-        let name = "judge-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: name))
-        defer { defaults.removePersistentDomain(forName: name) }
-        defaults.set("https://own.example", forKey: AppStorageKeys.absSignedInServer)
-        let queue = SyncQueue(storage: storage(queuedUnder: "https://own.example"), defaults: defaults)
-        let count = await Leftover.defaults([AppStorageKeys.absSignedInServer: "https://left.example"]) {
-            queue.sendableCount(where: { _ in true })
+    /// A queue handed a store of its own judges by that store: the server
+    /// signed in to in the app's settings (here those of the case) does not
+    /// hold its entries back.
+    @Test("a queue on its own store judges by it, not by the server of the app's settings", .ownStores)
+    func theJudgeReadsTheQueuesStore() {
+        AppStorageKeys.set("https://left.example", for: AppStorageKeys.absSignedInServer)
+        let own = OwnDefaults([AppStorageKeys.absSignedInServer: "https://own.example"])
+        defer { own.remove() }
+        func count(queuedUnder server: String) -> Int {
+            SyncQueue(storage: storage(queuedUnder: server), defaults: own.defaults).sendableCount(where: { _ in true })
         }
-        #expect(count == 1, "the entry of the queue's own server waits for a server an earlier run left")
+        #expect(count(queuedUnder: "https://own.example") == 1, "the entry of the queue's own server waits for another store's")
+        #expect(count(queuedUnder: "https://left.example") == 0, "an entry goes by the server of another store")
     }
 
-    /// The app's queue judges by the app's settings, as before: a queue on
-    /// the default store holds an entry of another server back and sends one
-    /// of the signed-in server.
-    @Test("a queue on the default store judges by the app's settings")
-    func theDefaultStoreIsTheAppsSettings() async {
+    /// The app's queue judges by the app's settings: a queue on the default
+    /// store holds an entry of another server back and sends one of the
+    /// signed-in server, asked anew each time.
+    @Test("a queue on the default store judges by the app's settings", .ownStores)
+    func theDefaultStoreIsTheAppsSettings() {
         let queue = SyncQueue(storage: storage(queuedUnder: "https://own.example"))
-        let waiting = await Leftover.defaults([AppStorageKeys.absSignedInServer: "https://other.example"]) {
-            queue.sendableCount(where: { _ in true })
-        }
-        let sending = await Leftover.defaults([AppStorageKeys.absSignedInServer: "https://own.example"]) {
-            queue.sendableCount(where: { _ in true })
-        }
+        AppStorageKeys.set("https://other.example", for: AppStorageKeys.absSignedInServer)
+        let waiting = queue.sendableCount(where: { _ in true })
+        AppStorageKeys.set("https://own.example", for: AppStorageKeys.absSignedInServer)
+        let sending = queue.sendableCount(where: { _ in true })
         #expect(waiting == 0, "the app's queue sends an entry of a server that is not signed in")
         #expect(sending == 1, "the app's queue holds back an entry of the signed-in server")
     }
@@ -331,17 +328,51 @@ struct SyncQueueFlushTests {
 
     /// Both writes of the player hand over what they saw; an unconditional
     /// removal there was the way a decision got lost.
-    @Test("the player removes only what it saw before its write", .needsTheSources)
-    func thePlayerRemovesOnlyWhatItSaw() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel+Sync.swift"),
-            encoding: .utf8))
-        // Any receiver: the queue is taken once per write as `queue`.
-        let removals = code.components(separatedBy: ".remove(itemId:").count - 1
-        let guarded = code.components(separatedBy: "queue.remove(itemId: item.id, ifStill: queuedBefore)").count - 1
-        #expect(removals == 2 && guarded == 2, "removals \(removals), guarded by the snapshot \(guarded)")
-        let snapshots = code.components(separatedBy: "let queuedBefore = queue.pendingUpdate(itemId: item.id)").count - 1
-        #expect(snapshots == 2, "each write notes what waited before it")
+    @Test("the player removes only what it saw before its write: the round of its stand and its mark", .heldTrack, .ownStores,
+          .timeLimit(.minutes(1)), arguments: [true, false], [true, false])
+    func thePlayerRemovesOnlyWhatItSaw(byTheMark: Bool, newerMeanwhile: Bool) async throws {
+        let id = "player-queue-\(UUID().uuidString)"
+        defer {
+            ListeningStore.clearBackup(id)
+            ListeningStore.forgetUserDeleted(id)
+        }
+        let source = HaltStandTests.Server(file: try HeldTrack.address(), position: 5)
+        let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { model.stop() }
+        model.listenHistory = ListenHistory(database: OwnDatabase.make(), identity: { nil })
+        await model.load(item: try await source.fetchItemDetail(itemId: id))
+        await model.reconcileWithServer()
+        #expect(model.startSourceResolved, "the precondition: the server answered the start")
+
+        let storage = MemoryStorage()
+        model.syncQueue = SyncQueue(storage: storage, defaults: AppStorageKeys.store)
+        let older = SyncQueue.PendingUpdate(currentTime: 10, duration: 60, isFinished: false, queuedAt: 1)
+        let newer = SyncQueue.PendingUpdate(currentTime: 60, duration: 60, isFinished: true,
+                                            queuedAt: Date().timeIntervalSince1970 * 1000 + 60_000)
+        storage.dict[id] = older
+        var written: [Double] = []
+        source.write = { _, currentTime, _, _ in
+            written.append(currentTime)
+            if newerMeanwhile { storage.dict[id] = newer }
+        }
+        // The place without its engine: the file of this server never plays.
+        model.player = nil
+        model.currentTime = 20
+        if byTheMark {
+            model.isFinished = true
+            await model.toggleFinished()
+            #expect(!model.isFinished, "the precondition: the mark went through")
+        } else {
+            model.isPlaying = true
+            await model.syncProgress(.seek)
+        }
+        #expect(written == [20], "the precondition: one write went out: \(written)")
+        #expect(storage.dict[id] == (newerMeanwhile ? newer : nil),
+                newerMeanwhile ? "the write took a decision it never saw" : "the stand the write supersedes still waits")
+        model.isPlaying = false
+        model.stop()
+        // may be nil: a stop of a silent player keeps no round, nothing is asked of it here
+        await model.stopRound?.value
     }
 
     /// A newer position for the same title, queued while the older one is
@@ -379,20 +410,25 @@ struct SyncQueueFlushTests {
 
     /// A send that failed keeps its entry and says why, in the shape the
     /// bookmark queue uses: a reason without an address or a token.
-    @Test("a failed send stays in the queue and says why", .needsTheSources)
-    func aFailedSendSaysWhy() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/SyncQueue.swift"), encoding: .utf8))
-        let send = try #require(code.range(of: "try await apiClient.updateProgress("))
-        let after = code[send.upperBound...]
-        let caught = try #require(after.range(of: "} catch {"))
-        let block = after[caught.upperBound...].prefix(400)
-        #expect(block.contains("FailureReason.of(error), privacy: .public"), "the failed send is silent")
-        // The fetch of the server's state one step before is the same rule.
-        let fetch = try #require(code.range(of: "try await target.client.fetchAllProgress()"))
-        let fetchCaught = try #require(code[fetch.upperBound...].range(of: "} catch {"))
-        let fetchBlock = code[fetchCaught.upperBound...].prefix(400)
-        #expect(fetchBlock.contains("FailureReason.of(error), privacy: .public"), "the failed fetch is silent")
+    /// The question for the server's states one step before follows the same rule.
+    @Test("a failed send stays in the queue and says why, and so does a failed question before it", arguments: [true, false])
+    func aFailedSendSaysWhy(atTheSend: Bool) async throws {
+        let (queue, storage, api) = makeQueue()
+        await queue.enqueue(itemId: "a", currentTime: 100, duration: 1000, isFinished: false)
+        // A domain of this case, and an address no line may carry.
+        let domain = "flush-witness-\(UUID().uuidString)"
+        let error = NSError(domain: domain, code: 71,
+                            userInfo: [NSURLErrorFailingURLStringErrorKey: "https://private.example/api?token=secret"])
+        if atTheSend { api.updateError = error } else { api.fetchError = error }
+        let since = Date()
+
+        await queue.flush { _ in ProgressTarget(key: "fake", client: api) }
+
+        #expect(storage.dict["a"] != nil, "the entry left the queue unsent")
+        let said = try AppLogLines.library(since: since, prefix: "SYNCQUEUE ").filter { $0.contains(domain) }
+        let expected = atTheSend ? "SYNCQUEUE send stays queued: \(domain)=71"
+                                 : "SYNCQUEUE fetch failed, entries stay queued: \(domain)=71"
+        #expect(said == [expected], "the failure is silent or says more than its reason")
     }
 }
 #endif

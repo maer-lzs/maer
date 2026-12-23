@@ -46,16 +46,5 @@ struct SharedLinkPreviewTests {
         #expect(paths.contains("/probe"), "the precondition: the host records what reaches it \(server.diagnosis)")
         #expect(!paths.contains { $0.hasPrefix("/cover-") }, "the preview asked the network: \(paths)")
     }
-
-    @Test("Fence: the preview reads only through Artwork.thumbnail, no way to the network", .needsTheSources)
-    func thePreviewReadsOnlyTheStore() throws {
-        let root = SourceTree.root.appendingPathComponent("Sources/Views/SharedLinkButton.swift")
-        let code = SyncContractFenceTests.stripped(try SourceTree.text(root))
-        #expect(code.contains("Artwork.thumbnail(for:"), "the preview does not read the store")
-        let network = ["Artwork.image(", "Artwork.loaded(", "Artwork.preload(", "Artwork.verdict(", "Artwork.file(",
-                       "HTTP.", "URLSession", "AsyncImage", "Data(contentsOf"]
-        let found = network.filter { code.contains($0) }
-        #expect(found.isEmpty, "the preview reaches past the store: \(found)")
-    }
 }
 #endif

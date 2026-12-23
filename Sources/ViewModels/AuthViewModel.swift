@@ -84,13 +84,22 @@ final class AuthViewModel: ObservableObject {
     /// Where the renewal token of an expiring access is kept; a seam for
     /// the witness.
     private let renewalDoor: TokenRenewal.Door
+    /// The queue whose stands a switch of the account holds and forgets; a
+    /// witness hands in its own.
+    private let syncQueue: SyncQueue
+    /// Says that the sources changed, after a sign-in and a sign-out; a
+    /// seam for the witness of what stands at that moment.
+    private let sourcesChanged: () -> Void
 
     init(read: @escaping (String) -> KeychainRead = { KeychainStore.read(forKey: $0) },
          saveAddress: @escaping (String) -> Bool = { KeychainStore.save($0, forKey: KeychainKey.serverURL) },
          storeToken: @escaping (Secret) -> TokenStore.Outcome = { TokenStore.store($0.reveal()) },
          deleteKey: @escaping (String) -> Void = { KeychainStore.delete(forKey: $0) },
-         renewalDoor: TokenRenewal.Door = .keychain) {
+         renewalDoor: TokenRenewal.Door = .keychain, syncQueue: SyncQueue? = nil,
+         sourcesChanged: @escaping () -> Void = { AppSession.shared.notifySourcesChanged() }) {
+        self.syncQueue = syncQueue ?? .shared
         self.renewalDoor = renewalDoor
+        self.sourcesChanged = sourcesChanged
         self.readKeychain = read
         self.saveAddress = saveAddress
         self.storeToken = storeToken
@@ -423,7 +432,7 @@ final class AuthViewModel: ObservableObject {
             let userId: String? = if case .id(let id) = answer { id } else { nil }
             // Another user at the same server: its queued stands are held
             // before the new token holds, in the same step, on the device.
-            let queue = SyncQueue.shared
+            let queue = syncQueue
             if switched, !serverSwitched { queue.holdForSwitch(server: formerAddress, toUser: userId) }
             // Marked before the token is stored: a start that finds the hold
             // forgets the user before rather than send them with another
@@ -531,7 +540,7 @@ final class AuthViewModel: ObservableObject {
                 queue.release(server: formerAddress)
             }
             // The book tab appears live once the source exists.
-            AppSession.shared.notifySourcesChanged()
+            sourcesChanged()
         } catch {
             Logger.library.notice("AUTH sign-in not taken host=\(url.host ?? "-", privacy: .public) reason=\(FailureReason.of(error), privacy: .public)")
             errorMessage = await AccessGuard.sentence(after: Self.friendlyMessage(for: error), address: serverURLString)
@@ -627,7 +636,7 @@ final class AuthViewModel: ObservableObject {
         apiClient.accessUnknown = false
         signInNotKept = nil
         Logger.library.notice("ABS logout by USER — token removed from the keychain")
-        AppSession.shared.notifySourcesChanged()
+        sourcesChanged()
         Task { await Self.forgetFormerServer() }
     }
 

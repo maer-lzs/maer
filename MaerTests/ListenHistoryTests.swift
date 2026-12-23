@@ -71,10 +71,17 @@ struct ListenHistoryRuleTests {
         #expect(ListenHistory.catalogSongId(itemId: single, trackIndex: 0, trackCount: 1) == single, "a one-track title took an index")
     }
 
+    @Test("the history is a page of its own for books and music, no tile among the entries of the books tab")
+    func theRoutesNameTheHistory() {
+        #expect(!LibraryListRoute.bookTabEntries.contains(.history), "the books tab deck carries a history tile")
+        #expect(LibraryListRoute.history.title == String(localized: "Listening History"))
+        #expect(MusicRoute.history.accessibilityId == "music-route-history")
+    }
+
     /// A book enters once, when its phase turns into played: not with every
     /// tick while it stands played, again after a finish taken back.
-    @Test("a book enters once when it changes to played; not with every tick after, again after a finish taken back", .needsTheSources)
-    func aBookEntersWhenItTurnsPlayed() throws {
+    @Test("a book enters once when it changes to played; not with every tick after, again after a finish taken back")
+    func aBookEntersWhenItTurnsPlayed() {
         typealias P = ProgressMark.PlayState.Phase
         let cases: [(P, P, Bool)] = [
             (.inProgress, .played, true),
@@ -88,23 +95,53 @@ struct ListenHistoryRuleTests {
             let finished = ListenHistory.bookFinished(before: before, after: after)
             #expect(finished == expected, "\(before) to \(after) finished \(finished)")
         }
-        let player = StockDriftTests.squeezed(SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8)))
-        #expect(player.contains("guardListenHistory.bookFinished(before:phaseBefore,after:phaseAfter)"),
-                "the player decides a finished book beside the rule")
     }
 
-    /// The player asks the one rule with the books shelf, and a catalog song
-    /// takes its row id from the one rule.
-    @Test("the player asks the one rule with the books shelf, a catalog song takes its id from the rule", .needsTheSources)
+    /// The tick of the player's clock over a history of its own.
+    @MainActor
+    @Test("the player's tick writes a book into the history when it crosses into played, once")
     func thePlayerAsksTheRule() throws {
-        let player = StockDriftTests.squeezed(SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8)))
-        #expect(player.contains("ListenHistory.family(of:id,") && player.contains("onBookShelf:AppSession.shared.libraryViewModel.entry(id:id)!=nil"),
-                "the player decides the page beside the rule or without the books shelf")
-        #expect(player.contains("ListenHistory.catalogSongId(itemId:id,"), "a catalog song takes another row id")
-        #expect(player.components(separatedBy: "MediaFamily.booksTabMember(").count == 1,
-                "the player asks the books tab beside the rule")
+        let id = FreeCatalog.librivoxPrefix + UUID().uuidString
+        defer { ListeningStore.forgetUserDeleted(id) }
+        let media = LibraryItemMedia(metadata: LibraryItemMetadata(
+            title: "Seed", authorName: "Author", narratorName: nil, seriesName: nil, genres: nil,
+            publishedYear: nil, description: nil), duration: 1000, chapters: nil, tracks: nil)
+        let coordinator = CoordinatorRig.make(provider: MockProvider())
+        coordinator._seedActivePlayerForUITest(item: LibraryItem(id: id, media: media, addedAt: nil),
+                                               detail: LibraryItemDetail(id: id, media: media, userMediaProgress: nil),
+                                               chapters: [], currentChapterIndex: 0, isFallback: false)
+        let player = try #require(coordinator.viewModel)
+        let history = ListenHistory(database: OwnDatabase.make(), identity: { nil })
+        player.listenHistory = history
+        player.currentTime = 400
+        player.saveLocalStand(id)
+        #expect(history.entries.isEmpty, "a title under way entered")
+        player.currentTime = 1000
+        player.saveLocalStand(id)
+        let entered = history.entries[id]
+        #expect(entered?.family == .book && entered?.title == "Seed" && entered?.subtitle == "Author", "\(String(describing: entered))")
+        player.saveLocalStand(id)
+        #expect(history.entries[id] == entered, "the next tick entered the finished book again")
+    }
+
+    @MainActor
+    @Test("a book marked finished enters the history with title and author, the mark taken back takes it off the page")
+    func theFinishMarkReachesTheHistory() async {
+        let id = FreeCatalog.librivoxPrefix + "history-\(UUID().uuidString)"
+        defer { ListeningStore.forgetUserDeleted(id) }
+        let media = LibraryItemMedia(metadata: LibraryItemMetadata(
+            title: "Seed", authorName: "Author", narratorName: nil, seriesName: nil, genres: nil,
+            publishedYear: nil, description: nil), duration: 1000, chapters: nil, tracks: nil)
+        let book = LibraryEntry(item: LibraryItem(id: id, media: media, addedAt: nil), progress: nil)
+        let history = ListenHistory(database: OwnDatabase.make(), identity: { nil })
+        let coordinator = CoordinatorRig.make(provider: MockProvider())
+        for target in [true, false] {
+            let outcome = await BookFinishMark.apply(book, target: target, progress: nil, provider: MockProvider(),
+                                                     coordinator: coordinator, libraryViewModel: nil, history: history)
+            #expect(outcome.reason == nil)
+            #expect(history.history(.book).map(\.title) == (target ? ["Seed"] : []), "finished \(target)")
+        }
+        #expect(history.entries[id]?.subtitle == "Author")
     }
 
     @Test("the page shows the played entries per family, newest first, without those taken back")
@@ -126,57 +163,6 @@ struct ListenHistoryRuleTests {
         let now = ListenHistory.Entry(id: "y", family: .book, title: "Y", subtitle: "", heardAt: 1_700_000_000_000)
         #expect(ListenHistory.shownDate(old) == nil, "a date before 2000 is shown")
         #expect(ListenHistory.shownDate(now) == Date(timeIntervalSince1970: 1_700_000_000))
-    }
-
-    /// Both tabs open the one page, each with its family: music and books,
-    /// with and without a server, by the one entry row at the end of the
-    /// tab (the podcast tab too); the episode history and this page draw
-    /// the one row.
-    @Test("both tabs open the one page with their family, music and books with and without a server through the one row at the end; both histories show the same row", .needsTheSources)
-    func bothTabsOpenTheOnePage() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        #expect(!LibraryListRoute.bookTabEntries.contains(.history), "the books tab deck carries a history tile again")
-        #expect(LibraryListRoute.history.title == String(localized: "Listening History"))
-        #expect(MusicRoute.history.accessibilityId == "music-route-history")
-        let library = try code("Sources/Views/LibraryView.swift")
-        let squeezedLibrary = FetchAnswerTests.squeezed(library)
-        #expect(squeezedLibrary.contains("case .history: ListenHistoryScreen(family: .book)"),
-                "the books route opens another page")
-        #expect(library.contains("ListeningHistoryRow(route: LibraryListRoute.history"), "the books tab has no history row")
-        #expect(squeezedLibrary.contains("historySection } else {") && squeezedLibrary.contains("bookTabDeck historySection }"),
-                "the books tab ends without its history row, with or without a server")
-        let music = try code("Sources/Views/Music/MusicNavigation.swift")
-        #expect(FetchAnswerTests.squeezed(music).contains("case .history: ListenHistoryScreen(family: .music)"),
-                "the music route opens another page")
-        let tab = try code("Sources/Views/Music/MusicView.swift")
-        #expect(tab.contains("ListeningHistoryRow(route: MusicRoute.history"), "the music tab has no history row at its end")
-        #expect(!FetchAnswerTests.squeezed(tab).contains("route: .history)"), "the music deck carries a history tile again")
-        let podcastTab = try code("Sources/Views/PodcastsView.swift")
-        #expect(podcastTab.contains("ListeningHistoryRow(route: PodcastRoute.history"), "the podcast tab has its own history row again")
-        var rows: [String] = []
-        for (name, text) in ProjectFileIntegrityTests.sourceTexts(in: ["Sources/Views"]) {
-            if SyncContractFenceTests.stripped(text).contains("\"Title unknown\"") { rows.append(name) }
-        }
-        #expect(rows == ["HistoryRow.swift"], "a history row is drawn twice: \(rows.sorted())")
-        let podcasts = try code("Sources/Views/Podcasts/PodcastHistoryView.swift")
-        #expect(podcasts.contains("HistoryRow(title: entry.episodeTitle"), "the episode history draws a row of its own")
-        // Read and sorted off the main thread, once per listening event and
-        // not at every appearance; one continuous list without steps or a
-        // spinner.
-        let screen = FetchAnswerTests.squeezed(try code("Sources/Views/ListenHistoryScreen.swift"))
-        #expect(screen.contains(".task(id: revision.value) { guard readAt != revision.value else { return } readAt = revision.value let history = ListenHistory.shared let read = await history.historyOffMain(family) guard !Task.isCancelled else { return } entries = read"),
-                "the page does not read off the main thread, or reads again whenever it appears")
-        #expect(!screen.contains(".history(family)"), "the page reads on the main thread again")
-        #expect(!screen.contains("ProgressView") && !screen.contains("prefix("), "the page loads in steps again")
-        // The store reads and sorts on background tasks.
-        let store = try code("Sources/Storage/ListenHistory.swift")
-        let offMain = try #require(store.range(of: "func historyOffMain"), "the off-main read is gone")
-        let body = store[offMain.upperBound...].prefix(1400)
-        #expect(body.components(separatedBy: "Task.detached").count == 3, "the read or the sort runs on the main thread")
-        #expect(body.contains("RowKeeper<Entry>.readNow(") && body.contains("Self.historyList(snapshot"),
-                "the background tasks do not read and sort")
     }
 }
 
@@ -376,31 +362,6 @@ struct ListenHistoryStoreTests {
         #expect(history.follow(owner: "account-c", previous: "account-a"))
         await history.awaitPendingWrites()
         #expect(!books(history).contains("of-b"), "what B heard landed at C: \(books(history))")
-    }
-
-    /// The two ways in stand once each: the tick of the player (a book into
-    /// played, a song past its threshold) and the finish mark of a book.
-    @Test("the ways in stand once each: the tick of the player for book and song, the finish mark with taking back", .needsTheSources)
-    func theWaysInStandOnce() throws {
-        let player = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(
-            "Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8))
-        let mark = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(
-            "Sources/ViewModels/BookFinishMark.swift"), encoding: .utf8))
-        let tick = try #require(ABSPodcastRefreshTests.body(of: "private func noteListeningHistory(", in: player),
-                                "the player has no way into the history")
-        #expect(tick.contains("family: .book") && tick.contains("family: .music"), "the tick misses books or songs")
-        #expect(tick.contains("ListenHistory.songHeard("), "the songs do not ask the one rule")
-        #expect(player.components(separatedBy: "self.noteListeningHistory(").count == 2, "the tick calls the history not once")
-        #expect(mark.contains("ListenHistory.shared.noteFinished(target,"),
-                "the finish mark does not reach the history both ways")
-        var callers: [String] = []
-        for (name, text) in ProjectFileIntegrityTests.sourceTexts(in: ["Sources"]) where name != "ListenHistory.swift" {
-            let code = SyncContractFenceTests.stripped(text)
-            if code.contains(".noteHeard(") || code.contains(".noteFinished(") || code.contains(".markUnheard(") {
-                callers.append(name)
-            }
-        }
-        #expect(callers.sorted() == ["BookFinishMark.swift", "PlayerViewModel.swift"], "another way into the history: \(callers.sorted())")
     }
 }
 #endif

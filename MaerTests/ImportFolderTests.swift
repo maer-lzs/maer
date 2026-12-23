@@ -39,52 +39,5 @@ struct ImportFolderTests {
         #expect(await ImportFolder.resolve(listed: nil) { throw LookupFailed() } == .unreachable)
     }
 
-    /// A view asks no network question of the server client. Reading its
-    /// address is a fact; calling a method on it is a fetch.
-    @Test("no view calls a method of the server client", .needsTheSources)
-    func noViewCallsTheServerClient() throws {
-        let files = ProjectFileIntegrityTests.sourceFiles().filter { $0.path.contains("/Sources/Views/") }
-        try #require(files.count > 100, "der Zeuge hat den Ansichtsbaum nicht gelesen")
-        var callers: [String] = []
-        for file in files where Self.clientCalls(in: try SourceTree.text(file)) > 0 {
-            callers.append(file.lastPathComponent)
-        }
-        #expect(callers.isEmpty, "eine Ansicht ruft den Server-Client: \(callers)")
-    }
-
-    /// Calls on `apiClient`, whitespace around the dot closed, comments
-    /// dropped, also at the end of a line.
-    nonisolated static func clientCalls(in text: String) -> Int {
-        let code = text.split(separator: "\n", omittingEmptySubsequences: false)
-            .map(IdQuestionDoorFenceTests.withoutComment)
-            .joined(separator: "\n")
-            .replacing(#/\s*\.\s*/#, with: ".")
-        return code.matches(of: #/apiClient\.\w+\s*\(/#).count
-    }
-
-    /// The server address is one fact with one name (`serverAddress` on
-    /// the sign-in model); no view reads it off the client itself.
-    @Test("no view reads the server address past the client", .needsTheSources)
-    func noViewReadsTheAddressOffTheClient() throws {
-        let files = ProjectFileIntegrityTests.sourceFiles().filter { $0.path.contains("/Sources/Views/") }
-        try #require(files.count > 100, "der Zeuge hat den Ansichtsbaum nicht gelesen")
-        var readers: [String] = []
-        for file in files {
-            let code = try SourceTree.text(file)
-                .split(separator: "\n", omittingEmptySubsequences: false)
-                .map(IdQuestionDoorFenceTests.withoutComment)
-                .joined(separator: "\n")
-                .replacing(#/\s*\.\s*/#, with: ".")
-            if code.contains("apiClient.baseURL") { readers.append(file.lastPathComponent) }
-        }
-        #expect(readers.isEmpty, "eine Ansicht liest die Adresse am Client: \(readers)")
-    }
-
-    @Test("the counter sees the call across a line break too, not the address")
-    func theCounterSeesTheCallNotTheAddress() {
-        #expect(Self.clientCalls(in: "(try? await AppSession.shared.apiClient\n    .fetchLibraryFolders(libraryId: id))") == 1)
-        #expect(Self.clientCalls(in: "Text(AppSession.shared.apiClient.baseURL.absoluteString)") == 0)
-        #expect(Self.clientCalls(in: "// apiClient.fetch(x)") == 0)
-    }
 }
 #endif

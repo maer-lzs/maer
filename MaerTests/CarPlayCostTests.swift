@@ -30,16 +30,6 @@ struct CarPlayCostTests {
         #expect(CarPlayRebuild.refetches(last: nil, now: key, lastFailed: false))
     }
 
-    @Test("the rebuild keeps the server's answers by the rule, the page a person opens asks anew", .needsTheSources)
-    func theRebuildAsksTheRule() throws {
-        let code = try car()
-        let rebuild = code.components(separatedBy: "private func rebuild() async {").dropFirst().first?
-            .components(separatedBy: "private func tabLayout").first ?? ""
-        #expect(rebuild.contains("CarPlayRebuild.refetches(last:"), "the rebuild clears the server's answers every time")
-        #expect(!rebuild.contains("recentAnswer = nil coversAsked"), "the recent albums are asked again on every rebuild")
-        #expect(code.contains("playlistsAnswer"), "the server's playlists are asked again on every rebuild")
-    }
-
     // MARK: The size of a row's picture
 
     @Test("a row's picture fits the car's size in proportion and is never enlarged")
@@ -58,6 +48,7 @@ struct CarPlayCostTests {
         #expect(code.contains("CPListItem.maximumImageSize"), "nobody asks the size a row's picture may have")
         let rows = code.components(separatedBy: "CPListItem(").dropFirst()
         let withPicture = rows.filter { $0.prefix(200).contains("image: ") }
+        try #require(!withPicture.isEmpty, "no row with a picture was found: the witness reads another form")
         let fitted = withPicture.filter { $0.prefix(200).contains("image: Self.rowImage(") || $0.prefix(200).contains("image: rowImage(") }
         #expect(withPicture.count == fitted.count, "\(withPicture.count - fitted.count) rows hand their picture over in its own size")
     }
@@ -229,7 +220,7 @@ struct CarPlayRebuildMeasureTests {
         let books = (0..<22_000).map {
             LibraryEntry(item: CatalogDatabaseTests.item("li_book-\($0)", title: "Book \(($0 * 7_919) % 22_000)"), progress: nil)
         }
-        let model = LibraryViewModel(provider: LocalProvider.shared, database: OwnDatabase.make())
+        let model = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
         model.entries = books
         let before = await Self.stall {
             _ = LibraryViewModel.sortedFiltered(entries: books, sort: model.sortOption, ascending: model.sortAscending,

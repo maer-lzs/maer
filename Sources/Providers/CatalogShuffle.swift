@@ -49,16 +49,34 @@ enum CatalogShuffle {
         return max(1, reachable / rows)
     }
 
+    /// Where a music draw asks and how it starts, the app's own by default;
+    /// a witness hands in its own.
+    struct Ends {
+        /// One random page of an archive.org query.
+        var archive: (_ query: String, _ rows: Int, _ page: Int) async throws -> [ArchivePopularDoc] = {
+            try await ArchiveOrgClient.popular(query: $0, rows: $1, page: $2, sort: "random")
+        }
+        /// The number of tracks a Jamendo query last named.
+        var heldTracks: (_ tags: [String]) -> Int? = { JamendoClient.rememberedFullCount(tags: $0, filter: .none) }
+        var jamendo: (_ limit: Int, _ tags: [String], _ offset: Int) async throws -> [JamendoTrack] = {
+            try await JamendoClient.popularTracks(limit: $0, tags: $1, offset: $2)
+        }
+        var albumSongs: CatalogShuffleSongs.AlbumSongs = { await ArchiveMusicLoader.albumSongs(albumId: $0) }
+        var play: (_ items: [LibraryItem], _ sourceTitle: String, _ coordinator: PlayerCoordinator) async -> Void = {
+            await $2.playInOrder(items: $0, contextSource: $1)
+        }
+        var context: PlaybackContext = .shared
+    }
+
     /// Draw from an archive.org area and start playing.
-    static func play(area: ArchiveMusicArea, coordinator: PlayerCoordinator) async {
+    static func play(area: ArchiveMusicArea, coordinator: PlayerCoordinator, ends: Ends = Ends()) async {
         let page = Int.random(in: 1...maxPage(total: area.measuredTotal, rows: batch))
         do {
-            let docs = try await ArchiveOrgClient.popular(
-                query: area.query, rows: batch, page: page, sort: "random")
+            let docs = try await ends.archive(area.query, batch, page)
             let items = docs.filter { FreeCatalog.isCuratedArchiveDoc($0) }
                 .compactMap { FreeCatalogProvider.shared.remember(popular: $0) }
             Logger.library.notice("SHUFFLE area=\(area.key, privacy: .public) page=\(page) got=\(items.count)")
-            await start(items, coordinator: coordinator, sourceTitle: area.title, asSongs: true)
+            await start(items, coordinator: coordinator, sourceTitle: area.title, asSongs: true, ends: ends)
         } catch {
             guard !error.isCancellation, !Task.isCancelled else { return }
             Logger.library.error("SHUFFLE area=\(area.key, privacy: .public) page=\(page) FAILED: \(FailureReason.of(error), privacy: .public)")
@@ -67,20 +85,27 @@ enum CatalogShuffle {
     }
 
     /// Draw from Jamendo (no random order there. Random offset instead).
-    /// Without a client_id the draw asks nothing and names that cause.
-    static func playJamendo(tags: [String] = [], coordinator: PlayerCoordinator) async {
-        if let missing = jamendoMissing(clientId: JamendoClient.clientId()) {
+    /// Without a client_id the draw asks nothing and names that cause; a
+    /// witness hands in the missing one.
+    static func playJamendo(tags: [String] = [], clientId: String? = JamendoClient.clientId(),
+                            coordinator: PlayerCoordinator) async {
+        if let missing = jamendoMissing(clientId: clientId) {
             Logger.library.notice("SHUFFLE jamendo: no client_id")
             sayFailure(missing, coordinator: coordinator, title: String(localized: "Music (Jamendo)"))
             return
         }
-        let offset = Int.random(in: offsetRange(remembered: JamendoClient.rememberedFullCount(tags: tags, filter: .none)))
+        await drawJamendo(tags: tags, coordinator: coordinator)
+    }
+
+    /// The Jamendo draw behind the question for the key.
+    static func drawJamendo(tags: [String], coordinator: PlayerCoordinator, ends: Ends = Ends()) async {
+        let offset = Int.random(in: offsetRange(remembered: ends.heldTracks(tags)))
         do {
-            let tracks = try await JamendoClient.popularTracks(limit: batch, tags: tags, offset: offset)
+            let tracks = try await ends.jamendo(batch, tags, offset)
             let items = tracks.compactMap { FreeCatalogProvider.shared.remember(track: $0) }
             Logger.library.notice("SHUFFLE jamendo offset=\(offset) got=\(items.count)")
             await start(items, coordinator: coordinator,
-                        sourceTitle: String(localized: "Music (Jamendo)"))
+                        sourceTitle: String(localized: "Music (Jamendo)"), ends: ends)
         } catch {
             guard !error.isCancellation, !Task.isCancelled else { return }
             Logger.library.error("SHUFFLE jamendo FAILED: \(FailureReason.of(error), privacy: .public)")
@@ -127,10 +152,11 @@ enum CatalogShuffle {
     /// in parts is a long listen, so the draw hands no context of further
     /// books along. Archive sources draw a random page within the search's
     /// reach (`maxPage`); Gutenberg, which has no random order, a random
-    /// page of its audiobook list.
-    static func playBook(source: CatalogSource, coordinator: PlayerCoordinator) async {
+    /// page of its audiobook list. `draw` is the source's own by default.
+    static func playBook(source: CatalogSource, coordinator: PlayerCoordinator,
+                         draw: (() async throws -> [LibraryItem])? = nil) async {
         await playBook(source: source,
-                       draw: { try await drawBooks(source: source, languageCodes: SuggestionLanguages.current()) },
+                       draw: draw ?? { try await drawBooks(source: source, languageCodes: SuggestionLanguages.current()) },
                        open: { pick in await unbound { await coordinator.open(item: pick) } },
                        fail: { sayFailure($0, coordinator: coordinator, title: source.title) })
     }
@@ -230,7 +256,7 @@ enum CatalogShuffle {
     /// `asSongs`: an album plays as its songs (`CatalogShuffleSongs`).
     /// A draw cancelled while it waited starts nothing (`unbound`).
     private static func start(_ items: [LibraryItem], coordinator: PlayerCoordinator,
-                              sourceTitle: String, asSongs: Bool = false) async {
+                              sourceTitle: String, asSongs: Bool = false, ends: Ends) async {
         guard !Task.isCancelled else {
             Logger.library.notice("SHUFFLE \(sourceTitle, privacy: .public) cancelled")
             return
@@ -241,11 +267,13 @@ enum CatalogShuffle {
             return
         }
         guard asSongs else {
-            await unbound { await coordinator.playInOrder(items: items, contextSource: sourceTitle) }
+            await unbound { await ends.play(items, sourceTitle, coordinator) }
             return
         }
         await unbound {
-            await CatalogShuffleSongs.start(items) { await coordinator.playInOrder(items: $0, contextSource: sourceTitle) }
+            await CatalogShuffleSongs.start(items, context: ends.context,
+                                            play: { await ends.play($0, sourceTitle, coordinator) },
+                                            songs: { await CatalogShuffleSongs.songs(of: $0, albumSongs: ends.albumSongs) })
         }
     }
 

@@ -25,9 +25,23 @@ struct ChapterEntryShownAsBookTests {
         #expect(!ChapterEntryRules.offersChapters(itemId: "rss:feed:ep-1", chapters: Self.chapters, shownAsBook: true),
                 "an episode offered its chapters because a surface called it a book")
     }
+
+    @Test("a row of a chapter list offers its own chapter as an entry where the title offers chapters, else nothing")
+    func aRowOffersItsChapter() {
+        func offered(_ itemId: String, asBook: Bool) -> String? {
+            ChapterEntryRules.offeredEntry(itemId: itemId, chapter: Self.chapters[1], chapters: Self.chapters, shownAsBook: asBook)
+        }
+        #expect(offered("li_book-1", asBook: true) == "chapter:600000:li_book-1")
+        #expect(offered("sub:album:a1", asBook: true) == "chapter:600000:sub:album:a1", "a music server's audiobook on its book's page")
+        #expect(offered("sub:album:a1", asBook: false) == nil, "a track of an album was offered as a chapter")
+        #expect(offered("rss:feed:ep-1", asBook: true) == nil)
+        #expect(ChapterEntryRules.offeredEntry(itemId: "li_book-1", chapter: Self.chapters[0], chapters: [Self.chapters[0]],
+                                               shownAsBook: true) == nil, "the one chapter of a book was offered beside the book")
+    }
 }
 
 @MainActor
+@Suite(.ownStores, .ownWidgetFiles)
 struct ChapterEntryEndTests {
     @Test("the end of the book in its last chapter as an entry advances once, finishes nothing and tells the server nothing is finished", .needsAudio)
     func theLastChapterAtTheBooksEnd() async throws {
@@ -100,25 +114,6 @@ struct ChapterEntryEndTests {
         model.watchChapterRange(chapter) {}
         model.currentTime = 2000
         #expect(ends == 2, "a jump out ended the entry \(ends - 1) times")
-    }
-}
-
-/// The one who starts a chapter entry learns every end of it.
-struct ChapterEntryOwnerFenceTests {
-    private static func code(_ path: String) throws -> String {
-        SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-    }
-
-    @Test("the watch of an entry hands the player the end that clears the running entry", .needsTheSources)
-    func theWatchOwnsTheEnd() throws {
-        let coordinator = try Self.code("Sources/ViewModels/PlayerCoordinator.swift")
-        let watch = try #require(ABSPodcastRefreshTests.body(of: "private func watchEntry(", in: coordinator))
-        #expect(watch.contains("model.onChapterEntryEnd ="), "the running entry outlives the player's end of it")
-        let pages = [("Sources/Views/BookDetailScreen.swift", "shownAsBook: true"),
-                     ("Sources/Views/ChapterListView.swift", "shownAsBook: !isMusic")]
-        for (path, asked) in pages {
-            #expect(try Self.code(path).contains(asked), "\(path) does not say what it shows")
-        }
     }
 }
 #endif

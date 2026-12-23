@@ -56,24 +56,5 @@ struct WidgetCoverTintTests {
         let again = try JSONDecoder().decode(WidgetSnapshot.self, from: JSONEncoder().encode(written))
         #expect(again.coverTint == [0.1, 0.2, 0.3, 1])
     }
-
-    @Test("the app puts the colour into the snapshot when writing the cover, the widget computes nothing", .needsTheSources)
-    func theAppWritesTheColour() throws {
-        let writer = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel+Widget.swift")
-        #expect(writer.contains("if Self.lastWidgetCoverItemId == item.id { snapshot.coverTint = Self.lastWidgetCoverTint }"),
-                "a new snapshot of the same title loses the colour")
-        #expect(writer.contains("lastWidgetCoverTint = CoverColorLoader.bottomComponents(of: image)"))
-        #expect(writer.contains("saved.coverTint = lastWidgetCoverTint saved.save()"), "the saved snapshot does not learn the colour")
-        let widget = try FetchAnswerTests.squeezedSource("LiveActivityWidget/ContinueListeningWidget.swift")
-        #expect(widget.contains("entry.snapshot?.coverTint.flatMap(Self.color(of:))"), "the widget's gradient ignores the colour")
-        #expect(!widget.contains("bottomComponents"), "the widget computes the colour itself")
-        // Three quarters, 0.6 at the sizes for accessibility (`WidgetRows.bandCoverFraction`).
-        #expect(widget.contains(".frame(height: space.size.height * WidgetRows.bandCoverFraction(accessibilitySize: dynamicTypeSize.isAccessibilitySize)) .overlay(alignment: .top) { coverImage } .clipped()"),
-                "the cover no longer takes its share of the small widget, closed with its top edge")
-        #expect(widget.contains(".overlay { coverWithBand }"), "the playing half lays its text over the cover again")
-        let player = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel+NowPlaying.swift")
-        #expect(player.contains("if self.item?.id == stationID { self.refreshSharedCover(from: image) }"),
-                "the widget gets a station's favicon instead of the picture the player shows")
-    }
 }
 #endif

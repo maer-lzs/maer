@@ -50,9 +50,12 @@ enum ArchiveMusicLoader {
 
     /// A release's songs as the items they are (`CatalogSongID`), in order,
     /// from the catalogue's one list of them. The songs that did not resolve
-    /// are counted for the page and named in the log.
-    static func albumSongs(albumId: String, count: Int) async -> (songs: [LibraryItem], missing: Int) {
-        let answer = await catalog.albumSongs(albumId: albumId, count: count)
+    /// are counted for the page and named in the log. `metadata`: the
+    /// release's answer, a witness hands in its own.
+    static func albumSongs(albumId: String, count: Int,
+                           metadata: ((String) async throws -> ArchiveDecoder.MetadataResponse)? = nil)
+        async -> (songs: [LibraryItem], missing: Int) {
+        let answer = await catalog.albumSongs(albumId: albumId, count: count, metadata: metadata)
         if let first = answer.missing.first {
             Logger.library.notice("CATALOG album songs missing=\(answer.missing.count) of=\(count) first=\(first) ns=\(ItemNamespace.of(albumId) ?? "-", privacy: .public)")
         }

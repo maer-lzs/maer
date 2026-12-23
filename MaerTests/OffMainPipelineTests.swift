@@ -8,25 +8,25 @@ import Testing
 import Foundation
 @testable import Maer
 
-/// S-Pass regression: the model types must stay decodable OFF the main actor
-/// (nonisolated conformances). A re-isolated model would silently move the
-/// big decodes back onto the UI thread (compile error in Swift 6, runtime
-/// assertion here in mode 5).
+/// The big answers are read, and the lists rebuilt, away from the main
+/// thread. The clients assert it in a debug build where they decode, so a
+/// decode moved back onto the main thread stops the run there.
 struct OffMainDecodeTests {
 
-    private let libraryPageJSON = Data("""
+    private static let libraryPage = """
     {"results":[{"id":"b1","addedAt":123,"media":{"metadata":{"title":"T","authorName":"A"},"duration":10}}],"total":1}
-    """.utf8)
+    """
 
-    @Test("Library page decodes identically on a detached task")
+    @Test("the client of Audiobookshelf reads a page of the library away from the main thread, whole")
+    @MainActor
     func decodeOffMainEqualsOnMain() async throws {
-        let onMain = try JSONDecoder().decode(LibraryItemsResponse.self, from: libraryPageJSON)
-        let offMain = try await Task.detached(priority: .userInitiated) { [libraryPageJSON] in
-            try JSONDecoder().decode(LibraryItemsResponse.self, from: libraryPageJSON)
-        }.value
-        #expect(onMain.results.map(\.id) == offMain.results.map(\.id))
-        #expect(onMain.total == offMain.total)
-        #expect(offMain.results.first?.title == "T")
+        let page = Self.libraryPage
+        let server = try await LoopbackServer.start { _ in .answer(.json(page)) }
+        defer { server.stop() }
+        let client = APIClient(baseURL: server.url(), token: "t")
+        let answer = try await client.fetchLibraryItemsPage(libraryId: "l1", limit: 1, page: 0)
+        #expect(answer.items.map(\.id) == ["b1"] && answer.total == 1)
+        #expect(answer.items.first?.title == "T")
     }
 
     // MARK: - Off-main rebuild equivalence
@@ -123,15 +123,17 @@ struct OffMainDecodeTests {
         #expect(Set(filtered.map(\.id)) == ["local:x", "srv2"])
     }
 
-    @Test func subsonicEnvelopeDecodesOffMain() async throws {
-        let json = Data("""
+    @Test("the client of Subsonic reads a page of albums away from the main thread")
+    @MainActor
+    func subsonicEnvelopeDecodesOffMain() async throws {
+        let json = """
         {"subsonic-response":{"status":"ok","version":"1.16.1","albumList2":{"album":[{"id":"al1","name":"N","artist":"Ar","created":"2026-01-01T00:00:00.000Z"}]}}}
-        """.utf8)
-        let env = try await Task.detached {
-            try JSONDecoder().decode(SubsonicEnvelope.self, from: json)
-        }.value
-        #expect(env.subsonicResponse.status == "ok")
-        #expect(env.subsonicResponse.albumList2?.album?.first?.id == "al1")
+        """
+        let server = try await LoopbackServer.start { _ in .answer(.json(json)) }
+        defer { server.stop() }
+        let client = try #require(SubsonicClient(serverURL: server.url().absoluteString, username: "hoerer", password: "geheim-42"))
+        let albums = try await client.albumList2(type: "newest")
+        #expect(albums.map(\.id) == ["al1"])
     }
 }
 #endif

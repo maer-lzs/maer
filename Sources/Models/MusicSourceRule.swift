@@ -90,6 +90,20 @@ nonisolated enum MusicSourceRule {
             names[server.providerId].map { MusicServerChoice(server: server, name: $0) }
         }
     }
+
+    /// The server a search is narrowed to: the picked one, under Music and
+    /// while it is still offered; nil for all.
+    static func searchChoice(_ picked: Server?, scope: SearchScope, among servers: [MusicServerChoice]) -> Server? {
+        guard scope == .music, let picked,
+              servers.contains(where: { $0.server == picked }) else { return nil }
+        return picked
+    }
+
+    /// Whether the search offers the choice: under Music, with a query and
+    /// two servers.
+    static func offersSearchChoice(scope: SearchScope, isQueryActive: Bool, among servers: [MusicServerChoice]) -> Bool {
+        scope == .music && isQueryActive && servers.count > 1
+    }
 }
 
 /// One music server a search can be narrowed to, and the name it shows.

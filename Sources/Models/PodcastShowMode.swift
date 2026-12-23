@@ -106,7 +106,7 @@ nonisolated struct PodcastShowPreferences: Equatable, Sendable {
     /// value written a second time is how thirty-five copies of one setting
     /// grew, and a fence holds against exactly that.
     static func load(showId: String, mode: PodcastShowMode,
-                     defaults: UserDefaults = .standard) -> PodcastShowPreferences {
+                     defaults: UserDefaults = AppStorageKeys.store) -> PodcastShowPreferences {
         guard PodcastShowCapabilities.of(mode).remembersPreferences else { return .default }
         return PodcastShowPreferences(
             newestFirst: defaults.object(forKey: sortKey(showId: showId)) as? Bool
@@ -132,7 +132,7 @@ nonisolated struct PodcastShowPreferences: Equatable, Sendable {
     @discardableResult
     func save(_ choices: [WritableKeyPath<PodcastShowPreferences, Bool>] = Self.allChoices,
               showId: String, mode: PodcastShowMode,
-              defaults: UserDefaults = .standard) -> [String: Bool] {
+              defaults: UserDefaults = AppStorageKeys.store) -> [String: Bool] {
         guard PodcastShowCapabilities.of(mode).remembersPreferences else { return [:] }
         var changed: [String: Bool] = [:]
         for choice in choices {
@@ -154,7 +154,7 @@ nonisolated struct PodcastShowPreferences: Equatable, Sendable {
     /// anything to the app's choice family.
     @MainActor
     func store(_ choice: WritableKeyPath<PodcastShowPreferences, Bool>,
-               showId: String, mode: PodcastShowMode, defaults: UserDefaults = .standard,
+               showId: String, mode: PodcastShowMode, defaults: UserDefaults = AppStorageKeys.store,
                note: @MainActor (Any?, String) -> Void = { AppStorageKeys.noteChoice($0, key: $1) }) {
         for (key, value) in save([choice], showId: showId, mode: mode, defaults: defaults) {
             note(value, key)

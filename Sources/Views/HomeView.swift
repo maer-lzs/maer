@@ -72,7 +72,7 @@ struct HomeView: View {
     /// Free-catalog row data. Loaded once per session in
     /// compute() (retry rides the recompute token like everything else).
     /// Shared store. The audiobooks tab row reads the same fill.
-    @ObservedObject private var freeCatalogStore = FreeCatalogStore.shared
+    @ObservedObject var freeCatalogStore = FreeCatalogStore.shared
     /// Book detail via the ONE route (the mini sheet fell).
     @Environment(\.pushFreeAudiobooksRoute) private var pushFreeAudiobooksRoute
     @Environment(\.isOnline) private var isOnline
@@ -91,8 +91,8 @@ struct HomeView: View {
     /// The Discover row's subscribed-Set + excluding-subscribed filter,
     /// computed off the body (only when subscriptions/recommendations change)
     /// instead of on every render.
-    @State private var discoverShown: [PodcastSearchResult] = []
-    @State private var ready = false
+    @State var discoverShown: [PodcastSearchResult] = []
+    @State var ready = false
     /// Explicit height for the lazy "Recently Added" cells. The fixed
     /// 150 cover plus a Dynamic-Type-scaling text block, so every cell matches
     /// and none clips. (Device candidate: the text allowance.)
@@ -512,15 +512,20 @@ RowHeading<LibraryListRoute>.action("Up Next") { showQueueSheet = true }
         let recommended = recommendationsEnabled ? discoverShown.map(BrowseTile.recommendation) : []
         let rows = freeCatalogStore.rows
         let music = discoverMusicRowVisible
-            ? HomeSections.interleave([CatalogMix.ordered(rows.classical, for: .musicHome),
-                                       CatalogMix.ordered(rows.freeMusic, for: .musicHome),
-                                       AppStorageKeys.musopenActive ? CatalogMix.ordered(rows.musopen, for: .musicHome) : []],
-                                      limit: RowPreview.limit).map(BrowseTile.music)
+            ? Self.musicShare(of: rows, musopen: AppStorageKeys.musopenActive).map(BrowseTile.music)
             : []
         let books = discoverBooksRowVisible
             ? CatalogMix.tiles(for: .home, rows: freeCatalogStore.sourceRows).map(BrowseTile.catalog)
             : []
         return BrowseMix.startShares(recommended: recommended, music: music, books: books)
+    }
+
+    /// The free music of Start: classical, Jamendo and Musopen in turn.
+    static func musicShare(of rows: FreeCatalogLoader.Rows, musopen: Bool) -> [LibraryItem] {
+        HomeSections.interleave([CatalogMix.ordered(rows.classical, for: .musicHome),
+                                 CatalogMix.ordered(rows.freeMusic, for: .musicHome),
+                                 musopen ? CatalogMix.ordered(rows.musopen, for: .musicHome) : []],
+                                limit: RowPreview.limit)
     }
 
     /// A share that is on but stands empty says why in the log (the page
@@ -540,21 +545,10 @@ RowHeading<LibraryListRoute>.action("Up Next") { showQueueSheet = true }
         ].compactMap { $0 }
     }
 
-    @ViewBuilder
     private var browseSection: some View {
-        let tiles = BrowseMix.interleave(browseShares, limit: RowPreview.limit * 2)
-        Group {
-            if !tiles.isEmpty {
-                BrowseRow(tiles: tiles,
-                          reason: { reasonText(recommendations.reason(for: $0)) },
-                          playerCoordinator: playerCoordinator)
-            }
-        }
-        .task(id: browseDropReasons) {
-            for reason in browseDropReasons {
-                Logger.library.notice("BROWSE share dropped \(reason, privacy: .public)")
-            }
-        }
+        StartBrowse(tiles: BrowseMix.interleave(browseShares, limit: RowPreview.limit * 2), dropReasons: browseDropReasons,
+                    reason: { reasonText(recommendations.reason(for: $0)) },
+                    playerCoordinator: playerCoordinator)
     }
 
     private func reasonText(_ reason: PodcastRecommendationsStore.Reason) -> String {
@@ -756,13 +750,12 @@ RowHeading(title: "Rediscover",
             .map { (id: $0, ts: HomeSections.lastPlayedMs(
                 local: 0, server: musicProgress[$0]?.lastUpdate ?? 0,
                 playingNowMs: PlayingNow.momentMs(forId: $0))) }
-        let startedAlbumIds = Set(startedMusic.filter { !HomeSections.continueAccepts($0.id) }.map(\.id))
+        let startedAlbumIds = HomeSections.turnedAway(startedMusic)
         // Row limit 10 (landscape/iPad show 4–5 cards).
         let episodesShown = streams.episodesShown
-        let rankedContinue = HomeSections.byRecency([books, episodesShown], limit: 10)
         // The same ranking WITHOUT the row's curation. The page shows
         // everything that is actually in progress, the row shows a preview of it.
-        let allContinue = HomeSections.byRecency([books, episodesShown], limit: 200)
+        let (rankedContinue, allContinue) = HomeSections.continueRanking(books: books, episodes: episodesShown)
         // The Continue row says why it is empty: without this line a missing
         // row is indistinguishable from a row whose every candidate was
         // filtered out. Per stream: what went IN and what was LEFT, plus what

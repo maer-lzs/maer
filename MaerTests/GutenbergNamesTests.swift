@@ -45,36 +45,118 @@ struct GutenbergNamesTests {
         #expect(FreeCatalog.gutenbergGenreLimit == 3)
     }
 
-    @Test("every way of a Gutenberg title takes the two rules", .needsTheSources)
-    func everyWayInTakesTheRules() throws {
-        let provider = SyncContractFenceTests.stripped(
-            try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/FreeCatalogProvider.swift"),
-                       encoding: .utf8))
-        #expect(provider.components(separatedBy: "FreeCatalog.gutenbergAuthor(").count - 1 == 3)
-        #expect(provider.components(separatedBy: "FreeCatalog.gutenbergGenres(").count - 1 == 2)
-        // The kept stock is read through the rules too.
-        #expect(provider.contains(".map(FreeCatalog.gutenbergReadable)"))
+    @Test("every way a Gutenberg title comes in names author and genres readable: the answer of gutendex, the kept stock, the record of the work", .ownStores)
+    @MainActor
+    func everyWayInTakesTheRules() async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let provider = FreeCatalogProvider(ablage: Ablage(directory: own.url))
+        let subjects = ["Satire", "Gulliver, Lemuel (Fictitious character) -- Fiction"]
+        let book = try JSONDecoder().decode(GutenbergClient.Book.self, from: Data("""
+        {"id":829,"title":"Gulliver's Travels","authors":[{"name":"Swift, Jonathan, 1667-1745"}],"languages":["en"],
+        "formats":{"audio/mpeg":"https://www.gutenberg.org/files/829/829-m/829-m-001.mp3"},"subjects":["Satire","Gulliver, Lemuel (Fictitious character) -- Fiction"]}
+        """.utf8))
+        let live = try #require(provider.remember(gutenberg: book))
+        #expect(live.author == "Jonathan Swift" && live.media?.metadata?.genres == ["Satire"], "gutendex: \(live)")
+        let kept = try #require(provider.remember(popular: ArchivePopularDoc(
+            identifier: "gut:9272", title: ArchiveStringList(["Gulliver's Travels"]), creator: ArchiveStringList(["Swift, Jonathan, 1667-1745"]),
+            downloads: nil, runtime: nil, licenseurl: nil, year: nil, subject: ArchiveStringList(subjects))))
+        #expect(kept.author == "Jonathan Swift" && kept.media?.metadata?.genres == ["Satire"], "the stock: \(kept)")
+        // The record alone, as on a cold start: no tile named the author.
+        let kept5884 = OwnDefaults()
+        defer { kept5884.remove() }
+        let detail = try await provider.gutenbergDetail(
+            itemId: "gut:5884", works: GutenbergWorks(wire: GutenbergWitness.wire5884().wire, suiteName: kept5884.suite))
+        #expect(detail.media.metadata?.authorName == "Donald E. Keyhoe", "the record: \(String(describing: detail.media.metadata?.authorName))")
     }
 
-    /// Every way a stored Gutenberg title comes back into the app, and the
-    /// read that takes it through the rules there.
-    static let storedWays: [(file: String, read: String)] = [
-        ("Sources/Providers/FreeCatalogProvider.swift", ".map(FreeCatalog.gutenbergReadable)"),
-        ("Sources/Networking/DownloadManager.swift", "(keeper.startNow() ?? [:]).mapValues(FreeCatalog.gutenbergReadable)"),
-        ("Sources/Networking/DownloadManager.swift", "read: read.mapValues(FreeCatalog.gutenbergReadable)"),
-        ("Sources/Storage/ListenHistory.swift", "entries = rows.mapValues(Self.readable)"),
-        ("Sources/Storage/ListenHistory.swift", "read: read.mapValues(Self.readable)"),
-        ("Sources/Providers/MaerPlaylists.swift", ".map(FreeCatalog.gutenbergReadable)"),
-        ("Sources/Models/SyncCarried.swift", "carried.map(FreeCatalog.gutenbergReadable)"),
-    ]
+    /// A title as it was stored before the rules, raw.
+    private static func raw<Value: Decodable>(_ type: Value.Type, _ json: String) throws -> Value {
+        try JSONDecoder().decode(type, from: Data(json.utf8))
+    }
+    private static let rawMeta = #"{"title":"Gulliver's Travels","authorName":"Swift, Jonathan, 1667-1745","genres":["Satire","Gulliver, Lemuel (Fictitious character) -- Fiction"]}"#
 
-    @Test("every stored way of a Gutenberg title reads through the rules", .needsTheSources)
-    func everyStoredWayReadsThroughTheRules() throws {
-        for way in Self.storedWays {
-            let text = SyncContractFenceTests.stripped(
-                try String(contentsOf: SourceTree.root.appendingPathComponent(way.file), encoding: .utf8))
-            #expect(text.contains(way.read), "\(way.file) reads a stored Gutenberg title raw")
-        }
+    @Test("a Gutenberg title the catalogue kept before the rules reads readable at the next start")
+    @MainActor
+    func aKeptTitleReadsReadable() throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        try own.write(Data(#"[{"id":"gut:9272","media":{"metadata":\#(Self.rawMeta),"duration":40000},"addedAt":null}]"#.utf8),
+                      to: FreeCatalogProvider.keptDocument)
+        let item = try #require(FreeCatalogProvider(ablage: Ablage(directory: own.url)).libraryItem(forId: "gut:9272"))
+        #expect(item.author == "Jonathan Swift" && item.media?.metadata?.genres == ["Satire"], "\(item)")
+    }
+
+    @Test("a Gutenberg title downloaded before the rules reads readable at the next start")
+    @MainActor
+    func aDownloadedTitleReadsReadable() async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let detail = try Self.raw(LibraryItemDetail.self, #"{"id":"gut:9272","media":{"metadata":\#(Self.rawMeta),"duration":40000},"userMediaProgress":null}"#)
+        let database = own.database()
+        let rows = try await KeyedRowStore<LibraryItemDetail>(connection: try database.connection(), table: .downloadMeta)
+        try await rows.replaceAll(["gut:9272": detail])
+        let read = try #require(DownloadManager(documents: own.url, database: database).loadCachedDetail(forItemId: "gut:9272"))
+        #expect(read.media.metadata?.authorName == "Jonathan Swift" && read.media.metadata?.genres == ["Satire"], "\(read)")
+    }
+
+    @Test("a hearing of a Gutenberg title written before the rules reads readable at the next start", .ownStores)
+    @MainActor
+    func aHearingReadsReadable() async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let database = own.database()
+        let rows = try await KeyedRowStore<ListenHistory.Entry>(connection: try database.connection(), table: .listenHistory)
+        try await rows.replaceAll(["gut:9272": .init(id: "gut:9272", family: .book, title: "G", subtitle: "Swift, Jonathan, 1667-1745", heardAt: 1_760_000_000_000)])
+        #expect(ListenHistory(database: database, identity: { nil }).history(.book).map(\.subtitle) == ["Jonathan Swift"])
+        let offMain = await ListenHistory(database: database, identity: { nil }).historyOffMain(.book)
+        #expect(offMain.map(\.subtitle) == ["Jonathan Swift"], "the page's read off the main thread")
+    }
+
+    @Test("a hearing that only a later write could read reads readable as well", .ownStores)
+    @MainActor
+    func aHearingReadLateReadsReadable() async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let database = try await PlantedStores.unreadableDatabase(["listen_history"], at: own.file("maer.sqlite").path)
+        let history = ListenHistory(database: database, identity: { nil })
+        #expect(history.history(.book).isEmpty)
+        #expect(history.rowsUnread, "the precondition: the start did not read the rows")
+        let connection = try database.connection()
+        try await connection.execute("DROP TABLE listen_history")
+        let rows = try await KeyedRowStore<ListenHistory.Entry>(connection: connection, table: .listenHistory)
+        try await rows.replaceAll(["gut:9272": .init(id: "gut:9272", family: .book, title: "G", subtitle: "Swift, Jonathan, 1667-1745", heardAt: 1_760_000_000_000)])
+        history.noteHeard(id: "lva:x", family: .book, title: "X", subtitle: "Y", at: 1_770_000_000_000)
+        await history.awaitPendingWrites()
+        #expect(history.entries["gut:9272"]?.subtitle == "Jonathan Swift")
+    }
+
+    @Test("a download whose mark only a later write could read reads readable as well", .ownStores)
+    @MainActor
+    func aDownloadReadLateReadsReadable() async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let detail = try Self.raw(LibraryItemDetail.self, #"{"id":"gut:9272","media":{"metadata":\#(Self.rawMeta),"duration":40000},"userMediaProgress":null}"#)
+        let database = try await PlantedStores.unreadableDatabase(["download_meta"], at: own.file("maer.sqlite").path)
+        let downloads = DownloadManager(documents: own.url, database: database)
+        #expect(downloads.loadCachedDetail(forItemId: "gut:9272") == nil, "the precondition: the start did not read the rows")
+        let connection = try database.connection()
+        try await connection.execute("DROP TABLE download_meta")
+        let rows = try await KeyedRowStore<LibraryItemDetail>(connection: connection, table: .downloadMeta)
+        try await rows.replaceAll(["gut:9272": detail])
+        // Any write reads first what the start could not.
+        downloads.deleteDownload(itemId: "lva:x")
+        await downloads.awaitPendingWrites()
+        let read = try #require(downloads.loadCachedDetail(forItemId: "gut:9272"))
+        #expect(read.media.metadata?.authorName == "Jonathan Swift" && read.media.metadata?.genres == ["Satire"], "\(read)")
+    }
+
+    @Test("an entry of a playlist with a Gutenberg title written before the rules reads readable")
+    @MainActor
+    func aPlaylistEntryReadsReadable() {
+        let list = MaerPlaylists.Playlist(id: "p", name: "P", updatedAt: 1, itemIds: ["gut:9272"],
+                                          snapshots: ["gut:9272": CarriedItem(id: "gut:9272", title: "G", subtitle: "Swift, Jonathan, 1667-1745")])
+        #expect(list.carried(for: "gut:9272")?.subtitle == "Jonathan Swift")
     }
 
     @Test("Download, history and carried title read legibly")
@@ -101,7 +183,7 @@ struct GutenbergNamesTests {
         #expect(ListenHistory.readable(other) == other)
     }
 
-    @Test("a Gutenberg title stored before the rules reads legibly", .needsTheSources)
+    @Test("a Gutenberg title stored before the rules reads legibly")
     func aTitleKeptBeforeTheRulesReadsReadable() throws {
         // The record as the kept stock held it before the rules existed.
         let stored = """
@@ -120,7 +202,7 @@ struct GutenbergNamesTests {
         #expect(FreeCatalog.gutenbergReadable(other) == other)
     }
 
-    @Test("a Gutenberg audiobook is never an album: the player leads to the book page, the series shows a work", .needsTheSources)
+    @Test("a Gutenberg audiobook is never an album: the player leads to the book page, the series shows a work")
     func aGutenbergBookIsNeverAnAlbum() throws {
         // Even a title once marked as started in album form stays a reading.
         for form in [ProgressMark.StartedForm?.none, .album] {
@@ -137,14 +219,19 @@ struct GutenbergNamesTests {
         guard case .catalogAlbum = PlayerSourceTargets.catalogPage("jam:991", markedForm: nil) else {
             Issue.record("a Jamendo title does not lead to its album"); return
         }
-        // The player asks the form; the series page lets only archive items be albums.
-        let player = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/PlayerView.swift"), encoding: .utf8))
-        #expect(player.contains("return PlayerSourceTargets.catalogPage(id, markedForm: ListeningStore.startedForm(id))"))
-        #expect(!player.contains("if PlayerSourceTargets.isCatalog(id) { return .catalogAlbum(itemId: id) }"))
-        let page = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/CatalogSourcePage.swift"), encoding: .utf8))
-        #expect(page.contains("guard itemId.hasPrefix(FreeCatalog.archivePrefix) else { return .series }"))
+    }
+
+    @Test("the page of a Gutenberg title is a work's in every form and by every route, an item of the archive is what it says")
+    @MainActor
+    func theSeriesPageShowsAWork() {
+        for form in [ArchiveItemForm?.none, .work, .album] {
+            #expect(ArchiveSeriesPage.flavor(itemId: "gut:9272", form: form, route: .album) == .series, "\(String(describing: form))")
+        }
+        let item = FreeCatalog.archivePrefix + "x"
+        #expect(ArchiveSeriesPage.flavor(itemId: item, form: .album, route: .series) == .album)
+        #expect(ArchiveSeriesPage.flavor(itemId: item, form: .work, route: .album) == .series)
+        #expect(ArchiveSeriesPage.flavor(itemId: item, form: nil, route: .album) == .album)
+        #expect(ArchiveSeriesPage.flavor(itemId: item, form: nil, route: .series) == .series)
     }
 
     @Test("a catalog title in Continue Listening opens its page, not an episode page")

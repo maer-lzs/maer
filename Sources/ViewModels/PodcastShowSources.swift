@@ -88,11 +88,13 @@ enum PodcastShowSources {
     /// A show's name from every stock on this device: what we own, then the
     /// listen log and the episodes kept from browsing, which remember a
     /// show nobody follows any more. The rule itself is
-    /// `PodcastIdentity.showTitle(for:in:heard:)`.
-    static func knownTitle(forShowId showId: String) -> String? {
-        let heard = PodcastListenLog.shared.entries.values.map { (feedURL: $0.feedURL, title: $0.showTitle) }
-            + BrowsedEpisodes.shared.allListened().map { (feedURL: $0.feedURL, title: $0.showTitle) }
-        return PodcastIdentity.showTitle(for: showId, in: ownedShows(), heard: heard)
+    /// `PodcastIdentity.showTitle(for:in:heard:)`. The stocks are the app's;
+    /// a witness hands in its own.
+    static func knownTitle(forShowId showId: String, owned: [PodcastShow]? = nil, log: PodcastListenLog = .shared,
+                           browsed: BrowsedEpisodes = .shared, in defaults: UserDefaults = AppStorageKeys.store) -> String? {
+        let heard = log.entries.values.map { (feedURL: $0.feedURL, title: $0.showTitle) }
+            + browsed.allListened(defaults: defaults).map { (feedURL: $0.feedURL, title: $0.showTitle) }
+        return PodcastIdentity.showTitle(for: showId, in: owned ?? ownedShows(), heard: heard)
     }
 
 
@@ -123,6 +125,24 @@ enum PodcastShowSources {
         show(forEpisodeId: id,
              subscribed: { PodcastSubscriptions.shared.episode(guid: $0)?.show },
              absShows: abs.shows)
+    }
+
+    /// The show of a page as the subscription stores know it. A show handed
+    /// in by value (`seed`) ends the search: it came from a store, and the
+    /// stores load asynchronously, so a page opened during a cold start
+    /// would otherwise offer subscribing to a show that is subscribed.
+    nonisolated static func stored(seed: PodcastShow?, normalizedFeed: String,
+                                   subscribed: [PodcastShow], absShows: [PodcastShow]) -> PodcastShow? {
+        if let id = seed?.id, ItemNamespace.isABSPodcast(id) {
+            return absShows.first { $0.id == id } ?? seed
+        }
+        if let found = subscribed.first(where: {
+            PodcastIdentity.normalizeFeedURL($0.feedURL) == normalizedFeed
+        }) { return found }
+        if let found = absShows.first(where: {
+            PodcastIdentity.normalizeFeedURL($0.feedURL) == normalizedFeed
+        }) { return found }
+        return seed
     }
 
     /// The rule: the episode's id names its source, and the source is asked.

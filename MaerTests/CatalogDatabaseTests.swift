@@ -13,6 +13,7 @@ import Synchronization
 /// network, replaced only whole, kept through a failure or a cancel, and
 /// fetched in parallel.
 @MainActor
+@Suite(.ownCatalog)
 struct CatalogDatabaseTests {
     static func item(_ id: String, title: String = "T") -> LibraryItem {
         LibraryItem(id: id, media: LibraryItemMedia(metadata: LibraryItemMetadata(title: title, authorName: nil, narratorName: nil, seriesName: nil, genres: nil, publishedYear: nil, description: nil), duration: nil,
@@ -20,10 +21,16 @@ struct CatalogDatabaseTests {
                     addedAt: nil)
     }
 
-    /// One second, then the value: a row that takes its time.
-    nonisolated static func slow<T: Sendable>(_ value: T) async throws -> T {
-        try await Task.sleep(for: .seconds(1))
-        return value
+    /// Answers a question of a row only once every row has asked its own.
+    nonisolated final class Together: Sendable {
+        private let asked = Mutex<Set<String>>([])
+        private let count: Int
+        init(_ count: Int) { self.count = count }
+        func answer<T: Sendable>(_ value: T, to question: String) async -> T {
+            asked.withLock { _ = $0.insert(question) }
+            await eventually("\(question): \(count) rows asked at once") { asked.withLock { $0.count } == count }
+            return value
+        }
     }
 
     static func memoryStore() async throws -> (CatalogRowStore, SQLiteConnection) {
@@ -72,17 +79,18 @@ struct CatalogDatabaseTests {
         #expect(try await store.failures()[.gutenberg] == "offline")
     }
 
-    @Test("Fence: the rows are written in one place, each in one transaction", .needsTheSources)
-    func onePlace() throws {
-        let sources = SourceTree.root.appendingPathComponent("Sources")
-        let files = try FileManager.default.subpathsOfDirectory(atPath: sources.path).filter { $0.hasSuffix(".swift") }
-        for file in files where !file.hasSuffix("CatalogRowStore.swift") {
-            let text = try String(contentsOf: sources.appendingPathComponent(file), encoding: .utf8)
-            #expect(!text.contains("catalog_row"), "\(file) touches the catalogue rows")
+    @Test("a row whose writing breaks off in the middle stands as it was")
+    func aBrokenWriteLeavesTheRow() async throws {
+        let (store, connection) = try await Self.memoryStore()
+        try await store.replace(.classical, items: [Self.item("lva:a"), Self.item("lva:b")], atMs: 1)
+        try await connection.execute("""
+            CREATE TRIGGER refuses BEFORE INSERT ON catalog_row WHEN NEW.id = 'lva:refused'
+            BEGIN SELECT RAISE(ABORT, 'refused'); END
+            """)
+        await #expect(throws: (any Error).self) {
+            try await store.replace(.classical, items: [Self.item("lva:c"), Self.item("lva:refused")], atMs: 2)
         }
-        let store = try String(contentsOf: sources.appendingPathComponent("Storage/CatalogRowStore.swift"), encoding: .utf8)
-        let replace = try #require(store.range(of: "func replace("))
-        #expect(store[replace.upperBound...].prefix(1_200).contains("connection.transaction("))
+        #expect(try await store.rows()[.classical]?.map(\.id) == ["lva:a", "lva:b"], "half a row stands")
     }
 
     @Test("a failed, a cancelled and a switched-off row: the first two keep the last state, the third is empty")
@@ -125,6 +133,11 @@ struct CatalogDatabaseTests {
         #expect(store.storedSourceRows.gutenberg.map(\.id) == ["gut:1"])
         _ = store.rows
         _ = store.sourceRows
+        await store.ensureLoaded()
+        await store.ensureSourcesLoaded()
+        // A load the readings started would run before this task does.
+        await Task { @MainActor in }.value
+        #expect(store.storedRows.classical.map(\.id) == ["lva:a"])
     }
 
     @Test("a fetch that fails keeps the rows of the database and notes the failure; one that succeeds writes them")
@@ -155,63 +168,66 @@ struct CatalogDatabaseTests {
         #expect(try await rowStore.failures()[.gutenberg] == "offline")
     }
 
-    @Test("the rows of the start page are fetched in parallel: five rows of one second each take under three")
+    @Test("the rows of the start page are fetched in parallel: each of the five is answered once all have asked")
     func parallel() async throws {
+        let settings = OwnDefaults()
+        defer { settings.remove() }
         let doc = CatalogLoaderWitness.doc
+        let rows = Together(5)
         let clients = CatalogClients(
             archive: ArchiveSeam(
-                popularLibriVoxByLanguage: { _, _, _, _ in try await Self.slow([doc()]) },
+                popularLibriVoxByLanguage: { _, _, _, _ in await rows.answer([doc()], to: "books") },
                 audiobooksOutsideLibriVox: { _, _, _, u in ([], u) },
                 popularOldTimeRadio: { _, _ in [] },
-                popularMusic: { _, _, _ in try await Self.slow([doc()]) },
+                popularMusic: { area, _, _ in await rows.answer([doc()], to: area.key) },
                 popularArchiveMusic: { _, _, _ in [] },
                 metadataOnly: { _ in nil },
                 liveness: { _ in .alive }),
-            jamendo: JamendoSeam(popularTracks: { _, _, _, _ in try await Self.slow([CatalogLoaderWitness.track()]) },
+            jamendo: JamendoSeam(popularTracks: { _, _, _, _ in await rows.answer([CatalogLoaderWitness.track()], to: "jamendo") },
                                  clientId: { "witness" }),
             gutenberg: GutenbergSeam(audiobooks: { _, _ in [] }),
             librivox: LibriVoxSeam(newBooks: { _, _ in [] }, rssFeed: { _ in Data() }),
-            musopen: MusopenSeam(row: { _, _ in try await Self.slow(MusopenCatalog.Page()) }))
+            musopen: MusopenSeam(row: { _, _ in await rows.answer(MusopenCatalog.Page(), to: "musopen") }))
         var gates = CatalogLoaderWitness.allOn
         gates.musopen = true
-        let started = ContinuousClock.now
-        _ = await FreeCatalogLoader.load(using: clients, gates: gates,
-                                         dayStore: UserDefaults(suiteName: "catalog-parallel-\(UUID().uuidString)")!)
-        let took = ContinuousClock.now - started
-        #expect(took < .seconds(3), "the five rows took \(took)")
+        let loaded = await FreeCatalogLoader.load(using: clients, gates: gates, dayStore: settings.defaults)
+        #expect(!loaded.discoverBooks.isEmpty && !loaded.classical.isEmpty && !loaded.netlabels.isEmpty && !loaded.freeMusic.isEmpty)
     }
 
     @Test("never more than four reads at archive.org at once")
     func hostLimit() async {
         let reads = HostReads(limit: 4)
-        let counter = Mutex((now: 0, most: 0))
+        let counter = Mutex((now: 0, most: 0, done: 0)), knocked = Mutex(0)
         await withTaskGroup(of: Void.self) { group in
             for _ in 0..<12 {
                 group.addTask {
+                    knocked.withLock { $0 += 1 }
                     await reads.run {
                         counter.withLock { $0.now += 1; $0.most = max($0.most, $0.now) }
-                        try? await Task.sleep(for: .milliseconds(50))
-                        counter.withLock { $0.now -= 1 }
+                        // The first reads stay until four run at once and
+                        // every other one has knocked, so a fifth that is
+                        // let in is seen beside them.
+                        await eventually("four reads run at once, all have knocked") {
+                            counter.withLock { $0.most >= 4 } && knocked.withLock { $0 == 12 }
+                        }
+                        for _ in 0..<20 { await Task.yield() }
+                        counter.withLock { $0.now -= 1; $0.done += 1 }
                     }
                 }
             }
         }
-        #expect(counter.withLock { $0.most } <= 4)
-        #expect(counter.withLock { $0.most } >= 2, "the reads did not run at the same time at all")
-    }
-
-    @Test("Fence: every popularity read at archive.org goes through the limit", .needsTheSources)
-    func limitAtTheOnePlace() throws {
-        let clients = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/FreeCatalogClients.swift"), encoding: .utf8))
-        let one = try #require(clients.range(of: "static func popularWithTotal("))
-        #expect(clients[one.upperBound...].prefix(2_500).contains("HostReads.archive.run"))
+        #expect(counter.withLock { $0.most } == 4, "the reads run at once")
+        #expect(counter.withLock { $0.done } == 12, "a read was lost")
     }
 
     @Test("the database lies in its own folder, kept out of the backup")
     func outOfTheBackup() async throws {
-        _ = try await CatalogRowStore.open()
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let folder = own.file("Catalog")
+        _ = try await CatalogRowStore.open(in: folder)
+        #expect(BackupExclusion.isMarked(folder))
         let directory = try #require(CatalogRowStore.directory)
-        #expect(BackupExclusion.isMarked(directory))
         #expect(directory != MaerDatabase.url?.deletingLastPathComponent(), "the catalogue shares the folder of the person's data")
     }
 
@@ -236,9 +252,10 @@ struct CatalogDatabaseTests {
 
     @Test("the file itself carries the mark that keeps it out of the backup")
     func fileMarked() async throws {
-        _ = try await CatalogRowStore.open()
-        let directory = try #require(CatalogRowStore.directory)
-        #expect(BackupExclusion.isMarked(directory.appendingPathComponent("catalog.sqlite")))
+        let own = try OwnFolder()
+        defer { own.remove() }
+        _ = try await CatalogRowStore.open(in: own.url)
+        #expect(BackupExclusion.isMarked(own.file("catalog.sqlite")))
     }
 
     @Test("the Musopen vectors of the index: the app forms the same rows with the same composer, work, performer, movement and address", .needsTheSources)
@@ -282,13 +299,29 @@ struct CatalogDatabaseTests {
         #expect(store.hasKeptRows, "the start page waits for a fetch although rows are there")
     }
 
-    @Test("Fence: the start page shows the kept rows before any fetch answers", .needsTheSources)
-    func startPageDoesNotWait() throws {
-        let home = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/HomeView.swift"), encoding: .utf8))
-        let restore = try #require(home.range(of: "await freeCatalogStore.restore()"), "the start page does not read the kept rows")
-        let waits = try #require(home.range(of: "await freeSourcesTask"))
-        #expect(restore.lowerBound < waits.lowerBound, "the start page reads the kept rows only after the fetch")
-        #expect(home[restore.upperBound...].prefix(300).contains("freeCatalogStore.hasKeptRows"))
+    /// That Start asks for the kept rows before it waits for a fetch holds
+    /// `CatalogRuleFenceTests/keptRowsStandBeforeAFetch`.
+    @Test("the kept rows stand while a fetch is still unanswered")
+    func startPageDoesNotWait() async throws {
+        let (rowStore, _) = try await Self.memoryStore()
+        try await rowStore.replace(.classical, items: [Self.item("lva:a")], atMs: 1)
+        let (held, hold) = AsyncStream.makeStream(of: Void.self)
+        let (began, beginning) = AsyncStream.makeStream(of: Void.self)
+        let store = FreeCatalogStore(rowStore: { rowStore }, online: { true },
+                                     loadRows: {
+                                         beginning.yield(())
+                                         for await _ in held {}
+                                         return FreeCatalogLoader.Rows()
+                                     }, loadSources: { _ in CatalogSourceLoader.SourceRows() },
+                                     enabledRows: { [.classical] })
+        let fetch = Task { await store.ensureLoaded() }
+        var beginnings = began.makeAsyncIterator()
+        _ = await beginnings.next()
+        await store.restore()
+        #expect(store.hasKeptRows, "the kept rows wait for the fetch")
+        #expect(store.storedRows.classical.map(\.id) == ["lva:a"])
+        hold.finish()
+        await fetch.value
     }
 }
 #endif

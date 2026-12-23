@@ -15,6 +15,10 @@ nonisolated struct ServerConflictWords: Equatable, Sendable {
     /// Writes the lower place.
     let setBack: String
 
+    /// Whether a waiting question belongs to the title on screen; one of
+    /// another title shows nothing.
+    static func asks(conflictItemId: String?, shownItemId: String?) -> Bool { conflictItemId == shownItemId }
+
     /// `clock` writes a time the way the player's clock does
     /// (`ClockText.position`); the caller hands it in.
     static func of(saved: Double, current: Double, clock: (Double) -> String) -> ServerConflictWords {

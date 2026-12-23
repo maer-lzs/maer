@@ -100,28 +100,6 @@ struct FetchHoldbackTests {
         #expect(FreeCatalog.failureReason(URLError(.timedOut), online: true) != nil, "ein echter Fehlschlag bleibt benannt")
     }
 
-    /// The automatic questions, measured: a cell, a queue row and a featured
-    /// card that appear, a tile's runtime, the background healing of a
-    /// playlist. Every other catalogue question is deliberate.
-    nonisolated static let automaticSites: [String: (count: Int, reason: String)] = [
-        "CatalogTrackCell.swift": (1, "a catalogue cell resolves its name when it appears"),
-        "PlayQueueView.swift": (1, "a queue row resolves its name when it appears"),
-        "ArchiveRuntimeService.swift": (1, "a tile asks for its runtime when it appears"),
-        "MaerPlaylists.swift": (1, "a playlist heals missing titles in the background"),
-        "CarPlaySceneDelegate.swift": (1, "the car's Recently Played resolves a catalogue title's name when it rebuilds"),
-    ]
-
-    @Test("the automatic mark stands only at the named places", .needsTheSources)
-    func theAutomaticMarkStandsOnlyWhereNamed() throws {
-        var found: [String: Int] = [:]
-        for file in ProjectFileIntegrityTests.sourceFiles() where file.lastPathComponent != "CoalescedFlights.swift" {
-            let text = try SourceTree.text(file)
-            let hits = text.components(separatedBy: "LookupOccasion.automatic").count - 1
-            if hits > 0 { found[file.lastPathComponent] = hits }
-        }
-        #expect(found == Self.automaticSites.mapValues(\.count), "automatische Fragen: \(found.sorted { $0.key < $1.key })")
-    }
-
     /// Only an automatic question waits out a holdback, so the question
     /// after the cancellation is automatic too: a deliberate one would ask
     /// the network even inside a holdback and prove nothing.
@@ -156,23 +134,32 @@ struct FetchHoldbackTests {
         #expect(runs.count == 2)
     }
 
-    /// The player forgets a catalogue answer where playback visibly failed:
-    /// both places that show the track failure hint after the retry: the
-    /// spent retry, and a rebuild that built no queue.
-    @Test("a visibly failed playback forgets the catalog answer", .needsTheSources)
-    func aFailedPlaybackForgetsTheAnswer() throws {
-        let text = try String(contentsOf: SourceTree.root.appendingPathComponent(
-            "Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8)
-        let body = try #require(functionBody(of: "private func handleTrackFailure(", in: text))
-        #expect(body.components(separatedBy: "showSourceHint(.trackFailed)").count - 1 == 1)
-        #expect(body.components(separatedBy: "forgetCatalogAnswer()").count - 1 == 1,
-                "jede sichtbare Fehlstelle vergisst die Antwort")
-        #expect(body.contains("self.stopAfterFailedRebuild()"), "a failed rebuild after the retry stops elsewhere")
-        let failed = try #require(functionBody(of: "private func stopAfterFailedRebuild(", in: text))
-        #expect(failed.components(separatedBy: "showSourceHint(.trackFailed)").count - 1 == 1)
-        #expect(failed.components(separatedBy: "forgetCatalogAnswer()").count - 1 == 1,
-                "jede sichtbare Fehlstelle vergisst die Antwort")
-        #expect(text.contains("ArchiveOrgClient.forgetMetadata(identifier: identifier)"))
+    /// The kept answer of a release may describe one that is gone. Where
+    /// playback visibly failed the player forgets it, and the next question
+    /// asks the network. That every place which says a failure does so is a
+    /// fence over the tree.
+    @MainActor
+    @Test("a visibly failed playback forgets the catalog answer", .ownStores)
+    func aFailedPlaybackForgetsTheAnswer() async throws {
+        let identifier = "witness-\(UUID().uuidString)", other = "witness-\(UUID().uuidString)"
+        let answer = try JSONDecoder().decode(ArchiveOrgClient.MetadataResponse.self, from: Data(#"{"files":[]}"#.utf8))
+        for kept in [identifier, other] {
+            _ = try await ArchiveOrgClient.metadataFlights.value(for: kept) { (answer, 1) }
+            #expect(await ArchiveOrgClient.metadataFlights.kept(for: kept) != nil, "the precondition: the answer is kept")
+        }
+        let track = ABSAudioTrack(index: 0, startOffset: 0, duration: 600, contentUrl: "part.mp3", metadata: nil)
+        let release = LibraryItemDetail(id: FreeCatalog.archivePrefix + identifier,
+                                        media: LibraryItemMedia(metadata: nil, duration: 600, chapters: nil, tracks: [track]),
+                                        userMediaProgress: nil)
+        let player = PlayerViewModel(provider: UnreachableProvider(), localTracks: { _ in [:] }, isOnline: { true },
+                                     stats: OwnStats.make())
+        await player.load(item: release)
+        player.play()
+        await eventually("the player says the failure") { player.sourceHint?.kind == .loadFailed }
+        await eventually("the kept answer goes") { await ArchiveOrgClient.metadataFlights.kept(for: identifier) == nil }
+        #expect(await ArchiveOrgClient.metadataFlights.kept(for: other) != nil, "the answer of another release went too")
+        player.stop()
+        await ArchiveOrgClient.forgetMetadata(identifier: other)
     }
 }
 #endif

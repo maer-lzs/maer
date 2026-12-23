@@ -54,24 +54,5 @@ struct SourceDraftTests {
         #expect(!SourceDraft.key(service: "subsonic").lowercased().contains("password"))
     }
 
-    @Test("each of the three pages leaves through the rule, keeps the draft and says it", .needsTheSources)
-    func everyPageLeavesThroughTheRule() throws {
-        for (file, prefix) in [("SubsonicSourceView", "subsonic"), ("JellyfinSourceView", "jellyfin"),
-                               ("GPodderSettingsView", "gpodder")] {
-            let page = try FetchAnswerTests.squeezedSource("Sources/Views/\(file).swift")
-            let keeps = page.contains("SourcePageWrite.savesOnLeaving(") && page.contains("SourceDraft.save(")
-                && page.contains("\"\(prefix)-draft-note\"")
-            #expect(keeps, "\(file) stores a typed address on leaving or does not say it is a draft")
-        }
-    }
-
-    @Test("the note is in the catalog in every language", .needsTheSources)
-    func theNoteIsInTheCatalog() throws {
-        let data = try Data(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
-        let strings = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["strings"] as? [String: Any]
-        let entry = strings?["Not saved yet."] as? [String: Any]
-        let languages = Set(((entry?["localizations"] as? [String: Any]) ?? [:]).keys)
-        #expect(languages == ["de", "es", "fr", "it"], "the note stands in English for: \(languages)")
-    }
 }
 #endif

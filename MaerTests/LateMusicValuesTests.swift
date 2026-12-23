@@ -80,28 +80,5 @@ struct LateMusicValuesTests {
         #expect(values.recentAlbums.isEmpty, "nothing started did not empty the half")
     }
 
-    @Test("the start page passes on no failed music source as an empty row, and every answer carries its pass", .needsTheSources)
-    func theStartPageHandsInAnswers() throws {
-        let home = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/HomeView.swift"), encoding: .utf8))
-        #expect(home.contains("lateMusic.beginPass()"), "the fence read the start page")
-        #expect(Self.failuresAsEmpty(in: home) == 0, "a failed music source stands in for an empty row")
-        #expect(Self.settersWithoutPass(in: home) == 0, "an answer goes in without its pass")
-        // Calibration: the forms as they stood.
-        #expect(Self.failuresAsEmpty(in: "(try? await musicProvider.fetchAllProgress()) ?? [:]") == 1)
-        #expect(Self.settersWithoutPass(in: "LateMusicValues.shared.setProgress(late)\nlateMusic.setShelf(x, pass: p)") == 1)
-        #expect(Self.settersWithoutPass(in: "lateMusic.setStartedAlbums(startedAlbums)") == 1)
-    }
-
-    nonisolated static func failuresAsEmpty(in code: String) -> Int {
-        code.matches(of: #/try\?\s*await\s+musicProvider\./#).count
-    }
-
-    nonisolated static func settersWithoutPass(in code: String) -> Int {
-        code.split(separator: "\n").filter { line in
-            line.contains(".setProgress(") || line.contains(".setNewAlbums(") || line.contains(".setShelf(")
-                || line.contains(".setStartedAlbums(")
-        }.filter { !$0.contains("pass:") }.count
-    }
 }
 #endif

@@ -5,7 +5,8 @@
 
 #if canImport(Testing)
 import Testing
-import Foundation
+import SwiftUI
+import UIKit
 @testable import Maer
 
 /// The visible iCloud switch: with Mär Sync set up it is visibly off
@@ -30,20 +31,56 @@ struct ICloudSwitchTests {
         #expect(ICloudSwitch.state(serviceConfigured: true) == .lockedServiceCarries)
     }
 
-    @Test("The settings ask the rule, lock the row and lead to the Mär Sync page; the switch shows the lock itself", .needsTheSources)
-    func theWiring() throws {
-        func flat(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-                .components(separatedBy: .whitespacesAndNewlines).joined()
+    /// A switch as a person finds it in the list.
+    private struct Shown: Equatable {
+        let isOn: Bool
+        let answers: Bool
+    }
+
+    private func views<Kind: UIView>(_ kind: Kind.Type, in view: UIView) -> [Kind] {
+        view.subviews.flatMap { ($0 as? Kind).map { [$0] } ?? views(kind, in: $0) }
+    }
+
+    /// The rows of the settings in a list of their own, the switch on: every
+    /// switch from top to bottom, and the number of rows.
+    private func drawn(serviceConfigured: Bool, switches: Int) async -> (switches: [Shown], rows: Int) {
+        let list = NavigationStack {
+            List {
+                ICloudSwitchRows(iCloud: ICloudSwitch.state(serviceConfigured: serviceConfigured), isOn: .constant(true))
+            }
         }
-        let settings = try flat("Sources/Views/SettingsView.swift")
-        #expect(settings.contains("ICloudSwitch.state(serviceConfigured:maerSyncConfigured)"))
-        #expect(settings.contains("AppSwitch(isOn:.constant(false))"))
-        #expect(settings.contains(".disabled(true).accessibilityIdentifier(\"icloud-switch\")"))
-        #expect(settings.contains("NavigationLink{MaerSyncSettingsView()}label:{Text(\"iCloudisoffbecauseMärSynccarriesyourdata."))
-        let component = try flat("Sources/Views/AppSwitch.swift")
-        #expect(component.contains("@Environment(\\.isEnabled)"))
-        #expect(component.contains(".opacity(isEnabled?1:AppSwitch.lockedOpacity)"))
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
+        window.frame = CGRect(x: 0, y: 0, width: 402, height: 874)
+        window.rootViewController = UIHostingController(rootView: list)
+        window.isHidden = false
+        defer { window.isHidden = true }
+        await eventually("the list drew \(switches) switches") {
+            window.layoutIfNeeded()
+            return views(UISwitch.self, in: window).count >= switches
+        }
+        let found = views(UISwitch.self, in: window)
+            .sorted { $0.convert($0.bounds, to: window).minY < $1.convert($1.bounds, to: window).minY }
+        let rows = views(UICollectionView.self, in: window).reduce(0) { sum, list in
+            sum + (0..<list.numberOfSections).reduce(0) { $0 + list.numberOfItems(inSection: $1) }
+        }
+        return (found.map { Shown(isOn: $0.isOn, answers: $0.isEnabled) }, rows)
+    }
+
+    @Test("the settings: without the service one switch that answers; with it iCloud stands below, off and locked, with a row for the reason")
+    func theWiring() async {
+        let free = await drawn(serviceConfigured: false, switches: 1)
+        #expect(free.switches == [Shown(isOn: true, answers: true)])
+        #expect(free.rows == 1)
+        let locked = await drawn(serviceConfigured: true, switches: 2)
+        #expect(locked.switches == [Shown(isOn: true, answers: true), Shown(isOn: false, answers: false)])
+        #expect(locked.rows == 3, "the switch, the locked iCloud and the reason")
+    }
+
+    @Test("a locked switch is drawn weaker than one that answers")
+    func aLockedSwitchShowsTheLock() {
+        #expect(AppSwitch<Text>.opacity(isEnabled: true) == 1)
+        #expect(AppSwitch<Text>.opacity(isEnabled: false) == 0.6)
     }
 }
 #endif

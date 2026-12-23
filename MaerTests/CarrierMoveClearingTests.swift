@@ -41,17 +41,4 @@ struct CarrierMoveClearingTests {
         #expect(defaults.bool(forKey: moved), "the move set no mark")
     }
 }
-
-struct CarrierMoveClearingFenceTests {
-    @Test("Fence: no box of the defaults crosses to the clearing; it takes the standard defaults itself", .needsTheSources)
-    func noBoxCrosses() throws {
-        let rows = SyncContractFenceTests.stripped(try SourceTree.text(
-            SourceTree.root.appendingPathComponent("Sources/Storage/CarrierRows.swift")))
-        let clearing = rows.components(separatedBy: "func clearOffMain(").dropFirst().first?
-            .components(separatedBy: "\n    }").first ?? ""
-        #expect(!rows.contains("DefaultsHandoff") && !clearing.contains("UserDefaults") && clearing.contains(".standard")
-                && rows.contains("CarrierMoveClearing.place(isStandard:"),
-                "the defaults cross to another thread in a box")
-    }
-}
 #endif

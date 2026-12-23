@@ -79,16 +79,26 @@ struct OpenGateTests {
         #expect(gate.begin(itemId: "A", restart: false) != nil, "a new open of the same title coalesced into the withdrawn one")
     }
 
-    /// The coordinator's `open` cannot run in a unit test (its provider
-    /// comes from the session), so the wiring is read: `open` hands its
-    /// wish to the gate, and `start` plays on its own wish or a coalesced one.
-    @Test("opening passes its wish to the gate, the start also plays on a merged one", .needsTheSources)
-    func theOpenAsksTheGate() throws {
-        let code = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerCoordinator.swift")
-        #expect(code.contains("openGate.begin(itemId: item.id, restart: restart, autoplay: autoplay)"),
-                "the open does not hand its wish to the gate")
-        #expect(code.contains("if autoplay || openGate.playWasAsked(generation) {"),
-                "the start plays only on its own wish")
+    @Test("a play asked while the title opens without playing is heard: the open that runs plays", .needsAudio, .ownStores, .ownWidgetFiles)
+    @MainActor
+    func theOpenAsksTheGate() async throws {
+        let file = try TickWorkTests().tone(seconds: 100)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let provider = HeldDetailProvider(file: file)
+        let coordinator = CoordinatorRig.make(provider: provider)
+        coordinator.route = { _ in provider }
+        let item = LibraryItem(id: "coalesced-\(UUID().uuidString)", media: provider.media, addedAt: nil)
+        let opening = Task { @MainActor in
+            await Reachability.$assumed.withValue(true) { await coordinator.open(item: item, autoplay: false) }
+        }
+        try #require(try await provider.asked(), "the precondition: the open waits for its detail")
+        await Reachability.$assumed.withValue(true) { await coordinator.open(item: item, autoplay: true) }
+        #expect(coordinator.viewModel == nil, "the precondition: the second call joined the open that runs")
+        provider.release()
+        await opening.value
+        defer { coordinator.viewModel?.stop() }
+        #expect(coordinator.viewModel?.item?.id == item.id)
+        #expect(coordinator.viewModel?.isPlaying == true, "the play asked during the open was lost")
     }
 }
 
@@ -96,6 +106,7 @@ struct OpenGateTests {
 /// drawn its generation and set its player meanwhile. The older open used to
 /// stop that player and begin its own session after the question.
 @MainActor
+@Suite(.ownStores, .ownWidgetFiles)
 struct OvertakenOpenTests {
     @Test("an open overtaken during its network question leaves the newer open's player as it is")
     func anOvertakenOpenTearsNothingDown() async {
@@ -132,7 +143,16 @@ final class HeldDetailProvider: AudioProvider {
     var isAvailable: Bool { true }
     var accessUnknown: Bool { false }
     private var waiting: CheckedContinuation<Void, Never>?
-    let media = LibraryItemMedia(metadata: nil, duration: 100, chapters: nil, tracks: nil)
+    private let file: URL?
+    let media: LibraryItemMedia
+
+    /// `file`: the sound of the title, 100 s; without one it has no track.
+    init(file: URL? = nil) {
+        self.file = file
+        media = LibraryItemMedia(metadata: nil, duration: 100, chapters: nil, tracks: file.map { _ in
+            [ABSAudioTrack(index: 0, startOffset: 0, duration: 100, contentUrl: "sound", metadata: nil)]
+        })
+    }
 
     func fetchLibraries() async throws -> [ABSLibrary] { [] }
     func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] { [] }
@@ -147,7 +167,7 @@ final class HeldDetailProvider: AudioProvider {
     }
     func release() { waiting?.resume(); waiting = nil }
     func coverURL(forItemId itemId: String) -> URL? { nil }
-    func streamURL(forContentPath contentPath: String) -> URL? { nil }
+    func streamURL(forContentPath contentPath: String) -> URL? { file }
     func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
     func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
     func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
@@ -159,13 +179,15 @@ final class HeldDetailProvider: AudioProvider {
 /// the detail: the open does not stand up afterwards with the player of the
 /// server that left. An open of another source stands.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .ownStores, .ownWidgetFiles)
 struct LeavingDuringOpenTests {
     /// Opens `itemId`, lets the server of Audiobookshelf leave while the
     /// detail waits, then lets the detail go.
-    private func openWhileLeaving(_ itemId: String, autoplay: Bool) async throws -> PlayerCoordinator {
+    private func openWhileLeaving(_ itemId: String, autoplay: Bool,
+                                  withdrawn: @escaping @MainActor (String) -> Void = { _ in }) async throws -> PlayerCoordinator {
         let provider = HeldDetailProvider()
         let coordinator = CoordinatorRig.make(provider: provider)
+        coordinator.saysWithdrawn = withdrawn
         coordinator.route = { _ in provider }
         let item = LibraryItem(id: itemId, media: provider.media, addedAt: nil)
         let opening = Task { @MainActor in
@@ -180,9 +202,12 @@ struct LeavingDuringOpenTests {
         return coordinator
     }
 
-    @Test("a server that leaves while its title waits for the detail leaves no player behind")
+    @Test("a server that leaves while its title waits for the detail leaves no player behind, and one line says why")
     func aLeavingServerWithdrawsTheOpen() async throws {
-        let coordinator = try await openWhileLeaving("leave-\(UUID().uuidString)", autoplay: false)
+        let id = "leave-\(UUID().uuidString)"
+        var said: [String] = []
+        let coordinator = try await openWhileLeaving(id, autoplay: false, withdrawn: { said.append($0) })
+        #expect(said == [id], "the open went away without its one line: \(said)")
         #expect(coordinator.viewModel == nil, "the open stood up after its server left")
         #expect(coordinator.activeItem == nil)
         #expect(coordinator.loadError == nil, "the withdrawn open said a failure")
@@ -200,19 +225,11 @@ struct LeavingDuringOpenTests {
     @Test("a server that leaves while a feed episode loads leaves that open standing")
     func anotherSourceStands() async throws {
         let id = "rss:leave-\(UUID().uuidString)"
-        let coordinator = try await openWhileLeaving(id, autoplay: false)
+        var said: [String] = []
+        let coordinator = try await openWhileLeaving(id, autoplay: false, withdrawn: { said.append($0) })
+        #expect(said.isEmpty, "a line speaks of an open that stands: \(said)")
         #expect(coordinator.viewModel?.item?.id == id, "the episode of a feed was withdrawn with the server")
         coordinator.viewModel?.stop()
-    }
-
-    @Test("a leaving server withdraws the open on its way and says so", .needsTheSources)
-    func theLeavingSaysItWithdraws() throws {
-        let code = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerCoordinator.swift")
-        let leaving = code.components(separatedBy: "func endPlayback(ownedBy owns: (String) -> Bool, replaced: Bool = false) {").dropFirst().first ?? ""
-        let body = leaving.components(separatedBy: "func close()").first ?? ""
-        #expect(!leaving.isEmpty, "the precondition: the leaving reads")
-        #expect(body.contains("openGate.withdraw()"), "the leaving does not withdraw the open on its way")
-        #expect(body.contains("OPEN withdrawn"), "the withdrawal writes no line")
     }
 }
 #endif

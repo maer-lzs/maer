@@ -57,6 +57,9 @@ extension EnvironmentValues {
 nonisolated struct ChartsLoad: Hashable {
     let chip: String
     let visible: Bool
+
+    /// Drawn and asked only while Apple's catalog is on and the row stands.
+    static func stands(appleActive: Bool, rowVisible: Bool) -> Bool { appleActive && rowVisible }
 }
 
 struct FreeAudiobooksPage: View {
@@ -89,6 +92,9 @@ struct FreeAudiobooksPage: View {
     /// The chart row's own switch (`books.charts`). Hidden, Apple is not
     /// asked; shown again, the charts load for the chip in view.
     @AppStorage(AppStorageKeys.rowBooksChartsVisible) private var chartsRowVisible = true
+    private var chartsStand: Bool {
+        ChartsLoad.stands(appleActive: AppStorageKeys.appleCatalogEnabledValue, rowVisible: chartsRowVisible)
+    }
     @State private var chartResults: [PodcastSearchResult] = []
     @State private var chartsLoading = false
     @State private var chartsFailed = false
@@ -149,7 +155,7 @@ struct FreeAudiobooksPage: View {
                 // The feed rows are static curation and render instantly.
                 feedSection(.oerr)
                 feedSection(.independents)
-                if AppStorageKeys.appleCatalogEnabledValue && chartsRowVisible { chartsSection }
+                if chartsStand { chartsSection }
                 tileSection(.oldTimeRadio, items: rows.oldTimeRadio,
                             placeholder: "waveform.and.mic")
                 librivoxSection
@@ -367,7 +373,7 @@ struct FreeAudiobooksPage: View {
         #if DEBUG
         if UITestSeed.isActive { chartResults = []; return }
         #endif
-        guard AppStorageKeys.appleCatalogEnabledValue, chartsRowVisible else {
+        guard chartsStand else {
             // Apple off or the row hidden: the chart section falls away
             // honestly, and nothing is asked. These charts
             // have no second source (measured in the PI pre-check: overlap ~0).

@@ -47,6 +47,21 @@ nonisolated enum AddChapterRule {
         return ChapterCounting.counts(name) ? name : "\(place). \(name)"
     }
 
+    /// The menu's entry "Add Chapter": `line` names the chapter the next
+    /// tap adds and is nil while the chapters are not known yet, when a tap
+    /// reads them first.
+    struct MenuEntry: Equatable, Sendable {
+        let line: String?
+    }
+
+    /// What a menu shows for a book, nil when nothing is left to add and the
+    /// entry is gone.
+    static func menuEntry(bookId: String, chapters: [ABSChapter]?, position: Double, queue: [String]) -> MenuEntry? {
+        guard let chapters else { return MenuEntry(line: nil) }
+        return next(bookId: bookId, chapters: chapters, position: position, queue: queue)
+            .map { MenuEntry(line: shown($0, in: chapters)) }
+    }
+
     /// Whether a single chapter waiting in Up Next is heard by now: the
     /// book stands within `heardBelow` of its end or past it. It then falls
     /// out of Up Next. A chain entry follows the stand by itself and never is.

@@ -47,15 +47,24 @@ struct PodcastServerSyncTests {
 
     @Test("two devices each turn one side on: after the sync one server is on on both, the later one")
     func twoDevicesSettleOnOne() {
-        let cloud = UserChoiceFakeCloud()
-        let a = device(cloud, now: 1000)
-        let b = device(cloud, now: 2000)
+        let cloudOfA = UserChoiceFakeCloud()
+        let cloudOfB = cloudOfA.anotherDevice()
+        let a = device(cloudOfA, now: 1000)
+        let b = device(cloudOfB, now: 2000)
         defer { cleanup(a.suite); cleanup(b.suite) }
         switchOn(AppStorageKeys.gpodderEnabled, on: a)
         a.sync.reconcile()
         switchOn(AppStorageKeys.absPodcastsEnabled, on: b)
         b.sync.reconcile()
-        a.sync.reconcile()
+        #expect(!a.defaults.bool(forKey: AppStorageKeys.absPodcastsEnabled) && !b.defaults.bool(forKey: AppStorageKeys.gpodderEnabled),
+                "the precondition: neither device heard of the other yet")
+        // Each round hands one device the sheet of the other.
+        for _ in 0..<2 {
+            cloudOfA.deliver()
+            a.sync.reconcile()
+            cloudOfB.deliver()
+            b.sync.reconcile()
+        }
         for (name, d) in [("A", a), ("B", b)] {
             #expect(d.defaults.bool(forKey: AppStorageKeys.absPodcastsEnabled), "\(name): the later side is off")
             #expect(!d.defaults.bool(forKey: AppStorageKeys.gpodderEnabled), "\(name): both servers are on")
@@ -128,22 +137,38 @@ struct PodcastServerSyncTests {
         #expect(heard.last == false, "the sources were last told with gpodder still on: \(heard)")
     }
 
-    @Test("both ways of adopting ask the rule after the adoption ended, and the turn-off says so in a line", .needsTheSources)
+    /// The other way choices are adopted: an account comes back, and what
+    /// rested for it holds both servers on.
+    @Test("an account whose rest holds both servers on settles too: the older side goes off, travels, and the sources hear it")
     func theSyncAsksTheRule() throws {
-        let sync = try FetchAnswerTests.squeezedSource("Sources/Networking/UserChoiceCloudSync.swift")
-        #expect(sync.components(separatedBy: "isAdopting = false if settlePodcastServers() { sourcesAdopted() }").count - 1 == 2,
-                "the rule runs while the adoption still drops every statement, or a turn-off is not announced to the sources")
-        #expect(sync.components(separatedBy: "settlePodcastServers() if UserChoiceCatalog.touchesSources(keys)").count - 1 == 0)
-        #expect(sync.contains("CHOICE podcast servers settled"))
-    }
-
-    @Test("the inventory row of the exclusivity names the sync", .needsTheSources)
-    func theInventoryNamesTheSync() throws {
-        let rows = try String(contentsOf: SourceTree.root.appendingPathComponent("docs/components.md"), encoding: .utf8)
-            .split(separator: "\n").map(String.init)
-        let row = try #require(rows.first { $0.contains("`PodcastServerExclusivity`") })
-        #expect(row.contains("`PodcastServerExclusivity.afterSync`"))
-        #expect(row.contains("reist nach dem Ende der Uebernahme"), "the row says the turn-off travels during the adoption")
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let suite = "podcast-servers-rest-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { cleanup(suite) }
+        let shelf = RestingShelf(directory: folder.url)
+        func laid(_ value: Any) throws -> Data {
+            try PropertyListSerialization.data(fromPropertyList: value, format: .binary, options: 0)
+        }
+        let rest = UserChoiceCloudSync.Resting(values: [
+            AppStorageKeys.gpodderEnabled: try laid(true),
+            AppStorageKeys.absPodcastsEnabled: try laid(true),
+            UserChoiceCloudSync.stampsKey: try laid([AppStorageKeys.gpodderEnabled: 500.0, AppStorageKeys.absPodcastsEnabled: 900.0]),
+        ])
+        try shelf.lay(rest, of: "choices", owner: "account-b")
+        try shelf.setHolding(.init(owner: "account-a"), of: "choices")
+        let cloud = UserChoiceFakeCloud()
+        let sync = UserChoiceCloudSync(defaults: defaults, cloud: cloud, syncEnabled: { true }, now: { 3000 },
+                                       identity: { "account-b" }, shelf: shelf, idFormSettled: { true })
+        var heard: [Bool] = []
+        sync.sourcesAdopted = { heard.append(defaults.bool(forKey: AppStorageKeys.gpodderEnabled)) }
+        sync.reconcile()
+        #expect(defaults.bool(forKey: AppStorageKeys.absPodcastsEnabled), "the later side is off")
+        #expect(!defaults.bool(forKey: AppStorageKeys.gpodderEnabled), "both servers are on")
+        #expect(heard.last == false, "the sources were last told with gpodder still on: \(heard)")
+        let sheet = cloud.storage[UserChoiceCloudSync.blobKey] as? [String: Any] ?? [:]
+        let off = UserChoiceEntry.from(plist: sheet[AppStorageKeys.gpodderEnabled])
+        #expect(off?.value == .bool(false) && off?.t == 3000, "the turn-off stayed on this device")
     }
 }
 #endif

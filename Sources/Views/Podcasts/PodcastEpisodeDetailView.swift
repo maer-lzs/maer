@@ -31,8 +31,6 @@ struct PodcastEpisodeDetailView: View {
         guard let episode = podcastEpisode, let show else { return nil }
         return SharedLink.content(episode: episode, feedURL: show.feedURL, showTitle: show.title)
     }
-    /// The page stands on top of its stack (appeared, nothing pushed over it).
-    @State private var isTopPage = false
     /// Timestamp column ("1:23:45") scales with Dynamic Type.
     @ScaledMetric(relativeTo: .footnote) private var timestampWidth: CGFloat = 52
 
@@ -195,11 +193,7 @@ struct PodcastEpisodeDetailView: View {
             // dark in either system mode: the main button's glass and label
             // read light on it, as on the book page.
             .environment(\.colorScheme, .dark)
-            // While it is the top page, the side column takes the same
-            // brightness (`sideColumnScheme`).
-            .sideColumnScheme(isTopPage ? .dark : nil)
-            .onAppear { isTopPage = true }
-            .onDisappear { isTopPage = false }
+            .darkPageBesideSideColumn()
         }
         .untitledDetailPage()
         // The show's settings from its episode too, in the page's one menu.

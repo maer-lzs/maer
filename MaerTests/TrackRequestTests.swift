@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 #if canImport(Testing)
+import AVFoundation
 import Foundation
 import Testing
 @testable import Maer
@@ -11,15 +12,57 @@ import Testing
 /// What the queue does with one track, asked once: a local file, a stream
 /// with its address and headers, or a wait for the plan or the sign-in.
 struct TrackRequestTests {
-    @Test("the queue asks a track's sign-in once: one call between the append and the end of the build", .needsTheSources)
-    func theQueueAsksTheSignInOnce() throws {
-        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"))
-        let start = try #require(text.range(of: "    private func appendPlannedTracks() {"))
-        let build = try #require(text[start.upperBound...].range(of: "    private func queueItem("))
-        let end = try #require(text[build.upperBound...].range(of: "\n    }\n"))
-        let stretch = text[start.lowerBound..<end.upperBound]
-        #expect(stretch.components(separatedBy: "streamAuthHeaders(").count - 1 == 1,
-                "the queue asks a track's sign-in more than once")
+    /// A source of streams that counts how often a sign-in is asked for.
+    @MainActor
+    final class CountingSource: AudioProvider {
+        private(set) var asks = 0
+        /// Held: a queue drops a track that failed, and the case counts them.
+        let track: String
+        init(track: String) { self.track = track }
+        func streamAuthHeaders(forItemId itemId: String, to url: URL) -> [String: String]? {
+            asks += 1
+            return [:]
+        }
+        var providerId: String { "counting" }
+        var keepsMarksOnDevice: Bool { true }
+        var capabilities: ProviderCapabilities { [] }
+        var streamAuthHeaders: [String: String] { [:] }
+        func fetchLibraries() async throws -> [ABSLibrary] { [] }
+        func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] { [] }
+        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail { throw URLError(.unsupportedURL) }
+        func coverURL(forItemId itemId: String) -> URL? { nil }
+        func streamURL(forContentPath contentPath: String) -> URL? { URL(string: "\(track)?\(contentPath)") }
+        func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
+        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
+        func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
+        func createBookmark(itemId: String, time: Double, title: String) async throws {}
+        func deleteBookmark(itemId: String, time: Double) async throws {}
+    }
+
+    /// A track beyond the ones planned ahead costs two asks: whether its
+    /// stream needs a plan, and the one its request is made of. The item is
+    /// built from that request and asks nothing again, or a sign-in that
+    /// changed between two asks would stand in a stream decided without it.
+    @Test("the queue asks a track's sign-in once and builds the item from that answer", .heldTrack, .ownStores)
+    @MainActor
+    func theQueueAsksTheSignInOnce() async throws {
+        let track = try HeldTrack.address()
+        func asks(tracks count: Int) async -> Int {
+            let source = CountingSource(track: track)
+            let tracks = (0..<count).map {
+                ABSAudioTrack(index: $0, startOffset: Double($0) * 60, duration: 60, contentUrl: "\($0).mp3", metadata: nil)
+            }
+            let media = LibraryItemMedia(metadata: nil, duration: Double(count) * 60, chapters: nil, tracks: tracks)
+            let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+            await model.load(item: LibraryItemDetail(id: "asks-\(UUID().uuidString)", media: media, userMediaProgress: nil))
+            let asked = source.asks
+            #expect(model.player?.items().count == count, "the precondition: every track stands in the queue")
+            model.stop()
+            return asked
+        }
+        let ahead = StreamPlanner.tracksAhead + 1
+        let one = await asks(tracks: ahead + 1), two = await asks(tracks: ahead + 2)
+        #expect(two - one == 2, "a further track asks \(two - one) times")
     }
 
     private let stream = URL(string: "https://host.example/track.mp3")!

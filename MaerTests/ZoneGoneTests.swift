@@ -10,10 +10,9 @@ import CloudKit
 @testable import Maer
 
 /// When the person deletes the app's iCloud data, the zones go. CloudKit
-/// then answers with `zoneNotFound` or `userDeletedZone`; the carriers
-/// read that as a transport failure, kept believing the zone was there
-/// and never wrote again. Now it is its own failure, and each carrier
-/// makes the zone again on its next pass and asks from the start.
+/// then answers with `zoneNotFound` or `userDeletedZone`. That is a failure
+/// of its own, no transport failure: each carrier makes the zone again on
+/// its next pass and asks from the start.
 @MainActor
 struct ZoneGoneTests {
     @Test("the table: a gone zone is its own failure, the other codes stay what they were")
@@ -69,20 +68,6 @@ struct ZoneGoneTests {
         #expect(defaults.bool(forKey: "otherKey"), "a key of something else went")
     }
 
-    @Test("the forgetting is written once: no carrier keeps a copy, each one calls the one place on a gone zone", .needsTheSources)
-    func theForgettingIsWrittenOnce() throws {
-        var copies = 0
-        for file in SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources")) where file.pathExtension == "swift" {
-            copies += try SourceTree.text(file).components(separatedBy: "func forgetZone(").count - 1
-        }
-        #expect(copies == 0, "a carrier keeps its own forgetting: \(copies)")
-        // A carrier on the shared round reaches it through the round's note.
-        for name in ["CloudZoneRound"] {
-            let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/\(name).swift"))
-            #expect(text.contains("failure == .zoneGone {\n            CloudZoneForgetting.forget("), "\(name): a gone zone does not reach the one place")
-        }
-    }
-
     private struct Unfetched: Error {}
 
     @Test("a pull with a record that could not be fetched is no pull: the token stays where it was")
@@ -93,15 +78,53 @@ struct ZoneGoneTests {
         #expect(CloudZoneFailures.firstFetchFailure(torn) is Unfetched, "a skipped record never comes back once the token moved past it")
     }
 
-    @Test("the pull of the zone asks the rule before it takes the token", .needsTheSources)
-    func thePullAsksTheRule() throws {
-        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/CloudZoneDatabase.swift"))
-        // The last one: the protocol above names the pull first.
-        let pull = try #require(text.components(separatedBy: "func changes(since").last)
-        let body = try #require(pull.components(separatedBy: "func modify(").first)
-        let asks = try #require(body.range(of: "firstFetchFailure("))
-        let takes = try #require(body.range(of: "out.token ="))
-        #expect(asks.lowerBound < takes.lowerBound)
+    private func stand(_ id: String, _ entry: [Double]) -> (value: CloudStandRecord, record: CKRecord) {
+        let value = CloudStandRecord(itemId: id, entry: entry, tombstone: false)
+        let record = CKRecord(recordType: CloudStandCodec.recordType,
+                              recordID: CKRecord.ID(recordName: CloudStandCodec.recordName(for: value)))
+        CloudStandCodec.fill(record, with: value)
+        return (value, record)
+    }
+
+    @Test("a page with a record that could not be fetched throws and never asks for the token; a whole page carries records, deletions and token")
+    func aTornPageTakesNoToken() throws {
+        let first = stand("rss:a", [10, 1_000, 60]), second = stand("rss:b", [20, 2_000, 60])
+        var tokensAsked = 0
+        let token: () throws -> Data = { tokensAsked += 1; return Data([7]) }
+
+        #expect(throws: Unfetched.self) {
+            try CKStandDatabase.page(records: [.success(first.record), .failure(Unfetched()), .success(second.record)],
+                                     deleted: [], token: token, moreComing: false)
+        }
+        #expect(tokensAsked == 0, "the token moved past a record that never came")
+
+        let whole = try CKStandDatabase.page(records: [.success(first.record), .success(second.record)],
+                                             deleted: ["gone"], token: token, moreComing: true)
+        #expect(whole.changed == [first.value, second.value])
+        #expect(whole.deletedRecordNames == ["gone"] && whole.token == Data([7]) && whole.moreComing)
+    }
+
+    /// The round is the one way every carrier hears of a gone zone.
+    @Test("a round that hears its zone is gone holds nothing of it, and the next run makes the zone and asks for the push again")
+    func aGoneZoneStartsTheRoundOver() async {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let zone = CloudKitStandCarrierTests.FakeDatabase()
+        let round = CloudZoneRound(database: zone, defaults: own.defaults, tokenKey: "token", subscribedKey: "subscribed",
+                                   family: "TEST", fallbackName: "pot")
+        await round.run(by: "first", waiting: "", steps: [])
+        _ = await round.pull(by: "first", waiting: "", restart: {}, take: { _ in })
+        round.saveToken()
+        #expect(round.zoneReady && round.token != nil && own.defaults.bool(forKey: "subscribed"), "the precondition: a zone in use")
+        #expect(own.defaults.data(forKey: "token") != nil, "the precondition: a kept token")
+
+        round.note(CloudStandFailure.zoneGone, by: "witness", waiting: "")
+        #expect(!round.zoneReady && round.token == nil && !round.fellBack)
+        #expect(own.defaults.object(forKey: "token") == nil && own.defaults.object(forKey: "subscribed") == nil)
+
+        await round.run(by: "again", waiting: "", steps: [])
+        #expect(zone.zoneEnsured == 2, "the zone was not made again")
+        #expect(zone.subscriptions == 2, "the push went with the zone and was not asked for again")
     }
 }
 #endif

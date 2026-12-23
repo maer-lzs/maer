@@ -105,22 +105,32 @@ final class CKZoneDatabase<Codec: CloudRecordCodec>: CloudZoneDatabase {
         }
         do {
             let result = try await database.recordZoneChanges(inZoneWith: zoneID, since: previous)
-            if let unfetched = CloudZoneFailures.firstFetchFailure(Array(result.modificationResultsByID.values)) {
-                throw unfetched
-            }
-            var out = CloudZoneChanges<Value>()
-            for (_, modification) in result.modificationResultsByID {
-                guard case .success(let change) = modification,
-                      let value = Codec.value(from: change.record) else { continue }
-                out.changed.append(value)
-            }
-            out.deletedRecordNames = result.deletions.map(\.recordID.recordName)
-            out.token = try NSKeyedArchiver.archivedData(withRootObject: result.changeToken, requiringSecureCoding: true)
-            out.moreComing = result.moreComing
-            return out
+            let fetched = result.modificationResultsByID.values.map { modification in modification.map { change in change.record } }
+            return try Self.page(records: fetched, deleted: result.deletions.map(\.recordID.recordName),
+                                 token: { try NSKeyedArchiver.archivedData(withRootObject: result.changeToken, requiringSecureCoding: true) },
+                                 moreComing: result.moreComing)
         } catch {
             throw CloudZoneFailures.failure(from: error)
         }
+    }
+
+    /// One page of a pull as the carriers take it. A record that could not
+    /// be fetched throws before the token is asked, so the token stays.
+    static func page(records: [Result<CKRecord, any Error>], deleted: [String],
+                     token: () throws -> Data, moreComing: Bool) throws -> CloudZoneChanges<Value> {
+        if let unfetched = CloudZoneFailures.firstFetchFailure(records) {
+            throw unfetched
+        }
+        var out = CloudZoneChanges<Value>()
+        for fetched in records {
+            guard case .success(let record) = fetched,
+                  let value = Codec.value(from: record) else { continue }
+            out.changed.append(value)
+        }
+        out.deletedRecordNames = deleted
+        out.token = try token()
+        out.moreComing = moreComing
+        return out
     }
 
     func modify(save: [Value], delete recordNames: [String]) async throws {

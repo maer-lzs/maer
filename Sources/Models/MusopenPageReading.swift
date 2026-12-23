@@ -19,6 +19,9 @@ struct MusopenPageReading {
     var cursor: MusopenCatalog.Cursor? = MusopenCatalog.Cursor()
     var failed = false
 
+    /// The recordings as the page shows them: composer, then work.
+    var ordered: [LibraryItem] { MusopenOrder.ordered(items, title: { $0.title }, composer: { $0.author }) }
+
     /// A failure below rows already read stands as a line with its retry
     /// at the end of the list; with nothing read, the page itself fails.
     var showsFailedLine: Bool { failed && !items.isEmpty }

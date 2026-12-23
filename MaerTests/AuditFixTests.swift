@@ -116,103 +116,36 @@ struct PlayedWithoutDurationTests {
         )
     }
 
-    /// Isolate the position of one title and clean it up, through the store.
-    private func withKey(_ guid: String, _ body: () -> Void) {
-        defer { ListeningStore.clearBackup(guid) }
-        ListeningStore.clearBackup(guid)
-        body()
-    }
-
-    @Test("Mark-as-played works WITHOUT a duration (was a silent no-op)")
-    func markPlayedWithoutDuration() {
-        let guid = "rss:test-f2:no-duration"
-        withKey(guid) {
-            let store = PodcastProgressStore.shared
-            store.setPlayed(item(id: guid, duration: 0), true)
-            #expect(store.state(guid: guid, duration: 0) == .played)
-            // Unplayed tombstone still works.
-            store.setPlayed(item(id: guid, duration: 0), false)
-            #expect(store.state(guid: guid, duration: 0) == .unplayed)
-        }
-    }
-
-    @Test func markPlayedWithDurationUnchanged() {
-        let guid = "rss:test-f2:with-duration"
-        withKey(guid) {
-            let store = PodcastProgressStore.shared
-            store.setPlayed(item(id: guid, duration: 600), true)
-            #expect(store.state(guid: guid, duration: 600) == .played)
-            store.setPlayed(item(id: guid, duration: 600), false)
-            #expect(store.state(guid: guid, duration: 600) == .unplayed)
-        }
+    @Test("marked by hand as played and back again, with and without a known duration", arguments: [0.0, 600.0])
+    func markPlayedAndBack(_ duration: Double) {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let guid = "rss:test-f2:marked"
+        let store = PodcastProgressStore.shared
+        let written = store.setPlayed(item(id: guid, duration: duration), true, defaults: own.defaults)
+        #expect(written.first == (duration > 0 ? duration : ProgressMark.playedSentinel), "\(written)")
+        #expect(store.state(guid: guid, duration: duration, defaults: own.defaults) == .played)
+        // The unplayed tombstone still works.
+        store.setPlayed(item(id: guid, duration: duration), false, defaults: own.defaults)
+        #expect(store.state(guid: guid, duration: duration, defaults: own.defaults) == .unplayed)
     }
 
     @Test("Sentinel beats a missing duration; normal positions still respect it")
     func sentinelSemantics() {
+        let own = OwnDefaults()
+        defer { own.remove() }
         let guid = "rss:test-f2:sentinel"
-        withKey(guid) {
-            let store = PodcastProgressStore.shared
-            // A normal position without duration stays unplayed (no fraction derivable).
-            ListeningStore.store(guid, entry: [120.0, 1000.0])
-            #expect(store.state(guid: guid, duration: 0) == .unplayed)
-            // The sentinel means played regardless of duration.
-            ListeningStore.store(guid, entry: [PodcastProgressStore.playedSentinel, 1000.0])
-            #expect(store.state(guid: guid, duration: 0) == .played)
-            #expect(store.state(guid: guid, duration: 600) == .played)
-        }
+        let store = PodcastProgressStore.shared
+        // A normal position without duration stays unplayed (no fraction derivable).
+        ListeningStore.store(guid, entry: [120.0, 1000.0], in: own.defaults)
+        #expect(store.state(guid: guid, duration: 0, defaults: own.defaults) == .unplayed)
+        // The sentinel means played regardless of duration.
+        ListeningStore.store(guid, entry: [PodcastProgressStore.playedSentinel, 1000.0], in: own.defaults)
+        #expect(store.state(guid: guid, duration: 0, defaults: own.defaults) == .played)
+        #expect(store.state(guid: guid, duration: 600, defaults: own.defaults) == .played)
     }
 }
 
-/// Minimal stub source for LibraryViewModel tests: one library, fixed items,
-/// switchable progress failure.
-@MainActor
-final class MockProvider: AudioProvider {
-    var providerId: String { "mock" }
-    var keepsMarksOnDevice: Bool { false }
-    var capabilities: ProviderCapabilities { [.progressSync] }
-    var streamAuthHeaders: [String: String] { [:] }
-
-    var items: [LibraryItem] = []
-    var progress: [String: BookProgress] = [:]
-    var failProgress = false
-    /// Library ids whose item fetch fails (simulates a vanished library).
-    var failForLibraryIds: Set<String> = []
-    /// Whether the source can be asked (switched off, or its access unreadable).
-    var available = true
-    var isAvailable: Bool { available }
-    /// Whether its access could not be read yet (`AudioProvider.accessUnknown`).
-    var unknownAccess = false
-    var accessUnknown: Bool { unknownAccess }
-
-    func fetchLibraries() async throws -> [ABSLibrary] {
-        [ABSLibrary(id: "mock-lib", name: "Mock")]
-    }
-    func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] {
-        if failForLibraryIds.contains(libraryId) { throw NSError(domain: "mock", code: 404) }
-        return items
-    }
-    /// The detail fetch fails as if the device were offline, not with a 404.
-    var failDetailOffline = false
-    func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
-        if failDetailOffline { throw URLError(.notConnectedToInternet) }
-        throw NSError(domain: "mock", code: 404)
-    }
-    func coverURL(forItemId itemId: String) -> URL? { nil }
-    func streamURL(forContentPath contentPath: String) -> URL? { nil }
-    /// The prebuilt start rows the server answers (`fetchLibrarySeed`).
-    var seed = LibrarySeed()
-    func fetchLibrarySeed(libraryId: String) async throws -> LibrarySeed { seed }
-    func fetchAllProgress() async throws -> [String: BookProgress] {
-        if failProgress { throw URLError(.notConnectedToInternet) }
-        return progress
-    }
-    func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
-    func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
-    func createBookmark(itemId: String, time: Double, title: String) async throws {}
-    func deleteBookmark(itemId: String, time: Double) async throws {}
-}
-
-/// Auto-continue decision core with injected state.
 @MainActor
 struct PodcastAutoContinueTests {
 

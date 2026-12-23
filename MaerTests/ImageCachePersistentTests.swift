@@ -11,13 +11,23 @@ import SwiftUI
 @testable import Maer
 
 /// The persistent cover of a downloaded item must be found by the same
-/// read paths that serve every tile. It once was not: the persistent
-/// name came from the item id without host, the read paths looked for
-/// the URL key with host, and the offline cover of a downloaded book
-/// did not exist for seven weeks without any test noticing.
+/// read paths that serve every tile: one name, in both tiers and for
+/// every reader.
+///
+/// Every case has a cache in a folder of its own, so a sweep runs here as the
+/// app runs it, with a complete answer too.
 @MainActor
-@Suite(.serialized)
-struct ImageCachePersistentTests {
+final class ImageCachePersistentTests {
+    private let folder: OwnFolder
+    private let cache: ImageCache
+
+    init() throws {
+        folder = try OwnFolder()
+        cache = ImageCache(root: folder.url)
+    }
+
+    deinit { folder.remove() }
+
     private func png(_ side: Int) -> Data {
         let renderer = UIGraphicsImageRenderer(size: CGSize(width: side, height: side))
         return renderer.pngData { ctx in
@@ -36,26 +46,66 @@ struct ImageCachePersistentTests {
     @Test("a persisted cover is found by the preview and full-image paths")
     func persistedCoverIsFoundByTheReadPaths() async {
         let url = coverURL(UUID().uuidString)
-        await ImageCache.shared.makePersistent(coverURL: url, data: png(64))
-        defer { ImageCache.shared.removePersistent(coverURL: url) }
-        #expect(await ImageCache.shared.thumbnail(for: url) != nil)
-        #expect(await ImageCache.shared.image(for: url) != nil)
+        await cache.makePersistent(coverURL: url, data: png(64))
+        #expect(await cache.thumbnail(for: url) != nil)
+        #expect(await cache.image(for: url) != nil)
     }
 
     @Test("an invalidation during the fetch keeps the old picture out of the persistent folder")
     func anInvalidationDuringTheFetchWritesNothing() async {
         let url = coverURL(UUID().uuidString)
-        defer { ImageCache.shared.removePersistent(coverURL: url) }
-        let startedAt = ImageCache.shared.invalidationCount(for: url)
-        ImageCache.shared.invalidate(url: url)
-        await ImageCache.shared.makePersistent(coverURL: url, data: png(64), startedAt: startedAt)
-        #expect(await ImageCache.shared.thumbnail(for: url) == nil, "the answer from before the invalidation was kept for good")
+        let startedAt = cache.invalidationCount(for: url)
+        cache.invalidate(url: url)
+        await cache.makePersistent(coverURL: url, data: png(64), startedAt: startedAt)
+        #expect(await cache.thumbnail(for: url) == nil, "the answer from before the invalidation was kept for good")
     }
 
-    @Test("the fetch of the persistent way hands its invalidation count to the write", .needsTheSources)
-    func thePersistentFetchHandsItsCount() throws {
-        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/ImageCache.swift"))
-        #expect(text.contains("await makePersistent(coverURL: coverURL, data: data, startedAt: startedAt)"))
+    /// The server answers only once the case lets it, so the invalidation
+    /// falls between the request and its answer.
+    @Test("the fetch of the persistent way keeps no answer to a request sent before an invalidation", arguments: [true, false])
+    func thePersistentFetchHandsItsCount(invalidated: Bool) async throws {
+        let picture = png(64)
+        let gate = DispatchSemaphore(value: 0)
+        let server = try await LoopbackServer.start { _ in
+            _ = gate.wait(timeout: .now() + 20)
+            return .answer(.file(picture, type: "image/png"))
+        }
+        defer { gate.signal(); server.stop() }
+        let url = server.url("/persist-\(UUID().uuidString).png")
+        let cache = cache
+        let kept = Task { await cache.makePersistent(coverURL: url) }
+        #expect(await eventually("the cover is asked for") { !server.requests.isEmpty })
+        if invalidated { cache.invalidate(url: url) }
+        gate.signal()
+        await kept.value
+        #expect(cache.testIsPersistent(url) == !invalidated,
+                "invalidated \(invalidated): the picture from before is kept, or a fresh one is not")
+    }
+
+    /// The cache file of a waiting address may be the picture from before
+    /// its invalidation: a download takes its cover from the server instead.
+    @Test("a download lifts no cache file of a waiting address; its cover comes from the server")
+    func persistingAWaitingAddressAsksTheServer() async throws {
+        let fresh = png(48)
+        let server = try await LoopbackServer.start { _ in .answer(.file(fresh, type: "image/png")) }
+        defer { server.stop() }
+        let url = server.url("/waiting-\(UUID().uuidString).png")
+        cache.invalidate(url: url)
+        await cache.testDiskSettled(url)
+        let stale = png(64)
+        #expect(cache.testPlaceInCache(stale, for: url), "the precondition: a stale file in the cache")
+        await cache.makePersistent(coverURL: url)
+        #expect(cache.testPersistentBytes(url) == fresh, "the kept cover is not the one the server gives now")
+    }
+
+    @Test("the sweep lifts no cache file of a waiting address, though a download names it")
+    func theSweepLiftsNoWaitingFile() async {
+        let url = coverURL(UUID().uuidString)
+        cache.invalidate(url: url)
+        await cache.testDiskSettled(url)
+        #expect(cache.testPlaceInCache(png(64), for: url), "the precondition: a stale file in the cache")
+        await cache.performMaintenance(activeCoverURLs: [url], knowsAll: true).value
+        #expect(!cache.testIsPersistent(url), "the picture from before the invalidation went up")
     }
 
     /// Red probe: a different name is NOT found. The preview path
@@ -63,10 +113,9 @@ struct ImageCachePersistentTests {
     @Test("a different name is not found")
     func aDifferentNameIsNotFound() async {
         let url = coverURL(UUID().uuidString)
-        await ImageCache.shared.makePersistent(coverURL: url, data: png(64))
-        defer { ImageCache.shared.removePersistent(coverURL: url) }
+        await cache.makePersistent(coverURL: url, data: png(64))
         let other = coverURL(UUID().uuidString)
-        #expect(await ImageCache.shared.thumbnail(for: other) == nil)
+        #expect(await cache.thumbnail(for: other) == nil)
     }
 
     /// After the download is removed the image stays readable: the copy
@@ -74,9 +123,9 @@ struct ImageCachePersistentTests {
     @Test("after removal the image stays readable from the cache")
     func unpersistedCoverStaysReadableFromTheCache() async {
         let url = coverURL(UUID().uuidString)
-        await ImageCache.shared.makePersistent(coverURL: url, data: png(64))
-        ImageCache.shared.removePersistent(coverURL: url)
-        #expect(await ImageCache.shared.thumbnail(for: url) != nil)
+        await cache.makePersistent(coverURL: url, data: png(64))
+        cache.removePersistent(coverURL: url)
+        #expect(await cache.thumbnail(for: url) != nil)
     }
 
     /// A Navidrome-shaped cover address, the id in the query.
@@ -105,14 +154,13 @@ struct ImageCachePersistentTests {
         let tag = UUID().uuidString
         let old = navidromeCover("old-\(tag)")
         let new = navidromeCover("new-\(tag)")
-        await ImageCache.shared.makePersistent(coverURL: old, data: png(64))
-        defer { ImageCache.shared.removePersistent(coverURL: new) }
-        #expect(ImageCache.shared.testIsPersistent(old), "the precondition: kept under the old address")
-        ImageCache.shared.renamePersistent(from: old, to: new)
-        await ImageCache.shared.testDiskSettled(new)
-        #expect(ImageCache.shared.testIsPersistent(new), "the cover stands under the new address")
-        #expect(!ImageCache.shared.testIsPersistent(old))
-        #expect(await ImageCache.shared.thumbnail(for: new) != nil, "the read paths find it under the new address")
+        await cache.makePersistent(coverURL: old, data: png(64))
+        #expect(cache.testIsPersistent(old), "the precondition: kept under the old address")
+        cache.renamePersistent(from: old, to: new)
+        await cache.testDiskSettled(new)
+        #expect(cache.testIsPersistent(new), "the cover stands under the new address")
+        #expect(!cache.testIsPersistent(old))
+        #expect(await cache.thumbnail(for: new) != nil, "the read paths find it under the new address")
     }
 
     /// A server picture of a download, kept, after the server moved to
@@ -123,10 +171,9 @@ struct ImageCachePersistentTests {
         let tag = UUID().uuidString.prefix(8)
         let before = URL(string: "https://music.example.lan/rest/getCoverArt.view?id=al-\(tag)&size=600&t=T1&s=S1")!
         let after = URL(string: "https://moved.invalid/navidrome/rest/getCoverArt.view?id=al-\(tag)&size=600&t=T2&s=S2")!
-        await ImageCache.shared.makePersistent(coverURL: before, data: png(64))
-        defer { ImageCache.shared.removePersistent(coverURL: after) }
-        #expect(ImageCache.shared.testIsPersistent(after), "the moved address names another file")
-        #expect(await ImageCache.shared.thumbnail(for: after) != nil, "the read did not find the kept cover")
+        await cache.makePersistent(coverURL: before, data: png(64))
+        #expect(cache.testIsPersistent(after), "the moved address names another file")
+        #expect(await cache.thumbnail(for: after) != nil, "the read did not find the kept cover")
     }
 
     /// A kept cover from before server pictures were named by their id
@@ -137,13 +184,12 @@ struct ImageCachePersistentTests {
         let tag = UUID().uuidString.prefix(8)
         let url = URL(string: "https://music.example.lan/rest/getCoverArt.view?id=al-\(tag)&size=600&t=T1&s=S1")!
         let byAddress = "music.example.lan__rest_getCoverArt.view_id=al-\(tag)_size=600"
-        #expect(ImageCache.shared.testPlacePersistent(png(64), named: byAddress), "the precondition: kept by address")
-        defer { ImageCache.shared.removePersistent(coverURL: url) }
-        #expect(!ImageCache.shared.testIsPersistent(url), "the precondition: not yet under the name by id")
-        #expect(await ImageCache.shared.thumbnail(for: url) != nil, "the kept cover was not read under its former name")
-        await ImageCache.shared.testMoveLegacyNames(activeCoverURLs: [url])
-        #expect(ImageCache.shared.testIsPersistent(url), "the sweep left it under the name by address")
-        #expect(!ImageCache.shared.testIsPersistent(named: byAddress))
+        #expect(cache.testPlacePersistent(png(64), named: byAddress), "the precondition: kept by address")
+        #expect(!cache.testIsPersistent(url), "the precondition: not yet under the name by id")
+        #expect(await cache.thumbnail(for: url) != nil, "the kept cover was not read under its former name")
+        await cache.performMaintenance(activeCoverURLs: [url], knowsAll: true).value
+        #expect(cache.testIsPersistent(url), "the sweep left it under the name by address")
+        #expect(!cache.testIsPersistent(named: byAddress))
     }
 
     /// The id move of a music server right after the update: the kept cover
@@ -154,12 +200,11 @@ struct ImageCachePersistentTests {
         let old = URL(string: "https://music.example.lan/rest/getCoverArt.view?id=old-\(tag)&size=600&t=T1")!
         let new = URL(string: "https://music.example.lan/rest/getCoverArt.view?id=new-\(tag)&size=600&t=T2")!
         let byAddress = "music.example.lan__rest_getCoverArt.view_id=old-\(tag)_size=600"
-        #expect(ImageCache.shared.testPlacePersistent(png(64), named: byAddress), "the precondition: kept by address")
-        defer { ImageCache.shared.removePersistent(coverURL: new) }
-        ImageCache.shared.renamePersistent(from: old, to: new)
-        await ImageCache.shared.testDiskSettled(new)
-        #expect(ImageCache.shared.testIsPersistent(new), "the cover did not take the new name")
-        #expect(!ImageCache.shared.testIsPersistent(named: byAddress))
+        #expect(cache.testPlacePersistent(png(64), named: byAddress), "the precondition: kept by address")
+        cache.renamePersistent(from: old, to: new)
+        await cache.testDiskSettled(new)
+        #expect(cache.testIsPersistent(new), "the cover did not take the new name")
+        #expect(!cache.testIsPersistent(named: byAddress))
     }
 
     /// Two servers of one kind after each other hand out the same id for
@@ -209,14 +254,23 @@ struct ImageCachePersistentTests {
         for url in stay { #expect(held(url), "the colors of \(url) went with the server") }
     }
 
-    @Test("clearing the covers of a kind clears their colors too", .needsTheSources)
-    func forgettingTheCoversOfAKindForgetsTheirColors() throws {
-        let file = try #require(ProjectFileIntegrityTests.sourceFiles().first { $0.lastPathComponent == "ImageCache.swift" })
-        let source = SyncContractFenceTests.stripped(try SourceTree.text(file))
-        let start = try #require(source.range(of: "func forgetCovers(of kind: ServerImageKind)"))
-        let end = try #require(source.range(of: "\n    }\n", range: start.upperBound..<source.endIndex))
-        #expect(source[start.upperBound..<end.lowerBound].contains("CoverColorLoader.forgetColors(of: kind)"),
-                "the colors of the kind stay when its covers go")
+    @Test("forgetting the covers of a kind takes their files and their colors, and leaves the other kinds and the kept covers")
+    func forgettingTheCoversOfAKindForgetsTheirColors() async {
+        let tag = UUID().uuidString.prefix(8)
+        let gone = URL(string: "https://gonic.example/rest/getCoverArt.view?id=al-\(tag)&size=600")!
+        let stays = URL(string: "https://jf.example/Items/al-\(tag)/Images/Primary?maxWidth=600")!
+        let kept = URL(string: "https://gonic.example/rest/getCoverArt.view?id=kept-\(tag)&size=600")!
+        for url in [gone, stays] {
+            #expect(cache.testPlaceInCache(png(8), for: url))
+            CoverColorLoader.colorCache[ImageCache.fileKey(for: url)] = (.red, .green, .blue)
+        }
+        defer { CoverColorLoader.colorCache[ImageCache.fileKey(for: stays)] = nil }
+        #expect(cache.testPlacePersistent(png(8), for: kept))
+        cache.forgetCovers(of: .subsonic)
+        #expect(CoverColorLoader.colorCache[ImageCache.fileKey(for: gone)] == nil, "the colors of the kind stay when its covers go")
+        #expect(CoverColorLoader.colorCache[ImageCache.fileKey(for: stays)] != nil, "the colors of another kind went too")
+        #expect(cache.testCacheBytes(gone) == nil && cache.testCacheBytes(stays) != nil)
+        #expect(cache.testIsPersistent(kept), "the cover of a download went with the server")
     }
 
     /// A kept cover an older build named with the key in it: the next sweep
@@ -228,15 +282,15 @@ struct ImageCachePersistentTests {
         let tag = UUID().uuidString.prefix(8)
         let url = URL(string: "https://nc.example.lan/rest/getCoverArt.view?apiKey=NEWKEY2&id=al-\(tag)&size=600")!
         let old = "nc.example.lan__rest_getCoverArt.view_apiKey=SECRETKEY1_id=al-\(tag)_size=600"
-        #expect(ImageCache.shared.testPlacePersistent(png(64), named: old), "the precondition: kept under the old name")
-        defer { ImageCache.shared.removePersistent(coverURL: url) }
-        #expect(!ImageCache.shared.testIsPersistent(url), "the precondition: not yet under today's name")
-        // An incomplete answer, so the pass demotes nothing of its neighbours.
-        await ImageCache.shared.performMaintenance(activeCoverURLs: [], knowsAll: false).value
-        #expect(ImageCache.shared.testIsPersistent(named: ImageCache.addressName(for: url)),
+        #expect(cache.testPlacePersistent(png(64), named: old), "the precondition: kept under the old name")
+        #expect(!cache.testIsPersistent(url), "the precondition: not yet under today's name")
+        // An incomplete answer leaves the cover at the name by address; a
+        // complete one would move it on to the name by image.
+        await cache.performMaintenance(activeCoverURLs: [], knowsAll: false).value
+        #expect(cache.testIsPersistent(named: ImageCache.addressName(for: url)),
                 "the cover stands kept under the name without the key")
-        #expect(!ImageCache.shared.testIsPersistent(named: old), "no name carries the key any more")
-        #expect(await ImageCache.shared.thumbnail(for: url) != nil, "the read does not find it under its former name")
+        #expect(!cache.testIsPersistent(named: old), "no name carries the key any more")
+        #expect(await cache.thumbnail(for: url) != nil, "the read does not find it under its former name")
     }
 
     /// The kept cover of a downloaded episode with a foreign cover address
@@ -248,23 +302,18 @@ struct ImageCachePersistentTests {
         let tag = UUID().uuidString.prefix(8)
         let url = URL(string: "https://www.omnycontent.com/d/programs/\(tag)/image.jpg?t=1700000001&size=3000")!
         let old = ImageCache.legacyName(for: url)
-        #expect(old != ImageCache.shared.testKey(for: url), "the precondition: the earlier rule gave another name")
-        #expect(ImageCache.shared.testPlacePersistent(png(64), named: old), "the precondition: kept under the old name")
-        defer { ImageCache.shared.removePersistent(coverURL: url) }
+        #expect(old != cache.testKey(for: url), "the precondition: the earlier rule gave another name")
+        #expect(cache.testPlacePersistent(png(64), named: old), "the precondition: kept under the old name")
         let today = URL(string: "https://www.omnycontent.com/d/programs/\(tag)/other.jpg?t=1700000002")!
-        #expect(ImageCache.shared.testPlacePersistent(png(64), for: today), "the precondition: a foreign name of today with t")
-        defer { ImageCache.shared.removePersistent(coverURL: today) }
-        // An incomplete answer moves nothing and demotes nothing of the
-        // neighbours; the first step still runs and must leave `today` alone.
-        await ImageCache.shared.performMaintenance(activeCoverURLs: [url], knowsAll: false).value
-        #expect(ImageCache.shared.testIsPersistent(named: old), "an incomplete pass moved a name")
-        #expect(ImageCache.shared.testIsPersistent(today), "a foreign name of today lost its t")
-        // The move of a complete pass. `today` is not active: the move would
-        // otherwise hand a name that the first step wrongly shortened back
-        // to it, and hide that step.
-        await ImageCache.shared.testMoveLegacyNames(activeCoverURLs: [url])
-        #expect(ImageCache.shared.testIsPersistent(url), "the kept foreign cover is not under today's name")
-        #expect(!ImageCache.shared.testIsPersistent(named: old), "the old name stayed")
+        #expect(cache.testPlacePersistent(png(64), for: today), "the precondition: a foreign name of today with t")
+        // An incomplete answer moves nothing; the first step still runs and
+        // must leave `today` alone.
+        await cache.performMaintenance(activeCoverURLs: [url], knowsAll: false).value
+        #expect(cache.testIsPersistent(named: old), "an incomplete pass moved a name")
+        #expect(cache.testIsPersistent(today), "a foreign name of today lost its t")
+        await cache.performMaintenance(activeCoverURLs: [url], knowsAll: true).value
+        #expect(cache.testIsPersistent(url), "the kept foreign cover is not under today's name")
+        #expect(!cache.testIsPersistent(named: old), "the old name stayed")
     }
 
     /// Episode A has its own picture with a `t`, episode B of the same show
@@ -276,24 +325,20 @@ struct ImageCachePersistentTests {
         let tag = UUID().uuidString.prefix(8)
         let episodeA = URL(string: "https://cdn.example.org/\(tag)/x.jpg?t=2")!
         let episodeB = URL(string: "https://cdn.example.org/\(tag)/x.jpg")!
-        #expect(ImageCache.legacyName(for: episodeA) == ImageCache.shared.testKey(for: episodeB),
+        #expect(ImageCache.legacyName(for: episodeA) == cache.testKey(for: episodeB),
                 "the precondition: A's old name is B's name of today")
         let bytesB = png(48)
-        #expect(ImageCache.shared.testPlacePersistent(bytesB, for: episodeB), "the precondition: B's cover is kept")
-        defer {
-            ImageCache.shared.removePersistent(coverURL: episodeA)
-            ImageCache.shared.removePersistent(coverURL: episodeB)
-        }
+        #expect(cache.testPlacePersistent(bytesB, for: episodeB), "the precondition: B's cover is kept")
         // The move of a complete pass.
-        await ImageCache.shared.testMoveLegacyNames(activeCoverURLs: [episodeA, episodeB])
-        #expect(ImageCache.shared.testPersistentBytes(episodeB) == bytesB, "B lost its kept cover")
-        #expect(ImageCache.shared.testPersistentBytes(episodeA) == nil, "A carries B's picture")
+        await cache.performMaintenance(activeCoverURLs: [episodeA, episodeB], knowsAll: true).value
+        #expect(cache.testPersistentBytes(episodeB) == bytesB, "B lost its kept cover")
+        #expect(cache.testPersistentBytes(episodeA) == nil, "A carries B's picture")
         // A already kept: the move would have deleted B's file.
         let bytesA = png(64)
-        #expect(ImageCache.shared.testPlacePersistent(bytesA, for: episodeA))
-        await ImageCache.shared.testMoveLegacyNames(activeCoverURLs: [episodeA, episodeB])
-        #expect(ImageCache.shared.testPersistentBytes(episodeB) == bytesB, "B's cover was deleted")
-        #expect(ImageCache.shared.testPersistentBytes(episodeA) == bytesA)
+        #expect(cache.testPlacePersistent(bytesA, for: episodeA))
+        await cache.performMaintenance(activeCoverURLs: [episodeA, episodeB], knowsAll: true).value
+        #expect(cache.testPersistentBytes(episodeB) == bytesB, "B's cover was deleted")
+        #expect(cache.testPersistentBytes(episodeA) == bytesA)
     }
 
     /// Two active sizes of one picture share the earlier rule's name: which
@@ -305,19 +350,14 @@ struct ImageCachePersistentTests {
         let large = URL(string: "https://cdn.example.org/\(tag)/y.jpg?s=1400")!
         let old = ImageCache.legacyName(for: small)
         #expect(old == ImageCache.legacyName(for: large), "the precondition: one old name")
-        #expect(ImageCache.shared.testKey(for: small) != ImageCache.shared.testKey(for: large),
+        #expect(cache.testKey(for: small) != cache.testKey(for: large),
                 "the precondition: two names of today")
-        let moves = ImageCache.legacyMoves(for: [small, large], knowsAll: true) { ImageCache.shared.testKey(for: $0) }
+        let moves = ImageCache.legacyMoves(for: [small, large], knowsAll: true) { cache.testKey(for: $0) }
         #expect(moves[old] == nil, "an ambiguous old name moves: \(moves)")
-        #expect(ImageCache.shared.testPlacePersistent(png(48), named: old), "the precondition: kept under the old name")
-        defer {
-            ImageCache.shared.removePersistent(coverURL: small)
-            ImageCache.shared.removePersistent(coverURL: large)
-            ImageCache.shared.testRemovePersistent(named: old)
-        }
-        await ImageCache.shared.testMoveLegacyNames(activeCoverURLs: [small, large])
-        #expect(ImageCache.shared.testPersistentBytes(small) == nil, "the small size inherited")
-        #expect(ImageCache.shared.testPersistentBytes(large) == nil, "the large size inherited")
+        #expect(cache.testPlacePersistent(png(48), named: old), "the precondition: kept under the old name")
+        await cache.performMaintenance(activeCoverURLs: [small, large], knowsAll: true).value
+        #expect(cache.testPersistentBytes(small) == nil, "the small size inherited")
+        #expect(cache.testPersistentBytes(large) == nil, "the large size inherited")
     }
 
     /// A kept cover whose address this pass could not build (a download of
@@ -329,20 +369,16 @@ struct ImageCachePersistentTests {
         let tag = UUID().uuidString.prefix(8)
         let neighbour = URL(string: "https://cdn.example.org/\(tag)/z.jpg?t=7")!
         let unresolved = URL(string: "https://cdn.example.org/\(tag)/z.jpg")!
-        #expect(ImageCache.legacyName(for: neighbour) == ImageCache.shared.testKey(for: unresolved),
+        #expect(ImageCache.legacyName(for: neighbour) == cache.testKey(for: unresolved),
                 "the precondition: the neighbour's old name is the unresolved cover's name")
-        #expect(!ImageCache.legacyMoves(for: [neighbour], knowsAll: true) { ImageCache.shared.testKey(for: $0) }.isEmpty,
+        #expect(!ImageCache.legacyMoves(for: [neighbour], knowsAll: true) { self.cache.testKey(for: $0) }.isEmpty,
                 "the precondition: a complete pass with this list would move it")
         let bytes = png(48)
-        #expect(ImageCache.shared.testPlacePersistent(bytes, for: unresolved), "the precondition: the cover is kept")
-        defer {
-            ImageCache.shared.removePersistent(coverURL: unresolved)
-            ImageCache.shared.removePersistent(coverURL: neighbour)
-        }
-        await ImageCache.shared.performMaintenance(activeCoverURLs: [neighbour], knowsAll: false).value
-        #expect(ImageCache.shared.testPersistentBytes(unresolved) == bytes, "the unresolved cover was moved away")
-        #expect(ImageCache.shared.testPersistentBytes(neighbour) == nil, "the neighbour carries the unresolved cover")
-        #expect(ImageCache.legacyMoves(for: [neighbour], knowsAll: false) { ImageCache.shared.testKey(for: $0) }.isEmpty)
+        #expect(cache.testPlacePersistent(bytes, for: unresolved), "the precondition: the cover is kept")
+        await cache.performMaintenance(activeCoverURLs: [neighbour], knowsAll: false).value
+        #expect(cache.testPersistentBytes(unresolved) == bytes, "the unresolved cover was moved away")
+        #expect(cache.testPersistentBytes(neighbour) == nil, "the neighbour carries the unresolved cover")
+        #expect(ImageCache.legacyMoves(for: [neighbour], knowsAll: false) { self.cache.testKey(for: $0) }.isEmpty)
     }
 
     /// A cover an earlier sweep already demoted stands in the cache under the
@@ -352,12 +388,11 @@ struct ImageCachePersistentTests {
         let tag = UUID().uuidString
         let old = navidromeCover("demoted-old-\(tag)")
         let new = navidromeCover("demoted-new-\(tag)")
-        #expect(ImageCache.shared.testPlaceInCache(png(64), for: old), "the precondition: the cover stands in the cache")
-        defer { ImageCache.shared.removePersistent(coverURL: new) }
-        #expect(!ImageCache.shared.testIsPersistent(old))
-        ImageCache.shared.renamePersistent(from: old, to: new)
-        await ImageCache.shared.testDiskSettled(new)
-        #expect(ImageCache.shared.testIsPersistent(new), "the demoted cover went up under the new address")
+        #expect(cache.testPlaceInCache(png(64), for: old), "the precondition: the cover stands in the cache")
+        #expect(!cache.testIsPersistent(old))
+        cache.renamePersistent(from: old, to: new)
+        await cache.testDiskSettled(new)
+        #expect(cache.testIsPersistent(new), "the demoted cover went up under the new address")
     }
 
     /// A cover that was demoted once (the sweep ran before the download
@@ -365,13 +400,10 @@ struct ImageCachePersistentTests {
     @Test("an active cover that stands only in the cache is protected again by the next sweep run")
     func theSweepPromotesAnActiveCover() async throws {
         let url = navidromeCover("active-\(UUID().uuidString)")
-        #expect(ImageCache.shared.testPlaceInCache(png(64), for: url), "the precondition: the cover stands in the cache")
-        defer { ImageCache.shared.removePersistent(coverURL: url) }
-        #expect(!ImageCache.shared.testIsPersistent(url))
-        // An incomplete answer, so the pass lifts and leaves every
-        // neighbour's persistent cover where it is.
-        await ImageCache.shared.performMaintenance(activeCoverURLs: [url], knowsAll: false).value
-        #expect(ImageCache.shared.testIsPersistent(url), "the active cover went up into the persistent tier")
+        #expect(cache.testPlaceInCache(png(64), for: url), "the precondition: the cover stands in the cache")
+        #expect(!cache.testIsPersistent(url))
+        await cache.performMaintenance(activeCoverURLs: [url], knowsAll: true).value
+        #expect(cache.testIsPersistent(url), "the active cover went up into the persistent tier")
     }
 
     /// A cover demoted by an earlier sweep keeps its old moment; the TTL
@@ -380,11 +412,10 @@ struct ImageCachePersistentTests {
     func anOldDemotedCoverGoesUpBeforeTheTTL() async {
         let url = navidromeCover("old-active-\(UUID().uuidString)")
         let monthAgo = Date().addingTimeInterval(-31 * 86_400)
-        #expect(ImageCache.shared.testPlaceInCache(png(64), for: url, modified: monthAgo),
+        #expect(cache.testPlaceInCache(png(64), for: url, modified: monthAgo),
                 "the precondition: a cover older than the TTL stands in the cache")
-        defer { ImageCache.shared.removePersistent(coverURL: url) }
-        await ImageCache.shared.performMaintenance(activeCoverURLs: [url], knowsAll: false).value
-        #expect(ImageCache.shared.testIsPersistent(url), "the active cover went up instead of being deleted")
+        await cache.performMaintenance(activeCoverURLs: [url], knowsAll: false).value
+        #expect(cache.testIsPersistent(url), "the active cover went up instead of being deleted")
     }
 
     /// A pass that cannot name every download's cover (the scan is not done,
@@ -392,10 +423,12 @@ struct ImageCachePersistentTests {
     @Test("a sweep run without a complete answer leaves a protected cover in place")
     func anIncompleteAnswerDemotesNothing() async {
         let url = navidromeCover("unnamed-\(UUID().uuidString)")
-        #expect(ImageCache.shared.testPlacePersistent(png(64), for: url), "the precondition: a persistent cover")
-        defer { ImageCache.shared.removePersistent(coverURL: url) }
-        await ImageCache.shared.performMaintenance(activeCoverURLs: [], knowsAll: false).value
-        #expect(ImageCache.shared.testIsPersistent(url), "the cover nobody could name stays protected")
+        #expect(cache.testPlacePersistent(png(64), for: url), "the precondition: a persistent cover")
+        await cache.performMaintenance(activeCoverURLs: [], knowsAll: false).value
+        #expect(cache.testIsPersistent(url), "the cover nobody could name stays protected")
+        // The control: a complete answer that does not name it demotes it.
+        await cache.performMaintenance(activeCoverURLs: [], knowsAll: true).value
+        #expect(!cache.testIsPersistent(url) && cache.testCacheBytes(url) != nil, "an orphan stayed up after a complete answer")
     }
 
     /// The active covers come after the downloads' scan, and a download
@@ -448,51 +481,6 @@ struct ImageCachePersistentTests {
                                     database: MaerDatabase(path: bookOnly.appendingPathComponent("maer.sqlite").path))
         let booksAnswer = await books.activeCovers(address: address, largeAddress: { _ in nil }, idMovePending: { true })
         #expect(!booksAnswer.movePending && booksAnswer.knowsAll, "a book does not wait on Navidrome's move")
-    }
-
-    /// The sweeps of these witnesses run over the one shared cache, beside
-    /// the fixed covers of their neighbours. None of them may demote or drop:
-    /// every sweep of the shared cache in the tests runs with an incomplete
-    /// answer (the form chosen instead of a folder of its own, which the
-    /// singleton has no seam for). A complete one would move the
-    /// neighbours' covers in a serialized suite's order.
-    /// A sweep is incomplete when it says `knowsAll: false`, or when it
-    /// passes an answer's `knowsAll` that the lines just above assert false.
-    nonisolated static func sweepIsIncomplete(_ sweep: String, before: ArraySlice<String>) -> Bool {
-        if sweep.contains("knowsAll: false") { return true }
-        guard let range = sweep.range(of: #"knowsAll: (\w+)\.knowsAll"#, options: .regularExpression) else { return false }
-        let name = sweep[range].dropFirst("knowsAll: ".count).dropLast(".knowsAll".count)
-        return before.contains { $0.contains("#expect(!\(name).knowsAll") }
-    }
-
-    @Test("no witness sweeps the shared cache with a complete answer", .needsTheSources)
-    func noWitnessSweepsTheSharedCacheWithACompleteAnswer() throws {
-        let tests = SourceTree.root.appendingPathComponent("MaerTests")
-        var sweeps = 0
-        var complete: [String] = []
-        // Every call, with or without `await`: the sweep returns a task and
-        // discards it quietly, so `_ = …` or a bare call sweeps just the same.
-        // The name is joined here so this line does not count itself.
-        let call = "ImageCache.shared." + "performMaintenance("
-        for url in SourceTree.files(under: tests) where url.pathExtension == "swift" {
-            let lines = SyncContractFenceTests.stripped(try SourceTree.text(url))
-                .split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-            for (index, line) in lines.enumerated() {
-                let code = line.trimmingCharacters(in: .whitespaces)
-                guard code.contains(call) else { continue }
-                sweeps += 1
-                if Self.sweepIsIncomplete(code, before: lines[max(0, index - 6)..<index]) { continue }
-                complete.append("\(url.lastPathComponent): \(code)")
-            }
-        }
-        // Exact, not a floor: a new sweep names itself here, and a lost one
-        // is a witness that stopped sweeping.
-        #expect(sweeps == 9, "the fence counts \(sweeps) sweeps of the shared cache, the stock is 9")
-        #expect(complete.isEmpty, "a sweep of the shared cache that may demote the neighbours: \(complete)")
-        // Calibration: the asserted form passes, an unasserted one does not.
-        #expect(Self.sweepIsIncomplete("x(knowsAll: w.knowsAll)", before: ["#expect(!w.knowsAll)"]))
-        #expect(!Self.sweepIsIncomplete("x(knowsAll: w.knowsAll)", before: ["let w = y"]))
-        #expect(!Self.sweepIsIncomplete("x(knowsAll: true)", before: []))
     }
 
     /// One pass between the folders counts all four directions, a removal
@@ -587,20 +575,19 @@ struct ImageCachePersistentTests {
         let tag = UUID().uuidString
         let old = navidromeCover("old-\(tag)")
         let new = navidromeCover("new-\(tag)")
-        #expect(ImageCache.shared.testPlacePersistent(png(64), for: old), "the precondition: kept under the old form")
-        defer { ImageCache.shared.removePersistent(coverURL: new); ImageCache.shared.removePersistent(coverURL: old) }
+        #expect(cache.testPlacePersistent(png(64), for: old), "the precondition: kept under the old form")
 
         let window = DownloadManager.ActiveCovers(urls: [new], unresolved: 0, movePending: true)
         #expect(!window.knowsAll)
         // The rule over names: kept under the old form, active by the new.
         #expect(ImageCache.tierMoves(persistent: ["old"], cache: [], active: ["new"], knowsAll: true) == [.demote("old")],
                 "the danger: a complete answer by the new form would demote the kept cover")
-        await ImageCache.shared.performMaintenance(activeCoverURLs: window.urls, knowsAll: window.knowsAll).value
-        #expect(ImageCache.shared.testIsPersistent(old), "the sweep in the window demoted nothing")
+        await cache.performMaintenance(activeCoverURLs: window.urls, knowsAll: window.knowsAll).value
+        #expect(cache.testIsPersistent(old), "the sweep in the window demoted nothing")
 
-        ImageCache.shared.renamePersistent(from: old, to: new)
-        await ImageCache.shared.testDiskSettled(new)
-        #expect(ImageCache.shared.testIsPersistent(new), "after the move the cover stands under the new form")
+        cache.renamePersistent(from: old, to: new)
+        await cache.testDiskSettled(new)
+        #expect(cache.testIsPersistent(new), "after the move the cover stands under the new form")
         #expect(ImageCache.tierMoves(persistent: ["new"], cache: [], active: ["new"], knowsAll: true).isEmpty,
                 "and a complete answer keeps it there")
     }
@@ -623,28 +610,27 @@ struct ImageCachePersistentTests {
     /// What the network gate of an address asks first: the purgeable tier
     /// alone while the address waits (`allowKept: false`).
     private func gate(_ url: URL) async -> UIImage? {
-        await ImageCache.shared.thumbnail(for: url, maxPixelSize: 64, allowKept: false)
+        await cache.thumbnail(for: url, maxPixelSize: 64, allowKept: false)
     }
 
     /// A kept cover, then an invalidation: the address waits, and its gate
     /// finds nothing, so it asks the server.
     private func keptAndWaiting(_ url: URL) async {
-        await ImageCache.shared.makePersistent(coverURL: url, data: png(64))
-        ImageCache.shared.invalidate(url: url)
-        await ImageCache.shared.testDiskSettled(url)
+        await cache.makePersistent(coverURL: url, data: png(64))
+        cache.invalidate(url: url)
+        await cache.testDiskSettled(url)
     }
 
     @Test("removing a download does not put the protected cover of a waiting address where the network gate reads")
     func removingADownloadKeepsAWaitingCopyFromTheGate() async {
         let url = coverURL(UUID().uuidString)
         await keptAndWaiting(url)
-        defer { ImageCache.shared.testRemovePersistent(named: ImageCache.shared.testKey(for: url)) }
-        #expect(ImageCache.shared.testIsRefreshing(url), "the precondition: the address waits")
+        #expect(cache.testIsRefreshing(url), "the precondition: the address waits")
         #expect(await gate(url) == nil, "the precondition: the gate finds nothing and asks the server")
-        ImageCache.shared.removePersistent(coverURL: url)
+        cache.removePersistent(coverURL: url)
         #expect(await gate(url) == nil, "the gate answers with the picture from before the invalidation")
-        #expect(ImageCache.shared.testCacheBytes(url) == nil)
-        #expect(await ImageCache.shared.thumbnail(for: url, maxPixelSize: 64) != nil, "every other reader still finds the kept copy")
+        #expect(cache.testCacheBytes(url) == nil)
+        #expect(await cache.thumbnail(for: url, maxPixelSize: 64) != nil, "every other reader still finds the kept copy")
     }
 
     @Test("the protected cover of a waiting address moves along, and the new address waits: the network gate finds nothing")
@@ -653,29 +639,27 @@ struct ImageCachePersistentTests {
         let old = navidromeCover("old-\(tag)")
         let new = navidromeCover("new-\(tag)")
         await keptAndWaiting(old)
-        defer { ImageCache.shared.testRemovePersistent(named: ImageCache.shared.testKey(for: new)) }
         #expect(await gate(new) == nil, "the precondition: nothing stands under the new address")
-        ImageCache.shared.renamePersistent(from: old, to: new)
-        await ImageCache.shared.testDiskSettled(new)
-        #expect(ImageCache.shared.testIsPersistent(new), "the kept copy follows the download")
-        #expect(ImageCache.shared.testIsRefreshing(new), "the new address waits like the old one")
+        cache.renamePersistent(from: old, to: new)
+        await cache.testDiskSettled(new)
+        #expect(cache.testIsPersistent(new), "the kept copy follows the download")
+        #expect(cache.testIsRefreshing(new), "the new address waits like the old one")
         #expect(await gate(new) == nil, "the gate of the new address answers with the picture from before the invalidation")
-        #expect(await ImageCache.shared.thumbnail(for: new, maxPixelSize: 64) != nil, "every other reader finds the kept copy")
+        #expect(await cache.thumbnail(for: new, maxPixelSize: 64) != nil, "every other reader finds the kept copy")
     }
 
     @Test("the sweep run does not demote the protected cover of a waiting address; one that does not wait, it does")
     func theSweepKeepsAWaitingCopyUp() async {
         let url = coverURL(UUID().uuidString)
         await keptAndWaiting(url)
-        defer { ImageCache.shared.testRemovePersistent(named: ImageCache.shared.testKey(for: url)) }
-        await ImageCache.shared.testApplyTierMoves([.demote(ImageCache.shared.testKey(for: url))])
-        #expect(ImageCache.shared.testIsPersistent(url), "the kept copy of a waiting address went down")
+        await cache.performMaintenance(activeCoverURLs: [], knowsAll: true).value
+        #expect(cache.testIsPersistent(url), "the kept copy of a waiting address went down")
         #expect(await gate(url) == nil, "the gate answers with the picture from before the invalidation")
 
         let other = coverURL(UUID().uuidString)
-        await ImageCache.shared.makePersistent(coverURL: other, data: png(64))
-        await ImageCache.shared.testApplyTierMoves([.demote(ImageCache.shared.testKey(for: other))])
-        #expect(!ImageCache.shared.testIsPersistent(other) && ImageCache.shared.testCacheBytes(other) != nil,
+        await cache.makePersistent(coverURL: other, data: png(64))
+        await cache.performMaintenance(activeCoverURLs: [], knowsAll: true).value
+        #expect(!cache.testIsPersistent(other) && cache.testCacheBytes(other) != nil,
                 "the control: a copy that does not wait goes down")
     }
 
@@ -685,17 +669,17 @@ struct ImageCachePersistentTests {
         let url = URL(string: "https://www.omnycontent.com/d/programs/\(tag)/image.jpg?t=1700000001&size=3000")!
         let free = URL(string: "https://www.omnycontent.com/d/programs/\(tag)/free.jpg?t=1700000003&size=3000")!
         for each in [url, free] {
-            #expect(ImageCache.legacyName(for: each) != ImageCache.shared.testKey(for: each), "the precondition: an earlier name")
-            #expect(ImageCache.shared.testPlaceInCache(png(64), named: ImageCache.legacyName(for: each)))
+            #expect(ImageCache.legacyName(for: each) != cache.testKey(for: each), "the precondition: an earlier name")
+            #expect(cache.testPlaceInCache(png(64), named: ImageCache.legacyName(for: each)))
         }
-        ImageCache.shared.invalidate(url: url)
-        await ImageCache.shared.testDiskSettled(url)
-        await ImageCache.shared.testMoveLegacyNames(activeCoverURLs: [url, free])
+        cache.invalidate(url: url)
+        await cache.testDiskSettled(url)
+        await cache.performMaintenance(activeCoverURLs: [url, free], knowsAll: true).value
         // At the place, not at the gate: the clearing after the step would
         // make the gate empty too, so the gate alone could not tell which
         // rule held.
-        #expect(ImageCache.shared.testIsInCache(named: ImageCache.legacyName(for: url)), "the old name moved")
-        #expect(!ImageCache.shared.testIsInCache(named: ImageCache.shared.testKey(for: url)),
+        #expect(cache.testIsInCache(named: ImageCache.legacyName(for: url)), "the old name moved")
+        #expect(!cache.testIsInCache(named: cache.testKey(for: url)),
                 "the old bytes landed under the name of a waiting address")
         #expect(await gate(free) != nil, "the control: an old name moves where no address waits")
     }
@@ -713,19 +697,15 @@ struct ImageCachePersistentTests {
         let new = navidromeCover("new-\(tag)")
         await keptAndWaiting(old)
         let fresh = png(32)
-        #expect(ImageCache.shared.testPlaceInCache(fresh, for: new), "the precondition: fresh bytes under the new name")
-        defer {
-            ImageCache.shared.testRemovePersistent(named: ImageCache.shared.testKey(for: new))
-            ImageCache.shared.testRemovePersistent(named: ImageCache.shared.testKey(for: old))
-        }
-        ImageCache.shared.renamePersistent(from: old, to: new)
-        await ImageCache.shared.testDiskSettled(new)
-        #expect(ImageCache.shared.testPersistentBytes(new) == fresh,
+        #expect(cache.testPlaceInCache(fresh, for: new), "the precondition: fresh bytes under the new name")
+        cache.renamePersistent(from: old, to: new)
+        await cache.testDiskSettled(new)
+        #expect(cache.testPersistentBytes(new) == fresh,
                 "the fresh bytes did not go up, or the copy from before the invalidation took the new name")
-        #expect(ImageCache.shared.testCacheBytes(new) == nil, "the fresh bytes stand twice")
-        #expect(!ImageCache.shared.testIsRefreshing(new), "the new address waits although fresh bytes stand")
+        #expect(cache.testCacheBytes(new) == nil, "the fresh bytes stand twice")
+        #expect(!cache.testIsRefreshing(new), "the new address waits although fresh bytes stand")
         #expect(await gate(new) != nil, "the network gate of the new address finds no picture")
-        #expect(!ImageCache.shared.testIsPersistent(old), "the carried copy stayed under the old name")
+        #expect(!cache.testIsPersistent(old), "the carried copy stayed under the old name")
     }
 
     /// An invalidation during step 0: the waiting names as the step began do
@@ -737,15 +717,15 @@ struct ImageCachePersistentTests {
         let tag = UUID().uuidString.prefix(8)
         let url = URL(string: "https://www.omnycontent.com/d/programs/\(tag)/late.jpg?t=1700000005&size=3000")!
         let old = ImageCache.legacyName(for: url)
-        #expect(old != ImageCache.shared.testKey(for: url), "the precondition: an earlier name")
-        #expect(ImageCache.shared.testPlaceInCache(png(64), named: old), "the precondition: the old name in the cache")
-        ImageCache.shared.invalidate(url: url)
-        await ImageCache.shared.testDiskSettled(url)
+        #expect(old != cache.testKey(for: url), "the precondition: an earlier name")
+        #expect(cache.testPlaceInCache(png(64), named: old), "the precondition: the old name in the cache")
+        cache.invalidate(url: url)
+        await cache.testDiskSettled(url)
         // As the step began, the address did not wait yet.
-        await ImageCache.shared.testMoveLegacyNames(activeCoverURLs: [url], waitingAtStart: [])
-        await ImageCache.shared.testDiskSettled(url)
-        #expect(!ImageCache.shared.testIsInCache(named: old), "the precondition: the step moved the old name")
-        #expect(ImageCache.shared.testCacheBytes(url) == nil, "the file the step put under the waiting name stayed")
+        await cache.testMoveLegacyNames(activeCoverURLs: [url], waitingAtStart: [])
+        await cache.testDiskSettled(url)
+        #expect(!cache.testIsInCache(named: old), "the precondition: the step moved the old name")
+        #expect(cache.testCacheBytes(url) == nil, "the file the step put under the waiting name stayed")
         #expect(await gate(url) == nil, "the gate answers instead of the network")
     }
 
@@ -755,119 +735,72 @@ struct ImageCachePersistentTests {
     @Test("a file under a waiting name that step 0 did not put there is left in place by the sweep run")
     func theSweepLeavesAFileItDidNotPlace() async {
         let url = coverURL(UUID().uuidString)
-        ImageCache.shared.invalidate(url: url)
-        await ImageCache.shared.testDiskSettled(url)
-        #expect(ImageCache.shared.testIsRefreshing(url), "the precondition: the address waits")
+        cache.invalidate(url: url)
+        await cache.testDiskSettled(url)
+        #expect(cache.testIsRefreshing(url), "the precondition: the address waits")
         let fresh = png(48)
-        #expect(ImageCache.shared.testPlaceInCache(fresh, for: url), "the precondition: bytes under the waiting name")
-        await ImageCache.shared.testMoveLegacyNames(activeCoverURLs: [url], waitingAtStart: [])
-        await ImageCache.shared.testDiskSettled(url)
-        #expect(ImageCache.shared.testCacheBytes(url) == fresh, "step 0 cleared a file it did not place")
+        #expect(cache.testPlaceInCache(fresh, for: url), "the precondition: bytes under the waiting name")
+        await cache.testMoveLegacyNames(activeCoverURLs: [url], waitingAtStart: [])
+        await cache.testDiskSettled(url)
+        #expect(cache.testCacheBytes(url) == fresh, "step 0 cleared a file it did not place")
     }
 
     @Test("the sweep run leaves the protected version of a waiting address in place, even if the cache holds the same name")
     func theSweepDropsNoWaitingCopy() async {
         let url = coverURL(UUID().uuidString)
         await keptAndWaiting(url)
-        defer { ImageCache.shared.testRemovePersistent(named: ImageCache.shared.testKey(for: url)) }
-        #expect(ImageCache.shared.testPlaceInCache(png(64), for: url), "the precondition: the cache holds the same name")
-        await ImageCache.shared.testApplyTierMoves([.drop(ImageCache.shared.testKey(for: url))])
-        #expect(ImageCache.shared.testIsPersistent(url), "the kept copy of a waiting address was dropped")
+        #expect(cache.testPlaceInCache(png(64), for: url), "the precondition: the cache holds the same name")
+        await cache.performMaintenance(activeCoverURLs: [], knowsAll: true).value
+        #expect(cache.testIsPersistent(url), "the kept copy of a waiting address was dropped")
     }
 
-    /// The `.moveItem(` sites in the cover cache, counted: a new one has to
-    /// answer whether it puts bytes of a waiting address under a name the
-    /// network gate answers (makePersistent, removePersistent,
-    /// renamePersistent twice: the kept copy and the fresh file of a new
-    /// address that does not wait, the renames of step 0, up and down in
-    /// the sweep).
-    /// What the count does not see: the writers of fresh bytes (`write(to:)`,
-    /// `copyItem` with `replaceItemAt`), which lay down a loaded picture.
-    @Test("every moveItem site in the cover cache is in the stock", .needsTheSources)
-    func everyMoveInTheCoverCacheIsCounted() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/ImageCache.swift"), encoding: .utf8))
-        // With the dot: `removeItem(` holds `moveItem(` as well.
-        #expect(ConcurrencyFenceTests.sites(of: ".moveItem(", in: code) == 7,
-                "a move came or went; ask it the question of the gate of a waiting address, then set the count")
+    /// The disk chain of the address is held while the step runs: what the
+    /// clearing does to a file happens in the chain, so nothing happens yet.
+    @Test("the clearing after step 0 touches its file in the disk chain, not on the main actor")
+    func theSweepAsksNoFileOnTheMainActor() async {
+        let tag = UUID().uuidString.prefix(8)
+        let url = URL(string: "https://www.omnycontent.com/d/programs/\(tag)/held.jpg?t=1700000006&size=3000")!
+        #expect(cache.testPlaceInCache(png(64), named: ImageCache.legacyName(for: url)))
+        cache.invalidate(url: url)
+        await cache.testDiskSettled(url)
+        let release = cache.testHoldDisk(url)
+        await cache.testMoveLegacyNames(activeCoverURLs: [url], waitingAtStart: [])
+        #expect(cache.testCacheBytes(url) != nil, "the clearing did not wait for the disk work of the address")
+        release()
+        await cache.testDiskSettled(url)
+        #expect(cache.testCacheBytes(url) == nil, "the file under the waiting name stayed")
     }
 
-    /// Rule 5 in the sweep, which came back twice: on the main actor the
-    /// clearing after step 0 asks the set of waiting names only, and no hop
-    /// of `renameStep` onto the main actor asks a file; files are asked in
-    /// the disk chain (`onDisk`) and in the step itself, off the main actor.
-    @Test("Rule 5 in the sweep run: the clearing after step 0 asks no file on the main thread", .needsTheSources)
-    func theSweepAsksNoFileOnTheMainActor() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/ImageCache.swift"), encoding: .utf8))
-        let clearing = try #require(functionBody(of: "private func clearWaitingFromCache(names: [String])", in: code))
-        #expect(!Self.withoutDiskChain(clearing).contains("FileManager"),
-                "the clearing asks a file on the main actor; ask it in onDisk")
-        let step = try #require(functionBody(of: "nonisolated func renameStep(", in: code))
-        let hops = Self.blocks(after: "MainActor.run", in: step)
-        #expect(hops.count == 2, "the hops of the step onto the main actor came or went: \(hops.count)")
-        #expect(!hops.contains { $0.contains("FileManager") }, "a hop of the step asks a file on the main actor")
-        // Calibration, both ways: a file asked on the main actor is seen, one
-        // asked in the disk chain is not, and a hop's block is read whole.
-        #expect(Self.withoutDiskChain("for n in names { FileManager.default.fileExists(atPath: n) }").contains("FileManager"))
-        #expect(!Self.withoutDiskChain("for n in names { onDisk(n) { if a { FileManager.default.removeItem(at: n) } } }")
-            .contains("FileManager"))
-        #expect(Self.blocks(after: "MainActor.run", in: "await MainActor.run { if a { b() }; FileManager.default }")
-            .first?.contains("FileManager") == true)
+    /// The file lands only after the clearing was asked for and before its
+    /// turn in the chain: a clearing that looked for it on the main actor
+    /// found none and leaves it.
+    @Test("the clearing after step 0 looks for its file in the disk chain, not on the main actor")
+    func theClearingLooksInTheDiskChain() async {
+        let url = coverURL(UUID().uuidString)
+        cache.invalidate(url: url)
+        await cache.testDiskSettled(url)
+        let release = cache.testHoldDisk(url)
+        cache.clearWaitingFromCache(names: [cache.testKey(for: url)])
+        #expect(cache.testPlaceInCache(png(64), for: url))
+        release()
+        await cache.testDiskSettled(url)
+        #expect(cache.testCacheBytes(url) == nil, "the clearing looked for its file before its turn")
     }
 
-    /// Rule 5 at the rename of a moved download: a server move renames every
-    /// moved download in one go, so the files are asked in the disk chain
-    /// of both addresses, never on the main actor.
-    @Test("Rule 5 when renaming a download: no file on the main thread", .needsTheSources)
-    func theRenameAsksNoFileOnTheMainActor() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/ImageCache.swift"), encoding: .utf8))
-        let rename = try #require(functionBody(of: "func renamePersistent(from old: URL?, to new: URL?)", in: code))
-        #expect(rename.contains("onDisk("), "the rename left the disk chain")
-        #expect(!Self.withoutDiskChain(rename).contains("FileManager"),
-                "the rename asks a file on the main actor; ask it in onDisk")
-    }
-
-    /// The block in braces that follows `head`, brace-exact, with its braces.
-    private static func braceRange(after head: Range<String.Index>, in text: String) -> Range<String.Index>? {
-        var depth = 0
-        var open: String.Index?
-        var index = head.upperBound
-        while index < text.endIndex {
-            let character = text[index]
-            if character == "{" {
-                if depth == 0 { open = index }
-                depth += 1
-            }
-            if character == "}", let open {
-                depth -= 1
-                if depth == 0 { return open..<text.index(after: index) }
-            }
-            index = text.index(after: index)
-        }
-        return nil
-    }
-
-    /// `text` without the closures handed to the disk chain (`onDisk(…) { … }`).
-    private static func withoutDiskChain(_ text: String) -> String {
-        var out = text
-        while let head = out.range(of: "onDisk("), let block = braceRange(after: head, in: out) {
-            out.removeSubrange(head.lowerBound..<block.upperBound)
-        }
-        return out
-    }
-
-    /// Every block in braces that follows an occurrence of `head`.
-    private static func blocks(after head: String, in text: String) -> [String] {
-        var found: [String] = []
-        var from = text.startIndex
-        while let hit = text.range(of: head, range: from..<text.endIndex),
-              let block = braceRange(after: hit, in: text) {
-            found.append(String(text[block]))
-            from = hit.upperBound
-        }
-        return found
+    /// The old cover lands only after the rename was asked for and before
+    /// its turn in the chain: a rename that looked for the file on the main
+    /// actor found none and moves nothing.
+    @Test("a rename looks for its files in the disk chain, not on the main actor")
+    func theRenameAsksNoFileOnTheMainActor() async {
+        let old = navidromeCover("late-old-\(UUID().uuidString)")
+        let new = navidromeCover("late-new-\(UUID().uuidString)")
+        let release = cache.testHoldDisk(old)
+        cache.renamePersistent(from: old, to: new)
+        #expect(cache.testPlacePersistent(png(64), for: old))
+        release()
+        await cache.testDiskSettled(new)
+        #expect(cache.testIsPersistent(new), "the rename looked for its file before its turn")
+        #expect(!cache.testIsPersistent(old))
     }
 
     @Test("the question in which folder a file stands has an answer for slash and dot")
@@ -880,50 +813,19 @@ struct ImageCachePersistentTests {
         #expect(!ImageCache.stands(file, in: URL(fileURLWithPath: "/a/bb")))
     }
 
-    /// The one place that knows which covers are active is the downloads'
-    /// own answer; nowhere else builds one. Every witness above injects the
-    /// pending move, so the production wiring is held here: the default asks
-    /// the pass itself, and the one production caller keeps that default.
-    @Test("the answer about active covers arises only in the DownloadManager", .needsTheSources)
-    func activeCoversAreBuiltInOnePlace() throws {
-        let sources = SourceTree.root.appendingPathComponent("Sources")
-        let files = SourceTree.files(under: sources).filter { $0.pathExtension == "swift" }
-        #expect(files.count > 100, "the fence read the sources")
-        var builders: [String] = []
-        var moveNamers: [String] = []
-        var askers: [String] = []
-        for file in files {
-            let code = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            if code.contains("ActiveCovers(urls:") { builders.append(file.lastPathComponent) }
-            if code.contains("idMovePending:") { moveNamers.append(file.lastPathComponent) }
-            if code.contains(".activeCovers(") { askers.append(file.lastPathComponent) }
-            #expect(!code.contains("downloadedCoverURLs"), "\(file.lastPathComponent) asks for covers without the scan")
-            if file.lastPathComponent == "DownloadManager.swift" {
-                #expect(code.contains("idMovePending: () -> Bool = { NavidromeRekeyRun.isPending() }"),
-                        "the answer does not ask the pass whether the ids still move")
-            }
-            if file.lastPathComponent == "Artwork.swift" {
-                #expect(code.contains("await downloads.activeCovers()"), "the sweep does not keep the default")
-                #expect(code.contains("performMaintenance(activeCoverURLs: covers.urls, knowsAll: covers.knowsAll"),
-                        "the sweep does not hand on whether the answer is complete")
-            }
-            if file.lastPathComponent == "ImageCache.swift" {
-                // The move of old names: every witness of it goes through a
-                // seam with `knowsAll` fixed, so the sweep's own wiring is
-                // held here. It computes the moves with the answer it was
-                // given and runs them in its first step.
-                let sweep = try #require(functionBody(of: "func performMaintenance(", in: code), "the sweep moved")
-                #expect(sweep.contains("Self.legacyMoves(for: activeCoverURLs, knowsAll: knowsAll)"),
-                        "the sweep moves old names without asking whether the answer is complete")
-                #expect(sweep.contains("self.renameStep(persistent: persistent, cache: cache, moves: moves)"),
-                        "the sweep no longer moves old names")
-                let step = try #require(functionBody(of: "func renameStep(", in: code), "the rename step moved")
-                #expect(step.contains("Self.moveLegacyNames("), "the rename step no longer moves old names")
-            }
-        }
-        #expect(builders == ["DownloadManager.swift"], "active covers built elsewhere: \(builders)")
-        #expect(moveNamers == ["DownloadManager.swift"], "the pending move is set outside its default: \(moveNamers)")
-        #expect(askers == ["Artwork.swift"], "the active covers are asked elsewhere: \(askers)")
+    /// The sweep as the app starts it: whether the downloads could name all
+    /// their covers decides whether an orphan goes down.
+    @Test("the sweep hands on whether the downloads named every cover", arguments: [true, false])
+    func theSweepHandsOnWhatTheDownloadsKnow(readable: Bool) async throws {
+        let documents = try OwnFolder()
+        defer { documents.remove() }
+        // A file where the download folder belongs: nobody can list it.
+        if !readable { try documents.write(Data("x".utf8), to: "Downloads") }
+        let downloads = DownloadManager(documents: documents.url, database: documents.database())
+        let orphan = coverURL(UUID().uuidString)
+        #expect(cache.testPlacePersistent(png(64), for: orphan))
+        await Artwork.$testTiers.withValue(cache) { await Artwork.sweep(over: downloads, onlyWhenOverCap: false) }
+        #expect(cache.testIsPersistent(orphan) == !readable, "readable \(readable): the orphan stands in the wrong tier")
     }
 }
 #endif

@@ -163,6 +163,12 @@ enum MaerSyncSignIn {
         return ErrorSentence.with(String(localized: "The service answered with an error."), code: status)
     }
 
+    /// The line of the page while the service keeps failing: since when, and
+    /// the status it answered with, if it answered.
+    nonisolated static func sentence(failingWith status: Int?, since: Date) -> String {
+        ErrorSentence.with(String(localized: "The service has not answered properly since \(since.formatted(date: .abbreviated, time: .shortened))."), code: status)
+    }
+
     /// The sentence both buttons show for an answer that did not read: the
     /// app's sentence for that class, without a bracket, since nothing
     /// reported a number.
@@ -184,7 +190,7 @@ enum MaerSyncSignIn {
                         acceptingKey: String? = nil,
                         device: String = SyncHistoryStore.deviceIdForSignIn(),
                         transport: any MaerSyncTransport = MaerSyncHTTP(),
-                        pinAdding: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) async -> Outcome {
+                        pinAdding: (CFDictionary) -> OSStatus = { KeychainCalls.current.add($0) }) async -> Outcome {
         let account = SourcePageWrite.typed(owner)
         guard !SourcePageWrite.typed(address).isEmpty, !account.isEmpty, !password.isEmpty else {
             return .missing
@@ -238,7 +244,7 @@ enum MaerSyncSignIn {
                                device: String = SyncHistoryStore.deviceIdForSignIn(),
                                transport: any MaerSyncTransport = MaerSyncHTTP(),
                                freshSalt: () -> Data? = SignInDerivation.freshSalt,
-                               pinAdding: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) async -> Outcome {
+                               pinAdding: (CFDictionary) -> OSStatus = { KeychainCalls.current.add($0) }) async -> Outcome {
         let account = SourcePageWrite.typed(owner)
         guard !SourcePageWrite.typed(address).isEmpty, !account.isEmpty,
               !currentPassword.isEmpty, !newPassword.isEmpty else { return .missing }
@@ -479,7 +485,7 @@ enum MaerSyncSignIn {
     /// token and the password never enter the register. It travels with the
     /// choices, which follow the sign-in and carry it over the service.
     nonisolated static func rememberAddress(_ access: MaerSyncAccess,
-                                            defaults: UserDefaults = .standard) {
+                                            defaults: UserDefaults = AppStorageKeys.store) {
         KnownServers.remember(access.baseURL.absoluteString, service: .maerSync, defaults: defaults)
     }
 
@@ -507,7 +513,7 @@ enum MaerSyncSignIn {
     /// not held carries nothing over: the account, the runners and the
     /// event stay as they are, and the next handshake asks again.
     static func acceptKey(_ offered: String, forAddress address: String,
-                          pinAdding: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) -> Bool {
+                          pinAdding: (CFDictionary) -> OSStatus = { KeychainCalls.current.add($0) }) -> Bool {
         guard let base = MaerSyncPaths.normalized(address) else { return false }
         guard ServiceKeyPin.hold(offered, for: base, adding: pinAdding) else {
             Logger.library.error("MAERSYNC the new key of \(base.host ?? "-", privacy: .public) could not be stored; nothing carried over")

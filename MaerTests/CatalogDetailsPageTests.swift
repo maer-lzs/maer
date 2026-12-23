@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
 @testable import Maer
 
 /// "Details" on a catalogue tile opens the title's page, the one the full
@@ -43,37 +44,26 @@ struct CatalogDetailsPageTests {
         }
     }
 
-    @Test("no floating detail sheet anymore; every Details of a catalog tile is the one button", .needsTheSources)
-    func noSurfacePresentsTheDetailsSheet() throws {
-        let sources = ProjectFileIntegrityTests.sourceTexts(in: ["Sources/Views"])
-        try #require(sources.count > 100, "the fence did not read the views")
-        var buttons = 0
-        for (name, raw) in sources {
-            let text = SyncContractFenceTests.stripped(raw)
-            #expect(!text.contains("FreeCatalogDetailSheet"), "\(name) presents the details sheet")
-            #expect(!text.contains("$detailItem") && !text.contains("$freeDetailItem"),
-                    "\(name) keeps a sheet item for catalogue details")
-            buttons += text.components(separatedBy: "CatalogDetailsButton(itemId:").count - 1
+    @Test("the page of a Jamendo title names the provider and leads to the source", .ownCatalog)
+    @MainActor func aJamendoPageNamesItsProvider() throws {
+        let track = JamendoTrack(id: "7", name: "T", artist_name: "A", image: nil, audio: nil,
+                                 shareurl: "https://www.jamendo.com/track/7", duration: 60)
+        let title = try #require(FreeCatalogProvider.shared.remember(track: track))
+        func page(_ id: String) -> ArchiveSeriesPage {
+            ArchiveSeriesPage(itemId: id, flavor: .album, playerCoordinator: CoordinatorRig.make(provider: MockProvider()))
         }
-        // The album and playlist menu (`CollectionMenuItems`, for the music
-        // tiles of BrowseRow and the music tab), the area, popular row, genre rows and shelf of an archive
-        // music area, the shellac rows, the Jamendo page and shelf, the
-        // Musopen tile, the Gutenberg music tile.
-        #expect(buttons == 10)
-        let row = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/BrowseRow.swift"), encoding: .utf8))
-        #expect(row.contains("CatalogDetailsPage.open(itemId: item.id, unstartedForm: .album,"))
-    }
+        let links = ViewParts.drawn(in: page(title.id).sourceLines) { $0 as? URL }
+        #expect(links.map(\.absoluteString) == ["https://www.jamendo.com/track/7"])
+        #expect(ViewParts.drawn(in: page("jam:unknown").sourceLines) { $0 as? URL }.isEmpty, "a title without a page links somewhere")
 
-    @Test("the page of a Jamendo title names the provider and leads to the source", .needsTheSources)
-    func aJamendoPageNamesItsProvider() throws {
-        let page = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/CatalogSourcePage.swift"), encoding: .utf8))
-        // The provider stands in the one rights line the page draws.
-        #expect(page.contains("CatalogRightsSection(itemId: itemId,"))
-        #expect(CatalogRightsLine.of(itemId: FreeCatalog.jamendoPrefix + "1", licence: nil, year: nil) == .jamendo)
-        #expect(page.contains("if let source = OpenableLink.url(catalogFacts.sourceURL(itemId)) {"))
-        #expect(page.contains("sourceLines\n        } actions: {"))
+        // The head carries both: the rights section, whose line names the
+        // provider, and the link.
+        let detail = LibraryItemDetail(id: title.id, media: LibraryItemMedia(metadata: nil, duration: nil, chapters: nil, tracks: nil),
+                                       userMediaProgress: nil)
+        let head = String(reflecting: type(of: page(title.id).header(detail)))
+        #expect(head.contains(String(reflecting: CatalogRightsSection.self)), "the head names no rights")
+        #expect(head.contains(String(reflecting: type(of: page(title.id).sourceLines))), "the head links no source")
+        #expect(CatalogRightsLine.of(itemId: title.id, licence: nil, year: nil) == .jamendo)
     }
 }
 #endif

@@ -11,7 +11,7 @@ import SwiftUI
 /// text; the tone is that orange darkened in its own tone, one factor on
 /// all channels, until it reads 4.5:1 on every light ground a hint stands
 /// on, and no darker. In the dark appearance the system's orange reads
-/// well and stays. Fence `HintLineFenceTests.everyHintTakesTheTone`.
+/// well and stays. Fence `OneFormFenceTests.theFormStandsInItsPlace`.
 nonisolated enum HintTone {
     /// The grounds a hint stands on in the light appearance: the cell and
     /// the grey ground of a grouped list.

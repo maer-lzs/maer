@@ -103,16 +103,6 @@ struct MaerSyncScopedFormTests {
         #expect(carrier.claims() == [claim])
     }
 
-    @Test("the scoped take asks the form before it keeps the body", .needsTheSources)
-    func theTakeAsksTheForm() throws {
-        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"))
-        let start = try #require(text.range(of: "    private func take(_ family: ScopedFamily, scope: String, by caller: String) async -> Bool {"))
-        let body = text[start.upperBound...].prefix(2_400)
-        let asks = try #require(body.range(of: "MaerSyncFormatHold.rests(own:"), "the scoped take does not ask the form")
-        let keeps = try #require(body.range(of: "family.bodies[scope] = document.body"))
-        #expect(asks.lowerBound < keeps.lowerBound)
-    }
-
     // MARK: - The own scope
 
     /// The statistics read their own scope too: once on the first read, and
@@ -157,15 +147,6 @@ struct MaerSyncScopedFormTests {
         #expect(session.formatHolds[MaerSyncSession.statsKind] == 2, "the kind does not rest")
         let stored = transport.documents[FakeTransport.key(MaerSyncSession.statsKind, "dev-a")]
         #expect(stored?.format == 2, "the newer pot was replaced in the older form")
-    }
-
-    @Test("the scoped take tells the own scope from a foreign one", .needsTheSources)
-    func theTakeTellsTheOwnScope() throws {
-        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"))
-        let start = try #require(text.range(of: "    private func take(_ family: ScopedFamily, scope: String, by caller: String) async -> Bool {"))
-        let body = text[start.upperBound...].prefix(2_400)
-        #expect(body.contains("scope == deviceId()"), "the take does not tell the own scope")
-        #expect(body.contains("rests[family.kind] = MaerSyncRest("), "the own scope in a newer form does not rest")
     }
 }
 #endif

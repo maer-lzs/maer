@@ -39,7 +39,7 @@ import Foundation
     @Test func aCorruptFileIsPreservedAndBlocksTheEmptySave() throws {
         let url = tempURL("broken")
         let good = try JSONEncoder().encode([Item(id: "important")])
-        try good.prefix(good.count / 2).write(to: url)      // abgeschnitten
+        try good.prefix(good.count / 2).write(to: url)      // cut off
         let backup = url.appendingPathExtension("corrupt")
         defer {
             try? FileManager.default.removeItem(at: url)
@@ -55,33 +55,25 @@ import Foundation
     }
 
     /// The rule that makes preserving worth anything. Forensics alone does not
-    /// help the person whose library vanished.
+    /// help the person whose library vanished. The block is not permanent: a
+    /// real state written afterwards is the person building something new.
     @Test func anEmptyStateMayNotOverwriteAnUnreadableStore() {
         #expect(!CorruptStore.maySave(isEmpty: true, afterCorruptRead: true))
         #expect(CorruptStore.maySave(isEmpty: false, afterCorruptRead: true))
         #expect(CorruptStore.maySave(isEmpty: true, afterCorruptRead: false))
     }
 
-    /// …and the block must not be permanent: a real, non-empty state written
-    /// afterwards is the user building something new, and refusing it forever
-    /// would be its own defect.
-    @Test func arealStateAfterCorruptionIsAllowedThrough() {
-        #expect(CorruptStore.maySave(isEmpty: false, afterCorruptRead: true))
-    }
-
     /// The defaults variant keeps the raw bytes under a sibling key. There is
     /// no file to move aside, and throwing them away would end the recovery.
     @Test func aCorruptDefaultsStoreKeepsItsBytes() {
-        let key = "corrupt-test-\(UUID().uuidString)"
-        let defaults = UserDefaults.standard
-        defaults.set(Data("nicht mal ansatzweise JSON".utf8), forKey: key)
-        defer {
-            defaults.removeObject(forKey: key)
-            defaults.removeObject(forKey: CorruptStore.asideKey(key))
-        }
-        let outcome = CorruptStore.load([Item].self, defaultsKey: key, label: "test")
+        let key = "corrupt-test"
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let bytes = Data("not even close to JSON".utf8)
+        own.defaults.set(bytes, forKey: key)
+        let outcome = CorruptStore.load([Item].self, defaultsKey: key, defaults: own.defaults, label: "test")
         #expect(outcome.blocksEmptySave)
-        #expect(defaults.data(forKey: CorruptStore.asideKey(key)) != nil)
+        #expect(own.defaults.data(forKey: CorruptStore.asideKey(key)) == bytes)
     }
 
     /// The last failure is the interesting one. Two backups nobody can tell

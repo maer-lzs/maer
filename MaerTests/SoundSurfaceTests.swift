@@ -7,6 +7,7 @@
 import Testing
 import Foundation
 import AVFoundation
+import SwiftUI
 @testable import Maer
 
 /// The sound surfaces: the player's sheet for the connected device, the
@@ -93,38 +94,31 @@ struct SoundSurfaceTests {
                 "a page of a device no longer in the book added it")
     }
 
-    @Test("the sheet, the default and a device's page draw the one choice and write through the one edit", .needsTheSources)
-    func oneChoiceForThreePlaces() throws {
-        let views = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(
-            "Sources/Views/SoundViews.swift"), encoding: .utf8))
-        #expect(views.components(separatedBy: "SoundChoiceSections(setting:").count - 1 == 3, "a place draws its own choice")
-        #expect(views.contains("setting = SoundSurface.choosing(preset: preset.id, in: setting)") && !views.contains("presetID = "),
-                "a preset is set past the rule that takes Off back to 100 percent")
-        for head in ["struct EffectsSheet: View {", "struct SoundDefaultView: View {", "struct SoundDeviceView: View {"] {
-            let body = try #require(functionBody(of: head, in: views), "\(head) was not found")
-            #expect(body.contains("SoundChoiceSections(setting:"), "\(head) does not draw the one choice")
-        }
-        #expect(views.components(separatedBy: "soundBookValue = ").count - 1 == 1, "a view writes the book past the one write")
-        let write = try #require(functionBody(of: "static func save(_ edit: (SoundBook) -> SoundBook, into binding: Binding<SoundBook>, coordinator: PlayerCoordinator) {", in: views))
-        #expect(write.contains("AppStorageKeys.soundBookValue = book")
-                && write.contains("coordinator.viewModel?.followSoundRoute(notingRoute: false)"),
-                "the settings keep the book without the player taking it at once")
-        #expect(write.contains("let book = edit(AppStorageKeys.soundBookValue)"),
-                "a page writes its own copy and drops a device noted while it was open")
-        let sound = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(
-            "Sources/ViewModels/PlayerViewModel+Sound.swift"), encoding: .utf8))
-        #expect(sound.contains("SoundBookEdit.choosing(setting, for: soundRoute, in: book)"))
-        let player = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(
-            "Sources/Views/PlayerView.swift"), encoding: .utf8))
-        let button = try #require(functionBody(of: "struct EffectsButton: View {", in: views))
-        #expect(button.contains("if iconOnly || dynamicTypeSize.isAccessibilitySize {") && button.contains(".accessibilityLabel(Text(\"Effects\"))"),
-                "at the accessibility sizes the word breaks into letters beside the speed")
-        let row = try #require(functionBody(of: "private var secondaryControls: some View {", in: player))
-        #expect(row.contains("SpeedMenu(viewModel: viewModel, valueOnly: toolsAsSymbols)")
-                && row.contains("EffectsButton(viewModel: viewModel, iconOnly: toolsAsSymbols)"),
-                "the sound does not stand in the player's row")
-        #expect(row.contains(".dynamicTypeSize(...DynamicTypeSize.accessibility1)"),
-                "at the accessibility sizes the row's symbols grow past the screen")
+    /// A page of the settings holds its own copy of the book. A device
+    /// noted while the page was open is not in that copy and stays. The
+    /// title that runs sounds the new way at once.
+    @Test("a settings page edits the book as it stands now, shows what it kept, and the running player takes it", .ownStores)
+    @MainActor
+    func oneChoiceForThreePlaces() async throws {
+        let car = Self.route("CarAudio", "c1", "Golf")
+        @MainActor final class Page { var book = SoundBook() }
+        let page = Page()
+        AppStorageKeys.soundBookValue = SoundBookEdit.choosing(SoundSetting(presetID: "louder", gain: 1), for: car, in: SoundBook())
+        let speech = SoundSetting(presetID: "speech", gain: 1)
+        let host = try TitleHost()
+        defer { host.remove() }
+        let coordinator = host.coordinator()
+        let model = try await host.player("sound-\(UUID().uuidString)")
+        defer { model.stop() }
+        coordinator._testAdopt(model)
+        #expect(model.soundSetting == .off, "the precondition: the default does nothing yet")
+        SoundSettingsWrite.save({ SoundBookEdit.defaulting(speech, in: $0) }, into: Binding(get: { page.book }, set: { page.book = $0 }),
+                                coordinator: coordinator)
+        #expect(model.soundSetting == speech, "the running player keeps the sound from before")
+        let kept = AppStorageKeys.soundBookValue
+        #expect(kept.fallback == speech)
+        #expect(kept.setting(for: car).presetID == "louder", "the page wrote its own copy over a device noted meanwhile")
+        #expect(page.book == kept, "the page shows another book than the one kept")
     }
 }
 #endif

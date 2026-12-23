@@ -102,7 +102,9 @@ struct NoiseHybridTests {
     func theLengthsOfTheContract() throws {
         #expect(NoiseNKHFS.firstMessageLength(payload: 0) == 1248)
         #expect(NoiseNKHFS.replyLength(payload: 0) == 1152)
-        for vector in try Self.fixture().vectors {
+        let vectors = try Self.fixture().vectors
+        try #require(vectors.count == 2)
+        for vector in vectors {
             let messages = vector.messages
             #expect(Self.bytes(messages[0].ciphertext).count
                     == NoiseNKHFS.firstMessageLength(payload: Self.bytes(messages[0].payload).count))
@@ -123,20 +125,6 @@ struct NoiseHybridTests {
             #expect(!MaerSyncHandshakeForm.deviceCanKEM, "a system without ML-KEM counts as one with it")
         }
     }
-
-    @Test("Fence: each handshake is begun in one place, the tunnel's, and each protocol is named once", .needsTheSources)
-    func oneHandshakeSite() throws {
-        let files = ProjectFileIntegrityTests.sourceTexts(in: ["Sources"])
-        func sites(_ call: String) -> [String] {
-            files.flatMap { file in
-                Array(repeating: file.name, count: SyncContractFenceTests.stripped(file.text).components(separatedBy: call).count - 1)
-            }
-        }
-        #expect(sites("NoiseHandshake(") == ["MaerSyncTunnel.swift"], "\(sites("NoiseHandshake("))")
-        #expect(sites("NoiseHybridInitiator(") == ["MaerSyncTunnel.swift"], "\(sites("NoiseHybridInitiator("))")
-        #expect(sites("\"Noise_NK_25519_ChaChaPoly_SHA256\"").count == 1)
-        #expect(sites("\"Noise_NKhfs_25519+MLKEM768_ChaChaPoly_SHA256\"").count == 1)
-    }
 }
 
 /// A class is an Objective-C class on Apple systems, and listing every class
@@ -148,109 +136,5 @@ struct NewerSystemClassFenceTests {
     /// The lowest iOS the app runs on.
     static let floor = 18
 
-    /// The lines of `text` that declare a class or an actor right under an
-    /// iOS availability above `floor`.
-    static func classesOfANewerSystem(in text: String, floor: Int) -> [Int] {
-        let lines = text.components(separatedBy: "\n")
-        var found: [Int] = []
-        for (index, line) in lines.enumerated() {
-            guard let range = line.range(of: "@available(iOS "),
-                  let major = Int(line[range.upperBound...].prefix { $0.isNumber }),
-                  major > floor else { continue }
-            var next = index + 1
-            while next < lines.count, lines[next].trimmingCharacters(in: .whitespaces).hasPrefix("@") { next += 1 }
-            guard next < lines.count else { continue }
-            let words = lines[next].split(separator: " ").map(String.init)
-            if words.contains("class") || words.contains("actor") { found.append(next + 1) }
-        }
-        return found
-    }
-
-    @Test("the probe: a class under a newer system is caught, a struct is not")
-    func theProbeTears() {
-        let planted = "@available(iOS 26.0, macOS 26.0, *)\nnonisolated final class Planted {\n}\n"
-        #expect(Self.classesOfANewerSystem(in: planted, floor: Self.floor) == [2])
-        let behindAnAttribute = "@available(iOS 26.0, *)\n@MainActor\nactor Planted {}\n"
-        #expect(Self.classesOfANewerSystem(in: behindAnAttribute, floor: Self.floor) == [3])
-        let aStruct = "@available(iOS 26.0, *)\nnonisolated struct Planted {}\n"
-        #expect(Self.classesOfANewerSystem(in: aStruct, floor: Self.floor).isEmpty)
-        let theFloor = "@available(iOS 18.0, *)\nfinal class Planted {}\n"
-        #expect(Self.classesOfANewerSystem(in: theFloor, floor: Self.floor).isEmpty)
-    }
-
-    @Test("no class and no actor of the app holds a type of a newer system", .needsTheSources)
-    func noClassCarriesATypeOfANewerSystem() throws {
-        var found: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            for line in Self.classesOfANewerSystem(in: try SourceTree.text(file), floor: Self.floor) {
-                found.append("\(file.lastPathComponent):\(line)")
-            }
-        }
-        #expect(found == [])
-        // The floor is the project's own: every iOS target of the project.
-        let project = try SourceTree.text(SourceTree.root.appendingPathComponent("Maer.xcodeproj/project.pbxproj"))
-        let targets = Set(project.components(separatedBy: "\n")
-            .filter { $0.contains("IPHONEOS_DEPLOYMENT_TARGET = ") }
-            .map { $0.trimmingCharacters(in: .whitespaces) })
-        #expect(targets == ["IPHONEOS_DEPLOYMENT_TARGET = \(Self.floor).0;"])
-    }
-
-    /// The trait of a case that runs only where the device has no ML-KEM.
-    static let belowTheKEMSystem = ".enabled(if: !MaerSyncHandshakeForm.deviceCanKEM)"
-
-    /// The `@Test` lines of `text` whose case tells the tunnel it can
-    /// encapsulate without saying for which system: neither an iOS 26
-    /// availability above it nor the trait `belowTheKEMSystem` on it. Such a
-    /// case expects the hybrid path, and below iOS 26 the tunnel never takes it.
-    /// Asking the pure rule `MaerSyncHandshakeForm.choose` holds on every
-    /// system and is no claim.
-    static func testsClaimingKEMWithoutTheirSystem(in text: String) -> [Int] {
-        let claim = "canKEM: " + "true"
-        let lines = text.components(separatedBy: "\n")
-        var found: [Int] = []
-        for (index, line) in lines.enumerated() where line.contains("@Test(") {
-            var attributes = line
-            var above = index - 1
-            while above >= 0, lines[above].trimmingCharacters(in: .whitespaces).hasPrefix("@") {
-                attributes += "\n" + lines[above]
-                above -= 1
-            }
-            var end = index + 1
-            while end < lines.count, !lines[end].contains("@Test(") { end += 1 }
-            let claims = lines[(index + 1)..<end].filter { $0.contains(claim) && !$0.contains("HandshakeForm.choose(") }
-            guard !claims.isEmpty else { continue }
-            if attributes.contains("@available(iOS 26") || attributes.contains(belowTheKEMSystem) { continue }
-            found.append(index + 1)
-        }
-        return found
-    }
-
-    @Test("the probe: a case that claims the KEM without its system is caught")
-    func theKEMProbeTears() {
-        let claim = "canKEM: " + "true"
-        let bare = "    @Test(\"x\")\n    func x() {\n        go(\(claim))\n    }\n"
-        #expect(Self.testsClaimingKEMWithoutTheirSystem(in: bare) == [1])
-        let marked = "    @available(iOS 26.0, macOS 26.0, *)\n" + bare
-        #expect(Self.testsClaimingKEMWithoutTheirSystem(in: marked).isEmpty)
-        let below = "    @Test(\"x\", \(Self.belowTheKEMSystem))\n    func x() {\n        go(\(claim))\n    }\n"
-        #expect(Self.testsClaimingKEMWithoutTheirSystem(in: below).isEmpty)
-        let without = "    @Test(\"x\")\n    func x() {\n        go(canKEM: false)\n    }\n"
-        #expect(Self.testsClaimingKEMWithoutTheirSystem(in: without).isEmpty)
-        let theRule = "    @Test(\"x\")\n    func x() {\n        MaerSyncHandshakeForm.choose(\(claim), hybridAbsent: false)\n    }\n"
-        #expect(Self.testsClaimingKEMWithoutTheirSystem(in: theRule).isEmpty)
-    }
-
-    @Test("every case that tells the tunnel it can encapsulate names its system", .needsTheSources)
-    func everyKEMCaseNamesItsSystem() throws {
-        var found: [String] = []
-        let tests = SourceTree.files(under: SourceTree.root.appendingPathComponent("MaerTests"))
-            .filter { $0.pathExtension == "swift" }
-        for file in tests {
-            for line in Self.testsClaimingKEMWithoutTheirSystem(in: try SourceTree.text(file)) {
-                found.append("\(file.lastPathComponent):\(line)")
-            }
-        }
-        #expect(found == [])
-    }
 }
 #endif

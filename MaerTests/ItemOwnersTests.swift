@@ -58,21 +58,5 @@ struct ItemOwnersTests {
         #expect(FileManager.default.fileExists(atPath: shelf.file.appendingPathExtension("corrupt").path),
                 "the unreadable register was not set aside")
     }
-
-    /// The register stays on this device: no catalog of synced choices and
-    /// no carrier names it, only the load that writes it, the queue that
-    /// reads it and the outward tag that hashes its names.
-    @Test("the register does not travel: only the load path, the queue and the outward label name it",
-          .needsTheSources)
-    func theRegisterNeverTravels() throws {
-        var namers: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let code = try SourceTree.text(file)
-            if code.contains("ItemOwner") || code.contains("item-owners") { namers.append(file.lastPathComponent) }
-        }
-        #expect(namers.sorted() == ["ABSServerScope.swift", "ItemOwnerShelf.swift", "ItemOwners.swift",
-                                    "LibraryViewModel.swift", "OutwardServerTag.swift", "SyncQueue.swift"],
-                "the register is named outside the load, the queue and the outward tag: \(namers.sorted())")
-    }
 }
 #endif

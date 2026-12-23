@@ -15,7 +15,7 @@ import Testing
 /// only on a second try. On no way does the server fall below the other
 /// device's stand, and once the server answers, the tablet stands at it or
 /// further. Serial: the cases share the offline queue.
-@Suite(.serialized)
+@Suite(.serialized, .ownStores, .ownWidgetFiles)
 struct DeviceSwitchTests {
     /// A progress server that can answer late, fail or be out of reach, and
     /// writes down every write.
@@ -67,7 +67,9 @@ struct DeviceSwitchTests {
                                                  isFinished: false, lastUpdate: seen.1))
         }
         func coverURL(forItemId itemId: String) -> URL? { nil }
-        func streamURL(forContentPath contentPath: String) -> URL? { URL(fileURLWithPath: contentPath) }
+        func streamURL(forContentPath contentPath: String) -> URL? {
+            contentPath.hasPrefix("http") ? URL(string: contentPath) : URL(fileURLWithPath: contentPath)
+        }
         func fetchAllProgress() async throws -> [String: BookProgress] {
             try reach()
             return [itemId: BookProgress(fraction: position / duration, isFinished: false,
@@ -99,8 +101,8 @@ struct DeviceSwitchTests {
         let before = server.writes.count
         model.isPlaying = true
         model.pause()
-        for _ in 0..<100 where server.writes.count == before { try await Task.sleep(nanoseconds: 50_000_000) }
-        #expect(server.writes.count == before + 1, "the precondition: the pause wrote its stand")
+        await eventually("the pause wrote its stand") { server.writes.count > before }
+        #expect(server.writes.count == before + 1, "the precondition: the pause wrote its stand once")
     }
 
     /// How a case goes after the tablet presses play.
@@ -257,8 +259,7 @@ struct DeviceSwitchTests {
         // The network is back; the next answer drains the queue, as on the
         // return to the foreground.
         await tablet.reconcileWithServer()
-        for _ in 0..<60 where !server.finished { try await Task.sleep(nanoseconds: 50_000_000) }
-        #expect(server.finished, "the end went out without finished")
+        await eventually("the end went out as finished") { server.finished }
         #expect(server.position >= 59, "the end did not go out: \(server.position)")
         #expect(tablet.pendingServerConflict == nil, "the device asks a question after the network")
     }

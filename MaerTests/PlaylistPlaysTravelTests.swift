@@ -172,23 +172,19 @@ struct PlaylistPlaysTravelTests {
         #expect(told == 1)
     }
 
-    @Test("a noted moment reaches the store's hook, and the app's sync takes the hook where it starts", .needsTheSources)
-    func aNotedMomentReachesTheSync() throws {
-        let suite = "plays-hook-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
+    @Test("a moment noted in the store goes out with the sync that hears the store; a sync of a test never takes the hook by starting")
+    func aNotedMomentReachesTheSync() {
         let before = PlaylistPlaysStore.onNoted
-        var heard: [String] = []
-        PlaylistPlaysStore.onNoted = { heard.append($0) }
-        defer { PlaylistPlaysStore.onNoted = before; cleanup(suite) }
-        let id = "hook-\(UUID().uuidString)"
-        PlaylistPlaysStore.note(id, atMs: 5000, defaults: defaults)
-        #expect(heard.contains(id), "the noted moment did not reach the hook")
-        let sync = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/UserChoiceCloudSync.swift"))
-        let start = sync.components(separatedBy: "    func start() {").dropFirst().first?
-            .components(separatedBy: "\n    }\n").first ?? ""
-        #expect(start.contains("if self === Self.shared {"), "a witness's sync could take the hook")
-        #expect(start.contains("PlaylistPlaysStore.onNoted = { [weak self] id in self?.notePlaylistPlay(id: id) }"),
-                "the app's sync does not take the hook where it starts")
+        defer { PlaylistPlaysStore.onNoted = before }
+        let cloud = UserChoiceFakeCloud()
+        let a = device(cloud, now: 1000)
+        defer { cleanup(a.suite) }
+        PlaylistPlaysStore.onNoted = nil
+        a.sync.start()
+        #expect(PlaylistPlaysStore.onNoted == nil, "a sync of a test took the hook of the store")
+        a.sync.hearPlaylistPlays()
+        PlaylistPlaysStore.note("L", atMs: 5000, defaults: a.defaults)
+        #expect(statement(cloud, "L")?.value == .double(5000), "the noted moment waits for the next round")
     }
 
     @Test("an adopted moment tells the rows")
@@ -206,18 +202,23 @@ struct PlaylistPlaysTravelTests {
         #expect(told == 1)
     }
 
-    @Test("Start builds its rows again on the signal, and Listen Again reads the moments at each build", .needsTheSources)
+    @Test("Listen Again reads the moments at each build: a list stands in it once heard, and moves up when heard again")
     func startReadsTheMomentsAgain() throws {
-        let home = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/HomeView.swift"))
-        #expect(home.contains("""
-        .onReceive(NotificationCenter.default.publisher(for: .continueHiddenChanged)) { _ in
-                    hiddenRevision += 1
-        """))
-        #expect(home.contains("SharedRows.listenAgain(albums: recentMusicItems"))
-        let rows = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/SharedRows.swift"))
-        let body = rows.components(separatedBy: "static func listenAgain(").dropFirst().first ?? ""
-        let own = body.components(separatedBy: "\n    }\n").first ?? ""
-        #expect(own.contains("PlaylistPlaysStore.moments("), "Listen Again does not read the moments at each build")
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let lists = ["L", "M"].map { MaerPlaylists.Playlist(id: "\($0)-\(UUID().uuidString)", name: $0, updatedAt: 1, itemIds: ["sub:song:1"]) }
+        func heard() -> [String] {
+            SharedRows.listenAgain(albums: [], continued: [], limit: .max, defaults: own.defaults, ownLists: lists).entries.compactMap {
+                if case .ownList(let id) = $0 { id } else { nil }
+            }
+        }
+        #expect(heard().isEmpty, "a list nobody heard stands in Listen Again")
+        PlaylistPlaysStore.note(lists[0].id, atMs: 1_700_000_000_000, defaults: own.defaults)
+        #expect(heard() == [lists[0].id])
+        PlaylistPlaysStore.note(lists[1].id, atMs: 1_700_000_001_000, defaults: own.defaults)
+        #expect(heard() == [lists[1].id, lists[0].id])
+        PlaylistPlaysStore.note(lists[0].id, atMs: 1_700_000_002_000, defaults: own.defaults)
+        #expect(heard() == [lists[0].id, lists[1].id], "a later listen moves nothing")
     }
 
     /// A client up to 3.10 knows no `playlistPlay.` prefix. A build that does

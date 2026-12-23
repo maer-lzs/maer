@@ -40,18 +40,39 @@ struct RepeatableWritesTests {
         #expect(SubsonicClient.isRepeatable("star", ["id": "s"], extraItems: []))
     }
 
-    @Test("Jellyfin, Audiobookshelf and gpodder send their non-repeatable writes once", .needsTheSources)
-    func theOtherClientsSendOnce() throws {
-        let jellyfin = try FetchAnswerTests.squeezedSource("Sources/Networking/JellyfinClient.swift")
-        #expect(jellyfin.contains(#"let data = try await post("Playlists", jsonBody: [ "Name": name, "UserId": uid, "MediaType": "Audio", ], repeatable: false)"#))
-        #expect(jellyfin.contains(#"["Ids": songIds.joined(separator: ","), "UserId": uid], repeatable: false)"#))
-        #expect(jellyfin.contains(#"_ = try await post("Users/\(uid)/PlayedItems/\(itemId)", repeatable: false)"#))
-        let abs = try FetchAnswerTests.squeezedSource("Sources/Networking/APIClient.swift")
-        #expect(abs.contains(#"_ = try await send(method: "POST", path: "api/podcasts", body: body, repeatable: false)"#))
-        #expect(abs.contains(#"json: episodes, repeatable: false)"#))
-        let gpodder = try FetchAnswerTests.squeezedSource("Sources/Networking/GPodderClient.swift")
-        #expect(gpodder.contains(#"method: "POST", body: body), repeatable: false)"#))
-        #expect(gpodder.contains("RequestRetryPolicy.decide(") && gpodder.contains("attempt: attempt, repeatable: repeatable)"))
+    /// The writes a server applies each time they arrive, by client.
+    enum AddingWrite: String, CaseIterable, Sendable {
+        case jellyfinCreates, jellyfinAppends, jellyfinReportsAPlay
+        case audiobookshelfCreatesAPodcast, audiobookshelfQueuesDownloads
+        case gpodderStoresActions
+
+        @MainActor func send(to server: URL) async throws {
+            let jellyfin = JellyfinClient(serverURL: server.absoluteString, username: "u", password: "p", deviceId: "d",
+                                          accessToken: "t", userId: "user")
+            let books = APIClient(baseURL: server, token: "t")
+            switch self {
+            case .jellyfinCreates: _ = try await jellyfin.createPlaylist(name: "n")
+            case .jellyfinAppends: try await jellyfin.addToPlaylist(playlistId: "p", songIds: ["s1", "s2"])
+            case .jellyfinReportsAPlay: try await jellyfin.markPlayed(itemId: "s1")
+            case .audiobookshelfCreatesAPodcast:
+                let show = PodcastFeedMetadata(title: "t", author: nil, description: nil, image: nil, feedUrl: "https://example.org/feed")
+                try await books.createPodcast(libraryId: "l", folderId: "f", path: "/p", metadata: show, autoDownload: false)
+            case .audiobookshelfQueuesDownloads:
+                try await books.downloadEpisodes(libraryItemId: "i", episodes: [["title": "e"]])
+            case .gpodderStoresActions:
+                let gpodder = GPodderClient(config: GPodderConfig(baseURL: server, username: "u", password: "p", deviceId: "d"))
+                try await gpodder.uploadEpisodeActions([["action": "play"]])
+            }
+        }
+    }
+
+    @Test("Jellyfin, Audiobookshelf and gpodder send a write that adds once, though the server answers 500 or hangs up",
+          arguments: AddingWrite.allCases, [true, false])
+    @MainActor func theOtherClientsSendOnce(write: AddingWrite, answers: Bool) async throws {
+        let server = try await LoopbackServer.start { _ in answers ? .answer(.status(500)) : .hangUp }
+        defer { server.stop() }
+        await #expect(throws: (any Error).self, "the failed write is said") { try await write.send(to: server.url()) }
+        #expect(server.requests.map(\.method) == ["POST"], "\(write.rawValue) went out \(server.requests.count) times")
     }
 
     @Test("Remove by position only while the shown song is at every spot")

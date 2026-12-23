@@ -87,6 +87,8 @@ final class FeedAuthSync: ObservableObject {
             arriveHeaders: { ServerHeaders.arrive($0) })
     }
     private let keys: Keys
+    /// Where an arrived access is told; a witness listens at its own.
+    var center: NotificationCenter = .default
     /// The envelope of the last block this runner put up, so the code is
     /// forgotten only after a block sealed with the feed key went out.
     private var lastPutUp: Int?
@@ -350,8 +352,8 @@ final class FeedAuthSync: ObservableObject {
             // Another device's credentials arrived or changed: feeds that
             // waited for a sign-in get one fresh attempt.
             if FeedAuthRound.accessArrived(apply: apply, mine: mine) {
-                NotificationCenter.default.post(name: FeedAdoptionPending.accessArrived, object: nil,
-                                                userInfo: ["by": "feed access arrived"])
+                center.post(name: FeedAdoptionPending.accessArrived, object: nil,
+                            userInfo: ["by": "feed access arrived"])
             }
         }
         guard let putUp = plan.putUp else {

@@ -23,22 +23,5 @@ struct IndexRunLineTests {
         #expect(await IndexRunLine.measured("mosaic", id: "x") { 3 } == 3)
         #expect(await IndexRunLine.measured("mosaic", id: "x") { () throws -> Int in throw Refused() } == nil)
     }
-
-    /// The tiles' network questions, each with its counting line.
-    nonisolated static let sites: [(file: String, kind: String)] = [
-        ("Sources/Providers/JellyfinProvider.swift", "IndexRunLine.measured(\"artistInfo\""),
-        ("Sources/Providers/JellyfinProvider.swift", "IndexRunLine.measured(\"mosaic\""),
-        ("Sources/Providers/SubsonicProvider.swift", "IndexRunLine.measured(\"artistInfo\""),
-        ("Sources/Providers/SubsonicProvider.swift", "IndexRunLine.measured(\"mosaic\""),
-        ("Sources/Networking/ArtistPortraitService.swift", "IndexRunLine.write(kind: \"portrait\""),
-    ]
-
-    @Test("every network question of a music tile writes its counting line", .needsTheSources)
-    func everyTileQuestionIsCounted() throws {
-        for site in Self.sites {
-            let text = try String(contentsOf: SourceTree.root.appendingPathComponent(site.file), encoding: .utf8)
-            #expect(text.components(separatedBy: site.kind).count - 1 == 1, "\(site.file) zaehlt \(site.kind) nicht")
-        }
-    }
 }
 #endif

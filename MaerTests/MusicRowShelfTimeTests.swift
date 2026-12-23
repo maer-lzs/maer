@@ -81,38 +81,25 @@ struct MusicRowShelfTimeTests {
         #expect(SubsonicProvider.albumListType(for: .recent) == "recent")
     }
 
-    @Test("both rows of music date what they stand on by the one rule", .needsTheSources)
-    func bothRowsAskTheOneRule() throws {
-        let rows = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/SharedRows.swift"))
-        #expect(rows.components(separatedBy: "RecentlyPlayedRow.shelfMoments(").count - 1 == 2,
-                "Recently Played and Listen Again do not both ask the rule")
-        #expect(!rows.contains("RecentlyPlayedRow.albumMoments("), "a row dates the shelf without its own listens")
-        #expect(!rows.contains("RecentlyPlayedRow.shelfTimes("), "a row adds the shelf's listens by hand")
+    /// Both rows read what the process holds beside the shelf, so the case
+    /// asks only for its own three entries.
+    @Test("both rows of music date what they stand on alike: the shelf's own listens, a listen here and a shuffle from the card", .ownStores)
+    @MainActor func bothRowsAskTheOneRule() {
+        AppStorageKeys.subsonicEnabledValue = true
+        let run = UUID().uuidString
+        let shelved = "sub:album:a-\(run)", here = "sub:album:b-\(run)", shuffled = "sub:playlist:p-\(run)"
+        ListeningStore.store(here, entry: [10, (t0 + 200) * 1000], epoch: nil)
+        PlaylistPlaysStore.note(shuffled, atMs: (t0 + 300) * 1000)
+        let heard = SharedRows.musicHeard(shelf: [album(shelved, lastPlayedMs: (t0 + 90) * 1000), album(here, lastPlayedMs: t0 * 1000),
+                                                  album(shuffled, lastPlayedMs: nil)])
+        func own(_ entries: [RecentlyPlayedRow.Entry]) -> [String] {
+            entries.compactMap { if case .album(let id) = $0, id.hasSuffix(run) { id } else { nil } }
+        }
+        let newestFirst = [shuffled, here, shelved]
+        #expect(own(SharedRows.musicRecentlyPlayed(heard: heard)) == newestFirst, "the music tab dates its row another way")
+        #expect(own(SharedRows.listenAgain(albums: heard, continued: [], limit: Int.max).entries) == newestFirst,
+                "Listen Again dates its row another way")
     }
 
-    @Test("the music tab and the car stand on the one source of heard music", .needsTheSources)
-    func theRowsStandOnOneSource() throws {
-        let rows = try FetchAnswerTests.squeezedSource("Sources/ViewModels/SharedRows.swift")
-        #expect(rows.contains("static func musicHeard(shelf: [LibraryItem]) -> [LibraryItem]")
-                && rows.contains("LateMusicValues.merged(shelf: shelf, started: LateMusicValues.shared.recentAlbums)"),
-                "there is no one source of the albums and playlists heard")
-        let tab = try FetchAnswerTests.squeezedSource("Sources/Views/Music/MusicView.swift")
-        #expect(tab.contains("SharedRows.musicHeard(shelf: vm.recent)"), "the music tab stands on its shelf alone")
-        #expect(!tab.contains("vm.recent.first(where: { $0.id == id })"),
-                "a tile of the row looks for a playlist on the shelf, where it never stands")
-        let car = try FetchAnswerTests.squeezedSource("Sources/CarPlay/CarPlaySceneDelegate.swift")
-        #expect(car.components(separatedBy: "SharedRows.musicHeard(shelf:").count - 1 == 2,
-                "the car's rows do not stand on the one source")
-        #expect(!car.contains("LateMusicValues.merged("), "the car merges the heard music by hand")
-    }
-
-    /// The row reads what Start resolves late; the tab draws again when it
-    /// lands, as Start does, not only when its own shelf changes.
-    @Test("the music tab draws again when Start resolves heard music late", .needsTheSources)
-    func theTabFollowsTheLateValues() throws {
-        let tab = try FetchAnswerTests.squeezedSource("Sources/Views/Music/MusicView.swift")
-        #expect(tab.contains("@ObservedObject private var lateMusic = LateMusicValues.shared"),
-                "the music tab reads the late values without observing them")
-    }
 }
 #endif

@@ -218,33 +218,27 @@ struct ChoiceStampRowsTests {
         #expect(stamps["podcastSortOption"] != nil, "the second note did not stamp its own choice")
     }
 
-    /// The standby asks the stamps through the shared sync, which a witness
-    /// cannot start unread; held at the form: unknown stamps keep it.
-    @Test("the standby player stays put as long as the stamps are not read", .needsTheSources)
-    func theStandbyKeepsOverUnreadStamps() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerCoordinator.swift"), encoding: .utf8))
-        let open = try #require(code.range(of: "func refreshStandbyFromTruth() async {"))
-        let body = code[open.upperBound...].prefix(600)
-        #expect(body.contains("guard let stamps = UserChoiceCloudSync.shared.localStamps() else {"), "the standby reads the stamps without asking whether they are known")
-        #expect(body.contains("STANDBY kept: the stamps of the choices are not read"))
-    }
+    /// A foreign "nothing on standby" clears a paused standby, once the
+    /// stamps are read; unknown stamps are not a missing stamp.
+    @Test("the standby player stays put as long as the stamps are not read", .ownStores)
+    func theStandbyKeepsOverUnreadStamps() async {
+        let id = "rss:standby-unread:\(UUID().uuidString)"
+        let media = LibraryItemMedia(
+            metadata: LibraryItemMetadata(title: "Standby", authorName: nil, narratorName: nil,
+                                          seriesName: nil, genres: nil, publishedYear: nil, description: nil),
+            duration: 100, chapters: nil, tracks: nil)
+        let coordinator = CoordinatorRig.make(provider: MockProvider())
+        coordinator.choiceStamps = { nil }
+        coordinator._seedActivePlayerForUITest(item: LibraryItem(id: id, media: media, addedAt: nil),
+                                               detail: LibraryItemDetail(id: id, media: media, userMediaProgress: nil),
+                                               chapters: [], currentChapterIndex: 0, isFallback: false)
+        AppStorageKeys.lastPlayedItemIdValue = nil
+        await coordinator.refreshStandbyFromTruth()
+        #expect(coordinator.activeItem?.id == id, "the standby was cleared over stamps nobody read")
 
-    @Test("no source reads or writes the stamps in the defaults", .needsTheSources)
-    func noSourceReadsTheStampsFromTheDefaults() throws {
-        let sources = SourceTree.root.appendingPathComponent("Sources")
-        var named: [String: Int] = [:]
-        for file in SourceTree.files(under: sources) where file.pathExtension == "swift" {
-            let code = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            #expect(!code.contains("forKey: Self.stampsKey") && !code.contains("forKey: UserChoiceCloudSync.stampsKey"),
-                    "\(file.lastPathComponent) reads or writes the stamps in the defaults")
-            // The stamps of the feed logins have a key of the same name there.
-            guard file.lastPathComponent != "PodcastFeedAuth.swift" else { continue }
-            let n = code.components(separatedBy: "stampsKey").count - 1
-            if n > 0 { named[file.lastPathComponent] = n }
-        }
-        // The declaration and the one branch for a rest of an earlier build.
-        #expect(named == ["UserChoiceCloudSync.swift": 2], "the stamps' key stands elsewhere: \(named)")
+        coordinator.choiceStamps = { [:] }
+        await coordinator.refreshStandbyFromTruth()
+        #expect(coordinator.activeItem == nil, "the precondition: with the stamps read the same round clears it")
     }
 }
 #endif

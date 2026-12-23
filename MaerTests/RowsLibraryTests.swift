@@ -72,10 +72,24 @@ struct RowsLibraryTests {
         #expect(LibraryRowDiff.compute(previous: marked, current: marked).isEmpty)
     }
 
-    @Test("the cold start takes the rows' own library before the selection", .needsTheSources)
-    func theStockLibraryIsTheRowsOwn() throws {
-        let text = try FetchAnswerTests.squeezedSource("Sources/ViewModels/LibraryViewModel.swift")
-        #expect(text.contains("stockLibrary = cache?.libraryId ?? AppStorageKeys.string(AppStorageKeys.selectedLibraryId)"))
+    /// The selection moved to an empty library and the app ended before it
+    /// loaded: the next start shows the rows of the library before.
+    @Test("the cold start takes the rows' own library before the selection: the empty answer of the new library is taken, one of the rows' own is not",
+          .ownStores, arguments: [(rows: "left-lib", kept: false), (rows: "mock-lib", kept: true)])
+    @MainActor func theStockLibraryIsTheRowsOwn(rows library: String, kept: Bool) async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let database = own.database()
+        let store = try await LibraryRowStore(connection: try database.connection())
+        try await store.replaceAll(LibraryDiskCache(items: [item("b1"), item("b2")], progress: [:], libraryId: library))
+        AppStorageKeys.set("mock-lib", for: AppStorageKeys.selectedLibraryId)
+
+        let model = LibraryViewModel(provider: MockProvider(), database: database)
+        await model.showCachedLibraryIfAvailable()
+        func shown() -> Set<String> { Set(model.entries.map(\.id)).intersection(["b1", "b2"]) }
+        try #require(shown() == ["b1", "b2"], "the precondition: the rows are shown at the start")
+        await model.loadLibrary()
+        #expect(shown() == (kept ? ["b1", "b2"] : []), "rows of \(library), an empty answer of mock-lib")
     }
 }
 #endif

@@ -60,10 +60,10 @@ struct SignInStreamTests {
     /// Two hosts on the loopback: the source's (127.0.0.1) redirects every
     /// path under `/start` to the other (localhost), which answers in ranges
     /// as a file host does.
-    func hosts() async throws -> (origin: Host, other: Host) {
+    func hosts(bytesPerSecond: Int? = nil) async throws -> (origin: Host, other: Host) {
         let body = try Data(contentsOf: try TickWorkTests().tone(seconds: 60))
         let origin = try Host(body: body, contentType: "audio/x-caf")
-        let other = try Host(body: body, contentType: "audio/x-caf")
+        let other = try Host(body: body, contentType: "audio/x-caf", bytesPerSecond: bytesPerSecond)
         try await origin.start()
         try await other.start()
         return (origin, other)
@@ -81,7 +81,10 @@ struct SignInStreamTests {
     @Test("the target of a redirect to another host sees the sign-in in no request of the stream, also after a jump",
           .needsAudio)
     func theTargetOfARedirectNeverSeesTheSignIn() async throws {
-        let (origin, other) = try await hosts()
+        // Sent at once, the whole minute lies in the player before the jump,
+        // and the jump asks nothing: the target sends at some five times
+        // the pace of the sound.
+        let (origin, other) = try await hosts(bytesPerSecond: 800_000)
         defer { origin.stop(); other.stop() }
         origin.redirect(to: try #require(URL(string: "http://localhost:\(other.port)/final.caf?sig=abc&exp=1794300000")))
         let model = PlayerViewModel(provider: ServerHeadersWayTests.HostBoundProvider(host: "127.0.0.1"),
@@ -160,19 +163,40 @@ struct SignInStreamTests {
         #expect(!atTarget.isEmpty, "the later redirect was not followed, the limit was not measured")
     }
 
-    @Test("if the question for the end fails, the stream does not go to the known address with the sign-in: playback stops with a sentence, and the next play asks again", .needsTheSources)
+    @Test("if the question for the end of a later track fails, no stream is built with the sign-in: playback stops at that track with a sentence, and the next play asks again",
+          .needsAudio)
     func aFailedAskHolds() async throws {
         let own = try #require(URL(string: "https://feed.example.org/feed.xml"))
         let start = try #require(URL(string: "https://feed.example.org/audio/1.mp3"))
         let plan = await SignInStream.plan(for: start, sourceHeaders: Self.signIn, signIn: Self.answer(own: own)) { _ in nil }
         #expect(plan == .unanswered, "a failed ask planned the stream at its address with the sign-in")
-        let model = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel.swift")
-        #expect(model.contains("case .waitsForPlan(unanswered: true, signInReadable: true): Logger.player.notice(\"PLAY not requested, the end of the stream could not be asked: track=\\(index)\") return nil"),
-                "a stream whose end was not asked is built")
-        #expect(model.contains("case .waitsForPlan(let unanswered, _):"), "a queue skips a track whose end was not asked")
-        #expect(model.contains("stopWaitingForPlan(at: waitedFor, unanswered: unanswered)"))
-        #expect(model.contains("if unanswered { cannotPlay(String(localized: \"Could not load. Tap play to try again.\"))"),
-                "the hold says no sentence of its own")
+
+        // Two tracks of a second each: the first plays, the host hangs up
+        // on the question for the end of the second.
+        let tone = try HeaderRedirectMeasureTests.tone()
+        let server = try await LoopbackServer.start { request in
+            request.path == "/next.caf" ? .hangUp : .answer(.file(tone, type: "audio/x-caf"))
+        }
+        defer { server.stop() }
+        let model = PlayerViewModel(provider: ServerHeadersWayTests.HostBoundProvider(host: "127.0.0.1"),
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { model.stop() }
+        await ServerHeaders.$witness.withValue(ServerHeadersWayTests.MemoryKeys().keys()) {
+            await model.load(item: PlannedQueueTests().title(["/first.caf", "/next.caf"].map { server.url($0).absoluteString }))
+            await model._testPlansSettled()
+            #expect(server.requests.contains { $0.path == "/next.caf" }, "the precondition: the end was asked")
+            #expect(model._testQueuedTracks() == [0], "a stream whose end was not asked is built")
+            model.player?.volume = 0
+            model.play()
+            await eventually("playback holds before the second track", within: .seconds(30)) { !model.isPlaying }
+            #expect(!model.isPlaying)
+            #expect(model.sourceHint == .cannotPlay(String(localized: "Could not load. Tap play to try again.")))
+            #expect(model.currentTime == 1, "playback holds at \(model.currentTime) s, not at the start of the second track")
+            // The host is back: the same title plays without a new open.
+            server.reply { _ in .answer(.file(tone, type: "audio/x-caf")) }
+            model.play()
+            await eventually("the next play asks again and builds the stream", within: .seconds(30)) { model._testQueuedTracks() == [1] }
+        }
     }
 
     private func waitFor(_ condition: () -> Bool, seconds: Double = 15) async {

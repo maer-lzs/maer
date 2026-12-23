@@ -24,15 +24,5 @@ struct LoopbackListenerFenceTests {
         }
         #expect(host == "127.0.0.1")
     }
-
-    @Test("no witness opens a listener of its own", .needsTheSources)
-    func noListenerOfItsOwn() throws {
-        var offenders: [String] = []
-        for (name, text) in ProjectFileIntegrityTests.sourceTexts(in: ["MaerTests"])
-        where !name.hasSuffix("LoopbackListener.swift") && !name.hasSuffix("LoopbackListenerFenceTests.swift") {
-            if text.contains("NWListener(") { offenders.append(name) }
-        }
-        #expect(offenders.isEmpty, "a listener of its own in \(offenders.sorted())")
-    }
 }
 #endif

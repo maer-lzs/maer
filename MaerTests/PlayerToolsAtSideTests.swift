@@ -6,6 +6,8 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
+import UIKit
 @testable import Maer
 
 /// With the tabs at the side the full player stands its own side column,
@@ -38,58 +40,29 @@ struct PlayerToolsAtSideTests {
                 "the dismiss zones take the column's taps")
     }
 
-    @Test("the tools appear once: in the row or in the column, the timer likewise", .needsTheSources)
-    func theToolsStandOnce() throws {
-        let player = try source("Sources/Views/PlayerView.swift")
-        // Without the column the tools stand in "…", with it in the column; the
-        // source block is a line of its own above AirPlay, never a cell.
-        #expect(player.contains("if toolsAtSide {\n                    if tools.contains(.source) { catalogSourceControl }\n                } else {\n                    if tools.contains(.source) { catalogSourceControl }\n                    airPlayControl"))
-        #expect(player.contains("if !toolsAtSide {\n                moreMenu"), "the menu stands beside the column's tools")
-        #expect(!player.contains("extrasItems"))
-        // Without anything in it the row is absent, not an empty stack.
-        #expect(player.contains("if !toolsAtSide || tools.contains(.source) {\n            VStack(spacing: 18) {"))
-        #expect(player.components(separatedBy: "if !toolsAtSide {\n                SleepTimerMenu(").count - 1 == 1)
-        // For music the queue is a button of the row, and with the tools at
-        // the side it stands only in the column, never twice.
-        #expect(player.contains("} else if !toolsAtSide {\n                    queueControl"), "the queue stands in the row and the column")
-        #expect(player.components(separatedBy: "queueControl").count - 1 == 4,
-                "the queue appears more often than in the row, the menu, the column and its declaration")
-        // The tools carry no type size of their own; the row and the cell give it.
-        #expect(!player.contains("}\n        .font(.footnote)\n        .accessibilityIdentifier(\"player-"))
+    /// The buttons of the second row beside the column are `PlayerRowTests`'.
+    @Test("under the rows stand the source line and AirPlay; beside the column AirPlay is gone, and without a source the line is absent")
+    func theFootLine() {
+        #expect(PlayerParts.foot(toolsAtSide: false, hasSource: true) == [.source, .airPlay])
+        #expect(PlayerParts.foot(toolsAtSide: false, hasSource: false) == [.airPlay])
+        #expect(PlayerParts.foot(toolsAtSide: true, hasSource: true) == [.source])
+        #expect(PlayerParts.foot(toolsAtSide: true, hasSource: false).isEmpty, "an empty line takes its spacing from the cover")
     }
 
-    @Test("the player splits at the fold the library names, and never opens by itself", .needsTheSources)
-    func thePlayerDividesAtTheFoldAndNeverOpensItself() throws {
-        let library = try source("Sources/Views/LibraryView.swift")
-        // One fold for the pages, the player, the playback bar and the settings.
-        #expect(library.components(separatedBy: ".environment(\\.foldLine, foldLine)").count - 1 == 4)
-        #expect(library.components(separatedBy: "FoldLine(").count - 1 == 1)
-        let player = try source("Sources/Views/PlayerView.swift")
-        #expect(player.contains("if sideBySide, foldLine.fold != nil {\n                    FoldColumns { column in"))
-        // Only a tap opens the player, on the playback bar or on the pill
-        // of a conflict: no posture change, no binding, one writer.
-        let opens = ProjectFileIntegrityTests.sourceTexts(in: ["Sources"]).reduce(0) {
-            $0 + SyncContractFenceTests.stripped($1.1).components(separatedBy: "isShowingFullPlayer = true").count - 1
-        }
-        #expect(opens == 1)
-        #expect(library.contains("private func openFullPlayer() {\n        withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {\n            isShowingFullPlayer = true"))
-        #expect(library.contains("onOpenPlayer: openFullPlayer,") && library.contains("onDecision: openFullPlayer)"),
-                "a way to the player beside the bar and the conflict's pill")
-        #expect(!library.contains("$isShowingFullPlayer") && !library.contains("isShowingFullPlayer.toggle"))
-    }
-
-    @Test("the background reaches every corner, the content stays in the free area", .needsTheSources)
-    func theGroundFillsAndTheContentKeepsClear() throws {
-        let player = try source("Sources/Views/PlayerView.swift")
-        #expect(player.components(separatedBy: ".opacity(SheetCorners.opacity(dragProgress: dragProgress))\n                .ignoresSafeArea()").count - 1 == 1)
-        #expect(player.contains(".opacity(max(0.0, Self.groundOpacity - Double(dragProgress) * Self.groundOpacity))\n                .ignoresSafeArea()"))
-        // The sheet and its open corners fill with the one ground.
-        #expect(player.components(separatedBy: "Self.ground(groundColor, blackAt: Self.groundBlack(dark: colorScheme == .dark))").count - 1 == 2)
+    @Test("the ground keeps the cover's colour in the dark, is lifted in the light and turns black a little higher there, and fades with the pull")
+    @MainActor
+    func theGroundFillsAndTheContentKeepsClear() {
+        let cover = Color(red: 0.2, green: 0.1, blue: 0.1)
+        func shown(dark: Bool) -> [Double] { PlayerView.components(UIColor(PlayerView.groundColour(cover, dark: dark))) }
+        let own = PlayerView.components(UIColor(cover))
+        #expect(shown(dark: true) == own, "the dark appearance changed the cover's colour")
+        #expect(shown(dark: false) == PlayerView.components(UIColor(PlayerView.lifted(cover))))
+        #expect(shown(dark: false) != own, "the light appearance does not lift the colour")
         #expect(PlayerView.groundBlack(dark: true) == 1 && PlayerView.groundBlack(dark: false) == 0.9,
                 "the light ground does not turn black a little higher")
-        #expect(player.contains("private var groundColor: Color { colorScheme == .dark ? colorLoader.accent : Self.lifted(colorLoader.accent) }"),
-                "the dark appearance does not keep the cover's own colour, or the light one is not lifted")
-        #expect(player.contains(".padding(columnPlacement?.edge ?? [], columnPlacement?.strip ?? 0)"))
+        #expect(PlayerView.groundFade(dragProgress: 0) == PlayerView.groundOpacity)
+        #expect(PlayerView.groundFade(dragProgress: 1) == 0 && PlayerView.groundFade(dragProgress: 1.5) == 0)
+        #expect(PlayerView.groundFade(dragProgress: 0.5) < PlayerView.groundOpacity)
     }
 
     @Test("at the top of the column a round button closes the player through the one function", .needsTheSources)
@@ -107,14 +80,25 @@ struct PlayerToolsAtSideTests {
         #expect(settings.contains("if !sectionsAtSide {\n                ToolbarItem(placement: .confirmationAction) {\n                    Button(\"Done\") { dismiss() }"))
     }
 
-    @Test("the transport row yields in its spacing and never widens the column", .needsTheSources)
-    func theTransportRowGivesWayInItsGaps() throws {
-        let player = try source("Sources/Views/PlayerView.swift")
-        #expect(player.contains("let gap = Spacer(minLength: 12).frame(maxWidth: maxGap)\n        return HStack(spacing: 0) {"))
-        // Four gaps between the five controls.
-        #expect(player.components(separatedBy: "\n            gap\n").count - 1 == 4)
-        #expect(!player.contains("HStack(spacing: isAccessibilitySize ? 12 : 24)"),
-                "fixed gaps widen a narrow column")
+    /// Five controls of 44 points and the four gaps of the transport row,
+    /// laid out in a column of the given width.
+    @MainActor
+    private func rowWidth(in column: CGFloat, tight: Bool) -> CGFloat {
+        let row = HStack(spacing: 0) {
+            ForEach(0..<5, id: \.self) { index in
+                if index > 0 { PlayerView.transportGap(tight: tight) }
+                Color.clear.frame(width: 44, height: 44)
+            }
+        }
+        return UIHostingController(rootView: row).sizeThatFits(in: CGSize(width: column, height: 200)).width
+    }
+
+    @Test("the transport row yields in its spacing and never widens the column")
+    @MainActor
+    func theTransportRowGivesWayInItsGaps() {
+        #expect(abs(rowWidth(in: 600, tight: false) - (220 + 4 * 24)) < 1, "the gaps are not 24 where there is room")
+        #expect(rowWidth(in: 280, tight: false) <= 281, "fixed gaps widen a narrow column")
+        #expect(abs(rowWidth(in: 600, tight: true) - (220 + 4 * 12)) < 1, "the gaps do not shrink at the accessibility sizes")
     }
 }
 #endif

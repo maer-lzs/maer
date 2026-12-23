@@ -6,6 +6,8 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import Synchronization
+import UIKit
 @testable import Maer
 
 /// The class "a surface reads the catalog store without anything
@@ -23,42 +25,6 @@ struct CatalogStoreReadFenceTests {
         #expect(files.count > 50, "the sweep must see the tree, not an empty folder")
         return try files.map { (name: $0.lastPathComponent,
                                 text: try SourceTree.text($0)) }
-    }
-
-    @Test("no surface reads the STORED rows — reading goes through the loading getter", .needsTheSources)
-    func noSurfaceReadsStoredRowsDirectly() throws {
-        var offenders: [String] = []
-        for file in try sources() where file.name != "FreeCatalogStore.swift" {
-            if file.text.contains("storedRows") || file.text.contains("storedSourceRows") {
-                offenders.append(file.name)
-            }
-        }
-        #expect(offenders.isEmpty,
-                "these read the stored rows and would bypass the load: \(offenders)")
-    }
-
-    @Test("the fence would SEE a bypass (red probe)")
-    func fenceCatchesABypass() {
-        let bypass = "ForEach(freeCatalogStore.storedRows.freeMusic) { item in }"
-        #expect(bypass.contains("storedRows"))
-    }
-
-    /// A catalog row may exist ONCE per surface. The duplicate arose
-    /// because a repair was made at the REPORTED spot without sweeping the
-    /// same file for a sibling row of the same source. And the two then
-    /// carried different conditions, so the area switch (a PRIVACY switch)
-    /// was without effect. Counting the row's own tile call per file is the
-    /// mechanical version of that sweep.
-    @Test("each catalog row is rendered once per surface", .needsTheSources)
-    func noDuplicateCatalogRow() throws {
-        for file in try sources() {
-            for row in ["rows.freeMusic", "rows.netlabels", "rows.tabBooks"] {
-                let renders = file.text.components(separatedBy: "freeTileRow(\(row)")
-                    .count - 1 + file.text.components(separatedBy: "tileRow(\(row)").count - 1
-                #expect(renders <= 1,
-                        "\(file.name) renders \(row) \(renders)× — two rows, one source")
-            }
-        }
     }
 
     /// The second half of the same class: an INCOMPLETE pass must leave the
@@ -141,26 +107,30 @@ struct CatalogStoreReadFenceTests {
     /// whether a tile has a picture, measured at 43 s per
     /// pass. This fence holds the construction: picking is a pure cut, and
     /// no surface may reintroduce a per-tile probe on the way to a row.
-    @Test("building a row does NOT ask the network per tile", .needsTheSources)
-    func buildingARowDoesNotProbePerTile() throws {
+    @MainActor
+    @Test("building a row does NOT ask the network per tile")
+    func buildingARowDoesNotProbePerTile() async {
         let cut = FreeCatalogLoader.picksWithoutProbing(
-            (1...30).map { LibraryItem(id: "arch:item-\($0)", media: nil, addedAt: nil) },
+            (1...30).map { Maer.LibraryItem(id: "arch:item-\($0)", media: nil, addedAt: nil) },
             cap: RowPreview.limit)
         #expect(cut.count == RowPreview.limit)
         #expect(cut.first?.id == "arch:item-1", "die Ordnung der Quelle bleibt")
-        // Red probe of the construction: the probe names are gone from the
-        // build path. If one returns, it shows up here.
-        // The build path is the two loaders; both are read.
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let text = try ["Sources/ViewModels/FreeCatalogLoader.swift", "Sources/ViewModels/CatalogSourceLoader.swift"]
-            .map { try String(contentsOf: root.appendingPathComponent($0), encoding: .utf8) }
-            .joined(separator: "\n")
-        #expect(text.contains("static func picks("), "der Zeuge liest den Bauweg nicht mehr")
-        #expect(!text.contains("await ArchiveOrgClient.liveness("),
-                "eine Lebendpruefung je Kachel ist zurueck im Bauweg")
-        #expect(!text.contains("await coverLoads("),
-                "eine Cover-Probe je Kachel ist zurueck im Bauweg")
+        // The build path is the two loaders. Both run with clients that
+        // count every question about a single title.
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let probes = Mutex<[String]>([])
+        var clients = CatalogLoaderWitness.answering()
+        clients.archive.liveness = { id in probes.withLock { $0.append("liveness \(id)") }; return .alive }
+        clients.archive.metadataOnly = { id in probes.withLock { $0.append("metadata \(id)") }; return nil }
+        clients.librivox.rssFeed = { url in probes.withLock { $0.append("feed \(url)") }; return CatalogLoaderWitness.feed }
+        let sources = await CatalogSourceLoader.load(using: clients, gates: CatalogLoaderWitness.allOn, keptStock: { _ in nil })
+        let discover = await FreeCatalogLoader.load(using: clients, gates: CatalogLoaderWitness.allOn, dayStore: own.defaults)
+        #expect(!sources.librivoxPopular.isEmpty && !sources.archiveBooks.isEmpty && !sources.oldTimeRadio.isEmpty,
+                "the loader built no rows, so it could not have asked")
+        #expect(!discover.discoverBooks.isEmpty && !discover.classical.isEmpty && !discover.netlabels.isEmpty,
+                "the loader built no rows, so it could not have asked")
+        #expect(probes.withLock { $0 } == [], "a question per tile is back on the build path")
     }
 
     /// A row fetches no chapters. The old full fetch was 95 % chapter
@@ -194,56 +164,50 @@ struct CatalogStoreReadFenceTests {
     /// `async let` plus a sequential `await` waits in START order. The
     /// three fast rows (about 1 s each) thus hung on the slowest
     /// (LibriVox, measured 7-35 s), and publishing per row could not
-    /// work at all. Red probe: the old form stood exactly here.
-    @Test("the pass waits for completion, not for the start order", .needsTheSources)
-    func theLoadWaitsForCompletionNotForStartOrder() throws {
-        let text = try String(contentsOf: sourceFile("Sources/ViewModels/CatalogSourceLoader.swift"),
-                              encoding: .utf8)
-        // The signature continues with the clients and gates a witness hands
-        // in; the anchor is the part that names this pass.
-        let body = try #require(functionBody(of: "static func load(onRow: RowSink? = nil", in: text),
-                                "der Durchlauf heisst nicht mehr so — Zaun nachziehen")
-        #expect(!body.contains("async let"),
-                "eine Quelle wird wieder in Startreihenfolge abgewartet")
-        #expect(body.contains("withTaskGroup"),
-                "das Ergebnis-orientierte Warten ist aus dem Durchlauf verschwunden")
-        // And the second half: a switched-off source creates no
-        // fetch any more, instead of being started and thrown away.
-        #expect(!body.contains("_ = await "),
-                "eine abgeschaltete Quelle wird wieder gestartet und verworfen")
-        // Red probe on the instrument itself: against the OLD version it
-        // trips. A fence that merely finds nothing proves nothing.
-        let alt = """
-            @MainActor
-            enum Alt {
-                static func load(onRow: RowSink? = nil) async -> SourceRows {
-                    async let newTask = fetched { try await LibriVoxClient.newBooks() }
-                    if librivoxOn {
-                        _ = await newTask
-                    }
-                    return rows
-                }
+    /// work at all. Here LibriVox answers only once the other rows stand.
+    @MainActor
+    @Test("the pass waits for completion, not for the start order")
+    func theLoadWaitsForCompletionNotForStartOrder() async {
+        final class Shown {
+            var rows = CatalogSourceLoader.SourceRows()
+        }
+        let shown = Shown()
+        let othersStand = Mutex(false)
+        var clients = CatalogLoaderWitness.answering()
+        clients.librivox.newBooks = { _, _ in
+            await eventually("the finished rows are shown while LibriVox still answers") { othersStand.withLock { $0 } }
+            return [CatalogLoaderWitness.book()]
+        }
+        let rows = await CatalogSourceLoader.load(onRow: { change in
+            change(&shown.rows)
+            if !shown.rows.librivoxPopular.isEmpty, !shown.rows.archiveBooks.isEmpty, !shown.rows.oldTimeRadio.isEmpty {
+                othersStand.withLock { $0 = true }
             }
-            """
-        let alteForm = try #require(functionBody(of: "static func load(onRow: RowSink? = nil)", in: alt))
-        #expect(alteForm.contains("async let"), "die Rot-Probe sieht die alte Form nicht")
-        #expect(alteForm.contains("_ = await "), "die Rot-Probe sieht das Wegwerfen nicht")
-        #expect(!alteForm.contains("withTaskGroup"))
-        // And the opposite direction: a COMMENT that explains the old form
-        // must not trigger the fence. That is exactly where it once broke.
-        let erklaert = """
-            @MainActor
-            enum Neu {
-                static func load(onRow: RowSink? = nil) async -> SourceRows {
-                    // `async let` plus a sequential `await` waited in start order.
-                    await withTaskGroup(of: Fetched.self) { group in }
-                    return rows
-                }
-            }
-            """
-        let erklaerteForm = try #require(functionBody(of: "static func load(onRow: RowSink? = nil)", in: erklaert))
-        #expect(!erklaerteForm.contains("async let"),
-                "ein Treffer im Kommentar wird als Treffer im Code gewertet")
+        }, using: clients, gates: CatalogLoaderWitness.allOn, keptStock: { _ in nil })
+        #expect(!rows.librivoxNew.isEmpty && !shown.rows.librivoxNew.isEmpty, "the slowest row did not come at all")
+    }
+
+    /// The second half: a switched-off source is not asked at all, instead
+    /// of being asked and thrown away.
+    @MainActor
+    @Test("a switched-off source is not asked")
+    func aSwitchedOffSourceIsNotAsked() async {
+        let asked = Mutex<[String]>([])
+        var clients = CatalogLoaderWitness.answering()
+        clients.librivox.newBooks = { _, _ in asked.withLock { $0.append("new") }; return [] }
+        clients.archive.popularLibriVoxByLanguage = { _, _, _, _ in asked.withLock { $0.append("popular") }; return [] }
+        clients.archive.audiobooksOutsideLibriVox = { _, _, _, unfiltered in asked.withLock { $0.append("archive") }; return ([], unfiltered) }
+        clients.archive.popularOldTimeRadio = { _, _ in asked.withLock { $0.append("radio") }; return [] }
+        clients.gutenberg.audiobooks = { _, _ in asked.withLock { $0.append("gutenberg") }; return [] }
+        var off = CatalogLoaderWitness.allOn
+        off.librivox = false
+        off.archiveBooks = false
+        off.gutenberg = false
+        _ = await CatalogSourceLoader.load(using: clients, gates: off, keptStock: { _ in nil })
+        #expect(asked.withLock { $0 } == [], "a switched-off source was asked")
+        _ = await CatalogSourceLoader.load(using: clients, gates: CatalogLoaderWitness.allOn, keptStock: { _ in nil })
+        #expect(Set(asked.withLock { $0 }) == ["new", "popular", "archive", "radio", "gutenberg"],
+                "the stand-ins do not see the questions")
     }
 
     /// Measured at the endpoint: the server computes the whole response
@@ -256,24 +220,42 @@ struct CatalogStoreReadFenceTests {
     /// wrong: it is the only way to `url_iarchive`, and the
     /// COVER of every LibriVox tile hangs on it (measured: neither `fields=` nor the bare
     /// form delivers it). The fence pins exactly this trade-off.
-    @Test("the slow source has its own timeout, and the cover source stays", .needsTheSources)
-    func theSlowSourceCarriesItsOwnTimeout() throws {
-        let text = try String(contentsOf: sourceFile("Sources/Networking/FreeCatalogClients.swift"),
-                              encoding: .utf8)
-        let new = try #require(functionBody(of: "static func newBooks(sinceDays: Int, limit: Int)", in: text))
-        #expect(new.contains("timeoutInterval = 45"),
+    @Test("the slow source has its own timeout, and the cover source stays")
+    func theSlowSourceCarriesItsOwnTimeout() async throws {
+        var sent: [URLRequest] = []
+        let books = try await LibriVoxClient.newBooks(sinceDays: 120, limit: 40) { request in
+            sent.append(request)
+            return (Data(#"{"books":[]}"#.utf8), nil)
+        }
+        #expect(books.isEmpty)
+        try #require(sent.count == 1)
+        #expect(sent[0].timeoutInterval == 45,
                 "die Reihe faellt wieder ins geteilte 20-s-Limit und damit in die Wiederhol-Leiter")
-        #expect(new.contains("\"extended\""),
-                "ohne den Parameter fehlt url_iarchive — die Kacheln verlieren ihre Cover")
+        let address = try #require(sent[0].url)
+        let items = try #require(URLComponents(url: address, resolvingAgainstBaseURL: false)?.queryItems)
+        func value(_ name: String) -> String? { items.first { $0.name == name }?.value }
+        #expect(value("extended") == "1",
+                "ohne den Parameter fehlt url_iarchive, die Kacheln verlieren ihre Cover")
+        #expect(value("limit") == "40")
         // And the field list must request the cover source at all.
-        #expect(LibriVoxClient.rowFields.contains("url_iarchive"))
-        // The second half of this fence checked the
-        // LibriVox genre feed. It is DELETED (it delivered `lv:` books
-        // for a surface made of `lva:` documents, so two identifiers for
-        // the same titles). The fence now pins that it does not
-        // come back, instead of guarding its parameters.
-        #expect(!text.contains("func books(genre:"),
-                "der LibriVox-Gattungsfeed ist zurueck — zwei Kennungen fuer dieselben Titel")
+        #expect(value("fields")?.split(separator: ",").contains("url_iarchive") == true)
+    }
+
+    /// The LibriVox shelves answer with the documents of archive.org, so a
+    /// title has one id. A genre feed of LibriVox of its own answered books
+    /// under a second id for the same titles.
+    @Test("a LibriVox shelf answers with archive.org documents, one id for a title")
+    func theLibriVoxShelfHasOneKindOfId() async throws {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let doc = CatalogLoaderWitness.doc()
+        let (answer, _) = try await CatalogShelfSource.preview(source: .librivox, shelf: "crime", languages: [], rows: 12,
+                                                               dayStore: own.defaults, ask: { _, _, _ in ([doc], 1) })
+        guard case .archive(let docs, _) = answer else {
+            Issue.record("the shelf answers with something other than archive.org documents")
+            return
+        }
+        #expect(docs.map(\.identifier) == [doc.identifier])
     }
 
     /// Two of four sources had lost their tile rows: `shelves` read
@@ -303,20 +285,15 @@ struct CatalogStoreReadFenceTests {
     /// Two classes in one fence: the gate must not book the pass
     /// BEFORE it took place, and a
     /// failure is an ANSWER, not a silent absence.
-    @Test("the shelf gate books after the pass, and a failure is distinguishable", .needsTheSources)
-    func theShelfGateBooksAfterwardsAndFailuresAreVisible() throws {
-        let text = try String(contentsOf: sourceFile("Sources/Views/CatalogSourcePage.swift"),
-                              encoding: .utf8)
-        let body = try #require(functionBody(of: "private func loadShelves(by caller: String)", in: text))
-        let gate = try #require(body.range(of: "shelvesLoaded = true"))
-        let work = try #require(body.range(of: "withTaskGroup"))
-        #expect(gate.lowerBound > work.upperBound,
-                "das Tor bucht den Lauf wieder, bevor er stattgefunden hat")
-        #expect(body.contains("Task.isCancelled"),
-                "ein abgebrochener Lauf gilt wieder als erledigt")
-        #expect(!body.contains("try? await"),
-                "ein Fehlschlag wird wieder verschluckt und sieht aus wie leer")
-        #expect(body.contains("CatalogPageFailure.sentence(for:"), "der Grund wird nicht mehr benannt")
+    /// The order inside the pages (work, then the booking) is a fence over
+    /// the tree; what counts as a finished pass is asked here.
+    @Test("a finished pass brought something or named a failure, a cancelled one never counts",
+          arguments: [(filled: 0, failed: 0, counts: false), (filled: 3, failed: 0, counts: true),
+                      (filled: 0, failed: 2, counts: true), (filled: 3, failed: 2, counts: true)])
+    func theShelfGateBooksAfterwardsAndFailuresAreVisible(filled: Int, failed: Int, counts: Bool) {
+        #expect(CatalogShelfSource.passCounts(cancelled: false, filled: filled, failed: failed) == counts)
+        #expect(!CatalogShelfSource.passCounts(cancelled: true, filled: filled, failed: failed),
+                "a cancelled pass counts as finished")
     }
 
     /// The shelves are fetched once per day, for EVERY source.
@@ -354,29 +331,40 @@ struct CatalogStoreReadFenceTests {
         #expect(store.load(defaults: defaults, now: heute.addingTimeInterval(600))["adventure"] != nil)
     }
 
-    /// EVERY path that fetches shelves goes through the one door. The brief
-    /// names netlabels and shellac explicitly; the decades and the
-    /// popular rows of the shellac surfaces bypassed it, because they are
-    /// their own load paths. Without this fence the next new
-    /// load path falls through just the same, and nobody sees it.
-    @Test("every shelf load path goes through the one door, not past the store", .needsTheSources)
-    func everyShelfPathGoesThroughTheOneDoor() throws {
-        let seite = try String(contentsOf: sourceFile("Sources/Views/CatalogSourcePage.swift"),
-                              encoding: .utf8)
-        let dekaden = try #require(functionBody(of: "private func loadDecades() async -> [CatalogShelfSource.Way] {", in: seite))
-        #expect(dekaden.contains("decadePreview("),
-                "die Jahrzehnte fragen wieder ohne Speicher")
-        #expect(!dekaden.contains("CatalogShelfSource.decadePage("),
-                "die Jahrzehnte gehen an der Tuer vorbei")
-
-        let musik = try String(contentsOf: sourceFile("Sources/Views/Music/ArchiveMusicPages.swift"),
-                               encoding: .utf8)
-        #expect(musik.contains("CatalogShelfSource.musicPage("),
-                "die Musik-Faecher bauen ihre Abfrage wieder selbst")
-        #expect(musik.contains("CatalogShelfSource.areaPopular("),
-                "die Beliebt-Reihen der Schellack-Flaechen laufen wieder ohne Speicher")
-        #expect(!musik.contains("ArchiveOrgClient.popularMusic(area: shelf"),
-                "die Schellack-Schleife fragt den Client wieder direkt")
+    /// The door of the shelves writes a clean answer down for the day, on
+    /// the book shelves and on the music shelves, and the next visit of the
+    /// day asks nothing. A failure stays out of the day. That no surface
+    /// asks past this door is a fence over the tree.
+    @Test("the door of the shelves writes its answer down, and the next visit asks nothing")
+    func everyShelfPathGoesThroughTheOneDoor() async throws {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        var asked = 0
+        let answering: CatalogShelfSource.ArchiveAsk = { _, _, _ in
+            asked += 1
+            return ([CatalogLoaderWitness.doc()], 7)
+        }
+        let area = ArchiveMusicCatalog.netlabels
+        for visit in 1...2 {
+            let (_, way) = try await CatalogShelfSource.preview(
+                source: .librivox, shelf: "crime", languages: [], rows: 12,
+                storedDay: CatalogShelfSource.storedDay(source: .librivox, defaults: own.defaults),
+                dayStore: own.defaults, ask: answering)
+            #expect(way == (visit == 1 ? .network : .day), "visit \(visit) of the book shelf")
+            let music = try await CatalogShelfSource.musicPage(
+                area: area, shelf: "electronic", rows: 12,
+                storedDay: CatalogShelfSource.storedDay(surface: area.key, defaults: own.defaults),
+                dayStore: own.defaults, ask: answering)
+            guard case .archive(let docs, let total) = music else { Issue.record("no archive answer"); continue }
+            #expect(docs.count == 1 && total == 7)
+            #expect(asked == 2, "visit \(visit) asked past the day")
+        }
+        await #expect(throws: URLError.self) {
+            _ = try await CatalogShelfSource.preview(source: .librivox, shelf: "horror", languages: [], rows: 12,
+                                                     dayStore: own.defaults, ask: { _, _, _ in throw URLError(.timedOut) })
+        }
+        #expect(Set(CatalogShelfSource.storedDay(source: .librivox, defaults: own.defaults).keys) == ["crime"],
+                "a failure was written down as an answer")
     }
 
     /// The WARM visit must not flash a placeholder. If the
@@ -384,7 +372,7 @@ struct CatalogStoreReadFenceTests {
     /// briefly lights up IS the layout shift it was built against.
     /// The condition for this is that the placeholder hangs on the empty
     /// day store, not only on the wait time.
-    @Test("a stored day prevents the placeholder instead of flashing it", .needsTheSources)
+    @Test("a stored day prevents the placeholder instead of flashing it")
     func aStoredDayPreventsThePlaceholder() throws {
         let suite = "warmday-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -407,38 +395,28 @@ struct CatalogStoreReadFenceTests {
         // And the day of one source does not answer for the other.
         #expect(CatalogShelfSource.knownShelfKeys(for: .oldTimeRadio, defaults: defaults).isEmpty)
 
-        // The surface hangs the placeholder on exactly this answer. Without
-        // this clause the warm visit would first show a skeleton and then
-        // the tiles that were already there.
-        let seite = try String(contentsOf: sourceFile("Sources/Views/CatalogSourcePage.swift"),
-                               encoding: .utf8)
-        let body = try #require(functionBody(of: "private var showsShelfPlaceholder: Bool {",
-                                             in: seite))
-        #expect(body.contains("knownShelfKeys.isEmpty"),
-                "der Platzhalter blitzt beim warmen Besuch auf")
-
-        // The same clause on the two music surfaces. They read the day
-        // through the area key, so `storedDay` is there.
-        let musik = try String(contentsOf: sourceFile("Sources/Views/Music/ArchiveMusicPages.swift"),
-                               encoding: .utf8)
-        let kopf = "private var showsShelfPlaceholder: Bool {"
-        var rest = Substring(musik)
-        var gefunden = 0
-        while let treffer = rest.range(of: kopf) {
-            // Collapse whitespace before searching: a call that spans
-            // two lines is the same call. Otherwise the fence would check
-            // the line length instead of the statement, and that is exactly where
-            // it broke on the first run.
-            let rumpf = try #require(functionBody(of: kopf, in: String(rest)))
-                .split(whereSeparator: \.isWhitespace).joined()
-            #expect(rumpf.contains("storedDay(surface:"),
-                    "eine Musik-Flaeche blitzt beim warmen Besuch auf")
-            #expect(rumpf.contains("showsLoadingPlaceholder(surface:"),
-                    "eine Musik-Flaeche entscheidet ohne die geteilte Regel")
-            gefunden += 1
-            rest = rest[treffer.upperBound...]
+        // The placeholder hangs on exactly this answer, on the book pages and
+        // on the music pages. Without it the warm visit would first show a
+        // skeleton and then the tiles that were already there.
+        for surface in [CatalogSource.librivox.rawValue, ArchiveMusicCatalog.netlabels.key, ArchiveMusicCatalog.shellacAll.key] {
+            for kept in [KeptRead.Placeholder.asToday, .loading, .unreadable] {
+                #expect(CatalogShelfSource.showsShelfPlaceholder(surface: surface, kept: kept,
+                                                                 passOutstanding: true, dayIsEmpty: true),
+                        "the cold visit of \(surface) says nothing (\(kept))")
+                #expect(!CatalogShelfSource.showsShelfPlaceholder(surface: surface, kept: kept,
+                                                                  passOutstanding: true, dayIsEmpty: false),
+                        "the warm visit of \(surface) flashes a skeleton (\(kept))")
+                #expect(!CatalogShelfSource.showsShelfPlaceholder(surface: surface, kept: kept,
+                                                                  passOutstanding: false, dayIsEmpty: true),
+                        "the skeleton of \(surface) outlives its pass (\(kept))")
+            }
         }
-        #expect(gefunden == 2, "beide Musik-Flaechen tragen die Klausel nicht")
+        // The day is read once per drawing, and only while the pass is outstanding.
+        var reads = 0
+        func dayIsEmpty() -> Bool { reads += 1; return true }
+        _ = CatalogShelfSource.showsShelfPlaceholder(surface: CatalogSource.librivox.rawValue, kept: .asToday,
+                                                     passOutstanding: false, dayIsEmpty: dayIsEmpty())
+        #expect(reads == 0, "a finished page reads its day on every drawing")
     }
 
     /// And the door also READS the store. A fence on the source text alone
@@ -626,8 +604,8 @@ struct CatalogStoreReadFenceTests {
     /// and got no placeholder, while their cold pass left gaps standing for eight
     /// seconds without saying anything. Measured:
     /// archive.org 8,4-17,8 s per pass, gutendex 454 s cold / 41 s warm.
-    @Test("the placeholder hangs on the wait time of the PASS, not on the source name", .needsTheSources)
-    func thePlaceholderHangsOnTheMeasuredWait() throws {
+    @Test("the placeholder hangs on the wait time of the PASS, not on the source name")
+    func thePlaceholderHangsOnTheMeasuredWait() {
         // Every source that serves shelves waits longer than the threshold
         // and therefore says so.
         for langsam in [CatalogSource.gutenberg, .librivox, .archiveBooks, .oldTimeRadio] {
@@ -673,12 +651,17 @@ struct CatalogStoreReadFenceTests {
                 "die Einzelabfrage ist nicht mehr die kleinere Zahl — die Probe traegt nicht")
         #expect(CatalogShelfSource.coldPassSeconds(.librivox) > einzelabfrage,
                 "ein Durchgang kostet nicht mehr als seine Einzelabfrage")
-        // Red probe on the source text: no special case on the name in the rule.
-        let text = try String(contentsOf: sourceFile("Sources/Networking/FreeCatalogClients.swift"),
-                              encoding: .utf8)
-        let body = try #require(functionBody(of: "static func showsLoadingPlaceholder(_ source: CatalogSource)", in: text))
-        #expect(!body.contains("== .gutenberg"),
-                "die Ausnahme ist zur Regel geworden — Schwelle statt Sonderfall")
+        // A cold surface asks the number only where no stock is held: a
+        // stock that loads is said on every surface, a held one on none.
+        for surface in [CatalogSource.gutenberg.rawValue, "gibt-es-nicht"] {
+            func shows(_ kept: KeptRead.Placeholder) -> Bool {
+                CatalogShelfSource.showsShelfPlaceholder(surface: surface, kept: kept, passOutstanding: true, dayIsEmpty: true)
+            }
+            #expect(shows(.asToday) == CatalogShelfSource.showsLoadingPlaceholder(surface: surface))
+            #expect(shows(.unreadable) == CatalogShelfSource.showsLoadingPlaceholder(surface: surface))
+            #expect(shows(.loading), "a stock that loads says nothing on \(surface)")
+            #expect(!shows(.hidden), "a held stock still announces a wait on \(surface)")
+        }
     }
 
     /// The title plays, the mini player stays with the start wording.
@@ -758,7 +741,7 @@ struct CatalogStoreReadFenceTests {
     /// as for the book rows, only in another place.
     @Test("the two music rows do not show the same pot in the same sequence")
     func theTwoMusicRowsAreNotTwins() {
-        let topf = (1...20).map { LibraryItem(id: "jam:t\($0)", media: nil, addedAt: nil) }
+        let topf = (1...20).map { Maer.LibraryItem(id: "jam:t\($0)", media: nil, addedAt: nil) }
         let start = CatalogMix.ordered(topf, for: .musicHome, session: 99)
         let tab = CatalogMix.ordered(topf, for: .musicTab, session: 99)
         #expect(start.map(\.id) != tab.map(\.id), "die beiden Reihen sind Zwillinge")
@@ -828,8 +811,8 @@ struct CatalogStoreReadFenceTests {
     /// two that can be
     /// computed. The third (cells pick up the warm hit) hangs on
     /// call sites and is in the inventory.
-    @Test("both store limits mean the same number, and an invalidation clears only its entry", .needsTheSources)
-    func theCacheLimitsAgreeAndInvalidationIsTargeted() throws {
+    @Test("both store limits mean the same number, and an invalidation clears only its entry")
+    func theCacheLimitsAgreeAndInvalidationIsTargeted() async throws {
         // The cost calculation on which the old configuration failed:
         // 400 x 400 x 4 = 640 kB per preview. 40 MB held about 62 of them, while
         // `countLimit` promised 600. The smaller limit bound invisibly.
@@ -840,26 +823,43 @@ struct CatalogStoreReadFenceTests {
         // 40 MB held about 62 of them, while `countLimit` promised 600.
         let altesBudget: Int = 40 * 1024 * 1024
         #expect(altesBudget / vorschauKosten < 70)
-        let text = try String(contentsOf: sourceFile("Sources/Networking/ImageCache.swift"),
-                              encoding: .utf8)
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let cache = ImageCache(root: own.url)
+        let limits = cache.memoryLimits
         // Both limits per store now say the same number. Otherwise one
         // of the two is decoration again.
-        #expect(text.contains("thumbCache.countLimit = Self.thumbBudget"),
-                "die Stueckzahl steht wieder als eigene Zahl neben der Kostengrenze")
-        #expect(text.contains("thumbCache.totalCostLimit = Self.thumbBudget"),
-                "die Kostengrenze wird nicht mehr aus der Stueckzahl abgeleitet")
-        #expect(text.contains("memoryCache.countLimit = Self.fullCoverBudget"))
-        #expect(text.contains("memoryCache.totalCostLimit = Self.fullCoverBudget"))
+        #expect(limits.thumbs.count == ImageCache.thumbBudget)
+        #expect(limits.thumbs.bytes == ImageCache.thumbBudget * vorschauKosten,
+                "the bytes hold another number of previews than the count")
+        #expect(limits.covers.count == ImageCache.fullCoverBudget)
+        // A full cover is 1500 to 2200 pixels a side, by the screen.
+        #expect((1500 * 1500 * 4...2200 * 2200 * 4).contains(limits.covers.bytes / limits.covers.count),
+                "the bytes hold another number of full covers than the count")
         // And the previews get more than the full images. They are what
         // EVERY row and EVERY grid needs.
         #expect(ImageCache.thumbBudget > ImageCache.fullCoverBudget * 10)
         // Cause 2: an invalidation clears its size variants, not
         // the whole store.
-        let body = try #require(functionBody(of: "func invalidate(url: URL)", in: text))
-        #expect(!body.contains("thumbCache.removeAllObjects()"),
-                "eine einzelne URL leert wieder alle Vorschauen der App")
-        #expect(body.contains("thumbnailVariants"),
-                "die Groessenvarianten werden nicht mehr benannt")
+        let renewed = try #require(URL(string: "https://nd.example.lan/rest/getCoverArt?id=al-1"))
+        let other = try #require(URL(string: "https://nd.example.lan/rest/getCoverArt?id=al-2"))
+        let square = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64)).pngData { drawing in
+            UIColor.systemTeal.setFill()
+            drawing.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+        }
+        for url in [renewed, other] {
+            #expect(cache.testPlaceInCache(square, for: url))
+            for size in ImageCache.thumbnailVariants {
+                #expect(await cache.thumbnail(for: url, maxPixelSize: size) != nil)
+                #expect(cache.cachedThumbnail(for: url, maxPixelSize: size) != nil, "the precondition: warm at \(size)")
+            }
+        }
+        cache.invalidate(url: renewed)
+        for size in ImageCache.thumbnailVariants {
+            #expect(cache.cachedThumbnail(for: renewed, maxPixelSize: size) == nil, "the preview at \(size) stayed")
+            #expect(cache.cachedThumbnail(for: other, maxPixelSize: size) != nil,
+                    "one address empties the previews of the others")
+        }
         // The variants must be the ones ACTUALLY requested. Otherwise the
         // targeted version clears past the point.
         #expect(Set(ImageCache.thumbnailVariants) == Set([400, 600]))
@@ -899,13 +899,27 @@ struct CatalogStoreReadFenceTests {
     /// **31.338** in 0,58 s. Factor 9 for five hundredths of a second. The
     /// cap cost almost everything and saved nothing. It applied to Jamendo's
     /// FUZZY `fuzzytags`, not to `subject:`, which matches exactly.
-    @Test("the archive.org shelves no longer shorten their term list", .needsTheSources)
-    func theArchiveShelvesDoNotCapTheirTerms() throws {
-        for path in ["Sources/Networking/FreeCatalogClients.swift",
-                     "Sources/Views/Music/ArchiveMusicPages.swift"] {
-            let text = try String(contentsOf: sourceFile(path), encoding: .utf8)
-            #expect(!text.contains("prefix(6).map { \"subject:"),
-                    "\(path) kuerzt die Begriffe wieder alphabetisch")
+    @Test("the archive.org shelves no longer shorten their term list")
+    func theArchiveShelvesDoNotCapTheirTerms() async throws {
+        // On the query that goes out: every term of the shelf stands in it,
+        // on the music shelves and on the book shelves.
+        let own = OwnDefaults()
+        defer { own.remove() }
+        var asked: [String] = []
+        let ask: CatalogShelfSource.ArchiveAsk = { query, _, _ in
+            asked.append(query)
+            return ([], 0)
+        }
+        _ = try await CatalogShelfSource.musicPage(area: ArchiveMusicCatalog.netlabels, shelf: "electronic", rows: 12,
+                                                   dayStore: own.defaults, ask: ask)
+        _ = try await CatalogShelfSource.preview(source: .librivox, shelf: "crime", languages: [], rows: 12,
+                                                 dayStore: own.defaults, ask: ask)
+        try #require(asked.count == 2)
+        for (query, terms) in zip(asked, [CatalogGenreAxis.musicSubjects(forShelf: "electronic"),
+                                          CatalogGenreAxis.subjects(forShelf: "crime")]) {
+            #expect(terms.count > 6, "the shelf has too few terms to show a cap")
+            let missing = terms.filter { !query.contains("subject:\"\($0)\"") }
+            #expect(missing.isEmpty, "the query leaves out \(missing)")
         }
         // The music shelves where the shelf name itself dropped out.
         for shelf in ["electronic", "rock", "world", "pop", "folk", "soul"] {
@@ -1104,7 +1118,11 @@ struct CatalogStoreReadFenceTests {
         defaults.set([12.0, 1.0], forKey: "localPosition.jam:1")
         defaults.set(["meine"], forKey: "maerPlaylists")
 
-        let geleert = DerivedStores.clear(defaults: defaults)
+        // The kept stocks live in files; the lever empties a folder of its own here.
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let stocks = CatalogStockStore(folder: folder.url)
+        let geleert = DerivedStores.clear(defaults: defaults, stocks: stocks)
         #expect(geleert.count == DerivedStores.all.count,
                 "der Hebel meldet nicht, was er wirklich geraeumt hat")
         for entry in DerivedStores.all {
@@ -1116,7 +1134,7 @@ struct CatalogStoreReadFenceTests {
                 "eine PLAYLIST wurde geraeumt — das ist Datenverlust")
 
         // Nothing to clear is an answer, not an empty message.
-        #expect(DerivedStores.clear(defaults: defaults).isEmpty)
+        #expect(DerivedStores.clear(defaults: defaults, stocks: stocks).isEmpty)
     }
 
     /// Collections are sorted to the back. The number of keywords
@@ -1128,7 +1146,7 @@ struct CatalogStoreReadFenceTests {
     /// What carries is LibriVox's own convention: `creator` is EXACTLY
     /// `Various`. Exact equality, so no substring can slip in.
     @MainActor
-    @Test("the convention recognises collections, not the title", .needsTheSources)
+    @Test("the convention recognises collections, not the title")
     func collectionsAreRecognisedByConventionNotByTitle() throws {
         func doc(_ creator: String, _ title: String) throws -> ArchivePopularDoc {
             let json = "{\"identifier\":\"x\",\"title\":\"\(title)\",\"creator\":\"\(creator)\"}"
@@ -1146,8 +1164,8 @@ struct CatalogStoreReadFenceTests {
         #expect(!FreeCatalog.isMultiAuthorCollection(try doc("", "X")))
         // The penalty ORDERS, it throws nothing away. That is the difference
         // between sorting to the back and excluding. The question goes to the
-        // one place that enters the book shelves, and the page demands
-        // the order there.
+        // one place that enters the book shelves; that every caller demands
+        // the order there is a fence over the tree.
         let sammlung = ArchivePopularDoc(
             identifier: "collection-\(UUID().uuidString)", title: ArchiveStringList(["S"]),
             creator: ArchiveStringList(["Various"]), downloads: 1, runtime: nil, licenseurl: nil,
@@ -1160,11 +1178,6 @@ struct CatalogStoreReadFenceTests {
             .archive(docs: [sammlung, werk], total: 2), source: .archiveBooks, collectionsLast: true))
         #expect(regal.items.map(\.id) == [werk, sammlung].map { FreeCatalog.archivePrefix + ($0.identifier ?? "") },
                 "die Sammelbaende werden nicht mehr angehaengt, sondern verworfen")
-        let text = try String(contentsOf: sourceFile("Sources/Views/CatalogSourcePage.swift"),
-                              encoding: .utf8)
-        let body = try #require(functionBody(of: "private func applyShelf(", in: text))
-        #expect(body.contains("collectionsLast: true"),
-                "die Buch-Regale verlangen die Ordnung nicht mehr")
     }
 
     /// A show page stayed without an image although the feed names its image TWICE:
@@ -1222,8 +1235,8 @@ struct CatalogStoreReadFenceTests {
     /// Enough stock in EVERY catalog lane, so that the probes above really
     /// measure something (a green run without a measurement is the most expensive outcome).
     private static func filledRows() -> CatalogSourceLoader.SourceRows {
-        func lane(_ prefix: String) -> [LibraryItem] {
-            (1...8).map { LibraryItem(id: "\(prefix)-\($0)", media: nil, addedAt: nil) }
+        func lane(_ prefix: String) -> [Maer.LibraryItem] {
+            (1...8).map { Maer.LibraryItem(id: "\(prefix)-\($0)", media: nil, addedAt: nil) }
         }
         var rows = CatalogSourceLoader.SourceRows()
         rows.oldTimeRadio = lane("arch:otr")
@@ -1233,31 +1246,5 @@ struct CatalogStoreReadFenceTests {
         return rows
     }
 
-    private func sourceFile(_ path: String) -> URL {
-        URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent(path)
-    }
-
-    /// A hit inside a COMMENT is not a hit in the code. This very fence went
-    /// red on the sentence that explains why the old form was replaced.
-    private func withoutComments(_ text: String) -> String {
-        text.split(separator: "\n", omittingEmptySubsequences: false)
-            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-            .joined(separator: "\n")
-    }
-
-    /// The text of one function, from its signature to the closing brace at the
-    /// same indentation. So a fence can scope its claim to ONE function
-    /// instead of the whole file. Comment lines are dropped first.
-    private func functionBody(of signature: String, in full: String) -> String? {
-        let text = withoutComments(full)
-        guard let start = text.range(of: signature) else { return nil }
-        let indent = text[text.lineRange(for: start).lowerBound...]
-            .prefix { $0 == " " }
-        let closing = "\n" + indent + "}"
-        guard let end = text.range(of: closing, range: start.upperBound..<text.endIndex) else { return nil }
-        return String(text[start.upperBound..<end.lowerBound])
-    }
 }
 #endif

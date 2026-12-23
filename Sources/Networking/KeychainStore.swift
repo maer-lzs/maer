@@ -35,14 +35,14 @@ nonisolated enum KeychainStore {
     static func save(_ value: String, forKey key: String,
                      accessible: CFString = kSecAttrAccessibleAfterFirstUnlock,
                      synchronizable: Bool = false,
-                     adding: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) -> Bool {
+                     adding: (CFDictionary) -> OSStatus = { KeychainCalls.current.add($0) }) -> Bool {
         write(value, forKey: key, accessible: accessible, synchronizable: synchronizable, adding: adding) == errSecSuccess
     }
 
     /// The status of the last write of `key` that failed, until one holds:
     /// the number a sentence about it carries (`ErrorSentence.with`).
     static func failedStatus(forKey key: String) -> OSStatus? {
-        failures.withLock { $0[key] }
+        failures.writes.withLock { $0[key] }
     }
 
     /// The sentence a form says for its sign-in, from the first of its keys
@@ -51,13 +51,13 @@ nonisolated enum KeychainStore {
         keys.lazy.compactMap { failedStatus(forKey: $0) }.first.map { ErrorSentence.notStored(status: $0) }
     }
 
-    private static let failures = Mutex<[String: OSStatus]>([:])
+    private static var failures: KeychainFailures { KeychainCalls.current.failures }
 
     /// The same write as `save`, with the status the keychain reported.
     static func write(_ value: String, forKey key: String,
                       accessible: CFString = kSecAttrAccessibleAfterFirstUnlock,
                       synchronizable: Bool = false,
-                      adding: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) }) -> OSStatus {
+                      adding: (CFDictionary) -> OSStatus = { KeychainCalls.current.add($0) }) -> OSStatus {
         let data = Data(value.utf8)
         // The place is part of the item's identity: Apple keeps a local and
         // a synchronized item under the same account as TWO items, and
@@ -82,20 +82,20 @@ nonisolated enum KeychainStore {
             // is the case that once wrote NOTHING when the clearing missed
             // the synchronized twin.
             let update: [String: Any] = [kSecValueData as String: data, kSecAttrAccessible as String: accessible]
-            status = SecItemUpdate(place as CFDictionary, update as CFDictionary)
+            status = KeychainCalls.current.update(place as CFDictionary, update as CFDictionary)
         }
         // The status is READ, like at the three other calls of this file:
         // this is the call that carries the person's change.
         guard status == errSecSuccess else {
             Logger.library.error("keychain write for \(key, privacy: .public) failed: \(status)")
-            failures.withLock { $0[key] = status }
+            failures.writes.withLock { $0[key] = status }
             return status
         }
-        failures.withLock { $0[key] = nil }
+        failures.writes.withLock { $0[key] = nil }
         // Only now the twin in the OTHER world goes, so the switch and the
         // service really move an item instead of doubling it.
         place[kSecAttrSynchronizable as String] = synchronizable ? kCFBooleanFalse : kCFBooleanTrue
-        SecItemDelete(place as CFDictionary)
+        _ = KeychainCalls.current.delete(place as CFDictionary)
         return status
     }
 
@@ -135,8 +135,7 @@ nonisolated enum KeychainStore {
             kSecReturnAttributes as String: true,
             kSecReturnData as String: true
         ]
-        var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let (status, result) = KeychainCalls.current.copy(query as CFDictionary)
         // Not found IS an answer: the listing worked and there is nothing.
         if status == errSecItemNotFound { return [:] }
         guard status == errSecSuccess else {
@@ -184,8 +183,7 @@ nonisolated enum KeychainStore {
             kSecMatchLimit as String: kSecMatchLimitAll,
             kSecReturnAttributes as String: true
         ]
-        var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let (status, result) = KeychainCalls.current.copy(query as CFDictionary)
         if status == errSecItemNotFound { return [:] }
         guard status == errSecSuccess else {
             Logger.library.error("keychain listing of attributes failed: \(status)")
@@ -205,9 +203,6 @@ nonisolated enum KeychainStore {
         read(forKey: key).secret
     }
 
-    /// The keys whose read failed in this run, said once each.
-    private static let failedReads = Mutex(FailureOnce())
-
     /// The same read, saying whether a missing value is missing or could
     /// not be read (`KeychainRead`).
     static func read(forKey key: String) -> KeychainRead {
@@ -222,14 +217,13 @@ nonisolated enum KeychainStore {
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
-        var result: AnyObject?
-        let status = SecItemCopyMatching(query as CFDictionary, &result)
+        let (status, result) = KeychainCalls.current.copy(query as CFDictionary)
         let read = KeychainRead.of(status: status, data: result as? Data)
         // An unreadable item is NOT the same as a missing one. Log every
         // non-notFound failure (e.g. -25308 interactionNotAllowed while the
         // device is locked).
         if status != errSecSuccess && status != errSecItemNotFound,
-           failedReads.withLock { $0.first(key) } {
+           failures.failedReads.withLock { $0.first(key) } {
             Logger.library.error("keychain read for \(key, privacy: .public) failed: \(status) (said once per run)")
         }
         return read
@@ -249,11 +243,54 @@ nonisolated enum KeychainStore {
             kSecAttrAccount as String: key,
             kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
         ]
-        let status = SecItemDelete(query as CFDictionary)
+        let status = KeychainCalls.current.delete(query as CFDictionary)
         // A deleted sign-in has nothing left that failed to be stored.
-        failures.withLock { $0[key] = nil }
+        failures.writes.withLock { $0[key] = nil }
         Logger.library.notice("KEYCHAIN delete key=\(key, privacy: .public) by=\(String(describing: file), privacy: .public)#\(String(describing: caller), privacy: .public) status=\(status)")
     }
+}
+
+/// The four calls of the keychain. The app has the system's; a witness puts
+/// its own in their place, and everything `KeychainStore` decides over them
+/// (the two worlds, the twin, the status) stays the same code.
+nonisolated struct KeychainCalls: Sendable {
+    var add: @Sendable (CFDictionary) -> OSStatus
+    var update: @Sendable (_ query: CFDictionary, _ changes: CFDictionary) -> OSStatus
+    var copy: @Sendable (CFDictionary) -> (status: OSStatus, result: AnyObject?)
+    var delete: @Sendable (CFDictionary) -> OSStatus
+    /// What failed at this keychain.
+    let failures = KeychainFailures()
+
+    static let system = KeychainCalls(
+        add: { SecItemAdd($0, nil) },
+        update: { SecItemUpdate($0, $1) },
+        copy: { query in
+            var result: AnyObject?
+            let status = SecItemCopyMatching(query, &result)
+            return (status, result)
+        },
+        delete: { SecItemDelete($0) })
+
+    #if DEBUG
+    /// A witness's keychain, for the task that set it and the tasks that
+    /// task starts; a detached task reaches the system's. The app never
+    /// sets it.
+    @TaskLocal static var own: KeychainCalls?
+    #endif
+
+    static var current: KeychainCalls {
+        #if DEBUG
+        if let own { return own }
+        #endif
+        return system
+    }
+}
+
+/// The status of each key's last failed write, and the keys whose read
+/// failed in this run, said once each.
+nonisolated final class KeychainFailures: Sendable {
+    let writes = Mutex<[String: OSStatus]>([:])
+    let failedReads = Mutex(FailureOnce())
 }
 
 /// What a read of one item found. An item that could not be read (the

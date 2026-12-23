@@ -13,10 +13,6 @@ import Foundation
 /// old it is, and a failure is a sentence.
 @MainActor
 struct SongListOrderTests {
-    private static func source(_ relative: String) throws -> String {
-        try FetchAnswerTests.squeezedSource(relative)
-    }
-
     static func song(_ id: String, _ title: String, artist: String? = nil, added: Double? = nil,
                      played: Double? = nil, plays: Int? = nil) -> MusicTopSong {
         let item = LibraryItem(id: id, media: LibraryItemMedia(
@@ -183,23 +179,32 @@ struct SongListOrderTests {
         #expect(serverMisordered == 17, "measured: 5, 1, 0, 5 and 6 pairs in the server's Name order")
     }
 
-    @Test("Navidrome sorts on the device, a failure is a sentence, the page names the state", .needsTheSources)
-    func theWiring() throws {
-        let subsonic = try Self.source("Sources/Providers/SubsonicProvider.swift")
-        #expect(subsonic.contains("sorted = SongOrder.sorted(catalog.entries.map(Self.topSong(from:)), by: sort)"))
-        #expect(subsonic.contains("if let kept = songCatalogKept { return kept } throw error"),
-                "a kept list stays on a failure, without one the failure goes up")
-        #expect(subsonic.contains("try await Ablage.documents.save(next, name: name)"))
-        let page = try Self.source("Sources/Views/Music/MusicLibraryPages.swift")
-        #expect(page.contains("MusicPageLoad.run(\"songs offset=\\(offset)\", reachable: provider.isAvailable,"))
-        #expect(page.contains("try await provider.songPage(offset: offset, size: pageSize, sort: musicSort)"))
-        #expect(page.contains("errorText = outcome.failure"),
-                "a failure is a sentence, through the one rule (MusicPageLoad, witness MusicPageStateTests)")
-        #expect(page.contains("wholeAt = provider.songListWholeAt"))
-        #expect(!page.contains("try? await AppSession.shared.musicProvider .songPage("), "no swallowed song page")
-        let union = try Self.source("Sources/Providers/MusicUnion.swift")
-        #expect(union.components(separatedBy: "genre not asked of source").count - 1 == 2,
-                "a server not asked for a genre says so, on both genre lists")
+    @Test("the song list is sorted on the device and says how old it is; a failure keeps the held list and is thrown without one", .ownStores)
+    func theWiring() async throws {
+        let stand = try await SubsonicStand.start([
+            "getScanStatus": #""scanStatus": {"count": 2, "lastScan": "1"}"#,
+            "search3": #""searchResult3": {"song": [{"id": "1", "title": "Zebra", "artist": "Abba"}, {"id": "2", "title": "Alpha", "artist": "Muse"}]}"#])
+        defer { stand.stop() }
+        func provider() throws -> SubsonicProvider {
+            SubsonicProvider(client: try #require(SubsonicClient(serverURL: stand.server.url().absoluteString, username: "hoerer", password: "geheim-42")))
+        }
+        stand.block("search3")
+        await #expect(throws: (any Error).self) { _ = try await provider().songPage(offset: 0, size: 50, sort: .nameAZ) }
+        stand.block("search3", false)
+        let first = try provider()
+        #expect(first.songListWholeAt == nil)
+        #expect(try await Self.ids(first.songPage(offset: 0, size: 50, sort: .nameAZ).items) == ["sub:song:2", "sub:song:1"])
+        #expect(try await Self.ids(first.songPage(offset: 0, size: 50, sort: .kuenstler).items) == ["sub:song:1", "sub:song:2"])
+        #expect(first.songListWholeAt != nil, "the page cannot say how old the list is")
+        // After a start the server names fewer songs, so the list is loaded
+        // whole again, and that load fails.
+        stand.answer("getScanStatus", #""scanStatus": {"count": 1, "lastScan": "2"}"#)
+        stand.block("search3")
+        let second = try provider()
+        #expect(try await Self.ids(second.songPage(offset: 0, size: 50, sort: .nameAZ).items) == ["sub:song:2", "sub:song:1"],
+                "a failure emptied the list held on the device")
+        #expect(stand.asked("search3").count >= 3, "the precondition: the second load was tried")
+        _ = await second.forgetSongCatalog(at: stand.server.url())
     }
 }
 #endif

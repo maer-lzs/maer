@@ -6,6 +6,8 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
+import UIKit
 @testable import Maer
 
 /// The areas list must be COMPLETE. Free music steered a visible
@@ -28,32 +30,6 @@ struct SourceMapAreasTests {
                         "Sources/Views/SettingsView.swift",
                         "Sources/Views/NextStepsView.swift"]
 
-    /// The way back to the onboarding card is no path of its own, but
-    /// ONE component at two doors: the setup screen and the
-    /// sources overview in settings. Whoever has tapped the card
-    /// away once therefore finds it without a second route.
-    ///
-    /// Without this case one of the two sides could build its own
-    /// version, and the way back would lead to something other than the
-    /// card from back then.
-    @Test("Setup and settings reach the SAME card", .needsTheSources)
-    func bothDoorsReachTheSameCard() throws {
-        for tuer in Self.doors {
-            let text = try sourceText(tuer)
-            #expect(text.contains("SourceMapCard("),
-                    "\(tuer) zeichnet die Karte nicht mehr")
-        }
-        // Red probe at the instrument: the card exists exactly ONCE. Two
-        // definitions would be two truths, and the fence above would not see it,
-        // because both doors would still contain „SourceMapCard(".
-        let karte = try sourceText("Sources/Views/SourceMapCard.swift")
-        #expect(karte.contains("struct SourceMapCard: View"))
-        for andere in Self.doors {
-            #expect(!(try sourceText(andere)).contains("struct SourceMapCard"),
-                    "\(andere) baut sich eine eigene Karte")
-        }
-    }
-
     /// MOVED with the two-questions rebuild: the area switches live
     /// as ROWS on the rows page. The completeness statement still
     /// holds (Free music steered a surface for months without a switch
@@ -71,39 +47,37 @@ struct SourceMapAreasTests {
         }
     }
 
-    /// The card carries NO area switch any more: a single
-    /// returned switch would write past the cleanup rule
-    /// (the one write path is `AppRows.setVisible`).
-    @Test("the source map card carries no area switch any more", .needsTheSources)
-    func noAreaToggleOnTheCard() throws {
-        let text = try sourceText("Sources/Views/SourceMapCard.swift")
-        let pattern = try NSRegularExpression(
-            pattern: #"accessibilityIdentifier\("((?:books|music)-[a-z-]+-toggle)"\)"#)
-        let range = NSRange(text.startIndex..., in: text)
-        var found: Set<String> = []
-        for match in pattern.matches(in: text, range: range) {
-            if let r = Range(match.range(at: 1), in: text) { found.insert(String(text[r])) }
-        }
-        #expect(found.isEmpty, "area switches came back to the card: \(found.sorted())")
-    }
-
     /// The tick means "available", not "has a server": radio, the free
     /// catalogs and podcasts without a sync server are ready the moment
     /// the app starts. Only an area that still needs a server stays empty.
     /// At an accessibility size the card had no room: the tick took width,
     /// and "example.invalid" broke as "example.in-valid". The host may break
     /// after a dot, and the tick stays out where the line says it.
-    @Test("a host breaks after a dot instead of with a hyphen, and at accessibility sizes no tick stands", .needsTheSources)
-    func theHostBreaksAtADot() throws {
+    @Test("a host breaks after a dot instead of with a hyphen, and at accessibility sizes no tick stands")
+    @MainActor
+    func theHostBreaksAtADot() {
         #expect(SourceMapCard.breakableHost("example.invalid") == "example.\u{200B}invalid")
         #expect(SourceMapCard.breakableHost("abs.home.example.net") == "abs.\u{200B}home.\u{200B}example.\u{200B}net")
         #expect(SourceMapCard.showsTick(connected: true, accessibilitySize: false))
         #expect(!SourceMapCard.showsTick(connected: true, accessibilitySize: true))
         #expect(!SourceMapCard.showsTick(connected: false, accessibilitySize: false))
-        let card = SyncContractFenceTests.stripped(try sourceText("Sources/Views/SourceMapCard.swift"))
-        #expect(card.components(separatedBy: "breakableHost(host)").count - 1 == 2, "an area line names its host unbroken")
-        #expect(card.contains("host: facts.syncHost.map(Self.breakableHost)"), "the sync line names its host unbroken")
-        #expect(card.components(separatedBy: "Self.showsTick(connected:").count - 1 == 2, "a row draws its tick past the rule")
+        // The lines of the areas name the host with its breaks. That both
+        // kinds of row ask the two rules is held by `SurfacePlaceFenceTests`.
+        var facts = SourceMapFacts()
+        facts.absConnected = true
+        facts.absServer = "https://abs.example.net"
+        facts.gpodderConfigured = true
+        facts.gpodderEnabled = true
+        facts.gpodderServer = "https://gpodder.example.net"
+        let broken = "abs.\u{200B}example.\u{200B}net", synced = "gpodder.\u{200B}example.\u{200B}net"
+        func said(_ area: SourceMapArea) -> String {
+            // In the language the app runs in, as `String(localized:)` answers.
+            var values = EnvironmentValues()
+            values.locale = Locale(identifier: Bundle.main.preferredLocalizations.first ?? "en")
+            return SourceMapCard.stateLine(area, facts: facts)._resolveText(in: values)
+        }
+        #expect(said(.audiobooks) == String(localized: "Connected to \(broken)"))
+        #expect(said(.podcasts) == String(localized: "No account needed · synced with \(synced)"))
     }
 
     @Test("Ready is ticked; only an area that needs a server stays without a tick")
@@ -123,21 +97,24 @@ struct SourceMapAreasTests {
     /// The line under a row's title stands at the title's edge at every
     /// size, where the separator starts (seen at AX3: it ran under the
     /// symbol, and at the usual size too): it is part of the label's title.
-    /// Both kinds of row on the card, the areas and Mär Sync, go through
-    /// the one row label.
-    @Test("a card row's subline stands at the title edge at every size, both kinds of row take the same part", .needsTheSources)
-    func theLineKeepsTheTitleEdge() throws {
-        let card = SyncContractFenceTests.stripped(try sourceText("Sources/Views/SourceMapCard.swift"))
-        let uses = card.components(separatedBy: "SourceMapRowLabel(title:").count - 1
-        #expect(uses == 2, "rows of the card through the row label: \(uses)")
-        #expect(!card.contains("Label(Self.title(area)"), "an area row builds its own label again")
-        let row = try #require(ABSPodcastRefreshTests.body(of: "struct SourceMapRowLabel: View {", in: card))
-        let title = try #require(row.range(of: "Label {"), "the line is no part of the label's title")
-        let line = try #require(row.range(of: "line.font(.caption)"), "the row draws no line")
-        let icon = try #require(row.range(of: "} icon: {"), "the label has no symbol of its own")
-        #expect(title.lowerBound < line.lowerBound && line.lowerBound < icon.lowerBound,
-                "the line stands outside the label's title")
-        #expect(!row.contains("dynamicTypeSize"), "the edge depends on the size again")
+    /// A line longer than the title makes the row as wide as a label whose
+    /// title it is: under the symbol, the row would be narrower. That both
+    /// kinds of row on the card go through the one row label is held by
+    /// `SurfacePlaceFenceTests`.
+    @Test("a card row's subline stands at the title edge at every size", arguments: [DynamicTypeSize.large, .accessibility3])
+    @MainActor
+    func theLineKeepsTheTitleEdge(size: DynamicTypeSize) throws {
+        let sentence = "No account needed, stations worldwide"
+        func measured(_ view: some View) -> CGSize {
+            UIHostingController(rootView: view.environment(\.dynamicTypeSize, size))
+                .sizeThatFits(in: CGSize(width: 4000, height: 4000))
+        }
+        let row = measured(SourceMapRowLabel(title: "Radio", symbol: "radio", line: Text(verbatim: sentence)))
+        let label = measured(Label { Text(verbatim: sentence).font(.caption) } icon: { Image(systemName: "radio") })
+        let bare = measured(Text(verbatim: sentence).font(.caption))
+        try #require(label.width > bare.width + 4, "the precondition: the symbol takes a width of its own")
+        #expect(abs(row.width - label.width) < 1, "the line does not start at the title's edge: \(row.width) against \(label.width)")
+        #expect(row.height > label.height + 4, "the line does not stand under the title")
     }
 
     /// Mär Sync is no media area, but it stands on the card: otherwise
@@ -171,48 +148,59 @@ struct SourceMapAreasTests {
         #expect(SourceMapFacts().syncStanding == .notInUse)
     }
 
-    /// The row sits IN the component (all three doors show it
-    /// the same), leads to the Mär Sync page and reads its state through the
-    /// one reader; that one reads the access through `stored()`, and the
-    /// service's page does the same instead of going past the token.
-    @Test("The card leads to Mär Sync and reads the state through the one reader", .needsTheSources)
+    /// The card's facts carry what the one reader of the standing says, and
+    /// that one reads the stored access: an address without a token is none,
+    /// and an access that does not read yet counts as signed in. That the
+    /// card and the service's page ask these readers, and that the row leads
+    /// to the page, is held by `SurfaceRuleCallersFenceTests` and
+    /// `SurfacePlaceFenceTests`.
+    @Test("The Mär Sync row's state is that of the stored access", .ownStores)
+    @MainActor
     func syncRowWiring() throws {
-        let karte = try sourceText("Sources/Views/SourceMapCard.swift")
-        for teil in ["MaerSyncSettingsView()", "SourceMapSyncLine.of(facts.syncStanding",
-                     "accessibilityIdentifier(\"source-map-sync\")",
-                     "MaerSyncStandingReader.current()", "Text(\"Between your devices\")"] {
-            #expect(karte.contains(teil), "Karte ohne \(teil)")
-        }
-        #expect(!karte.contains("Four of the five"), "der alte Satz zaehlt Mär Sync nicht mit")
-        let leser = try sourceText("Sources/Networking/MaerSyncStandingReader.swift")
-        #expect(leser.contains("MaerSyncAccess.stored()"))
-        #expect(!leser.contains("maerSyncTokenValue"))
-        let seite = try sourceText("Sources/Views/MaerSyncSettingsView.swift")
-        // Through the one reader; an access that does not read yet is signed in.
-        #expect(seite.contains("signedIn = MaerSyncAccess.read().servesFamilies"))
-        #expect(!seite.contains("signedIn = !AppStorageKeys.maerSyncTokenValue"))
+        let own = try #require(OwnStores.current)
+        #expect(!MaerSyncAccess.read().servesFamilies)
+        AppStorageKeys.store.set("https://sync.example.net", forKey: AppStorageKeys.maerSyncURL)
+        #expect(MaerSyncStandingReader.current().host == nil, "an address alone is named as the service")
+        KeychainStore.save("a-token", forKey: KeychainKey.maerSyncToken)
+        #expect(MaerSyncStandingReader.current().host == "sync.example.net")
+        #expect(SourceMapFacts.current.syncHost == "sync.example.net")
+        #expect(SourceMapFacts.current.syncStanding == MaerSyncStandingReader.current().standing)
+        own.keychain.lock()
+        #expect(MaerSyncAccess.read().servesFamilies, "a token that does not read yet reads as signed out")
     }
 
-    @Test("the fence would SEE a missing area row (red probe)")
-    func fenceCatchesAMissingArea() {
-        // The rows enumeration without the jamendo row: the lookup the
-        // fence stands on must come back empty.
-        let crippled = AppRows.all.filter { $0.key != "music.jamendo" }
-        #expect(!crippled.contains { $0.key == FreeCatalog.Area.freeMusic.rowKey })
+    private final class Reads {
+        var count = 0
     }
 
     /// The card reads its facts at every draw and is drawn again when the
-    /// sources change or it comes back into view: a sign-in on the page it
-    /// led to shows at once, not at the next start.
-    @Test("the sources card reads its state at every draw, not once", .needsTheSources)
-    func theCardReadsItsStandEachTime() throws {
-        let card = FetchAnswerTests.squeezed(try sourceText("Sources/Views/SourceMapCard.swift"))
-        #expect(card.contains("let facts: () -> SourceMapFacts"), "the card holds a stand read once")
-        #expect(card.contains("@ObservedObject private var session = AppSession.shared"), "a change of the sources does not draw the card")
-        #expect(card.contains("let facts = self.facts() let _ = (session.sourcesVersion, shown)"))
-        #expect(card.contains(".onAppear { shown &+= 1 }"), "the card does not read anew when it comes back")
-        for host in ["Sources/Views/SettingsView.swift", "Sources/Views/SetupView.swift", "Sources/Views/NextStepsView.swift"] {
-            #expect(try sourceText(host).contains("SourceMapCard(facts: { .current })"), "\(host) hands the card a stand read once")
+    /// sources change: a sign-in on the page it led to shows at once, not at
+    /// the next start. That it reads anew when it comes back into view needs
+    /// a journey; that its three hosts hand it a reader and no stand is held
+    /// by `SourceMapFenceTests` in `tools/fences`.
+    @Test("the sources card reads its state again when the sources change, not once")
+    @MainActor
+    func theCardReadsItsStandEachTime() async {
+        let reads = Reads()
+        let card = SourceMapCard(facts: { reads.count += 1; return SourceMapFacts() }) { _ in AnyView(EmptyView()) }
+        let scene = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first
+        let window = scene.map { UIWindow(windowScene: $0) } ?? UIWindow()
+        window.frame = CGRect(x: 0, y: 0, width: 390, height: 800)
+        window.rootViewController = UIHostingController(rootView: NavigationStack { Form { card } })
+        window.isHidden = false
+        defer { window.isHidden = true }
+        // Standing still: two looks in a row with no read between them.
+        var last = -1
+        await eventually("the card is drawn and rests") {
+            window.layoutIfNeeded()
+            defer { last = reads.count }
+            return reads.count > 0 && reads.count == last
+        }
+        let before = reads.count
+        AppSession.shared.notifySourcesChanged()
+        await eventually("a change of the sources reads the state again") {
+            window.layoutIfNeeded()
+            return reads.count > before
         }
     }
 }

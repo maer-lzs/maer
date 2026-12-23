@@ -11,10 +11,6 @@ import Foundation
 /// "In order" fetches from where the listener is, the settings sheet
 /// writes only what changed, and a run says which direction it read.
 struct AutoDownloadOrderTests {
-    private static func source(_ relative: String) throws -> String {
-        try FetchAnswerTests.squeezedSource(relative)
-    }
-
     /// The cases live in `Fixtures/Shared/abos/auto-download-order.json`, read
     /// by Swift and Kotlin alike: the measured case (726 episodes, at 100),
     /// one episode out of the row is not the place, the anchor's gap, and
@@ -55,73 +51,94 @@ struct AutoDownloadOrderTests {
         }
     }
 
-    @Test("started means half a minute, as in Continue Listening, at the place that builds the run", .needsTheSources)
-    func begunMeansHalfAMinute() throws {
+    @Test("started means half a minute, as in Continue Listening: ten seconds of an episode move no run in order, half a minute does")
+    @MainActor
+    func begunMeansHalfAMinute() async {
         #expect(PodcastAutoDownloadRules.startedAtLeast == 30)
         #expect(PodcastAutoDownloadRules.runGap == 3)
         #expect(!PodcastAutoDownloadRules.isStarted(.inProgress(fraction: 0.02, remaining: 590), duration: 600))
         #expect(PodcastAutoDownloadRules.isStarted(.inProgress(fraction: 0.05, remaining: 570), duration: 600))
         #expect(!PodcastAutoDownloadRules.isStarted(.played, duration: 600))
-        let helpers = try Self.source("Sources/Views/Podcasts/PodcastHelpers.swift")
-        #expect(helpers.contains("let wanted = PodcastAutoDownloadRules.wanted(show.episodes, direction: direction, since: since(show.id), state: state)"))
-        let rules = try Self.source("Sources/Models/PodcastAutoDownloadRules.swift")
-        #expect(rules.contains("isStarted: { guid in byGuid[guid].map { isStarted(state($0), duration: $0.duration) } ?? false }"))
-        // A routine's rule asks the same question at the same place, and
-        // the half minute is spelled nowhere else.
-        let routine = try Self.source("Sources/Providers/RoutinePlayback.swift")
-        #expect(routine.contains("isStarted: PodcastAutoDownloadRules.isStarted(mark, duration: episode.duration)"))
-        let spelled = ProjectFileIntegrityTests.sourceTexts().filter { file in
-            SyncContractFenceTests.stripped(file.text).contains("startedAtLeast")
-        }.map(\.name)
-        #expect(spelled == ["PodcastAutoDownloadRules.swift"], "the half minute is read at its one place: \(spelled)")
-    }
-
-    @Test("Sheet: every field writes only a change, opening writes nothing", .needsTheSources)
-    func theSheetWritesOnlyChanges() throws {
-        let sheet = try Self.source("Sources/Views/Podcasts/PodcastShowSettingsSheet.swift")
-        for (field, guardLine) in [
-            ("rate", "guard new != AppStorageKeys.float(AppStorageKeys.podcastShowRate(showId)) else { return }"),
-            ("notify", "guard on != AppStorageKeys.podcastNotifyEnabled(showId) else { return }"),
-        ] {
-            let change = try #require(sheet.range(of: ".onChange(of: \(field)) {"), "\(field)")
-            let check = try #require(sheet.range(of: guardLine), "\(field) has no guard")
-            #expect(change.upperBound <= check.lowerBound, "\(field): the guard sits in its own handler")
+        // The episodes of the show are a minute long, `e[4]` is the oldest.
+        for (heard, first) in [(10.0, 4), (30.0, 2)] {
+            let s = AutoDownloadByHandTests.Show(keep: 1, direction: .inOrder)
+            defer { s.end() }
+            let disk = AutoDownloadByHandTests.Disk()
+            await s.run(disk, state: {
+                $0.id == s.e[2] ? .inProgress(fraction: heard / 60, remaining: 60 - heard) : .unplayed
+            })
+            #expect(disk.asked == [s.e[first]], "\(heard) s into the third: \(disk.asked)")
         }
-        // The three values a show can take from all shows write
-        // through a binding the hand reaches, never through `onChange`, and
-        // only a value the show does not already act on.
-        #expect(!sheet.contains(".onChange(of: own"), "filling the sheet would write again")
-        let binding = try #require(functionBody(of: "private func ownBinding(", in: sheet))
-        let settle = try #require(binding.range(of: "guard raw != field.stored(showId) else { return }"))
-        let write = try #require(binding.range(of: "field.setOwn(raw, showId: showId)"))
-        #expect(settle.upperBound <= write.lowerBound, "the guard sits before the write")
-        let fields = try Self.source("Sources/ViewModels/PodcastGeneralSettings.swift")
-        let setOwn = try #require(functionBody(of: "func setOwn(", in: fields))
-        #expect(setOwn.contains("guard raw != PodcastGeneralRule.effective(stored: stored(showId), general: general) else { return }"))
     }
 
-    @Test("Measurement: the run writes per show direction, cutoff date and choice, and the report names the state", .needsTheSources)
+    @Test("the half minute is read at its one place", .needsTheSources)
+    func theHalfMinuteHasOnePlace() {
+        let spelled = SourceText.sourceTexts().filter { SourceText.stripped($0.text).contains("startedAtLeast") }.map(\.name)
+        #expect(spelled == ["PodcastAutoDownloadRules.swift"], "\(spelled)")
+    }
+
+    @Test("a field of the sheet writes a change once and nothing for the value the store holds")
     @MainActor
-    func theRunSaysWhatItRead() throws {
-        let helpers = try Self.source("Sources/Views/Podcasts/PodcastHelpers.swift")
-        #expect(helpers.contains("Logger.library.notice(\"AUTODOWNLOAD show=\\(show.id, privacy: .public) direction=\\(direction.rawValue, privacy: .public) keep=\\(keep)"))
-        let sheet = try Self.source("Sources/Views/Podcasts/PodcastShowSettingsSheet.swift")
-        #expect(sheet.contains("return report + \"\\n\" + PodcastAutoDownload.stateLine(showId, format: format)"))
-
-        let showId = "feed:witness-\(UUID().uuidString)"
-        defer {
-            AppStorageKeys.remove("podcastAutoDownloadMode.\(showId)")
-            AppStorageKeys.remove(PodcastAutoDownload.flagKey(showId))
-            AppStorageKeys.remove(PodcastAutoDownload.directionKey(showId))
+    func theSheetWritesOnlyChanges() {
+        var rates: [Float?] = []
+        for (new, stored) in [(1.5, 1.5), (nil, nil), (1.5, nil), (nil, 1.5)] as [(Float?, Float?)] {
+            PodcastShowSettingsSheet.writeChange(new, stored: stored) { rates.append($0) }
         }
+        #expect(rates == [1.5, nil], "written: \(rates)")
+        var switches: [Bool] = []
+        PodcastShowSettingsSheet.writeChange(true, stored: true) { switches.append($0) }
+        #expect(switches.isEmpty, "filling the sheet wrote")
+        PodcastShowSettingsSheet.writeChange(false, stored: true) { switches.append($0) }
+        #expect(switches == [false])
+    }
+
+    /// The count stays on this device, so no pick here travels.
+    @Test("Sheet: a pick in a field is stored once, the stored value again writes nothing, and no value follows all shows again", .ownStores)
+    @MainActor
+    func aPickWritesOnlyAChange() {
+        let showId = "feed:pick", field = PodcastGeneralField.keepDownloaded
+        #expect(!field.choose(nil, showId: showId), "a show that follows all shows was written")
+        _ = field.choose(field.general, showId: showId)
+        #expect(field.stored(showId) == nil, "the value for all shows became the show's own")
+        #expect(field.choose("10", showId: showId) && field.stored(showId) == "10")
+        #expect(!field.choose("10", showId: showId), "the stored value was written again")
+        #expect(field.choose(nil, showId: showId) && field.stored(showId) == nil, "the show does not follow all shows again")
+    }
+
+    @Test("Measurement: the run says per show its direction, count, cutoff, what it fetched and let go")
+    @MainActor
+    func theRunSaysWhatItRead() async {
+        let s = AutoDownloadByHandTests.Show(keep: 2, direction: .inOrder)
+        defer { s.end() }
+        s.settings.defaults.set(1_000.0, forKey: "podcastAutoDownloadSince.\(s.show.id)")
+        await s.run(AutoDownloadByHandTests.Disk())
+        #expect(s.lines.said == ["AUTODOWNLOAD show=\(s.show.id) direction=inOrder keep=2 since=1000000 own=0 fetch=2 drop=0 oldest=4996000 newest=4997000"],
+                "\(s.lines.said)")
+    }
+
+    @Test("the report's line names the state of the automation and where each value comes from")
+    @MainActor
+    func theReportNamesTheState() {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let line = { PodcastAutoDownload.stateLine("feed:witness", defaults: own.defaults, format: { "t\(Int($0))" }) }
+        #expect(line() == "Auto download on this device: off (for all shows), direction newest (for all shows), keep 3, newest since -")
         // The value of an older build reads as on plus its direction, and
         // the line says where the direction came from.
-        AppStorageKeys.set("inOrder", for: "podcastAutoDownloadMode.\(showId)")
-        AppStorageKeys.set(true, for: PodcastAutoDownload.flagKey(showId))
-        #expect(PodcastAutoDownload.stateLine(showId, format: { _ in "t" })
-            .contains("on (chosen), direction inOrder (from the older setting)"))
-        AppStorageKeys.set("newest", for: PodcastAutoDownload.directionKey(showId))
-        #expect(PodcastAutoDownload.stateLine(showId, format: { _ in "t" }).contains("direction newest (chosen)"))
+        own.defaults.set("inOrder", forKey: "podcastAutoDownloadMode.feed:witness")
+        own.defaults.set(true, forKey: PodcastAutoDownload.flagKey("feed:witness"))
+        own.defaults.set(5, forKey: PodcastAutoDownload.keepKey("feed:witness"))
+        own.defaults.set(42.0, forKey: "podcastAutoDownloadSince.feed:witness")
+        #expect(line() == "Auto download on this device: on (chosen), direction inOrder (from the older setting), keep 5, newest since t42")
+        own.defaults.set("newest", forKey: PodcastAutoDownload.directionKey("feed:witness"))
+        #expect(line().contains("direction newest (chosen)"), "\(line())")
+    }
+
+    /// A library server's shows of a witness's own.
+    @MainActor
+    private static func server() -> ABSPodcastProvider {
+        ABSPodcastProvider(upNext: nil, known: ABSKnownEpisodes(database: nil),
+                           heldUnfinished: HeldUnfinished(database: nil, kind: .absEpisodes))
     }
 
     /// Episodes 1 to 5 of one show, ten minutes each, pubDate = number.
@@ -158,19 +175,18 @@ struct AutoDownloadOrderTests {
         let third = episodes[2]
         let absId = "abspod:\(key):3"
         let now = Date().timeIntervalSince1970 * 1000
-        defer {
-            ListeningStore.clearBackup(third.guid)
-            ABSPodcastProvider.shared.testBridge(rss: third.guid, abs: absId, progress: nil)
-        }
-        ListeningStore.store(third.guid, entry: [ProgressMark.playedSentinel, now - 3_600_000])
-        ABSPodcastProvider.shared.testBridge(rss: third.guid, abs: absId,
-                                             progress: BookProgress(fraction: 0.5, isFinished: false, lastUpdate: now, currentTime: 300))
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let server = Self.server()
+        ListeningStore.store(third.guid, entry: [ProgressMark.playedSentinel, now - 3_600_000], in: own.defaults)
+        server.testBridge(rss: third.guid, abs: absId,
+                          progress: BookProgress(fraction: 0.5, isFinished: false, lastUpdate: now, currentTime: 300))
         let item = podcastLibraryItem(show: PodcastShow(id: "feed:\(key)", title: "Morgen", author: nil, artworkURL: nil,
                                                         description: nil, feedURL: "https://feeds.example/\(key).xml",
                                                         episodes: episodes),
                                       episode: third)
-        let localThird = PodcastProgressStore.shared.state(guid: third.guid, duration: third.duration)
-        let sharedThird = podcastPlayState(for: item)
+        let localThird = PodcastProgressStore.shared.state(guid: third.guid, duration: third.duration, defaults: own.defaults)
+        let sharedThird = podcastPlayState(for: item, server: server, defaults: own.defaults)
         #expect(localThird == .played, "the precondition: heard on this device")
         guard case .inProgress = sharedThird else {
             Issue.record("the shared judgement takes the newer server state, said \(sharedThird)")
@@ -195,37 +211,77 @@ struct AutoDownloadOrderTests {
         let second = episodes[1]
         let absId = "abspod:\(key):2"
         let now = Date().timeIntervalSince1970 * 1000
-        defer {
-            ListeningStore.clearBackup(absId)
-            ABSPodcastProvider.shared.testBridge(rss: second.guid, abs: absId, progress: nil)
-        }
-        ListeningStore.store(absId, entry: [ProgressMark.playedSentinel, now])
-        ABSPodcastProvider.shared.testBridge(rss: second.guid, abs: absId,
-                                             progress: BookProgress(fraction: 0, isFinished: false,
-                                                                    lastUpdate: now - 7_200_000, currentTime: 0))
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let server = Self.server()
+        ListeningStore.store(absId, entry: [ProgressMark.playedSentinel, now], in: own.defaults)
+        server.testBridge(rss: second.guid, abs: absId,
+                          progress: BookProgress(fraction: 0, isFinished: false,
+                                                 lastUpdate: now - 7_200_000, currentTime: 0))
         let item = podcastLibraryItem(show: PodcastShow(id: "feed:\(key)", title: "Morgen", author: nil, artworkURL: nil,
                                                         description: nil, feedURL: "https://feeds.example/\(key).xml",
                                                         episodes: episodes),
                                       episode: second)
-        #expect(PodcastProgressStore.shared.state(guid: second.guid, duration: second.duration) == .unplayed,
+        #expect(PodcastProgressStore.shared.state(guid: second.guid, duration: second.duration, defaults: own.defaults) == .unplayed,
                 "the precondition: the feed episode holds no mark of its own")
-        let sharedSecond = podcastPlayState(for: item)
+        let sharedSecond = podcastPlayState(for: item, server: server, defaults: own.defaults)
         #expect(sharedSecond == .played, "the shared judgement reads the mark under the server id, said \(sharedSecond)")
         let shared: (PodcastEpisode) -> EpisodePlayState = { $0.guid == second.guid ? sharedSecond : .unplayed }
         #expect(PodcastAutoDownloadRules.wanted(episodes, direction: .newest, since: 0, state: shared)
                 == [episodes[4].guid, episodes[3].guid, episodes[2].guid, episodes[0].guid])
     }
 
-    @Test("the run asks the shared verdict once per episode, the cleanup stays local", .needsTheSources)
-    func theRunAsksTheSharedJudgementOnce() throws {
-        let helpers = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Podcasts/PodcastHelpers.swift"), encoding: .utf8))
-        let run = try #require(functionBody(of: "wifi: () async -> Bool = { await NetworkStatus.isOnWiFi() }) async {", in: helpers))
-        #expect(!run.contains("progress.state(") && !run.contains("PodcastProgressStore"), "no local question left in the run")
-        #expect(run.components(separatedBy: "podcastPlayState(for:").count - 1 == 1, "one judgement per episode, built once")
-        #expect(run.contains("PodcastAutoDownloadRules.protects(state($0.episode))"))
-        let sweep = try #require(functionBody(of: "disk: any AutoDownloadDisk = DownloadManager.shared) {", in: helpers))
-        #expect(sweep.contains("ListeningStore.backup(id)") && !sweep.contains("podcastPlayState"), "the clean-up keeps the local mark and its time")
+    /// That the judgement a run asks is the shared one, with the marks of a
+    /// server, is held by `DecisionPlacesFenceTests`: the run asks the app's
+    /// own server, which no case fills.
+    @Test("the run asks its judgement once per episode, and a mark in the settings of the run moves it")
+    @MainActor
+    func theRunAsksTheSharedJudgementOnce() async {
+        let s = AutoDownloadByHandTests.Show(keep: 1)
+        defer { s.end() }
+        var asked: [String] = []
+        // Nothing owned and no Wi-Fi: no deletion and no fetch asks again.
+        await s.run(AutoDownloadByHandTests.Disk(), wifi: false, state: { asked.append($0.id); return .unplayed })
+        #expect(asked.sorted() == s.e.sorted(), "one judgement per episode: \(asked)")
+
+        let live = AutoDownloadByHandTests.Show(keep: 1)
+        defer { live.end() }
+        ListeningStore.store(live.e[0], entry: [60, 1_000, 60], in: live.settings.defaults)
+        let disk = AutoDownloadByHandTests.Disk()
+        await live.run(disk, state: nil)
+        #expect(disk.asked == [live.e[1]], "the newest is heard, and the run asked for \(disk.asked)")
+    }
+
+    @Test("a begun own episode and the one the player holds stay over the count, and nothing is fetched while they fill it")
+    @MainActor
+    func theRunKeepsWhatIsBegunOrHeld() async {
+        let s = AutoDownloadByHandTests.Show(keep: 2)
+        defer { s.end() }
+        let disk = AutoDownloadByHandTests.Disk()
+        disk.downloaded = [s.e[3], s.e[4]]
+        s.own([s.e[3], s.e[4]])
+        s.settings.defaults.set(s.e[4], forKey: AppStorageKeys.lastPlayedItemId)
+        await s.run(disk, state: { $0.id == s.e[3] ? .inProgress(fraction: 0.05, remaining: 57) : .unplayed })
+        #expect(disk.deleted.isEmpty, "went: \(disk.deleted)")
+        #expect(disk.asked.isEmpty, "fetched: \(disk.asked)")
+    }
+
+    @Test("the clean-up goes by this device's own mark and its time: heard over a day ago goes, heard later or without a mark stays")
+    @MainActor
+    func theSweepReadsTheLocalMark() {
+        let s = AutoDownloadByHandTests.Show(keep: 5)
+        defer { s.end() }
+        let disk = AutoDownloadByHandTests.Disk()
+        disk.downloaded = Set(s.e)
+        s.own([s.e[0], s.e[1], s.e[2]])
+        let now: Double = 2_000_000_000
+        let day = PodcastAutoDownloadRules.keepAfterFinish
+        ListeningStore.store(s.e[0], entry: [60, (now - day) * 1000, 60], in: s.settings.defaults)
+        ListeningStore.store(s.e[1], entry: [60, (now - day + 60) * 1000, 60], in: s.settings.defaults)
+        ListeningStore.store(s.e[3], entry: [60, (now - day) * 1000, 60], in: s.settings.defaults)
+        PodcastAutoDownload.sweep(now: now, disk: disk, place: s.place)
+        #expect(disk.deleted == [s.e[0]], "went: \(disk.deleted)")
+        #expect(s.owned == [s.e[1], s.e[2]])
     }
 }
 #endif

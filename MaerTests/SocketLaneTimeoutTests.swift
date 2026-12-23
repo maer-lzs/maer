@@ -54,26 +54,5 @@ struct SocketLaneTimeoutTests {
         defer { aufgabe.cancel() }
         #expect(aufgabe.originalRequest?.timeoutInterval == HTTP.socketUpgradeTimeout)
     }
-
-    /// The socket comes from exactly ONE door, otherwise the next call
-    /// site builds its own request and silently inherits what URLRequest
-    /// gives.
-    @Test("a socket task arises only at the one door", .needsTheSources)
-    func aSocketTaskIsMadeAtOneDoorOnly() throws {
-        let wurzel = SourceTree.root.appendingPathComponent("Sources")
-        let dateien = SourceTree.files(under: wurzel)
-            .filter { $0.pathExtension == "swift" }
-        try #require(dateien.count > 100, "der Zaun hat den Quellbaum nicht gelesen")
-        var stellen: [String] = []
-        for datei in dateien {
-            let text = try SourceTree.text(datei)
-            for zeile in text.components(separatedBy: "\n") {
-                let blank = zeile.trimmingCharacters(in: .whitespaces)
-                if blank.hasPrefix("//") { continue }
-                if blank.contains("webSocketTask(with:") { stellen.append(datei.lastPathComponent) }
-            }
-        }
-        #expect(stellen == ["HTTP.swift"], "Socket-Aufgaben entstehen ausserhalb der Tuer: \(stellen)")
-    }
 }
 #endif

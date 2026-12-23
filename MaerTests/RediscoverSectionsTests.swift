@@ -330,17 +330,6 @@ struct PodcastCategoryMappingTests {
         #expect(RowPreview.showsChevron(total: 9, shown: 8))
     }
 
-    /// The heading asks the rule above; a count compared by hand next to it
-    /// would let the two drift apart unseen.
-    @Test("the row heading asks the arrow rule", .needsTheSources)
-    func theHeadingAsksTheChevronRule() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/TabContentLayout.swift"),
-            encoding: .utf8))
-        #expect(code.contains("if let destination, RowPreview.showsChevron(total: total, shown: shown)"))
-        #expect(!code.contains("total > shown {"), "the heading compares the counts itself")
-    }
-
     @Test("a language spans several storefronts, primary always first")
     func storefronts() {
         // English deviates by up to 56 % between US and NZ. Asking only the
@@ -371,7 +360,7 @@ struct PodcastCategoryMappingTests {
         #expect(all.first == "pt")
     }
 
-    @Test("8f0fc27/4ab17e8: the DEVICE REGION leads — priority, not exclusivity")
+    @Test("the region of the device leads: priority, not exclusivity")
     func deviceRegionLeads() {
         // The case: Swiss device, German suggestions. The Swiss chart
         // deviates from the German one by 58 % and carries "Schreckmümpfeli";
@@ -396,7 +385,7 @@ struct PodcastCategoryMappingTests {
         #expect(SuggestionLanguages.storefrontsByLanguage["fr"] == ["fr", "be", "ch", "ca"])
     }
 
-    @Test("the cap belongs AFTER the mapping — dead compounds must not eat slots")
+    @Test("the cap belongs after the mapping: dead compounds must not eat slots")
     func capAfterMapping() {
         // Three compound categories used to occupy three slots and match
         // nothing; mapped first, they produce six usable terms.

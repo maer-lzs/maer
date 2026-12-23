@@ -42,16 +42,17 @@ struct SearchLockTests {
         }
     }
 
-    @Test("Fence: the provider asks the lock once per search, the hit row passes it on", .needsTheSources)
-    func wiring() throws {
-        func source(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
+    @Test("a row draws the lock it was given in the size of a row's marks, and none without one")
+    func wiring() {
+        func row(_ lock: FeedLock) -> [PremiumLockBadge] {
+            ViewParts.parts(of: PremiumLockBadge.self,
+                            in: MediaRowContent<EmptyView>(coverURL: nil, title: "Show", lock: lock, coverOverride: nil).body)
         }
-        #expect(try source("Sources/Providers/ProviderSearch.swift").contains("SearchHitLock.locked("))
-        let screen = try source("Sources/Views/SearchScreen.swift")
-        #expect(screen.contains("lock: result.lock"), "the hit row draws no lock")
-        let row = try source("Sources/Views/MediaRowContent.swift")
-        #expect(row.contains("PremiumLockBadge(lock: lock, size: .row)"))
+        for lock in [FeedLock.premium, .refused] {
+            #expect(row(lock).map(\.lock) == [lock], "the hit row draws no lock")
+            #expect(row(lock).map(\.size) == [.row])
+        }
+        #expect(row(.none).isEmpty)
     }
 }
 #endif

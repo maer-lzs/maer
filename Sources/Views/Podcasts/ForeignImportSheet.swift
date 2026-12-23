@@ -219,15 +219,21 @@ struct ForeignImportSheet: View {
         }
     }
 
+    /// What the sign-in sends: the address without what a paste left around
+    /// it, the password as typed.
+    nonisolated static func typedAccount(email: String, password: String) -> (email: String, password: String) {
+        (SourcePageWrite.typed(email), password)
+    }
+
     private func read() {
         isReading = true
         readError = nil
         readProgress = nil
-        let email = SourcePageWrite.typed(email), password = password
+        let account = Self.typedAccount(email: email, password: password)
         Task {
             defer { isReading = false }
             do {
-                library = try await PocketCastsClient.readLibrary(email: email, password: password) { done, total in
+                library = try await PocketCastsClient.readLibrary(email: account.email, password: account.password) { done, total in
                     Task { @MainActor in readProgress = (done, total) }
                 }
                 self.password = ""

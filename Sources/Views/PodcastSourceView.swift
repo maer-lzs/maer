@@ -653,23 +653,16 @@ struct PodcastSourceView: View {
                 return
             }
             pinchflatURL = url.absoluteString
-            let typedToken = SourcePageWrite.typed(pinchflatToken)
-            let typedUser = SourcePageWrite.typed(pinchflatUser)
-            // Asked with what was typed first, a field left empty with what
-            // this host already keeps: nothing is stored before the server
-            // answered with a channel list.
-            let host = url.host ?? ""
-            let token = typedToken.isEmpty ? PinchflatClient.routeToken(host: host) : typedToken
-            let login = typedUser.isEmpty ? PinchflatClient.credentials(host: host)
-                                          : (user: typedUser, password: pinchflatPassword)
+            let kept: Bool
             do {
-                _ = try await PinchflatClient.fetchFeedURLs(base: url, token: token, login: login)
+                kept = try await PinchflatClient.signIn(url: url, typedToken: SourcePageWrite.typed(pinchflatToken),
+                                                        typedUser: SourcePageWrite.typed(pinchflatUser),
+                                                        password: pinchflatPassword,
+                                                        passwordToStore: { pinchflatPassword })
             } catch {
                 pinchflatStatus = await pinchflatSentence(for: error)
                 return
             }
-            let kept = PinchflatClient.setServer(url: url, routeToken: typedToken, user: typedUser,
-                                                 password: pinchflatPassword)
             // Without the token the server would answer 401, and the form
             // would blame the server: it says what failed instead, and the
             // fields keep what was typed.
@@ -771,16 +764,9 @@ struct PodcastSourceView: View {
                                       states: OPMLExport.states(PodcastSubscriptions.shared.exportableStates(),
                                                                 for: written),
                                       generatedAt: Date())
-        // Into the folder of exports, the one place a share takes a file from.
-        let url = LocalAddress.exportsFolder.appendingPathComponent(LocalAddress.exportName)
-        do {
-            try FileManager.default.createDirectory(at: LocalAddress.exportsFolder, withIntermediateDirectories: true)
-            try doc.write(to: url, atomically: true, encoding: .utf8)
-            opmlShareURL = url
-        } catch {
-            Logger.rss.error("OPML export failed: \(String(describing: error), privacy: .public)")
-            opmlExportError = ErrorSentence.exportFailed(error)
-        }
+        let export = LocalAddress.export(doc)
+        if let file = export.file { opmlShareURL = file }
+        if let sentence = export.sentence { opmlExportError = sentence }
     }
 
     // MARK: - Display
@@ -1061,10 +1047,8 @@ struct PremiumFeedEditor: View {
     /// and the sheet stays open for another try: closed, the feed stayed
     /// without it and nobody knew until no episodes came.
     private func save() {
-        guard PodcastFeedAuth.set(feedKey: feedKey,
-                                  user: SourcePageWrite.typed(user),
-                                  password: password) else {
-            saveError = PodcastFeedAuth.notStoredSentence(feedKey: feedKey)
+        if let refusal = PodcastFeedAuth.refusal(storing: feedKey, user: SourcePageWrite.typed(user), password: password) {
+            saveError = refusal
             return
         }
         saveError = nil

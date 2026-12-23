@@ -38,18 +38,14 @@ struct BookRouteEntryTests {
         #expect(BookRouteEntry.resolve("x", shelved: nil, known: nil, playing: nil) == nil)
     }
 
-    @Test("a title only on a shelf brings its progress, for the route and the page alike", .needsTheSources)
+    @Test("a title only on a shelf brings its progress, for the route and the page alike")
     @MainActor
-    func shelfOnlyTitleBringsItsProgress() throws {
+    func shelfOnlyTitleBringsItsProgress() {
         let library = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
         let progress = BookProgress(fraction: 0.25, isFinished: false, lastUpdate: 0, currentTime: 25)
         library.continueListening = [LibraryEntry(item: item("shelf"), progress: progress)]
         #expect(library.entry(id: "shelf") == nil)
         #expect(library.shelvedEntry(id: "shelf")?.progress?.fraction == 0.25)
-        let page = try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/BookDetailScreen.swift"), encoding: .utf8)
-        #expect(page.contains("libraryViewModel?.shelvedEntry(id: entry.id)?.progress"),
-                "the page reads its progress from another source than the route")
     }
 
     /// A catalog title the player restored by its id alone: no metadata.
@@ -69,7 +65,7 @@ struct BookRouteEntryTests {
         #expect(hit?.item.title == "T" && hit?.progress?.fraction == 0.3)
     }
 
-    @Test("the page names the title of the loaded details when the entry carries none", .needsTheSources)
+    @Test("the page names the title of the loaded details when the entry carries none")
     func thePageNamesTheDetailsTitle() throws {
         let id = "lva:secret_garden"
         let detail = LibraryItemDetail(id: id, media: try #require(item(id).media), userMediaProgress: nil)
@@ -81,18 +77,6 @@ struct BookRouteEntryTests {
                                           genres: [], publishedYear: nil, description: nil),
             duration: 1, chapters: [], tracks: []), userMediaProgress: nil)
         #expect(BookPageItem.shown(entry: item(id), detail: other).title == "T")
-        let page = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/BookDetailScreen.swift"), encoding: .utf8))
-        #expect(!page.contains("entry.item.title") && !page.contains("entry.item.author"),
-                "the page names the entry past the rule")
-    }
-
-    @Test("the route asks the rule and draws an empty state, never nothing", .needsTheSources)
-    func routeNeverDrawsNothing() throws {
-        let source = try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/LibraryView.swift"), encoding: .utf8)
-        #expect(source.contains("BookRouteEntry.resolve(itemId"))
-        #expect(!source.contains("viewModel.entries.first(where: { $0.id == itemId })"))
     }
 }
 #endif

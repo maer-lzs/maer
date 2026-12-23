@@ -69,12 +69,21 @@ actor HostCourtesy {
     private let ownHosts: @Sendable () -> Set<String>
     private var knownOwn: (hosts: Set<String>, readAt: ContinuousClock.Instant)?
     private var watchesKnownServers = false
-    private let clock = ContinuousClock()
+    /// The clock of every rest and spacing, and the wait on it.
+    private nonisolated let time: @Sendable () -> ContinuousClock.Instant
+    private let sleep: @Sendable (ContinuousClock.Instant) async throws -> Void
 
     /// `ownHosts` gives a witness its own set; the app reads `KnownServers`.
     /// Either way the copy is dropped when `KnownServers` announce a change.
-    init(ownHosts: @escaping @Sendable () -> Set<String> = { HostCourtesy.knownServerHosts() }) {
+    /// `time` and `sleep` give a witness a clock it moves by hand.
+    init(ownHosts: @escaping @Sendable () -> Set<String> = { HostCourtesy.knownServerHosts() },
+         time: @escaping @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now },
+         sleep: @escaping @Sendable (ContinuousClock.Instant) async throws -> Void = {
+             try await Task.sleep(until: $0, clock: .continuous)
+         }) {
         self.ownHosts = ownHosts
+        self.time = time
+        self.sleep = sleep
     }
 
     /// Registered with the first question about an own host, not in `init`:
@@ -96,7 +105,7 @@ actor HostCourtesy {
     nonisolated func rests(_ url: URL) -> Bool {
         guard let host = url.host()?.lowercased() else { return false }
         let group = HostCourtesyRule.group(of: host)
-        let now = clock.now
+        let now = time()
         return board.withLock { ($0[group]).map { $0 > now } ?? false }
     }
 
@@ -119,7 +128,7 @@ actor HostCourtesy {
         let allowance = HostCourtesyRule.allowance(group: group, isOwnServer: own)
         var heldOnce = false
         while true {
-            let now = clock.now
+            let now = time()
             var until: ContinuousClock.Instant?
             if let rest = states[group]?.restUntil, rest > now,
                !(states[group]?.restsForRefusal == true && LookupOccasion.isDeliberate) {
@@ -135,7 +144,7 @@ actor HostCourtesy {
             }
             if let until {
                 if !heldOnce { heldOnce = true; states[group, default: State()].held += 1 }
-                try await Task.sleep(until: until, clock: .continuous)
+                try await sleep(until)
                 continue
             }
             if let cap = allowance.concurrent, states[group, default: State()].inFlight >= cap {
@@ -147,7 +156,7 @@ actor HostCourtesy {
         }
         states[group, default: State()].inFlight += 1
         states[group, default: State()].asked += 1
-        if let spacing = allowance.spacing { states[group, default: State()].nextStart = clock.now + spacing }
+        if let spacing = allowance.spacing { states[group, default: State()].nextStart = time() + spacing }
         return Pass(group: group, counted: true, ownServer: own)
     }
 
@@ -163,13 +172,13 @@ actor HostCourtesy {
         state.waiting = []
         for waiter in woken { waiter.resume() }
         if refused, HostCourtesyRule.restsAfterRefusal(isOwnServer: pass.ownServer) {
-            state.restUntil = clock.now + HostCourtesyRule.refusalRest
+            state.restUntil = time() + HostCourtesyRule.refusalRest
             state.restsForRefusal = true
             state.refused += 1
             Logger.library.notice("COURTESY rest group=\(pass.group, privacy: .public) reason=refused seconds=\(HostCourtesyRule.refusalRest.components.seconds)")
         } else if let status, HostCourtesyRule.asksToRest(status: status) {
             let rest = HostCourtesyRule.rest(retryAfter: retryAfter, restsInARow: state.restsInARow, now: Date())
-            state.restUntil = clock.now + rest
+            state.restUntil = time() + rest
             state.restsForRefusal = false
             state.restsInARow += 1
             state.refused += 1
@@ -203,8 +212,9 @@ actor HostCourtesy {
 
     /// How long a group still rests; nil when it does not. For a witness.
     func restRemaining(group: String) -> Duration? {
-        guard let rest = states[group]?.restUntil, rest > clock.now else { return nil }
-        return clock.now.duration(to: rest)
+        let now = time()
+        guard let rest = states[group]?.restUntil, rest > now else { return nil }
+        return now.duration(to: rest)
     }
 
     /// Whether the host is one of the person's own servers, from a copy that
@@ -212,7 +222,7 @@ actor HostCourtesy {
     /// private, so a witness can watch the copy being dropped.
     func isOwn(_ host: String) -> Bool {
         watchKnownServersIfNeeded()
-        let now = clock.now
+        let now = time()
         if let known = knownOwn, known.readAt.duration(to: now) < .seconds(60) {
             return known.hosts.contains(host)
         }

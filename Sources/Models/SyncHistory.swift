@@ -129,6 +129,12 @@ nonisolated enum SyncHistory {
         }
     }
 
+    /// What an entry is headed with: the source its run reached, where the
+    /// service alone does not say it, else the service.
+    static func heading(of entry: SyncHistoryEntry, service label: String) -> String {
+        entry.source ?? label
+    }
+
     private static func shownIfAddress(_ part: String) -> String {
         part.contains("://") ? PodcastIdentity.shownFeedAddress(part) : part
     }

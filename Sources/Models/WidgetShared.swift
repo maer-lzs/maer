@@ -70,9 +70,12 @@ struct ResumeListeningIntent: AudioPlaybackIntent {
     /// The work of every command that continues through the app's door
     /// (this one and Siri's `playAudio`): the app's handler with the title,
     /// and when it finds nothing, the app in front to say so. `bringsAppToFront`
-    /// is the running intent's own way to the front.
+    /// is the running intent's own way to the front. A witness hands in its
+    /// own handler and sentence.
     @MainActor
-    static func run(itemId: String?, bringsAppToFront: @MainActor () async throws -> Bool) async throws {
+    static func run(itemId: String?, handler: (@MainActor (String?) async -> Bool)? = ResumeListeningIntent.handler,
+                    saysNothing: (@MainActor () -> Void)? = ResumeListeningIntent.saysNothing,
+                    bringsAppToFront: @MainActor () async throws -> Bool) async throws {
         guard let handler else {
             WidgetLog.logger.notice("RESUME command without the app's handler")
             return
@@ -126,8 +129,12 @@ nonisolated enum AppGroup {
     // regenerates on the next playback write.
     static let identifier = "group.fm.maer.app"
 
+    /// The container of one task and every task it starts, where a witness
+    /// keeps the shared files to itself; nil in the app and the widget.
+    @TaskLocal static var ownContainer: URL?
+
     static var containerURL: URL? {
-        FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
+        ownContainer ?? FileManager.default.containerURL(forSecurityApplicationGroupIdentifier: identifier)
     }
 }
 
@@ -386,6 +393,16 @@ nonisolated struct WidgetSourceRow: Codable, Equatable, Sendable {
     /// it instead, like any other title without progress.
     var showsProgress: Bool { !isLive && (fraction ?? 0) > 0 }
 
+    /// The line under the row's title: who, and how long or live. Compact,
+    /// a title somebody started, or a live one, says only how long or live;
+    /// one nobody started names who made it at every size. A time that
+    /// stands nowhere is empty.
+    func detail(compact: Bool) -> (subtitle: String?, time: String) {
+        let started = isLive || showsProgress
+        let time = isLive ? String(localized: "Live") : showsProgress ? (remainingText ?? "") : ""
+        return (compact && started ? nil : subtitle.flatMap { $0.isEmpty ? nil : $0 }, time)
+    }
+
     /// The kind the row's mark shows before its title: its tab, whose symbol
     /// and name are the ones the app's mark of a mixed row (`KindGlyph`)
     /// draws and reads.
@@ -509,6 +526,13 @@ nonisolated enum WidgetRows {
         return max(0, (available - spacing * CGFloat(rows - 1)) / CGFloat(rows))
     }
 
+    /// The side of a row's square cover: as high as the row, with a limit
+    /// that leaves a single row's title its room; none beside the playing
+    /// title and none in the accessibility sizes.
+    static func rowCoverSide(rowHeight: CGFloat, isLarge: Bool, covers: Bool, accessibilitySize: Bool) -> CGFloat? {
+        covers && !accessibilitySize ? min(rowHeight, isLarge ? 140 : 96) : nil
+    }
+
     /// The rows of the medium widget's right half while a title plays: the
     /// settings' rows without the playing title.
     static func besidePlaying(_ rows: [WidgetSourceRow], playing itemId: String,
@@ -622,6 +646,18 @@ nonisolated enum ContinueFace: Equatable, Sendable {
     static func of(showsRowsAtThisSize: Bool, hasRows: Bool, hasSnapshot: Bool) -> ContinueFace {
         if showsRowsAtThisSize, hasRows { return .rows }
         return hasSnapshot ? .oneTitle : .nothingYet
+    }
+}
+
+/// What lies behind a "Continue" widget, to its every edge: the cover in
+/// both home sizes while it shows its one title, nothing on the lock screen,
+/// which draws its own material and carries no cover in one tone.
+nonisolated enum ContinueGround: Equatable, Sendable {
+    case clear, cover, system
+
+    static func of(_ family: WidgetFamily, face: ContinueFace) -> ContinueGround {
+        if family == .accessoryRectangular || family == .accessoryCircular { return .clear }
+        return face == .oneTitle ? .cover : .system
     }
 }
 

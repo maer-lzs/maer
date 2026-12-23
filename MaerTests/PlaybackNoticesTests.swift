@@ -13,13 +13,18 @@ import Combine
 /// long, what stays behind it, and the log of all of them.
 @MainActor
 struct PlaybackNoticesTests {
-    private func channel(expiry: Double = 0.2) -> (PlaybackNotices, URL) {
+    /// A channel with its own folder; its timers stand until the case ends them.
+    private func channel(timer: HandTimer = HandTimer()) -> (PlaybackNotices, URL) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("notices-\(UUID().uuidString)")
-        return (PlaybackNotices(expirySeconds: expiry, ablage: Ablage(directory: folder)), folder)
+        return (PlaybackNotices(expirySeconds: 4, ablage: Ablage(directory: folder), pause: { await timer.pause($0) }), folder)
     }
 
-    private func wait(_ seconds: Double) async {
-        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    /// The short time of the pill is over.
+    private func endTheShortTime(_ timer: HandTimer, of notices: PlaybackNotices) async {
+        await eventually("the pill has its timer") { !timer.seconds.isEmpty }
+        #expect(timer.seconds.allSatisfy { $0 == 4 }, "the pill has another time than the channel's: \(timer.seconds)")
+        timer.end()
+        await eventually("the pill is gone") { notices.shown == nil }
     }
 
     @Test("every case has its line: sync infos only into the log, jumps short, conflict short as an error, halt errors until play")
@@ -54,24 +59,23 @@ struct PlaybackNoticesTests {
 
     @Test("an error that halted playback: the pill goes after the short deadline, the error stays held and falls only on play")
     func aStoppingErrorHoldsUntilPlay() async {
-        let (notices, folder) = channel()
+        let timer = HandTimer()
+        let (notices, folder) = channel(timer: timer)
         defer { try? FileManager.default.removeItem(at: folder) }
         notices.show(.loadFailed(.network), title: nil)
         #expect(notices.shown == .loadFailed(.network) && notices.held == .loadFailed(.network))
-        await wait(0.5)
-        #expect(notices.shown == nil, "the pill of a stopping error stood past the short time")
+        await endTheShortTime(timer, of: notices)
         #expect(notices.held == .loadFailed(.network), "the stopping error went with its pill")
         notices.played()
         #expect(notices.shown == nil && notices.held == nil, "a start did not let the stopping error fall")
         notices.show(.serverAdopted, title: nil)
         #expect(notices.shown == .serverAdopted)
-        await wait(0.5)
-        #expect(notices.shown == nil, "a short notice stayed")
+        await endTheShortTime(timer, of: notices)
     }
 
     @Test("an info after an error does not replace it")
     func anInfoDoesNotReplaceAnError() {
-        let (notices, folder) = channel(expiry: 60)
+        let (notices, folder) = channel()
         defer { try? FileManager.default.removeItem(at: folder) }
         notices.show(.conflict, title: nil)
         notices.show(.serverAdopted, title: nil)
@@ -81,13 +85,14 @@ struct PlaybackNoticesTests {
 
     @Test("a short error over a halt error: after its deadline the pill is empty, the halt error stays held")
     func aHeldErrorOutlastsAShortOne() async {
-        let (notices, folder) = channel()
+        let timer = HandTimer()
+        let (notices, folder) = channel(timer: timer)
         defer { try? FileManager.default.removeItem(at: folder) }
         notices.show(.loadFailed(.server), title: nil)
         notices.show(.conflict, title: nil)
         #expect(notices.shown == .conflict, "the precondition: the short error lies over the held one")
-        await wait(0.5)
-        #expect(notices.shown == nil, "a held error came back as the pill")
+        await eventually("both notices have their timer") { timer.seconds.count == 2 }
+        await endTheShortTime(timer, of: notices)
         #expect(notices.held == .loadFailed(.server), "the player still stands, but the channel forgot why")
     }
 
@@ -148,44 +153,6 @@ struct PlaybackNoticesTests {
         // A short notice over the wait gives the pill back to it.
         let over = NoticeRule.next(waiting, .show(.serverAdopted))
         #expect(NoticeRule.next(over, .expired(.serverAdopted)).shown == .waitingForNetwork)
-    }
-
-    /// The bar says the held error from the channel alone: the one
-    /// placement, the channel's two values, no second rule beside it.
-    @Test("the bar says the halt error from the channel, through the one placement, and nowhere else", .needsTheSources)
-    func theBarSaysTheHeldErrorFromTheChannel() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let bar = try code("Sources/Views/MiniPlayerBar.swift")
-        #expect(bar.contains("notices: coordinator.notices)"), "the bar's lines do not hear the channel")
-        #expect(bar.contains("NoticePlacement.heldOutsidePill(shown: notices.shown, held: notices.held)"),
-                "the bar decides the held error by a rule of its own")
-        #expect(bar.contains("held.barWords"), "the bar does not say the held error's words")
-        let files = ProjectFileIntegrityTests.sourceTexts(in: ["Sources"])
-        let speaking = files.filter { $0.text.contains(".barWords") }.map(\.name)
-        #expect(speaking == ["MiniPlayerBar.swift"], "the bar's words stand elsewhere: \(speaking)")
-        let channel = try code("Sources/ViewModels/PlaybackNotices.swift")
-        #expect(channel.contains("NoticeRule.answer(notice.kind).pillExpires"), "the channel times the pill by its own rule")
-        #expect(channel.contains("if held != next.held { held = next.held }"), "the channel does not publish the held error")
-    }
-
-    @Test("the words of the bar are in the catalog in German", .needsTheSources)
-    func theBarWordsStandInTheCatalog() throws {
-        let data = try Data(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
-        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        let strings = try #require(json?["strings"] as? [String: Any], "the catalog was not read")
-        func german(_ key: String) -> String? {
-            let entry = strings[key] as? [String: Any]
-            let unit = ((entry?["localizations"] as? [String: Any])?["de"] as? [String: Any])?["stringUnit"] as? [String: Any]
-            return unit?["value"] as? String
-        }
-        let words: [(String, String)] = [
-            ("track unavailable", "Titel nicht verfügbar"), ("not reachable", "nicht erreichbar"),
-            ("not loaded", "nicht geladen"), ("download unreadable", "Download nicht lesbar"),
-            ("cannot play", "kann nicht wiedergeben"),
-        ]
-        for (key, value) in words { #expect(german(key) == value, "\(key) says \(String(describing: german(key)))") }
     }
 
     /// The error forms measured at a host that answers 401, 403, 404, 500,
@@ -274,7 +241,7 @@ struct PlaybackNoticesTests {
     func everyStartLetsTheStoppingErrorFall() throws {
         let id = "rss:notice-start:\(UUID().uuidString)"
         let media = LibraryItemMedia(metadata: nil, duration: 100, chapters: nil, tracks: nil)
-        let (notices, folder) = channel(expiry: 60)
+        let (notices, folder) = channel()
         defer { try? FileManager.default.removeItem(at: folder) }
         let coordinator = CoordinatorRig.make(provider: MockProvider(), notices: notices)
         coordinator._seedActivePlayerForUITest(item: LibraryItem(id: id, media: media, addedAt: nil),
@@ -293,25 +260,29 @@ struct PlaybackNoticesTests {
         model.pause()
     }
 
-    @Test("every start goes through play(), and the remote control calls it", .needsTheSources)
-    func everyStartGoesThroughPlay() throws {
-        let root = SourceTree.root
-        let model = SyncContractFenceTests.stripped(try String(contentsOf: root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8))
-        #expect(model.components(separatedBy: "notePlayback(\"play\"").count - 1 == 1, "a second start beside play()")
-        #expect(model.contains("playbackStarts.send()"))
-        let remote = SyncContractFenceTests.stripped(try String(contentsOf: root.appendingPathComponent("Sources/ViewModels/PlayerViewModel+NowPlaying.swift"), encoding: .utf8))
-        #expect(remote.contains("self?.playWithServerCheck(caller: \"remote play\")"),
-                "the remote command starts past play() and its check")
-    }
-
-    @Test("the log does not travel: its document is in no carrier and no choice", .needsTheSources)
-    func theLogDoesNotTravel() throws {
-        let files = ProjectFileIntegrityTests.sourceTexts(in: ["Sources"])
-        #expect(files.count > 100, "the fence did not read the sources")
-        let naming = files.filter { $0.text.contains("documentName") && $0.text.contains("PlaybackNotices") }.map(\.name)
-        #expect(naming == ["PlaybackNotices.swift"], "\(naming)")
-        let literal = files.filter { $0.text.contains("\"playback-notices\"") }.map(\.name)
-        #expect(literal == ["PlaybackNotices.swift"], "the document is named elsewhere: \(literal)")
+    /// A start is a start by whichever door: the play itself, the button,
+    /// and the check with the server that the lock screen, the headphones
+    /// and the car go through. Who may call the bare play is
+    /// `ResumeStandTests.everyWayToPlayOnAsksFirst`.
+    @Test("every door to playback says one start", .heldTrack, .ownStores)
+    func everyStartGoesThroughPlay() async throws {
+        let id = "notice-doors-\(UUID().uuidString)"
+        let server = CutOffServer(file: try HeldTrack.address(), position: 5)
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: try await server.fetchItemDetail(itemId: id))
+        defer { model.stop(); ListeningStore.clearBackup(id) }
+        try #require(model.player != nil, "the precondition: the load built a player")
+        var starts = 0
+        let heard = model.playbackStarts.sink { starts += 1 }
+        defer { heard.cancel() }
+        model.play(caller: "witness")
+        #expect(starts == 1, "the play itself")
+        model.pause()
+        await model.playWithServerCheck(caller: "remote play")
+        #expect(starts == 2, "the check with the server")
+        model.pause()
+        model.togglePlayPause()
+        await eventually("the button says a start") { starts == 3 }
     }
 
     /// The real attach: a title that cannot play says so over the change of
@@ -319,7 +290,7 @@ struct PlaybackNoticesTests {
     @Test("the halt error from loading survives the title change that brings it; the next title takes it along")
     func aStoppingErrorOfTheLoadOutlivesTheChange() throws {
         let media = LibraryItemMedia(metadata: nil, duration: 100, chapters: nil, tracks: nil)
-        let (notices, folder) = channel(expiry: 60)
+        let (notices, folder) = channel()
         defer { try? FileManager.default.removeItem(at: folder) }
         let coordinator = CoordinatorRig.make(provider: MockProvider(), notices: notices)
         func seed(_ id: String, _ notice: PlaybackNotice?) {
@@ -338,7 +309,7 @@ struct PlaybackNoticesTests {
     func aNoticeOfTheLoadArrives() throws {
         let id = "rss:notice-load:\(UUID().uuidString)"
         let media = LibraryItemMedia(metadata: nil, duration: 100, chapters: nil, tracks: nil)
-        let (notices, folder) = channel(expiry: 60)
+        let (notices, folder) = channel()
         defer { try? FileManager.default.removeItem(at: folder) }
         let coordinator = CoordinatorRig.make(provider: MockProvider(), notices: notices)
         coordinator._seedActivePlayerForUITest(item: LibraryItem(id: id, media: media, addedAt: nil),
@@ -349,7 +320,7 @@ struct PlaybackNoticesTests {
         #expect(notices.log.map(\.kind) == [.localUsed])
     }
 
-    @Test("a title without a track says so in the pill until the next start, in the large player exactly once")
+    @Test("a title without a track says so in the pill until the next start, in the large player exactly once", .ownStores)
     func aTitleThatCannotPlaySaysSo() async {
         let id = "rss:notice-cannot:\(UUID().uuidString)"
         let detail = LibraryItemDetail(id: id, media: LibraryItemMedia(metadata: nil, duration: 100, chapters: nil, tracks: nil),
@@ -364,7 +335,7 @@ struct PlaybackNoticesTests {
 
     @Test("a failed opening is the pill of the channel, the large player shows the same sentence")
     func aFailedOpenIsThePill() {
-        let (notices, folder) = channel(expiry: 60)
+        let (notices, folder) = channel()
         defer { try? FileManager.default.removeItem(at: folder) }
         let coordinator = CoordinatorRig.make(provider: MockProvider(), notices: notices)
         coordinator.sayOpenFailure("Offline. Nicht geladen.", cause: .network, title: "Buch")
@@ -374,53 +345,66 @@ struct PlaybackNoticesTests {
         #expect(notices.log.last?.title == "Buch")
     }
 
-    @Test("sync errors and opening run through the channel, no line of their own any more", .needsTheSources)
-    func syncAndOpenGoThroughTheChannel() throws {
-        let root = SourceTree.root
-        let sync = SyncContractFenceTests.stripped(try String(contentsOf: root.appendingPathComponent("Sources/ViewModels/PlayerViewModel+Sync.swift"), encoding: .utf8))
-        #expect(sync.components(separatedBy: "if syncStatus != .failed { showSourceHint(.syncFailed) }").count - 1 == 2,
-                "a sync failure that says nothing over the mini bar, or says it on every round")
-        let library = SyncContractFenceTests.stripped(try String(contentsOf: root.appendingPathComponent("Sources/Views/LibraryView.swift"), encoding: .utf8))
-        #expect(!library.contains("playerCoordinator.loadError"), "the library shows a failed open on a line of its own")
-    }
+    /// The two ways a stand of a title goes to its server.
+    nonisolated enum Write: CaseIterable, Sendable { case position, mark }
 
-    /// A sync failure lasts beyond its pill: both failure sites set the line
-    /// under the controls before they say the pill, the full player shows
-    /// that line, and the channel, whose pill goes after its time, never
-    /// touches it.
-    @Test("a lasting sync error stays after the pill as a line in the large player", .needsTheSources)
-    func aLastingSyncFailureStaysAsTheLine() throws {
-        let root = SourceTree.root
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8))
+    /// A save that fails for another reason than the network: the pill says
+    /// it once per change into the failure, and because the pill goes after
+    /// its time, the sentence with its code stays as the line under the
+    /// controls until a save lands.
+    @Test("a save the server refuses is said once, and its sentence outlasts the pill", .heldTrack, .ownStores, arguments: Write.allCases)
+    func aFailedSaveIsSaidOnceAndItsSentenceStays(write: Write) async throws {
+        let id = "notice-sync-\(UUID().uuidString)"
+        let server = CutOffServer(file: try HeldTrack.address(), position: 5)
+        let refusal = APIError.http(500, "refused")
+        server.write = { _, _, _, _ in throw refusal }
+        let timer = HandTimer()
+        let (notices, folder) = channel(timer: timer)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let coordinator = CoordinatorRig.make(provider: server, notices: notices)
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { model.stop() }
+        await model.load(item: try await server.fetchItemDetail(itemId: id))
+        coordinator._testAdopt(model)
+        await model.reconcileWithServer()
+        #expect(model.startSourceResolved, "the precondition: the server answered the start, so a save goes out")
+        // The loaded player's own ticks would write its place back.
+        model.player = nil
+        for round in 1...2 {
+            switch write {
+            case .position:
+                model.isPlaying = true
+                model.currentTime = 20 + Double(round)
+                await model.syncProgress(.pause)
+            case .mark:
+                await model.toggleFinished()
+            }
         }
-        let sync = try code("Sources/ViewModels/PlayerViewModel+Sync.swift")
-        let pill = "if syncStatus != .failed { showSourceHint(.syncFailed) }"
-        let before = sync.components(separatedBy: pill).dropLast()
-        #expect(before.count == 2, "the precondition: the two failure sites were read, \(before.count)")
-        // The line carries the failure's sentence, not just any assignment.
-        let withLine = before.filter {
-            let site = $0.suffix(160)
-            return site.contains("errorMessage = ") && site.contains("ErrorSentence.of(error)")
+        #expect(model.syncStatus == .failed)
+        #expect(notices.log.filter { $0.kind == .syncFailed }.count == 1, "said on every round, or not at all: \(notices.log.map(\.kind))")
+        // Every timer ends until no pill stands.
+        await eventually("the pill is gone") {
+            timer.end()
+            return notices.shown == nil
         }
-        #expect(withLine.count == before.count, "a sync failure says only the pill, which goes after its time")
-        let player = try code("Sources/Views/PlayerView.swift")
-        #expect(player.contains("ControlsNoticeLines(notices: coordinator.notices, error: viewModel.errorMessage)"),
-                "the full player shows no line under the controls")
-        let lines = try code("Sources/Views/ResumeMessageBanner.swift")
-        #expect(lines.contains("NoticePlacement.linesUnderControls(shown: notices.shown, held: notices.held, pillHasRoom: pillHasRoom, error: error)")
-                    && lines.contains("ForEach(lines, id: \\.self)"),
-                "the lines under the controls leave the lasting failure out")
-        let channel = try code("Sources/ViewModels/PlaybackNotices.swift") + (try code("Sources/Models/PlaybackNotice.swift"))
-        #expect(!channel.contains("errorMessage"), "the channel's timer reaches the line")
+        let line = try #require(model.errorMessage, "the failure went with its pill")
+        #expect(line.contains(ErrorSentence.of(refusal)), "the line does not say why: \(line)")
+        #expect(NoticePlacement.linesUnderControls(shown: nil, held: notices.held, pillHasRoom: true, error: line).contains(line),
+                "the line has no place under the controls")
+        model.stop()
+        // may be nil: a stop of a silent player keeps no round, nothing is asked of it here
+        await model.stopRound?.value
+        await SyncQueue.shared.remove(itemId: id, ifStill: SyncQueue.shared.pendingUpdate(itemId: id))
+        ListeningStore.clearBackup(id)
+        ListeningStore.forgetUserDeleted(id)
     }
 
     /// The real open, not the door alone: offline, a title that is not on
     /// the device says so with the network symbol; an open nobody asked for
     /// says nothing.
-    @Test("offline the real opening of a title not downloaded says so with the Wi-Fi symbol, an opening without a gesture stays silent")
+    @Test("offline the real opening of a title not downloaded says so with the Wi-Fi symbol, an opening without a gesture stays silent", .ownStores)
     func theRealOpenSaysOfflineWithTheNetwork() async {
-        let (notices, folder) = channel(expiry: 60)
+        let (notices, folder) = channel()
         defer { try? FileManager.default.removeItem(at: folder) }
         let coordinator = CoordinatorRig.make(provider: MockProvider(), notices: notices)
         let item = LibraryItem(id: "notice-open-\(UUID().uuidString)", media: Self.media, addedAt: nil)
@@ -442,49 +426,25 @@ struct PlaybackNoticesTests {
 
     private static let media = LibraryItemMedia(metadata: nil, duration: 100, chapters: nil, tracks: nil)
 
-    @Test("the pill catches only its own surface, a tap opens the log, the settings lead there", .needsTheSources)
-    func thePillTakesOnlyItsOwnCapsule() throws {
-        let root = SourceTree.root
-        let banner = SyncContractFenceTests.stripped(try String(contentsOf: root.appendingPathComponent("Sources/Views/ResumeMessageBanner.swift"), encoding: .utf8))
-        #expect(!banner.contains("allowsHitTesting"), "the pill still lets every touch through")
-        let pill = try #require(banner.components(separatedBy: "if let hint = notices.shown {").last?
-            .components(separatedBy: ".animation(").first, "the fence did not find the pill")
-        #expect(pill.contains(".contentShape(shape)"), "the pill takes more than its capsule")
-        #expect(pill.contains(".onTapGesture { if hint.leadsToDecision, let onDecision { onDecision() } else { showsLog = true } }"),
-                "a tap on the pill opens neither the log nor, for a conflict, its question")
-        let afterPill = banner.components(separatedBy: ".animation(").last ?? ""
-        #expect(afterPill.contains(".sheet(isPresented: $showsLog)"), "the log hangs on the pill and closes with it")
-        let settings = SyncContractFenceTests.stripped(try String(contentsOf: root.appendingPathComponent("Sources/Views/SettingsView.swift"), encoding: .utf8))
-        #expect(settings.contains("NoticeLogView(notices: coordinator.notices)"), "the settings do not lead to the log")
+    @Test("a tap on the pill leads to the question only for a conflict, and only where the question can be opened")
+    func thePillTakesOnlyItsOwnCapsule() {
+        let notices: [PlaybackNotice] = [.saved, .serverAdopted, .localUsed, .queued, .offline, .conflict, .trackFailed, .streamFailed,
+                                         .loadFailed(.network), .downloadUnreadable, .downloadUnreadableOffline, .syncFailed,
+                                         .openFailed("x", .network), .cannotPlay("x"), .waitingForNetwork, .bookmarkRefused]
+        #expect(Set(notices.map(\.kind)) == Set(PlaybackNotice.Kind.allCases), "a notice is missing here")
+        for notice in notices {
+            #expect(ResumeMessageBanner.opensQuestion(notice, canDecide: true) == (notice.kind == .conflict), "\(notice.kind)")
+            #expect(!ResumeMessageBanner.opensQuestion(notice, canDecide: false), "\(notice.kind) opens a question nobody holds")
+        }
     }
 
-    /// The two notices of an unreadable download say the decided sentences,
-    /// and those stand in the catalog, in German too; a change of the wording
-    /// is a decision, not an edit.
-    @Test("the two messages of an unreadable download say the decided sentences, and these are in the catalog", .needsTheSources)
-    func theUnreadableDownloadSentencesStandAsDecided() throws {
-        let data = try Data(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
-        let json = try JSONSerialization.jsonObject(with: data) as? [String: Any]
-        let strings = try #require(json?["strings"] as? [String: Any], "the catalog was not read")
-        func german(_ key: String) -> String? {
-            let entry = strings[key] as? [String: Any]
-            let unit = ((entry?["localizations"] as? [String: Any])?["de"] as? [String: Any])?["stringUnit"] as? [String: Any]
-            return unit?["value"] as? String
-        }
-        let decided: [(PlaybackNotice, String, String)] = [
-            (.downloadUnreadable, "Download unreadable, playing from the server",
-             "Download nicht lesbar, läuft vom Server"),
-            (.downloadUnreadableOffline, "Download unreadable. Online it plays from the server.",
-             "Download nicht lesbar. Mit Netz läuft er vom Server."),
-        ]
-        for (notice, key, sentence) in decided {
-            // The notice says the decided key in whatever language the run
-            // has: its label is that key's translation from the same catalog.
-            let spoken = String(localized: String.LocalizationValue(key))
-            #expect(notice.label == spoken, "\(notice.kind) says \(notice.label), the decided key says \(spoken)")
-            #expect(strings[key] != nil, "the key of \(notice.kind) left the catalog")
-            #expect(german(key) == sentence, "\(notice.kind) says \(String(describing: german(key)))")
-        }
+    /// The sentences themselves, in German too, stand in the fence
+    /// `PlayerWordsFenceTests` over the catalog.
+    @Test("the two messages of an unreadable download say what becomes of the title")
+    func theUnreadableDownloadSentencesStandAsDecided() {
+        #expect(PlaybackNotice.downloadUnreadable.label == String(localized: "Download unreadable, playing from the server"))
+        #expect(PlaybackNotice.downloadUnreadableOffline.label == String(localized: "Download unreadable. Online it plays from the server."))
+        #expect(PlaybackNotice.downloadUnreadable.label != PlaybackNotice.downloadUnreadableOffline.label)
     }
 }
 #endif

@@ -16,8 +16,13 @@ import SwiftUI
 ///   is re-authentication offered, with the address and user prefilled;
 ///   the stored token still stays until the user replaces it.
 struct AbsSessionStateBanner: View {
-    @ObservedObject private var auth = AppSession.shared.authViewModel
+    @ObservedObject private var auth: AuthViewModel
     @State private var showsSignIn = false
+
+    /// `auth` is a seam for the witness; the app shows its one sign-in.
+    init(auth: AuthViewModel = AppSession.shared.authViewModel) {
+        self.auth = auth
+    }
 
     var body: some View {
         if auth.sessionSuspect {

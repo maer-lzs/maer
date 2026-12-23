@@ -16,6 +16,7 @@ import os
 /// builds, the negotiation on the wire, the sentences, and the fence that
 /// keeps the key out of every log line.
 @MainActor
+@Suite(.ownStores)
 struct SubsonicSignInTests {
     /// A server name no other case uses, so a persisted mode cannot leak.
     static func freshServer() -> String { "signin-\(UUID().uuidString.lowercased()).test" }
@@ -297,57 +298,6 @@ struct SubsonicSignInTests {
 
     // MARK: The fence
 
-    /// The interpolated expressions of every `Logger.` line in a text.
-    nonisolated static func loggedExpressions(in text: String) -> [String] {
-        var out: [String] = []
-        for line in text.split(separator: "\n") where line.contains("Logger.")
-            && !line.trimmingCharacters(in: .whitespaces).hasPrefix("//") {
-            var rest = Substring(line)
-            while let open = rest.range(of: "\\(") {
-                let tail = rest[open.upperBound...]
-                var depth = 1, end = tail.startIndex
-                for index in tail.indices {
-                    if tail[index] == "(" { depth += 1 }
-                    if tail[index] == ")" { depth -= 1; if depth == 0 { end = index; break } }
-                }
-                out.append(String(tail[..<end]))
-                rest = tail[end...]
-            }
-        }
-        return out
-    }
-
-    /// Words that name a credential or the builder of an address that
-    /// carries one. A plain address is the neighbouring fence's
-    /// (`PublicLogAddressFenceTests`), and a host is no credential.
-    nonisolated static let credentialWords = ["password", "apikey", "secret", "token", "salt",
-                                              "requesturl", "queryitems"]
-
-    nonisolated static func credentialExpressions(in text: String) -> [String] {
-        loggedExpressions(in: text).filter { expr in
-            let lower = expr.lowercased()
-            return credentialWords.contains { lower.contains($0) }
-        }
-    }
-
-    @Test("no log line of the Subsonic sign-in names a credential value", .needsTheSources)
-    func noLogLineNamesACredential() throws {
-        let files = ["Sources/Networking/SubsonicClient.swift", "Sources/Providers/SubsonicProvider.swift",
-                     "Sources/Models/SubsonicSignIn.swift"]
-        var read = 0
-        for file in files {
-            let text = try String(contentsOf: SourceTree.root.appendingPathComponent(file), encoding: .utf8)
-            read += text.contains("Logger.") || file.hasSuffix("SubsonicSignIn.swift") ? 1 : 0
-            #expect(Self.credentialExpressions(in: text).isEmpty, "\(file): \(Self.credentialExpressions(in: text))")
-        }
-        #expect(read == files.count, "der Zaun hat seine Dateien gelesen")
-        #expect(Self.credentialExpressions(in: #"Logger.music.notice("x \(password, privacy: .public)")"#) == ["password, privacy: .public"])
-        #expect(Self.credentialExpressions(in: #"Logger.music.notice("u \(requestURL("ping")?.query ?? "")")"#).count == 1)
-        #expect(Self.credentialExpressions(in: #"Logger.music.notice("to \(next.rawValue, privacy: .public) for \(self.baseURL.host ?? "?", privacy: .public)")"#).isEmpty,
-                "die Art und der Host sind keine Zugangswerte")
-        #expect(Self.credentialExpressions(in: #"Logger.music.error("client built WITHOUT a password")"#).isEmpty,
-                "ein Wort im Text ist kein Wert")
-    }
 }
 
 /// A plain HTTP/1.1 server on the loopback, one request per connection,
@@ -360,6 +310,7 @@ nonisolated final class Loopback: @unchecked Sendable {
     }
 
     private let listener: NWListener
+    private let taken = OpenConnections()
     private let lock = NSLock()
     private var seen: [Seen] = []
     private let offersKey: Bool
@@ -418,6 +369,7 @@ nonisolated final class Loopback: @unchecked Sendable {
     /// requests, if anything did.
     func stop() {
         listener.cancel()
+        taken.end()
         let (count, answered, happened) = lock.withLock { (accepted, seen.count, events) }
         if !happened.isEmpty || count > answered {
             print("LOOPBACK port=\(port) accepted=\(count) requests=\(answered) events=\(happened)")
@@ -425,6 +377,7 @@ nonisolated final class Loopback: @unchecked Sendable {
     }
 
     private func serve(_ connection: NWConnection) {
+        taken.hold(connection)
         lock.withLock { accepted += 1 }
         connection.stateUpdateHandler = { [weak self] state in
             switch state {

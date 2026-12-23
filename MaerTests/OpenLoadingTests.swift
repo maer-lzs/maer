@@ -13,15 +13,25 @@ import Foundation
 /// newer one returned before its own load, as offline with a title that
 /// is not on the device, and the player showed a load without a session.
 struct OpenLoadingTests {
-    /// The coordinator's `open` cannot run in a unit test (its provider
-    /// comes from the session), so the wiring is read.
-    @Test("the current open ends the loading at every way out, from right after its begin", .needsTheSources)
-    func theCurrentOpenEndsTheLoadingEverywhere() throws {
-        let coordinator = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerCoordinator.swift")
-        let begin = "guard let generation = openGate.begin(itemId: item.id, restart: restart, autoplay: autoplay) else { return } defer { openGate.finish(generation) } defer { if openGate.isCurrent(generation) { isLoading = false } }"
-        #expect(coordinator.contains(begin))
-        #expect(coordinator.components(separatedBy: "if openGate.isCurrent(generation) { isLoading = false }").count - 1 == 1,
-                "a second end of the loading stands later in the open")
+    @Test("a title refused offline, opened over one that still loads, leaves no loading behind, nor does the one it overtook",
+          .ownStores, .ownWidgetFiles)
+    @MainActor
+    func theCurrentOpenEndsTheLoadingEverywhere() async throws {
+        let provider = HeldDetailProvider()
+        let coordinator = CoordinatorRig.make(provider: provider)
+        coordinator.route = { _ in provider }
+        func title(_ name: String) -> LibraryItem { LibraryItem(id: "\(name)-\(UUID().uuidString)", media: provider.media, addedAt: nil) }
+        let overtaken = Task { @MainActor in
+            await Reachability.$assumed.withValue(true) { await coordinator.open(item: title("overtaken"), autoplay: false) }
+        }
+        try #require(try await provider.asked(), "the precondition: the first open waits for its detail")
+        #expect(coordinator.isLoading, "the precondition: the first open loads")
+        await Reachability.$assumed.withValue(false) { await coordinator.open(item: title("refused"), autoplay: false) }
+        #expect(!coordinator.isLoading, "the refused open left the loading of the one it overtook")
+        provider.release()
+        await overtaken.value
+        #expect(!coordinator.isLoading, "the overtaken open left a loading of its own")
+        #expect(coordinator.viewModel == nil)
     }
 }
 #endif

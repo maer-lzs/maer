@@ -11,18 +11,6 @@ import Testing
 /// One form of a time on every surface: m:ss below an hour, h:mm:ss from
 /// an hour.
 struct ClockTextTests {
-    @Test("a time is written in one place", .needsTheSources)
-    func oneFormInOnePlace() throws {
-        let excluded: Set<String> = ["ClockText.swift", "DriveModeView.swift"]
-        var found: [String: Int] = [:]
-        for (name, text) in ProjectFileIntegrityTests.sourceTexts() where !excluded.contains(name) {
-            let count = ["String(format: \"%d:%02d", "\"%02d:%02d\"", ".hourMinuteSecond"]
-                .map { text.components(separatedBy: $0).count - 1 }.reduce(0, +)
-            if count > 0 { found[name] = count }
-        }
-        #expect(found.isEmpty, "a time written beside the one form: \(found)")
-    }
-
     @Test("a position: m:ss below an hour, h:mm:ss from an hour, cut; anything else is the start")
     func aPosition() {
         #expect(ClockText.position(303) == "5:03")

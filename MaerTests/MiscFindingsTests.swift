@@ -5,6 +5,7 @@
 
 #if canImport(Testing)
 import Foundation
+import Synchronization
 import Testing
 @testable import Maer
 
@@ -24,47 +25,40 @@ struct MiscFindingsTests {
         #expect(ListeningStore.positions(inDictionary: dictionary)["x"] == [5, 7])
     }
 
-    @Test("dead values are gone", .needsTheSources, arguments: [
-        ("Sources/Models/PodcastWorkOrder.swift", "_ = newestFirst"),
-        ("Sources/Views/Podcasts/PodcastHelpers.swift", "_ = position"),
-        ("Sources/Views/Radio/RadioView.swift", "nationalCountryName"),
-        ("Sources/Views/Radio/RadioView.swift", "radioNationalCountryName"),
-        ("Sources/Models/AppStorageKeys.swift", "radioNationalCountryName"),
-        ("Sources/Models/UserChoiceSync.swift", "radioNationalCountryName"),
-        ("Sources/Views/Radio/RadioComponents.swift", "enum Host"),
-    ])
-    func deadValuesAreGone(path: String, dead: String) throws {
-        #expect(!(try Self.code(path).contains(dead)), "\(path) still holds \(dead)")
+    @Test("a blocked feed adopted from another device is announced as a blocked feed, not as a premium mark") @MainActor
+    func aBlockedFeedIsNamed() async throws {
+        let cloud = UserChoiceFakeCloud()
+        let suites = ["blocked-a-\(UUID().uuidString)", "blocked-b-\(UUID().uuidString)"]
+        defer { for suite in suites { UserDefaults().removePersistentDomain(forName: suite) } }
+        let devices = try suites.enumerated().map { index, suite in
+            let clock = Double(index + 1) * 1000
+            return UserChoiceCloudSync(defaults: try #require(UserDefaults(suiteName: suite)), cloud: cloud,
+                                       syncEnabled: { true }, now: { clock }, idFormSettled: { true })
+        }
+        let feed = "feed:blocked-\(UUID().uuidString)"
+        devices[0].noteFeedBlock(feed)
+        let announced = Mutex<[[String]]>([])
+        let token = NotificationCenter.default.addObserver(forName: .userChoicesAdopted, object: nil, queue: nil) { note in
+            let keys = PodcastShowPreferences.adoptedKeys(note.userInfo)
+            announced.withLock { $0.append(keys) }
+        }
+        devices[1].reconcile()
+        NotificationCenter.default.removeObserver(token)
+        let defaults = try #require(UserDefaults(suiteName: suites[1]))
+        #expect(defaults.stringArray(forKey: AppStorageKeys.blockedFeedKeys) == [feed], "the precondition: the mark was adopted")
+        // Other rounds of this process announce through the same centre; the
+        // adoption of this one runs in the call above.
+        #expect(announced.withLock { $0.contains { $0.contains(AppStorageKeys.blockedFeedKeys) && !$0.contains("premiumClassification") } },
+                "the adoption announced \(announced.withLock { $0 })")
     }
 
-    @Test("the cover sweep counts only what it removed", .needsTheSources)
-    func theSweepCountsRemovals() throws {
-        #expect(!(try Self.code("Sources/Networking/ImageCache.swift")
-            .contains("try? fm.removeItem(at: entry.url) total -= entry.size evicted += 1")))
-    }
-
-    @Test("the live row of public broadcasters is loaded when its search answered", .needsTheSources)
-    func theLiveRowIsLoadedWhenAnswered() throws {
-        #expect(!(try Self.code("Sources/Providers/OERRLiveStore.swift").contains("loaded = merged.count > seed.count")))
-    }
-
-    @Test("a blocked feed adopted from another device is named as such", .needsTheSources)
-    func aBlockedFeedIsNamed() throws {
-        let text = try Self.code("Sources/Networking/UserChoiceCloudSync.swift")
-        #expect(!text.contains("listKey: AppStorageKeys.blockedFeedKeys) premiumTouched = true"))
-    }
-
-    @Test("a deletion by offsets takes the ids before it removes", .needsTheSources, arguments: [
-        ("Sources/Views/LocalFilesView.swift", "for index in offsets { library.delete(id: library.entries[index].id) }"),
-        ("Sources/Views/PodcastSourceView.swift", "for index in offsets { podcastUnsubscribe(subs.shows[index]) }"),
-    ])
-    func deletionsTakeTheIdsFirst(path: String, old: String) throws {
-        #expect(!(try Self.code(path).contains(old)))
-    }
-
-    @Test("the pick of the next episode is pure, off the main actor", .needsTheSources)
-    func thePickIsNonisolated() throws {
-        #expect(try Self.code("Sources/Views/Podcasts/PodcastAutoContinue.swift").contains("nonisolated static func pick("))
+    @Test("the next episode is picked off the main actor")
+    func thePickIsNonisolated() async {
+        let picked = await Task.detached {
+            PodcastAutoContinue.pick(shows: [], finishedItemId: "rss:feed:one", equivalentIds: { [$0] },
+                                     playState: { _ in .unplayed }, lastPlayed: { _ in 0 })?.id
+        }.value
+        #expect(picked == nil)
     }
 }
 #endif

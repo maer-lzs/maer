@@ -58,7 +58,8 @@ struct FeedAuthHeadersBlockTests {
     @Test("a key that is not the one key of its own address is skipped")
     func aKeyOfAnotherSpellingIsSkipped() throws {
         let odd = "HTTPS://MUSIC.EXAMPLE.TEST/sub/"
-        try #require(ServerHeaderRule.key(try #require(URL(string: odd))) != odd)
+        let oddURL = try #require(URL(string: odd))
+        try #require(ServerHeaderRule.key(oddURL) != odd)
         let data = try Self.block([ServerHeaderTravel.prefix + odd: ["h": [["name": "X-Gate", "value": "tor-7"]], "t": 3_000],
                                    Self.key: ["h": [["name": "X-Gate", "value": "tor-7"]], "t": 3_000]])
         #expect(Self.headers(data).map { Array($0.keys) } == [Self.key])

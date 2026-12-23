@@ -55,11 +55,14 @@ struct StartBrowseOrderTests {
                 "a section stands outside its area: \(groups)")
     }
 
-    @Test("Start's music share carries Musopen, and its row names Musopen among its sources", .needsTheSources)
-    func musopenOnStart() throws {
-        let home = SyncContractFenceTests.stripped(try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/HomeView.swift")))
-        #expect(home.contains("AppStorageKeys.musopenActive ? CatalogMix.ordered(rows.musopen, for: .musicHome) : []"))
-        #expect(home.contains("return BrowseMix.startShares(recommended: recommended, music: music, books: books)"))
+    @Test("Start's music share carries Musopen beside classical and Jamendo, without it when its source is off; its row names Musopen among its sources")
+    func musopenOnStart() {
+        var rows = FreeCatalogLoader.Rows()
+        rows.classical = [item("c")]
+        rows.freeMusic = [item("j")]
+        rows.musopen = [item("m")]
+        #expect(HomeView.musicShare(of: rows, musopen: true).map(\.id) == ["c", "j", "m"])
+        #expect(HomeView.musicShare(of: rows, musopen: false).map(\.id) == ["c", "j"], "a source switched off stands on Start")
         #expect(AppRows.row(key: "home.discoverMusic")?.sourceKeys.contains("musopen") == true)
     }
 }

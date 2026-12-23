@@ -46,12 +46,17 @@ struct ShellacSection: View {
             emptyText: "Nothing in this shelf right now.",
             failedText: "This shelf could not be loaded. Check your connection."
         ) {
-            RowHeading.entry("Old Records", destination: MusicRoute.shellacArea)
-                .catalogShuffle(area: area, coordinator: playerCoordinator)
+            heading
         } content: {
             tileRow
         }
         .task { await load() }
+    }
+
+    /// Onto the surface with the shelves.
+    var heading: RowHeading<MusicRoute> {
+        RowHeading.entry("Old Records", destination: MusicRoute.shellacArea)
+            .catalogShuffle(area: area, coordinator: playerCoordinator)
     }
 
     private var tileRow: some View {
@@ -93,16 +98,19 @@ struct ShellacSection: View {
     }
 
     /// The row's titles, also the old-records lane of the music tab's
-    /// Browse row. Empty on failure (logged), nil when cancelled.
-    static func rowTitles() async -> [LibraryItem]? {
+    /// Browse row. Empty on failure (logged), nil when cancelled. `popular`
+    /// asks the source; a witness hands in its own.
+    static func rowTitles(popular: (ArchiveMusicArea, CatalogPage) async throws -> [ArchivePopularDoc] = { area, page in
+        try await CatalogShelfSource.areaPopular(
+            area: area, rows: 12, page: page, slot: ShellacSection.rowSlot,
+            storedDay: CatalogShelfSource.storedDay(surface: area.key))
+    }) async -> [LibraryItem]? {
         let area = ArchiveMusicCatalog.shellacAll
         // Same daily rotation as the other popularity rows: the all-time
         // ranking would otherwise never change.
         let page = CatalogPage.rotating(.init(fixedTotal: area.measuredTotal, day: Date(), salt: rowSalt))
         do {
-            let docs = try await CatalogShelfSource.areaPopular(
-                area: area, rows: 12, page: page, slot: rowSlot,
-                storedDay: CatalogShelfSource.storedDay(surface: area.key))
+            let docs = try await popular(area, page)
             // A shown preview goes through the ONE probed entry point. This
             // row was a sibling surface that kept showing withdrawn items.
             return await FreeCatalogLoader.picks(docs, cap: RowPreview.limit,

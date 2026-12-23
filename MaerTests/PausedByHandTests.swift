@@ -12,6 +12,7 @@ import Testing
 /// also after a start, until the person resumes, cancels or deletes it.
 /// The cleanup of the run stays as it is and leaves no orphan behind.
 @MainActor
+@Suite(.ownStores)
 struct PausedByHandTests {
     private static func manager(in directory: URL) async -> DownloadManager {
         let database = MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path)
@@ -36,8 +37,6 @@ struct PausedByHandTests {
 
     @Test("a pause by hand enters the record; a resume, a cancel and a delete take it out")
     func thePauseIsRecordedAndLeaves() async throws {
-        let kept = DownloadManager.pausedByHand
-        defer { DownloadManager.pausedByHand = kept }
         let folder = directory("paused-by-hand")
         defer { try? FileManager.default.removeItem(at: folder) }
         let manager = await Self.manager(in: folder)
@@ -102,10 +101,27 @@ struct PausedByHandTests {
         #expect(!DownloadManager.failureClears(pendingCancel: nil))
     }
 
-    @Test("the general failure of a download asks the cancel rule first", .needsTheSources)
-    func theGeneralFailureAsksTheRule() throws {
-        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"))
-        #expect(text.contains("if Self.failureClears(pendingCancel: controls[itemId]?.pendingCancel) {"))
+    /// The cancel comes after the download asked for the track's address and
+    /// before the transfer has a handle, so it meets the server's refusal.
+    @Test("a cancelled download the server refuses shows nothing, and the next tap downloads")
+    func theGeneralFailureAsksTheRule() async throws {
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let server = try await LoopbackServer.start { _ in .answer(.status(404)) }
+        defer { server.stop() }
+        let manager = await Self.manager(in: folder.url)
+        let id = "cancel-refused-\(UUID().uuidString)"
+        let book = TrackFileSizeTests.book(id, path: server.url("/a.mp3").absoluteString, size: 20_000)
+        let source = PausedByHandAfterTests.OneBookSource(book)
+        source.onAddress = { manager.cancelDownload(itemId: id) }
+        await manager.download(item: book, provider: source, kind: nil)
+        #expect(server.requests.count == 1, "the precondition: the refusal came after the cancel")
+        #expect(manager.downloadPhase(itemId: id) == nil, "a cancelled download stands as failed")
+        source.onAddress = nil
+        let track = TrackFileSizeTests.audioBytes(20_000)
+        server.reply { _ in .answer(.file(track, type: "audio/mpeg")) }
+        await manager.download(item: book, provider: source, kind: nil)
+        #expect(manager.isDeletableDownload(itemId: id), "the cancel before stood on, the tap did nothing")
     }
 
     @Test("a delete stops the transfer still running for the item, so nothing writes or reports for a title that is gone")
@@ -122,8 +138,6 @@ struct PausedByHandTests {
 
     @Test("the cleanup deletes an expired own episode though it is paused, and no key of it stays behind")
     func theCleanupLeavesNoOrphan() async throws {
-        let kept = DownloadManager.pausedByHand
-        defer { DownloadManager.pausedByHand = kept }
         let folder = directory("paused-cleanup")
         defer { try? FileManager.default.removeItem(at: folder) }
         let manager = await Self.manager(in: folder)
@@ -138,13 +152,20 @@ struct PausedByHandTests {
         #expect(!DownloadManager.pausedByHand.contains(id), "deleting every download left a key")
     }
 
-    @Test("both questions of the run read the record, and the key stays on this device", .needsTheSources)
-    func theRunReadsTheRecord() throws {
-        let helpers = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/Podcasts/PodcastHelpers.swift"))
-        #expect(helpers.components(separatedBy: "pausedByHand: DownloadManager.pausedByHand.contains(item.id)").count - 1 == 2,
-                "a question of the run does not read the record")
+    /// That both questions of the run read this record is held by the fence
+    /// `DecisionCallersFenceTests`.
+    @Test("the record of a pause by hand stands after a restart, and its key stays on this device")
+    func theRunReadsTheRecord() async throws {
         #expect(UserChoiceCatalog.statics[DownloadManager.pausedByHandKey] == .machine,
                 "the record of this device's own pauses has no class or travels")
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let manager = await Self.manager(in: folder.url)
+        let id = "paused-restart-\(UUID().uuidString)"
+        manager._testHoldAsDownloading(TrackFileSizeTests.book(id, path: "\(id).mp3", size: 10), provider: nil)
+        manager.pauseDownload(itemId: id)
+        let own = try #require(OwnStores.current)
+        #expect(own.reopened.stringArray(forKey: DownloadManager.pausedByHandKey) == [id], "the pause is gone after a restart")
     }
 }
 #endif

@@ -10,6 +10,7 @@ import Foundation
 
 /// The library is whole by its distinct ids, never by the number of
 /// entries, and a server without a total is paged until a short page.
+@Suite(.ownStores)
 struct LibraryCompletenessTests {
     @Test("the list is full with as many distinct ids as total; without total it ends at a short page")
     func wholeByDistinctIds() {
@@ -71,10 +72,8 @@ struct LibraryCompletenessTests {
           .timeLimit(.minutes(1)))
     @MainActor
     func theDefaultPagingEnds() async throws {
-        let keys = [AppStorageKeys.selectedLibraryId]
-        let saved = keys.map { ($0, AppStorageKeys.object($0)) }
-        defer { for (key, value) in saved { AppStorageKeys.set(value, for: key) } }
         AppStorageKeys.set("lib-same", for: AppStorageKeys.selectedLibraryId)
+        let since = Date()
         let provider = SamePageTwice()
         let model = LibraryViewModel(provider: provider, database: OwnDatabase.make())
         await model.loadLibrary()
@@ -82,18 +81,62 @@ struct LibraryCompletenessTests {
         await model.keySweep?.value
         #expect(provider.asks == 2, "the load asked the same page \(provider.asks) times")
         #expect(model.keySweep == nil, "a list that never reached its total handed its ids to the cleanup")
+        let stops = try AppLogLines.library(since: since, prefix: "LIBRARY page 1 brought no new book, loading stops ids=59")
+        #expect(!stops.isEmpty, "the stop is silent")
     }
 
-    @Test("the library asks the rule and reports an abort while loading more", .needsTheSources)
-    func theLibraryAsksTheRule() throws {
-        let library = try FetchAnswerTests.squeezedSource("Sources/ViewModels/LibraryViewModel.swift")
-        #expect(library.contains("guard LibraryCompleteness.isWhole(step) else {"))
-        #expect(library.contains("while step == .askMore {"), "the load asks past the rule")
-        #expect(library.contains(#"Logger.library.error("LIBRARY page \(page) brought no new book, loading stops"#))
-        #expect(!library.contains("guard accumulated.count >= total else { return nil }"), "the count of entries decides again")
-        #expect(library.contains(#"Logger.library.error("LIBRARY page \(page) failed, the list stays partial:"#), "the abort is silent")
-        let client = try FetchAnswerTests.squeezedSource("Sources/Networking/APIClient.swift")
-        #expect(client.contains("return (response.results, response.total ?? LibraryCompleteness.unknownTotal)"))
+    private static func book(_ id: String) -> Maer.LibraryItem {
+        Maer.LibraryItem(id: id, media: LibraryItemMedia(metadata: nil, duration: 60, chapters: nil, tracks: nil), addedAt: nil)
+    }
+
+    /// The ids of the offline copy, read past the model.
+    private static func kept(_ database: MaerDatabase) async throws -> [String] {
+        let rows = try await LibraryRowStore(connection: try database.connection())
+        return (try await rows.loadAllCounted().cache?.items ?? []).map(\.id).sorted()
+    }
+
+    /// That neither cleans up per book stands in
+    /// `ABSServerSwitchTests.aListThatIsNotWholeCleansNothing`, in line with
+    /// the other cases that write the register of owners.
+    @Test("a page that fails ends the load with a line: what came is shown and not kept; whole, every page is asked and the list kept",
+          .timeLimit(.minutes(1)))
+    @MainActor
+    func theLibraryAsksTheRule() async throws {
+        AppStorageKeys.set("whole-lib", for: AppStorageKeys.selectedLibraryId)
+        let database = OwnDatabase.make()
+        let provider = MockProvider()
+        provider.itemsByLibrary = ["whole-lib": (0..<120).map { Self.book("whole-\($0)") }]
+        let model = LibraryViewModel(provider: provider, database: database)
+        func shown() -> Int { model.entries.filter { $0.id.hasPrefix("whole-") }.count }
+        func pages() -> [String] { provider.asked.filter { $0.hasPrefix("page") } }
+
+        provider.failsFromPage = 1
+        let since = Date()
+        await model.loadLibrary()
+        await model._testAwaitCacheWrite()
+        #expect(pages() == ["page 0 whole-lib", "page 1 whole-lib"])
+        #expect(shown() == 50, "the page that came is not shown: \(shown())")
+        #expect(try await Self.kept(database).isEmpty, "a partial list became the offline copy")
+        let aborts = try AppLogLines.library(since: since, prefix: "LIBRARY page 1 failed, the list stays partial:")
+        #expect(!aborts.isEmpty, "the abort is silent")
+
+        provider.failsFromPage = .max
+        await model.loadLibrary()
+        await model._testAwaitCacheWrite()
+        #expect(pages().suffix(3) == ["page 0 whole-lib", "page 1 whole-lib", "page 2 whole-lib"])
+        #expect(shown() == 120, "the whole list is not shown: \(shown())")
+        #expect(try await Self.kept(database).count == 120, "a whole list was not kept")
+    }
+
+    @Test("a server that names no total is not taken for one whose first page is all of it")
+    func aServerWithoutATotalIsAskedOn() async throws {
+        let server = try await LoopbackServer.start { request in
+            .answer(.json(request.path.contains("counted") ? #"{"results":[],"total":7}"# : #"{"results":[]}"#))
+        }
+        defer { server.stop() }
+        let client = APIClient(baseURL: server.url(), token: "t")
+        #expect(try await client.fetchLibraryItemsPage(libraryId: "counted", limit: 50, page: 0).total == 7)
+        #expect(try await client.fetchLibraryItemsPage(libraryId: "bare", limit: 50, page: 0).total == LibraryCompleteness.unknownTotal)
     }
 
     @Test("a whole but empty list after books holds: no copy, no cleanup; a real list or an empty device do not")
@@ -110,13 +153,25 @@ struct LibraryCompletenessTests {
                 "an unread stock counted as empty, and the empty answer cleaned up")
     }
 
-    @Test("the load asks the rule before it keeps the copy and hands out the ids", .needsTheSources)
-    func theLoadAsksTheRuleBeforeKeeping() throws {
-        let library = try FetchAnswerTests.squeezedSource("Sources/ViewModels/LibraryViewModel.swift")
-        let asked = library.range(of: "LibraryCompleteness.emptyAnswerHolds(")
-        let kept = library.range(of: "saveLibraryDiskCache(items: accumulated, progress: progress)")
-        #expect(asked != nil && kept != nil && asked!.lowerBound < kept!.lowerBound,
-                "the load keeps an empty answer and hands it to the cleanup without asking")
+    @Test("an empty answer over books the device holds keeps them shown and stored", .timeLimit(.minutes(1)))
+    @MainActor
+    func theLoadAsksTheRuleBeforeKeeping() async throws {
+        AppStorageKeys.set("whole-lib", for: AppStorageKeys.selectedLibraryId)
+        let database = OwnDatabase.make()
+        let provider = MockProvider()
+        provider.itemsByLibrary = ["whole-lib": ["held-1", "held-2"].map(Self.book)]
+        let model = LibraryViewModel(provider: provider, database: database)
+        // The start reads the rows, so the stock is known.
+        await model.showCachedLibraryIfAvailable()
+        await model.loadLibrary()
+        await model._testAwaitCacheWrite()
+
+        provider.itemsByLibrary = ["whole-lib": []]
+        await model.loadLibrary()
+        await model._testAwaitCacheWrite()
+        #expect(model.entries.map(\.id).filter { $0.hasPrefix("held-") }.sorted() == ["held-1", "held-2"], "an empty answer emptied the shelf")
+        let stored = try await Self.kept(database)
+        #expect(stored == ["held-1", "held-2"], "an empty answer replaced the offline copy: \(stored)")
     }
 }
 #endif

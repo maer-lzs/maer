@@ -222,17 +222,30 @@ struct JellyfinBookFoldTests {
         #expect(JellyfinBookFold.shouldReconcileNeighbours(mark: afterFailure, planned: 2))
     }
 
-    /// The provider uses the rule, and the mark is no longer set before the
-    /// neighbour loop with its failures swallowed.
-    @Test("the provider sets the mark after the neighbours, through the rule", .needsTheSources)
-    func theProviderSetsTheMarkAfterTheNeighbours() throws {
-        let file = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.lastPathComponent == "JellyfinProvider.swift" })
-        let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-        #expect(text.contains("JellyfinBookFold.markAfterNeighbours(planned: plan.index, failed: failed)"))
-        #expect(text.contains("JellyfinBookFold.shouldReconcileNeighbours(mark: lastWrittenTrackIndex[itemId]"))
-        #expect(!text.contains("lastWrittenTrackIndex[itemId] = plan.index"), "the mark is set before the neighbours again")
-        #expect(!text.contains("try? await client.setPlaybackPosition"), "a neighbour's failure is swallowed again")
+    @Test("a neighbour the server refused is written again with the next position, and rests once every one landed")
+    @MainActor func theProviderSetsTheMarkAfterTheNeighbours() async throws {
+        let parts = [(1, "a"), (2, "b"), (3, "c")].map { index, id in
+            #"{"Id":"\#(id)","Name":"Part","Type":"AudioBook","ParentId":"\#(book)","Album":"Probebuch","IndexNumber":\#(index),"RunTimeTicks":1000000000}"#
+        }
+        let stand = try await JellyfinStand.start([
+            "/Users/u/Items/\(book)": #"{"Id":"\#(book)","Name":"Probebuch","Type":"Folder"}"#,
+            "/Users/u/Items": #"{"Items":[\#(parts.joined(separator: ","))],"TotalRecordCount":3}"#])
+        defer { stand.stop() }
+        let itemId = "jf:book:" + JellyfinBookFold.foldedRawId(parentId: book, album: "Probebuch")
+        func write(_ time: Double) async throws -> [(id: String, seconds: Double, played: Bool)] {
+            let before = stand.server.requests.count
+            try await stand.provider.updateProgress(itemId: itemId, currentTime: time, duration: 300, isFinished: false)
+            return stand.written(since: before)
+        }
+        stand.block("/UserItems/c/UserData")
+        let first = try await write(130)
+        #expect(first.map(\.id) == ["b", "a", "c"], "the running file first, then its neighbours")
+        #expect(first.map(\.seconds) == [30, 0, 0])
+        #expect(first.map(\.played) == [false, true, false], "the file before counts as played, the one after as untouched")
+        stand.block("/UserItems/c/UserData", false)
+        #expect(try await write(140).map(\.id) == ["b", "a", "c"], "the refused neighbour was booked as landed")
+        #expect(try await write(150).map(\.id) == ["b"], "a tick inside the file wrote its neighbours again")
+        #expect(try await write(230).map(\.id) == ["c", "a", "b"], "the next file did not reconcile its neighbours")
     }
 
     @Test("writing: a book time lands on the running track at its inner position")

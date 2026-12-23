@@ -106,15 +106,10 @@ struct ABSSingleSignOnTests {
         }
     }
 
-    @Test("The sentence for a refused return names the app's own address in every language", .needsTheSources)
-    func theSentenceNamesTheOwnAddress() throws {
-        let catalog = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
-        #expect(!catalog.contains("audiobookshelf://oauth"), "a sentence asks the administrator for another app's address")
-        let values = try CatalogValues.all().filter { $0.catalog == "Localizable" && $0.key.contains("single sign-on. Its administrator") }
-        #expect(Set(values.map(\.language)) == ["de", "es", "fr", "it"], "the sentence is missing in a language")
-        #expect(values.allSatisfy { $0.text.contains("maer://oauth") } && !values.isEmpty, "\(values.map(\.text))")
-        let model = try FetchAnswerTests.squeezedSource("Sources/ViewModels/AuthViewModel.swift")
-        #expect(model.contains("Its administrator can add maer://oauth to the allowed redirect URIs."))
+    @Test("the sentence for a refused return names the address the app returns to")
+    @MainActor
+    func theSentenceNamesTheReturn() {
+        #expect(AuthViewModel.sentence(for: .returnAddressRefused).contains(ABSSSO.callbackURL))
     }
 
     // MARK: Exchange

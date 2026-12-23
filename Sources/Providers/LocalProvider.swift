@@ -12,9 +12,14 @@ import Foundation
 @MainActor
 final class LocalProvider: AudioProvider {
     static let shared = LocalProvider()
-    private let library = LocalLibrary.shared
+    private let library: LocalLibrary
+    /// Where the stands of the titles are read.
+    private let stands: UserDefaults
 
-    private init() {}
+    init(library: LocalLibrary = .shared, stands: UserDefaults = .standard) {
+        self.library = library
+        self.stands = stands
+    }
 
     var providerId: String { "local" }
     /// Like the RSS source, availability is CONTENT-driven. The local
@@ -65,11 +70,14 @@ final class LocalProvider: AudioProvider {
             guard let duration = $0.media?.duration, duration > 0 else { return nil }
             return ($0.id, duration)
         }
+        // unsafe because the SDK says `UserDefaults` is thread-safe (its
+        // header), and only the missing `Sendable` mark keeps it here.
+        nonisolated(unsafe) let stands = stands
         // detached because reading durations is disk work off the MainActor
         return await Task.detached(priority: .userInitiated) {
             var map: [String: BookProgress] = [:]
             for (id, duration) in inputs {
-                let stored = ListeningStore.backup(id)
+                let stored = ListeningStore.backup(id, in: stands)
                 if let progress = BookmarkProgressMath.progress(fromStand: stored, duration: duration) {
                     map[id] = progress
                 }

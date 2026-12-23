@@ -32,7 +32,7 @@ klärt.
 - [x] **Version** (Momentaufnahme des Kandidaten 3.5, Build 55):
       `MARKETING_VERSION = 3.5`, `CURRENT_PROJECT_VERSION = 55` an allen
       acht Stellen. Den laufenden Stempel misst diese Liste nicht; ihn hält
-      `ReadmeVersionFenceTests.everyNamedVersionIsTheStamp` (ein Stempel im
+      `VersionFenceTests.theStamp` (ein Stempel im
       Projekt, gleich der neuesten Überschrift des Changelogs).
 - [x] **App-Icon:** `Assets.xcassets/AppIcon.appiconset` trägt eine Grafik
       1024 × 1024 ohne Alphakanal, dazu die dunkle und die getönte Fassung
@@ -56,7 +56,7 @@ klärt.
       `NSAllowsArbitraryLoads = true` und keinen feineren Schlüssel daneben
       (Apple ignoriert den globalen, sobald `…ForMedia`, `…InWebContent` oder
       `NSAllowsLocalNetworking` mit im Wörterbuch steht; gemessen 19.09.2026).
-      Der Zaun `TransportSecurityFenceTests` hält den Schlüssel so. Die
+      Der Zaun `ProjectFenceTests` hält den Schlüssel so. Die
       Begründung für den Prüfer steht in den Review-Notes unten.
 - [ ] **Export-Kennzeichnung:** `ITSAppUsesNonExemptEncryption` steht auf
       NO. Die App verschlüsselt über HTTPS hinaus selbst, mit CryptoKit des

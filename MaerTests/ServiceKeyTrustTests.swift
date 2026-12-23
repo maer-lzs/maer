@@ -15,6 +15,7 @@ import Security
 /// driven here: it is an event and never a silent swap, the person has a way
 /// to want it, and the held key does not travel.
 @MainActor
+@Suite(.ownStores)
 struct ServiceKeyTrustTests {
     // MARK: - The rule
 
@@ -54,21 +55,6 @@ struct ServiceKeyTrustTests {
 
     // MARK: - The holding
 
-    /// The attributes of the held item as the keychain reports them.
-    private func attributes(ofAccount account: String) -> [String: Any]? {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: KeychainStore.service,
-            kSecAttrAccount as String: account,
-            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
-            kSecReturnAttributes as String: true,
-            kSecMatchLimit as String: kSecMatchLimitOne
-        ]
-        var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return nil }
-        return result as? [String: Any]
-    }
-
     private func freshHost() -> URL {
         URL(string: "https://\(UUID().uuidString.lowercased()).test")!
     }
@@ -77,18 +63,16 @@ struct ServiceKeyTrustTests {
     func heldOnThisDeviceOnlyAndHoldingOverwrites() throws {
         let host = freshHost()
         let account = try #require(ServiceKeyPin.account(for: host))
-        defer { KeychainStore.delete(forKey: account) }
+        let keychain = try #require(OwnStores.current).keychain
         #expect(ServiceKeyPin.read(for: host).held == nil)
 
         #expect(ServiceKeyPin.hold("AAAA-BBBB", for: host))
         #expect(ServiceKeyPin.read(for: host).held == "AAAA-BBBB")
-        let attrs = try #require(attributes(ofAccount: account))
         // The two halves of "it does not travel": not in a backup, and not
         // in the iCloud keychain. The device link code is deliberately in a
         // backup (it is a recovery key); this is a memory of a meeting.
-        #expect(attrs[kSecAttrAccessible as String] as? String
-                == (kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String))
-        #expect((attrs[kSecAttrSynchronizable as String] as? NSNumber)?.boolValue != true)
+        #expect(keychain.accessible(of: account) == kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String)
+        #expect(keychain.worlds(of: account) == [false], "the key stands in the iCloud keychain")
 
         #expect(ServiceKeyPin.hold("CCCC-DDDD", for: host))
         #expect(ServiceKeyPin.read(for: host).held == "CCCC-DDDD", "holding is blunt; the guard is the rule, not the store")
@@ -99,37 +83,10 @@ struct ServiceKeyTrustTests {
     @Test("two hosts are two memories")
     func twoHostsAreTwoMemories() throws {
         let one = freshHost(), two = freshHost()
-        defer {
-            KeychainStore.delete(forKey: ServiceKeyPin.account(for: one)!)
-            KeychainStore.delete(forKey: ServiceKeyPin.account(for: two)!)
-        }
         #expect(ServiceKeyPin.hold("AAAA", for: one))
         #expect(ServiceKeyPin.read(for: two).held == nil)
         #expect(ServiceKeyPin.hold("BBBB", for: two))
         #expect(ServiceKeyPin.read(for: one).held == "AAAA")
-    }
-
-    /// A source fence, because a behaviour case in the simulator cannot see
-    /// whether an item would reach the iCloud keychain on a device. Same
-    /// construction as the fence over the device link code.
-    @Test("the store never names the travel parameter and holds device-local", .needsTheSources)
-    func theStoreNeverNamesTheTravelParameterAndHoldsLocally() throws {
-        let door = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.lastPathComponent == "ServiceKeyPin.swift" })
-        // Without comment lines: the file's own comment says why the word is
-        // absent, and a fence that counts the talk about a thing tore at the
-        // first run on a correct build.
-        let text = SyncContractFenceTests.stripped(try SourceTree.text(door))
-        #expect(!text.contains("synchronizable"), "the pin store names the travel parameter")
-        #expect(text.contains("ThisDeviceOnly"), "the pin store does not hold on this device only")
-        #expect(text.contains("KeychainStore.save("), "it writes to the keychain at all")
-
-        var holders: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let body = try SourceTree.text(file)
-            if body.contains("serviceKeyPin:") { holders.append(file.lastPathComponent) }
-        }
-        #expect(holders == ["ServiceKeyPin.swift"], "holders: \(holders.sorted())")
     }
 
     // MARK: - The sign-in as the meeting
@@ -143,8 +100,6 @@ struct ServiceKeyTrustTests {
     @Test("the first meeting holds the key, and BEFORE the secret travels")
     func theFirstMeetingHoldsTheKeyBeforeTheSecretTravels() async throws {
         let host = freshHost()
-        let account = try #require(ServiceKeyPin.account(for: host))
-        defer { KeychainStore.delete(forKey: account) }
         let transport = MaerSyncCarrierTests.FakeTransport()
 
         // The meeting is the handshake, and the token goes through the
@@ -168,8 +123,6 @@ struct ServiceKeyTrustTests {
     @Test("another key stops the sign-in, BEFORE the secret travels")
     func aDifferentKeyStopsTheSignInBeforeTheSecretTravels() async throws {
         let host = freshHost()
-        let account = try #require(ServiceKeyPin.account(for: host))
-        defer { KeychainStore.delete(forKey: account) }
         let transport = MaerSyncCarrierTests.FakeTransport()
         _ = await signIn(transport, at: host)
         #expect(transport.tokenRequests == 1)
@@ -196,8 +149,6 @@ struct ServiceKeyTrustTests {
     @Test("the acceptance applies exactly to the accepted key and to no next one")
     func acceptanceIsForTheAcceptedKeyAndNoOther() async throws {
         let host = freshHost()
-        let account = try #require(ServiceKeyPin.account(for: host))
-        defer { KeychainStore.delete(forKey: account) }
         let transport = MaerSyncCarrierTests.FakeTransport()
         _ = await signIn(transport, at: host)
         transport.serviceKeyBytes = Data(repeating: 8, count: 32)
@@ -221,8 +172,6 @@ struct ServiceKeyTrustTests {
     @Test("without a key there is no sign-in, and the two reasons carry two names")
     func withoutAKeyThereIsNoSignInAndTheTwoReasonsHaveTwoNames() async throws {
         let host = freshHost()
-        let account = try #require(ServiceKeyPin.account(for: host))
-        defer { KeychainStore.delete(forKey: account) }
         let transport = MaerSyncCarrierTests.FakeTransport()
 
         transport.keyNotMade = true

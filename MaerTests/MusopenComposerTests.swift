@@ -69,11 +69,21 @@ struct MusopenComposerTests {
         #expect(MusopenOrder.artistLine(itemId: FreeCatalog.archivePrefix + "x", title: title, author: note) == note)
     }
 
-    @Test("the player asks the rule for its line", .needsTheSources)
-    func thePlayerAsks() throws {
-        let model = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8))
-        #expect(model.contains("MusopenOrder.artistLine(itemId:"))
+    @Test("the player that holds a recording names the composer the rule finds in its field", .heldTrack, .ownStores)
+    func thePlayerAsks() async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let provider = FreeCatalogProvider(ablage: Ablage(directory: own.url))
+        let player = PlayerViewModel(provider: provider, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { player.stop() }
+        let metadata = LibraryItemMetadata(title: "Nocturne Op. 9 No. 2", authorName: "Composer: Frédéric Chopin; Performer: Paul Pitman",
+                                           narratorName: nil, seriesName: nil, genres: nil, publishedYear: nil, description: nil)
+        let track = ABSAudioTrack(index: 0, startOffset: 0, duration: 120, contentUrl: try HeldTrack.address(), metadata: nil)
+        await player.load(item: LibraryItemDetail(id: MusopenCatalog.prefix + "1",
+                                                  media: LibraryItemMedia(metadata: metadata, duration: 120, chapters: nil, tracks: [track]),
+                                                  userMediaProgress: nil))
+        OnThisMachine.holds(player)
+        #expect(player.musicArtist == "Frédéric Chopin")
     }
 }
 #endif

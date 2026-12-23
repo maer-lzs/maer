@@ -13,7 +13,7 @@ import MediaPlayer
 /// older model that stops later, as the player an overtaken open built,
 /// cleared the lock screen of the newer session.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .ownStores, .ownWidgetFiles)
 struct NowPlayingOwnerTests {
     @Test("an older model's stop leaves the lock screen of a newer one, the newer one's stop clears it")
     func anOlderStopLeavesTheNewerLockScreen() {

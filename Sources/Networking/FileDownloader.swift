@@ -130,6 +130,10 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
 
     /// Whether the watch counts any download running.
     var testWatchesAny: Bool { watch.withLock { $0.silence.watchesAny } }
+
+    /// Ends the session of a downloader that is not the app's: the session
+    /// holds its delegate until then.
+    func testEndSession() { session.invalidateAndCancel() }
     #endif
 
     // An implicitly-unwrapped `var` only because the delegate-`self` pattern
@@ -146,10 +150,18 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
     /// without a running app (relaunch after a system kill).
     private let destinationsKey = AppStorageKeys.pendingDownloadDestinations
 
-    private override init() {
+    /// Where the destinations are kept.
+    // unsafe because it is assigned exactly once, in init, and UserDefaults
+    // serialises its own reads and writes.
+    nonisolated(unsafe) private let defaults: UserDefaults
+
+    /// `identifier` names the background session; two of one name would take
+    /// each other's downloads.
+    init(identifier: String = "absplayer.track-downloads", defaults: UserDefaults = .standard) {
+        self.defaults = defaults
         super.init()
         let config = URLSessionConfiguration.background(
-            withIdentifier: "absplayer.track-downloads"
+            withIdentifier: identifier
         )
         config.isDiscretionary = false
         // A net under the silence watch, which only counts while the app
@@ -167,9 +179,9 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
             // getAllTasks snapshot was taken. Pruning them would make a
             // perfectly good download fail on completion (missing destination).
             let live = Set(self.handlers.keys.map(String.init))
-            let stored = AppStorageKeys.dictionary(self.destinationsKey) as? [String: String]
+            let stored = self.defaults.dictionary(forKey: self.destinationsKey) as? [String: String]
             if let map = DownloadDestinations.pruned(stored, active: active, live: live) {
-                AppStorageKeys.set(map, for: self.destinationsKey)
+                AppStorageKeys.set(map, for: self.destinationsKey, in: self.defaults)
             }
             self.lock.unlock()
         }
@@ -269,11 +281,11 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
                 defer { state.running = true }
                 return !state.running
             }
-            var map = AppStorageKeys.dictionary(destinationsKey) as? [String: String] ?? [:]
+            var map = defaults.dictionary(forKey: destinationsKey) as? [String: String] ?? [:]
             map[String(task.taskIdentifier)] = destination.path
             CorruptStore.setAsideUnlessTable(of: String.self, defaultsKey: destinationsKey,
-                                             defaults: AppStorageKeys.store, label: "DOWNLOAD destinations")
-            AppStorageKeys.set(map, for: destinationsKey)
+                                             defaults: defaults, label: "DOWNLOAD destinations")
+            AppStorageKeys.set(map, for: destinationsKey, in: defaults)
             lock.unlock()
             #if DEBUG
             if watch.withLock({ $0.endAfterEntry }) { endDownloads(of: host) }
@@ -342,11 +354,11 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
     private func takeDestination(_ id: Int) -> URL? {
         lock.lock()
         defer { lock.unlock() }
-        var map = AppStorageKeys.dictionary(destinationsKey) as? [String: String] ?? [:]
+        var map = defaults.dictionary(forKey: destinationsKey) as? [String: String] ?? [:]
         guard let path = map.removeValue(forKey: String(id)) else { return nil }
         CorruptStore.setAsideUnlessTable(of: String.self, defaultsKey: destinationsKey,
-                                         defaults: AppStorageKeys.store, label: "DOWNLOAD destinations")
-        AppStorageKeys.set(map, for: destinationsKey)
+                                         defaults: defaults, label: "DOWNLOAD destinations")
+        AppStorageKeys.set(map, for: destinationsKey, in: defaults)
         return URL(fileURLWithPath: path)
     }
 

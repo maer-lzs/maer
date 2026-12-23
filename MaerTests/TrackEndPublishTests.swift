@@ -43,18 +43,6 @@ struct TrackEndPublishTests {
         #expect(ProgressPublishRule.outcome(current: 0.33, lastPublished: 0.33, fraction: 1.0 / 3) == .skip)
     }
 
-    @Test("the download path reports the end of a fetched track once through the rule", .needsTheSources)
-    func theFetchPathReportsTheTrackEnd() throws {
-        let text = SyncContractFenceTests.stripped(try SourceTree.text(
-            SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift")))
-        let flat = text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-        #expect(flat.contains("completedFraction += perTrackWeight publishProgress(itemId: itemId, fraction: completedFraction, trackEnd: true)"),
-                "the end of a fetched track is not reported through the rule")
-        #expect(flat.components(separatedBy: "trackEnd: true").count == 2, "the end of a track is reported in one place")
-        #expect(flat.components(separatedBy: "phase[itemId] = .downloading(completedFraction)").count == 2,
-                "only the branch of a track already there sets the phase itself")
-    }
-
     @Test("through the download path: when the second track is asked for, the ring stands exactly on a third")
     func theRingStandsOnAThirdWhenTheSecondTrackIsAskedFor() async throws {
         let body = TrackFileSizeTests.audioBytes(100_000)

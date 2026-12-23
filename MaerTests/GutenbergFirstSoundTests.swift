@@ -18,11 +18,13 @@ import Testing
 struct GutenbergFirstSoundTests {
     /// A record of `count` parts: the first an introduction of 967 056
     /// bytes, the others of the given bytes.
-    static func record(_ number: Int, sizes: [Int]) -> Data {
+    /// `at`: the folder its files lie in. A case whose player loads the work
+    /// gives the held one; nobody asks a file of the others.
+    static func record(_ number: Int, sizes: [Int], at: String = DeadTrack.address("files")) -> Data {
         var files = ""
         for (index, size) in sizes.enumerated() {
             files += """
-            <dcterms:hasFormat><pgterms:file rdf:about="https://www.gutenberg.org/files/\(number)/mp3/\(number)-\(String(format: "%03d", index)).mp3">
+            <dcterms:hasFormat><pgterms:file rdf:about="\(at)/\(number)/mp3/\(number)-\(String(format: "%03d", index)).mp3">
             <dcterms:extent rdf:datatype="http://www.w3.org/2001/XMLSchema#integer">\(size)</dcterms:extent>
             <dcterms:format><rdf:Description><rdf:value rdf:datatype="http://purl.org/dc/terms/IMT">audio/mpeg</rdf:value></rdf:Description></dcterms:format>
             </pgterms:file></dcterms:hasFormat>
@@ -80,7 +82,8 @@ struct GutenbergFirstSoundTests {
 
     @Test("the record gives each sound file its size")
     func sizes() throws {
-        let record = try #require(GutenbergRDF.parse(Self.record(9727, sizes: [967_056, 4_000_000, 2_000_000])))
+        let record = try #require(GutenbergRDF.parse(Self.record(9727, sizes: [967_056, 4_000_000, 2_000_000],
+                                                                     at: "https://www.gutenberg.org/files")))
         #expect(record.sizes.count == 3)
         #expect(record.sizes["https://www.gutenberg.org/files/9727/mp3/9727-001.mp3"] == 4_000_000)
     }
@@ -136,17 +139,20 @@ struct GutenbergFirstSoundTests {
         #expect(reads.most > 1 && reads.most <= 4, "read one after the other or more than four at once: \(reads.most)")
     }
 
-    @Test("Fence: the question is a requirement of the protocol, so the player asks the source and not the default", .needsTheSources)
-    func requirementOfTheProtocol() throws {
-        let text = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Providers/AudioProvider.swift"), encoding: .utf8))
-        let start = try #require(text.range(of: "protocol AudioProvider:"))
-        let end = try #require(text.range(of: "extension AudioProvider {", range: start.upperBound..<text.endIndex))
-        #expect(text[start.upperBound..<end.lowerBound].contains("func estimatesDurations(itemId: String, beforeTrack index: Int) -> Bool"),
-                "only the extension declares it: through any AudioProvider the default answers for every source")
+    /// The player loads the cover too, and a work names one at gutenberg.org.
+    static func giveNoCover(_ number: Int, in provider: FreeCatalogProvider) {
+        _ = provider.remember(gutenberg: GutenbergClient.Book(
+            id: number, title: "Work", authors: nil, languages: ["en"],
+            formats: ["audio/mpeg": DeadTrack.address(), "image/jpeg": DeadTrack.cover], subjects: nil), includingMusic: true)
     }
 
-    @Test("the Gutenberg source, asked as the player asks it, says estimated after an estimated start; its plan writes no stand then and writes again once the durations are read")
+    /// The catalogue of one case, its kept titles in a folder of its own.
+    /// With `.ownStores` no stand of another case or run is under a number.
+    private func catalogue(_ own: OwnFolder) -> FreeCatalogProvider {
+        FreeCatalogProvider(ablage: Ablage(directory: own.url))
+    }
+
+    @Test("the Gutenberg source, asked as the player asks it, says estimated after an estimated start; its plan writes no stand then and writes again once the durations are read", .ownStores)
     func providerAnswersThroughTheProtocol() async throws {
         let number = 990_000 + Int.random(in: 1...9_999)
         let id = FreeCatalog.gutenbergPrefix + String(number)
@@ -156,14 +162,17 @@ struct GutenbergFirstSoundTests {
         for (index, size) in sizes.enumerated() { reads.sizes[String(format: "%d-%03d.mp3", number, index)] = size }
         let works = GutenbergWorks(wire: GutenbergWorks.Wire(record: { _ in (data, 200) }, duration: { await reads.read($0) }),
                                    suiteName: "first-sound-\(UUID().uuidString)")
-        let provider: any AudioProvider = FreeCatalogProvider.shared
-        _ = try await FreeCatalogProvider.shared.gutenbergDetail(itemId: id, works: works)
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let catalogue = self.catalogue(own)
+        let provider: any AudioProvider = catalogue
+        _ = try await catalogue.gutenbergDetail(itemId: id, works: works)
         #expect(provider.estimatesDurations(itemId: id, beforeTrack: 5), "the source said nothing is estimated")
         var state = SyncPlanTests.state()
         state.durationsEstimated = provider.estimatesDurations(itemId: id, beforeTrack: 5)
         #expect(SyncRules.plan(origin: .pause, state: state).gate == .estimatedDurations, "a stand was written from estimated durations")
         await works.awaitBehind()
-        _ = try await FreeCatalogProvider.shared.gutenbergDetail(itemId: id, works: works)
+        _ = try await catalogue.gutenbergDetail(itemId: id, works: works)
         #expect(!provider.estimatesDurations(itemId: id, beforeTrack: 5), "the real durations did not end the estimate")
         state.durationsEstimated = provider.estimatesDurations(itemId: id, beforeTrack: 5)
         #expect(SyncRules.plan(origin: .pause, state: state).gate == .write)
@@ -171,8 +180,8 @@ struct GutenbergFirstSoundTests {
 
     /// The works and reads of one generated work, for the follow-up witnesses.
     static func works(_ number: Int, sizes: [Int], kbps: [Int: Double] = [:], failFrom: Int? = nil,
-                      holdFrom: Int? = nil) -> (GutenbergWorks, Reads, RecordCount) {
-        let data = Self.record(number, sizes: sizes)
+                      holdFrom: Int? = nil, at: String = DeadTrack.address("files")) -> (GutenbergWorks, Reads, RecordCount) {
+        let data = Self.record(number, sizes: sizes, at: at)
         let reads = Reads()
         reads.kbps = kbps
         reads.failFrom = failFrom
@@ -192,47 +201,19 @@ struct GutenbergFirstSoundTests {
         func add() { lock.withLock { count += 1 } }
     }
 
-    @Test("a stand may be written only when no duration of the work is estimated; a mark waits for the real ones and then writes")
+    @Test("a stand may be written only when no duration of the work is estimated; a mark waits for the real ones and then writes", .ownStores)
     func standWrite() async throws {
         let number = 980_000 + Int.random(in: 1...9_999)
         let id = FreeCatalog.gutenbergPrefix + String(number)
         let (works, _, _) = Self.works(number, sizes: [967_056] + Array(repeating: 2_000_000, count: 11))
-        let provider: any AudioProvider = FreeCatalogProvider.shared
-        _ = try await FreeCatalogProvider.shared.gutenbergDetail(itemId: id, works: works)
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let catalogue = self.catalogue(own)
+        let provider: any AudioProvider = catalogue
+        _ = try await catalogue.gutenbergDetail(itemId: id, works: works)
         #expect(!StandWrite.allowed(itemId: id, provider: provider), "a stand may be written from estimated durations")
         #expect(await provider.resolveDurations(itemId: id), "the mark did not get the real durations")
         #expect(StandWrite.allowed(itemId: id, provider: provider))
-    }
-
-    @Test("Fence: every writer of a stand asks before it writes, the marks wait for the real durations", .needsTheSources)
-    func everyWriterAsks() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let writers = [("Sources/ViewModels/PlayerViewModel.swift", "ListeningStore.record("),
-                       ("Sources/ViewModels/PlayerViewModel+Sync.swift", "ListeningStore.record("),
-                       ("Sources/ViewModels/PlayerViewModel+Sync.swift", "ListeningStore.store(")]
-        var counted = 0
-        for (path, writer) in writers {
-            let text = try code(path)
-            var from = text.startIndex
-            while let hit = text.range(of: writer, range: from..<text.endIndex) {
-                counted += 1
-                let start = text.index(hit.lowerBound, offsetBy: -900, limitedBy: text.startIndex) ?? text.startIndex
-                let before = String(text[start..<hit.lowerBound])
-                // The synchronisation asks through its plan: its state reads
-                // the question, its execution only follows the gate.
-                let wide = String(text[(text.index(hit.lowerBound, offsetBy: -4_000, limitedBy: text.startIndex) ?? text.startIndex)..<hit.lowerBound])
-                let byThePlan = text.contains("durationsEstimated: !StandWrite.allowed(") && wide.contains("case .estimatedDurations:")
-                #expect(before.contains("StandWrite.allowed(") || before.contains("resolveDurations(") || byThePlan,
-                        "\(path) writes a stand without asking")
-                from = hit.upperBound
-            }
-        }
-        #expect(counted == 5, "the writers counted: \(counted)")
-        let mark = try code("Sources/ViewModels/BookFinishMark.swift")
-        let apply = try #require(mark.range(of: "static func apply("))
-        #expect(mark[apply.upperBound...].prefix(1_500).contains("await provider.resolveDurations(itemId:"), "a mark writes before the real durations")
     }
 
     @Test("a start inside the book while the reads behind run gets no estimate")
@@ -277,52 +258,114 @@ struct GutenbergFirstSoundTests {
         #expect(records.count == 2, "the record of one work was read \(records.count - 1) times more")
     }
 
-    @Test("a part off its estimate by more than two percent: after the reads behind the real durations stand and nothing is estimated")
+    @Test("a part off its estimate by more than two percent: after the reads behind the real durations stand and nothing is estimated", .ownStores)
     func deviation() async throws {
         let number = 970_000 + Int.random(in: 1...9_999)
         let id = FreeCatalog.gutenbergPrefix + String(number)
         // Parts two and three at 32 kbit/s, part eight at 40: its estimate is 20 percent off.
         let (works, _, _) = Self.works(number, sizes: [967_056] + Array(repeating: 2_000_000, count: 11), kbps: [8: 40_000])
-        let provider: any AudioProvider = FreeCatalogProvider.shared
-        let estimated = try await FreeCatalogProvider.shared.gutenbergDetail(itemId: id, works: works)
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let catalogue = self.catalogue(own)
+        let provider: any AudioProvider = catalogue
+        let estimated = try await catalogue.gutenbergDetail(itemId: id, works: works)
         await works.awaitBehind()
-        let real = try await FreeCatalogProvider.shared.gutenbergDetail(itemId: id, works: works)
+        let real = try await catalogue.gutenbergDetail(itemId: id, works: works)
         let guess = try #require(estimated.media.tracks?[8].duration), truth = try #require(real.media.tracks?[8].duration)
         #expect(GutenbergEstimate.deviates(estimate: guess, real: truth), "the precondition: part eight is off")
         #expect(!provider.estimatesDurations(itemId: id, beforeTrack: .max))
         #expect(StandWrite.allowed(itemId: id, provider: provider))
     }
 
-    @Test("Fence: the taken durations bring their chapters, a download keeps only real durations, VoiceOver says what the line shows", .needsTheSources)
-    func chaptersDownloadVoiceOver() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let player = try code("Sources/ViewModels/PlayerViewModel.swift")
-        let adopt = try #require(player.range(of: "func adoptResolvedDurations("))
-        #expect(player[adopt.upperBound...].prefix(1_200).contains("ChapterModel.resolved(detail:"), "the chapters stay on the estimated bounds")
-        let downloads = try code("Sources/Networking/DownloadManager.swift")
+    @Test("Fence: a download asks for the real durations before it keeps the title", .needsTheSources)
+    func aDownloadKeepsOnlyRealDurations() throws {
+        let downloads = SyncContractFenceTests.stripped(try String(
+            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"), encoding: .utf8))
         let save = try #require(downloads.range(of: "await saveDetail(item)"))
         // The question lives in `detailToKeep`, its behaviour in `GutenbergPlaceTests`.
         #expect(downloads[..<save.lowerBound].suffix(400).contains("Self.detailToKeep("), "a download keeps estimated durations")
-        #expect(try code("Sources/Views/PlayerView.swift").contains("let whole = viewModel.durationsEstimated ? Text(verbatim: left) :"))
     }
 
-    @Test("at the player, with a source that says estimated: the halt writes no stand, a mark waits for the real durations and stands after they are taken")
+    /// The line of the player and what VoiceOver hears of it. That the
+    /// player asks this rule with its own answer is a fence over the tree.
+    @Test("with estimated durations the player names no end of the whole, with real ones it does")
+    func theLineNamesNoEndItDoesNotKnow() {
+        #expect(RemainingLine.whole(estimated: true, left: "5 min left", line: "5 min left in part · book ends 21:04") == "5 min left")
+        #expect(RemainingLine.whole(estimated: false, left: "5 min left", line: "5 min left in part · book ends 21:04")
+                == "5 min left in part · book ends 21:04")
+    }
+
+    /// A stand counts seconds over every part before it, so a start inside
+    /// the book takes no estimate.
+    @Test("a start inside the book waits for the real durations, one at the beginning may estimate", .ownStores)
+    func aStartInsideTheBookEstimatesNothing() async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let provider = catalogue(own)
+        let sizes = [967_056] + Array(repeating: 2_000_000, count: 11)
+        let fresh = FreeCatalog.gutenbergPrefix + "9727", begun = FreeCatalog.gutenbergPrefix + "9728"
+        ListeningStore.record(begun, position: 100, duration: 5_560, atMs: Date().timeIntervalSince1970 * 1000)
+        _ = try await provider.gutenbergDetail(itemId: fresh, works: Self.works(9727, sizes: sizes).0)
+        #expect(provider.estimatesDurations(itemId: fresh, beforeTrack: .max), "the precondition: a fresh start estimates")
+        _ = try await provider.gutenbergDetail(itemId: begun, works: Self.works(9728, sizes: sizes).0)
+        #expect(!provider.estimatesDurations(itemId: begun, beforeTrack: .max), "a start inside the book stands on estimated durations")
+    }
+
+    /// The bounds of the chapters are the starts of the parts. Part eight is
+    /// longer than its estimate said, so every chapter behind it moves.
+    @Test("the durations read behind reach the player: the whole, the parts and the chapters stand on the real bounds", .heldTrack, .ownStores,
+          .timeLimit(.minutes(1)))
+    func theReadsBehindReachThePlayer() async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let provider = catalogue(own)
+        let id = FreeCatalog.gutenbergPrefix + "9727"
+        let (works, reads, _) = Self.works(9727, sizes: [967_056] + Array(repeating: 2_000_000, count: 11), kbps: [8: 16_000], holdFrom: 3,
+                                             at: try HeldTrack.folder())
+        Self.giveNoCover(9727, in: provider)
+        let detail = try await provider.gutenbergDetail(itemId: id, works: works)
+        let player = PlayerViewModel(provider: provider, localTracks: { _ in [:] }, isOnline: { true },
+                                     estimatedPlaces: EstimatedPlace(database: nil), stats: OwnStats.make())
+        defer { player.stop() }
+        await player.load(item: detail)
+        OnThisMachine.holds(player)
+        #expect(player.durationsEstimated, "the precondition: the player holds estimated durations")
+        try #require(player.chapters.count == 12)
+        let guessed = player.chapters[9].start
+        // A read behind stands at the gate, so the player listens before any ends.
+        for await _ in reads.atTheGate.stream { break }
+        reads.open()
+        await eventually("the player takes the real durations") { !player.durationsEstimated }
+        // Part zero at 128 kbit/s, eight at 16, the others at 32.
+        let first = 967_056.0 * 8 / 128_000, part = 500.0
+        #expect(abs(guessed - (first + 8 * part)) < 10, "the precondition: the estimate knew nothing of part eight: \(guessed)")
+        try #require(player.chapters.count == 12)
+        #expect(abs(player.chapters[9].start - (first + 9 * part)) < 1, "the chapters stay on the estimated bounds")
+        #expect(abs(player.duration - (first + 12 * part)) < 1, "the whole stays estimated: \(player.duration)")
+    }
+
+    @Test("at the player, with a source that says estimated: the halt writes no stand, a mark waits for the real durations and stands after they are taken", .heldTrack, .ownStores)
     func atThePlayer() async throws {
         let number = 960_000 + Int.random(in: 1...9_999)
         let id = FreeCatalog.gutenbergPrefix + String(number)
-        let (works, _, _) = Self.works(number, sizes: [967_056] + Array(repeating: 2_000_000, count: 11))
-        let detail = try await FreeCatalogProvider.shared.gutenbergDetail(itemId: id, works: works)
-        let player = PlayerViewModel(provider: FreeCatalogProvider.shared, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        let (works, _, _) = Self.works(number, sizes: [967_056] + Array(repeating: 2_000_000, count: 11),
+                                         at: try HeldTrack.folder())
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let catalogue = self.catalogue(own)
+        Self.giveNoCover(number, in: catalogue)
+        let detail = try await catalogue.gutenbergDetail(itemId: id, works: works)
+        let player = PlayerViewModel(provider: catalogue, localTracks: { _ in [:] }, isOnline: { true },
+                                     estimatedPlaces: EstimatedPlace(database: nil), stats: OwnStats.make())
+        defer { player.stop() }
         await player.load(item: detail)
+        OnThisMachine.holds(player)
         #expect(player.durationsEstimated, "the precondition: the player holds estimated durations")
         player.recordHaltStand()
         #expect(ListeningStore.position(id) == nil, "the halt wrote a stand from estimated durations")
         await player.toggleFinished()
         #expect(!player.durationsEstimated, "the mark did not take the real durations")
         #expect(ListeningStore.position(id) != nil, "the mark did not stand after the real durations were taken")
-        player.stop()
     }
 
     @Test("a second start while the reads behind run answers the same estimate and reads nothing twice")
@@ -347,21 +390,6 @@ struct GutenbergFirstSoundTests {
         #expect(SyncRules.plan(origin: .pause, state: state).gate == .estimatedDurations)
         state.durationsEstimated = false
         #expect(SyncRules.plan(origin: .pause, state: state).gate == .write)
-    }
-
-    @Test("Fence: the player writes no stand while durations before its place are estimated, takes the real ones when they come, and shows no total it does not know", .needsTheSources)
-    func playerFences() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let sync = try code("Sources/ViewModels/PlayerViewModel+Sync.swift")
-        #expect(sync.contains("StandWrite.allowed(itemId: item.id, provider: provider)"), "a stand is written from estimated durations")
-        let player = try code("Sources/ViewModels/PlayerViewModel.swift")
-        #expect(player.contains("func adoptResolvedDurations("))
-        #expect(player.contains(".gutenbergDurationsResolved"))
-        #expect(try code("Sources/Views/PlayerView.swift").contains("viewModel.durationsEstimated"), "the full player shows a total it does not know")
-        let provider = try code("Sources/Providers/FreeCatalogProvider.swift")
-        #expect(provider.contains("works.start(number: number, atBeginning:"))
     }
 }
 #endif

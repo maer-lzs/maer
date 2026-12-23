@@ -39,6 +39,13 @@ enum ResumeRequest {
         return true
     }
     static func release() { taken = false }
+    /// Runs `work` for the one caller that takes the request, and gives the
+    /// request back when it ended, also when it ended early.
+    static func whileTaken(_ work: () async -> Void) async {
+        guard take() else { return }
+        defer { release() }
+        await work()
+    }
 
     /// The one way to ask "continue": a later continue replaces a named
     /// title that still waits, so the title heard last starts, not the one
@@ -370,24 +377,25 @@ struct MaerApp: App {
     /// would lose the journal. All of it runs under time asked of the
     /// system: without it, iOS suspends the app seconds after the move to
     /// the background, and a chain stood still halfway. Terminating stays
-    /// best effort, the system gives no time there.
+    /// best effort, the system gives no time there. `background` is the
+    /// system's; a witness hands in its own.
     @MainActor
-    private static func settleRows() {
+    static func settleRows(under background: any BackgroundWork = SystemBackgroundWork.app) {
         ListeningStatsStore.shared.flush()
-        let work = SystemBackgroundWork.app.begin("Settle rows") {
+        let work = background.begin("Settle rows") {
             Logger.library.notice("DB settle: the system's time ran out before the rows landed")
         }
         Task {
             await RowKeepers.awaitAll()
             await MaerDatabase.shared.checkpoint()
-            SystemBackgroundWork.app.end(work)
+            background.end(work)
         }
     }
 
     /// The playback ends with the app: the widget's snapshot stops at the
     /// step it reached, so the widget does not run on by itself.
     @MainActor
-    private static func stopWidgetPlayback() {
+    static func stopWidgetPlayback() {
         guard let snapshot = WidgetSnapshot.load(), snapshot.isPlaying else { return }
         snapshot.stopped(at: Date()).save()
         ContinueRowsWriter.reload()

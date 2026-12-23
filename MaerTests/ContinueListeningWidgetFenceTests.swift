@@ -6,46 +6,39 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import WidgetKit
 @testable import Maer
 
 /// The Continue Listening widget draws its cover to every edge in both
 /// home sizes while it shows its one title: the cover is the widget's
 /// background, the text stands over it. The rows of the large and medium
 /// widget and the two lock screen families go without, since the lock
-/// screen draws in one tone. The widget target has no test host, so the
-/// fence reads its source.
+/// screen draws in one tone. The widget target has no test host, so its
+/// decisions lie in the shared rules, and these cases ask them.
 struct ContinueListeningWidgetFenceTests {
 
-    @Test("the Continue Listening widget draws the cover to the edge in both sizes, the text is over it", .needsTheSources)
-    func theCoverReachesEveryEdge() throws {
-        let widget = try FetchAnswerTests.squeezedSource("LiveActivityWidget/ContinueListeningWidget.swift")
-        #expect(widget.contains(".containerBackground(for: .widget) { if isAccessory { Color.clear } else if face == .oneTitle { coverBackground } else {"),
-                "a size draws its cover inside the system's margins again")
-        #expect(widget.contains("private var isAccessory: Bool { family == .accessoryRectangular || family == .accessoryCircular }"),
-                "a home size counts as a lock screen family and loses its cover")
-        #expect(!widget.contains("family == .systemSmall, entry.snapshot != nil"), "only the small widget carries the cover")
-        #expect(!widget.contains(".frame(width: 96, height: 96)"), "the medium widget shows a small cover beside the text again")
-        let medium = try #require(widget.range(of: "private func medium(")).upperBound
-        let body = String(widget[medium...].prefix(900))
-        #expect(body.contains(".foregroundStyle(.white)") && body.contains("alignment: .bottomLeading)"),
-                "the medium text no longer stands white at the bottom over the cover")
+    @Test("the one title carries its cover to the edge in both home sizes; rows and the lock screen go without",
+          arguments: [WidgetFamily.systemSmall, .systemMedium, .systemLarge, .accessoryRectangular, .accessoryCircular])
+    func theCoverReachesEveryEdge(family: WidgetFamily) {
+        let onTheLockScreen = [WidgetFamily.accessoryRectangular, .accessoryCircular].contains(family)
+        #expect(ContinueGround.of(family, face: .oneTitle) == (onTheLockScreen ? .clear : .cover))
+        for face in [ContinueFace.rows, .nothingYet] {
+            #expect(ContinueGround.of(family, face: face) == (onTheLockScreen ? .clear : .system))
+        }
     }
 
-    @Test("the rows share the whole height under the heading, the cover grows square with the row", .needsTheSources)
-    func theRowsShareTheWholeHeight() throws {
-        let widget = try FetchAnswerTests.squeezedSource("LiveActivityWidget/ContinueListeningWidget.swift")
-        let start = try #require(widget.range(of: "private func rowsFace(")).upperBound
-        let rest = widget[start...]
-        let face = String(rest[..<(rest.range(of: " private func ")?.lowerBound ?? rest.endIndex)])
-        #expect(face.contains("let height = WidgetRows.rowHeight(available: space.size.height, rows: rows.count, spacing: spacing)"),
-                "the rows no longer share the height under the heading")
-        #expect(face.contains("sourceRow(row, coverSide: side) .frame(height: height)"), "a row keeps only its own height")
-        #expect(face.contains("min(height, family == .systemLarge ? 140 : 96)"), "the cover no longer grows with its row")
-        #expect(!face.contains("Spacer("), "the rows stand at the top and leave the bottom empty")
-        #expect(!widget.contains("rowCover(row, side:"), "the row's cover has a fixed side again")
+    @Test("the rows share the whole height under the heading, the cover grows square with the row up to its limit")
+    func theRowsShareTheWholeHeight() {
         #expect(WidgetRows.rowHeight(available: 300, rows: 4, spacing: 12) == 66)
         #expect(WidgetRows.rowHeight(available: 120, rows: 1, spacing: 8) == 120)
         #expect(WidgetRows.rowHeight(available: 100, rows: 0, spacing: 8) == 0)
+        func side(_ height: CGFloat, large: Bool, covers: Bool = true, accessibility: Bool = false) -> CGFloat? {
+            WidgetRows.rowCoverSide(rowHeight: height, isLarge: large, covers: covers, accessibilitySize: accessibility)
+        }
+        #expect(side(66, large: true) == 66 && side(66, large: false) == 66)
+        #expect(side(300, large: true) == 140 && side(120, large: false) == 96, "a single row's title loses its room")
+        #expect(side(66, large: false, covers: false) == nil, "beside the playing title a row carries its cover")
+        #expect(side(66, large: true, accessibility: true) == nil)
     }
 
     private static func row(_ id: String, _ source: WidgetSource, at playedAt: Double) -> WidgetSourceRow {
@@ -66,13 +59,6 @@ struct ContinueListeningWidgetFenceTests {
         #expect(!WidgetRows.splitsWhilePlaying(isMedium: true, isPlaying: true, accessibilitySize: true, besideCount: 2))
         #expect(!WidgetRows.splitsWhilePlaying(isMedium: true, isPlaying: true, accessibilitySize: false, besideCount: 0),
                 "nothing beside the title: the one face")
-    }
-
-    @Test("the widget asks the split rule and draws the title on the left, the rows on the right", .needsTheSources)
-    func theWidgetDrawsTheSplit() throws {
-        let widget = try FetchAnswerTests.squeezedSource("LiveActivityWidget/ContinueListeningWidget.swift")
-        #expect(widget.contains("if let split = playingSplit { HStack(spacing: 12) { playingHalf(split.snapshot) rowsFace(split.beside, covers: false) } }"))
-        #expect(widget.contains("guard WidgetRows.splitsWhilePlaying(isMedium: family == .systemMedium, isPlaying: snapshot.isPlaying,"))
     }
 }
 #endif

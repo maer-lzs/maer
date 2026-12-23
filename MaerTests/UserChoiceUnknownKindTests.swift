@@ -178,23 +178,31 @@ struct UserChoiceUnknownKindTests {
     // MARK: - The format
 
     /// The service wire tags every kind of value; a new kind is a new tag
-    /// and an older build cannot read it, so it raises the format. Held at
-    /// the source: the cases of `UserChoiceValue` against format 1.
-    @Test("a new value kind raises the format of the service document", .needsTheSources)
-    func aNewKindOfValueRaisesTheFormat() throws {
-        let text = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/UserChoiceSync.swift"),
-                              encoding: .utf8)
-        let start = try #require(text.range(of: "enum UserChoiceValue: Equatable {"))
-        let end = try #require(text.range(of: "var plist: Any {", range: start.upperBound..<text.endIndex))
-        let body = text[start.upperBound..<end.lowerBound]
-        let cases = body.split(separator: "\n").compactMap { line -> String? in
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard trimmed.hasPrefix("case "), let open = trimmed.firstIndex(of: "(") else { return nil }
-            return String(trimmed[trimmed.index(trimmed.startIndex, offsetBy: 5)..<open])
+    /// and an older build cannot read it, so it raises the format. The switch
+    /// names every kind and has no default: a new kind does not build here
+    /// until it has its tag, and with it a new number of the format.
+    private static func tagOfFormatOne(_ value: UserChoiceValue) -> String {
+        switch value {
+        case .string: "s"
+        case .bool: "b"
+        case .int: "i"
+        case .double: "d"
+        case .stringList: "l"
+        case .data: "x"
         }
-        #expect(cases.count >= 6, "the fence read the cases: \(cases)")
-        #expect(MaerSyncChoiceWire.format == 1 && cases == ["string", "bool", "int", "double", "stringList", "data"],
-                "a new kind of value gets its tag and raises MaerSyncChoiceWire.format: \(cases)")
+    }
+
+    @Test("format 1 has six kinds of value, each with its own tag, and reads each back as it was", arguments: [
+        UserChoiceValue.string("title"), .bool(true), .int(3), .double(1.5), .stringList(["a", "b"]), .data(Data([1, 2])),
+    ])
+    func aNewKindOfValueRaisesTheFormat(value: UserChoiceValue) throws {
+        #expect(MaerSyncChoiceWire.format == 1)
+        let entry = UserChoiceEntry(value: value, t: 5000)
+        let body = try MaerSyncChoiceWire.encode([key: entry.plist])
+        let document = try #require(try JSONSerialization.jsonObject(with: body) as? [String: Any])
+        let sent = try #require((document["entries"] as? [String: Any])?[key] as? [String: Any])
+        #expect((sent["v"] as? [String: Any]).map { Array($0.keys) } == [Self.tagOfFormatOne(value)], "\(sent)")
+        #expect(UserChoiceEntry.from(plist: MaerSyncChoiceWire.decode(body)?[key]) == entry, "\(value) came back changed")
     }
 }
 #endif

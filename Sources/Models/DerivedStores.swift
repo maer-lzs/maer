@@ -51,7 +51,7 @@ nonisolated enum DerivedStores {
     /// held something. Nothing to clear is an answer, not an empty
     /// message.
     @discardableResult
-    static func clear(defaults: UserDefaults = .standard) -> [String] {
+    static func clear(defaults: UserDefaults = AppStorageKeys.store, stocks store: CatalogStockStore = .shared) -> [String] {
         var geleert: [String] = []
         for entry in all where defaults.object(forKey: entry.key) != nil {
             defaults.removeObject(forKey: entry.key)
@@ -61,7 +61,7 @@ nonisolated enum DerivedStores {
         // rather than in the defaults. A lever that clears only keys would
         // leave the largest derived thing on the device and still report
         // success.
-        let stocks = CatalogStockStore.shared.clear()
+        let stocks = store.clear()
         if stocks > 0 { geleert.append(stockLabel) }
         return geleert
     }

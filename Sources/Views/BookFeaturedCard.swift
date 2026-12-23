@@ -133,15 +133,9 @@ struct BookFeaturedCard: View {
 
     // MARK: - Rich card content
 
-    /// The chapter of a book the player does not hold, from the one chapter
-    /// source the player's chapter entries ask: the list the player would
-    /// show, and the stand the player left before the row's own. The
-    /// player's chapter is the playing line's, never computed here.
+    /// The player's chapter is the playing line's, never computed here.
     private func recomputeChapter() {
-        let source = AppSession.shared.bookChapters
-        restingChapter = FeaturedChapter.title(heldChapter: nil, isHeld: false,
-                                               chapters: source.chapters(of: entry.id),
-                                               position: source.position(of: entry.id))
+        restingChapter = FeaturedChapter.resting(bookId: entry.id, in: AppSession.shared.bookChapters)
     }
 }
 

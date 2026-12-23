@@ -56,15 +56,42 @@ struct CompletedResumeTests {
         #expect(PlayerCoordinator.carriedSleepRemaining(remaining: 120, untilChapterEnd: false, untilTrackEnd: true) == nil)
     }
 
+    nonisolated enum Sleep: CaseIterable { case none, chapterEnd, trackEnd }
+
     /// The advance at a title's end asks the sleep before it opens the next
-    /// title: a sleep until the end of the chapter or track ends there.
-    @Test("the advance at the end of a title asks the sleep until chapter end before it opens the next", .needsTheSources)
-    func theAdvanceAsksTheSleepFirst() throws {
-        let coordinator = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerCoordinator.swift")
-        let asked = try #require(coordinator.range(of: "if let model = viewModel, Self.sleepEndsWithTitle(untilChapterEnd: model.sleepUntilChapterEnd,"),
-                                 "the advance does not ask the sleep")
-        let next = try #require(coordinator.range(of: "guard let next = resolved ?? resolveAdvance(after: finishedItemId) else {"))
-        #expect(asked.lowerBound < next.lowerBound, "the sleep is asked after the next title is chosen")
+    /// title: a sleep until the end of the chapter or of the track ends there.
+    @Test("a title that ends under a sleep until its chapter's or its track's end opens nothing after it; without the sleep the next begins",
+          .ownStores, .ownWidgetFiles, arguments: Sleep.allCases)
+    @MainActor
+    func theAdvanceAsksTheSleepFirst(sleep: Sleep) async throws {
+        let rig = try ChapterEntryWayTests.Rig(stand: 450)
+        defer { rig.end() }
+        let next = "way-next-\(UUID().uuidString)"
+        rig.titles = [next]
+        try await Reachability.$assumed.withValue(true) {
+            await rig.coordinator.open(item: ChapterEntryWayTests.Rig.title(rig.bookId), autoplay: false, preservesContext: true, origin: .mirror)
+            rig.coordinator.orders.playLast(next)
+            let model = try #require(rig.coordinator.viewModel, "the precondition: the book opened")
+            switch sleep {
+            case .none: break
+            case .chapterEnd:
+                model.startSleepTimerUntilChapterEnd()
+                try #require(model.sleepUntilChapterEnd, "the precondition: the sleep runs to the chapter's end")
+            case .trackEnd: model.sleepUntilTrackEnd = true
+            }
+            let titleEnded = try #require(model.onBookFinished, "the precondition: the end reaches the coordinator")
+            titleEnded(rig.bookId)
+        }
+        guard sleep != .none else {
+            await eventually("the next title opened") { rig.coordinator.activeItem?.id == next }
+            return
+        }
+        for _ in 0..<20 { await Task.yield() }
+        #expect(!rig.coordinator.isChangingTitle, "the next title opens although the sleep ended with this one")
+        #expect(rig.coordinator.activeItem?.id == rig.bookId)
+        #expect(rig.coordinator.orders.ids == [next], "the next title left Up Next unplayed")
+        #expect(rig.coordinator.viewModel?.sleepUntilChapterEnd == false, "the sleep waits for a chapter that is over")
+        #expect(rig.coordinator.viewModel?.sleepUntilTrackEnd == false, "the sleep waits for a track that is over")
     }
 }
 #endif

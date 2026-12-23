@@ -43,23 +43,5 @@ struct PodcastShowLookupTests {
                                             subscribed: { subscribed[$0] }, absShows: absShows)
         #expect(found?.feedURL == c["expect"]?.string, "\(c.slug)")
     }
-
-    /// No view asks the RSS provider by name for an episode's show, nor for
-    /// the episodes of a show: the show carries them, and the mapping is pure.
-    @Test("no view asks the RSS provider by name for a show or its episodes", .needsTheSources)
-    func noViewAsksTheRSSProviderByNameForAShow() throws {
-        let files = ProjectFileIntegrityTests.sourceFiles().filter { $0.path.contains("/Sources/Views/") }
-        try #require(files.count > 100, "der Zeuge hat den Ansichtsbaum nicht gelesen")
-        var callers: [String] = []
-        for file in files {
-            let text = try SourceTree.text(file)
-            for (index, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated()
-            where !line.trimmingCharacters(in: .whitespaces).hasPrefix("//")
-                && (line.contains("rssProvider.show(forEpisodeId") || line.contains("rssProvider.showItems(")) {
-                callers.append("\(file.lastPathComponent):\(index + 1)")
-            }
-        }
-        #expect(callers.isEmpty, "eine Ansicht fragt wieder den RSS-Anbieter beim Namen: \(callers)")
-    }
 }
 #endif

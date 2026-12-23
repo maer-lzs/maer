@@ -88,6 +88,14 @@ actor CatalogRowStore {
         return store
     }
 
+    /// Opens the store of a folder, which is made if it is missing and kept
+    /// out of the backup: the app's own, a folder of its own for a witness.
+    static func open(in directory: URL) async throws -> CatalogRowStore {
+        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
+        BackupExclusion.mark(directory, label: "catalog rows")
+        return try await open(file: directory.appendingPathComponent("catalog.sqlite"))
+    }
+
     /// The one open store of the app.
     private actor Opened {
         static let shared = Opened()
@@ -96,9 +104,7 @@ actor CatalogRowStore {
         func store() async throws -> CatalogRowStore {
             if let opened { return opened }
             guard let directory = CatalogRowStore.directory else { throw SQLiteError.open("no Application Support") }
-            try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-            BackupExclusion.mark(directory, label: "catalog rows")
-            let store = try await CatalogRowStore.open(file: directory.appendingPathComponent("catalog.sqlite"))
+            let store = try await CatalogRowStore.open(in: directory)
             opened = store
             return store
         }

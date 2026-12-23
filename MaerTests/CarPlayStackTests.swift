@@ -60,34 +60,6 @@ struct CarPlayStackTests {
         #expect(CarPlayLayout.playerMove(playerOnTop: false, playerIndex: nil, depth: 6) == .full)
     }
 
-    @Test("no change of the stack runs without a completion, and every push asks the rule first", .needsTheSources)
-    func noChangeOfTheStackRunsWithoutAClosure() throws {
-        let root = SourceTree.root.appendingPathComponent("Sources")
-        let changes = ["pushTemplate(", "pop(to:", "popToTemplate(", "popTemplate(", "popToRootTemplate(",
-                       "setRootTemplate(", "presentTemplate(", "dismissTemplate("]
-        var seen = 0
-        var bare: [String] = []
-        for file in SourceTree.files(under: root) where file.pathExtension == "swift" {
-            let text = try SourceTree.text(file)
-            for (number, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
-                let code = line.trimmingCharacters(in: .whitespaces)
-                guard !code.hasPrefix("//"), changes.contains(where: { code.contains("." + $0) }) else { continue }
-                seen += 1
-                if !code.contains("completion: Self.settled(") { bare.append("\(file.lastPathComponent):\(number + 1)") }
-            }
-        }
-        #expect(seen == 6, "the stack changes in \(seen) places: the root, a list, the player laid on, back to the player, the hint after an open shown and closed")
-        #expect(bare.isEmpty, "a change of the stack without the closure: \(bare)")
-        let delegate = try String(contentsOf: root.appendingPathComponent("CarPlay/CarPlaySceneDelegate.swift"), encoding: .utf8)
-        let push = try #require(functionBody(of: "private func push(_ template: CPTemplate)", in: delegate))
-        let asked = try #require(push.range(of: "guard CarPlayLayout.mayPush(depth: depth) else {"))
-        let laid = try #require(push.range(of: "interfaceController.pushTemplate(template"))
-        #expect(asked.lowerBound < laid.lowerBound, "the list is laid on before the rule is asked")
-        let show = try #require(functionBody(of: "private func showNowPlaying()", in: delegate))
-        #expect(show.contains("CarPlayLayout.playerMove(playerOnTop:"), "the player is shown past the rule")
-        #expect(delegate.components(separatedBy: "pushTemplate(nowPlaying").count - 1 == 1, "the player is laid on in another place")
-    }
-
     @Test("Equality of two references: none is no match")
     @MainActor
     func theSameObject() {
@@ -95,22 +67,6 @@ struct CarPlayStackTests {
         #expect(CarPlaySceneDelegate.isSame(one, one))
         #expect(!CarPlaySceneDelegate.isSame(one, other))
         #expect(!CarPlaySceneDelegate.isSame(nil, one) && !CarPlaySceneDelegate.isSame(one, nil) && !CarPlaySceneDelegate.isSame(nil, nil))
-    }
-
-    /// The first build after a connect is held and ends at a disconnect;
-    /// after its waits it sets nothing on a scene that is gone, and a
-    /// second tap on Up Next lays no second list over the first.
-    @Test("Disconnecting during the first build sets nothing more; Up Next twice pushes one list", .needsTheSources)
-    func aDisconnectEndsTheFirstBuild() throws {
-        let delegate = try FetchAnswerTests.squeezedSource("Sources/CarPlay/CarPlaySceneDelegate.swift")
-        #expect(delegate.contains("connectTask?.cancel() connectTask = Task { await self.prepare() guard Self.isSame(self.interfaceController, interfaceController) else {"),
-                "the first build is not held, or does not ask after it prepared")
-        #expect(delegate.contains("signals.removeAll() rateSignal = nil ratePlayer = nil answersKey = nil connectTask?.cancel() connectTask = nil"),
-                "a disconnect leaves the first build running")
-        #expect(delegate.contains("guard interfaceController != nil, !Task.isCancelled else { return } let templates = layout.tabs.compactMap { roots[$0] }"),
-                "the rebuild sets the tab bar on a scene that is gone")
-        #expect(delegate.contains("guard !upNextPushing, !Self.isSame(interfaceController?.topTemplate, upNextList) else { return }"),
-                "a second tap lays a second Up Next list")
     }
 }
 #endif

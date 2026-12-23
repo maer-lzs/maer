@@ -112,7 +112,7 @@ struct SignInDerivationTests {
         #expect(seen.withLock { $0 } == [false], "the probe ran once, off the main thread")
     }
 
-    @Test("Measurement line: every stretch writes its duration, rounds and purpose, and nothing else", .needsTheSources)
+    @Test("Measurement line: every stretch writes its duration, rounds and purpose, and nothing else", .needsTheTests)
     func everyStretchWritesItsMeasurementLineAndNothingElse() async throws {
         let lines = OSAllocatedUnfairLock<[String]>(initialState: [])
         let vector = try #require(try Self.fixture().vectors.first)
@@ -134,13 +134,6 @@ struct SignInDerivationTests {
         _ = try? await SignInDerivation.derived(password: password, salt: salt, rounds: 1, purpose: .signin,
                                                 onLine: { line in lines.withLock { $0.append(line) } })
         #expect(lines.withLock { $0 }.count == 1, "a refused stretch measured nothing")
-        // The clock is the monotonic one. A behaviour case cannot tell the
-        // two clocks apart, so the source is read.
-        let file = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/Networking/SignInDerivation.swift")
-        let source = SyncContractFenceTests.stripped(try SourceTree.text(file))
-        #expect(source.contains("ContinuousClock()"))
-        #expect(!source.contains("Date()") && !source.contains("CFAbsoluteTimeGetCurrent"), "no wall clock")
     }
 }
 

@@ -219,13 +219,42 @@ struct NoticeLogOwnerTests {
         #expect(said(again) == ["old", "new", "newer"], "a restart shows another log: \(said(again))")
     }
 
-    @Test("the message channel of the app registers itself as a runner and follows at start", .needsTheSources)
-    func theChannelIsEnrolledAndFollowsAtStart() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerCoordinator.swift"), encoding: .utf8))
-        #expect(code.contains("AccessFollowers.enrolled(PlaybackNotices(shelf: MaerDatabase.restingShelf))"),
-                "the app's channel hears no change of account")
-        #expect(code.contains("own.followAtStart()"), "the app's channel is not followed at start")
+    /// The app's channel is built by the coordinator; here with files, an
+    /// account and a register of the case's own.
+    @Test("the app's channel hears a change of the account and follows it at its start: A's log rests under B and is back at a start under A")
+    func theChannelIsEnrolledAndFollowsAtStart() async throws {
+        let rig = try rig()
+        defer { rig.cleanup() }
+        let settings = OwnDefaults()
+        defer { settings.remove() }
+        var signedIn: String? = "account-a"
+        let register = AccessRegister(identity: { signedIn }, defaults: settings.defaults)
+        func channel() -> PlaybackNotices {
+            PlayerCoordinator.appNotices(ablage: rig.ablage, shelf: rig.shelf, identity: { signedIn },
+                                         enroll: { register.enroll($0) })
+        }
+        let notices = channel()
+        say(notices, "ofA")
+        await notices.awaitPendingSave()
+
+        signedIn = "account-b"
+        register.followAll(by: "a sign-in with another account")
+        await notices.awaitPendingSave()
+        #expect(said(notices).isEmpty, "the channel heard no change of the account: \(said(notices))")
+        say(notices, "ofB")
+        await notices.awaitPendingSave()
+
+        // The next start finds A signed in again.
+        signedIn = "account-a"
+        let again = channel()
+        await again.awaitPendingSave()
+        #expect(said(again) == ["ofA"], "the channel did not follow the account at its start: \(said(again))")
+    }
+
+    @Test("the coordinator of the app holds that channel")
+    func theAppsChannelIsEnrolled() {
+        _ = AppSession.shared.playerCoordinator
+        #expect(AccessFollowers.names.contains("playback-notices"), "the app's notices hear no change of the account")
     }
 
     /// Package 5b, sibling of point 4: a line that waits for a held

@@ -14,6 +14,7 @@ import Combine
 /// passes it for the rest of the process, until the person opens it or the
 /// network changes; for the advance, started means the first progress.
 @MainActor
+@Suite(.ownStores, .ownWidgetFiles)
 struct OrdersWaitForProgressTests {
     /// Titles whose id starts with "dead" name a file that is not there,
     /// titles starting with "void" have no address for their track; every
@@ -138,6 +139,8 @@ struct OrdersWaitForProgressTests {
         let file = try Self.silence()
         defer { try? FileManager.default.removeItem(at: file) }
         let coordinator = Self.coordinator(file)
+        var networkMoved: (@MainActor (MaerSyncPath) -> Void)?
+        coordinator.followNetwork { networkMoved = $0 }
         let first = "first-\(UUID().uuidString)"
         let dead = "dead-\(UUID().uuidString)"
         let next = "next-\(UUID().uuidString)"
@@ -150,22 +153,15 @@ struct OrdersWaitForProgressTests {
         await Reachability.$assumed.withValue(true) {
             await coordinator.open(item: Self.title(first), autoplay: false)
             coordinator.markPlayedAndAdvance(itemId: first)
-            var waited = 0
-            while coordinator.activeItem?.id != next && waited < 100 {
-                try? await Task.sleep(for: .milliseconds(100)); waited += 1
-            }
+            await eventually("the advance reached the next order") { coordinator.activeItem?.id == next }
         }
         #expect(coordinator.activeItem?.id == next, "the advance stopped at the dead stream: \(coordinator.activeItem?.id ?? "-")")
         #expect(coordinator.orders.contains(dead), "the dead stream left Up Next")
         #expect(coordinator.unstartable.contains(dead))
         #expect(coordinator.resolveAdvance(after: next)?.id != dead, "the advance offers the dead stream again")
-        coordinator.networkChanged()
+        let moved = try #require(networkMoved, "the coordinator hears no change of the network")
+        moved(MaerSyncPath(satisfied: true, interfaces: ["wifi"]))
         #expect(coordinator.unstartable.isEmpty, "a change of the network asks the dead stream again")
-    }
-
-    @Test("the dead stream is passed to the next order over Up Next an earlier run left in the app's store")
-    func aDeadStreamOverALeftoverQueue() async throws {
-        try await Leftover.queue { try await aDeadStreamStaysAndIsPassed() }
     }
 
     /// A title that fails in its load fails before the coordinator hears
@@ -188,28 +184,27 @@ struct OrdersWaitForProgressTests {
         await Reachability.$assumed.withValue(true) {
             await coordinator.open(item: Self.title(first), autoplay: false)
             coordinator.markPlayedAndAdvance(itemId: first)
-            var waited = 0
-            while coordinator.activeItem?.id != next && waited < 100 {
-                try? await Task.sleep(for: .milliseconds(100)); waited += 1
-            }
+            await eventually("the advance reached the next order") { coordinator.activeItem?.id == next }
         }
         #expect(coordinator.activeItem?.id == next, "the advance stopped at the title that failed in its load: \(coordinator.activeItem?.id ?? "-")")
         #expect(coordinator.orders.contains(void), "the title that failed in its load left Up Next")
         #expect(coordinator.unstartable.contains(void))
     }
 
-    @Test("Fence: the model says the first progress and a failure before it, the coordinator hears both and the network", .needsTheSources)
-    func theWayIsWired() throws {
-        let model = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8))
-        #expect(model.contains("firstProgress.send("), "the model never says its first progress")
-        #expect(model.contains("failedBeforeProgress.send("), "the model never says a failure before it")
-        let coordinator = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerCoordinator.swift"), encoding: .utf8))
-        #expect(coordinator.contains("viewModel?.firstProgress.sink"))
-        #expect(coordinator.contains("viewModel?.failedBeforeProgress.sink"))
-        #expect(coordinator.contains("!self.unstartable.contains("), "the advance does not pass a dead stream")
-        #expect(coordinator.contains("self?.networkChanged()"), "a change of the network does not clear the skips")
+    @Test("a title that plays says its first progress itself: its order leaves Up Next", .needsAudio)
+    func theWayIsWired() async throws {
+        let file = try Self.silence()
+        defer { try? FileManager.default.removeItem(at: file) }
+        let coordinator = Self.coordinator(file)
+        let id = "plays-\(UUID().uuidString)"
+        coordinator.orders.playLast(id)
+        defer { coordinator.viewModel?.stop() }
+        await Reachability.$assumed.withValue(true) {
+            await coordinator.open(item: Self.title(id), autoplay: true)
+        }
+        try #require(coordinator.viewModel?.isPlaying == true, "the precondition: the title plays")
+        await eventually("the order left at the first progress") { !coordinator.orders.contains(id) }
+        #expect(!coordinator.unstartable.contains(id))
     }
 }
 #endif

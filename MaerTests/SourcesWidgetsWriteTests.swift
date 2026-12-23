@@ -29,11 +29,30 @@ struct SourcesWidgetsWriteTests {
         #expect(ContinueRows.mayCut(.rows(rows)))
     }
 
-    @Test("both cuts of the rows ask whether they may write", .needsTheSources)
-    func bothCutsAsk() throws {
-        let writer = try code("Sources/Providers/ContinueRowsWriter.swift")
-        #expect(writer.components(separatedBy: "ContinueRows.mayCut(").count - 1 == 2,
-                "the cut after a switch and the cut of a server that left both ask the rule")
+    /// The bytes of a rows file no build of this app reads stay as they are,
+    /// whichever way cuts the rows; a file that reads is cut.
+    @Test("the cut after a switch and the cut of a server that left leave a rows file that does not read")
+    @MainActor
+    func bothCutsAsk() async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        try await AppGroup.$ownContainer.withValue(own.url) {
+            let file = try #require(ContinueRows.url)
+            let broken = Data("not json".utf8)
+            try broken.write(to: file)
+            await ContinueRowsWriter.keepStanding { _ in false }
+            #expect(try Data(contentsOf: file) == broken, "the cut after a switch wrote over a file that did not read")
+            await ContinueRowsWriter.forgetServer { _ in true }
+            #expect(try Data(contentsOf: file) == broken, "the cut of a server that left wrote over a file that did not read")
+
+            func row(_ id: String) -> WidgetSourceRow {
+                WidgetSourceRow(source: .audiobooks, itemId: id, title: id, subtitle: nil, fraction: 0.5,
+                                remainingText: nil, isLive: false, kindSymbol: "book", cover: nil, playedAt: 1)
+            }
+            #expect(ContinueRows(rows: [row("li_a"), row("li_b")], passAtMs: 1).save(), "the precondition: a file that reads")
+            await ContinueRowsWriter.forgetServer { $0 == "li_a" }
+            #expect(ContinueRows.load()?.rows.map(\.itemId) == ["li_b"], "a file that reads is not cut")
+        }
     }
 
     @Test("a title whose access is not read yet stays in the rows after a switch")
@@ -43,17 +62,6 @@ struct SourcesWidgetsWriteTests {
         #expect(!ContinueBySource.sourceStands(available: false, accessUnknown: false))
     }
 
-    @Test("the switch asks the rule with the source's access, the server's podcasts answer it too", .needsTheSources)
-    func theSwitchAsksTheAccess() throws {
-        let session = try code("Sources/AppSession.swift")
-        let switchBody = session.components(separatedBy: "func reconfigureSources() {").dropFirst().first?
-            .components(separatedBy: "\n    }\n").first ?? ""
-        #expect(switchBody.contains("ContinueBySource.sourceStands("), "the switch reads only isAvailable")
-        #expect(switchBody.contains(".accessUnknown"))
-        #expect(try code("Sources/Providers/ABSPodcastProvider.swift").contains("var accessUnknown: Bool"),
-                "the server's podcasts answer the default, false")
-    }
-
     // MARK: The background downloads
 
     @Test("the prune of the download targets writes nothing when it read nothing or removed nothing")
@@ -61,14 +69,6 @@ struct SourcesWidgetsWriteTests {
         #expect(DownloadDestinations.pruned(nil, active: [], live: []) == nil, "a map that did not read is written empty")
         #expect(DownloadDestinations.pruned(["1": "/a"], active: ["1"], live: []) == nil, "an unchanged map is written")
         #expect(DownloadDestinations.pruned(["1": "/a", "2": "/b", "3": "/c"], active: ["1"], live: ["3"]) == ["1": "/a", "3": "/c"])
-    }
-
-    @Test("the start of the downloader prunes through the rule", .needsTheSources)
-    func theStartPrunesThroughTheRule() throws {
-        let downloader = try code("Sources/Networking/FileDownloader.swift")
-        let start = downloader.components(separatedBy: "session.getAllTasks").dropFirst().first?
-            .components(separatedBy: "\n    }\n").first ?? ""
-        #expect(start.contains("DownloadDestinations.pruned("), "the prune filters and writes by itself")
     }
 
     // MARK: The device's search
@@ -89,23 +89,41 @@ struct SourcesWidgetsWriteTests {
     func anUnknownOfferLeavesTheBooks() async {
         let books = SpotlightRecorder()
         let alpha = BookEntity(id: "r1", itemId: "a", title: "Alpha", author: "A", narrator: nil, series: nil, genres: [])
-        await SpotlightIndex.$taskIndex.withValue(books.index()) {
-            await SpotlightIndex.forget()
+        await SpotlightIndex.$ownStand.withValue(SpotlightIndex.Stand(books: books.index(),
+                                                                      shows: SpotlightRecorder().index(naming: \.id))) {
             await SpotlightIndex.reconcile(books: { [alpha] }, signedIn: { true })
             books.calls = []
             await SpotlightIndex.reconcile(books: { nil }, signedIn: { true })
             #expect(books.calls.isEmpty, "an unknown offer empties the index: \(books.calls)")
-            await SpotlightIndex.forget()
         }
     }
 
-    @Test("the pass of the books reads through the rule", .needsTheSources)
-    func theBooksPassAsksTheRule() throws {
-        let shortcuts = try code("Sources/AppShortcuts.swift")
-        let pass = shortcuts.components(separatedBy: "static func reconcile(books:").dropFirst().first?
-            .components(separatedBy: "signedIn:").first ?? ""
-        #expect(pass.contains("SpotlightIndex.knownOffer(") || pass.contains("knownOffer("),
-                "the pass offers whatever the rows gave")
+    /// The pass as the app asks it, over rows and tags of the test's own.
+    @Test("the app's pass of the books keeps the index when the rows or the tags do not read, and sets it when they do")
+    @available(iOS 27, *)
+    @MainActor
+    func theBooksPassAsksTheRule() async throws {
+        let rows = try await LibraryRowStore(connection: try SQLiteConnection(path: ":memory:"))
+        _ = try await rows.replaceAll(LibraryDiskCache(items: [CatalogDatabaseTests.item("li_a", title: "Alpha")], progress: [:]))
+        let owners = OutwardSamples.owners(["li_a": OutwardSamples.serverA])
+        let tags: @Sendable () -> ((String) -> String?)? = { OutwardServerTag.tagOf(owners: owners, salt: OutwardSamples.saltA) }
+        let books = SpotlightRecorder()
+        await SpotlightIndex.$ownStand.withValue(SpotlightIndex.Stand(books: books.index(),
+                                                                      shows: SpotlightRecorder().index(naming: \.id))) {
+            await BookStock.$own.withValue(BookStock(rows: { rows }, tags: tags)) {
+                await SpotlightIndex.reconcile(signedIn: { true })
+            }
+            #expect(books.calls == ["remove", "add li_a"], "the pass offers no book the rows hold: \(books.calls)")
+            books.calls = []
+            await BookStock.$own.withValue(BookStock(rows: { throw URLError(.cannotOpenFile) }, tags: tags)) {
+                await SpotlightIndex.reconcile(signedIn: { true })
+            }
+            #expect(books.calls.isEmpty, "rows that did not read empty the search: \(books.calls)")
+            await BookStock.$own.withValue(BookStock(rows: { rows }, tags: { nil })) {
+                await SpotlightIndex.reconcile(signedIn: { true })
+            }
+            #expect(books.calls.isEmpty, "a device without its tags empties the search: \(books.calls)")
+        }
     }
 
     @Test("before the server's shows are read, the shows on offer are not known")
@@ -120,16 +138,17 @@ struct SourcesWidgetsWriteTests {
     @available(iOS 27, *)
     @MainActor
     func theShowsWaitForTheServer() async {
-        let kept = SpotlightIndex.showIndex
-        defer { SpotlightIndex.showIndex = kept }
         let shows = SpotlightRecorder()
-        SpotlightIndex.showIndex = shows.index(naming: \.id)
         let both: @MainActor () -> [PodcastShowEntity] = { [PodcastShowEntity(id: "s1", title: "Eins"),
                                                              PodcastShowEntity(id: "s2", title: "Zwei")] }
-        await SpotlightIndex.reconcileShows(shows: both, showsRead: { true })
-        shows.calls = []
-        await SpotlightIndex.reconcileShows(shows: { [PodcastShowEntity(id: "s1", title: "Eins")] }, showsRead: { false })
-        #expect(shows.calls.isEmpty, "a pass before the server's shows took the server's show out: \(shows.calls)")
+        await SpotlightIndex.$ownStand.withValue(SpotlightIndex.Stand(books: SpotlightRecorder().index(),
+                                                                      shows: shows.index(naming: \.id))) {
+            await SpotlightIndex.reconcileShows(shows: both, showsRead: { true })
+            #expect(shows.calls == ["remove", "add s1,s2"], "the precondition: the index holds both")
+            shows.calls = []
+            await SpotlightIndex.reconcileShows(shows: { [PodcastShowEntity(id: "s1", title: "Eins")] }, showsRead: { false })
+            #expect(shows.calls.isEmpty, "a pass before the server's shows took the server's show out: \(shows.calls)")
+        }
     }
 }
 #endif

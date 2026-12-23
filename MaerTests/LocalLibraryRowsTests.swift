@@ -90,12 +90,11 @@ struct LocalLibraryRowsTests {
         #expect(folders.isEmpty, "no empty folder left behind: \(folders)")
     }
 
-    @Test("the import page shows how many files were not taken over", .needsTheSources)
-    func theImportPageSaysHowManyFailed() throws {
-        let page = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/LocalFilesView.swift"),
-                              encoding: .utf8)
-        #expect(page.contains("notTakenOver = await library.importFiles(urls)"), "the page keeps the count")
-        #expect(page.contains("Files not taken over: \\(notTakenOver)"), "and says it")
+    @Test("the import page says how many files were not taken over, and nothing when all were")
+    func theImportPageSaysHowManyFailed() {
+        #expect(LocalFilesView.notTakenOverLine(0) == nil)
+        #expect(LocalFilesView.notTakenOverLine(2) == String(localized: "Files not taken over: \(2)"))
+        #expect(LocalFilesView.notTakenOverLine(2)?.contains("2") == true)
     }
 }
 #endif

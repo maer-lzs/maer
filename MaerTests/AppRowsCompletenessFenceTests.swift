@@ -100,14 +100,6 @@ struct AppRowsCompletenessFenceTests {
     /// Entries that ask a service without drawing a row of their own.
     static let askers: Set<String> = ["books.search", "podcasts.search", "radio.search", "radio.stationLogos"]
 
-    /// Headings at a tab root that head no row, each with its reason.
-    static let notRows: [Site: String] = [
-        Site(owner: "PodcastsView", name: "body", anchor: "\"No podcasts yet\""):
-            "the empty state's way to add a first show",
-        Site(owner: "RadioView", name: "browseCardScroller"):
-            "the cards under a counted heading drawn above them, by the rows that call it; no title of its own",
-    ]
-
     /// What heads a row: the shared heading, a heading set by hand, and
     /// the parts that carry their own heading.
     static let heading = try! NSRegularExpression(
@@ -156,49 +148,6 @@ struct AppRowsCompletenessFenceTests {
     static func matches(_ site: Site, _ found: Found) -> Bool {
         site.owner == found.owner && site.name == found.name
             && (site.anchor.map { found.lines.contains($0) } ?? true)
-    }
-
-    static func allHeadings() throws -> [Found] {
-        try roots.flatMap { root in
-            headings(in: try String(contentsOf: SourceTree.root.appendingPathComponent(root.file), encoding: .utf8),
-                     owner: root.owner)
-        }
-    }
-
-    @Test("every heading at a tab root belongs to a row of the list", .needsTheSources)
-    func everyRenderedRowIsListed() throws {
-        let found = try Self.allHeadings()
-        #expect(found.count > 30, "the reading found only \(found.count) headings")
-        let known = Self.sites.values.flatMap { $0 } + Array(Self.notRows.keys)
-        let orphans = found.filter { heading in !known.contains { Self.matches($0, heading) } }
-        #expect(orphans.isEmpty, "rows drawn without an entry in AppRows: \(orphans.map { "\($0.owner).\($0.name) line \($0.number)" })")
-        let keys = Set(AppRows.all.map(\.key))
-        #expect(Set(Self.sites.keys).subtracting(keys).isEmpty, "places for rows AppRows does not know")
-    }
-
-    @Test("every row of the list is drawn or is a named asker", .needsTheSources)
-    func everyListedRowIsRendered() throws {
-        let found = try Self.allHeadings()
-        let keys = Set(AppRows.all.map(\.key))
-        #expect(keys.subtracting(Self.sites.keys).subtracting(Self.askers).isEmpty,
-                "entries with no place: \(keys.subtracting(Self.sites.keys).subtracting(Self.askers).sorted())")
-        #expect(Self.askers.isSubset(of: keys))
-        for (key, places) in Self.sites {
-            for site in places {
-                #expect(found.contains { Self.matches(site, $0) }, "\(key): \(site) draws no heading any more")
-            }
-        }
-        for site in Self.notRows.keys {
-            #expect(found.contains { Self.matches(site, $0) }, "\(site) is gone; take it out of the stock")
-        }
-        // The one shelf draws exactly the row that names it.
-        let music = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/MusicView.swift"), encoding: .utf8))
-        #expect(music.components(separatedBy: "shelf(\"").count == 2)
-        #expect(music.contains("shelf(\"Recently Added\""))
-        let radio = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Radio/RadioView.swift"), encoding: .utf8))
-        #expect(radio.components(separatedBy: "cardRow(title: String(localized:").count == 2, "the recents card row draws a second row")
     }
 
     @Test("without a switch every row names its reason, and every source resolves")
@@ -294,50 +243,5 @@ struct AppRowsCompletenessFenceTests {
         }
     }
 
-    @Test("every tab stands in its order, and the list of rows too", .needsTheSources)
-    func everyTabStandsInItsOrder() throws {
-        for order in Self.orders {
-            let code = SyncContractFenceTests.stripped(try String(
-                contentsOf: SourceTree.root.appendingPathComponent(order.file), encoding: .utf8))
-            let found = Self.sequence(order, in: code)
-            for (step, place) in zip(order.steps, found) {
-                #expect(place != nil, "\(order.file): \(step.call) does not follow the call before it")
-            }
-            // The list of rows reads in the same order, so the rows page
-            // shows each tab as it stands.
-            var keys: [String] = []
-            for key in order.steps.compactMap({ $0.key }) where keys.last != key { keys.append(key) }
-            let listed = AppRows.all.map(\.key).filter { keys.contains($0) }
-            var expected: [String] = []
-            for key in keys where !expected.contains(key) { expected.append(key) }
-            #expect(listed == expected, "\(order.file): AppRows lists \(listed), the tab draws \(expected)")
-        }
-        let probe = Order(file: "", from: "start", steps: [("a", nil), ("b", nil)])
-        #expect(Self.sequence(probe, in: "start a b") .allSatisfy { $0 != nil })
-        #expect(Self.sequence(probe, in: "start b a").last! == nil, "the reading sees no order")
-    }
-
-    @Test("the reading itself: heading, declaration, anchor and range")
-    func theReadingItself() {
-        let code = """
-        struct Other: View {
-            var body: some View { RowHeading.plain("x") }
-        }
-        struct Root: View {
-            private var one: some View {
-                RowHeading.plain("One")
-            }
-            // RowHeading in a comment counts not
-            func two() -> some View {
-                Text("Two")
-                    .font(.title3).bold()
-            }
-        }
-        """
-        let found = Self.headings(in: code, owner: "Root")
-        #expect(found.map(\.name) == ["one", "two"])
-        #expect(Self.matches(Site(owner: "Root", name: "two", anchor: "\"Two\""), found[1]))
-        #expect(!Self.matches(Site(owner: "Root", name: "two", anchor: "\"One\""), found[1]))
-    }
 }
 #endif

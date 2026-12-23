@@ -13,17 +13,6 @@ import Foundation
 /// in the page's menu, the cover's long press and every track's menu, and
 /// deleting is a named entry there.
 struct FinishedDownloadControlTests {
-    /// The delete calls of a body that no VoiceOver action carries: the
-    /// line before each call must open `.accessibilityAction(named:`.
-    nonisolated static func unnamedDeletes(in body: String) -> Int {
-        let lines = body.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
-        return lines.indices.filter { index in
-            let line = lines[index]
-            guard line.contains("deleteDownload(") || line.contains("deleteAllDownloads(") else { return false }
-            return index == 0 || !lines[index - 1].contains(".accessibilityAction(named:")
-        }.count
-    }
-
     /// The body of one type declaration: from its `struct` line to the next
     /// closing brace at the start of a line.
     nonisolated static func body(of type: String, in text: String) -> String? {
@@ -38,47 +27,6 @@ struct FinishedDownloadControlTests {
     static func source(_ path: String) throws -> String {
         let file = try #require(ProjectFileIntegrityTests.sourceFiles().first { $0.path.hasSuffix(path) })
         return try SourceTree.text(file)
-    }
-
-    @Test("a finished download button deletes nothing", .needsTheSources)
-    func aFinishedControlDeletesNothing() throws {
-        let body = try #require(Self.body(of: "PodcastDownloadButton",
-                                          in: try Self.source("Views/Podcasts/PodcastComponents.swift")),
-                                "PodcastDownloadButton nicht gefunden")
-        #expect(Self.unnamedDeletes(in: body) == 0, "PodcastDownloadButton loescht wieder beim Tippen")
-    }
-
-    @Test("the album's download stands in the page's menu, with the same entries as a title row", .needsTheSources)
-    func theAlbumDownloadStandsInThePageMenu() throws {
-        let page = try Self.source("Views/Music/MusicAlbumView.swift")
-        // No control of its own in the top bar.
-        #expect(!page.contains("AlbumDownloadButton"), "the album has a download control of its own again")
-        let menu = try #require(page.components(separatedBy: ".pageActions(").dropFirst().first,
-                                "the album page has no menu")
-        #expect(menu.prefix(400).contains("AlbumDownloadMenuItems(itemId: item.id"), "the menu leaves out the download")
-        // Delete when stored, cancel while loading, the offer otherwise.
-        let entries = try #require(Self.body(of: "AlbumDownloadMenuItems", in: page))
-        let stored = try #require(entries.range(of: "isDeletableDownload(itemId: itemId)"))
-        let loading = try #require(entries.range(of: "} else if case .downloading = downloadProgress.phase",
-                                                 range: stored.upperBound..<entries.endIndex))
-        #expect(entries[loading.upperBound...].prefix(200).contains("cancelDownload(itemId: itemId)"))
-        #expect(entries[loading.upperBound...].contains("Download Album"))
-    }
-
-    @Test("Calibration lines: only a delete under a named VoiceOver action is allowed")
-    func onlyANamedActionMayDelete() {
-        #expect(Self.unnamedDeletes(in: "Button { m.deleteDownload(itemId: i) } label: { x }") == 1)
-        #expect(Self.unnamedDeletes(in: ".accessibilityAction(named: Text(\"Delete Download\")) {\n    m.deleteDownload(itemId: i)\n}") == 0)
-        #expect(Self.unnamedDeletes(in: ".onTapGesture {\n    m.deleteDownload(itemId: i)\n}") == 1)
-        #expect(Self.unnamedDeletes(in: "Image(systemName: \"x\")") == 0)
-    }
-
-    @Test("the album is deleted through the long-press menu of its titles", .needsTheSources)
-    func theAlbumIsDeletedFromTheLongPressMenu() throws {
-        let page = try Self.source("Views/Music/MusicAlbumView.swift")
-        let menu = try #require(Self.body(of: "AlbumDownloadMenuItems", in: page))
-        #expect(menu.contains("deleteDownload(itemId: itemId)"), "das Menue traegt den Loesch-Eintrag nicht mehr")
-        #expect(page.contains("AlbumDownloadMenuItems(itemId: item.id"), "die Albumseite ruft das Menue nicht mehr")
     }
 
     @Test("the body finder cuts out exactly one type")

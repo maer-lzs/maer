@@ -209,14 +209,12 @@ struct ListenLogOwnerTests {
     /// The one-time backfill under a held switch waits in memory. A restart
     /// before the hand-over loses that, so the flag must not stand yet: the
     /// next start runs the backfill again, after its hand-over.
-    @Test("the one-time backfill under a held hand-over does not set its mark; after a restart without a hand-over it runs after the hand-over, the history is there")
+    @Test("the one-time backfill under a held hand-over does not set its mark; after a restart without a hand-over it runs after the hand-over, the history is there",
+          .ownStores)
     func theBackfillWaitsForTheHandOver() async throws {
         let rig = try rig()
         defer { rig.cleanup() }
         let key = AppStorageKeys.listenLogBackfilled
-        let saved = UserDefaults.standard.object(forKey: key)
-        defer { UserDefaults.standard.set(saved, forKey: key) }
-        UserDefaults.standard.set(false, forKey: key)
         let run = UUID().uuidString.prefix(6)
         let guids = ["rss:fill:\(run):1", "rss:fill:\(run):2"]
         let show = PodcastShow(id: "rss:fill:\(run)", title: "Fill", author: nil, artworkURL: nil, description: nil,
@@ -238,20 +236,15 @@ struct ListenLogOwnerTests {
         #expect(flaggedLater, "the flag did not follow the pass")
     }
 
-    @Test("the played log registers itself as a runner and follows at start", .needsTheSources)
-    func theLogIsEnrolledAndFollowsAtStart() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        #expect(try code("Sources/Storage/PodcastListenLog.swift")
-            .contains("static let shared = AccessFollowers.enrolled(PodcastListenLog(upNext: PlayQueue.shared))"),
-                "the log hears no change of account")
-        #expect(try code("Sources/ViewModels/AppHousekeeping.swift").contains("PodcastListenLog.shared.followAtStart()"),
-                "the log is not built and followed at start")
+    /// The app's own two logs: built, they stand among the runners a change
+    /// of account reaches.
+    @Test("the played log and the listening history register themselves as runners")
+    func theLogIsEnrolledAndFollowsAtStart() {
+        let names = [PodcastListenLog.shared.followerName, ListenHistory.shared.followerName]
+        #expect(Set(names).isSubset(of: AccessFollowers.names), "a log hears no change of account: \(AccessFollowers.names)")
     }
 
-    /// Package 5b, sibling of point 4: a note that waits for a held
-    /// hand-over lived in memory only and went with the process.
+    /// A note that waits for a held hand-over is kept on the disk.
     @Test("a note waiting for a held hand-over survives the process and lands with B after the hand-over")
     func aWaitingNoteSurvivesTheProcess() async throws {
         let rig = try rig()

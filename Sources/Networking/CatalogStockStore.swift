@@ -21,6 +21,12 @@ import Synchronization
 nonisolated struct CatalogStockStore: Sendable {
     static let shared = CatalogStockStore()
 
+    /// The folder this store keeps its files in, the app's own by default;
+    /// a witness hands in its own.
+    let folder: URL
+
+    init(folder: URL = CatalogStockStore.directory) { self.folder = folder }
+
     /// The directory the stocks live in. Not the caches directory: the
     /// system may empty that under pressure, and a stock that vanishes
     /// mid-session would make a surface flicker between two truths.
@@ -30,11 +36,13 @@ nonisolated struct CatalogStockStore: Sendable {
         return support.appendingPathComponent("CatalogStock", isDirectory: true)
     }
 
-    static func fileURL(surface: String) -> URL {
+    static func fileURL(surface: String) -> URL { shared.file(surface: surface) }
+
+    func file(surface: String) -> URL {
         // The surface key is ours and carries no path separators, but a
         // stock file must never be able to point outside its directory.
         let safe = surface.replacingOccurrences(of: "/", with: "_")
-        return directory.appendingPathComponent("\(safe).json")
+        return folder.appendingPathComponent("\(safe).json")
     }
 
     /// How often the file of a surface was read and decoded in this
@@ -70,7 +78,7 @@ nonisolated struct CatalogStockStore: Sendable {
 
     private func decodeDiagnosed(surface: String, afterRead: () -> Void) -> Reading {
         Self.loadCounts.withLock { $0[surface, default: 0] += 1 }
-        let url = Self.fileURL(surface: surface)
+        let url = file(surface: surface)
         // Through the seam: an unreadable stock is kept aside as .corrupt
         // and logged there; the verdict names it, so the surface does not
         // read "undecodable" as "never fetched".
@@ -99,7 +107,7 @@ nonisolated struct CatalogStockStore: Sendable {
     /// Moves an undecodable stock file aside as `.corrupt`, where the next
     /// read still finds it unreadable instead of never fetched.
     func setAside(surface: String) {
-        CorruptStore.preserve(url: Self.fileURL(surface: surface))
+        CorruptStore.preserve(url: file(surface: surface))
     }
 
     /// Writes through a temporary file and renames. A half-written stock
@@ -110,14 +118,14 @@ nonisolated struct CatalogStockStore: Sendable {
         // The seam writes through a temporary file and a rename, logs a
         // failure at its one place and throws it here. The stock stays
         // whatever it was; the surface keeps working through the fallback.
-        let target = Self.fileURL(surface: stock.surface)
+        let target = file(surface: stock.surface)
         do {
             try Ablage(directory: target.deletingLastPathComponent())
                 .saveNow(stock, name: target.lastPathComponent)
             // The stocks can be fetched again, and they are the largest part
             // of the app's own data: they stay out of backups. Marked on
             // every write, so a directory from before carries it too.
-            BackupExclusion.mark(Self.directory, label: "catalog stock")
+            BackupExclusion.mark(folder, label: "catalog stock")
             return true
         } catch {
             return false
@@ -128,7 +136,7 @@ nonisolated struct CatalogStockStore: Sendable {
     /// surface reads it.
     func keptSurfaces() -> [String] {
         let files = (try? FileManager.default.contentsOfDirectory(
-            at: Self.directory, includingPropertiesForKeys: nil)) ?? []
+            at: folder, includingPropertiesForKeys: nil)) ?? []
         return files.filter { $0.pathExtension == "json" }
             .map { $0.deletingPathExtension().lastPathComponent }
             .sorted()
@@ -142,7 +150,8 @@ nonisolated struct CatalogStockStore: Sendable {
     /// A dump that runs meanwhile keeps no further slice on the disk
     /// (`DumpPartial.append(_:after:total:)`) and finishes from memory.
     @discardableResult
-    func clear(in directory: URL = CatalogStockStore.directory) -> Int {
+    func clear(in directory: URL? = nil) -> Int {
+        let directory = directory ?? folder
         let files = (try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: nil)) ?? []
         var gone = 0
@@ -175,7 +184,8 @@ nonisolated struct CatalogStockStore: Sendable {
     /// directory read once they are gone; says what it removed.
     @discardableResult
     func removeRetired(_ surfaces: [String] = CatalogStockStore.retiredSurfaces,
-                       in directory: URL = CatalogStockStore.directory) -> Int {
+                       in directory: URL? = nil) -> Int {
+        let directory = directory ?? folder
         // bearable, because a directory that is missing holds no stock to remove
         let files = (try? FileManager.default.contentsOfDirectory(
             at: directory, includingPropertiesForKeys: nil)) ?? []

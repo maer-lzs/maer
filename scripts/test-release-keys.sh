@@ -8,8 +8,8 @@
 # script as Xcode runs its build phase, with the environment of an archive,
 # a Release build that is no archive and a Debug build, and with the keys
 # set or empty. Each set key carries a probe value, and no output may name
-# one. ReleaseKeysFenceTests reads the script as text inside the simulator,
-# where no process can be started; this file runs it. It is run by hand,
+# one. ProjectFenceTests in tools/fences reads the script as text; this file
+# runs it. It is run by hand,
 # like scripts/lauf/test-lauf.sh, not by the suite. Prints one line per
 # case and exits non-zero when any case goes the wrong way.
 set -u

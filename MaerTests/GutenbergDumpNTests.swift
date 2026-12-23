@@ -142,6 +142,8 @@ struct GutenbergDumpNTests {
         let (partial, folder) = try partial()
         defer { try? FileManager.default.removeItem(at: folder) }
         let log = Tear.Log()
+        // The gaps are counted, not waited out.
+        let pauses = GutenbergDumpGapTests.Pauses()
         let works = try? await CatalogStockFetch.gutenbergStock(partial: partial, open: { request in
             log.note(Tear.start(of: request))
             switch log.starts.count {
@@ -149,10 +151,47 @@ struct GutenbergDumpNTests {
             case 2: throw HostCourtesy.Resting(host: GutenbergRoute.mirrorHost, remaining: .seconds(600))
             default: return Tear.tearing(file, request, cut: file.count)
             }
-        })
+        }, pause: { pauses.note($0) })
+        #expect(pauses.all == [.seconds(2)], "the run did not wait before it asked again: \(pauses.all)")
         #expect(log.starts == [0, 1000, 1000], "\(log.starts)")
         #expect(works?.map(\.id) == Self.works)
         #expect(partial.load().body == file)
+    }
+
+    @Test("the wait of the app takes the time it is given")
+    func theWaitOfTheAppWaits() async throws {
+        let clock = ContinuousClock()
+        let began = clock.now
+        try await CatalogStockFetch.dumpPause(.milliseconds(30))
+        #expect(began.duration(to: clock.now) >= .milliseconds(30))
+    }
+
+    /// Nobody hands a pause in here, so the run takes the app's own. A
+    /// question that fails goes straight into it, and in a cancelled task a
+    /// sleep ends at once with the cancellation: nothing is waited out. A
+    /// pause that does nothing would go on to the next question.
+    @Test("without a pause handed in the run really waits between its attempts", arguments: ["open", "wire"])
+    func theRunWaitsByItself(way: String) async throws {
+        let (partial, folder) = try partial()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let log = Tear.Log()
+        let refuse: @Sendable (URLRequest) throws -> Never = { request in
+            log.note(Tear.start(of: request))
+            guard log.starts.count <= 40 else { throw Tear.Torn() }
+            withUnsafeCurrentTask { $0?.cancel() }
+            throw URLError(.timedOut)
+        }
+        let run = Task {
+            if way == "open" {
+                return try await CatalogStockFetch.gutenbergStock(partial: partial, open: { try refuse($0) })
+            }
+            return try await CatalogStockFetch.gutenbergStock(partial: partial, wire: { try refuse($0) })
+        }
+        let result = await run.result
+        #expect(!Task.isCancelled, "the precondition: the witness itself was not cancelled")
+        guard case .failure(let error) = result else { Issue.record("the run ended without an error"); return }
+        #expect(error is CancellationError, "the run did not wait: \(error)")
+        #expect(log.starts.count == 1, "the run asked \(log.starts.count) times without a wait")
     }
 
     @Test("a rest that does not end costs the budget and ends the run, with the bytes held, without a loop")
@@ -161,14 +200,17 @@ struct GutenbergDumpNTests {
         let (partial, folder) = try partial()
         defer { try? FileManager.default.removeItem(at: folder) }
         let log = Tear.Log()
+        // The gaps are counted, not waited out.
+        let pauses = GutenbergDumpGapTests.Pauses()
         await #expect(throws: HostCourtesy.Resting.self) {
             _ = try await CatalogStockFetch.gutenbergStock(partial: partial, open: { request in
                 log.note(Tear.start(of: request))
                 guard log.starts.count <= 40 else { throw Tear.Torn() }
                 if log.starts.count == 1 { return Tear.tearing(file, request, cut: 1000) }
                 throw HostCourtesy.Resting(host: GutenbergRoute.mirrorHost, remaining: .seconds(3600))
-            })
+            }, pause: { pauses.note($0) })
         }
+        #expect(pauses.all == [.seconds(2), .seconds(4), .seconds(8)], "the run did not wait between its attempts: \(pauses.all)")
         #expect(log.starts == [0, 1000, 1000, 1000, 1000], "\(log.starts)")
         #expect(partial.load().body.count == 1000, "the bytes held did not stay")
     }

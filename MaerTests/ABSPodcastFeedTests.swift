@@ -38,14 +38,20 @@ struct ABSPodcastFeedTests {
         #expect(metadata.title == "Stille-Funk")
     }
 
-    @Test("creating a show and the catch-up carry this picture", .needsTheSources)
-    func creationAndFollowUpCarryIt() throws {
-        let client = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/APIClient.swift"), encoding: .utf8))
-        #expect(client.contains(#""imageUrl": metadata.image ?? """#), "the creation sends another field")
-        let provider = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/ABSPodcastProvider.swift"), encoding: .utf8))
-        #expect(provider.contains("cover: coverURL ?? metadata.image)"), "the follow-up lost the server's picture")
+    @Test("creating a show and the catch-up carry the feed's picture; a picture the caller names goes before it",
+          .ownStores, .timeLimit(.minutes(1)), arguments: [nil, "https://pictures.example.com/chosen.jpg"] as [String?])
+    @MainActor
+    func creationAndFollowUpCarryIt(chosen: String?) async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["new"])
+        defer { server.stop() }
+        let provider = server.provider()
+        let failure = await provider.subscribeOnServer(feedURL: "\(PodcastServerStandIn.feed)?show=new", coverURL: chosen)
+        #expect(failure == nil, "\(failure ?? "")")
+        let picture = "https://pictures.example.com/feed.jpg"
+        let created = try #require(server.bodies("POST", "/api/podcasts").first)
+        #expect(created.value(forKeyPath: "media.metadata.imageUrl") as? String == picture, "the creation sends another picture: \(created)")
+        let covers = server.bodies("POST", "/api/items/new/cover").compactMap { $0["url"] as? String }
+        #expect(covers == [chosen ?? picture], "the follow-up lost the picture: \(covers)")
     }
 }
 #endif

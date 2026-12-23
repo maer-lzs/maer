@@ -51,7 +51,7 @@ struct SettingsConsolidationTests {
         #expect(XMLParser(data: Data(doc.utf8)).parse())
     }
 
-    @Test("bb89772 SECURITY: OPML export excludes premium/token feeds by default")
+    @Test("OPML export excludes premium and token feeds by default")
     func opmlPremiumExclusion() {
         let zeit = "https://premium-feed.zeit.de/podcast/abo?freebie=SECRETTOKEN123"
         let shows = [

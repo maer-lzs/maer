@@ -21,41 +21,16 @@ struct ListeningStatsDimensionTests {
         data.secondsPerItem.values.reduce(0, +) <= data.secondsPerDay.values.reduce(0, +)
     }
 
-    @Test("the sum per item never exceeds the day sum")
+    @MainActor
+    @Test("a tick counts in both pots, one without an id in the day pot only, so the sum per item never exceeds the day sum")
     func itemSumNeverExceedsDaySum() {
-        var data = ListeningStatsData()
-        // Two titles and a tick without a known id. That one lands ONLY in the
-        // day pot, and exactly for that reason the inequality is not an equality.
-        data.secondsPerDay["2026-08-19"] = 100
-        data.secondsPerItem["radio:rb:a"] = 60
-        data.secondsPerItem["rss:x:1"] = 30
-        #expect(check(data), "70 von 100 Sekunden sind zugeordnet — erlaubt")
-
-        data.secondsPerItem["radio:rb:b"] = 20
-        #expect(!check(data), "110 zugeordnete Sekunden bei 100 gehoerten waeren zwei Wahrheiten")
-    }
-
-    @Test("a tick counts in BOTH pots, not twice in one")
-    func oneTickCountsOnceInEach() {
-        var data = ListeningStatsData()
-        for _ in 0..<5 {
-            data.secondsPerDay["2026-08-19", default: 0] += 1
-            data.secondsPerItem["radio:rb:a", default: 0] += 1
-        }
-        #expect(data.secondsPerDay["2026-08-19"] == 5)
-        #expect(data.secondsPerItem["radio:rb:a"] == 5)
-        #expect(check(data))
-    }
-
-    @Test("a tick without an id falls only into the day pot")
-    func tickWithoutIdOnlyCountsTheDay() {
-        var data = ListeningStatsData()
-        data.secondsPerDay["2026-08-19"] = 10
-        // No item entry: a title whose detail is not there yet must not
-        // swallow the listened time. The day sum is the
-        // truth, the attribution is the optional extra.
-        #expect(data.secondsPerItem.isEmpty)
-        #expect(check(data))
+        let stats = OwnStats.make()
+        let ticks: [(seconds: Int, id: String?)] = [(1, "radio:rb:a"), (1, "radio:rb:a"), (30, "rss:x:1"), (5, nil), (7, "")]
+        for tick in ticks { stats.addSeconds(tick.seconds, itemId: tick.id) }
+        // By sum: a run over midnight has two days.
+        #expect(stats.data.secondsPerDay.values.reduce(0, +) == 44, "the listened time is not the sum of the ticks")
+        #expect(stats.data.secondsPerItem == ["radio:rb:a": 2, "rss:x:1": 30], "a tick counted twice or under no title")
+        #expect(check(stats.data))
     }
 
     @Test("Stock without an item pot still reads, no migration jump")
@@ -95,32 +70,6 @@ struct ListeningStatsDimensionTests {
         #expect(stats.topItems(limit: 10).map(\.id) == ["radio:rb:b", "radio:rb:a", "radio:rb:c", "rss:x:1"],
                 "ohne Praedikat zaehlt alles")
         #expect(check(stats.data))
-    }
-
-    /// A statistics store built in a test without a database of its own
-    /// reads the app's shared rows, where other suites leave items; per file,
-    /// with the reason it may.
-    static let sharedRowsStock: [String: (count: Int, reason: String)] = [
-        "AccessFollowersTests.swift": (1, "reads a difference before and after, never the whole content"),
-        "StatsLocalPotTests.swift": (1, "its own run's ids only, whatever else the rows hold"),
-    ]
-
-    @Test("a statistics store in a test reads its own rows; whoever reads the shared ones is counted per file", .needsTheSources)
-    func testStatsReadRowsOfTheirOwn() {
-        var counts: [String: Int] = [:]
-        let opener = "ListeningStatsStore" + "("
-        for (name, text) in ProjectFileIntegrityTests.sourceTexts(in: ["MaerTests"]) {
-            let calls = SyncContractFenceTests.stripped(text).components(separatedBy: opener).dropFirst()
-            // The arguments of one call: up to the first line that closes it.
-            let shared = calls.filter { call in
-                let end = call.range(of: ")\n")?.lowerBound ?? call.endIndex
-                let args = call[..<end]
-                return !args.contains("database:") || args.contains("database: .shared")
-            }.count
-            if shared > 0 { counts[name] = shared }
-        }
-        let drift = StockDrift.findings(counts: counts, stock: Self.sharedRowsStock.mapValues(\.count))
-        #expect(drift.isEmpty, "a test reads the shared statistics rows unseen: \(drift)")
     }
 }
 #endif

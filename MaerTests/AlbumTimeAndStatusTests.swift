@@ -5,6 +5,7 @@
 
 #if canImport(Testing)
 import Foundation
+import SwiftUI
 import Testing
 @testable import Maer
 
@@ -52,17 +53,19 @@ struct AlbumTimeAndStatusTests {
         #expect(PodcastShowSettingsSheet.shownSelection(nil) == nil, "no own speed: the default")
     }
 
-    /// Opening the sheet writes nothing: the state keeps the stored value, and
-    /// only the picker's getter shows the kept one, so no change fires.
-    @Test("the picker reads the kept speed through its getter, and opening the sheet leaves the store as it is", .needsTheSources)
-    func openingWritesNothing() throws {
-        let sheet = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/Podcasts/PodcastShowSettingsSheet.swift"))
-        #expect(sheet.contains("Picker(\"Speed\", selection: speedSelection)")
-                    && sheet.contains("Binding(get: { Self.shownSelection(rate) }, set: { rate = $0 })"),
-                "the picker binds the stored value itself")
-        #expect(sheet.contains("rate = AppStorageKeys.float(AppStorageKeys.podcastShowRate(showId))"),
-                "the sheet does not load the stored value as it is")
-        #expect(!sheet.contains("Picker(\"Speed\", selection: $rate)"), "the picker still binds the stored value")
+    /// Opening the sheet writes nothing: the stored value stays, and only
+    /// the picker shows the kept one, so no change fires.
+    @Test("the picker shows the kept speed and leaves the stored one as it is; only a pick writes")
+    func openingWritesNothing() {
+        var stored: Float? = 50
+        var writes = 0
+        let selection = PodcastShowSettingsSheet.selection(of: Binding(get: { stored }, set: { stored = $0; writes += 1 }))
+        #expect(selection.wrappedValue == 2.0, "the picker has no step chosen for a speed out of the range")
+        #expect(stored == 50 && writes == 0, "showing the speed wrote it")
+        selection.wrappedValue = 1.5
+        #expect(stored == 1.5 && writes == 1)
+        selection.wrappedValue = nil
+        #expect(stored == nil, "the way back to the default does not reach the store")
     }
 
     @Test("the short form is for a status of the transfer; a number of Subsonic's answer keeps its sentence")
@@ -86,39 +89,47 @@ struct AlbumTimeAndStatusTests {
         }
     }
 
-    /// The body of a function in the source: from its signature to the first
-    /// closing brace at its own indentation.
-    private func body(of signature: String, in text: String) throws -> Substring {
-        let start = try #require(text.range(of: signature))
-        let end = try #require(text[start.upperBound...].range(of: "\n    }\n"))
-        return text[start.upperBound..<end.lowerBound]
+    /// A source that notes, when it is asked for the details, whether the
+    /// title still stands as paused by hand. It has no details to give.
+    private final class PauseWitness: AudioProvider {
+        private(set) var pausedWhenAsked: [Bool] = []
+        var providerId: String { "pause-witness" }
+        var keepsMarksOnDevice: Bool { true }
+        var capabilities: ProviderCapabilities { [] }
+        var streamAuthHeaders: [String: String] { [:] }
+        var isAvailable: Bool { true }
+        var accessUnknown: Bool { false }
+        func fetchLibraries() async throws -> [ABSLibrary] { [] }
+        func fetchLibraryItems(libraryId: String) async throws -> [Maer.LibraryItem] { [] }
+        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
+            pausedWhenAsked.append(DownloadManager.pausedByHand.contains(itemId))
+            throw URLError(.notConnectedToInternet)
+        }
+        func coverURL(forItemId itemId: String) -> URL? { nil }
+        func streamURL(forContentPath contentPath: String) -> URL? { nil }
+        func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
+        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
+        func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
+        func createBookmark(itemId: String, time: Double, title: String) async throws {}
+        func deleteBookmark(itemId: String, time: Double) async throws {}
     }
 
-    @Test("one place ends a pause for a start, the button calls it before the fetch, and the comments name what stands",
-          .needsTheSources)
-    func oneWayByHand() throws {
-        let manager = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"))
-        let start = try body(of: "    func startDownload(itemId: String, kind: DownloadKind, provider: (any AudioProvider)? = nil) async {",
-                             in: manager)
-        let ends = try #require(start.range(of: "endPauseByHand("), "the button's start does not end the pause")
-        let fetch = try #require(start.range(of: "fetchItemDetail("))
-        #expect(ends.lowerBound < fetch.lowerBound, "the button ends the pause only after the fetch")
-        #expect(start.contains("downloadByHand(item:"), "the button's start does not go the way by hand")
-        #expect(!start.contains("Self.pausedByHand.remove"), "the button's start clears the pause on its own")
-        let byHand = try body(of: "    func downloadByHand(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool {",
-                              in: manager)
-        #expect(byHand.contains("endPauseByHand("), "the way by hand does not end the pause")
-        #expect(!byHand.contains("Self.pausedByHand.remove"), "the way by hand clears the pause on its own")
-        let ending = try body(of: "    func endPauseByHand(_ itemId: String) {", in: manager)
-        #expect(ending.contains("Self.pausedByHand.remove(itemId)"), "the one place does not end the pause")
-        #expect(manager.components(separatedBy: "func endPauseByHand(").count == 2, "more than one place ends a pause")
-        let sentence = try #require(manager.range(of: "    nonisolated static func failureSentence(for error: Error) -> String {"))
-        let comment = manager[..<sentence.lowerBound].suffix(500)
-        #expect(comment.contains("(`ReportedStatus`:"), "the comment of failureSentence does not name ReportedStatus")
-        #expect(!comment.contains("ReportedCode"), "the comment of failureSentence names ReportedCode")
-        let download = try #require(manager.range(of: "    func download(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool {"))
-        #expect(manager[..<download.lowerBound].suffix(900).contains("/// `kind` is the kind the surface that starts the download shows"),
-                "the comment of kind does not stand at download(item:)")
+    @Test("the button ends the pause before it asks the source for the title")
+    func theButtonEndsThePauseFirst() async throws {
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let manager = DownloadManager(documents: folder.url, database: folder.database())
+        await manager.ensureScanned()
+        let id = "paused-first-\(UUID().uuidString)"
+        DownloadManager.pausedByHand.insert(id)
+        defer {
+            DownloadManager.pausedByHand.remove(id)
+            DownloadManager.failedByHand.remove(id)
+        }
+        let source = PauseWitness()
+        await manager.startDownload(itemId: id, kind: .podcasts, provider: source)
+        #expect(source.pausedWhenAsked == [false], "the pause still stood while the source was asked")
+        #expect(!DownloadManager.pausedByHand.contains(id))
     }
 }
 #endif

@@ -12,6 +12,7 @@ import Foundation
 /// must be IDENTICAL to a fresh computation after every mutation. A wrong or
 /// missing cache invalidation (stale list) must turn these red.
 @MainActor
+@Suite(.ownStores)
 struct LibraryDerivedListsTests {
 
     // MARK: - Fixtures
@@ -47,22 +48,15 @@ struct LibraryDerivedListsTests {
         ]
     }
 
-    /// LibraryViewModel persists sort/filter to UserDefaults.standard in didSet.
-    /// Snapshot and restore those keys so tests don't pollute the app state.
-    private func withCleanSortDefaults(_ body: (LibraryViewModel) -> Void) {
-        let defaults = UserDefaults.standard
-        let keys = [AppStorageKeys.librarySortOption,
-                    AppStorageKeys.libraryFilterOption,
-                    AppStorageKeys.librarySortAscending]
-        let saved = keys.map { defaults.object(forKey: $0) }
-        defer {
-            for (key, value) in zip(keys, saved) {
-                if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
-            }
-        }
-        let vm = LibraryViewModel(provider: LocalProvider.shared, database: OwnDatabase.make())
-        body(vm)
+    /// A library over the case's own settings, where it keeps the sort and
+    /// the filter; it tells no cloud.
+    private func freshModel() -> LibraryViewModel {
+        let vm = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
+        vm.notesChoice = { _, _ in }
+        return vm
     }
+
+    private func withModel(_ body: (LibraryViewModel) -> Void) { body(freshModel()) }
 
     /// Stable comparison signature for grid entries.
     private func signature(_ entries: [LibraryViewModel.GridEntry]) -> [String] {
@@ -127,7 +121,7 @@ struct LibraryDerivedListsTests {
 
     @Test("markUnfinishedLocally clears the finished flag across the library lists")
     func markUnfinishedLocallyClears() {
-        withCleanSortDefaults { vm in
+        withModel { vm in
             let done = entry(id: "b2", title: "Done", finished: true, lastUpdate: 200)
             vm.entries = [done]
             vm.continueListening = [done]
@@ -147,22 +141,12 @@ struct LibraryDerivedListsTests {
 
     // MARK: - Memoization stays fresh across every mutation
 
-    /// The same as `withCleanSortDefaults`, for a body that waits.
-    private func withCleanSortDefaultsWaiting(_ body: (LibraryViewModel) async -> Void) async {
-        let defaults = UserDefaults.standard
-        let keys = [AppStorageKeys.librarySortOption, AppStorageKeys.libraryFilterOption,
-                    AppStorageKeys.librarySortAscending]
-        let saved = keys.map { defaults.object(forKey: $0) }
-        let vm = LibraryViewModel(provider: LocalProvider.shared, database: OwnDatabase.make())
-        await body(vm)
-        for (key, value) in zip(keys, saved) {
-            if let value { defaults.set(value, forKey: key) } else { defaults.removeObject(forKey: key) }
-        }
-    }
+    /// The same as `withModel`, for a body that waits.
+    private func withModelWaiting(_ body: (LibraryViewModel) async -> Void) async { await body(freshModel()) }
 
     @Test("All Books in the car carries all books whatever the app's filter, in the app's order for every sort and direction")
     func theCarsAllBooksKeepsTheAppsOrder() async {
-        await withCleanSortDefaultsWaiting { vm in
+        await withModelWaiting { vm in
             vm.sortOption = .titel
             vm.entries = fixtureEntries
             for filter in FilterOption.allCases {
@@ -184,7 +168,7 @@ struct LibraryDerivedListsTests {
     }
 
     @Test func memoMatchesFreshComputationAcrossMutations() {
-        withCleanSortDefaults { vm in
+        withModel { vm in
             vm.sortOption = .titel
             vm.filterOption = .alle
             vm.entries = fixtureEntries
@@ -221,7 +205,7 @@ struct LibraryDerivedListsTests {
     }
 
     @Test func sortingBehavesAsExpected() {
-        withCleanSortDefaults { vm in
+        withModel { vm in
             vm.entries = fixtureEntries
             vm.filterOption = .alle
 
@@ -236,20 +220,20 @@ struct LibraryDerivedListsTests {
             #expect(vm.sortedFilteredEntries.map(\.id) == ["b5", "b2", "b3", "b1", "b4"])
 
             vm.sortOption = .zuletztGehoert   // by progress lastUpdate, newest first
-            #expect(vm.sortedFilteredEntries.first?.id == "b3")
+            #expect(vm.sortedFilteredEntries.map(\.id) == ["b3", "b2", "b5", "b1", "b4"])
 
             vm.sortOption = .titel
             vm.filterOption = .fertig
             #expect(vm.sortedFilteredEntries.map(\.id) == ["b2"])
             vm.filterOption = .unfertig
-            #expect(!vm.sortedFilteredEntries.map(\.id).contains("b2"))
+            #expect(vm.sortedFilteredEntries.map(\.id) == ["b4", "b5", "b3", "b1"])
         }
     }
 
     // MARK: - Series grouping semantics
 
     @Test func seriesGroupingBuildsStacksAndSingles() {
-        withCleanSortDefaults { vm in
+        withModel { vm in
             vm.sortOption = .serie
             vm.filterOption = .alle
             vm.entries = fixtureEntries
@@ -283,7 +267,7 @@ struct LibraryDerivedListsTests {
 
     @Test("Filter keeps a stack when ANY book matches, drops it when none do")
     func seriesGroupingRespectsFilter() {
-        withCleanSortDefaults { vm in
+        withModel { vm in
             vm.sortOption = .serie
             vm.entries = fixtureEntries
 
@@ -304,7 +288,7 @@ struct LibraryDerivedListsTests {
 
     @Test("Multi-series names group under the FIRST series")
     func multiSeriesNameGroupsUnderFirst() {
-        withCleanSortDefaults { vm in
+        withModel { vm in
             vm.sortOption = .serie
             vm.filterOption = .alle
             vm.entries = [

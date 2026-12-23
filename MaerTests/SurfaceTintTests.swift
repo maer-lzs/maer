@@ -122,44 +122,6 @@ struct SurfaceTintTests {
         #expect(SurfaceTint.playerTone(orange, ground: pale, variant: .toneOnGround) == nil)
     }
 
-    @Test("a type colour on a surface asks SurfaceTint, and a light tone asks the rule", .needsTheSources)
-    func noTypeColourWithoutSurfaceTint() throws {
-        // A type's colour read in the app or the widget: `type.tint`,
-        // `tab.tint`, `kind.tint` or an optional `)?.tint`. Each line that
-        // reads one names SurfaceTint; the colour's own file is the source.
-        let pattern = try Regex(#"\b(type|tab|kind)\??\.tint\b|\)\?\.tint\b"#)
-        var unasked: [String] = []
-        for folder in ["Sources", "LiveActivityWidget"] {
-            let root = SourceTree.root.appendingPathComponent(folder)
-            let files = SourceTree.files(under: root).filter { $0.pathExtension == "swift" }
-            for file in files where file.lastPathComponent != "MediaType+Tint.swift" {
-                let text = try String(contentsOf: file, encoding: .utf8)
-                for (number, line) in text.split(separator: "\n", omittingEmptySubsequences: false).enumerated() {
-                    let code = line.trimmingCharacters(in: .whitespaces)
-                    guard !code.hasPrefix("//"), code.contains(pattern), !code.contains("SurfaceTint") else { continue }
-                    unasked.append("\(file.lastPathComponent):\(number + 1)")
-                }
-            }
-        }
-        #expect(unasked.isEmpty, "a type colour without SurfaceTint: \(unasked)")
-        let tint = try FetchAnswerTests.squeezedSource("Sources/Views/MediaType+Tint.swift")
-        #expect(tint.contains("SurfaceTint.tone("), "the type colour asks the rule for its light tone")
-    }
-
-    @Test("the mini player draws its ring and its sleep timer in the bar's tint", .needsTheSources)
-    func theMiniPlayerTakesTheBarsTint() throws {
-        let bar = try FetchAnswerTests.squeezedSource("Sources/Views/MiniPlayerBar.swift")
-        #expect(bar.contains(".stroke(.tint, style: StrokeStyle(lineWidth: 2, lineCap: .round))"))
-        #expect(bar.contains(".labelStyle(.titleAndIcon) .foregroundStyle(.tint)"))
-        #expect(!bar.contains("AppTheme.accent"), "no fixed accent left in the bar")
-    }
-
-    @Test("the question in the player keeps its own tint in every variant", .needsTheSources)
-    func theQuestionKeepsItsTint() throws {
-        let player = try FetchAnswerTests.squeezedSource("Sources/Views/PlayerView.swift")
-        #expect(player.contains("} message: { words in Text(words.message) } .tint(Self.decisionText(dark: colorScheme == .dark))"))
-    }
-
     static func contrast(_ a: [Double], _ b: [Double]) -> Double {
         let la = TextContrast.luminance(red: a[0], green: a[1], blue: a[2])
         let lb = TextContrast.luminance(red: b[0], green: b[1], blue: b[2])
@@ -189,13 +151,6 @@ struct SurfaceTintTests {
         // A word that reads on its pill keeps its colour.
         let ink = [0.0, 0.0, 0.0]
         #expect(SurfaceTint.pillWord(ink, grounds: [white]) == ink)
-    }
-
-    @Test("one way to the word of a chosen tab: the form over the grounds, the one the app calls", .needsTheSources)
-    func oneWayToTheWord() throws {
-        let tint = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Models/SurfaceTint.swift"))
-        #expect(tint.components(separatedBy: "static func pillWord(").count - 1 == 1, "a second form of the word without a caller")
-        #expect(tint.contains("static func pillWord(_ tone: [Double], grounds: [[Double]]) -> [Double]"))
     }
 
     /// Measured in the pictures: the bar's ground is not pure white or
@@ -235,37 +190,16 @@ struct SurfaceTintTests {
         #expect(SurfaceTint.pillGrounds(dark: true) == [SurfaceTint.pillBase(dark: true)])
     }
 
-    @Test("the bar lays the base under the tint of the chosen pill", .needsTheSources)
-    func theBarLaysTheBase() throws {
-        let bar = try FetchAnswerTests.squeezedSource("Sources/Views/MediaTabBar.swift")
-        #expect(bar.contains("Capsule() .fill(SurfaceTint.pillBaseColor) .overlay(Capsule().fill(cell.tint.opacity(SurfaceTint.pillOpacity)))"))
-    }
-
-    @Test("the podcasts take the violet in the light appearance, and no switch for it is left", .needsTheSources)
-    func thePodcastsTakeTheViolet() throws {
+    @Test("the podcasts take the violet in the light appearance, where a surface reads their colour")
+    @MainActor
+    func thePodcastsTakeTheViolet() {
         #expect(SurfaceTint.tone(.podcasts, dark: false) == Self.rgb(0xA64AD8))
-        let tints = try FetchAnswerTests.squeezedSource("Sources/Views/MediaType+Tint.swift")
-        #expect(!tints.contains("colourPreviewViolet"))
-        #expect(!tints.contains("violet:"))
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(MediaType.podcasts.tint).resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
+            .getRed(&r, green: &g, blue: &b, alpha: &a)
+        let far = zip([r, g, b].map(Double.init), Self.rgb(0xA64AD8)).filter { abs($0 - $1) >= 0.01 }
+        #expect(far.isEmpty, "not the violet: \(far)")
     }
 
-    @Test("the bar draws the chosen word in its own colour and the pill in the tone", .needsTheSources)
-    func theBarDrawsTheWordInItsOwnColour() throws {
-        let bar = try FetchAnswerTests.squeezedSource("Sources/Views/MediaTabBar.swift")
-        #expect(bar.contains(".foregroundStyle(selected == cell.id ? cell.wordTint : Color.primary)"))
-        #expect(bar.contains("Capsule().fill(cell.tint.opacity(SurfaceTint.pillOpacity))"))
-        #expect(bar.contains("wordTint: SurfaceTint.wordColor(.tab(type), neutral: .primary)"))
-        let library = try FetchAnswerTests.squeezedSource("Sources/Views/LibraryView.swift")
-        #expect(library.contains("wordTint: SurfaceTint.wordColor(.tab(scope.tab), neutral: .primary)"))
-    }
-
-    @Test("the inventory row of the type colours says what was chosen and names the word on the pill", .needsTheSources)
-    func theInventoryNamesTheChoice() throws {
-        let rows = try String(contentsOf: SourceTree.root.appendingPathComponent("docs/components.md"), encoding: .utf8)
-            .split(separator: "\n").map(String.init)
-        let row = try #require(rows.first { $0.hasPrefix("| **Typfarben") })
-        #expect(row.contains("`SurfaceTint.pillWord`"))
-        #expect(row.contains("#A64AD8"))
-    }
 }
 #endif

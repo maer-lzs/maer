@@ -57,8 +57,8 @@ struct DownloadResumeSourceTests {
         await manager.download(item: TrackFileSizeTests.book(album, path: "album.mp3", size: 10), provider: other, kind: nil)
         #expect(other.asked == ["album.mp3"], "the other download asked its own source: \(other.asked)")
 
-        manager.resumeDownload(itemId: book)
-        for _ in 0..<2_000 where !(own.asked + other.asked).contains("book.mp3") { await Task.yield() }
+        let resumed = try #require(manager.resumeDownload(itemId: book), "the pause was not taken up")
+        await resumed.value
         #expect(own.asked == ["book.mp3"], "the resume did not ask the source the download began with: \(own.asked)")
         #expect(other.asked == ["album.mp3"], "the resume asked the source of the download that started last: \(other.asked)")
     }
@@ -92,9 +92,9 @@ struct DownloadResumeSourceTests {
         let book = "resume-book-\(UUID().uuidString)"
         manager._testHoldAsPaused(TrackFileSizeTests.book(book, path: "book.mp3", size: 10), provider: own)
 
-        manager.resumeDownload(itemId: book)
+        let resumed = try #require(manager.resumeDownload(itemId: book), "the pause was not taken up")
         manager.forgetHeld(ownedBy: { $0 == book })
-        for _ in 0..<2_000 where own.asked.isEmpty { await Task.yield() }
+        await resumed.value
         #expect(own.asked.isEmpty, "the start asked the source of the left server: \(own.asked)")
         #expect(manager.phase[book] == nil, "the title stands as \(String(describing: manager.phase[book]))")
         #expect(!manager.isDownloading(itemId: book))

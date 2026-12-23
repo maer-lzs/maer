@@ -40,10 +40,6 @@ struct MaerSyncPullTests {
         return (session, transport, announcer, clock, suite)
     }
 
-    private func eventually(_ condition: @MainActor () -> Bool) async {
-        for _ in 0..<400 where !condition() { await Task.yield() }
-    }
-
     private func foreignStand(_ transport: FakeTransport) throws {
         transport.foreignWrite(kind: MaerSyncSession.standsKind, scope: "",
                                body: try MaerSyncStandsWire.encode(["rss:b:2": [300, 7_000]]))
@@ -76,7 +72,7 @@ struct MaerSyncPullTests {
         let rig = rig()
         defer { UserDefaults().removePersistentDomain(forName: rig.suite) }
         await rig.session.refresh(by: "start")
-        await eventually { rig.session.refreshSettled }
+        await eventually("the rounds settled") { rig.session.refreshSettled }
         try #require(rig.announcer.isOpen, "the socket stood, else the case measures nothing")
         let asked = await asked(rig.transport) { await rig.session.refresh(by: Self.pull) }
         #expect(asked.fetches == 0 && asked.listings == 0, "the pull read while the socket carried: \(asked)")
@@ -87,7 +83,7 @@ struct MaerSyncPullTests {
         let rig = rig()
         defer { UserDefaults().removePersistentDomain(forName: rig.suite) }
         await rig.session.refresh(by: "start")
-        await eventually { rig.session.refreshSettled }
+        await eventually("the rounds settled") { rig.session.refreshSettled }
         try #require(rig.announcer.isOpen, "the socket stood, else the case measures nothing")
         let carrying = await asked(rig.transport) { await rig.session.refresh(by: Self.pull) }
         #expect(carrying.fetches == 0 && carrying.listings == 0, "the pull read while the socket carried: \(carrying)")
@@ -107,7 +103,7 @@ struct MaerSyncPullTests {
         let rig = rig(announcedKinds: [MaerSyncSession.claimKind])
         defer { UserDefaults().removePersistentDomain(forName: rig.suite) }
         await rig.session.refresh(by: "start")
-        await eventually { rig.session.refreshSettled }
+        await eventually("the rounds settled") { rig.session.refreshSettled }
         try #require(rig.announcer.isOpen, "the socket stood, else the case measures nothing")
         try foreignStand(rig.transport)
         await rig.session.refresh(by: Self.pull)
@@ -119,18 +115,18 @@ struct MaerSyncPullTests {
         let rig = rig()
         defer { UserDefaults().removePersistentDomain(forName: rig.suite) }
         await rig.session.refresh(by: "start")
-        await eventually { rig.session.refreshSettled }
+        await eventually("the rounds settled") { rig.session.refreshSettled }
         try #require(rig.announcer.isOpen, "the socket stood, else the case measures nothing")
         rig.session.writeClaim(PlaybackClaim(deviceId: "dev-a", itemId: "rss:a:1", t: 1, position: 10, deviceName: "A"),
                                by: "tick")
-        await eventually { rig.transport.writes.contains { $0.kind == MaerSyncSession.claimKind } }
-        await eventually { rig.session.refreshSettled }
+        await eventually("the claim went out") { rig.transport.writes.contains { $0.kind == MaerSyncSession.claimKind } }
+        await eventually("the rounds settled") { rig.session.refreshSettled }
         try foreignStand(rig.transport)
         rig.clock.now += 11
         let closesBefore = rig.announcer.closes
         let fetchesBefore = rig.transport.fetches.count
         await rig.session.refresh(by: Self.pull)
-        await eventually { rig.session.refreshSettled }
+        await eventually("the rounds settled") { rig.session.refreshSettled }
         let fetched = Array(rig.transport.fetches.dropFirst(fetchesBefore))
         #expect(rig.announcer.closes == closesBefore + 1, "the silent socket was not dropped")
         #expect(!fetched.isEmpty && Set(fetched).count == fetched.count, "the round read \(fetched)")
@@ -142,7 +138,7 @@ struct MaerSyncPullTests {
         let rig = rig()
         defer { UserDefaults().removePersistentDomain(forName: rig.suite) }
         await rig.session.refresh(by: "start")
-        await eventually { rig.session.refreshSettled }
+        await eventually("the rounds settled") { rig.session.refreshSettled }
         try #require(rig.announcer.isOpen, "the socket stood, else the case measures nothing")
         for occasion in ["scene active", "occasion", "start"] {
             let asked = await asked(rig.transport) { await rig.session.refresh(by: occasion) }
@@ -158,7 +154,7 @@ struct MaerSyncPullTests {
         let rig = rig()
         defer { UserDefaults().removePersistentDomain(forName: rig.suite) }
         await rig.session.refresh(by: "start")
-        await eventually { rig.session.refreshSettled }
+        await eventually("the rounds settled") { rig.session.refreshSettled }
         try #require(rig.announcer.isOpen, "the socket stood, else the case measures nothing")
         let asked = await asked(rig.transport) {
             for _ in 0..<2 {

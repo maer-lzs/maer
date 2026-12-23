@@ -53,34 +53,20 @@ struct SubsonicKeyNoteTests {
         #expect(Self.note(filled: false) == nil)
     }
 
-    @Test("Fence: the form takes its line from the rule and says the field's footer", .needsTheSources)
-    func theFormAsksTheRule() throws {
-        let form = try FetchAnswerTests.squeezedSource("Sources/Views/SubsonicSourceView.swift")
-        #expect(form.contains("SubsonicKeyNote.below("), "the form decides its line itself")
-        #expect(form.contains("Text(\"Optional. With a key from your server's settings, Mär signs in with it alone and never sends the password. Navidrome 0.65 and newer offers it.\")"),
-                "the key field has no footer, or it names a server that is not measured")
-        #expect(!form.contains("Nextcloud Music offer it"), "the footer names a server that is not measured")
-    }
-
-    @Test("the two new sentences stand in the catalog with their German", .needsTheSources)
-    func theSentencesAreTranslated() throws {
-        let data = try Data(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
-        let catalog = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let strings = try #require(catalog["strings"] as? [String: Any])
-        let german = [
-            "Signed in with the API key. The password is not sent.":
-                "Angemeldet mit dem API-Schlüssel. Das Passwort wird nicht gesendet.",
-            "This server does not offer sign-in with an API key. Mär signs in with the password.":
-                "Dieser Server bietet die Anmeldung mit einem API-Schlüssel nicht an. Mär meldet sich mit dem Passwort an.",
-            "This server is reached without encryption. Please confirm it briefly in the settings.":
-                "Dieser Server wird unverschlüsselt erreicht. Bestätige das bitte kurz in den Einstellungen.",
-        ]
-        for (key, de) in german {
-            let entry = strings[key] as? [String: Any]
-            let localizations = entry?["localizations"] as? [String: Any]
-            let unit = (localizations?["de"] as? [String: Any])?["stringUnit"] as? [String: Any]
-            #expect(unit?["value"] as? String == de, "\(key) has no German")
-        }
+    @Test("the form takes its line from what this server answered: unasked, refused, offered and signed in with the key")
+    func theFormAsksTheRule() {
+        let address = "https://\(UUID().uuidString.lowercased()).example/music"
+        guard let url = URL(string: address) else { Issue.record("no address"); return }
+        let server = SubsonicClient.serverKey(for: url)
+        defer { SubsonicClient.forgetKeyChoice(server: server) }
+        #expect(SubsonicSourceView.keyNote(address: address, keyFilled: true) == nil, "an unasked server is said to refuse the key")
+        SubsonicClient.noteKeyNotOffered(server: server)
+        #expect(SubsonicSourceView.keyNote(address: address, keyFilled: true) == .notOffered)
+        SubsonicClient.noteKeyOffered(server: server)
+        #expect(SubsonicSourceView.keyNote(address: address, keyFilled: false) == .offered)
+        SubsonicClient.persistSignIn(.apiKey, server: server)
+        #expect(SubsonicSourceView.keyNote(address: address, keyFilled: true) == .signedInWithKey)
+        #expect(SubsonicSourceView.keyNote(address: "", keyFilled: true) == nil)
     }
 }
 
@@ -108,22 +94,6 @@ struct CleartextCommitTests {
         for address in ["http://192.168.1.20:4533", "http://100.64.0.7:13378", "https://music.example.com", ""] {
             #expect(!CleartextConsent.asksOnCommit(address, defaults: store), "\(address) asks")
         }
-    }
-
-    @Test("Fence: the address field asks on commit, once for all five sources, and not for Mär Sync or a feed", .needsTheSources)
-    func theFieldAsks() throws {
-        let field = try FetchAnswerTests.squeezedSource("Sources/Views/CredentialFields.swift")
-        #expect(field.contains("CleartextConsent.asksOnCommit("), "the field does not ask the rule")
-        #expect(field.contains(".onSubmit"), "the field does not ask on Return")
-        let asking = ["Sources/Views/SetupView.swift", "Sources/Views/SubsonicSourceView.swift",
-                      "Sources/Views/JellyfinSourceView.swift", "Sources/Views/GPodderSettingsView.swift",
-                      "Sources/Views/PodcastSourceView.swift"]
-        for path in asking {
-            let view = try FetchAnswerTests.squeezedSource(path)
-            #expect(view.contains("asksBeforeCleartext: true"), "\(path) does not ask on commit")
-        }
-        let sync = try FetchAnswerTests.squeezedSource("Sources/Views/MaerSyncSettingsView.swift")
-        #expect(!sync.contains("asksBeforeCleartext"), "Mär Sync, https only, asks")
     }
 }
 #endif

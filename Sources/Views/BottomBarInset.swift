@@ -40,6 +40,13 @@ enum BottomBarReserve {
     static func total(hasMiniPlayer: Bool, tabsBelow: Bool) -> CGFloat {
         (tabsBelow ? base : 0) + (hasMiniPlayer ? miniPlayer : 0)
     }
+
+    /// What the pages leave free: nothing under the full player, which
+    /// covers everything, else always the room of the mini player, which
+    /// stands without a session too (`IdleMiniBar`).
+    static func underPages(fullPlayerShown: Bool, tabsBelow: Bool) -> CGFloat {
+        fullPlayerShown ? 0 : total(hasMiniPlayer: true, tabsBelow: tabsBelow)
+    }
 }
 
 extension View {

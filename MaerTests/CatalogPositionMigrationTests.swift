@@ -82,17 +82,12 @@ struct CatalogPositionMigrationTests {
     /// The migration runs once per release; a failed detail is no decision,
     /// so it marks nothing and the next open asks again. A release without
     /// a position to carry is decided at once.
-    @Test("if the fetch of the details fails, the adoption stays open; without a position it counts as decided")
+    @Test("if the fetch of the details fails, the adoption stays open; without a position it counts as decided", .ownStores)
     @MainActor
     func aFailedDetailMarksNothing() async {
         struct Down: Error {}
         let album = "lva:witness-\(UUID().uuidString.prefix(8))"
         let empty = "lva:witness-\(UUID().uuidString.prefix(8))"
-        defer {
-            ListeningStore.forgetBackups(where: { $0 == album })
-            FreeCatalogProvider._forgetMigrated(album)
-            FreeCatalogProvider._forgetMigrated(empty)
-        }
         ListeningStore.store(album, entry: [120, 1_700_000_000_000, 3600])
         var asked = 0
         await FreeCatalogProvider.migrateAlbumPositionToSong(albumId: album) { _ in

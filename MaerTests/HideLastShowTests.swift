@@ -125,20 +125,56 @@ struct HideLastShowTests {
         #expect(try await bench.rows() == [])
     }
 
-    /// Only the person's hide may empty; the pass keeps the refused remove.
-    @Test("the hide calls the write that may empty, the mirror pass the one that may not", .needsTheSources)
-    func theHideAndThePassTakeTheirOwnWrite() throws {
-        let client = try FetchAnswerTests.squeezedSource("Sources/Networking/PinchflatClient.swift")
-        let hide = try #require(functionBody(of: "static func hide(feedURL: String, title: String? = nil) {", in: client))
-        #expect(hide.contains("PodcastSubscriptions.shared.hideMirrored(feedURL: feedURL)"), "the hide does not take the write that may empty")
-        #expect(!hide.contains("removeMirrored"), "the hide still takes the refused remove")
-        #expect(client.contains("for feedURL in diff.toUnsubscribe {"))
-        #expect(client.components(separatedBy: "hideMirrored(").count == 2, "another path in the client takes the write that may empty")
-        let subs = try FetchAnswerTests.squeezedSource("Sources/Providers/PodcastSubscriptions.swift")
-        let mirrored = try #require(functionBody(of: "func hideMirrored(feedURL: String) {", in: subs))
-        #expect(mirrored.contains("save(emptying: .allowed)"))
-        let removed = try #require(functionBody(of: "func removeMirrored(feedURL: String) {", in: subs))
-        #expect(!removed.contains(".allowed"), "the pass's remove may empty")
+    /// The gesture on the tile, over the one mirrored show. The pass that
+    /// removes keeps the refused write (case 2).
+    @Test("6: the hide of the tile takes the write that may empty", .ownStores)
+    func theTileHidesTheOnlyShow() async throws {
+        try await OwnPodcastStore.run { subs in
+            let feed = "https://mirror.example/only.xml"
+            subs._testFeedFetcher = { _ in .show(OwnPodcastStore.show(feed)) }
+            let subscribed = await subs.subscribe(urlString: feed, notesCloud: false)
+            try #require(subscribed)
+            subs.setOrigin("pinchflat:mirror.example", forFeedURL: feed)
+            await subs.awaitPendingWrites()
+            let before = await subs._testRowCounts()
+            try #require(before?.shows == 1, "the precondition: the show stands in the rows")
+            PinchflatSync.hide(feedURL: feed, title: "Only")
+            await subs.awaitPendingWrites()
+            let after = await subs._testRowCounts()
+            #expect(subs.shows.isEmpty && after?.shows == 0, "the empty list was refused, the row stayed")
+            #expect(PinchflatSync.hiddenFeeds() == [feed], "the next pass would bring it back")
+        }
+    }
+
+    /// The pass itself, against a server whose list names only a hidden
+    /// channel: a wrong list may not take the person's last show for good.
+    @Test("7: a mirror pass whose list no longer names the only show leaves its row", .ownStores)
+    func thePassLeavesTheRowOfTheOnlyShow() async throws {
+        let hidden = "https://mirror.example/hidden.xml"
+        let server = try await LoopbackServer.start { request in
+            guard request.path == "/sources/opml" else { return .answer(.status(404)) }
+            return .answer(.file(Data(#"""
+                <?xml version="1.0"?><opml version="2.0"><body><outline type="rss" text="Hidden" xmlUrl="\#(hidden)"/></body></opml>
+                """#.utf8), type: "text/xml"))
+        }
+        defer { server.stop() }
+        try await OwnPodcastStore.run { subs in
+            AppStorageKeys.set(true, for: AppStorageKeys.pinchflatEnabled)
+            PinchflatClient.setServer(url: server.url(), routeToken: nil, user: nil, password: nil)
+            let feed = "https://mirror.example/only.xml"
+            subs._testFeedFetcher = { _ in .show(OwnPodcastStore.show(feed)) }
+            let subscribed = await subs.subscribe(urlString: feed, notesCloud: false)
+            try #require(subscribed)
+            subs.setOrigin(PinchflatMirror.originTag(host: "127.0.0.1"), forFeedURL: feed)
+            PinchflatSync.hide(feedURL: hidden)
+            await subs.awaitPendingWrites()
+            try await PinchflatSync.mirror()
+            await subs.awaitPendingWrites()
+            try #require(server.requests.map(\.path) == ["/sources/opml"], "the precondition: the pass asked the server")
+            #expect(subs.shows.isEmpty, "the precondition: the pass took the show from the group")
+            let after = await subs._testRowCounts()
+            #expect(after?.shows == 1, "the pass emptied the rows")
+        }
     }
 }
 #endif

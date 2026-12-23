@@ -64,15 +64,5 @@ struct MaerSyncSecretTests {
         let head = try MaerSyncFrame.unpack(frame).head
         #expect((head["headers"] as? [String: String])?["Authorization"] == "Bearer sync-value-7")
     }
-
-    @Test("the socket builds its first frame from the one header door", .needsTheSources)
-    func theSocketUsesTheHeaderDoor() throws {
-        let file = try #require(ProjectFileIntegrityTests.sourceFiles().first { $0.lastPathComponent == "MaerSyncClient.swift" })
-        let text = try SourceTree.text(file)
-        // The last one is the door's; the first is the protocol's.
-        let open = try #require(text.range(of: "    func open(access: MaerSyncAccess,", options: .backwards))
-        let socket = text[open.lowerBound...].prefix(2_000)
-        #expect(socket.contains("headers: MaerSyncHeaders.authorization(access)"), "the socket's header comes from elsewhere")
-    }
 }
 #endif

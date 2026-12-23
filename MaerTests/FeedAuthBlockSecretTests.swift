@@ -60,17 +60,10 @@ struct FeedAuthBlockSecretTests {
         #expect(written == ["hoerer\nfa-pw-7"], "the live line: \(written)")
     }
 
-    @Test("applying a block lays the plain line into the keychain")
+    @Test("applying a block lays the plain line into the keychain", .ownStores)
     func anAppliedBlockIsPlainInTheKeychain() {
-        let feedKey = "feed-c-\(UUID().uuidString.prefix(8))"
-        let suite = "FeedAuthBlockSecretTests-\(UUID().uuidString)"
-        let defaults = UserDefaults(suiteName: suite)!
-        defer {
-            KeychainStore.delete(forKey: "feedAuth.\(feedKey)")
-            defaults.removePersistentDomain(forName: suite)
-        }
-        PodcastFeedAuth.apply([feedKey: entry], mine: [:], defaults: defaults)
-        #expect(KeychainStore.load(forKey: "feedAuth.\(feedKey)")?.reveal() == "hoerer\nfa-pw-7")
+        PodcastFeedAuth.apply(["feed-c": entry], mine: [:])
+        #expect(KeychainStore.load(forKey: "feedAuth.feed-c")?.reveal() == "hoerer\nfa-pw-7")
     }
 
     @Test("a block goes there and back with the same password")

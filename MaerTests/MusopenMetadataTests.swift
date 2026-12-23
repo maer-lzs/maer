@@ -19,8 +19,9 @@ struct MusopenMetadataTests {
     private func items() throws -> [String: LibraryItem] {
         let page = try MusopenCatalog.page(from: CorpusFixture.data("musopen_composers", ext: "json",
                                                                    subdirectory: "ServerAnswers/commons"))
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("musopen-\(UUID().uuidString)")
-        let provider = FreeCatalogProvider(ablage: Ablage(directory: directory))
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let provider = FreeCatalogProvider(ablage: Ablage(directory: own.url))
         var out: [String: LibraryItem] = [:]
         for recording in page.recordings {
             if let item = provider.remember(recording: recording) { out[String(recording.pageId)] = item }
@@ -69,7 +70,9 @@ struct MusopenMetadataTests {
 
     @Test("the cover and the player name the composer the tile names")
     func sameEverywhere() throws {
-        for item in try items().values {
+        let all = try items()
+        #expect(all.count == 5, "the fixture read \(all.count) recordings")
+        for item in all.values {
             let title = item.title
             let lines = MusopenCoverArt.lines(title: title, composer: item.author)
             #expect(lines.composer == item.author, "\(item.id): cover \(lines.composer ?? "-") against tile \(item.author ?? "-")")

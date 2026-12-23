@@ -131,23 +131,61 @@ struct AntennaPodDatabaseTests {
         #expect(PodcastImport.readAntennaPodDatabase(at: url) == nil, "the feeds came without their episodes")
     }
 
-    @Test("Fence: every way out of the AntennaPod reader that reads nothing leaves a log line", .needsTheSources)
-    func everyFailureSays() throws {
-        let code = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/PodcastImport.swift"), encoding: .utf8))
-        let start = try #require(code.range(of: "nonisolated static func readAntennaPodDatabase("))
-        let end = try #require(code.range(of: "nonisolated static func readAppleLibrary(", range: start.upperBound..<code.endIndex))
-        let body = String(code[start.upperBound..<end.lowerBound])
-        // Each way out says why itself, or comes from `readAll`, which does.
-        var from = body.startIndex
-        var ways = 0
-        while let out = body.range(of: "return nil", range: from..<body.endIndex) {
-            ways += 1
-            let before = body[(body.index(out.lowerBound, offsetBy: -260, limitedBy: body.startIndex) ?? body.startIndex)..<out.lowerBound]
-            #expect(before.contains("ANTENNAPOD") || before.contains("readAll("), "a way out without a line")
-            from = out.upperBound
+    /// The files an import reads nothing from, each with the word its line
+    /// names the reason by.
+    nonisolated enum Unreadable: CaseIterable, Sendable {
+        case noFile, noDatabase, noFeeds, feeds, episodes, media, brokenOff
+
+        var reason: String {
+            switch self {
+            case .noFile: "does not open"
+            case .noDatabase, .noFeeds: "no table Feeds"
+            case .feeds: "table Feeds does not read"
+            case .episodes: "table FeedItems does not read"
+            case .media: "table FeedMedia does not read"
+            case .brokenOff: "table Feeds broke off after"
+            }
         }
-        #expect(ways >= 5, "the ways out counted: \(ways)")
-        #expect(code.contains("ANTENNAPOD import: table \\(table, privacy: .public) does not read"))
+
+        @MainActor func file() throws -> URL {
+            let items = "CREATE TABLE FeedItems (id INTEGER, feed INTEGER, title TEXT, link TEXT, read INTEGER);"
+            let media = "CREATE TABLE FeedMedia (feeditem INTEGER, duration INTEGER, position INTEGER, download_url TEXT);"
+            let feeds = "CREATE TABLE Feeds (id INTEGER, title TEXT, download_url TEXT, state INTEGER);"
+            let gone = FileManager.default.temporaryDirectory.appendingPathComponent("antennapod-gone-\(UUID().uuidString).db")
+            switch self {
+            case .noFile: return gone
+            case .noDatabase:
+                try Data(repeating: 0x61, count: 8_192).write(to: gone)
+                return gone
+            case .noFeeds: return try AntennaPodNumberTests.file("CREATE TABLE Other (id INTEGER);")
+            case .feeds: return try AntennaPodNumberTests.file("CREATE TABLE Feeds (id INTEGER, download_url TEXT);" + items + media)
+            case .episodes:
+                return try AntennaPodNumberTests.file(feeds + "CREATE TABLE FeedItems (id INTEGER, feed INTEGER, link TEXT, read INTEGER);" + media)
+            case .media:
+                return try AntennaPodNumberTests.file(feeds + items + "CREATE TABLE FeedMedia (feeditem INTEGER, position INTEGER, download_url TEXT);")
+            case .brokenOff:
+                // The feeds fill the last pages of the file; the last one is
+                // wiped, so the read begins and cannot end.
+                let url = try AntennaPodNumberTests.file(items + media + feeds + """
+                    WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
+                    INSERT INTO Feeds SELECT i, 'Show ' || i, 'https://example.org/a-long-enough-address/' || i, 0 FROM n;
+                    """)
+                var bytes = try Data(contentsOf: url)
+                bytes.replaceSubrange((bytes.count - 4_096)..., with: Data(count: 4_096))
+                try bytes.write(to: url)
+                return url
+            }
+        }
+    }
+
+    @Test("every file the import reads nothing from gives no library and one line that names the reason", arguments: Unreadable.allCases)
+    func everyFailureSays(_ kind: Unreadable) throws {
+        let url = try kind.file()
+        defer { try? FileManager.default.removeItem(at: url) }
+        var said: [String] = []
+        #expect(PodcastImport.readAntennaPodDatabase(at: url, say: { said.append($0) }) == nil)
+        #expect(said.count == 1 && said.first?.hasPrefix("ANTENNAPOD import: ") == true
+                && said.first?.contains(kind.reason) == true, "\(kind): \(said)")
     }
 }
 #endif

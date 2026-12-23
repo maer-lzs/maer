@@ -239,11 +239,12 @@ struct PodcastSectionsTests {
     func capsuleIdsMatchThroughTheRealChain() {
         var mirrored = show("m1", episodes: [episode("rss:m1:e1", pubDate: 100)])
         mirrored.origin = "pinchflat:tube.example"
-        // The host set and the tile's item id both come from the SAME
-        // episodes array. The guid IS the LibraryItem id.
-        let guids = Set(mirrored.episodes.map(\.guid))
+        let plain = show("p1", episodes: [episode("rss:p1:e1", pubDate: 100)])
+        // The set the capsules ask holds the id of the mirrored show's tile
+        // and none of a show from the person's own feeds.
+        let guids = PodcastSubscriptions.mirroredGuids([mirrored, plain])
         let item = podcastLibraryItem(show: mirrored, episode: mirrored.episodes[0])
-        #expect(guids.contains(item.id))
+        #expect(guids == [item.id])
     }
 
     @Test("compute derives unplayedCount from the play-state snapshot")

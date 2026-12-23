@@ -12,8 +12,9 @@ import Foundation
 /// that only records what it is told proves the runner talks to nothing
 /// else: stands come in through `stands`, what moved goes out through
 /// `write` (upserts and the entries that left the travel set), a delivery
-/// wakes the runner through `onChange`. And the key-value store is the one
-/// place that names the blob: the runner's file does not.
+/// wakes the runner through `onChange`. That the runner's file names no
+/// store is held by a fence of `tools/fences`.
+@Suite(.ownStores)
 struct StandCarrierTests {
     @MainActor
     final class RecordingCarrier: StandCarrier {
@@ -54,14 +55,9 @@ struct StandCarrierTests {
 
     @Test("the runner reads and writes only through the carrier: a newer foreign stand arrives, a newer own stand goes out, a tombstone is a write") @MainActor
     func runnerTalksOnlyToTheCarrier() {
-        // The runner is silent without the switch, so the switch is SET here
-        // and put back afterwards. Reading it and returning would be a case
-        // that passes without measuring, and a process-wide default is not
-        // this case's to assume.
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
+        #expect(AppStorageKeys.syncAcrossDevicesEnabled, "the precondition: the runner is silent without the switch")
         let carrier = RecordingCarrier()
-        let sync = PodcastCloudSync(carrier: carrier)
+        let sync = PodcastCloudSync(carrier: carrier, defaults: AppStorageKeys.store)
         let id = "rss:standcarrier:\(UUID().uuidString)"
         defer { ListeningStore.clearBackup(id) }
 
@@ -96,10 +92,8 @@ struct StandCarrierTests {
 
     @Test("a send of a stand taken under the account before writes nothing: no zero over the new account's stand") @MainActor
     func aSendOfTheAccountBeforeWritesNothing() {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let carrier = RecordingCarrier()
-        let sync = PodcastCloudSync(carrier: carrier)
+        let sync = PodcastCloudSync(carrier: carrier, defaults: AppStorageKeys.store)
         let id = "rss:standcarrier:\(UUID().uuidString)"
         defer { ListeningStore.clearBackup(id) }
         // The new account's pot holds the episode, this stock not (yet).
@@ -111,18 +105,45 @@ struct StandCarrierTests {
         #expect(carrier.writes.count == 1, "the precondition: a send of this epoch writes, here the explicit zero")
     }
 
-    @Test("the player hands its epoch to the send of the pot", .needsTheSources)
-    func thePlayerHandsItsEpoch() throws {
-        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"))
-        #expect(text.contains("PodcastCloudSync.shared.sendState(changedId: item.id, deliberate: deliberate, epoch: standEpoch)"))
+    /// The player sends through the app's runner, whose stock is the app's
+    /// own; the player loads in the settings of the case. So the two epochs
+    /// are set against each other: the same number sends, another one, a
+    /// playback of the account before, does not. The runner says a send in
+    /// `lastSendAtMs`. Neither stock nor pot holds the episode, so the send
+    /// that goes writes nothing.
+    @Test("the player hands its epoch to the send of the pot: a playback of another account sends nothing") @MainActor
+    func thePlayerHandsItsEpoch() async throws {
+        func raiseTheEpoch() { ListeningStore.replaceForNewOwner(with: nil, where: { _ in false }) }
+        func player() async -> PlayerViewModel {
+            let id = "rss:playerepoch:\(UUID().uuidString)"
+            let track = ABSAudioTrack(index: 0, startOffset: 0, duration: 600, contentUrl: "t.mp3", metadata: nil)
+            let detail = LibraryItemDetail(id: id, media: LibraryItemMedia(metadata: nil, duration: 600, chapters: nil, tracks: [track]),
+                                           userMediaProgress: nil)
+            let player = PlayerViewModel(provider: FailedLoadTests.DeadAddressProvider(), stats: OwnStats.make())
+            await player.load(item: detail)
+            return player
+        }
+        let appsEpoch = ListeningStore.ownerEpoch(in: .standard)
+        while ListeningStore.ownerEpoch() < appsEpoch { raiseTheEpoch() }
+        let ofThisAccount = await player()
+        raiseTheEpoch()
+        let ofAnother = await player()
+        // From here no wait: another case's player cannot send in between.
+        let runner = PodcastCloudSync.shared
+        try #require(ofThisAccount.item != nil && ofAnother.item != nil, "the precondition: both players hold an episode")
+        try #require(ofThisAccount.standEpoch == ListeningStore.ownerEpoch(in: .standard)
+                     && ofAnother.standEpoch != ofThisAccount.standEpoch, "the precondition: one epoch is the runner's, one is not")
+        let before = runner.lastSendAtMs
+        ofAnother.sendStateToPot(deliberate: true)
+        #expect(runner.lastSendAtMs == before, "a playback of another account sent")
+        ofThisAccount.sendStateToPot(deliberate: true)
+        #expect(runner.lastSendAtMs > before, "the player of this account did not send")
     }
 
     @Test("the send gate sits in the runner: within the carrier's cadence the tick does not send, an occasion always does") @MainActor
     func theSendGateIsTheRunners() {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let carrier = RecordingCarrier()
-        let sync = PodcastCloudSync(carrier: carrier)
+        let sync = PodcastCloudSync(carrier: carrier, defaults: AppStorageKeys.store)
         let id = "rss:sendgate:\(UUID().uuidString)"
         defer { ListeningStore.clearBackup(id) }
         let future = Date().timeIntervalSince1970 * 1000 + 60_000
@@ -142,19 +163,9 @@ struct StandCarrierTests {
         #expect(carrier.writes.count == 3, "the cadence is due again")
     }
 
-    @Test("the fence: only the key carrier names the store and the blob", .needsTheSources) @MainActor
-    func onlyTheCarrierNamesTheStore() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let runner = try String(contentsOf: root.appendingPathComponent("Sources/Networking/PodcastCloudSync.swift"), encoding: .utf8)
-        let code = runner.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }.joined(separator: "\n")
-        for word in ["NSUbiquitousKeyValueStore", "UserChoiceCloudStore", "CloudKeyValue", "store.set(", "store.dictionary(", "store.synchronize(", "podcastProgress", "blobKey"] {
-            #expect(!code.contains(word), "the runner names the store: \(word)")
-        }
-        #expect(KeyValueStandCarrier.blobKey == "podcastProgress")
-    }
-
     @Test("the key carrier: one blob, insert and remove, only entries with a moment") @MainActor
     func keyValueCarrierHoldsOneBlob() {
+        #expect(KeyValueStandCarrier.blobKey == "podcastProgress", "every build before reads this key")
         let store = InMemoryCloudStore()
         let carrier = KeyValueStandCarrier(cloud: store, spacingSeconds: 0)
         #expect(carrier.name == "kvs")
@@ -176,16 +187,36 @@ struct StandCarrierTests {
     }
 
     @Test("the trailing write: within the span the second waits and carries the stand of the first along") @MainActor
-    func trailingWriteKeepsTheQueuedState() async throws {
+    func trailingWriteKeepsTheQueuedState() async {
         let store = InMemoryCloudStore()
-        let carrier = KeyValueStandCarrier(cloud: store, spacingSeconds: 0.2)
+        let spacing = 0.5
+        let carrier = KeyValueStandCarrier(cloud: store, spacingSeconds: spacing)
         carrier.write(upserts: ["a": [1, 2]], removing: [], by: "first")
+        let first = Date()
         #expect(carrier.stands()["a"] == [1, 2], "the first write goes at once")
         carrier.write(upserts: ["b": [3, 4]], removing: [], by: "second")
         carrier.write(upserts: ["c": [5, 6]], removing: ["a"], by: "third")
-        #expect(carrier.stands().keys.sorted() == ["a"], "within the spacing nothing landed yet")
-        try await Task.sleep(for: .milliseconds(400))
+        // Said by the moment of the landing, not by a look in between, so a
+        // slow machine changes nothing.
+        await eventually("the trailing write landed") { carrier.stands()["c"] != nil }
+        #expect(Date().timeIntervalSince(first) >= spacing * 0.9, "the trailing write did not wait for the spacing")
         #expect(carrier.stands().keys.sorted() == ["b", "c"], "one trailing write carries both, and the removal")
+    }
+
+    @Test("the trailing write: a stopped carrier writes nothing more") @MainActor
+    func aStoppedCarrierDropsTheTrailingWrite() async throws {
+        let store = InMemoryCloudStore()
+        let carrier = KeyValueStandCarrier(cloud: store, spacingSeconds: 0.1)
+        carrier.write(upserts: ["a": [1, 2]], removing: [], by: "first")
+        carrier.write(upserts: ["b": [3, 4]], removing: [], by: "second")
+        try #require(carrier.stands().keys.sorted() == ["a"], "the precondition: the second write waits")
+        carrier.stop()
+        // The same wait of a second carrier that runs on says when it is over.
+        let running = KeyValueStandCarrier(cloud: InMemoryCloudStore(), spacingSeconds: 0.1)
+        running.write(upserts: ["a": [1, 2]], removing: [], by: "first")
+        running.write(upserts: ["b": [3, 4]], removing: [], by: "second")
+        await eventually("the wait of the same length is over") { running.stands()["b"] != nil }
+        #expect(carrier.stands().keys.sorted() == ["a"], "a stopped carrier wrote")
     }
 }
 #endif

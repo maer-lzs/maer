@@ -390,8 +390,8 @@ struct DownloadManagerRowsTests {
         let kept = DownloadManager.readSessionCovers(from: Ablage(directory: home.directory)).values.flatMap { $0 }
         #expect(kept.count == Self.signedCovers.count)
         for url in Self.signedCovers {
-            let name = ImageCache.shared.testKey(for: url)
-            #expect(kept.contains { ImageCache.shared.testKey(for: $0) == name }, "no kept address names \(name)")
+            let name = ImageCache.fileKey(for: url)
+            #expect(kept.contains { ImageCache.fileKey(for: $0) == name }, "no kept address names \(name)")
         }
     }
 
@@ -406,8 +406,8 @@ struct DownloadManagerRowsTests {
         _ = home.manager()
         #expect(try Self.signInParts(in: home.directory).isEmpty, "the start left the sign-in parts on the disk")
         let kept = DownloadManager.readSessionCovers(from: Ablage(directory: home.directory))["li_1"] ?? []
-        #expect(Set(kept.map { ImageCache.shared.testKey(for: $0) })
-                == Set(Self.signedCovers.map { ImageCache.shared.testKey(for: $0) }))
+        #expect(Set(kept.map { ImageCache.fileKey(for: $0) })
+                == Set(Self.signedCovers.map { ImageCache.fileKey(for: $0) }))
     }
 }
 #endif

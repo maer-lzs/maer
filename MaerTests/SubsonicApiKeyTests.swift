@@ -12,6 +12,7 @@ import Foundation
 /// the server and over https, the client signs in with the key alone and
 /// never sends the password; empty, everything stays as it was.
 @MainActor
+@Suite(.ownStores)
 struct SubsonicApiKeyTests {
     @Test("the key alone only where it is filled, offered and may travel; empty, the token")
     func theModeWithTheField() {
@@ -63,19 +64,39 @@ struct SubsonicApiKeyTests {
         #expect(done.key == "already" && done.password == "other", "a key typed already was replaced")
     }
 
-    @Test("the form has the field and no switch, the key lies in the keychain without sync and follows the password", .needsTheSources)
+    @Test("a stored key signs in with the stored client, and goes with its server when the address becomes another one")
     func theFormAndTheStore() throws {
-        let form = try FetchAnswerTests.squeezedSource("Sources/Views/SubsonicSourceView.swift")
-        #expect(form.contains("id: \"subsonic-api-key\""), "the form has no key field")
-        #expect(!form.contains("Sign in with an API key"), "the switch of the password field as key is still there")
-        #expect(form.contains("SubsonicProvider.apiKeyAfterAddress("), "the key does not follow the password at a switch")
-        let keys = try FetchAnswerTests.squeezedSource("Sources/Networking/KeychainStore.swift")
-        #expect(keys.contains("KeychainStore.save(value, forKey: KeychainKey.subsonicApiKey)"),
-                "the key is not stored like the password")
-        let provider = try FetchAnswerTests.squeezedSource("Sources/Providers/SubsonicProvider.swift")
-        #expect(provider.contains("apiKey: AppStorageKeys.subsonicStoredApiKey"), "the stored client does not get the key")
-        let app = try FetchAnswerTests.squeezedSource("Sources/MaerApp.swift")
-        #expect(app.contains("SubsonicApiKeyMove.run()"), "the step of the update does not run at the start")
+        AppStorageKeys.subsonicServerURLValue = "https://a.example/sub"
+        AppStorageKeys.subsonicUsernameValue = "hoerer"
+        #expect(AppStorageKeys.setSubsonicPassword("geheim-42") && AppStorageKeys.setSubsonicApiKey("schluessel-7"))
+        #expect(AppStorageKeys.subsonicStoredPassword?.reveal() == "geheim-42", "the key took the place of the password")
+        SubsonicClient.noteKeyOffered(server: "a.example/sub")
+        let signed = try #require(SubsonicProvider.storedClient()).mediaURL("stream", ["id": "x"])
+        #expect(SubsonicSignInTests.value("apiKey", in: signed) == "schluessel-7", "the stored client does not get the key")
+
+        #expect(SubsonicProvider.apiKeyAfterAddress("https://a.example/sub", typed: "schluessel-7") == "schluessel-7")
+        #expect(AppStorageKeys.subsonicStoredApiKey?.reveal() == "schluessel-7", "the same address forgot the key")
+        #expect(SubsonicProvider.apiKeyAfterAddress("https://b.example/sub", typed: "schluessel-7") == "",
+                "the key of one server stands in the field of the next")
+        #expect(AppStorageKeys.subsonicStoredApiKey == nil, "the key of the server before stays on the device")
+    }
+
+    @Test("the start moves a key kept as the password to its own place, once, and waits while the keychain is locked")
+    func theStepOfTheUpdateRunsOnce() throws {
+        let keychain = try #require(OwnStores.current).keychain
+        AppStorageKeys.subsonicServerURLValue = "https://a.example/sub"
+        SubsonicClient.persistSignIn(.apiKey, server: "a.example/sub")
+        #expect(AppStorageKeys.setSubsonicPassword("feldwert-9"))
+        keychain.lock()
+        SubsonicApiKeyMove.run()
+        keychain.lock(false)
+        #expect(AppStorageKeys.subsonicStoredPassword?.reveal() == "feldwert-9" && AppStorageKeys.subsonicStoredApiKey == nil)
+        SubsonicApiKeyMove.run()
+        #expect(AppStorageKeys.subsonicStoredApiKey?.reveal() == "feldwert-9", "a start before the first unlock used the step up")
+        #expect(AppStorageKeys.subsonicStoredPassword?.reveal() ?? "" == "", "the key still stands in the password field")
+        #expect(AppStorageKeys.setSubsonicPassword("geheim-42") && AppStorageKeys.setSubsonicApiKey(""))
+        SubsonicApiKeyMove.run()
+        #expect(AppStorageKeys.subsonicStoredPassword?.reveal() == "geheim-42", "the step ran a second time")
     }
 }
 #endif

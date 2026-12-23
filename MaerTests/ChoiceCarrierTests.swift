@@ -167,25 +167,5 @@ struct ChoiceCarrierTests {
         carrier.onChange?()
         #expect(defaults.string(forKey: "librarySortOption") == "title")
     }
-
-    /// The seam's fence: the runner holds every rule and no store
-    /// primitive. What it may still say is the protocol's name in its
-    /// `init`, which turns a witness's dictionary fake into the key-value
-    /// carrier.
-    @Test("the fence: the runner names no store primitive", .needsTheSources) @MainActor
-    func onlyTheCarrierNamesTheStore() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let runner = try String(contentsOf: root.appendingPathComponent("Sources/Networking/UserChoiceCloudSync.swift"),
-                                encoding: .utf8)
-        let code = runner.split(separator: "\n")
-            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-            .joined(separator: "\n")
-        for word in ["NSUbiquitousKeyValueStore", "didChangeExternallyNotification", "CloudQuotaWatch",
-                     "cloud.dictionary(", "cloud.set(", "cloud.array(", "cloud.synchronize(", "\"userChoices\""] {
-            #expect(!code.contains(word), "the runner names the store: \(word)")
-        }
-        // The detector sees a real primitive.
-        #expect("let blob = cloud.dictionary(forKey: k)".contains("cloud.dictionary("))
-    }
 }
 #endif

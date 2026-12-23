@@ -12,14 +12,6 @@ import Testing
 /// type, `TurnLine`: counted places, the waiting in the order they came,
 /// a jump by key, a waiter that gives up, and the line let go at a stop.
 struct TurnLineTests {
-    @Test("neither the planner nor the gate keeps a line of its own", .needsTheSources)
-    func oneLine() throws {
-        let planner = SyncContractFenceTests.stripped(try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/StreamPlanner.swift")))
-        let gate = SyncContractFenceTests.stripped(try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/SizingGate.swift")))
-        #expect(!planner.contains("private var turns:"), "the planner keeps its own line")
-        #expect(!gate.contains("private var waiting:"), "the gate keeps its own line")
-    }
-
     @Test("places: at most the width, the waiting in the order they came, a freed place handed over")
     func thePlaces() {
         var line = TurnLine<Int, String>(width: 2)

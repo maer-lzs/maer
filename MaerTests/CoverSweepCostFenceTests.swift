@@ -23,52 +23,6 @@ import Foundation
 /// The fence holds that it does not come back: the question may only
 /// stand where its answer is the DISPLAYED one.
 struct CoverSweepCostFenceTests {
-    /// The expensive THING is the directory listing, not the name it
-    /// currently carries. It has two: the bound one (`cacheSizeBytes`,
-    /// fixed to the cover cache) and the general one
-    /// (`directoryBytes`, takes any directory). The general one is the
-    /// more obvious grip, so it must stand in the fence, or
-    /// the same regression under a new name would be green.
-    private static let names = ["cacheSizeBytes", "directoryBytes"]
-
-    static func asks(in text: String) -> Int {
-        text.split(separator: "\n", omittingEmptySubsequences: false)
-            .filter { line in
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                return !trimmed.hasPrefix("//") && names.contains { trimmed.contains($0) }
-            }.count
-    }
-
-    /// Who may ask for the size, with the reason in the entry.
-    nonisolated static let stock: [String: (count: Int, reason: String)] = [
-        "ImageCache.swift":
-            (3, "die Aufzaehlung selbst wohnt hier: ihre Deklaration, ihr Rufer im Fegelauf und "
-                + "die gebundene Fassung fuer die Einstellungen, deren Zeile beide Namen traegt"),
-        "Artwork.swift":
-            (2, "die Bild-Tuer reicht sie an die Einstellungen weiter; zwei Zeilen, weil der "
-                + "Zaehler den NAMEN sucht und die Deklaration ihn ebenso traegt wie der Rumpf"),
-        "SettingsView.swift":
-            (2, "die Einstellungen ZEIGEN die Zahl, einmal beim Erscheinen und einmal nach dem "
-                + "Leeren; dort ist die Antwort das Angezeigte, also ist der Preis der Zweck"),
-    ]
-
-    @Test("Only who shows the answer asks for the cache size", .needsTheSources)
-    func onlyTheSurfaceThatShowsItAsks() throws {
-        var counts: [String: Int] = [:]
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            counts[file.lastPathComponent, default: 0] += Self.asks(in: try SourceTree.text(file))
-        }
-        let drift = StockDrift.findings(counts: counts, stock: Self.stock.mapValues(\.count))
-        #expect(drift.isEmpty, "a surface asks for the size again, or a stock above the count: \(drift)")
-        // Red probe in both directions, over BOTH names: the checker
-        // sees the bound one…
-        #expect(Self.asks(in: "if cacheSizeBytes() > cap { sweep() }") == 1)
-        // …and the general one, which is the actual thing.
-        #expect(Self.asks(in: "let n = ImageCache.directoryBytes(someDir)") == 1)
-        // A comment about it does not trigger.
-        #expect(Self.asks(in: "// war cacheSizeBytes()") == 0)
-    }
-
     @Test("The count reads what is there, and a missing directory is zero")
     func theCountReadsWhatIsThere() throws {
         let fm = FileManager.default

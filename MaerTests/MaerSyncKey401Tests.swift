@@ -44,7 +44,7 @@ struct MaerSyncKey401Tests {
         #expect(failure(MaerSyncReply(status: 426)) == .serviceIsOlder, "426 stays older")
     }
 
-    @Test("a sign-in at an older service says it is older; at a login in front it says the status")
+    @Test("a sign-in at an older service says it is older; at a login in front it says the status", .ownStores)
     @MainActor
     func theSignIn() async throws {
         for (headers, body, expected) in [
@@ -52,8 +52,6 @@ struct MaerSyncKey401Tests {
             (["WWW-Authenticate": "Basic realm=\"proxy\""], html, .answeredWithError(status: 401)),
         ] {
             let base = URL(string: "https://\(UUID().uuidString.lowercased()).test")!
-            let account = try #require(ServiceKeyPin.account(for: base))
-            defer { KeychainStore.delete(forKey: account) }
             let service = MaerSyncTunnelTests.FakeService()
             await service.set(keyUnauthorized: (headers, body))
             let door = MaerSyncHTTP(tunnels: MaerSyncTunnels { try await service.answer($0) }) { try await service.answer($0) }

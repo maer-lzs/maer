@@ -57,7 +57,7 @@ struct PlayerView: View {
     @Environment(\.colorScheme) private var colorScheme
     /// The ground's colour: in the dark appearance the cover's own average,
     /// in the light one lifted to show its tone (`PlayerGround`).
-    private var groundColor: Color { colorScheme == .dark ? colorLoader.accent : Self.lifted(colorLoader.accent) }
+    private var groundColor: Color { Self.groundColour(colorLoader.accent, dark: colorScheme == .dark) }
     /// The controls' colour: white, or the colour of what plays in its dark
     /// tone as the view's variant takes it against the ground
     /// (`SurfaceTint.playerTone`).
@@ -105,7 +105,7 @@ struct PlayerView: View {
             RoundedRectangle(cornerRadius: cornerRadius, style: .continuous)
                 .fill(Self.ground(groundColor, blackAt: Self.groundBlack(dark: colorScheme == .dark)))
                 // At rest almost opaque, fading out quickly while dragging → glass dominates.
-                .opacity(max(0.0, Self.groundOpacity - Double(dragProgress) * Self.groundOpacity))
+                .opacity(Self.groundFade(dragProgress: dragProgress))
                 // Beside a side column the content keeps to the free area,
                 // the ground still reaches every edge.
                 .ignoresSafeArea()
@@ -517,7 +517,7 @@ struct PlayerView: View {
             if let subtitle = chapterSubtitle {
                 // A fallback book's line names its part: it opens the
                 // parts. Any other line leads to its source.
-                if viewModel.chaptersAreFallback && hasChapterEntry {
+                if PlayerHeaderRule.subtitleOpensParts(isFallback: viewModel.chaptersAreFallback, hasParts: hasChapterEntry) {
                     partsLine {
                         Text(subtitle)
                             .font(.subheadline)
@@ -535,7 +535,7 @@ struct PlayerView: View {
             }
             // "N of M" only for REAL chapters. A fallback marker already carries
             // its position in the line above. It opens the chapters.
-            if !viewModel.chaptersAreFallback, !viewModel.chapters.isEmpty {
+            if PlayerHeaderRule.showsCounter(isFallback: viewModel.chaptersAreFallback, hasParts: hasChapterEntry) {
                 partsLine {
                     Text(chapterCounterText)
                         .font(.caption)
@@ -550,10 +550,10 @@ struct PlayerView: View {
                 // At the accessibility sizes the line keeps only the time
                 // left in the part, in one line; VoiceOver still hears all of it.
                 // With estimated durations no end of the whole is known.
-                let shortLine = isAccessibilitySize || viewModel.durationsEstimated
+                let shortLine = PlayerHeaderRule.keepsOnlyTimeLeft(accessibilitySize: isAccessibilitySize, durationsEstimated: viewModel.durationsEstimated)
                 PlaybackTimeReader(clock: viewModel.clock) { time in
                     let left = DurationText.remaining(minutes: chapterRemainingMinutes(chapter, at: time))
-                    let whole = viewModel.durationsEstimated ? Text(verbatim: left) : remainingLine(form, left: left, end: estimatedFinishTime(at: time))
+                    let whole = RemainingLine.whole(estimated: viewModel.durationsEstimated, left: Text(verbatim: left), line: remainingLine(form, left: left, end: estimatedFinishTime(at: time)))
                     (shortLine ? Text(verbatim: left) : whole)
                         .font(.caption2)
                         .foregroundStyle(.white.opacity(0.55))
@@ -889,8 +889,7 @@ struct PlayerView: View {
         // The gaps give way down to 12 where the column is narrower than the
         // row (the folded Duo beside the side column), so the row never
         // widens the column and moves it off its axis.
-        let maxGap: CGFloat = isAccessibilitySize ? 12 : 24
-        let gap = Spacer(minLength: 12).frame(maxWidth: maxGap)
+        let gap = Self.transportGap(tight: isAccessibilitySize)
         return HStack(spacing: 0) {
             // Previous chapter, or for songs the title way (see stepTitle).
             Button { viewModel.stepTitle(forward: false) } label: {
@@ -939,30 +938,30 @@ struct PlayerView: View {
     /// sleep timer and the menu. With the tabs at the side the sleep timer
     /// and the tools stand in the column.
     private var secondaryControls: some View {
-        HStack(spacing: 0) {
-            if !viewModel.isLiveStream {
-                // With the tools at the side the queue stands in the column.
-                if !viewModel.isMusicItem {
-                    SpeedMenu(viewModel: viewModel, valueOnly: toolsAsSymbols)
-                        .frame(maxWidth: .infinity)
-                } else if !toolsAtSide {
-                    queueControl
-                        .frame(maxWidth: .infinity)
-                }
-                if viewModel.isMusicItem {
-                    RepeatButton(iconOnly: toolsAsSymbols)
-                        .frame(maxWidth: .infinity)
-                }
+        let buttons = PlayerToolRule.rowButtons(isLiveStream: viewModel.isLiveStream, isMusic: viewModel.isMusicItem,
+                                                toolsAtSide: toolsAtSide)
+        return HStack(spacing: 0) {
+            if buttons.contains(.speed) {
+                SpeedMenu(viewModel: viewModel, valueOnly: toolsAsSymbols)
+                    .frame(maxWidth: .infinity)
             }
-            if !toolsAtSide {
+            if buttons.contains(.queue) {
+                queueControl
+                    .frame(maxWidth: .infinity)
+            }
+            if buttons.contains(.repeats) {
+                RepeatButton(iconOnly: toolsAsSymbols)
+                    .frame(maxWidth: .infinity)
+            }
+            if buttons.contains(.sleepTimer) {
                 SleepTimerMenu(viewModel: viewModel, columnCell: toolsAsSymbols, onPlayer: true)
                     .frame(maxWidth: .infinity)
             }
-            if !viewModel.isLiveStream {
+            if buttons.contains(.sound) {
                 EffectsButton(viewModel: viewModel, iconOnly: toolsAsSymbols)
                     .frame(maxWidth: .infinity)
             }
-            if !toolsAtSide {
+            if buttons.contains(.more) {
                 moreMenu
                     .frame(maxWidth: .infinity)
             }
@@ -1005,20 +1004,14 @@ struct PlayerView: View {
     /// take its spacing in the controls and leave the cover smaller.
     @ViewBuilder
     private var tertiaryControls: some View {
-        if !toolsAtSide || tools.contains(.source) {
+        // With the tabs at the side AirPlay stands in the player's own column
+        // (`sideColumn`); the source block is text (licence and link), a line
+        // of its own in both forms.
+        let parts = PlayerParts.foot(toolsAtSide: toolsAtSide, hasSource: tools.contains(.source))
+        if !parts.isEmpty {
             VStack(spacing: 18) {
-                // With the tabs at the side the glyph tools and AirPlay stand
-                // in the player's own column (`sideColumn`); the source line
-                // stays here, it is text.
-                if toolsAtSide {
-                    if tools.contains(.source) { catalogSourceControl }
-                } else {
-                    // The tools that were a row of their own stand in "…"
-                    // (`moreMenu`). The source block is text (licence and
-                    // link): its own line, as beside the side column.
-                    if tools.contains(.source) { catalogSourceControl }
-                    airPlayControl
-                }
+                if parts.contains(.source) { catalogSourceControl }
+                if parts.contains(.airPlay) { airPlayControl }
             }
             .padding(.top, 4)
         }
@@ -1047,28 +1040,29 @@ struct PlayerView: View {
 
     /// The tools of "…": the queue (for music it is a button of the row),
     /// then the rest of the glyph tools.
-    @ViewBuilder
     private var moreTools: some View {
-        if !viewModel.isMusicItem && tools.contains(.queue) { queueControl }
-        restOfTools
+        ForEach(PlayerToolRule.menuTools(isMusic: viewModel.isMusicItem, tools: tools), id: \.self) { control(for: $0) }
     }
 
     /// The tools that are one glyph each: in the side column the capsule's cells.
-    @ViewBuilder
     private var glyphTools: some View {
-        if tools.contains(.queue) { queueControl }
-        restOfTools
+        ForEach(PlayerToolRule.glyphTools(tools), id: \.self) { control(for: $0) }
     }
 
+    /// The control of a tool; the `switch` has no default, so a new tool
+    /// asks for its line here.
     @ViewBuilder
-    private var restOfTools: some View {
-        let tools = tools
-        if tools.contains(.bookmarks) { bookmarksControl }
-        if tools.contains(.lyrics) { lyricsControl }
-        if tools.contains(.transcript) { transcriptControl }
-        if tools.contains(.driveMode) { driveModeControl }
-        if tools.contains(.markFinished) { markFinishedControl }
-        if tools.contains(.playlist) { playlistControl }
+    private func control(for tool: PlayerToolRule.Tool) -> some View {
+        switch tool {
+        case .queue: queueControl
+        case .bookmarks: bookmarksControl
+        case .lyrics: lyricsControl
+        case .transcript: transcriptControl
+        case .driveMode: driveModeControl
+        case .markFinished: markFinishedControl
+        case .playlist: playlistControl
+        case .source: catalogSourceControl
+        }
     }
 
     /// The player is the surface with the strongest reason to put a running
@@ -1254,7 +1248,7 @@ struct PlayerView: View {
     /// The words of the lower progress question, for a conflict of the
     /// title on screen only; a conflict of another title shows nothing here.
     private var conflictWords: ServerConflictWords? {
-        guard viewModel.pendingServerConflict?.itemId == viewModel.item?.id,
+        guard ServerConflictWords.asks(conflictItemId: viewModel.pendingServerConflict?.itemId, shownItemId: viewModel.item?.id),
               let conflict = viewModel.pendingServerConflict else { return nil }
         return ServerConflictWords.of(saved: conflict.serverTime, current: conflict.localTime, clock: { ClockText.position($0) })
     }
@@ -1266,7 +1260,7 @@ extension PlayerView {
     /// upper part (`groundHold`) and only then runs into black. The sheet
     /// and its open corners both fill with it.
     static let groundHold: Double = 0.45
-    static let groundOpacity: Double = 0.95
+    nonisolated static let groundOpacity: Double = 0.95
 
     /// Red, green and blue of a colour, 0 to 1.
     static func components(_ color: UIColor) -> [Double] {
@@ -1281,6 +1275,21 @@ extension PlayerView {
         UIColor(accent).getRed(&r, green: &g, blue: &b, alpha: &a)
         let lifted = PlayerGround.lifted([r, g, b, a].map(Double.init))
         return Color(red: lifted[0], green: lifted[1], blue: lifted[2], opacity: lifted[3])
+    }
+
+    /// The gap between two controls of the transport row: 24, at the
+    /// accessibility sizes 12, and down to 12 where the column is narrow.
+    static func transportGap(tight: Bool) -> some View {
+        let maxGap: CGFloat = tight ? 12 : 24
+        return Spacer(minLength: 12).frame(maxWidth: maxGap)
+    }
+
+    /// The dark appearance keeps the cover's own colour, the light one lifts it.
+    static func groundColour(_ accent: Color, dark: Bool) -> Color { dark ? accent : lifted(accent) }
+
+    /// Almost opaque at rest, gone at the end of the drag.
+    nonisolated static func groundFade(dragProgress: CGFloat) -> Double {
+        max(0.0, groundOpacity - Double(dragProgress) * groundOpacity)
     }
 
     /// Where the ground is black: at the foot in the dark appearance, a
@@ -1326,6 +1335,12 @@ nonisolated struct SheetCorners: Shape {
     static let restReveal: CGFloat = 0.15
     /// How much drag progress past rest fades the corners out completely.
     static let fadeSpan: CGFloat = 0.1
+
+    /// The sheet's reveal over the drag's progress (0 at rest, 1 past the
+    /// dismiss threshold): from `restReveal` up to 1.
+    static func reveal(progress: CGFloat) -> CGFloat {
+        restReveal + (1 - restReveal) * CGFloat(pow(Double(progress), 1.6))
+    }
 
     /// Full at rest, gone a short way into the drag.
     static func opacity(dragProgress: CGFloat) -> Double {

@@ -47,20 +47,6 @@ struct CarPlayLayoutTests {
         #expect(CarPlayLayout.showsTab(enabled: true, holds: true, read: true, setUp: false))
     }
 
-    @Test("the tab bar stands at connect, each tab loading, and the build only changes its tabs", .needsTheSources)
-    func theTabBarStandsAtConnect() throws {
-        let car = try FetchAnswerTests.squeezedSource("Sources/CarPlay/CarPlaySceneDelegate.swift")
-        #expect(car.contains("nowPlaying.upNextTitle = String(localized: \"Up Next\") showLoadingTabs() connectTask?.cancel()"),
-                "the car waits for every tab before it shows the bar")
-        #expect(car.contains("let layout = tabLayout(read: false)") && car.contains("let layout = tabLayout(read: true)"),
-                "connect and build choose their tabs by different rules")
-        #expect(car.contains("template.emptyViewTitleVariants = [String(localized: \"Loading…\")]"),
-                "a tab at connect does not say it loads")
-        #expect(car.contains("template.updateSections(filled) template.emptyViewTitleVariants = CarPlayLayout.emptyTitle(.tab(tab)).map { [$0] } ?? []"),
-                "a filled tab still says it loads")
-        #expect(car.components(separatedBy: "setRootTemplate(").count - 1 == 1, "the tab bar is set in a second place")
-    }
-
     @Test("Up Next and speed in the player only for audiobooks and episodes")
     func playerExtrasForSpokenTitles() {
         #expect(CarPlayLayout.playerExtras(for: "rss:feed:episode-1"))
@@ -75,45 +61,6 @@ struct CarPlayLayoutTests {
         #expect(CarPlayLayout.nextRate(after: 1.0, rates: rates) == 1.1)
         #expect(CarPlayLayout.nextRate(after: 2.0, rates: rates) == 0.8)
         #expect(CarPlayLayout.nextRate(after: 1.3, rates: rates) == 1.5)
-    }
-
-    @Test("CarPlay asks the rules of the app, no version of its own", .needsTheSources)
-    func theCarAsksTheAppsRules() throws {
-        let car = try FetchAnswerTests.squeezedSource("Sources/CarPlay/CarPlaySceneDelegate.swift")
-        for asked in ["CarPlayLayout.tabs(", "SharedRows.continueIds(", "SharedRows.playlists(at: .start)",
-                      "SharedRows.newEpisodeIds(", "SharedRows.showEpisodes(", "SharedRows.musicRecentlyPlayed(",
-                      "SharedRows.musicPlaylists(", "SharedRows.playAlbum(", "RoutinePlayback.start(",
-                      "queue.shownIds", "RadioPlay.play(", "CarPlayLayout.playerExtras("] {
-            #expect(car.contains(asked), "the car does not ask \(asked)")
-        }
-        for copy in ["podcastPlayState(", ".sorted {", "newestPerShow(", "byRecency("] {
-            #expect(!car.contains(copy), "the car keeps its own copy: \(copy)")
-        }
-        // The app's surfaces ask the same rules.
-        let surfaces: [(String, String)] = [
-            ("Sources/Views/HomeView.swift", "SharedRows.continueStreams("),
-            ("Sources/Views/HomeView.swift", "SharedRows.newEpisodeIds()"),
-            ("Sources/Views/PodcastsView.swift", "SharedRows.newEpisodeIds()"),
-            ("Sources/Views/Music/MusicView.swift", "SharedRows.musicRecentlyPlayed("),
-            ("Sources/Views/Music/MusicView.swift", "SharedRows.musicPlaylists("),
-            ("Sources/Views/Music/PlaylistNameList.swift", "SharedRows.playlists(at: home)"),
-            ("Sources/Views/Podcasts/PodcastShowView.swift", "Self.ordered(show, newestFirst: preferences.newestFirst)"),
-            ("Sources/Views/Music/MusicAlbumView.swift", "SharedRows.playAlbum("),
-        ]
-        for (path, asked) in surfaces {
-            #expect(try FetchAnswerTests.squeezedSource(path).contains(asked), "\(path) does not ask \(asked)")
-        }
-    }
-
-    @Test("All Books in the car asks the list without a filter", .needsTheSources)
-    func allBooksInTheCarIgnoresTheAppsFilter() throws {
-        let car = try FetchAnswerTests.squeezedSource("Sources/CarPlay/CarPlaySceneDelegate.swift")
-        #expect(car.contains("library.sortedEntriesOffMain()"), "All Books sorts the whole library on the main thread")
-        #expect(!car.contains("sortedEntries.map("), "All Books still asks the list sorted on the main thread")
-        #expect(!car.contains("sortedFilteredEntries"), "the car inherits the app's filter")
-        let library = try FetchAnswerTests.squeezedSource("Sources/ViewModels/LibraryViewModel.swift")
-        #expect(library.contains("@concurrent nonisolated static func sortedOffMain("), "the sort of all books has no form off the main thread")
-        #expect(car.contains("CarPlayRebuild.lateAnswerShows("), "a list that arrives late is pushed without asking whether it is still wanted")
     }
 
     @Test("a late answer shows only while the screen and the sort it was asked under still stand")
@@ -290,18 +237,6 @@ struct CarPlayLayoutTests {
         #expect(!car.contains("CPNowPlayingPlaybackRateButton {"), "the system's rate button shows no speed of the app")
     }
 
-    @Test("CarPlay follows every change as long as the car is connected", .needsTheSources)
-    func theCarFollowsEveryChange() throws {
-        let car = try FetchAnswerTests.squeezedSource("Sources/CarPlay/CarPlaySceneDelegate.swift")
-        for signal in ["ListeningRevision.shared.objectWillChange", "queue.$ids",
-                       "playlistStore.$playlists", "subscriptions.objectWillChange",
-                       "session.libraryViewModel.$continueListening", "session.$sourcesVersion",
-                       "downloads.stock.objectWillChange",
-                       "template.updateSections(", "tabBar.updateTemplates("] {
-            #expect(car.contains(signal), "the car does not follow \(signal)")
-        }
-    }
-
     @Test("Podcasts and Music carry a downloads page with the titles of the app's page, only with downloads", .needsTheSources)
     func downloadsPagesForEveryKind() throws {
         let car = try FetchAnswerTests.squeezedSource("Sources/CarPlay/CarPlaySceneDelegate.swift")
@@ -315,21 +250,6 @@ struct CarPlayLayoutTests {
         // The rule itself: a podcast id counts as a podcast, music by its recorded kind.
         let ids = DownloadKind.podcasts.ids(in: ["rss:f:g", "li_book"], recorded: [:], sole: { _ in nil })
         #expect(ids == ["rss:f:g"])
-    }
-
-    @Test("a car started alone restores the last session paused, by the app's own start path", .needsTheSources)
-    func carColdStartRestoresLikeTheApp() throws {
-        let car = try FetchAnswerTests.squeezedSource("Sources/CarPlay/CarPlaySceneDelegate.swift")
-        let app = try FetchAnswerTests.squeezedSource("Sources/Views/LibraryView.swift")
-        #expect(car.contains("await session.playerCoordinator.restoreAtColdStart(library: session.libraryViewModel)"),
-                "the car's prepare skips the restore, the player has no title")
-        #expect(app.contains("await playerCoordinator.restoreAtColdStart(library: viewModel)"),
-                "the app starts by a path of its own")
-        // The restore itself stays inside the one start path.
-        for file in ProjectFileIntegrityTests.sourceFiles() where file.lastPathComponent != "PlayerCoordinator.swift" {
-            let text = try SourceTree.text(file)
-            #expect(!text.contains("restoreLastSession("), "\(file.lastPathComponent) restores beside the start path")
-        }
     }
 
     @Test("after an open in the car: the player when the title runs, a hint with the app's sentence when it started nothing")
@@ -370,20 +290,17 @@ struct CarPlayLayoutTests {
         var outside: [String] = []
         var opens = 0
         for (index, line) in lines.enumerated() where index > 0 {
-            let door = lines[index - 1]
-            if line.hasPrefix("await RoutinePlayback.start(") {
+            let door = lines[index - 1] == "guard let self else { return }" ? lines[max(index - 2, 0)] : lines[index - 1]
+            if line.hasPrefix("await reads.startList(") {
                 opens += 1
                 if !door.hasSuffix("openThenShow(nil) {") { outside.append(line) }
-            } else if line.hasPrefix("await SharedRows.playAlbum(") || line == "await coordinator.open(item: item)" {
+            } else if line.hasPrefix("await SharedRows.playAlbum(item,") || line.hasPrefix("await self.reads.playAlbum(") || line == "await coordinator.open(item: item)" {
                 opens += 1
                 if !door.hasSuffix("openThenShow(item.id) {") { outside.append(line) }
             }
         }
         // Four: a list starts in one place (`startList`, the store at the tap).
         #expect(opens == 4 && outside.isEmpty, "\(opens) opens, outside the door or without their id: \(outside)")
-        let door = try #require(functionBody(of: "private func openThenShow(_ requested: String?, _ open: () async -> Void) async {", in: car))
-        #expect(door.contains("let before = coordinator.activeItem?.id\n        await open()"), "the door does not note the title before the open")
-        #expect(door.contains("activeBefore: before,"), "the rule does not hear the title before the open")
     }
 
     @Test("up next shares one limit of rows: what the person queued first, then the rest")
@@ -401,8 +318,8 @@ struct CarPlayLayoutTests {
     func upNextAsksTheRule() throws {
         let car = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(
             "Sources/CarPlay/CarPlaySceneDelegate.swift"), encoding: .utf8))
-        let page = try #require(functionBody(of: "private func pushUpNext() async {", in: car))
-        #expect(page.contains("CarPlayLayout.upNext(") && !page.contains("prefix(Int(CPListTemplate.maximumItemCount))"),
+        let page = try #require(functionBody(of: "func pushUpNext() async {", in: car))
+        #expect(page.contains("CarPlayLayout.upNext(") && !page.contains("prefix(reads.items())"),
                 "each section of up next takes the whole limit of the list")
     }
 }

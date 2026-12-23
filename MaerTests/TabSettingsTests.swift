@@ -105,55 +105,5 @@ struct TabSettingsTests {
         return String(rest[..<end.upperBound])
     }
 
-    /// Whether the type declares a property with `@AppStorage`: a line
-    /// that is code, not a comment, and carries the attribute. A comment
-    /// may name the wrapper.
-    static func holdsStorage(_ name: String, in text: String) -> Bool {
-        type(name, in: text).split(separator: "\n").contains { line in
-            let code = line.trimmingCharacters(in: .whitespaces)
-            return !code.hasPrefix("//") && code.contains("@AppStorage(")
-        }
-    }
-
-    @Test("the fence finds an @AppStorage planted in a tab and passes a tab without")
-    func theFenceTears() {
-        let planted = "struct HomeView: View {\n    @AppStorage(\"k\") private var x = true\n    var body: some View { EmptyView() }\n}\n"
-        let clean = "struct HomeView: View {\n    let settings: HomeTabSettings\n}\nstruct Other: View {\n    @AppStorage(\"k\") private var x = true\n}\n"
-        #expect(Self.holdsStorage("HomeView", in: planted))
-        #expect(!Self.holdsStorage("HomeView", in: clean), "the fence reads past the tab into the next type")
-        let commented = "struct HomeView: View {\n    /// Handed in by its shell, which holds them as `@AppStorage`.\n    // @AppStorage(\"k\") was here\n    let settings: HomeTabSettings\n}\n"
-        #expect(!Self.holdsStorage("HomeView", in: commented), "a comment that names the wrapper turns the fence red")
-        let declaredInLine = "struct HomeView: View {\n    @AppStorage(\"k\") private var x = true // kept\n}\n"
-        #expect(Self.holdsStorage("HomeView", in: declaredInLine))
-    }
-
-    @Test("no tab holds @AppStorage; the library makes the shells, and the shells hold every key", .needsTheSources)
-    func noTabHoldsStorage() throws {
-        func text(_ path: String) throws -> String {
-            try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8)
-        }
-        for (name, path) in [("HomeView", "Sources/Views/HomeView.swift"), ("PodcastsView", "Sources/Views/PodcastsView.swift"),
-                             ("MusicView", "Sources/Views/Music/MusicView.swift"), ("RadioView", "Sources/Views/Radio/RadioView.swift")] {
-            let source = try text(path)
-            #expect(!Self.type(name, in: source).isEmpty, "\(name) not found")
-            #expect(!Self.holdsStorage(name, in: source), "\(name) holds @AppStorage and draws again at every switch")
-        }
-        let library = try text("Sources/Views/LibraryView.swift")
-        for shell in ["HomeTab(", "PodcastsTab(", "MusicTab(", "RadioTab("] {
-            #expect(library.contains(shell), "\(shell)")
-        }
-        let shells = try text("Sources/Views/TabShells.swift")
-        for setting in Self.all {
-            #expect(shells.contains("@AppStorage(\(setting.key == "colourPreviewColourfulStart" ? "ColourPreview.colourfulStartKey" : "AppStorageKeys." + Self.keyName(setting.key)))"),
-                    "the shell does not watch \(setting.testDescription)")
-        }
-        #expect(shells.contains("@AppStorage(AppStorageKeys.podcastFoldersNoticePending)"))
-        #expect(shells.contains("isPresented: $foldersNoticePending"), "the folders notice stays where it is written")
-    }
-
-    /// The name of the `AppStorageKeys` constant for a key: they are equal.
-    static func keyName(_ key: String) -> String {
-        key
-    }
 }
 #endif

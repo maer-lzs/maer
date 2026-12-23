@@ -20,10 +20,25 @@ struct RowOrderTieTests {
         #expect(!LibraryViewModel.newestFirst(5, "b", 5, "a"))
     }
 
-    @Test("both rows sort by the one order", .needsTheSources)
-    func bothRowsUseIt() throws {
-        let model = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/LibraryViewModel.swift"))
-        #expect(model.components(separatedBy: ".sorted { newestFirst(").count - 1 == 2)
+    @Test("titles with the same moment stand in one order in Continue and in Recently Added, on every rebuild")
+    func bothRowsUseIt() {
+        // Nine ids: a row left in the order of a dictionary would hold this
+        // order by chance once in 362880 runs.
+        let ids = (1...9).map { "tie-\($0)" }
+        let items = ids.map { id in
+            LibraryItem(id: id, media: LibraryItemMedia(
+                metadata: LibraryItemMetadata(title: id, authorName: nil, narratorName: nil, seriesName: nil,
+                                              genres: nil, publishedYear: nil, description: nil),
+                duration: 100, chapters: nil, tracks: nil), addedAt: 7)
+        }
+        let progress = Dictionary(uniqueKeysWithValues: ids.map {
+            ($0, BookProgress(fraction: 0.5, isFinished: false, lastUpdate: 5))
+        })
+        let built = LibraryViewModel.computeRebuild(LibraryViewModel.RebuildInput(
+            items: items.reversed(), progress: progress, queued: [:], localCache: [], seedContinue: [], seedRecent: [],
+            sort: .titel, ascending: true, filter: .alle, downloadedIds: []))
+        #expect(built.continueListening.map(\.id) == ids, "Continue changes its order between rebuilds")
+        #expect(built.recentlyAdded.map(\.id) == ids, "Recently Added changes its order between rebuilds")
     }
 }
 #endif

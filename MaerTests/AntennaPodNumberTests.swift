@@ -56,11 +56,24 @@ struct AntennaPodNumberTests {
                 "a position of nan became a stand")
     }
 
-    @Test("the reader turns text into a whole number only through the rule", .needsTheSources)
-    func onlyTheRuleConverts() throws {
-        let reader = try FetchAnswerTests.squeezedSource("Sources/Providers/PodcastImport.swift")
-        #expect(!reader.contains("map(Int64.init)"), "a Double goes into Int64 past the rule")
-        #expect(reader.contains("AntennaPodDatabase.integer("))
+    @Test("a number the device cannot count stops the app in no column of the file, and the sound column beside it reads",
+          arguments: ["nan", "inf", "1e30"])
+    func onlyTheRuleConverts(_ broken: String) throws {
+        let url = try Self.file("""
+            CREATE TABLE Feeds (id TEXT, title TEXT, download_url TEXT, state TEXT);
+            CREATE TABLE FeedItems (id TEXT, feed TEXT, title TEXT, item_identifier TEXT, link TEXT, read TEXT);
+            CREATE TABLE FeedMedia (feeditem TEXT, duration TEXT, position TEXT, last_played_time TEXT,
+                                    playback_completion_date TEXT, download_url TEXT);
+            INSERT INTO Feeds VALUES ('\(broken)', 'Show', 'https://numbers.example/feed', '\(broken)');
+            INSERT INTO FeedItems VALUES ('\(broken)', '\(broken)', 'Episode', 'guid', NULL, '\(broken)');
+            INSERT INTO FeedMedia VALUES ('\(broken)', '\(broken)', '60000', '\(broken)', '\(broken)', 'https://numbers.example/e.mp3');
+            """)
+        defer { try? FileManager.default.removeItem(at: url) }
+        let library = try #require(PodcastImport.readAntennaPodDatabase(at: url))
+        #expect(library.feedURLs == ["https://numbers.example/feed"])
+        let state = try #require(library.states.first)
+        #expect(library.states.count == 1 && state.position == 60 && !state.finished)
+        #expect(state.duration == nil && state.stampedAt == nil, "\(broken) became a value")
     }
 }
 #endif

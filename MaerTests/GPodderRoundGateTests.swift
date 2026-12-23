@@ -25,14 +25,28 @@ struct GPodderRoundGateTests {
         #expect(open, "the gate stayed shut after a round")
     }
 
-    @Test("Fence: the round asks the gate at its start and reads it in the same step as it ends", .needsTheSources)
-    func roundUsesTheGate() throws {
-        let sync = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/GPodderSync.swift"), encoding: .utf8))
-        let start = try #require(sync.range(of: "func reconcile() async -> Report {"))
-        let head = sync[start.upperBound...].prefix(500)
-        #expect(head.contains("guard roundGate.begin() else {"))
-        #expect(!head.contains("guard !isRunning else"))
-        #expect(sync.contains("if roundGate.end() {"))
+    /// Two occasions at once over a real round: the second round begins only
+    /// after the first has asked for everything, and it does begin.
+    @Test("two occasions at once run two rounds, one after the other", .ownStores)
+    @MainActor
+    func roundUsesTheGate() async throws {
+        let server = try await OwnPodcastStore.gpodder()
+        defer { server.stop() }
+        OwnPodcastStore.signIn(to: server)
+        try #require(GPodderSync.followsTheSubscriptions(on: MaerDatabase.restingShelf, quietly: true),
+                     "gpodder rests in this host, so no round runs")
+        try await OwnPodcastStore.run { _ in
+            let sync = GPodderSync()
+            async let first = sync.reconcile()
+            async let beside = sync.reconcile()
+            _ = await (first, beside)
+            await eventually("the second round is through") { server.requests.count >= 7 }
+            let asked = server.requests.map { request in
+                ["auth", "devices", "subscriptions", "episodes"].first { request.path.contains("/\($0)/") } ?? request.path
+            }
+            // The device is registered once.
+            #expect(asked == ["auth", "devices", "subscriptions", "episodes", "auth", "subscriptions", "episodes"])
+        }
     }
 }
 #endif

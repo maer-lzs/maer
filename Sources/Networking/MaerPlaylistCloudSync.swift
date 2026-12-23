@@ -36,6 +36,8 @@ final class MaerPlaylistCloudSync {
     /// Whether rounds that carry the music server's ids may run
     /// (`SubsonicProvider.idFormSettled`).
     private let idFormSettled: () -> Bool
+    /// Whether the person lets the devices sync; a witness hands in its own.
+    private let syncEnabled: () -> Bool
     /// Runs after a merge changed the lists: on the device's store, a list of
     /// episodes from a device before folders becomes a folder
     /// (`PodcastFolderMigration`). A witness's store of its own runs nothing,
@@ -57,6 +59,7 @@ final class MaerPlaylistCloudSync {
          deviceName: @escaping () -> String = { DeviceIdentity.name },
          identity: @escaping () -> String? = { MaerSyncCarriers.session.identity?.scope },
          idFormSettled: @escaping () -> Bool = { SubsonicProvider.idFormSettled() },
+         syncEnabled: @escaping () -> Bool = { AppStorageKeys.syncAcrossDevicesEnabled },
          afterMerge: @escaping (MaerPlaylists) -> Void = { _ in }) {
         self.afterMerge = afterMerge
         self.carrier = carrier
@@ -65,10 +68,11 @@ final class MaerPlaylistCloudSync {
         self.deviceName = deviceName
         self.identity = identity
         self.idFormSettled = idFormSettled
+        self.syncEnabled = syncEnabled
     }
 
     func start() {
-        guard AppStorageKeys.syncAcrossDevicesEnabled else { return }
+        guard syncEnabled() else { return }
         guard !didStart else { reconcile(); return }
         didStart = true
         startCarrier(by: "start")
@@ -109,7 +113,7 @@ final class MaerPlaylistCloudSync {
     }
 
     func reconcile() {
-        guard AppStorageKeys.syncAcrossDevicesEnabled else { return }
+        guard syncEnabled() else { return }
         reconciling = true
         defer { reconciling = false }
         let playlists = self.playlists
@@ -132,7 +136,7 @@ final class MaerPlaylistCloudSync {
         let map = itemIdMap
         playlists.rekey(map)
 
-        var local = MaerPlaylistMerge.Snapshot(tombstones: MaerPlaylists.tombstones)
+        var local = MaerPlaylistMerge.Snapshot(tombstones: playlists.tombstones)
         let device = deviceName()
         for list in playlists.syncable {
             local.lists[list.id] = .init(name: list.name, updatedAt: list.updatedAt,

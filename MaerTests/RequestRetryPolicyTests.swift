@@ -68,12 +68,17 @@ struct RequestRetryPolicyTests {
         #expect(!outerRetries(APIError.http(503, "")), "a status the door repeats, as before")
     }
 
-    @Test("Fence: the outer retry asks the door's rule, so the two lists cannot part", .needsTheSources)
-    func theOuterRetryAsksTheDoor() throws {
-        let code = try FetchAnswerTests.squeezedSource("Sources/Networking/Retry.swift")
-        let start = try #require(code.range(of: "func outerRetries("))
-        #expect(code[start.upperBound...].prefix(400).contains("RequestRetryPolicy.decide("),
-                "the outer retry keeps a list of its own")
+    /// The door's list and the outer one cannot part: over every code of the
+    /// system, what the door repeats is left to it.
+    @Test("for every code of a transport failure the outer retry repeats nothing the door's rule repeats")
+    func theOuterRetryAsksTheDoor() {
+        var repeatedByTheDoor = 0
+        for code in -3100...0 {
+            guard case .retry = RequestRetryPolicy.decide(status: nil, urlErrorCode: code, attempt: 0) else { continue }
+            repeatedByTheDoor += 1
+            #expect(!outerRetries(NSError(domain: NSURLErrorDomain, code: code)), "\(code) is repeated above the door too")
+        }
+        #expect(repeatedByTheDoor >= 3, "the door repeats a timeout, a lost connection and an unreachable host")
     }
 }
 #endif

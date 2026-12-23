@@ -63,13 +63,19 @@ struct GutenbergMusicFormTests {
         #expect(ListenHistory.catalogSongId(itemId: Self.music, trackIndex: 2, trackCount: 5) == Self.music)
     }
 
-    @Test("Fence: the kind of a music work is no longer a book, and its form comes from one place", .needsTheSources)
+    @Test("the source starts a work the stock knows as music as an album, any other Gutenberg work without a form")
+    @MainActor
     func theFormHasOnePlace() throws {
-        let music = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Models/GutenbergMusic.swift"))
-        #expect(!music.contains("stays a book"), "the comment still says a music work stays a book")
-        let provider = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Providers/FreeCatalogProvider.swift"))
-        #expect(provider.contains("GutenbergMusic.startedForm(itemId: itemId, known: GutenbergMusic.known)"),
-                "the provider does not ask the one rule of the form")
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let provider = GutenbergMusicTests.provider(own)
+        GutenbergMusicTests.knowing([Self.music]) {
+            #expect(provider.startedForm(itemId: Self.music) == .album)
+            #expect(provider.startedForm(itemId: Self.book) == nil)
+        }
+        GutenbergMusicTests.knowing([]) {
+            #expect(provider.startedForm(itemId: Self.music) == nil, "a work was guessed to be music without a stock")
+        }
     }
 
     @Test("a Gutenberg music work loads at 1.0 through the rule of all music; a remembered speed stays out")

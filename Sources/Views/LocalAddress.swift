@@ -23,6 +23,21 @@ enum LocalAddress {
     /// move when this one changes (`ExportNameFenceTests`).
     nonisolated static let exportName = "maer-subscriptions.opml"
 
+    /// Writes an export of the subscriptions into `folder`, the one place a
+    /// share takes a file from: the file, or the sentence of a write that
+    /// failed.
+    nonisolated static func export(_ document: String, folder: URL = exportsFolder) -> (file: URL?, sentence: String?) {
+        let url = folder.appendingPathComponent(exportName)
+        do {
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            try document.write(to: url, atomically: true, encoding: .utf8)
+            return (url, nil)
+        } catch {
+            Logger.rss.error("OPML export failed: \(String(describing: error), privacy: .public)")
+            return (nil, ErrorSentence.exportFailed(error))
+        }
+    }
+
     /// An exported file that may be shared: a file in `folder`, its path
     /// read with `..` resolved, so no step leads out of it.
     nonisolated static func exportedFile(_ url: URL, folder: URL = exportsFolder) -> URL? {

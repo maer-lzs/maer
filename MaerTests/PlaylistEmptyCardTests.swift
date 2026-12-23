@@ -6,44 +6,40 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
 @testable import Maer
 
-/// The half that can be decided without a screen: a
-/// playlist without a single title offered shuffle playback, at the
-/// corner of the card and in the context menu. A tap on it shuffled nothing and
-/// said nothing; the component was there, the action could not act,
-/// and „hat nicht funktioniert" could not be told from „hat nichts getan"
-/// apart.
+/// A playlist without a title offers nothing to shuffle, on its card and in
+/// the card's menu, and keeps the way into its page.
 struct PlaylistEmptyCardTests {
     @Test("An empty list offers no shuffle playback")
     func anEmptyListOffersNoShuffle() {
         #expect(!PlaylistPresentation.offersShuffle(trackCount: 0))
-        // The opposite case, so the rule does not simply forbid everything:
-        // even a single title can be shuffled (the result is
-        // the same title, but the action ACTS).
+        // Even a single title can be shuffled: the result is the same
+        // title, but the action acts.
         #expect(PlaylistPresentation.offersShuffle(trackCount: 1))
         #expect(PlaylistPresentation.offersShuffle(trackCount: 42))
     }
 
-    @Test("The card renders the rule instead of inventing a second one", .needsTheSources)
-    func theCardRendersTheRule() throws {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let card = try String(
-            contentsOf: root.appendingPathComponent("Sources/Views/Music/PlaylistCard.swift"),
-            encoding: .utf8)
-        let code = card.split(separator: "\n", omittingEmptySubsequences: false)
-            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-            .joined(separator: "\n")
-        // Both shuffle paths hang on the same gate: the corner of the card and
-        // the entry in the context menu. Two gates would be two truths.
-        #expect(code.contains("PlaylistPresentation.offersShuffle(trackCount:"))
-        #expect(code.components(separatedBy: "if offersShuffle {").count - 1 == 1,
-                "die Ecke haengt nicht am Tor")
-        #expect(code.components(separatedBy: "isPlayable: offersShuffle,").count - 1 == 1,
-                "das Menue (Abspielen, Als Naechstes, Zufaellig) haengt nicht am selben Tor wie die Ecke")
-        // The way IN remains: an empty list is no dead end.
-        #expect(code.contains("CardDetailPill(value: source.detailRoute)"))
+    @MainActor
+    private func card(songCount: Int) throws -> ViewPicture {
+        let source = PlaylistCardSource(
+            id: "l-empty", title: "Test", changedAtMs: nil, songCount: songCount, durationSeconds: nil,
+            detailRoute: .maerPlaylist("l-empty"), open: { _ in }, shufflePool: { [] }, shuffleDraw: { .empty },
+            mosaic: { ([], []) }, rename: nil, delete: nil)
+        return try ViewPicture(PlaylistCard(source: source, playerCoordinator: CoordinatorRig.make(provider: MockProvider())))
+    }
+
+    @Test("the card of a list with a title carries the shuffle corner, that of an empty one none; the way into the list stands on both")
+    @MainActor func theCardRendersTheRule() throws {
+        for (count, shuffles) in [(1, true), (0, false)] {
+            let picture = try card(songCount: count)
+            let side = 44
+            let y = picture.height - side
+            #expect(picture.isDrawn(in: CGRect(x: picture.width - side - 4, y: y, width: side - 8, height: side - 12)) == shuffles,
+                    "\(count) titles: the shuffle corner")
+            #expect(picture.isDrawn(in: CGRect(x: 14, y: y, width: 60, height: side - 12)), "\(count) titles: the way into the list")
+        }
     }
 }
 #endif

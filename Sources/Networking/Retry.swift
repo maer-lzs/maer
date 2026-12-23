@@ -97,12 +97,19 @@ nonisolated enum RequestRetryPolicy {
     /// `carriesServerHeaders: false` is a request on behalf of an address
     /// someone else handed over (a shared link): the headers this device
     /// keeps for a server do not travel with it.
+    ///
+    /// `pause` is the wait between two attempts, in milliseconds; a witness
+    /// notes it instead of waiting.
     static func fetch(_ request: URLRequest,
                       session: URLSession? = nil,
                       redirects: RedirectGuard? = nil,
                       once: Bool = false,
                       repeatable: Bool = true,
-                      carriesServerHeaders: Bool = true) async throws -> (Data, HTTPURLResponse?) {
+                      carriesServerHeaders: Bool = true,
+                      pause: (Int) async -> Void = { ms in
+                          // bearable, because a cancelled pause ends in the courtesy gate or the request right after
+                          try? await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
+                      }) async throws -> (Data, HTTPURLResponse?) {
         // Default argument can't reference `.maer` here (isolation of the
         // default-value context). Resolve inside instead.
         let session = session ?? URLSession.maer
@@ -120,10 +127,7 @@ nonisolated enum RequestRetryPolicy {
         var pauseMs: Int?
         var lastAnswer: (Data, HTTPURLResponse?)?
         while true {
-            if let pauseMs {
-                // bearable, because a cancelled pause ends in the courtesy gate or the request right after
-                try? await Task.sleep(nanoseconds: UInt64(pauseMs) * 1_000_000)
-            }
+            if let pauseMs { await pause(pauseMs) }
             // Every attempt passes the courtesy gate: a host that asked to
             // rest is waited for there, or the request ends unsent. A retry
             // that meets a long rest hands back the answer that asked for

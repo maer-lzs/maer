@@ -25,7 +25,8 @@ import OSLog
 @MainActor
 final class PlaylistPresenter: ObservableObject {
     static let shared = PlaylistPresenter()
-    private init() {}
+    /// A test builds one of its own.
+    init() {}
 
     /// The device lists, for adding and creating.
     private var lists: MaerPlaylists { .shared }
@@ -118,20 +119,27 @@ final class PlaylistPresenter: ObservableObject {
         if outcome == .added { offeringAutoDownload = RoutinePlayback.autoDownloadOffer(for: expanded.ids) }
     }
 
-    /// The server states which songs an item contributes. An album expands
-    /// there exactly as it does here.
-    func addToServer(_ ids: [String], playlistItemId: String) async -> Bool {
-        // The TARGET decides, not the device: the songs are written into
-        // THIS playlist's server, and expanding an album against another
-        // one would answer with nothing.
-        let music = AppSession.shared.musicProvider(for: playlistItemId)
+    /// The songs of the titles in their order, and how many titles gave none.
+    static func songs(of ids: [String], load: (String) async -> [String]) async -> (songIds: [String], unloaded: Int) {
         var songIds: [String] = []
         var unloaded = 0
         for id in ids {
-            let found = await music.songIds(forItemId: id)
+            let found = await load(id)
             if found.isEmpty { unloaded += 1 }
             songIds.append(contentsOf: found)
         }
+        return (songIds, unloaded)
+    }
+
+    /// The server states which songs an item contributes. An album expands
+    /// there exactly as it does here.
+    /// `server` is the server a test hands in for the playlist's own.
+    func addToServer(_ ids: [String], playlistItemId: String, on server: (any MusicProvider)? = nil) async -> Bool {
+        // The TARGET decides, not the device: the songs are written into
+        // THIS playlist's server, and expanding an album against another
+        // one would answer with nothing.
+        let music = server ?? AppSession.shared.musicProvider(for: playlistItemId)
+        let (songIds, unloaded) = await Self.songs(of: ids) { await music.songIds(forItemId: $0) }
         guard !songIds.isEmpty else {
             message = String(localized: "Nothing to add.")
             return false
@@ -165,8 +173,9 @@ final class PlaylistPresenter: ObservableObject {
     /// Create in the chosen world and put the carried entries in. Returns
     /// false when the playlist could not be created; the caller then keeps
     /// the form open. Once it stands, the form closes (`afterCreate`).
+    /// `answering` is the server a test hands in for the chosen one.
     func create(name rawName: String, place: PlaylistPlace, server: MusicSourceRule.Server?,
-                ids: [String], titles: [String: String]) async -> Bool {
+                ids: [String], titles: [String: String], answering: (any MusicProvider)? = nil) async -> Bool {
         let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = trimmed.isEmpty ? String(localized: "Playlist") : trimmed
         switch place {
@@ -184,7 +193,7 @@ final class PlaylistPresenter: ObservableObject {
                 message = String(localized: "Could not create the playlist.")
                 return false
             }
-            let music = AppSession.shared.musicProvider(serving: .one(server))
+            let music = answering ?? AppSession.shared.musicProvider(serving: .one(server))
             guard let playlistItemId = try? await music.createPlaylist(name: name) else {
                 message = String(localized: "Could not create the playlist.")
                 return false
@@ -193,7 +202,7 @@ final class PlaylistPresenter: ObservableObject {
             // only after the next sync.
             music.librarySynced.send()
             guard !ids.isEmpty else { return true }
-            let added = await addToServer(ids, playlistItemId: playlistItemId)
+            let added = await addToServer(ids, playlistItemId: playlistItemId, on: answering)
             let after = Self.afterCreate(added: added)
             // The add's own sentence gives way to the one that says the
             // playlist stands.

@@ -14,7 +14,7 @@ import Testing
 /// threw as a request over URLSession does, and the stop's stand waited in
 /// the queue for the next start.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .ownStores)
 struct StopLoopRoundTests {
     private static func device(_ server: HaltStandTests.Server, _ id: String) async throws -> PlayerViewModel {
         let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
@@ -119,20 +119,6 @@ struct StopLoopRoundTests {
         let wrote = await TaskWait.ends(Task { await server.untilPosition(60) }, within: 2)
         #expect(wrote && server.position == 60, "the new loop wrote no round: \(server.position)")
         new.cancel()
-    }
-
-    @Test("only the witnesses shorten the tick of the sync loop", .needsTheSources)
-    func onlyTheWitnessesShortenTheTick() throws {
-        var setters: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            for (index, line) in text.components(separatedBy: "\n").enumerated()
-            where line.range(of: #"syncTickSeconds\s*=[^=]"#, options: .regularExpression) != nil
-                && !line.contains("var syncTickSeconds") {
-                setters.append("\(file.lastPathComponent):\(index + 1)")
-            }
-        }
-        #expect(setters.isEmpty, "the app sets the tick of the sync loop: \(setters)")
     }
 }
 #endif

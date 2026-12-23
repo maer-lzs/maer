@@ -48,7 +48,7 @@ enum ArchiveMetadataLoader {
     /// `defaults` is where the mark lands, so a witness can keep it out of
     /// the app's own store.
     static func isWithdrawn(itemId: String, using clients: CatalogClients = .live,
-                            defaults: UserDefaults = .standard) async -> Bool {
+                            defaults: UserDefaults = AppStorageKeys.store) async -> Bool {
         guard itemId.hasPrefix(FreeCatalog.archivePrefix) else { return false }
         let identifier = FreeCatalog.archiveIdentifier(of: itemId) ?? itemId
         let liveness = await clients.archive.liveness(identifier)

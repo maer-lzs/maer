@@ -190,13 +190,10 @@ struct ArchiveMusicPage: View {
     /// tiles are already on screen and a skeleton flashing over them IS the
     /// layout shift it exists against.
     private var showsShelfPlaceholder: Bool {
-        let waitsForShelves = area.hasGenreShelves && !shelvesLoaded
-            && CatalogShelfSource.storedDay(surface: area.key).isEmpty
-        switch KeptRead.placeholder(stockService.read(area.key)) {
-        case .hidden: return false
-        case .loading: return waitsForShelves
-        case .asToday, .unreadable: return waitsForShelves && CatalogShelfSource.showsLoadingPlaceholder(surface: area.key)
-        }
+        CatalogShelfSource.showsShelfPlaceholder(surface: area.key,
+                                                 kept: KeptRead.placeholder(stockService.read(area.key)),
+                                                 passOutstanding: area.hasGenreShelves && !shelvesLoaded,
+                                                 dayIsEmpty: CatalogShelfSource.storedDay(surface: area.key).isEmpty)
     }
 
     private var genreShelves: [(key: String, title: String)] {
@@ -450,12 +447,10 @@ struct ShellacShelvesPage: View {
     /// The size and the threshold are the ones the book surfaces use.
     private var showsShelfPlaceholder: Bool {
         let key = ArchiveMusicCatalog.shellacAll.key
-        let waitsForShelves = rows.isEmpty && !loadFailed && CatalogShelfSource.storedDay(surface: key).isEmpty
-        switch KeptRead.placeholder(stockService.read(key)) {
-        case .hidden: return false
-        case .loading: return waitsForShelves
-        case .asToday, .unreadable: return waitsForShelves && CatalogShelfSource.showsLoadingPlaceholder(surface: key)
-        }
+        return CatalogShelfSource.showsShelfPlaceholder(surface: key,
+                                                        kept: KeptRead.placeholder(stockService.read(key)),
+                                                        passOutstanding: rows.isEmpty && !loadFailed,
+                                                        dayIsEmpty: CatalogShelfSource.storedDay(surface: key).isEmpty)
     }
 
     var body: some View {
@@ -481,7 +476,7 @@ struct ShellacShelvesPage: View {
                 }
                 // A shelf that failed beside loaded ones is said too; the
                 // retry asks the missing shelves only.
-                if loadFailed && !rows.values.allSatisfy(\.isEmpty) {
+                if LoadFailedView.saysNextPage(failed: loadFailed, showsNothing: rows.values.allSatisfy(\.isEmpty)) {
                     LoadFailedView(form: .line, sentence: "Could not load more.") {
                         Task { await loadShelves() }
                     }
@@ -570,14 +565,18 @@ struct ShellacShelvesPage: View {
         }
     }
 
+    /// Only the shelves still missing: one that failed, or that a cancel
+    /// cut off, comes at the next visit or retry; a loaded one is not
+    /// asked again. The parent query runs along. It is the popular row
+    /// and shares the shelves' basis.
+    nonisolated static func missing(in rows: [String: [LibraryItem]]) -> [ArchiveMusicArea] {
+        ([ArchiveMusicCatalog.shellacAll] + ArchiveMusicCatalog.shellacShelves)
+            .filter { rows[$0.key] == nil }
+    }
+
     private func loadShelves() async {
         guard AppStorageKeys.archiveServiceActive else { return }
-        // Only the shelves still missing: one that failed, or that a cancel
-        // cut off, comes at the next visit or retry; a loaded one is not
-        // asked again. The parent query runs along. It is the popular row
-        // and shares the shelves' basis.
-        let missing = ([ArchiveMusicCatalog.shellacAll] + ArchiveMusicCatalog.shellacShelves)
-            .filter { rows[$0.key] == nil }
+        let missing = Self.missing(in: rows)
         guard !missing.isEmpty else { return }
         loadFailed = false
         for shelf in missing {

@@ -8,6 +8,9 @@ import SwiftUI
 /// The choice of a sound setting: the presets and the gain. One component
 /// for the player's sheet, the default and a device's page.
 struct SoundChoiceSections: View {
+    /// The line under the gain.
+    static let gainHint: LocalizedStringResource = "Raises the volume by up to 6 dB, about two steps of the volume buttons, less with a strong sound preset. A limiter keeps loud passages from distorting."
+
     @Binding var setting: SoundSetting
     /// Why the filter cannot work on what plays now; the choice stays
     /// visible and cannot be changed.
@@ -107,7 +110,7 @@ struct SoundChoiceSections: View {
             .opacity(locked ? 0.4 : 1)
         } footer: {
             // The gain gives way where a strong preset already lifts the sound (`SoundSetting.playedGain`).
-            Text("Raises the volume by up to 6 dB, about two steps of the volume buttons, less with a strong sound preset. A limiter keeps loud passages from distorting.")
+            Text(Self.gainHint)
         }
         .disabled(locked)
     }

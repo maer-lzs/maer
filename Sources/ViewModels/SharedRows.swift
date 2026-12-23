@@ -132,8 +132,8 @@ enum SharedRows {
 
     /// A show's episodes in the order its page shows them, by its stored
     /// sort.
-    static func showEpisodes(_ show: PodcastShow) -> [LibraryItem] {
-        let preferences = PodcastShowPreferences.load(showId: show.id, mode: PodcastEpisodeOrder.mode(of: show))
+    static func showEpisodes(_ show: PodcastShow, defaults: UserDefaults = AppStorageKeys.store) -> [LibraryItem] {
+        let preferences = PodcastShowPreferences.load(showId: show.id, mode: PodcastEpisodeOrder.mode(of: show), defaults: defaults)
         return PodcastEpisodeOrder.ordered(show, newestFirst: preferences.newestFirst)
     }
 
@@ -193,13 +193,16 @@ enum SharedRows {
     /// whose home is music, merged by time, without what Continue already
     /// shows. A server playlist shuffled from its card is dated by that
     /// moment. Returns the moments too, for the widget's rows.
-    static func listenAgain(albums: [LibraryItem], continued: Set<String>,
-                            limit: Int) -> (entries: [RecentlyPlayedRow.Entry], times: [String: Double]) {
+    /// The moments of the lists are read from `defaults` at each call, and
+    /// `ownLists` are the device's; a test hands in its own.
+    static func listenAgain(albums: [LibraryItem], continued: Set<String>, limit: Int,
+                            defaults: UserDefaults = AppStorageKeys.store,
+                            ownLists: [MaerPlaylists.Playlist]? = nil) -> (entries: [RecentlyPlayedRow.Entry], times: [String: Double]) {
         let heard = AppStorageKeys.musicServerActive ? albums : []
         let shelf = heard.map(\.id)
         let positions = ListeningStore.positions()
         let hidden = ContinueHiddenStore.markers()
-        let plays = PlaylistPlaysStore.moments()
+        let plays = PlaylistPlaysStore.moments(defaults: defaults)
         let tracks = ContinueSources.positionless(positions: positions, serverKnows: [], hiddenMarkers: hidden)
         // Dated like the music tab's row: the server's progress, this
         // device's, the shelf's own listen (also another client's) and a
@@ -207,17 +210,17 @@ enum SharedRows {
         let albumTimes = RecentlyPlayedRow.shelfMoments(heard, server: LateMusicValues.shared.progress,
                                                         positions: positions, plays: plays)
         let ids = RecentlyPlayedRow.shelfAlbums(shelf, times: albumTimes, hidden: hidden)
-        let lists = MaerPlaylists.shared.playlists.map { (id: $0.id, home: $0.home) }
-        let ownLists = RecentlyPlayedRow.ownListTimes(lists, plays: plays, hidden: hidden)
+        let lists = (ownLists ?? MaerPlaylists.shared.playlists).map { (id: $0.id, home: $0.home) }
+        let heardLists = RecentlyPlayedRow.ownListTimes(lists, plays: plays, hidden: hidden)
         let stationTimes = RadioStore.recentTimes()
         let catalogTimes = RecentlyPlayedRow.catalogTimes(tracks)
         let entries = RecentlyPlayedRow.merged(
             albums: ids, albumTimes: albumTimes, continued: continued,
             stations: RadioStore.recents().map(\.id), stationTimes: stationTimes,
             catalog: tracks.map(\.id), catalogTimes: catalogTimes,
-            ownLists: ownLists, limit: limit)
+            ownLists: heardLists, limit: limit)
         let times = albumTimes.merging(stationTimes) { first, _ in first }
-            .merging(catalogTimes) { first, _ in first }.merging(ownLists) { first, _ in first }
+            .merging(catalogTimes) { first, _ in first }.merging(heardLists) { first, _ in first }
         return (entries, times)
     }
 
@@ -234,7 +237,12 @@ enum SharedRows {
     static func musicPlaylists(server: [MusicPlaylist], router: ItemRouter = .live) -> [PlaylistCardSource] {
         let serverSources = server.map { PlaylistCardSource.server($0, sourceLabel: router.sourceLabel($0.itemId)) }
         let device = playlists(at: .music).map { PlaylistCardSource.device($0, router: router) }
-        return PlaylistPresentation.sortedByChanged(serverSources + device) {
+        return musicPlaylists(of: serverSources, and: device)
+    }
+
+    /// The same row from its two halves.
+    static func musicPlaylists(of server: [PlaylistCardSource], and device: [PlaylistCardSource]) -> [PlaylistCardSource] {
+        PlaylistPresentation.sortedByChanged(server + device) {
             $0.changedAtMs.map { Date(timeIntervalSince1970: $0 / 1000) }
         }
     }

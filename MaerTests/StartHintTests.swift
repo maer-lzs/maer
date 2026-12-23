@@ -28,11 +28,24 @@ struct StartHintTests {
                                  serverProgress: 0, restart: false) == nil, "a fresh title said adopted")
     }
 
-    @Test("the load says the notice of the rule", .needsTheSources)
-    func theLoadAsksTheRule() throws {
-        let text = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel.swift")
-        #expect(text.contains("if let hint = StartHint.notice(offlineFallback: isOfflineFallback, restoredFromLocal: restoredFromLocal, restoredFromFlushed: restoredFromFlushed, serverProgress: serverProgress, restart: restart) { showSourceHint(hint) }"),
-                "the load decides its notice by itself")
+    @Test("the load says where its start came from", .ownStores)
+    @MainActor
+    func theLoadAsksTheRule() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        func hint(offline: Bool = false, serverAt: Double? = nil, restart: Bool = false) async throws -> PlaybackNotice.Kind? {
+            let plain = try await host.fetchItemDetail(itemId: "start-hint-\(UUID().uuidString)")
+            let progress = serverAt.map { MediaProgress(currentTime: $0, duration: 60, progress: nil, isFinished: false, lastUpdate: 1_000) }
+            let model = PlayerViewModel(provider: host, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+            await model.load(item: LibraryItemDetail(id: plain.id, media: plain.media, userMediaProgress: progress),
+                             isOfflineFallback: offline, restart: restart)
+            defer { model.stop() }
+            return model.sourceHint?.kind
+        }
+        #expect(try await hint() == nil, "a fresh title speaks")
+        #expect(try await hint(offline: true) == .localUsed)
+        #expect(try await hint(serverAt: 20) == .serverAdopted)
+        #expect(try await hint(serverAt: 20, restart: true) == nil, "a start over says a position it did not take")
     }
 }
 #endif

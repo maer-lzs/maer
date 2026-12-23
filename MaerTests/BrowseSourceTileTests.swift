@@ -6,6 +6,8 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import Synchronization
+import SwiftUI
 @testable import Maer
 
 /// The Browse page holds one row per area and a tile per source: the
@@ -57,43 +59,94 @@ struct BrowseSourceCoversTests {
     }
 }
 
+@MainActor
 struct BrowseSourceTileFenceTests {
-    private static func page() throws -> String {
-        SyncContractFenceTests.stripped(try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/BrowseRow.swift")))
+    @Test("the Browse page draws one row per area, in it one block per source of the area")
+    func oneRowPerArea() async {
+        let sections: [BrowseSection] = [.librivox, .gutenberg, .charts, .classical]
+        var drawn: [BrowseSection] = []
+        let shown = ViewWindow(BrowseColumns(sections: sections) { section in
+            let _ = drawn.append(section)
+            Color.clear.frame(width: 60, height: 60)
+        }, size: CGSize(width: 390, height: 800))
+        defer { shown.close() }
+        await eventually("a row per area") { shown.scrolls.map(\.rows.count) == [3] }
+        #expect(Set(drawn) == Set(sections), "a source is missing, or one stands that was not asked for")
     }
 
-    private static func tile() throws -> String {
-        try #require(try page().components(separatedBy: "struct BrowseSourceTile").dropFirst().first,
-                     "the page has no tile of a source")
+    @Test("the page hands over every section it shows, and each source is its own tile onto its own surface", .ownStores)
+    func everySourceIsItsTile() {
+        let page = BrowsePage(freeCatalogStore: FreeCatalogStore(online: { false }),
+                              playerCoordinator: CoordinatorRig.make(provider: MockProvider()))
+        let handed = ViewParts.drawn(in: page.body) { $0 as? [BrowseSection] }
+        #expect(!page.sections.isEmpty)
+        #expect(handed.first == page.sections)
+        for section in BrowseSection.allCases {
+            let entry = page.entry(section)
+            let podcasts = ViewParts.parts(of: BrowseSourceTile<PodcastRoute>.self, in: entry)
+                .map { ($0.mosaicID, $0.glyphGroup, BrowseDestination.podcasts($0.destination)) }
+            let music = ViewParts.parts(of: BrowseSourceTile<MusicRoute>.self, in: entry)
+                .map { ($0.mosaicID, $0.glyphGroup, BrowseDestination.music($0.destination)) }
+            let books = ViewParts.parts(of: BrowseSourceTile<FreeAudiobooksRoute>.self, in: entry)
+                .map { ($0.mosaicID, $0.glyphGroup, BrowseDestination.books($0.destination)) }
+            let tiles = podcasts + music + books
+            #expect(tiles.count == 1, "\(section.rawValue) is not one tile")
+            #expect(tiles.first?.0 == section.rawValue)
+            #expect(tiles.first?.1 == section.group)
+            #expect(tiles.first?.2 == BrowseDestination.of(section), "\(section.rawValue) leads elsewhere")
+        }
     }
 
-    @Test("Fence: the Browse page draws one row per area with a tile per source, no row of content per source", .needsTheSources)
-    func oneRowPerArea() throws {
-        let page = try Self.page()
-        let flat = page.components(separatedBy: .whitespacesAndNewlines).joined()
-        #expect(!page.contains("BrowseLane"), "a source is a row of its content again")
-        #expect(flat.contains("ForEach(inGroup){sectioninentry(section).cardRowSlot()}"), "an area is not one row of its sources")
-        #expect(page.contains(".accessibilityIdentifier(\"browse-source-\\(section.rawValue)\")"))
+    private static func url(_ n: Int) -> URL { URL(string: "https://covers.test/\(n).jpg")! }
+
+    private static func tile(_ candidates: [BrowseSourceCovers.Candidate], name: String = "Source",
+                             problem: String? = nil) -> BrowseSourceTile<MusicRoute> {
+        BrowseSourceTile(name: Text(verbatim: name), glyphGroup: .podcasts, mosaicID: "witness",
+                         candidates: candidates, problem: problem, destination: .freeJamendo)
     }
 
-    @Test("Fence: the tile of a source is the mosaic of the lists with its name, and it opens the page of the source", .needsTheSources)
+    private static func height(_ view: some View, at size: DynamicTypeSize) -> CGFloat {
+        UIHostingController(rootView: view.frame(width: 150).environment(\.dynamicTypeSize, size))
+            .sizeThatFits(in: CGSize(width: 150, height: CGFloat.greatestFiniteMagnitude)).height
+    }
+
+    @Test("the tile of a source is the mosaic of the lists with its name and its reason, and the name stops growing where it would break inside a word")
     func theTileIsTheMosaic() throws {
-        let tile = try Self.tile()
-        #expect(tile.contains("PlaylistArtwork(playlistID:"))
-        #expect(tile.contains("NavigationLink(value: destination)"))
-        #expect(tile.contains("BrowseSourceCovers.covers("))
-        #expect(tile.contains("glyph: BrowseSourceCovers.glyph(for:"))
-        #expect(tile.contains(".dynamicTypeSize(...DynamicTypeSize.accessibility1)"),
-                "in the largest sizes the name breaks inside its words, as on no other card")
+        let tile = Self.tile([.cover(Self.url(1)), .cover(nil), .cover(Self.url(2)), .cover(Self.url(3)), .cover(Self.url(4))],
+                             problem: "no answer")
+        let mosaic = try #require(ViewParts.parts(of: PlaylistArtwork.self, in: tile.card).first, "the tile draws no mosaic")
+        #expect(mosaic.playlistID == "witness")
+        #expect(mosaic.coverURLs == [Self.url(1), Self.url(2), Self.url(3)])
+        #expect(mosaic.glyph == "waveform.and.mic")
+        let words = ViewParts.drawn(in: tile.card) { ($0 as? PlaylistArtwork).map { _ in "mosaic" } ?? ($0 as? String) }
+        #expect(words == ["mosaic", "Source", "no answer"])
+
+        let named = Self.tile([], name: "Beliebte Hörspiel-Podcasts")
+        #expect(Self.height(named, at: .large) == Self.height(named.card, at: .large), "the link shows something else than the card")
+        #expect(Self.height(named.card, at: .accessibility5) > Self.height(named.card, at: .accessibility1),
+                "the precondition: without the limit the name grows on")
+        #expect(Self.height(named, at: .accessibility5) == Self.height(named, at: .accessibility1))
     }
 
-    @Test("Fence: the images of the feeds come from the feed after the tile stood, a feed without one stays known", .needsTheSources)
-    func theFeedsAreFetched() throws {
-        let tile = try Self.tile()
-        #expect(tile.contains("BrowseSourceCovers.feedsToFetch("))
-        #expect(tile.contains("TileDwell.standing"))
-        #expect(tile.contains("FeedArtwork.channelImage(feedURL:"), "the tile asks the feed past the lookup of the feed tiles")
-        #expect(tile.contains("fetched.updateValue("), "a feed without an image is forgotten and asked again")
+    /// The mosaic has three fields. Of five feeds the first and the fourth
+    /// have no image, so the tile needs three rounds: the first three, then
+    /// the fourth, then the fifth. A feed forgotten between two rounds
+    /// would be asked again before the fifth.
+    @Test("the images of the feeds are asked by the tile that stands, each feed once, one without an image stays known")
+    func theFeedsAreFetched() async {
+        let asked = Mutex<[String]>([])
+        let staying = Mutex<Bool>(true)
+        var tile = Self.tile(["a", "b", "c", "d", "e"].map { .feed($0) })
+        tile.imageOf = { feed in
+            asked.withLock { $0.append(feed) }
+            if TileDwell.stay == nil { staying.withLock { $0 = false } }
+            return feed == "a" || feed == "d" ? nil : URL(string: "https://covers.test/\(feed).jpg")
+        }
+        let shown = ViewWindow(tile.frame(width: 150), size: CGSize(width: 390, height: 600))
+        defer { shown.close() }
+        await eventually("the fifth feed is asked") { asked.withLock { $0.contains("e") } }
+        #expect(asked.withLock { $0.sorted() } == ["a", "b", "c", "d", "e"])
+        #expect(staying.withLock { $0 }, "a feed is asked for a tile that only passes by")
     }
 }
 #endif

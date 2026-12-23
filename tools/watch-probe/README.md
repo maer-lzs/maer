@@ -1,6 +1,6 @@
 # Mär Messung (watch probe)
 
-A small watch-only app for TestFlight that measures, on a real Apple Watch, what Mär on the watch would rely on. It is a project of its own with its own bundle id (`fm.maer.probe`) and never part of Mär's build; `WatchProbeApartTests` keeps Mär's project free of any watch target.
+A small watch-only app for TestFlight that measures, on a real Apple Watch, what Mär on the watch would rely on. It is a project of its own with its own bundle id (`fm.maer.probe`) and never part of Mär's build; `ProjectFenceTests` in `tools/fences` keeps Mär's project free of any watch target.
 
 ## What it checks
 Every check starts with the line of the path monitor (`monitor satisfied, wifi` or `monitor unsatisfied, none`). watchOS keeps that monitor unsatisfied for an app that is not streaming audio, so the line is a reading only while a stream plays.

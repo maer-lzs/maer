@@ -52,12 +52,19 @@ struct FolderMarksAgeTests {
         #expect(Set(inFolder.keys) == ["rss:feedA:ep1"])
     }
 
-    @Test("the merge asks the one rule for the marks it keeps", .needsTheSources)
-    func theMergeAsks() throws {
-        let merge = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/MaerPlaylistMerge.swift"), encoding: .utf8))
-        #expect(merge.components(separatedBy: "aged(united.removed, itemIds: united.itemIds, oldest: oldest)").count == 2)
-        #expect(merge.components(separatedBy: "aged(one.removed, itemIds: one.itemIds, oldest: oldest)").count == 2)
+    @Test("the merge ages the marks of a plain list and keeps those of a folder, whether one side holds the list or both")
+    func theMergeAgesOnEverySide() {
+        let old = now - 100 * day
+        var plain = MaerPlaylistMerge.Entry(name: "Plain", updatedAt: now - day, itemIds: ["sub:song:3"])
+        plain.removed = ["sub:song:1": old, "sub:song:2": now - day]
+        var folder = MaerPlaylistMerge.Entry(name: "Folder", updatedAt: now - day, itemIds: [PodcastFolder.entry(feedKey: "feedA")])
+        folder.removed = ["rss:feedA:ep1": old]
+        let held = MaerPlaylistMerge.Snapshot(lists: ["plain": plain, "folder": folder])
+        for (side, local, cloud) in [("both", held, held), ("this device", held, .init()), ("the carrier", .init(), held)] {
+            let merged = MaerPlaylistMerge.merge(local: local, cloud: cloud, now: now).lists
+            #expect(merged["plain"].map { Set($0.removed.keys) } == ["sub:song:2"], "held by \(side)")
+            #expect(merged["folder"].map { Set($0.removed.keys) } == ["rss:feedA:ep1"], "held by \(side)")
+        }
     }
 }
 #endif

@@ -41,10 +41,17 @@ struct PodcastTileCountTests {
     @Test("started counts as unheard in no mode")
     func inProgressCountsNowhere() {
         let states: [String: EpisodePlayState] = ["a": .played, "b": .inProgress(fraction: 0.5, remaining: 100), "c": .unplayed]
-        let unplayedIDs = states.filter { $0.value == .unplayed }.map(\.key)
-        #expect(unplayedIDs == ["c"])
+        // "a" is the oldest, so both others are newer than the last played one.
+        let episodes = ["a", "b", "c"].enumerated().map { index, guid in
+            PodcastEpisode(guid: guid, title: guid, audioURL: "https://example.com/\(guid).mp3", pubDate: Double(index + 1) * 100, duration: 600)
+        }
+        let show = PodcastShow(id: "s", title: "S", author: nil, artworkURL: nil, description: nil,
+                               feedURL: "https://example.com/s", episodes: episodes)
+        let info = PodcastSections.compute(shows: [show], downloadedIds: [], inboxOff: { _ in false },
+                                           playState: { states[$0.id] ?? .unplayed },
+                                           lastPlayed: { $0 == "a" ? 1000 : 0 }).recentShows.first
         for mode in PodcastTileCount.allCases where mode != .off {
-            #expect(mode.badge(unplayed: unplayedIDs.count, newSinceLastPlayed: unplayedIDs.count) == 1)
+            #expect(mode.badge(unplayed: info?.unplayedCount ?? 0, newSinceLastPlayed: info?.newCount ?? 0) == 1, "\(mode)")
         }
     }
 }

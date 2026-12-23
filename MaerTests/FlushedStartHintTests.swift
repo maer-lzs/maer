@@ -12,13 +12,12 @@ import Foundation
 /// than the server's entry) said „adopted server position“, because the
 /// server had an entry at all.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .ownStores, .ownWidgetFiles)
 struct FlushedStartHintTests {
-    @Test("a start from the flushed witness does not say the server's position was adopted")
+    @Test("a start from the flushed witness does not say the server's position was adopted", .heldTrack)
     func aFlushedStartSaysNoServerAdoption() async throws {
         let id = "flushed-hint-\(UUID().uuidString)"
-        defer { ListeningStore.clearBackup(id) }
-        let server = HaltStandTests.Server(file: "/dev/null", position: 5)
+        let server = HaltStandTests.Server(file: try HeldTrack.address(), position: 5)
         ListeningStore.noteFlushed(id, position: 40, atMs: Date().timeIntervalSince1970 * 1000)
         let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         defer { model.stop() }

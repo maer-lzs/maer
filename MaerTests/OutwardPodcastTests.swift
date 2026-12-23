@@ -78,12 +78,10 @@ struct OutwardPodcastTests {
     func theSpotlightShowsCarryNoAccess() {
         let bare = Self.show("feed:k2", title: Self.privateFeed, feedURL: Self.privateFeed,
                              guids: ["rss:k2:\(Self.privateAudio)"])
-        for print in PodcastShowQuery.offer([bare]).map(SpotlightIndex.fingerprint) {
-            #expect(Self.leaks(print).isEmpty, "Sendung: \(Self.leaks(print))")
-        }
-        for print in EpisodeOffer.episodes(from: [bare]).map({ SpotlightIndex.fingerprint(PodcastEpisodeEntity($0)) }) {
-            #expect(Self.leaks(print).isEmpty, "Folge: \(Self.leaks(print))")
-        }
+        let shows = PodcastShowQuery.offer([bare]).map(SpotlightIndex.fingerprint)
+        let episodes = EpisodeOffer.episodes(from: [bare]).map { SpotlightIndex.fingerprint(PodcastEpisodeEntity($0)) }
+        #expect(shows.count == 1 && episodes.count == 1, "nothing to look at: \(shows.count) shows, \(episodes.count) episodes")
+        for print in shows + episodes { #expect(Self.leaks(print).isEmpty, "\(Self.leaks(print))") }
     }
 
     @Test("Audiobookshelf episodes stay off the offer as before")
@@ -91,26 +89,6 @@ struct OutwardPodcastTests {
         let shows = [Self.show("abs", title: "Server", guids: ["abspod:lib:\(Self.privateAudio)"])]
         #expect(EpisodeOffer.episodes(from: shows).isEmpty)
         #expect(OutwardEpisodeId.of("abspod:lib:x") == "abspod:lib:x")
-    }
-
-    @Test("every place that builds an outward episode or show goes through the rules", .needsTheSources)
-    func noEntityWithoutTheOutwardRule() throws {
-        let text = try FetchAnswerTests.squeezedSource("Sources/AppShortcuts.swift")
-        for needle in ["var outwardId: String { OutwardEpisodeId.of(itemId) }",
-                       "let showTitle = OutwardShowTitle.of(title: show.title, feedURL: show.feedURL)",
-                       "showTitle: showTitle,",
-                       "PodcastShowEntity(id: $0.id, title: OutwardShowTitle.of(title: $0.title, feedURL: $0.feedURL))",
-                       "id = offer.outwardId",
-                       "case .episode(let episode): .episode(episode.id)",
-                       "EpisodeOffer.inner(of: id, in: $0)",
-                       "EpisodeOffer.offers(for: identifiers, in: $0)"] {
-            #expect(text.contains(needle), "\(needle)")
-        }
-        #expect(text.components(separatedBy: "PodcastShowEntity(id:").count - 1 == 2,
-                "zwei Stellen bauen eine Sendung: die Abfrage und die Sendung einer Folge")
-        #expect(text.contains("show = PodcastShowEntity(id: offer.showId, title: offer.showTitle)"),
-                "die Sendung einer Folge nimmt den Titel des Angebots, der schon durch die Regel ging")
-        #expect(!text.contains("id = offer.itemId"), "die innere Kennung geht nicht hinaus")
     }
 
     @Test("an old inner id still finds its episode, but never leaves again")

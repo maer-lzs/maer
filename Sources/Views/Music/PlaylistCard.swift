@@ -294,9 +294,10 @@ struct PlaylistCard: View {
 
 extension PlaylistCardSource {
     /// The SERVER world's factory. Everything provider-bound lives here, so
-    /// the card above stays free of it.
+    /// the card above stays free of it. A shuffle draws from `serverPool`.
     @MainActor
-    static func server(_ playlist: MusicPlaylist, sourceLabel: String? = nil) -> PlaylistCardSource {
+    static func server(_ playlist: MusicPlaylist, sourceLabel: String? = nil,
+                       serverPool: @escaping (String) async -> ShufflePool = { await CollectionSongs.serverPool($0) }) -> PlaylistCardSource {
         // The playlist's own server answers every question about it.
         let itemId = playlist.itemId
         let music = AppSession.shared.musicProvider(for: itemId)
@@ -312,7 +313,7 @@ extension PlaylistCardSource {
             // A drawn shuffle is the playlist heard: its moment for "Listen
             // Again" (an opened playlist has its stand).
             shuffleDraw: {
-                let pool = await CollectionSongs.serverPool(itemId)
+                let pool = await serverPool(itemId)
                 if !pool.items.isEmpty { PlaylistPlaysStore.note(itemId) }
                 return pool
             },

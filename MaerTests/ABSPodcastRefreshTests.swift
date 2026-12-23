@@ -89,36 +89,62 @@ struct ABSPodcastRefreshTests {
         }
     }
 
-    /// The refresh asks the rule with the run's failures, and no fetch of the
-    /// run swallows its error any more.
-    @Test("the refresh asks the rule with the failed fetches", .needsTheSources)
-    func theRefreshAsksTheRule() throws {
-        let code = try Self.providerCode()
-        #expect(code.contains("ABSPodcastRefreshRule.adopts(everyFetchAnswered: fetched.failures == 0"))
-        for name in ["refresh()", "refreshAvailability()"] {
-            let body = try #require(Self.body(of: "func \(name) async {", in: code), "the fence found \(name)")
-            #expect(!Self.swallowsAFetch(body), "\(name) swallows a fetch without a line")
-        }
-        // Calibration: the form the refresh had before.
-        #expect(Self.swallowsAFetch("guard let libraries = try? await client.fetchPodcastLibraries() else { return }"))
-        #expect(!Self.swallowsAFetch("libraries = try await client.fetchPodcastLibraries()"))
+    @Test("a refresh whose details fail keeps the shows, one the server answers empty empties them", .ownStores, .timeLimit(.minutes(1)))
+    func theRefreshAsksTheRule() async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["one", "two"])
+        defer { server.stop() }
+        let provider = server.provider()
+        await provider.refresh()
+        try #require(provider.shows.map(\.id).sorted() == ["abspod:one", "abspod:two"], "the precondition: the shows were read")
+        #expect(provider.lastRefreshMissed == 0 && provider.hasPodcasts)
+
+        server.change { $0.failing = [.detail] }
+        await provider.refresh()
+        #expect(provider.shows.count == 2, "failed details emptied the shows")
+        #expect(provider.lastRefreshMissed == 2, "the shows that did not read are not counted: \(provider.lastRefreshMissed)")
+
+        server.change { $0.failing = []; $0.shows = [] }
+        await provider.refresh()
+        #expect(provider.shows.isEmpty, "a deleted last show stays visible")
     }
 
-    /// Every change of the shows goes through `replaceShows`, which counts
-    /// the token up, and the throttle is stamped only right after a run
-    /// adopted the server's answer.
-    @Test("every change of the shows counts the token up, and the throttle resets only after an adoption", .needsTheSources)
-    func everyChangeCountsTheTokenAndOnlyAnAdoptionStampsTheThrottle() throws {
-        let code = try Self.providerCode()
-        let lines = code.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty }
-        #expect(Self.showsWrites(in: code) == ["shows = next"], "the shows change outside replaceShows")
-        let replace = try #require(Self.body(of: "private func replaceShows(", in: code))
-        #expect(replace.contains("changeToken += 1"), "replaceShows does not count the token")
-        let stamps = lines.indices.filter { lines[$0].hasPrefix("lastRefreshAt = ") }
-        #expect(stamps.count == 2, "the throttle is stamped \(stamps.count) times")
-        for index in stamps {
-            #expect(index > 0 && lines[index - 1].hasPrefix("replaceShows("), "a stamp without an adoption: \(lines[index - 1])")
+    /// The token is what the surfaces read their caches by, and the throttle
+    /// may only hold back after an answer that was taken.
+    @Test("every change of the shows counts the token up, and the throttle holds only after an adoption", .ownStores, .timeLimit(.minutes(1)))
+    func everyChangeCountsTheTokenAndOnlyAnAdoptionStampsTheThrottle() async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["one"])
+        defer { server.stop() }
+        let provider = server.provider()
+        func refreshed() async -> Int {
+            let before = provider.changeToken
+            await provider.refresh()
+            return provider.changeToken - before
         }
+        server.change { $0.failing = [.libraries] }
+        #expect(await refreshed() == 0, "a failed refresh counted the token")
+        #expect(!provider.showsRead, "a failed refresh counts as an answer")
+
+        server.change { $0.failing = [] }
+        #expect(await refreshed() > 0, "the shows changed without counting the token")
+        #expect(provider.showsRead)
+        let asked = server.server.requests.count
+        await provider.refreshIfStale()
+        #expect(server.server.requests.count == asked, "a fresh answer is asked again")
+
+        server.change { $0.failing = [.detail] }
+        #expect(await refreshed() == 0, "a refresh that kept the shows counted the token")
+
+        server.change { $0.failing = [] }
+        AppStorageKeys.absPodcastsEnabledValue = false
+        #expect(await refreshed() > 0, "the source switched off without counting the token")
+        #expect(provider.shows.isEmpty && !provider.hasPodcasts, "shows of a source switched off stay")
+        AppStorageKeys.absPodcastsEnabledValue = true
+        await provider.refresh()
+        try #require(provider.shows.count == 1, "the precondition: the show is back")
+
+        server.change { $0.hasLibrary = false }
+        #expect(await refreshed() > 0, "the library left without counting the token")
+        #expect(provider.shows.isEmpty && !provider.hasPodcasts)
     }
 
     /// A refresh that failed holds the implicit callers for the holdback:
@@ -127,8 +153,8 @@ struct ABSPodcastRefreshTests {
     /// failures earn the holdback is one question at one place
     /// (`FetchHoldback.starts`), asked by both stamps: a show deleted on the
     /// server (404) is a finding, a cancellation is no failure.
-    @Test("after a failed run no implicit caller asks before the block period ends; a rule says which errors block", .needsTheSources)
-    func aFailedRunHoldsTheImplicitCallers() async throws {
+    @Test("after a failed run no implicit caller asks before the block period ends; a rule says which errors block")
+    func aFailedRunHoldsTheImplicitCallers() async {
         // The classes, through the fetch itself: a deleted show holds
         // nothing, a failing server holds, a cancellation holds nothing.
         func run(_ error: Error) async -> ABSPodcastProvider.FetchedShows {
@@ -151,25 +177,34 @@ struct ABSPodcastRefreshTests {
                 "a run that failed a minute ago is asked again")
         #expect(ABSPodcastRefreshRule.mayRefresh(lastRefreshAt: nil, failedAt: now.addingTimeInterval(-FetchHoldback.seconds), now: now, maxAge: 300))
         #expect(!ABSPodcastRefreshRule.mayRefresh(lastRefreshAt: now.addingTimeInterval(-60), failedAt: nil, now: now, maxAge: 300))
-        // Wiring: the throttle asks the rule with the failure, both ways a
-        // run keeps the stock set it, an adoption clears it.
-        let code = try Self.providerCode()
-        let stale = try #require(Self.body(of: "func refreshIfStale(", in: code))
-        #expect(stale.contains("ABSPodcastRefreshRule.mayRefresh(lastRefreshAt: lastRefreshAt, failedAt: failedAt"))
-        let refresh = try #require(Self.body(of: "func refresh() async {", in: code))
-        #expect(refresh.contains("if FetchHoldback.starts(after: error) { failedAt = Date() }"), "a failed library list holds nothing")
-        #expect(refresh.contains("} else if fetched.holdsBack {"), "the second stamp asks its own question instead of the rule's")
-        #expect(refresh.contains("failedAt = nil"), "an adoption keeps the holdback of a run before")
     }
 
-    /// Every write to `shows`, whatever its spelling: an assignment with or
-    /// without `self.`, an index assignment, `+=` and the mutating calls.
-    /// A declaration is no write.
-    nonisolated static func showsWrites(in code: String) -> [String] {
-        code.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }.filter { line in
-            guard !line.hasPrefix("let ") && !line.hasPrefix("var ") && !line.contains(" var shows") else { return false }
-            return line.contains(#/(?:^|[^A-Za-z0-9_.])(?:self\.)?shows(?:\s*=(?!=)|\s*\+=|\.(?:append|insert|remove\w*)\(|\[[^\]]*\]\s*=(?!=))/#)
+    /// `maxAge: 0` leaves the throttle of an answered run out, so only the
+    /// holdback of a failed one can keep the server unasked.
+    @Test("a refresh that failed holds the implicit callers back until one is adopted; a show that is gone does not",
+          .ownStores, .timeLimit(.minutes(1)), arguments: [PodcastServerStandIn.Endpoint.libraries, .detail])
+    func theRefreshHoldsTheImplicitCallers(failing: PodcastServerStandIn.Endpoint) async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["one"])
+        defer { server.stop() }
+        let provider = server.provider()
+        func isAsked() async -> Bool {
+            let before = server.server.requests.count
+            await provider.refreshIfStale(maxAge: 0)
+            return server.server.requests.count > before
         }
+        await provider.refresh()
+        try #require(provider.shows.count == 1, "the precondition: the show was read")
+        server.change { $0.failing = [failing] }
+        await provider.refresh()
+        #expect(await !isAsked(), "a run that failed just now is asked again")
+
+        server.change { $0.failing = [] }
+        await provider.refresh()
+        #expect(await isAsked(), "an adoption keeps the holdback of the run before")
+
+        server.change { $0.failing = [failing]; $0.refusal = 404 }
+        await provider.refresh()
+        #expect(await isAsked(), "an absence started a holdback")
     }
 
     /// A refusal that can pass keeps a played mark queued; one that answers
@@ -186,96 +221,117 @@ struct ABSPodcastRefreshTests {
         #expect(ABSPodcastProvider.refusalStatus(URLError(.notConnectedToInternet)) == nil)
     }
 
-    /// No call to the server in the whole file ends without a line, no catch
-    /// stands empty, and a failed progress pull does not count the token.
-    @Test("no fetch of the file ends without a line, no catch is empty, a failure does not count the token", .needsTheSources)
-    func noCallOfTheFileEndsWithoutALine() throws {
-        let code = try Self.providerCode()
-        #expect(code.contains("client."), "the fence read the provider")
-        #expect(!Self.swallowsAFetch(code), "a call to the server swallows its error")
-        #expect(Self.emptyCatches(in: code) == 0, "a catch without a statement")
-        // The pull lives in the one read path; the refresh goes through it.
-        let refresh = try #require(Self.body(of: "func refreshProgress() async {", in: code))
-        #expect(refresh.contains("await freshEpisodeProgress()"), "the refresh pulls on its own path")
-        let progress = try #require(Self.body(of: "func freshEpisodeProgress() async -> [String: BookProgress]? {", in: code))
-        let fetch = try #require(progress.range(of: "try await client.fetchPodcastEpisodeProgress()"))
-        let token = try #require(progress.range(of: "changeToken += 1"))
-        let failure = try #require(progress.range(of: "} catch {"))
-        #expect(fetch.upperBound <= token.lowerBound && token.upperBound <= failure.lowerBound,
-                "the token is counted outside the success")
-        // Calibration: the empty catch of the queue as it stood, after the
-        // comment was stripped, and the old forms of a write to the shows.
-        #expect(Self.emptyCatches(in: "} catch {\n    \n}") == 1)
-        #expect(Self.emptyCatches(in: "} catch {\n    x()\n}") == 0)
-        #expect(Self.showsWrites(in: "self.shows = a\nshows.append(b)\nshows[0] = c\nshows += d\nif shows == e {}\nvar shows: [S] = []")
-                == ["self.shows = a", "shows.append(b)", "shows[0] = c", "shows += d"])
-    }
+    /// What a person or another part of the app sets off at the server, the
+    /// endpoint that refuses it and the line it leaves.
+    nonisolated enum Call: CaseIterable, Sendable {
+        case availability, libraries, items, detail, progressOfTheRefresh, progress
+        case mark, queuedMark, history, newShowLibraries, newShowFeed, newShowFolders, newShow, coverOfTheNewShow, cover, episodes, download, delete
 
-    /// A write to the server from a stored entry takes the one form
-    /// (`ForeignServerProgress.write`), the history push included, and the
-    /// shows are only replaced together with their episode handles.
-    @Test("a write to the server from a saved state takes the one source form, and shows are set only with their handles", .needsTheSources)
-    func oneFormOfAWriteAndShowsWithTheirHandles() throws {
-        let code = try Self.providerCode()
-        #expect(code.contains("client.updateEpisodeProgress("), "the fence read the provider")
-        #expect(Self.ownWriteForms(in: code) == 0, "a second form of a write from a stored entry")
-        let push = try #require(Self.body(of: "func pushLocalHistoryToServer() async {", in: code))
-        #expect(push.contains("ForeignServerProgress.write("), "the history push writes without the one form")
-        #expect(Self.replacesWithoutHandles(in: code) == 0, "shows replaced without naming their handles")
-        // Calibration: the push as it stood, a call without handles, and the
-        // signature with its default.
-        #expect(Self.ownWriteForms(in: "let f = ProgressMark.reachedEnd(stored: arr, currentDuration: d)") == 1)
-        #expect(Self.replacesWithoutHandles(in: """
-            replaceShows([], absToRSS: [:], rssToABS: [:])
-            replaceShows(a, absToRSS: b, rssToABS: c, handles: d)
-            private func replaceShows(_ next: [S], absToRSS: [S: S], rssToABS: [S: S],
-                                      handles: [S: H] = [:]) {
-            """) == 2)
-    }
-
-    /// The places in `code` that turn a stored entry into a write themselves.
-    nonisolated static func ownWriteForms(in code: String) -> Int {
-        code.matches(of: #/reachedEnd\(\s*stored:/#).count
-    }
-
-    /// Calls of `replaceShows` that leave the handles out, and a default
-    /// that would let them.
-    nonisolated static func replacesWithoutHandles(in code: String) -> Int {
-        code.matches(of: #/replaceShows\([^)]*\)/#).filter { match in
-            let text = String(match.output)
-            return !text.contains("handles:") || text.contains("= [:]")
-        }.count
-    }
-
-    /// The catch blocks in `code` that hold no statement.
-    nonisolated static func emptyCatches(in code: String) -> Int {
-        code.matches(of: #/catch(?:\s+let\s+\w+)?\s*\{\s*\}/#).count
-    }
-
-    private static func providerCode() throws -> String {
-        SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/ABSPodcastProvider.swift"), encoding: .utf8))
-    }
-
-    /// The body of the function whose signature starts with `signature`, up
-    /// to its closing brace at the same depth.
-    nonisolated static func body(of signature: String, in code: String) -> String? {
-        guard let start = code.range(of: signature) else { return nil }
-        var depth = 0
-        var seenOpen = false
-        var index = start.lowerBound
-        while index < code.endIndex {
-            let char = code[index]
-            if char == "{" { depth += 1; seenOpen = true }
-            if char == "}" { depth -= 1 }
-            index = code.index(after: index)
-            if seenOpen && depth == 0 { return String(code[start.lowerBound..<index]) }
+        var failing: PodcastServerStandIn.Endpoint {
+            switch self {
+            case .availability, .libraries, .newShowLibraries: .libraries
+            case .items: .items
+            case .detail: .detail
+            case .progressOfTheRefresh, .progress: .progress
+            case .mark, .queuedMark, .history: .write
+            case .newShowFeed, .episodes: .feed
+            case .newShowFolders: .library
+            case .newShow: .create
+            case .coverOfTheNewShow, .cover: .cover
+            case .download: .download
+            case .delete: .delete
+            }
         }
-        return nil
+
+        var line: String {
+            switch self {
+            case .availability: "ABSPOD availability failed, kept:"
+            case .libraries: "ABSPOD libraries failed, shows kept:"
+            case .items: "ABSPOD items failed library=lib:"
+            case .detail: "ABSPOD detail failed item=line-detail:"
+            case .progressOfTheRefresh: "ABSPOD progress failed, kept:"
+            case .progress: "ABSPOD progress refresh failed, kept:"
+            case .mark: "ABSPOD mark played failed item=abspod:line-mark:ep1 queued=false:"
+            case .queuedMark: "ABSPOD played write failed item=abspod:line-queuedMark:ep1 kept=false:"
+            case .history: "ABSPOD history push failed item=abspod:line-history:ep1:"
+            case .newShowLibraries: "ABSPOD new show step=libraries failed:"
+            case .newShowFeed: "ABSPOD new show step=podcasts/feed failed:"
+            case .newShowFolders: "ABSPOD new show step=libraries/id failed:"
+            case .newShow: "ABSPOD new show step=POST podcasts failed:"
+            case .coverOfTheNewShow: "ABSPOD cover not pushed show=new:"
+            case .cover: "ABSPOD cover not lifted show=line-cover:"
+            case .episodes: "ABSPOD feed episodes failed:"
+            case .download: "ABSPOD episode download failed:"
+            case .delete: "ABSPOD show delete failed:"
+            }
+        }
     }
 
-    nonisolated static func swallowsAFetch(_ code: String) -> Bool {
-        code.contains(#/try\?\s*await\s+client\./#)
+    @Test("a call the server refuses leaves its line, and none of them counts the progress as read",
+          .ownStores, .timeLimit(.minutes(1)), arguments: Call.allCases)
+    func noCallOfTheFileEndsWithoutALine(call: Call) async throws {
+        let show = call == .coverOfTheNewShow ? "new" : "line-\(call)"
+        let server = try await PodcastServerStandIn.start(shows: [show])
+        defer { server.stop() }
+        let provider = server.provider()
+        await provider.refresh()
+        let held = try #require(provider.shows.first, "the precondition: the show was read")
+        let episode = PodcastServerStandIn.episode(1, of: show)
+        let item = try #require(provider.libraryItem(forEpisodeId: episode))
+        if call == .queuedMark { AppStorageKeys.set([episode: true], for: AppStorageKeys.absPendingPlayedWrites) }
+        if call == .history {
+            ListeningStore.store(PodcastServerStandIn.feedEpisode(1, of: show), entry: [120, 5000], epoch: nil)
+        }
+        // The library is asked by itself only when its list names no folder.
+        server.change { $0.failing = [call.failing]; $0.listNamesFolders = call != .newShowFolders }
+        let token = provider.changeToken
+        let since = Date()
+        switch call {
+        case .availability: await provider.refreshAvailability()
+        case .libraries, .items, .detail, .progressOfTheRefresh: await provider.refresh()
+        case .progress:
+            #expect(await provider.freshEpisodeProgress() == nil, "a failed read is handed on as the server's progress")
+            #expect(provider.changeToken == token, "a failed read counted the token")
+        case .mark: await provider.setPlayed(item, true)
+        case .queuedMark: await provider.flushPendingPlayedWrites()
+        case .history: await provider.pushLocalHistoryToServer()
+        case .newShowLibraries, .newShowFeed, .newShowFolders, .newShow:
+            #expect(await provider.subscribeOnServer(feedURL: PodcastServerStandIn.feed) != nil, "a refused show is told as subscribed")
+        case .coverOfTheNewShow: _ = await provider.subscribeOnServer(feedURL: "\(PodcastServerStandIn.feed)?show=new")
+        case .cover: await provider.updateShowCover(showId: held.id, coverURL: "https://pictures.example.com/large.jpg")
+        case .episodes: #expect(await provider.availableEpisodes(for: held).isEmpty)
+        case .download:
+            let one = FeedEpisode(id: "g", title: "t", publishedAt: 1, duration: 1, enclosureUrl: "u", raw: ["title": "t"])
+            #expect(await provider.downloadEpisode(showId: held.id, episode: one) != nil, "a refused download is told as done")
+        case .delete: #expect(await provider.deleteShowOnServer(showId: held.id) != nil, "a refused delete is told as done")
+        }
+        #expect(try !AppLogLines.library(since: since, prefix: call.line).isEmpty, "no line: \(call.line)")
+    }
+
+    @Test("the history goes to the server with its position and whether it is finished, and the handles come and go with the shows",
+          .ownStores, .timeLimit(.minutes(1)))
+    func oneFormOfAWriteAndShowsWithTheirHandles() async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["push"])
+        defer { server.stop() }
+        let provider = server.provider()
+        await provider.refresh()
+        let first = PodcastServerStandIn.episode(1, of: "push")
+        #expect(provider.episodeHandles[first] == ServerEpisodeHandle(guid: "guid-push-1", enclosure: "https://media.example.com/push-1.mp3"))
+        #expect(provider.episodeHandles.count == 2)
+        #expect(provider.bridgedABSId(forRSS: PodcastServerStandIn.feedEpisode(1, of: "push")) == first)
+
+        ListeningStore.store(PodcastServerStandIn.feedEpisode(1, of: "push"), entry: [120, 5000], epoch: nil)
+        ListeningStore.store(PodcastServerStandIn.feedEpisode(2, of: "push"), entry: [ProgressMark.playedSentinel, 5000], epoch: nil)
+        await provider.pushLocalHistoryToServer()
+        let begun = try #require(server.bodies("PATCH", "/api/me/progress/push/ep1").first)
+        #expect(begun["currentTime"] as? Double == 120 && begun["isFinished"] as? Bool == false, "\(begun)")
+        let finished = try #require(server.bodies("PATCH", "/api/me/progress/push/ep2").first)
+        #expect(finished["isFinished"] as? Bool == true, "a finished episode went out as begun: \(finished)")
+
+        server.change { $0.hasLibrary = false }
+        await provider.refresh()
+        #expect(provider.shows.isEmpty && provider.episodeHandles.isEmpty, "handles stay without their shows")
+        #expect(provider.bridgedABSId(forRSS: PodcastServerStandIn.feedEpisode(1, of: "push")) == nil)
     }
 }
 #endif

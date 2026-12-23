@@ -28,7 +28,9 @@ struct FeedEpisode: Identifiable {
 @MainActor
 final class ABSPodcastProvider: ObservableObject, AudioProvider {
     static let shared: ABSPodcastProvider = ABSPodcastProvider(upNext: PlayQueue.shared, known: ABSKnownEpisodes(database: .shared), heldUnfinished: HeldUnfinished(database: .shared, kind: .absEpisodes))
-    private init(upNext: PlayQueue?, known: ABSKnownEpisodes, heldUnfinished: HeldUnfinished) {
+    /// The app holds the one `shared`; a witness builds its own.
+    init(upNext: PlayQueue?, known: ABSKnownEpisodes, heldUnfinished: HeldUnfinished, server: APIClient? = nil) {
+        self.server = server
         self.upNext = upNext
         self.known = known
         self.heldUnfinished = heldUnfinished
@@ -68,7 +70,18 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
 
     private static let archiveKey = "abspod.archivedShows"
 
-    private var client: APIClient { AppSession.shared.apiClient }
+    /// The server this provider asks; nil asks the one the app is signed in to.
+    private let server: APIClient?
+    private var client: APIClient { server ?? AppSession.shared.apiClient }
+
+    #if DEBUG
+    /// Test seam: a provider of a witness's own, with its client and
+    /// nothing kept across starts.
+    static func witness(client: APIClient) -> ABSPodcastProvider {
+        ABSPodcastProvider(upNext: nil, known: ABSKnownEpisodes(database: nil),
+                           heldUnfinished: HeldUnfinished(database: nil, kind: .absEpisodes), server: client)
+    }
+    #endif
 
     /// Loaded shows with their episodes (for the podcast UI). Filled by
     /// `refresh()`.

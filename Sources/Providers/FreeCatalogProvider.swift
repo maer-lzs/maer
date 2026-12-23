@@ -13,7 +13,20 @@ import OSLog
 /// the player routes by prefix like everywhere else.
 @MainActor
 final class FreeCatalogProvider: AudioProvider {
-    static let shared: FreeCatalogProvider = {
+    static var shared: FreeCatalogProvider {
+        #if DEBUG
+        if let testShared { return testShared }
+        #endif
+        return theApps
+    }
+
+    #if DEBUG
+    /// Test seam: a provider of a witness's own in place of the app's, for
+    /// the task that set it and the tasks that task starts.
+    @TaskLocal static var testShared: FreeCatalogProvider?
+    #endif
+
+    private static let theApps: FreeCatalogProvider = {
         // The first open reads the kept items and the bars from the disk.
         let signpost = PerfSignpost.startStep(.freeCatalogOpen)
         let provider = FreeCatalogProvider(ablage: .documents, reader: CatalogIndexShelfReader.shared,
@@ -41,6 +54,7 @@ final class FreeCatalogProvider: AudioProvider {
     init(ablage: Ablage, reader: CatalogIndexShelfReader? = nil,
          enabledSources: (@MainActor () -> Set<String>)? = nil) {
         self.ablage = ablage
+        self.listensTo = reader
         self.enabledSources = enabledSources ?? { Set(CatalogIndexShelf.sources) }
         // A document there that does not read (before the first unlock) is
         // not an empty one: the memory starts empty, nothing is saved over it.
@@ -87,6 +101,10 @@ final class FreeCatalogProvider: AudioProvider {
             }
         }
     }
+
+    /// The reader of the index that tells this provider which source
+    /// answered; nil when a witness tells it itself.
+    let listensTo: CatalogIndexShelfReader?
 
     /// The listener being attached to the reader of the index.
     private var attaching: Task<Void, Never>?

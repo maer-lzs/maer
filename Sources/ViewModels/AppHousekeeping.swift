@@ -21,24 +21,37 @@ import SwiftUI
 @MainActor
 enum AppHousekeeping {
 
+    /// The order of the start: the content the person is waiting for, then
+    /// the queues and the services, the maintenance LAST.
+    static func start(content: @MainActor () async -> Void, queues: @MainActor () async -> Void,
+                      services: @MainActor () async -> Void = { await AppHousekeeping.startServices() },
+                      upkeep: @MainActor () -> Void = { AppHousekeeping.maintenance() }) async {
+        await content()
+        await queues()
+        await services()
+        upkeep()
+    }
+
     /// Progress and bookmarks that could not be sent last time (the app was
     /// closed offline). Must run BEFORE the sync-status line is refreshed,
     /// which is why it is its own step instead of being folded into the rest.
-    static func flushQueues(provider: any AudioProvider) async {
+    /// The queues and the notices are the app's; a test hands in its own.
+    static func flushQueues(provider: any AudioProvider, sync: SyncQueue? = nil, bookmarks: BookmarkQueue? = nil,
+                            notices: PlaybackNotices? = nil) async {
         // Per entry the provider that owns the id. For an id nobody owns
         // the router answers with a provider that REFUSES, and that one
         // stays out here: an entry without an owner is kept, never offered
         // to anyone.
-        await SyncQueue.shared.flush(targetFor: AppSession.shared.progressTarget)
-        let (bookmarks, session) = (BookmarkQueue.shared, AppSession.shared)
+        await (sync ?? SyncQueue.shared).flush(targetFor: AppSession.shared.progressTarget)
+        let (marks, session) = (bookmarks ?? BookmarkQueue.shared, AppSession.shared)
         // A bookmark the server refused for good is said under Notices too,
         // with its book where this device knows it; the sync history that
         // says it as well shows only in builds from Xcode.
-        bookmarks.onRefused = { refused in
+        marks.onRefused = { refused in
             let titles = refused.map { session.libraryItem(forId: $0.itemId)?.media?.metadata?.title }
-            session.playerCoordinator.notices.bookmarksRefused(titles: titles)
+            (notices ?? session.playerCoordinator.notices).bookmarksRefused(titles: titles)
         }
-        await bookmarks.flush(provider: provider)
+        await marks.flush(provider: provider)
     }
 
     private static var unlockObserverAttached = false
@@ -156,6 +169,18 @@ enum AppHousekeeping {
         Task { await load() }
     }
 
+    /// The carriers fetch on the way back. An older service is asked once
+    /// more, before the refresh that would otherwise find the rounds
+    /// stopped. A test hands in a session and a refresh of its own.
+    @discardableResult
+    static func refreshCarriersOnReturn(session: MaerSyncSession = MaerSyncCarriers.session,
+                                        refresh: @escaping @MainActor () async -> Void = {
+                                            await CarrierRefreshers.refreshAll(by: "scene active")
+                                        }) -> Task<Void, Never> {
+        session.askAgainOnReturn()
+        return Task { await refresh() }
+    }
+
     /// The app-level half of a scene change. The VIEW keeps its own half (its
     /// library reload, progress refresh, quick actions), because those need
     /// view state and this does not.
@@ -182,10 +207,7 @@ enum AppHousekeeping {
             // The other CloudKit families (statistics, playlists, choices)
             // fetch here too. The pot's CloudKit carrier is asked twice and
             // fetches once: its refresh coalesces while one is running.
-            // An older service is asked once more on the way back, before
-            // the refresh that would otherwise find the rounds stopped.
-            MaerSyncCarriers.session.askAgainOnReturn()
-            Task { await CarrierRefreshers.refreshAll(by: "scene active") }
+            refreshCarriersOnReturn()
             // Recheck the active sources and reconnect silently. An outage
             // must never require a force-quit to recover.
             let session = AppSession.shared

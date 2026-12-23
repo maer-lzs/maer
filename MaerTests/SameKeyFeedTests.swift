@@ -129,19 +129,6 @@ struct SameKeyFeedTests {
         #expect(subs.shows == before, "an entry changed the held show")
     }
 
-    @Test("every place that says a followed show asks the one headline", .needsTheSources)
-    func placesAskTheOneHeadline() throws {
-        for (path, flag) in [("Sources/Views/Podcasts/PodcastSubscribeNoticeHost.swift", "subs.tapFailureAlreadyHeld"),
-                             ("Sources/Views/PodcastSourceView.swift", "subscribeErrorAlreadyHeld")] {
-            let text = try FetchAnswerTests.squeezedSource(path)
-            #expect(text.contains("SubscribeTap.failureTitle(alreadyHeld: \(flag))"), "\(path) names its own headline")
-        }
-        let page = try FetchAnswerTests.squeezedSource("Sources/Views/Podcasts/PodcastShowView.swift")
-        #expect(page.contains("newLinkKeptApart = PodcastSubscriptions.keptApartSentence(title)")
-                && page.contains("SubscribeTap.failureTitle(alreadyHeld: true)"),
-                "the new link on the show page does not say the followed show under its headline")
-    }
-
     @Test("the address as written: no scheme, no www, the host small, the path in its case, counting parameters gone, sorted")
     func theStrictAddress() {
         #expect(PodcastIdentity.strictAddress("https://www.Example.com/Feed/Show.xml/")

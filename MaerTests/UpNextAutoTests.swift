@@ -77,15 +77,14 @@ struct UpNextAutoTests {
         #expect(queue.ids.count == 5, "a station never, a queued one not again")
     }
 
-    @Test("a refresh queues the new episode, a second one queues nothing twice, a removed one does not come back, switching on queues nothing")
+    @Test("a refresh queues the new episode, a second one queues nothing twice, a removed one does not come back, switching on queues nothing", .ownStores)
     func aRefreshQueuesOnceAndNotAgain() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("upnext-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let suite = "upnext-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
-        let closeTheGate = PodcastPublishCountTests.openTheRSSGate()
+        for key in [AppStorageKeys.podcastsTabEnabled, AppStorageKeys.rssEnabled] { AppStorageKeys.store.set(true, forKey: key) }
         defer {
-            closeTheGate()
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: folder)
         }
@@ -123,15 +122,14 @@ struct UpNextAutoTests {
         #expect(queue.ids.isEmpty, "a removed episode came back")
     }
 
-    @Test("a second subscription to a followed show queues the new episode, like a refresh")
+    @Test("a second subscription to a followed show queues the new episode, like a refresh", .ownStores)
     func aSecondSubscribeQueuesTheNewEpisode() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("upnext-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
         let suite = "upnext-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
-        let closeTheGate = PodcastPublishCountTests.openTheRSSGate()
+        for key in [AppStorageKeys.podcastsTabEnabled, AppStorageKeys.rssEnabled] { AppStorageKeys.store.set(true, forKey: key) }
         defer {
-            closeTheGate()
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: folder)
         }
@@ -181,41 +179,6 @@ struct UpNextAutoTests {
         #expect(UserChoiceCatalog.statics[UpNextAuto.generalSinceKey] == .device)
         #expect(UpNextAuto.key("s") == "podcastUpNextAdd.s" && UpNextAuto.sinceKey("s") == "podcastUpNextAddSince.s")
         #expect(PodcastShowPreferences.travellingKeys(showId: "s").contains(UpNextAuto.key("s")))
-    }
-
-    @Test("every path that leads a fresh feed into a followed show hands the arrivals to the one place; subscribing does not", .needsTheSources)
-    func everyMergeHandsItsArrivals() throws {
-        let source = try PodcastGeneralRuleTests.source("Sources/Providers/PodcastSubscriptions.swift")
-        let stripped = SyncContractFenceTests.stripped(source)
-        #expect(stripped.components(separatedBy: "PodcastIdentity.merge(").count - 1 == 4,
-                "a new way merges a feed: hand its arrivals over, or say why not")
-        for head in ["func absorb(_ fresh: PodcastShow, showId: String) async -> Int? {",
-                     "func recheckAccess(showId: String) async {", "func follow(urlString:"] {
-            let body = try #require(functionBody(of: head, in: stripped), "\(head) was not found")
-            #expect(body.contains("PodcastIdentity.merge(") && body.contains("UpNextArrivals.take("), "\(head)")
-        }
-        // The refresh of all feeds merges through its pure rule, by id onto
-        // the stock as it stands, and hands the pairs it made over.
-        let refresh = try #require(functionBody(of: "func refreshAll() async {", in: stripped))
-        #expect(refresh.contains("Self.mergedRefresh(current: shows, fetched: fetched)") && refresh.contains("UpNextArrivals.take("))
-        let rule = try #require(functionBody(of: "nonisolated static func mergedRefresh(current: [PodcastShow], fetched: [String: PodcastShow])", in: stripped))
-        #expect(rule.contains("PodcastIdentity.merge("))
-        #expect(stripped.components(separatedBy: "UpNextArrivals.take(").count - 1 == 4)
-        // The one exception is the first subscription: its branch hands nothing.
-        let follow = try #require(functionBody(of: "func follow(urlString:", in: stripped))
-        let merge = try #require(follow.range(of: "PodcastIdentity.merge("))
-        let firstBranch = try #require(follow.range(of: "} else {", range: merge.upperBound..<follow.endIndex))
-        let take = try #require(follow.range(of: "UpNextArrivals.take("))
-        #expect(merge.lowerBound < take.lowerBound && take.lowerBound < firstBranch.lowerBound,
-                "the merge of a followed show hands its arrivals before the branch of the first subscription")
-        // The queue's door for arrivals has one caller, and playNext and
-        // playLast stay the person's.
-        var doors: [String: Int] = [:]
-        for (file, text) in ProjectFileIntegrityTests.sourceTexts() {
-            let hits = SyncContractFenceTests.stripped(text).components(separatedBy: ".addArrivals(").count - 1
-            if hits > 0 { doors[file] = hits }
-        }
-        #expect(doors == ["UpNextArrivals.swift": 1], "\(doors)")
     }
 
     // MARK: - Audiobookshelf
@@ -300,21 +263,6 @@ struct UpNextAutoTests {
         queue.playNext("rss:t:text")
         queue.playLast("rss:t:text")
         #expect(queue.ids == ["rss:t:audio"])
-    }
-
-    @Test("Audiobookshelf: only an adopted refresh moves the set, and it hands its arrivals to the one place", .needsTheSources)
-    func onlyAnAdoptedRefreshMovesTheSet() throws {
-        let source = SyncContractFenceTests.stripped(try PodcastGeneralRuleTests.source("Sources/Providers/ABSPodcastProvider.swift"))
-        #expect(source.components(separatedBy: "known.adopt(").count - 1 == 1)
-        let rule = try #require(source.range(of: "ABSPodcastRefreshRule.adopts("))
-        let adopt = try #require(source.range(of: "known.adopt(loaded)"))
-        let replace = try #require(source.range(of: "replaceShows(loaded,"))
-        let take = try #require(source.range(of: "UpNextArrivals.take(found: found, queue: upNext)"))
-        #expect(rule.lowerBound < adopt.lowerBound && adopt.lowerBound < replace.lowerBound && replace.lowerBound < take.lowerBound,
-                "the set moves inside the adopted branch, the arrivals go after the bridge is new")
-        // The branch ends before the next `} else if`; the set is not moved there.
-        let elseBranch = try #require(source.range(of: "} else if fetched.holdsBack {"))
-        #expect(take.lowerBound < elseBranch.lowerBound)
     }
 
     // MARK: - Shows

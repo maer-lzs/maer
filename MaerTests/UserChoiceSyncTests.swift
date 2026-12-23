@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import OSLog
 import Synchronization
 @testable import Maer
 
@@ -48,23 +49,36 @@ struct UserChoiceMergeTests {
                 == .init(local: 1, document: 2, removed: 1, unheld: 1, push: 1))
     }
 
-    @Test("the reconcile reports the numbers, the silent feed round reports itself", .needsTheSources)
+    /// The round of a runner writes what it found and whether anyone takes
+    /// what it offers. The numbers are this case's own, so the lines of a
+    /// case that runs beside it are not taken for them.
+    @Test("the reconcile says in the log how many subscriptions it found, and that nobody takes what it offers")
+    @MainActor
     func theCountsAreSaid() throws {
-        let flat = FetchAnswerTests.squeezedSource
-        let choices = try flat("Sources/Networking/UserChoiceCloudSync.swift")
-        #expect(choices.contains("let count = UserChoiceMerge.subscriptionCount(local: localSubscriptions().map { Set($0.keys) }, localEntries: localEntries, blob: blob)"))
-        #expect(choices.contains("Logger.library.notice(\"CHOICE subscriptions local="), "the reconcile says the counts")
-        #expect(choices.contains("Logger.library.notice(\"CHOICE subscriptions offered="), "the hand-over says whether anyone takes it")
-        let store = try flat("Sources/Providers/PodcastSubscriptions.swift")
-        #expect(store.contains("SUBSCRIBE cloud adoption skipped, already fetching"), "no skip of an offered feed is silent")
-        // The episodes of one show, counted where stock and feed meet.
-        #expect(store.contains("Logger.rss.notice(\"PODCAST refresh show=\\(show.id, privacy: .private(mask: .hash)) stock="),
-                "each refresh says stock, feed and union")
-        #expect(store.contains("Logger.rss.notice(\"PODCAST full history\\(browsed ? \" browsed\" : \"\", privacy: .public) show=\\(show.id, privacy: .private(mask: .hash)) stock="),
-                "the history load says the same counts, and whether the show is only browsed")
-        let feed = try flat("Sources/Networking/FeedAuthSync.swift")
-        #expect(feed.contains("Logger.library.notice(\"FEEDAUTH unchanged, nothing put up envelope="),
-                "a round that holds back says so")
+        let suite = "choice-counts-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { UserDefaults().removePersistentDomain(forName: suite) }
+        let feeds = (0..<137).map { "https://feed-\($0).example/show.xml" }
+        let held = PodcastIdentity.feedKey(feeds[0])
+        var blob: [String: Any] = [:]
+        for feed in feeds {
+            blob[UserChoiceCatalog.subscriptionPrefix + PodcastIdentity.feedKey(feed)] = entry(.string(feed), 1_000).plist
+        }
+        let cloud = UserChoiceFakeCloud()
+        cloud.storage[UserChoiceCloudSync.blobKey] = blob
+        let sync = UserChoiceCloudSync(defaults: defaults, cloud: cloud, syncEnabled: { true }, now: { 9_000 },
+                                       idFormSettled: { true })
+        sync.localSubscriptions = { [held: feeds[0]] }
+        let since = Date()
+        sync.reconcile()
+        let store = try OSLogStore(scope: .currentProcessIdentifier)
+        let library = NSPredicate(format: "subsystem == %@ AND category == %@", AppLogSubsystem.value, "library")
+        let lines = try store.getEntries(at: store.position(date: since), matching: library)
+            .compactMap { ($0 as? OSLogEntryLog)?.composedMessage }
+        #expect(lines.contains { $0.hasPrefix("CHOICE subscriptions local=1 document=137 removed=0 unheld=136 adopt=136 ") },
+                "the counts were not said: \(lines.filter { $0.hasPrefix("CHOICE") })")
+        #expect(lines.contains { $0.hasPrefix("CHOICE subscriptions offered=136 left=0 adopter=none") },
+                "the hand-over does not say that nobody takes it")
     }
 
     @Test("Never set beats nothing — and loses against any statement")
@@ -171,20 +185,6 @@ struct UserChoiceMergeTests {
         #expect(Set(keys) == ["k1", "k3"])
         #expect(UserChoiceMerge.overflowKeys(entries: [("k1", 1)], cap: 2).isEmpty)
     }
-}
-
-/// The component against a fake cloud: two "devices" = two defaults suites +
-/// one shared store. KVS does not run on the simulator, so THIS is the merge
-/// proof; the device pair run is the acceptance step on real hardware.
-@MainActor
-final class UserChoiceFakeCloud: UserChoiceCloudStore {
-    var storage: [String: Any] = [:]
-    func dictionary(forKey key: String) -> [String: Any]? { storage[key] as? [String: Any] }
-    func array(forKey key: String) -> [Any]? { storage[key] as? [Any] }
-    func set(_ value: Any?, forKey key: String) { storage[key] = value }
-    func synchronize() -> Bool { true }
-    var dictionaryRepresentation: [String: Any] { storage }
-    func removeObject(forKey key: String) { storage[key] = nil }
 }
 
 @MainActor
@@ -560,28 +560,33 @@ struct UserChoiceCloudSyncTests {
     /// Absence is not deletion: the cloud carries an address B has not
     /// adopted yet; B signs in somewhere else in that window. The address
     /// must survive, because only a forget on a device may bury it.
-    @Test("An entry that B has not adopted yet does not die at B's next sign-in")
-    func absenceIsNotDeletion() {
-        let cloud = UserChoiceFakeCloud()
-        let a = device(cloud, now: 1000)
-        let b = device(cloud, now: 2000)
+    @Test("An entry that B has not adopted yet does not die at B's next sign-in, whether it stands in B's store already or is still on its way",
+          arguments: [true, false])
+    func absenceIsNotDeletion(standsInBsStore: Bool) {
+        let phone = UserChoiceFakeCloud(), tablet = phone.anotherDevice()
+        let a = device(phone, now: 1000)
+        let b = device(tablet, now: 2000)
         defer { cleanup(a.suite); cleanup(b.suite) }
         KnownServers.remember("https://y.example", service: .gpodder, now: 1_700_000_000, defaults: a.defaults)
         a.sync.noteKnownServers()
+        if standsInBsStore { tablet.deliver() }
         // B has not reconciled; it signs in at Z.
         KnownServers.remember("https://z.example", service: .jellyfin, now: 1_700_000_500, defaults: b.defaults)
         b.sync.noteKnownServers()
+        #expect(KnownServers.all(defaults: b.defaults).map(\.url) == ["https://z.example"], "the precondition: B adopted nothing yet")
+        #expect(phone.deliver() == [UserChoiceCloudSync.blobKey], "the precondition: B's document reached A")
         a.sync.reconcile()
         // Y survives on A (Z arrives beside it, not instead of it).
         #expect(KnownServers.all(defaults: a.defaults).contains { $0.url == "https://y.example" && $0.service == .gpodder })
         #expect(Set(KnownServers.all(defaults: a.defaults).map(\.url)) == ["https://y.example", "https://z.example"])
+        tablet.deliver()
         b.sync.reconcile()
         #expect(Set(KnownServers.all(defaults: b.defaults).map(\.url)) == ["https://y.example", "https://z.example"])
         // Adopting writes nothing back: no ping-pong.
-        let before = cloud.storage[UserChoiceCloudSync.blobKey] as? [String: Any] ?? [:]
+        let before = tablet.storage[UserChoiceCloudSync.blobKey] as? [String: Any] ?? [:]
         b.sync.noteKnownServers()
-        let after = cloud.storage[UserChoiceCloudSync.blobKey] as? [String: Any] ?? [:]
-        #expect(NSDictionary(dictionary: before).isEqual(to: after))
+        let after = tablet.storage[UserChoiceCloudSync.blobKey] as? [String: Any] ?? [:]
+        #expect(!before.isEmpty && NSDictionary(dictionary: before).isEqual(to: after))
     }
 
     @Test("Credentials in the address never travel: the register remembers the host")
@@ -595,7 +600,20 @@ struct UserChoiceCloudSyncTests {
         a.sync.noteKnownServers()
         let blob = cloud.storage[UserChoiceCloudSync.blobKey] as? [String: Any] ?? [:]
         #expect(blob.keys.contains("knownServer.audiobookshelf|https://abs.example"))
-        #expect(!blob.keys.contains { $0.contains("@") || $0.contains("geheim") })
+        // Neither the keys nor the values of the document, and nothing this
+        // device keeps of it, names the person or the password.
+        let kept = defaults(of: a.suite)
+        for (place, text) in [("the document", "\(cloud.storage)"), ("the device", "\(kept)")] {
+            #expect(!text.contains("geheim") && !text.contains("@abs"), "\(place): \(text)")
+        }
+        #expect(!kept.isEmpty, "the precondition: the register was kept")
+        #expect(KnownServers.all(defaults: a.defaults).map(\.url) == ["https://abs.example"])
+    }
+
+    /// Everything the settings of a device hold, a stored body as its text.
+    private func defaults(of suite: String) -> [String: String] {
+        (UserDefaults().persistentDomain(forName: suite) ?? [:])
+            .mapValues { ($0 as? Data).map { String(decoding: $0, as: UTF8.self) } ?? "\($0)" }
     }
 
     @Test("A scalar choice travels A → B; B's never-set does not overwrite")
@@ -689,9 +707,9 @@ struct UserChoiceCloudSyncTests {
 
     @Test("Favorites merge element-wise, keep local order, tombstone removes")
     func favoritesTravel() {
-        let cloud = UserChoiceFakeCloud()
-        let a = device(cloud, now: 1000)
-        let b = device(cloud, now: 2000)
+        let phone = UserChoiceFakeCloud(), tablet = phone.anotherDevice()
+        let a = device(phone, now: 1000)
+        let b = device(tablet, now: 2000)
         defer { cleanup(a.suite); cleanup(b.suite) }
 
         let x = RadioStation(id: "radio:rb:x", name: "X", streamURL: "http://x")
@@ -704,18 +722,21 @@ struct UserChoiceCloudSyncTests {
         RadioStore.replaceFavorites([z], defaults: b.defaults)
         b.sync.noteFavorite(z, added: true)
 
+        // Neither saw the other's document; B's was the last to arrive.
+        phone.deliver()
         a.sync.reconcile()
+        tablet.deliver()
         b.sync.reconcile()
         // B keeps its own order first, adopted append in event order.
         #expect(RadioStore.favorites(defaults: b.defaults).map(\.id)
                 == ["radio:rb:z", "radio:rb:x", "radio:rb:y"])
-        a.sync.reconcile()
         #expect(RadioStore.favorites(defaults: a.defaults).map(\.id)
                 == ["radio:rb:x", "radio:rb:y", "radio:rb:z"])
 
         // Unfavorite on A removes on B. And does not resurrect.
         RadioStore.replaceFavorites([y, z], defaults: a.defaults)
         a.sync.noteFavorite(x, added: false)
+        tablet.deliver()
         b.sync.reconcile()
         #expect(!RadioStore.favorites(defaults: b.defaults).map(\.id).contains("radio:rb:x"))
         b.sync.reconcile()
@@ -727,9 +748,9 @@ struct UserChoiceCloudSyncTests {
     /// off the other, and it does not come back on the next reconcile.
     @Test("Radio histories travel: both see both, removing on A is followed by B")
     func recentStationsTravel() {
-        let cloud = UserChoiceFakeCloud()
-        let a = device(cloud, now: 1000)
-        let b = device(cloud, now: 2000)
+        let phone = UserChoiceFakeCloud(), tablet = phone.anotherDevice()
+        let a = device(phone, now: 1000)
+        let b = device(tablet, now: 2000)
         defer { cleanup(a.suite); cleanup(b.suite) }
 
         let x = RadioStation(id: "radio:rb:x", name: "X", streamURL: "http://x")
@@ -740,9 +761,11 @@ struct UserChoiceCloudSyncTests {
         RadioStore.recordRecent(y, defaults: b.defaults)
         b.sync.noteRecentStation(y, removed: false)
 
+        // Neither saw the other's document; B's was the last to arrive.
+        phone.deliver()
         a.sync.reconcile()
+        tablet.deliver()
         b.sync.reconcile()
-        a.sync.reconcile()
         #expect(Set(RadioStore.recents(defaults: a.defaults).map(\.id)) == ["radio:rb:x", "radio:rb:y"])
         #expect(Set(RadioStore.recents(defaults: b.defaults).map(\.id)) == ["radio:rb:x", "radio:rb:y"])
         #expect(RadioStore.recents(defaults: b.defaults).first?.id == "radio:rb:y",
@@ -752,9 +775,11 @@ struct UserChoiceCloudSyncTests {
 
         RadioStore.removeRecent(id: "radio:rb:x", defaults: a.defaults)
         a.sync.noteRecentStation(x, removed: true)
+        tablet.deliver()
         b.sync.reconcile()
         #expect(!RadioStore.recents(defaults: b.defaults).map(\.id).contains("radio:rb:x"))
         b.sync.reconcile()
+        phone.deliver()
         a.sync.reconcile()
         #expect(!RadioStore.recents(defaults: a.defaults).map(\.id).contains("radio:rb:x"),
                 "the removed station came back")
@@ -762,9 +787,9 @@ struct UserChoiceCloudSyncTests {
 
     @Test("Recent searches: union by event time, explicit remove travels")
     func searchesTravel() {
-        let cloud = UserChoiceFakeCloud()
-        let a = device(cloud, now: 1000)
-        let b = device(cloud, now: 2000)
+        let phone = UserChoiceFakeCloud(), tablet = phone.anotherDevice()
+        let a = device(phone, now: 1000)
+        let b = device(tablet, now: 2000)
         defer { cleanup(a.suite); cleanup(b.suite) }
 
         a.defaults.set(["dlf"], forKey: RecentSearches.storageKey)
@@ -772,14 +797,19 @@ struct UserChoiceCloudSyncTests {
         b.defaults.set(["zeit"], forKey: RecentSearches.storageKey)
         b.sync.noteSearch("zeit", removed: false)
 
+        // Neither saw the other's document; B's was the last to arrive.
+        // Both list the later search first.
+        phone.deliver()
         a.sync.reconcile()
-        #expect(Set(RecentSearches.list(defaults: a.defaults)) == ["dlf", "zeit"])
+        #expect(RecentSearches.list(defaults: a.defaults) == ["zeit", "dlf"])
+        tablet.deliver()
         b.sync.reconcile()
-        #expect(Set(RecentSearches.list(defaults: b.defaults)) == ["dlf", "zeit"])
+        #expect(RecentSearches.list(defaults: b.defaults) == ["zeit", "dlf"])
 
         // Removing on B travels to A.
         b.defaults.set(["dlf"], forKey: RecentSearches.storageKey)
         b.sync.noteSearch("zeit", removed: true)
+        phone.deliver()
         a.sync.reconcile()
         #expect(RecentSearches.list(defaults: a.defaults) == ["dlf"])
     }
@@ -940,83 +970,6 @@ struct UserChoiceGateTests {
         let root = URL(fileURLWithPath: #filePath)
             .deletingLastPathComponent().deletingLastPathComponent()
         return try String(contentsOf: root.appendingPathComponent(relative), encoding: .utf8)
-    }
-
-    private func captures(_ pattern: String, in text: String) throws -> [String] {
-        let regex = try NSRegularExpression(pattern: pattern)
-        let range = NSRange(text.startIndex..., in: text)
-        return regex.matches(in: text, range: range).compactMap { match in
-            Range(match.range(at: 1), in: text).map { String(text[$0]) }
-        }
-    }
-
-    /// Sort and filter per show were written as `podcastSort.<id>` in a
-    /// file the gate below did not read, so they stayed on the device with
-    /// no decision behind it. This one reads the whole source tree: a key
-    /// family built as `"name.\(id)"` anywhere carries a class, or it is
-    /// named here as no key at all.
-    @Test("every key family in the whole source tree has a class", .needsTheSources)
-    func everyKeyFamilyInTheSourcesIsClassified() throws {
-        let notKeys: [String: String] = [
-            "gobackward.": "an SF Symbol name for the skip button, never stored",
-            "goforward.": "an SF Symbol name for the skip button, never stored",
-            "tab.": "the key of a tab's push actions, which compares them, never stored",
-        ]
-        let root = SourceTree.root.appendingPathComponent("Sources")
-        let files = SourceTree.files(under: root)
-            .filter { $0.pathExtension == "swift" }
-        try #require(files.count > 100, "the fence did not read the source tree")
-        var families: Set<String> = []
-        for file in files {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            families.formUnion(try captures(#""([A-Za-z]+\.)\\\("#, in: text))
-        }
-        let unclassified = families.filter { UserChoiceCatalog.prefixes[$0] == nil && notKeys[$0] == nil }
-        #expect(unclassified.isEmpty, "key families without a class: \(unclassified.sorted())")
-        let stale = Set(notKeys.keys).subtracting(families)
-        #expect(stale.isEmpty, "named as no key, but no longer in the sources: \(stale.sorted())")
-    }
-
-    @Test("Every stored key in the key-bearing files is classified", .needsTheSources)
-    func everyKeyIsClassified() throws {
-        let files = ["Sources/Models/AppStorageKeys.swift",
-                     "Sources/Models/RadioModels.swift",
-                     "Sources/Models/RecentSearches.swift"]
-        var found: Set<String> = []
-        var foundPrefixes: Set<String> = []
-        for file in files {
-            let text = try sourceText(file)
-            found.formUnion(try captures(#"static let [A-Za-z]+ *= *"([^"\\]+)""#, in: text))
-            foundPrefixes.formUnion(try captures(#""([A-Za-z]+\.)\\\("#, in: text))
-        }
-        // A key named by another type's constant (`podcastTileCountMode =
-        // PodcastTileCount.storageKey`) went past the literal reader and
-        // stood without a class. Each such name is read where its type
-        // holds it; one that does not read as a literal there is a finding.
-        let keys = try sourceText("Sources/Models/AppStorageKeys.swift")
-        var unread: [String] = []
-        for reference in try captures(#"static let [A-Za-z]+ *= *([A-Z][A-Za-z]*\.[A-Za-z]+) *\n"#, in: keys) {
-            let parts = reference.components(separatedBy: ".")
-            let holder = try? sourceText("Sources/Models/\(parts[0]).swift")
-            let literal = try holder.flatMap { try captures(#"static let \#(parts[1]) *= *"([^"\\]+)""#, in: $0).first }
-            if let literal { found.insert(literal) } else { unread.append(reference) }
-        }
-        // Keys a type holds under its own constant, outside the key files.
-        for (file, constant) in [("Sources/Models/StockOwner.swift", "key"),
-                                 ("Sources/Models/ArtworkMemoKey.swift", "name"),
-                                 ("Sources/Networking/GPodderSync.swift", "key")] {
-            let literal = try captures(#"static let \#(constant) *= *"([^"\\]+)""#, in: try sourceText(file)).first
-            if let literal { found.insert(literal) } else { unread.append("\(file) \(constant)") }
-        }
-        #expect(unread.isEmpty, "keys named by a constant the gate cannot read: \(unread.sorted())")
-        // A literal that ends in a dot names a family of keys, a prefix.
-        foundPrefixes.formUnion(found.filter { $0.hasSuffix(".") })
-        found = found.filter { !$0.hasSuffix(".") }
-        let unclassified = found.filter { UserChoiceCatalog.statics[$0] == nil }
-        #expect(unclassified.isEmpty, "keys without a declared sync class: \(unclassified.sorted())")
-        let unclassifiedPrefixes = foundPrefixes.filter { UserChoiceCatalog.prefixes[$0] == nil }
-        #expect(unclassifiedPrefixes.isEmpty,
-                "dynamic key families without a class: \(unclassifiedPrefixes.sorted())")
     }
 
     @Test("The travelling set matches the decided member list exactly")

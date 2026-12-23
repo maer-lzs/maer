@@ -38,17 +38,47 @@ struct GPodderSecretTests {
 
     @Test("a gpodder client shows its password neither described, nor dumped, nor reflected")
     func aClientHidesItsPassword() {
-        for text in shown(GPodderClient(config: config)) { #expect(!text.contains(value), "the password shows: \(text)") }
+        let texts = shown(GPodderClient(config: config))
+        for text in texts { #expect(!text.contains(value), "the password shows: \(text)") }
+        #expect(texts.contains { $0.contains("anna") }, "no text reaches the configuration, so none could show the password")
     }
 
-    @Test("every request of the client takes its header from the one Basic door", .needsTheSources)
-    func theRequestUsesTheBasicDoor() throws {
-        let file = try #require(ProjectFileIntegrityTests.sourceFiles().first { $0.lastPathComponent == "GPodderClient.swift" })
-        let text = try SourceTree.text(file)
-        let request = try #require(text.range(of: "    private func request(_ path: String, method: String,"))
-        let body = text[request.lowerBound...].prefix(900)
-        #expect(body.contains("Self.basicAuthorization(user: config.username, password: config.password)"))
-        #expect(body.contains("forHTTPHeaderField: \"Authorization\""))
+    /// Each request the client knows, asked of a server that wants to see
+    /// who asks.
+    enum Ask: String, CaseIterable, Sendable {
+        case registerDevice, devices, login, subscriptions, uploadSubscriptions, episodeActions, uploadEpisodeActions
+    }
+
+    private func ask(_ ask: Ask, of client: GPodderClient) async throws {
+        switch ask {
+        case .registerDevice: try await client.registerDevice(caption: "Phone")
+        case .devices: _ = try await client.devices()
+        case .login: try await client.login()
+        case .subscriptions: _ = try await client.subscriptions()
+        case .uploadSubscriptions: try await client.uploadSubscriptions(add: ["https://a.example/feed"], remove: [])
+        case .episodeActions: _ = try await client.episodeActions(since: 0)
+        case .uploadEpisodeActions: try await client.uploadEpisodeActions([["action": "play"]])
+        }
+    }
+
+    @Test("every request of the client carries name and password in one Basic header; a name with a colon asks nothing",
+          arguments: Ask.allCases)
+    func everyRequestCarriesTheBasicHeader(_ asked: Ask) async throws {
+        let server = try await LoopbackServer.start { request in
+            if request.path.contains("/episodes/"), request.method == "GET" {
+                return .answer(.json(#"{"actions": [], "timestamp": 7}"#))
+            }
+            return .answer(.json(request.path.contains("/episodes/") ? #"{"timestamp": 7}"# : "[]"))
+        }
+        defer { server.stop() }
+        let config = GPodderConfig(baseURL: server.url(), username: "anna", password: "gp-value-7", deviceId: "maer-dev1")
+        try await ask(asked, of: GPodderClient(config: config))
+        #expect(server.requests.map { $0.values("Authorization") } == [["Basic YW5uYTpncC12YWx1ZS03"]],
+                "one request with the name and the password of the configuration")
+
+        let colon = GPodderConfig(baseURL: server.url(), username: "an:na", password: "gp-value-7", deviceId: "maer-dev1")
+        await #expect(throws: GPodderError.self) { try await ask(asked, of: GPodderClient(config: colon)) }
+        #expect(server.requests.count == 1, "a name with a colon was sent")
     }
 }
 #endif

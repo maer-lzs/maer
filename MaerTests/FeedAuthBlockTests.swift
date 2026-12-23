@@ -4,8 +4,10 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 #if canImport(Testing)
-import Testing
+import Combine
 import Foundation
+import SwiftUI
+import Testing
 @testable import Maer
 
 /// The block of feed accesses: its writing, its seal, its
@@ -299,15 +301,6 @@ struct FeedAuthBlockTests {
         #expect(FeedAuthRound.Hold.notListedYet.logReason == "the other devices' blocks are not listed yet")
     }
 
-    @Test("the runner passes the listing on and writes the reason from the plan into the log", .needsTheSources)
-    func theRunnerWiresListingAndReason() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let text = try String(contentsOf: root.appendingPathComponent("Sources/Networking/FeedAuthSync.swift"), encoding: .utf8)
-        #expect(text.contains("listed: session.feedAuthListed)"))
-        #expect(text.contains("let reason = plan.hold?.logReason"))
-        #expect(!text.contains("holding back, the code is not this account's"), "no fixed reason in the line")
-    }
-
     @Test("a round that changes nothing writes nothing locally")
     func aRoundThatChangesNothingWritesNothing() {
         let same = ["a": entry("anna", "geheim", at: 1000)]
@@ -365,128 +358,103 @@ struct FeedAuthBlockTests {
 
     // MARK: - The surface, and what it does NOT decide itself
 
+    /// The sign-in reaches the runner through the one place that writes the
+    /// access; the runner is enrolled there like the others.
+    @Test("the runner of the feed access follows a sign-in")
     @MainActor
-    private func settingsPage() throws -> String {
-        let file = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.lastPathComponent == "MaerSyncSettingsView.swift" })
-        return try SourceTree.text(file)
+    func theRunnerFollowsTheSignIn() {
+        #expect(AccessFollowers.names.contains(FeedAuthSync.shared.followerName))
     }
 
-    @Test("the page asks the rule instead of deciding itself", .needsTheSources)
-    func thePageAsksTheRule() throws {
-        let text = try settingsPage()
-        #expect(text.contains("FeedAuthStanding.standing("), "die Seite baut den Stand selbst")
-        #expect(text.contains("FeedAuthStanding.notice("), "die Seite entscheidet den Hinweis selbst")
+    @Test("a page that observes the runner hears of a new block")
+    @MainActor
+    func theBlockIsObserved() async throws {
+        let transport = MaerSyncCarrierTests.FakeTransport()
+        // The other device's block is sealed for another account.
+        let foreign = try #require(FeedAuthBlock.encode([:]).flatMap { FeedAuthCrypto.seal($0, feed: FeedKeySealingTests.feedOther) })
+        transport.documents[MaerSyncCarrierTests.FakeTransport.key(MaerSyncSession.feedAuthKind, "dev-pad")] =
+            .init(body: foreign, format: FeedAuthCrypto.format, version: 1)
+        let keychain = FeedKeySealingTests.Keychain(code: nil, feed: FeedKeySealingTests.feedK, mine: [:])
+        let (session, runner, defaults, name) = FeedKeySealingTests.device("dev-phone", transport, keychain)
+        defer { defaults.removePersistentDomain(forName: name) }
+        var heard = 0
+        let watching = runner.objectWillChange.sink { heard += 1 }
+        defer { watching.cancel() }
+        let before = runner.block
+        runner.start(session: session, by: "witness")
+        await session.refresh(by: "witness")
+        await runner.settled()
+        try #require(runner.block != before, "the precondition: the round changed the block")
+        #expect(heard > 0, "the page keeps showing the block before the round")
     }
 
-    @Test("the page shows no code any more, and the price stands as a fact beforehand", .needsTheSources)
-    func thePageShowsNoCodeAndThePriceComesFirst() throws {
-        let text = try settingsPage()
-        // The code is abolished: nothing to copy, nothing to type,
-        // nothing to generate.
-        #expect(!text.contains("UIPasteboard"), "ein Kopier-Weg fuer einen Code steht noch da")
-        #expect(!text.contains("DeviceLinkCode"), "die Seite fasst den Code noch an")
-        #expect(!text.contains("feed-auth-code"), "eine Code-Flaeche traegt noch ihre Kennung")
-        // The price stands in the footer, so visible BEFOREHAND, and as a
-        // fact, not as behavior.
-        #expect(text.contains("travel sealed with a key that comes from your account password, which the service never sees."))
-        #expect(text.contains("If the password is forgotten and no device holds the credentials any more, they are gone."))
-    }
-
-    /// Reads the page with comment lines cut and whitespace pulled together.
-    private func settingsCode() throws -> String {
-        try settingsPage().split(separator: "\n", omittingEmptySubsequences: false)
-            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-            .joined(separator: "\n")
-            .components(separatedBy: .whitespacesAndNewlines).joined()
-    }
-
-    @Test("after the sign-in the runner starts with the feed key, no code is generated anywhere", .needsTheSources)
-    func theRunnerFollowsTheSignIn() throws {
-        let code = try settingsCode()
-        // The sign-in reaches the runner through the one place that writes
-        // the access; the runner is enrolled there like the five others.
-        let signedIn = try #require(code.range(of: "case.signedIn(letaccess,letaccount):"))
-        #expect(code[signedIn.upperBound...].prefix(400).contains("MaerSyncSignIn.store(access,owner:account)"))
-        #expect(AccessFollowers.names.contains(FeedAuthSync.shared.followerName), "the feed access runner does not follow the sign-in")
-        #expect(!code.contains("ensure()") && !code.contains("adopt(typed:"), "a code still comes into being")
-    }
-
-    @Test("the block is observed, not mirrored", .needsTheSources)
-    func theBlockIsObservedNotMirrored() throws {
-        let code = try settingsCode()
-        #expect(code.contains("@ObservedObjectprivatevarfeedAuth=FeedAuthSync.shared"), "the page does not observe the runner")
-        #expect(!code.contains("@StateprivatevarfeedAuthBlock"), "the page still mirrors the block")
-        #expect(code.contains("block:feedAuth.block)"), "the standing does not read the runner's block")
-        let runner = try #require(ProjectFileIntegrityTests.sourceFiles().first { $0.lastPathComponent == "FeedAuthSync.swift" })
-        let text = try SourceTree.text(runner)
-        #expect(text.contains("final class FeedAuthSync: ObservableObject"))
-        #expect(text.contains("@Published private(set) var block"))
-    }
-
-    @Test("the key change belongs to its address and falls with it", .needsTheSources)
-    func theKeyChangeBelongsToItsAddress() throws {
+    @Test("the key change belongs to its address and falls with it")
+    @MainActor
+    func theKeyChangeBelongsToItsAddress() {
         let change = MaerSyncSettingsView.KeyChange(held: "AAAA", offered: "BBBB", address: "https://one.example")
         #expect(change.stands(forAddress: "https://one.example"))
         #expect(!change.stands(forAddress: "https://two.example"))
-        let code = try settingsCode()
-        let onChange = try #require(code.range(of: ".onChange(of:serverURL){_,addressin"))
-        let body = code[onChange.upperBound...].prefix(200)
-        #expect(body.contains("!keyChange.stands(forAddress:address){self.keyChange=nil}"),
-                "typing another address leaves the old address's key change standing")
-        #expect(code.contains("KeyChange(held:change.held,offered:change.offered,address:serverURL)"))
-        // An answer's key change carries the address that was asked, and
-        // stands only while the field still shows it.
-        #expect(code.contains("KeyChange(held:held,offered:offered,address:asked)"))
-        #expect(code.contains("AskedStill.current(asked:asked,now:serverURL)"))
     }
 
-    /// The page reads the session again after every change it makes,
-    /// through ONE helper.
-    @Test("the page reads the session again after every change of its own", .needsTheSources)
-    func thePageReadsTheSessionAgainAfterItsOwnChanges() throws {
-        let code = try settingsCode()
-        let helper = try #require(code.range(of: "privatefuncrefreshFromSession(){"))
-        let body = code[helper.upperBound...].prefix(260)
-        #expect(body.contains("refusal=MaerSyncCarriers.session.lastRefusal"))
-        #expect(body.contains("tokenRefused=MaerSyncCarriers.session.unauthorized"))
-        let appear = try #require(code.range(of: ".onAppear{"))
-        #expect(code[appear.upperBound...].prefix(40).contains("refreshFromSession()"), "the appearance does not read the session")
-        let signedIn = try #require(code.range(of: "case.signedIn(letaccess,letaccount):"))
-        #expect(code[signedIn.upperBound...].prefix(400).contains("refreshFromSession()"), "signing in does not read the session again")
-        let signOut = try #require(code.range(of: "privatefuncsignOut(){"))
-        #expect(code[signOut.upperBound...].prefix(200).contains("refreshFromSession()"), "signing out does not read the session again")
+    enum AccessFieldKind: CaseIterable, Sendable { case server, account, secret }
+
+    /// The height a field takes on a page of the width of a phone.
+    @MainActor
+    private func height(_ kind: AccessFieldKind?, at size: DynamicTypeSize) -> CGFloat {
+        let field: AnyView = switch kind {
+        case .server: AnyView(CredentialField.serverURL("Server URL", text: .constant(""), id: "a", service: .maerSync))
+        case .account: AnyView(CredentialField.username("Account", text: .constant(""), id: "a"))
+        case .secret: AnyView(CredentialField.secret("Password", text: .constant(""), id: "a"))
+        case nil: AnyView(TextField("", text: .constant("")))
+        }
+        let host = UIHostingController(rootView: field.environment(\.dynamicTypeSize, size))
+        return host.sizeThatFits(in: CGSize(width: 360, height: 2_000)).height
     }
 
-    @Test("while a new password is being set, the current one stands first in the section and not at the top, one field for one value", .needsTheSources)
-    func thePasswordInForceMovesIntoTheSection() throws {
-        let code = try settingsCode()
-        #expect(code.contains("if!settingNewPassword{CredentialField.secret(\"Password\",text:$secret,id:\"maer-sync-password\")}"),
-                "the field at the top stays while the section is open")
-        let section = try #require(code.range(of: "privatevarnewPasswordSection:someView{Section{"))
-        #expect(code[section.upperBound...].hasPrefix(
-            "CredentialField.secret(\"Passwordinforce\",text:$secret,id:\"maer-sync-password\")CredentialField.secret(\"Newpassword\""),
-                "the password in force does not come first in the section")
-        #expect(code.components(separatedBy: "text:$secret").count - 1 == 2, "one value, one field that moves")
+    @Test("At large type the title of an access field stands above it, instead of being shrunk as a placeholder",
+          .ownStores, arguments: AccessFieldKind.allCases)
+    @MainActor
+    func credentialTitlesStandAboveAtLargeText(_ kind: AccessFieldKind) {
+        let bare = height(nil, at: .accessibility3)
+        #expect(height(kind, at: .accessibility3) > bare * 1.5, "no line for the title above the field")
+        #expect(height(kind, at: .large) < bare * 1.5, "the title takes a line of its own at the usual size")
     }
 
-    @Test("At large type the title of an access field stands above it, instead of being shrunk as a placeholder, at all three fields", .needsTheSources)
-    func credentialTitlesStandAboveAtLargeText() throws {
-        let file = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.lastPathComponent == "CredentialFields.swift" })
-        let text = try SourceTree.text(file)
-        #expect(text.components(separatedBy: "TitledCredential(title: title) { large in").count - 1 == 3,
-                "server, account and secret each go through the one wrapper")
-        #expect(text.components(separatedBy: "if large {").count - 1 == 3)
-        #expect(text.components(separatedBy: "prompt: Text(verbatim: \"\")) { Text(title) }").count - 1 == 3,
-                "the large field keeps its title as its label and shows no placeholder")
-        let wrapper = try #require(functionBody(of: "private struct TitledCredential<Field: View>: View {", in: text))
-        let large = try #require(wrapper.range(of: "if typeSize.isAccessibilitySize {"))
-        #expect(wrapper[large.upperBound...].prefix(300).contains("field(true)"))
+    /// What an observer heard. Unchecked because the round posts on the main
+    /// actor, where the case reads it.
+    nonisolated private final class Heard: @unchecked Sendable { var count = 0 }
+
+    @Test("a password changed on another device says that access arrived")
+    @MainActor
+    func anArrivalIsReported() async throws {
+        let transport = MaerSyncCarrierTests.FakeTransport()
+        let phoneKeys = FeedKeySealingTests.Keychain(code: nil, feed: FeedKeySealingTests.feedK, mine: ["a": entry("anna", "neu", at: 1000)])
+        let padKeys = FeedKeySealingTests.Keychain(code: nil, feed: FeedKeySealingTests.feedK, mine: ["a": entry("anna", "alt", at: 1)])
+        let (phoneSession, phone, d1, n1) = FeedKeySealingTests.device("dev-phone", transport, phoneKeys)
+        let (padSession, pad, d2, n2) = FeedKeySealingTests.device("dev-pad", transport, padKeys)
+        let heard = Heard()
+        // A center of its own: a runner of another suite is not heard here.
+        pad.center = NotificationCenter()
+        let observer = pad.center.addObserver(forName: FeedAdoptionPending.accessArrived, object: nil, queue: nil) { note in
+            if note.userInfo?["by"] as? String == "feed access arrived" { heard.count += 1 }
+        }
+        defer {
+            pad.center.removeObserver(observer)
+            d1.removePersistentDomain(forName: n1)
+            d2.removePersistentDomain(forName: n2)
+        }
+        phone.start(session: phoneSession, by: "witness")
+        pad.start(session: padSession, by: "witness")
+        for _ in 0..<3 {
+            await phoneSession.refresh(by: "witness"); await phone.settled()
+            await padSession.refresh(by: "witness"); await pad.settled()
+        }
+        try #require(padKeys.mine["a"]?.credentials.password == "neu", "the precondition: the changed password arrived")
+        #expect(heard.count > 0, "the feeds that wait for a sign-in hear nothing of a changed password")
     }
 
-    @Test("Changed credentials of a known feed count as an arrival like new ones, equal ones do not", .needsTheSources)
-    func changedCredentialsArriveLikeNewOnes() throws {
+    @Test("Changed credentials of a known feed count as an arrival like new ones, equal ones do not")
+    func changedCredentialsArriveLikeNewOnes() {
         let mine = ["a": entry("u", "alt", at: 1)]
         #expect(FeedAuthRound.accessArrived(apply: ["a": entry("u", "neu", at: 2)], mine: mine), "a changed password")
         #expect(FeedAuthRound.accessArrived(apply: ["a": entry("u", "alt", at: 1), "b": entry("v", "p", at: 2)], mine: mine),
@@ -494,12 +462,6 @@ struct FeedAuthBlockTests {
         #expect(!FeedAuthRound.accessArrived(apply: ["a": entry("u", "alt", at: 5)], mine: mine),
                 "only the moment moved: the same sign-in")
         #expect(!FeedAuthRound.accessArrived(apply: [:], mine: mine), "nothing applied")
-        // Wiring: the round asks the rule, the old key-only question is gone.
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let text = try String(contentsOf: root.appendingPathComponent("Sources/Networking/FeedAuthSync.swift"),
-                              encoding: .utf8)
-        #expect(text.contains("if FeedAuthRound.accessArrived(apply: apply, mine: mine) {"))
-        #expect(!text.contains("subtracting(mine.keys)"))
     }
 }
 #endif

@@ -30,18 +30,12 @@ struct OfflineDetailTests {
                 "flight mode is not a broken connection")
     }
 
-    @Test("detail page: it reads the store of the download, and a failed sync takes nothing away", .needsTheSources)
-    func thePageReadsTheStore() throws {
-        let page = try Self.source("Sources/Views/Music/MusicAlbumView.swift")
-        #expect(page.contains("let stored = albumDownloads.loadCachedDetail(forItemId: item.id)"))
-        #expect(page.contains("let plan = DetailLoadPlan.decide(hasStored: stored != nil, isConnected: isOnline)"), "the online value the root hands down, not the monitor")
-        #expect(page.contains("guard plan == .network else {"),
-                "a failed refresh keeps the stored detail instead of a failure page")
-        #expect(page.contains("case .offlineMissing: loadFailure = .offline"))
-        #expect(page.contains("EmptyStateView(\"Not available offline\""))
-        // No description repeats its title: the old one said "could not be
-        // loaded" under "Couldn't load tracks".
-        #expect(!page.contains("This could not be loaded. Check your connection."))
+    /// That the page asks the plan is held by the fence `everyDecisionIsAsked`.
+    @Test("detail page: a failed refresh takes nothing away from what is stored, without a store it is the page's failure")
+    func aFailedRefreshTakesNothingAway() {
+        #expect(DetailLoadPlan.network.failureIsThePages)
+        #expect(!DetailLoadPlan.stored(refresh: true).failureIsThePages, "a failed refresh replaces the stored tracks")
+        #expect(!DetailLoadPlan.stored(refresh: false).failureIsThePages)
     }
 
     // MARK: - The sentence
@@ -75,35 +69,30 @@ struct OfflineDetailTests {
                 == .init(anyHere: false, allHere: false), "an empty list plays nothing and is not downloaded")
     }
 
-    @Test("playlist card: it carries the bar of every tile, and both worlds name what must be downloaded", .needsTheSources)
-    func theCardWearsTheTileScope() throws {
-        let card = try Self.source("Sources/Views/Music/PlaylistCard.swift")
-        #expect(card.contains("MediaAvailabilityScope(itemId: source.id, anyOf: source.downloadIds) { unavailable, allHere in"))
-        #expect(card.contains(".opacity(unavailable ? 0.5 : 1)"))
-        #expect(card.contains("StandardCoverMarks(availability: CoverAvailability.of(failed: false, downloaded: allHere,"))
-        // The scope observes and hands `allHere` down: neither the card nor
-        // the mark holds a grip on the downloader.
-        #expect(!card.contains("DownloadManager"), "the card reads no download state itself")
-        let scope = try Self.source("Sources/Views/MediaAvailabilityScope.swift")
-        #expect(scope.contains("anyOf.map { downloadManager.downloadState(of: $0) }"))
-        #expect(scope.contains("several?.allHere ?? false"))
-        #expect(card.contains("downloadIds: [itemId])"), "a server list downloads as one")
-        #expect(card.contains("downloadIds: list.itemIds)"), "a Mär list is its entries")
+    /// That the card asks the scope of every tile, and holds no grip on the
+    /// downloader itself, is held by the fences of the music area.
+    @Test("playlist card: a server list must be here as one download, a Mär list by its entries")
+    @MainActor func theCardNamesWhatMustBeHere() throws {
+        let server = MusicPlaylist(id: "7", itemId: "sub:playlist:7", name: "Mix", songCount: 2, duration: nil, changedAt: nil)
+        #expect(PlaylistCardSource.server(server, sourceLabel: nil).downloadIds == ["sub:playlist:7"])
+        #expect(PlaylistCardSource.server(server, sourceLabel: "Navidrome").placeCapsule == "Navidrome", "the card does not say whose list it is")
+        let store = MaerPlaylists(database: OwnDatabase.make())
+        let list = store.create(name: "Unterwegs")
+        _ = store.add(itemId: "sub:song:1", to: list.id)
+        _ = store.add(itemId: "jam:1", to: list.id)
+        let filled = try #require(store.playlist(id: list.id))
+        #expect(PlaylistCardSource.device(filled).downloadIds == ["sub:song:1", "jam:1"])
     }
 
     // MARK: - A refresh takes nothing away
 
-    @Test("sync: an empty answer replaces no stored detail with titles", .needsTheSources)
-    func anEmptyRefreshKeepsTheStore() throws {
+    @Test("sync: an empty answer replaces no stored detail with titles")
+    func anEmptyRefreshKeepsTheStore() {
         #expect(!DetailLoadPlan.adopts(fetchedTrackCount: 0, storedTrackCount: 12),
                 "the downloaded playlist whose server answers empty for a moment")
         #expect(DetailLoadPlan.adopts(fetchedTrackCount: 11, storedTrackCount: 12), "a real change is taken")
         #expect(DetailLoadPlan.adopts(fetchedTrackCount: 0, storedTrackCount: nil), "nothing stored: empty is the truth")
         #expect(DetailLoadPlan.adopts(fetchedTrackCount: 0, storedTrackCount: 0))
-        let page = try Self.source("Sources/Views/Music/MusicAlbumView.swift")
-        let ask = try #require(page.range(of: "guard DetailLoadPlan.adopts(fetchedTrackCount: list.chapters.count,"))
-        let set = try #require(page.range(of: "detail = fetched"))
-        #expect(ask.lowerBound < set.lowerBound, "the rule is asked before the answer replaces anything")
     }
 
     // MARK: - The log keeps its reason
@@ -123,22 +112,13 @@ struct OfflineDetailTests {
         #expect(FreeCatalog.logReason(FetchHeldBack()) == nil)
     }
 
-    @Test("log: the two log readers ask the log reason", .needsTheSources)
-    func theLogReadersAskTheLogReason() throws {
-        let stock = try Self.source("Sources/ViewModels/CatalogStockService.swift")
-        #expect(stock.contains("let technical = FreeCatalog.logReason(error) ?? FailureReason.of(error)"))
-        let outcome = try Self.source("Sources/Models/CatalogLoadOutcome.swift")
-        #expect(outcome.contains("FreeCatalog.logReason(error) ?? FailureReason.of(error)"))
-        #expect(!outcome.contains("failureReason("))
-        // Everywhere: no log line takes the page's sentence as its reason.
-        var logLinesWithSentence: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let lines = try SourceTree.text(file).split(separator: "\n")
-            for line in lines where line.contains("Logger.") && line.contains("failureReason(") {
-                logLinesWithSentence.append(file.lastPathComponent)
-            }
-        }
-        #expect(logLinesWithSentence.isEmpty, "log lines with the page sentence: \(logLinesWithSentence)")
+    @Test("log: a failed catalogue fetch hands back the log reason, never the page's sentence")
+    func theOutcomeCarriesTheLogReason() {
+        let server = SubsonicClient.SubsonicError.network
+        #expect(CatalogLoadOutcome.reason(server) == FailureReason.of(server))
+        #expect(CatalogLoadOutcome.reason(URLError(.timedOut)) == "URLError \(URLError.Code.timedOut.rawValue)")
+        // The log reason names no cancellation; the outcome still says what it was.
+        #expect(CatalogLoadOutcome.reason(CancellationError()) == FailureReason.of(CancellationError()))
     }
 }
 #endif

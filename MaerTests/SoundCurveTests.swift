@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
 @testable import Maer
 
 /// The curve of the effects sheet: what each setting does to the audio
@@ -40,12 +41,22 @@ struct SoundCurveTests {
         #expect(SoundCurve.frequencies(count: 3).map { $0.rounded() } == [20, 632, 20_000])
     }
 
-    @Test("the curve is the player's chain read back, no second formula of the bands", .needsTheSources)
-    func oneFormula() throws {
-        let curve = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/SoundCurve.swift"), encoding: .utf8)
-        #expect(curve.contains("SoundMath.chain(") && curve.contains("SoundMath.responseDB("))
-        for second in ["sin(", "cos(", "pow(10"] {
-            #expect(!curve.contains(second), "the curve computes the bands itself: \(second)")
+    /// The filter of the player itself, fed with sines: what comes out is
+    /// what the curve shows, at the preset's own strength and at the top one.
+    @Test("the curve shows what the player's filter does to a tone", arguments: SoundPresets.all.map(\.id), [1, 4])
+    func oneFormula(preset: String, strength: Int) {
+        let setting = SoundSetting(presetID: preset, gain: 1, strength: strength)
+        for frequency in [60.0, 1_000, 3_600, 10_000] {
+            let rate = SoundCurve.sampleRate, count = Int(rate)
+            // Quiet enough that the limiter has nothing to do.
+            var samples = (0..<count).map { Float(0.01 * sin(2 * .pi * frequency * Double($0) / rate)) }
+            func level(_ part: ArraySlice<Float>) -> Double { sqrt(part.reduce(0) { $0 + Double($1) * Double($1) } / Double(part.count)) }
+            // The second half: the filter has settled.
+            let before = level(samples[(count / 2)...])
+            SoundChain(setting: setting, sampleRate: rate, channels: 1).process(&samples, count: count, stride: 1, channel: 0)
+            let heard = 20 * log10(level(samples[(count / 2)...]) / before)
+            let shown = SoundCurve.decibels(setting, at: frequency)
+            #expect(abs(heard - shown) < 0.2, "\(preset) at strength \(strength), \(frequency) Hz: heard \(heard) dB, shown \(shown) dB")
         }
     }
 
@@ -103,38 +114,13 @@ struct SoundCurveTests {
         #expect(SoundSurface.summary(SoundSetting(presetID: "off", gain: 1.4, strength: 3)) == .preset(id: "off", strength: nil, gainPercent: 140))
     }
 
-    @Test("the player's chain and the curve both run the preset at its strength", .needsTheSources)
-    func bothRunTheStrength() throws {
-        let tap = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/SoundTap.swift"), encoding: .utf8)
-        #expect(tap.contains("let preset = setting.shapedPreset"), "the player plays the preset without its strength")
-        let curve = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/SoundCurve.swift"), encoding: .utf8)
-        #expect(curve.contains("SoundMath.chain(setting.shapedPreset,") && curve.contains("setting.shapedPreset.bandGainsDB"),
-                "the curve draws the preset without its strength")
-    }
-
-    @Test("the flat position is called Original, the sheet shows the curve, and the sleep timer is its symbol at the accessibility sizes",
-          .needsTheSources)
-    func theSurfaces() throws {
-        func read(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let views = try read("Sources/Views/SoundViews.swift")
-        #expect(views.contains("default: \"Original\"") && views.contains("case .off: Text(\"Original\")"),
-                "the flat position is still called Off")
-        #expect(views.contains("case \"speech\": \"Spoken Word\"") && views.contains("case \"louder\": \"Fuller\""),
-                "the presets do not carry the names used elsewhere for these curves")
-        #expect(views.contains("SoundCurveView(setting: shownSetting)"), "the choice shows no curve")
-        let sheet = try #require(functionBody(of: "struct EffectsSheet: View {", in: views))
-        #expect(sheet.contains(".foregroundStyle(Color.primary, Color.secondary, Color(uiColor: .tertiaryLabel))"),
-                "the sheet takes the player's white for its rows")
-        #expect(views.contains("color: Color.primary)"), "the boost bar is white on the light sheet")
-        #expect(views.contains("SoundCurve.curve(setting, count: Self.samples)")
-                && views.contains(".accessibilityValue(Text(verbatim: Self.words(SoundCurve.changes(setting))))"),
-                "the drawing or its words do not come from the one curve")
-        let menus = try read("Sources/Views/PlaybackMenus.swift")
-        #expect(menus.contains(".accessibilityLabel(Text(\"Speed \\(text)\"))"), "the rate alone has no word for VoiceOver")
-        #expect(menus.contains("} else if iconOnly || dynamicTypeSize.isAccessibilitySize {"),
-                "at the accessibility sizes the sleep timer's word breaks in the player's cell")
+    @Test("the presets carry the names used elsewhere, the flat position is called Original")
+    func theSurfaces() {
+        #expect(SoundPresetName.name("speech") == "Spoken Word")
+        #expect(SoundPresetName.name("oldRecordings") == "Old Recordings")
+        #expect(SoundPresetName.name("louder") == "Fuller")
+        #expect(SoundPresetName.name("off") == "Original")
+        #expect(SoundPresets.all.count == 4, "a new preset needs its name here")
     }
 }
 #endif

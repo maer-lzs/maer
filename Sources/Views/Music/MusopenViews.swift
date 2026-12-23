@@ -89,7 +89,7 @@ enum DrawnCoverRenderer {
 struct MusopenRow: View {
     @ObservedObject var playerCoordinator: PlayerCoordinator
     var showsRights = false
-    @ObservedObject private var store = FreeCatalogStore.shared
+    @ObservedObject var store = FreeCatalogStore.shared
 
     var body: some View {
         if AppStorageKeys.musopenActive {
@@ -184,7 +184,7 @@ struct MusopenPage: View {
                             .padding(.horizontal)
                             .foldLeadingHalf()
                         CoverGrid(columns: columns) {
-                            ForEach(MusopenOrder.ordered(items, title: { $0.title }, composer: { $0.author })) { item in
+                            ForEach(reading.ordered) { item in
                                 MusopenItemTile(item: item, playerCoordinator: playerCoordinator)
                             }
                         }

@@ -18,6 +18,7 @@ import Foundation
 /// The fakes are named like the real carriers: a name with the stem of
 /// the service is the service, any other is not.
 @MainActor
+@Suite(.ownStores)
 struct AccessFollowersTests {
     static let service = MaerSyncCarriers.carrierNameStem
     static let apple = "kvs"
@@ -60,18 +61,16 @@ struct AccessFollowersTests {
 
     @Test("States: switch at runtime to the service and back, nothing is lost, the old carrier moves nothing anymore")
     func theStandsFollowBothWays() throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
-        #expect(AppStorageKeys.syncAcrossDevicesEnabled, "ohne den Schalter misst der Fall nichts")
+        let own = OwnDefaults()
+        defer { own.remove() }
         let mine = "rss:follow:\(UUID().uuidString)"
         let theirs = "rss:follow:\(UUID().uuidString)"
         let stray = "rss:follow:\(UUID().uuidString)"
-        defer { for id in [mine, theirs, stray] { ListeningStore.clearBackup(id) } }
         let now = Date().timeIntervalSince1970 * 1000
-        ListeningStore.store(mine, entry: [420, now, 3_600])
+        ListeningStore.store(mine, entry: [420, now, 3_600], in: own.defaults)
 
         let apple = StandFake(Self.apple)
-        let sync = PodcastCloudSync(carrier: apple)
+        let sync = PodcastCloudSync(carrier: apple, defaults: own.defaults)
         sync.start()
         let oldWake = try #require(apple.onChange, "the first carrier was started")
         #expect(apple.held[mine]?[0] == 420)
@@ -84,7 +83,7 @@ struct AccessFollowersTests {
         #expect(service.onChange != nil, "stands: the service carrier was not started")
         #expect(apple.stops == 1, "stands: the old carrier was not stopped")
         #expect(service.held[mine]?[0] == 420, "stands: the own stand did not reach the service")
-        #expect(ListeningStore.positions()[theirs]?[0] == 90, "stands: what the service held did not arrive")
+        #expect(ListeningStore.positions(in: own.defaults)[theirs]?[0] == 90, "stands: what the service held did not arrive")
         #expect(service.held[theirs]?[0] == 90, "stands: the service lost what it held")
 
         // A round the old carrier still had running comes back now.
@@ -92,7 +91,7 @@ struct AccessFollowersTests {
         apple.held[stray] = [77, now + 5_000, 600]
         oldWake()
         #expect(service.writes == writesBefore, "stands: the old carrier made the runner write")
-        #expect(ListeningStore.positions()[stray] == nil, "stands: the old carrier's round was applied")
+        #expect(ListeningStore.positions(in: own.defaults)[stray] == nil, "stands: the old carrier's round was applied")
 
         // And back: signed out, Apple carries again, with everything.
         let back = StandFake(Self.apple)
@@ -119,8 +118,6 @@ struct AccessFollowersTests {
 
     @Test("Claim: switch at runtime to the service and back, the old carrier moves nothing anymore")
     func theClaimFollowsBothWays() throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let now = 1_800_000_000_000.0
         let apple = ClaimFake(Self.apple)
         let sync = PlaybackClaimSync(carrier: apple, deviceId: { "dev-a" }, deviceName: { "A" }, now: { now })
@@ -176,10 +173,9 @@ struct AccessFollowersTests {
 
     @Test("Statistics: switch at runtime to the service and back, the old carrier moves nothing anymore")
     func theStatsFollowBothWays() throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let apple = StatsFake(Self.apple)
-        let stats = ListeningStatsStore(carrier: apple)
+        let stats = ListeningStatsStore(carrier: apple, database: OwnDatabase.make(),
+                                        deviceIds: StatsDeviceIds(lasting: { "dev-own" }, leave: { true }))
         stats.start()
         let oldWake = try #require(apple.onChange, "the first carrier was started")
 
@@ -221,18 +217,12 @@ struct AccessFollowersTests {
 
     @Test("Lists: switch at runtime to the service and back, the old carrier moves nothing anymore")
     func thePlaylistsFollowBothWays() throws {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("follow-lists-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let store = MaerPlaylists(database: MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path))
+        let store = MaerPlaylists(database: OwnDatabase.make())
         let mine = store.create(name: "Vor der Anmeldung")
         _ = store.add(itemId: "rss:eins", to: mine.id)
 
         let apple = PlaylistFake(Self.apple)
-        let runner = MaerPlaylistCloudSync(carrier: apple, playlists: store, idFormSettled: { true })
+        let runner = MaerPlaylistCloudSync(carrier: apple, playlists: store, identity: { nil }, idFormSettled: { true })
         runner.start()
         let oldWake = try #require(apple.onChange, "the first carrier was started")
 
@@ -340,26 +330,33 @@ struct AccessFollowersTests {
     @Test("Quiet: a stopped key carrier writes nothing anymore, not even the write queued before, and reports nothing")
     func aStoppedKeyValueCarrierRests() async throws {
         let store = CountingStore()
-        let stands = KeyValueStandCarrier(cloud: store, spacingSeconds: 0.3)
+        let stands = KeyValueStandCarrier(cloud: store, spacingSeconds: 0.2)
         var wakes = 0
         stands.start { wakes += 1 }
         stands.write(upserts: ["rss:rest:1": [1, 1_000]], removing: [], by: "witness")
         #expect(store.writes == 1, "the first write goes at once")
         stands.write(upserts: ["rss:rest:2": [2, 2_000]], removing: [], by: "witness")
         #expect(store.writes == 1, "the precondition: the second write waits in the queue")
-        NotificationCenter.default.post(name: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: nil)
-        for _ in 0..<50 { await Task.yield() }
-        #expect(wakes == 1, "the precondition: a delivery reaches a running carrier")
+        // The twin runs on: its queued write goes last, so when it lands the
+        // stopped carrier's own would have landed too.
+        let twinStore = CountingStore()
+        let twin = KeyValueStandCarrier(cloud: twinStore, spacingSeconds: 0.2)
+        var twinWakes = 0
+        twin.start { twinWakes += 1 }
+        defer { twin.stop() }
+        twin.write(upserts: ["rss:rest:1": [1, 1_000]], removing: [], by: "witness")
+        twin.write(upserts: ["rss:rest:2": [2, 2_000]], removing: [], by: "witness")
 
         stands.stop()
-        try await Task.sleep(nanoseconds: 700_000_000)
+        #expect(wakes == 0, "the precondition: nothing was delivered before the stop")
+        await eventually("the twin's queued write lands") { twinStore.writes == 2 }
         #expect(store.writes == 1, "stands: the write queued before the stop landed after it")
         stands.write(upserts: ["rss:rest:3": [3, 3_000]], removing: [], by: "witness")
         await stands.refresh(by: "witness")
         NotificationCenter.default.post(name: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: nil)
-        for _ in 0..<50 { await Task.yield() }
+        await eventually("the delivery reaches the running twin") { twinWakes > 0 }
         #expect(store.writes == 1, "stands: a stopped carrier wrote")
-        #expect(wakes == 1, "stands: a stopped carrier delivered")
+        #expect(wakes == 0, "stands: a stopped carrier delivered")
 
         // The other four key-value carriers, stopped, write nothing.
         let stats = KeyValueStatsCarrier(store: store)
@@ -472,124 +469,79 @@ struct AccessFollowersTests {
         #expect(choiceWakes == choiceWakesBefore, "choices: the stopped carrier fetched and delivered")
     }
 
+    // MARK: - The change itself
+
+    /// The refresher register holds a carrier until the change, never after
+    /// it, and a callback of the generation before stays silent.
+    @Test("the change: the old carrier stops and leaves the refreshers, the next one is taken, a callback of before does nothing")
+    func theChangeInItsSteps() {
+        let old = StandFake(Self.apple)
+        let zone = "change-\(UUID().uuidString)"
+        CarrierRefreshers.register(old, zone: zone, gate: { true }) { _ in }
+        defer { CarrierRefreshers.unregister(old) }
+        var carrier: any StandCarrier = old
+        var generation = CarrierGeneration()
+        var late = 0
+        let wake = generation.guarded({ generation }) { late += 1 }
+        func change(to next: StandFake, signedIn: Bool, identityChanged: Bool = false) -> Bool {
+            let held = carrier
+            return CarrierFollow.change(&carrier, to: { next }, name: held.name, stop: { held.stop() },
+                                        generation: &generation, signedIn: signedIn, identityChanged: identityChanged)
+        }
+        #expect(!change(to: StandFake(Self.apple), signedIn: false), "a runner on the right way changed its carrier")
+        #expect(carrier === old && old.stops == 0 && CarrierRefreshers.zones.contains(zone))
+        wake()
+        #expect(late == 1, "the precondition: a callback of the held generation runs")
+
+        let service = StandFake(Self.service)
+        #expect(change(to: service, signedIn: true))
+        #expect(carrier === service && old.stops == 1)
+        #expect(!CarrierRefreshers.zones.contains(zone), "the old carrier stayed in the register of refreshers")
+        wake()
+        #expect(late == 1, "a callback of the old carrier still ran")
+
+        let other = StandFake(Self.service)
+        #expect(change(to: other, signedIn: true, identityChanged: true), "another account kept the carrier")
+        #expect(carrier === other && service.stops == 1)
+    }
+
+    /// The way of a sign-in while the sync switch is off: the runner takes
+    /// the service's carrier and starts nothing with it.
+    @Test("a runner that never ran takes the next carrier and starts nothing, in all five families")
+    func aRunnerThatNeverRanStartsNothing() {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let stands = (old: StandFake(Self.apple), next: StandFake(Self.service))
+        PodcastCloudSync(carrier: stands.old, defaults: own.defaults)
+            .follow(stands.next, signedIn: true, by: "witness")
+        #expect(stands.old.stops == 1 && stands.next.onChange == nil && stands.next.writes == 0, "stands")
+
+        let claims = (old: ClaimFake(Self.apple), next: ClaimFake(Self.service))
+        PlaybackClaimSync(carrier: claims.old, deviceId: { "dev-a" }, deviceName: { "A" })
+            .follow(claims.next, signedIn: true, by: "witness")
+        #expect(claims.old.stops == 1 && claims.next.onChange == nil, "claim")
+
+        let stats = (old: StatsFake(Self.apple), next: StatsFake(Self.service))
+        ListeningStatsStore(carrier: stats.old, database: OwnDatabase.make(),
+                            deviceIds: StatsDeviceIds(lasting: { "dev-own" }, leave: { true }))
+            .follow(stats.next, signedIn: true, by: "witness")
+        #expect(stats.old.stops == 1 && stats.next.onChange == nil && stats.next.published.isEmpty, "stats")
+
+        let lists = (old: PlaylistFake(Self.apple), next: PlaylistFake(Self.service))
+        MaerPlaylistCloudSync(carrier: lists.old, playlists: MaerPlaylists(database: OwnDatabase.make()), identity: { nil },
+                              idFormSettled: { true })
+            .follow(lists.next, signedIn: true, by: "witness")
+        #expect(lists.old.stops == 1 && lists.next.onChange == nil && lists.next.stores == 0, "playlists")
+
+        let choices = (old: NamedChoiceCarrier(Self.apple, KeyValueChoiceCarrier(store: UserChoiceFakeCloud())),
+                       next: NamedChoiceCarrier(Self.service, KeyValueChoiceCarrier(store: UserChoiceFakeCloud())))
+        let runner = device(choices.old)
+        defer { UserDefaults().removePersistentDomain(forName: runner.suite) }
+        runner.sync.follow(choices.next, signedIn: true, by: "witness")
+        #expect(choices.old.stops == 1 && choices.next.onChange == nil, "choices")
+    }
+
     // MARK: - The seam
 
-    /// Every runner that holds a carrier enrolls where its shared instance
-    /// is built, and the one place that writes the access moves them. A
-    /// sixth way to write the access, or a runner that does not enroll,
-    /// brings the class back silently.
-    @Test("the seam: every shared runner follows, and only signing in and signing out write the access", .needsTheSources)
-    func theSeam() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        for (path, type) in [("Sources/Networking/PodcastCloudSync.swift", "PodcastCloudSync"),
-                             ("Sources/Networking/PlaybackClaimSync.swift", "PlaybackClaimSync"),
-                             ("Sources/Models/ListeningStats.swift", "ListeningStatsStore"),
-                             ("Sources/Networking/MaerPlaylistCloudSync.swift", "MaerPlaylistCloudSync"),
-                             ("Sources/Networking/UserChoiceCloudSync.swift", "UserChoiceCloudSync"),
-                             ("Sources/Networking/FeedAuthSync.swift", "FeedAuthSync")] {
-            let text = try code(path)
-            #expect(text.contains("static let shared = AccessFollowers.enrolled(\(type)("), "\(type) does not enroll")
-            #expect(text.contains("extension \(type): AccessFollower"), "\(type) does not follow")
-        }
-        let signIn = try code("Sources/Networking/MaerSyncSignIn.swift")
-        #expect(signIn.components(separatedBy: "AccessFollowers.followAll(by:").count - 1 == 2,
-                "sign-in and sign-out both move the runners")
-        // Every writer of the access, counted over the whole app, and apart
-        // from them the lines that only read the key: the sentence of a
-        // token the keychain did not take (`notStoredSentence`).
-        let lines = try Self.accessLines()
-        // Four in sign-in: the address of the sign-in, and the address the
-        // page follows after a crash behind the one item (`followTheItem`).
-        #expect(lines.writers == ["Sources/Networking/MaerSyncSignIn.swift": 4],
-                "a writer of the access outside sign-in and sign-out: \(lines.writers)")
-        #expect(lines.readers == ["Sources/Networking/MaerSyncSignIn.swift": 1],
-                "a reader of the key outside sign-in: \(lines.readers)")
-    }
-
-    /// The change of carrier is written once (`CarrierFollow.change`) and
-    /// keeps its steps in order: ask the rule, stop the old carrier, take it
-    /// out of the refreshers, take the new one, open a new generation. A
-    /// change that drops a step lets the old carrier talk on or a round of
-    /// it land in the new generation. Each of the five runners calls it and
-    /// starts only a runner that ran. The askers of the rule are found over
-    /// the whole app, not from a list: a second asker beside the one is
-    /// measured too. It stood five times, once per runner, before.
-    @Test("the carrier changes in one place in the same steps, and the five runners start only after it", .needsTheSources)
-    func everyRunnerChangesItsCarrierInTheSameSteps() throws {
-        let steps = ["mustChange(", "stop()", "CarrierRefreshers.unregister(carrier", "carrier = next()",
-                     "generation.advance()"]
-        var texts: [String: String] = [:]
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            texts[file.lastPathComponent] = SyncContractFenceTests.stripped(try SourceTree.text(file))
-        }
-        let askers = Self.askersOfTheRule(in: texts)
-        #expect(askers == ["CarrierFollow.swift": 1], "the rule is asked beside the one change: \(askers.sorted { $0.key < $1.key })")
-        let change = try #require(texts["CarrierFollow.swift"])
-        let head = try #require(change.range(of: "mustChange("))
-        var cursor = head.lowerBound
-        for step in steps {
-            guard let found = change[cursor...].range(of: step) else {
-                Issue.record("CarrierFollow: the step \(step) is missing or out of order")
-                break
-            }
-            cursor = found.upperBound
-        }
-        let runners = texts.filter { $0.value.contains("CarrierFollow.change(") }.keys.sorted()
-        #expect(runners == ["ListeningStats.swift", "MaerPlaylistCloudSync.swift", "PlaybackClaimSync.swift",
-                            "PodcastCloudSync.swift", "UserChoiceCloudSync.swift"], "the runners are not the five: \(runners)")
-        for file in runners {
-            let code = try #require(texts[file])
-            let call = try #require(code.range(of: "CarrierFollow.change("))
-            let after = code[call.upperBound...].prefix(500)
-            guard let started = after.range(of: "guard didStart else { return }"),
-                  after[started.upperBound...].contains("startCarrier(by: caller)") else {
-                Issue.record("\(file): the runner does not start only after a change that ran")
-                continue
-            }
-        }
-        // Calibration: a call counts in any form, the rule's own home not.
-        #expect(Self.askersOfTheRule(in: ["A.swift": "if CarrierWay.mustChange(holdsService: h, signedIn: s) {",
-                                          "B.swift": "static func mustChange(holdsService: Bool, signedIn: Bool) -> Bool {"])
-                == ["A.swift": 1])
-    }
-
-    /// Per file, the lines that ask `mustChange(`; the definition does not ask.
-    nonisolated static func askersOfTheRule(in texts: [String: String]) -> [String: Int] {
-        var found: [String: Int] = [:]
-        for (file, text) in texts {
-            let calls = text.split(separator: "\n").filter {
-                $0.contains("mustChange(") && !$0.contains("func mustChange(")
-            }.count
-            if calls > 0 { found[file] = calls }
-        }
-        return found
-    }
-
-    /// Files under `Sources` with the number of lines that write the token
-    /// or the address of the access: through the two writers of
-    /// `AppStorageKeys`, or past them by the key itself. The keys' own home
-    /// is not counted. A line that only asks for the sentence of a failed
-    /// write (`notStoredSentence(forKeys:`) reads; it is counted apart.
-    static func accessLines() throws -> (writers: [String: Int], readers: [String: Int]) {
-        let root = SourceTree.root
-        let sources = root.appendingPathComponent("Sources")
-        var writers: [String: Int] = [:]
-        var readers: [String: Int] = [:]
-        for url in SourceTree.files(under: sources) where url.pathExtension == "swift" && url.lastPathComponent != "AppStorageKeys.swift" {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(url))
-            let named = text.split(separator: "\n").filter {
-                $0.contains("AppStorageKeys.setMaerSyncToken(") || $0.contains("AppStorageKeys.maerSyncURLValue =")
-                    || $0.contains("KeychainKey.maerSyncToken") || $0.contains("AppStorageKeys.maerSyncURL)")
-                    || $0.contains("AppStorageKeys.maerSyncURL,")
-            }
-            let reading = named.filter { $0.contains("notStoredSentence(forKeys:") }.count
-            let path = SourceTree.relativePath(of: url)
-            if named.count > reading { writers[path] = named.count - reading }
-            if reading > 0 { readers[path] = reading }
-        }
-        return (writers, readers)
-    }
 }
 #endif

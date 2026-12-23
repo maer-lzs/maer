@@ -23,14 +23,43 @@ struct StationEncodeTests {
         #expect(entry?.value != nil && entry?.t == 5_000)
     }
 
-    @Test("the favourites, the stations entered by hand and the heard stations go through the one rule", .needsTheSources)
-    func bothLoopsAskTheRule() throws {
-        let text = SyncContractFenceTests.stripped(try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/UserChoiceCloudSync.swift")))
-        let start = try #require(text.range(of: "func collectLocalEntries("))
-        let body = text[start.upperBound...].prefix(6_000)
-        #expect(!body.contains("(try? JSONEncoder().encode(station))"), "a loop encodes a station past the rule")
-        // The favourites, the stations entered by hand and the heard stations.
-        #expect(body.components(separatedBy: "Self.stationEntry(").count - 1 == 3, "not all three loops ask the rule")
+    private enum Stock: CaseIterable {
+        case favorite, manual, recent
+        var prefix: String {
+            switch self {
+            case .favorite: UserChoiceCatalog.favoritePrefix
+            case .manual: UserChoiceCatalog.manualStationPrefix
+            case .recent: UserChoiceCatalog.recentStationPrefix
+            }
+        }
+        func plant(_ station: RadioStation, in defaults: UserDefaults) {
+            switch self {
+            case .favorite: RadioStore.replaceFavorites([station], defaults: defaults)
+            case .manual: RadioStore.addManualAdopted(station, defaults: defaults)
+            case .recent: RadioStore.replaceRecents([station], times: [station.id: 1], defaults: defaults)
+            }
+        }
+    }
+
+    /// The round encodes with the one encoding of the choices: what it sends
+    /// carries the mark of the encoding handed in. A loop that encodes by
+    /// itself sends other bytes, or a tombstone where that encoding fails.
+    @Test("a round sends the favourites, the stations entered by hand and the heard stations through the one encoding",
+          arguments: Stock.allCases)
+    @MainActor
+    private func theRoundEncodesThroughTheRule(_ stock: Stock) throws {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        stock.plant(station, in: own.defaults)
+        let cloud = UserChoiceFakeCloud()
+        let sync = UserChoiceCloudSync(defaults: own.defaults, cloud: cloud, syncEnabled: { true },
+                                       now: { 1_000 }, idFormSettled: { true })
+        sync.stationEncode = { Data("marked \($0.id)".utf8) }
+        sync.reconcile()
+        let blob = try #require(cloud.storage[UserChoiceCloudSync.blobKey] as? [String: Any], "the round sent nothing")
+        let raw = try #require(blob[stock.prefix + station.id], "the round did not send the \(stock) station")
+        let entry = try #require(UserChoiceEntry.from(plist: raw))
+        #expect(entry.value == .data(Data("marked station-encode".utf8)), "\(stock): encoded past the rule")
     }
 }
 #endif

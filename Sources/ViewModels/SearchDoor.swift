@@ -90,9 +90,10 @@ enum SearchDoor {
     /// Every artist, for the deck's drill level. Nil when the source could
     /// not answer, so the drill says so instead of standing empty; an empty
     /// list is an answer, a failure is not.
-    static func artists() async -> [MusicArtist]? {
+    static func artists(ask: () async throws -> [MusicArtist] = { try await AppSession.shared.musicProvider.allArtists() })
+        async -> [MusicArtist]? {
         do {
-            return try await AppSession.shared.musicProvider.allArtists()
+            return try await ask()
         } catch {
             logFailure("artists", error)
             return nil
@@ -101,9 +102,10 @@ enum SearchDoor {
 
     /// The real playlists (junk-cleaned like everywhere else). Nil when the
     /// source could not answer: an empty page would claim there are none.
-    static func playlists() async -> [MusicPlaylist]? {
+    static func playlists(ask: () async throws -> [MusicPlaylist] = { try await AppSession.shared.musicProvider.allPlaylists() })
+        async -> [MusicPlaylist]? {
         do {
-            return PlaylistPresentation.realPlaylists(try await AppSession.shared.musicProvider.allPlaylists())
+            return PlaylistPresentation.realPlaylists(try await ask())
         } catch {
             logFailure("playlists", error)
             return nil
@@ -152,9 +154,11 @@ enum SearchDoor {
 
     /// The top shows of one podcast genre (the genre tiles of the deck).
     /// Nil when the directory could not answer, which is not "no shows".
-    static func topShows(genreId: Int, limit: Int = 30) async -> [PodcastSearchResult]? {
+    static func topShows(genreId: Int, limit: Int = 30,
+                         ask: (Int, Int) async throws -> [PodcastSearchResult] = { try await ITunesDirectory().topPodcasts(genreId: $0, limit: $1) })
+        async -> [PodcastSearchResult]? {
         do {
-            return try await ITunesDirectory().topPodcasts(genreId: genreId, limit: limit)
+            return try await ask(genreId, limit)
         } catch {
             logFailure("genreShows", error)
             return nil

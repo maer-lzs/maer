@@ -109,12 +109,29 @@ struct OfflineSongTests {
         #expect(manager.loadCachedDetail(forItemId: "sub:song:y") == nil)
     }
 
-    @Test("offline song: the file of the song is the file of its piece in the album, as piece 0", .needsTheSources)
-    func theFileIsTheAlbumsTrack() throws {
-        let flat = try FetchAnswerTests.squeezedSource("Sources/Networking/DownloadManager.swift")
-        #expect(flat.contains("let dir = itemDirectory(place.downloadId), let file = Self.trackMap(in: dir)[place.trackIndex] else { return [:] } return [0: file]"))
-        #expect(flat.contains("if let place = songPlace(itemId) { return !MusicServerStampBook.isElsewhere(place.downloadId, kind: .download) }"),
-                "the one question, for the download of this server")
+    @Test("offline song: the file of the song is the file of its piece in the album, as piece 0; under another server the song is not here", .ownStores)
+    func theFileIsTheAlbumsTrack() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("offline-song-file-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let albumId = "sub:album:A"
+        try await PlantedStores.plant([(id: albumId, songs: ["x", "y"])], in: directory)
+        AppStorageKeys.subsonicServerURLValue = "https://one.example/rest"
+        MusicServerStampBook.stamp(albumId, kind: .download)
+        let manager = DownloadManager(documents: directory,
+                                      database: MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path))
+        await manager.ensureScanned()
+        let whole = manager.localTrackMap(forItemId: albumId)
+        #expect(Set(whole.keys) == [0, 1], "the precondition: both files of the album")
+        let song = manager.localTrackMap(forItemId: "sub:song:y")
+        #expect(song.keys.map { $0 } == [0] && song[0] == whole[1], "the song plays another file: \(song)")
+        #expect(manager.localTrackMap(forItemId: "sub:song:q").isEmpty)
+        #expect(manager.isDownloaded(itemId: "sub:song:y"))
+
+        // Another server: the same numbers name other songs there.
+        AppStorageKeys.subsonicServerURLValue = "https://two.example/rest"
+        #expect(!manager.isDownloaded(itemId: "sub:song:y"), "a song of the former server counts as this server's")
+        #expect(!manager.isDownloaded(itemId: albumId))
     }
 }
 #endif

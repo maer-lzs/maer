@@ -11,60 +11,41 @@ import Foundation
 /// Every store the podcast subscriptions touch takes the subscriptions'
 /// own `defaults`: a store built with a defaults suite of its own sees and
 /// writes nothing in the app's domain.
+/// "The app's" are here the settings of the case (`.ownStores`).
 @MainActor
-@Suite(.serialized)
 struct PodcastSubscriptionsDefaultsTests {
-    /// Adds `value` to the string list under `key` in the app's domain for
-    /// the length of `body`, then puts the list back as it was.
-    private func withStandardEntry(_ key: String, _ value: String, _ body: () async throws -> Void) async rethrows {
-        let before = UserDefaults.standard.stringArray(forKey: key)
-        UserDefaults.standard.set((before ?? []) + [value], forKey: key)
-        defer {
-            if let before { UserDefaults.standard.set(before, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) }
-        }
-        try await body()
+    @Test("the premium check reads lock and mark from the passed defaults, not from those of the app", .ownStores,
+          arguments: [AppStorageKeys.blockedFeedKeys, AppStorageKeys.premiumMarkedFeeds])
+    func thePremiumTestReadsTheGivenDefaults(_ list: String) {
+        let feed = "https://feeds.example.org/show/feed.xml"
+        let passed = OwnDefaults([:])
+        defer { passed.remove() }
+        #expect(!PodcastSubscriptions.isPremiumFeed(feed, access: { _ in .absent }), "the precondition: a free feed")
+        AppStorageKeys.set([PodcastIdentity.feedKey(feed)], for: list)
+        #expect(PodcastSubscriptions.isPremiumFeed(feed, access: { _ in .absent }),
+                "the precondition: the app's domain holds the entry")
+        #expect(!PodcastSubscriptions.isPremiumFeed(feed, defaults: passed.defaults, access: { _ in .absent }),
+                "the entry came from the app's domain")
     }
 
-    @Test("the premium check reads lock and mark from the passed defaults, not from those of the app")
-    func thePremiumTestReadsTheGivenDefaults() async {
-        let feed = "https://feeds.example.org/\(UUID().uuidString)/feed.xml"
-        let key = PodcastIdentity.feedKey(feed)
-        let suite = "premium-defaults-\(UUID().uuidString)"
-        let own = UserDefaults(suiteName: suite)!
-        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        #expect(!PodcastSubscriptions.isPremiumFeed(feed, defaults: own, access: { _ in .absent }),
-                "the precondition: a free feed")
-        await withStandardEntry(AppStorageKeys.blockedFeedKeys, key) {
-            #expect(PodcastSubscriptions.isPremiumFeed(feed, access: { _ in .absent }),
-                    "the precondition: the app's domain holds the block")
-            #expect(!PodcastSubscriptions.isPremiumFeed(feed, defaults: own, access: { _ in .absent }),
-                    "the block came from the app's domain")
-        }
-        await withStandardEntry(AppStorageKeys.premiumMarkedFeeds, key) {
-            #expect(PodcastSubscriptions.isPremiumFeed(feed, access: { _ in .absent }),
-                    "the precondition: the app's domain holds the mark")
-            #expect(!PodcastSubscriptions.isPremiumFeed(feed, defaults: own, access: { _ in .absent }),
-                    "the mark came from the app's domain")
-        }
-    }
-
-    @Test("a store with its own defaults does not read the open adoptions from those of the app")
+    @Test("a store with its own defaults does not read the open adoptions from those of the app", .ownStores)
     func aStoreReadsItsOwnPendingAdoptions() async throws {
-        let feedKey = "pending-\(UUID().uuidString)"
+        let feedKey = "feeds.example.org/x.xml"
         FeedAdoptionPending.mark(feedKey: feedKey, feedURL: "https://feeds.example.org/x.xml", reason: .dismissed)
-        defer { FeedAdoptionPending.clear(feedKey: feedKey) }
-        #expect(FeedAdoptionPending.pending()[feedKey] != nil, "the precondition: the app's domain holds the entry")
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("subs-defaults-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: folder) }
-        let suite = "subs-defaults-\(UUID().uuidString)"
-        let own = try #require(UserDefaults(suiteName: suite))
-        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
-        let subs = PodcastSubscriptions(fileURL: folder.appendingPathComponent("podcast_subscriptions.json"),
-                                        database: MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path),
-                                        defaults: own, isTheApp: false)
-        await subs.ensureLoaded()
-        #expect(subs.feedsNotFollowed[feedKey] == nil, "the store read the app's pending adoptions")
+        func reads(_ defaults: UserDefaults) async throws -> Bool {
+            let folder = try OwnFolder()
+            defer { folder.remove() }
+            let subs = PodcastSubscriptions(fileURL: folder.file("podcast_subscriptions.json"), database: folder.database(),
+                                            defaults: defaults, isTheApp: false)
+            await subs.ensureLoaded()
+            return subs.feedsNotFollowed[feedKey] != nil
+        }
+        let passed = OwnDefaults([:])
+        defer { passed.remove() }
+        let app = try await reads(AppStorageKeys.store)
+        try #require(app, "the precondition: a store on the app's domain reads the entry")
+        let other = try await reads(passed.defaults)
+        #expect(!other, "the store read the app's pending adoptions")
     }
 
     /// The class, asked of the source: every call from the subscriptions to

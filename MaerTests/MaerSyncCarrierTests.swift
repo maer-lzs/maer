@@ -79,10 +79,17 @@ struct MaerSyncCarrierTests {
         /// A fetch of one of these keys fails as the line does, the
         /// listing and every other way still answer.
         var failFetchOf: Set<String> = []
+        /// The fetch right after a refused write is answered with this
+        /// status; every other fetch answers.
+        var failFetchAfterRefusal: Int?
+        private var justRefused = false
 
         func fetch(kind: String, scope: String, access: MaerSyncAccess) async throws -> MaerSyncDocument? {
             try gate()
             fetches.append(Self.key(kind, scope))
+            let afterRefusal = justRefused
+            justRefused = false
+            if afterRefusal, let status = failFetchAfterRefusal { throw MaerSyncFailure.status(status) }
             if failFetchOf.contains(Self.key(kind, scope)) { throw URLError(.networkConnectionLost) }
             let answer = documents[Self.key(kind, scope)]
                 .map { MaerSyncDocument(body: $0.body, format: $0.format, etag: String($0.version)) }
@@ -105,7 +112,10 @@ struct MaerSyncCarrierTests {
                 refuseNextWrite = nil
                 return .refused(reason: reason)
             }
-            if let reason = refuseEveryWrite { return .refused(reason: reason) }
+            if let reason = refuseEveryWrite {
+                justRefused = true
+                return .refused(reason: reason)
+            }
             if staleNextWrite {
                 staleNextWrite = false
                 return .stale(current: documents[Self.key(kind, scope)].map { String($0.version) })
@@ -792,13 +802,6 @@ struct MaerSyncCarrierTests {
         #expect(MaerSyncPaths.badAddressSentence(for: "https://sync.example.test/maer")
                 == String(localized: "Enter the address of the service without a path, such as https://sync.example.com."))
         #expect(MaerSyncPaths.badAddressSentence(for: "sync.example.test") == String(localized: "The address is not a web address."))
-    }
-
-    @Test("both buttons of the service page say a refused address with the one sentence", .needsTheSources)
-    func thePageSaysTheRefusedAddress() throws {
-        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/MaerSyncSettingsView.swift"))
-        #expect(!text.contains("String(localized: \"The address is not a web address.\")"), "a button keeps its own sentence")
-        #expect(text.components(separatedBy: "MaerSyncPaths.badAddressSentence(for:").count - 1 == 2)
         #expect(MaerSyncPaths.changes(try #require(MaerSyncPaths.normalized("http://tiny.local:8420")))?.absoluteString == "ws://tiny.local:8420/v1/changes")
         #expect(MaerSyncPaths.normalized("sync.example.test") == nil, "a scheme is required")
         #expect(MaerSyncPaths.normalized("ftp://sync.example.test") == nil)
@@ -896,11 +899,6 @@ struct MaerSyncCarrierTests {
                 "the body queued during the stale write was dropped with it")
     }
 
-    /// Waits until `done` holds, at most a second, for the session's own tasks.
-    private func settle(_ done: () -> Bool) async throws {
-        for _ in 0..<50 where !done() { try await Task.sleep(nanoseconds: 20_000_000) }
-    }
-
     /// A write that landed without an answer, then a newer version from
     /// another device that this device reads through an announcement: the
     /// next round must not send the old body under the new version.
@@ -916,8 +914,8 @@ struct MaerSyncCarrierTests {
         transport.loseNextAnswer = true
         let before = transport.writes.count
         write(session, Data("own body".utf8))
-        try await settle { transport.writes.count > before }
-        try await settle { !transport.loseNextAnswer }
+        await eventually("the write reached the service") { transport.writes.count > before }
+        await eventually("the answer was lost") { !transport.loseNextAnswer }
         try #require(transport.documents[key]?.body == Data("own body".utf8), "the precondition: the write landed")
         transport.documents[key] = .init(body: Data("another device".utf8), format: format, version: 3)
         let fetched = transport.fetches.count
@@ -927,7 +925,7 @@ struct MaerSyncCarrierTests {
         let (taken, mark) = AsyncStream.makeStream(of: Void.self)
         family.onChange = { mark.yield(()) }
         announcer.announce(MaerSyncAnnouncement(kind: kind, scope: "", version: "3"))
-        try await settle { transport.fetches.count > fetched }
+        await eventually("the announced version was fetched") { transport.fetches.count > fetched }
         for await _ in taken { break }
         await session.refresh(by: "next round")
         return transport.documents[key]?.body
@@ -960,7 +958,7 @@ struct MaerSyncCarrierTests {
         await session.refresh(by: "test")
         transport.loseNextAnswer = true
         session.writePlaylists(Data("own body".utf8), by: "test")
-        try await settle { !transport.loseNextAnswer }
+        await eventually("the answer was lost") { !transport.loseNextAnswer }
         await session.refresh(by: "next round")
         #expect(transport.documents[key]?.body == Data("own body".utf8))
     }
@@ -1023,30 +1021,6 @@ struct MaerSyncCarrierTests {
         #expect(transport.documents[FakeTransport.key("choices", "")]?.body == Data("merged".utf8))
     }
 
-    /// The fence over the CLASS: no `.stale` branch may make its way back
-    /// depend on the re-read reporting a change. The
-    /// form `if await take…(by: caller) { on…Change?() }` is exactly the one that
-    /// lost the write, and it is caught here before it arises
-    /// a third time.
-    @Test("no write path makes its way back depend on a reported foreign change", .needsTheSources)
-    func noWritePathHangsItsRetryOnAReportedForeignChange() throws {
-        let file = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift")
-        let source = try SourceTree.text(file)
-        let branches = source.components(separatedBy: "case .stale").dropFirst()
-        // Three write paths: the stands, the whole documents (playlists and
-        // choices share one) and the families per device.
-        try #require(branches.count >= 3, "der Sucher findet die Schreibwege nicht mehr (\(branches.count))")
-        for branch in branches {
-            // Look only up to the next case, otherwise the fence catches the
-            // whole rest of the file as well.
-            let body = branch.components(separatedBy: "case .refused").first ?? branch
-            #expect(!body.contains("if await take"),
-                    "ein .stale-Zweig wiederholt nur bei gemeldeter Aenderung: \(body.prefix(120))")
-        }
-    }
-
     @Test("a rejection is a visible state until a write of the same kind lands")
     func aRefusalIsVisibleUntilAWriteLands() async {
         let (defaults, name) = suite()
@@ -1054,13 +1028,15 @@ struct MaerSyncCarrierTests {
         let transport = FakeTransport()
         let session = session(transport, FakeAnnouncer(), defaults: defaults)
         let carrier = MaerSyncStandCarrier(session: session)
+        // The write and the refresh each send the queue, in either order:
+        // the first is refused, the second lands and ends the refusal.
+        var heard: [String?] = []
+        session.onRefusalChange = { heard.append(session.lastRefusal?.reason) }
         transport.refuseNextWrite = "an older format"
         carrier.write(upserts: ["rss:a:1": [100, 1_000]], removing: [], by: "witness")
         await carrier.refresh(by: "witness")
-        // The refresh was the next occasion and the queue went out on it;
-        // the refusal it met on the way is what the page shows.
-        let refusal = session.lastRefusal
-        #expect(refusal == nil || refusal?.reason == "an older format")
+        await session.settleStands()
+        #expect(heard == ["an older format", nil], "the refusal with the service's reason, then its end")
         // The open page hears every change of the refusal through the ring,
         // the refusal from a background round and its end alike.
         var rings = 0
@@ -1107,15 +1083,9 @@ struct MaerSyncCarrierTests {
                 "a service that says nothing is still silence")
     }
 
-    @Test("the sign-in exchanges the password for a token only when the service says yes; the form is checked beforehand")
+    @Test("the sign-in exchanges the password for a token only when the service says yes; the form is checked beforehand", .ownStores)
     func signInTradesTheSecretOnlyWhenTheServiceSaysYes() async {
         let transport = FakeTransport()
-        // The sign-in holds the service's key on this device, so a run
-        // leaves a pin behind for the address below, and the next run would
-        // meet it. Cleared before and after, so each run is a first meeting.
-        let pinAccount = ServiceKeyPin.account(for: URL(string: "https://sync.example.test")!)!
-        KeychainStore.delete(forKey: pinAccount)
-        defer { KeychainStore.delete(forKey: pinAccount) }
         #expect(await MaerSyncSignIn.perform(address: "", owner: "owner-a", password: "s", device: "dev-a", transport: transport) == .missing)
         #expect(await MaerSyncSignIn.perform(address: "https://sync.example.test", owner: " ", password: "s", device: "dev-a", transport: transport) == .missing)
         #expect(await MaerSyncSignIn.perform(address: "https://sync.example.test", owner: "owner-a", password: "", device: "dev-a", transport: transport) == .missing)
@@ -1286,7 +1256,10 @@ struct MaerSyncCarrierTests {
 /// feed-auth runner from the housekeeping, and the only fence looked for a
 /// string on the settings page: the page showed a code that carried nothing.
 /// These witnesses drive the start way the app uses against a fake session
-/// and count rounds; the source half holds that the housekeeping calls it.
+/// and count rounds; that both start sites call it is the fence
+/// `bothStartSitesStartEveryRunner`. The runner reads the device's keys, so
+/// each case has a keychain of its own.
+@Suite(.ownStores)
 struct FeedAuthStartTests {
     private let access = MaerSyncAccess(baseURL: URL(string: "https://sync.example.test")!, token: "a-token")
 
@@ -1396,33 +1369,5 @@ struct FeedAuthStartTests {
         #expect(off.rounds == 0)
     }
 
-    /// The second start site: the switch's onChange names this runner
-    /// beside the five it starts, so a switch turned on after the start
-    /// reaches it.
-    @Test("the switch starts the runner next to the five others", .needsTheSources)
-    func theSwitchStartsIt() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let text = try String(contentsOf: root.appendingPathComponent("Sources/Views/SettingsView.swift"), encoding: .utf8)
-        let start = try #require(text.range(of: ".onChange(of: podcastICloudSync)"))
-        let body = String(text[start.upperBound...].prefix(900)).components(separatedBy: .whitespacesAndNewlines).joined()
-        #expect(body.contains("FeedAuthSync.shared.startIfConfigured(by:\"switch\")"), "the switch does not start FeedAuthSync")
-        #expect(body.contains("PlaybackClaimSync.shared.start()"), "the five others are still there")
-    }
-
-    /// The source half: the housekeeping's runner list names this start.
-    /// Taking the call out must tear here with the runner's name.
-    @Test("the household starts the runner next to the six others", .needsTheSources)
-    func theHousekeepingStartsIt() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let text = try String(contentsOf: root.appendingPathComponent("Sources/ViewModels/AppHousekeeping.swift"),
-                              encoding: .utf8)
-        let start = try #require(text.range(of: "func startServices()"))
-        let body = text[start.upperBound...]
-        let end = body.range(of: "static func")?.lowerBound ?? body.endIndex
-        let services = String(body[..<end]).components(separatedBy: .whitespacesAndNewlines).joined()
-        #expect(services.contains("FeedAuthSync.shared.startIfConfigured("),
-                "startServices does not start FeedAuthSync")
-        #expect(services.contains("PlaybackClaimSync.shared.start()"), "the six others are still there")
-    }
 }
 #endif

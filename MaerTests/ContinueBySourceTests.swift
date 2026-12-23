@@ -151,26 +151,6 @@ struct ContinueBySourceTests {
         #expect(second.map(\.itemId) == ["li_a"], "a title of a removed server or another account stayed")
     }
 
-    @Test("the home page calls the one writer with what its rows show; only it writes the rows", .needsTheSources)
-    func theHomePassCallsTheOneWriter() throws {
-        let home = try FetchAnswerTests.squeezedSource("Sources/Views/HomeView.swift")
-        #expect(home.contains("writeWidgetRows(continueMoments: books + episodesShown, episodeProgress: episodeProgress)"),
-                "the home pass no longer hands the writer what its Continue row shows")
-        #expect(home.contains("let all = listenAgain(limit: Int.max).entries"),
-                "the Listen Again row reads its entries another way than the widget's rows")
-        #expect(home.contains("let entries = listenAgainShown"), "the row draws what the read gave")
-        #expect(home.contains("Task { await ContinueRowsWriter.write(rows, passAtMs: passAtMs) }"))
-        let writer = try FetchAnswerTests.squeezedSource("Sources/Providers/ContinueRowsWriter.swift")
-        #expect(writer.contains("if WidgetRows.passMovesTitle(oldPassAtMs: previous?.passAtMs, newPassAtMs: passAtMs, snapshot: WidgetSnapshot.load()) { reload() }"),
-                "a pass with the same rows that leaves the snapshot's title out no longer reloads the widget")
-        var writers: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            if text.contains("ContinueRows(rows:") { writers.append(file.lastPathComponent) }
-        }
-        #expect(writers == ["ContinueRowsWriter.swift"], "the rows have another writer: \(writers)")
-    }
-
     @Test("large: per enabled source the newest title in the order of the tabs, in accessibility sizes likewise four")
     func theLargeWidget() {
         let rows = [row("station", .radio, at: 9), row("book-b", .audiobooks, at: 8), row("book-a", .audiobooks, at: 7),
@@ -215,25 +195,6 @@ struct ContinueBySourceTests {
         settings.secondSource = .audiobooks
         #expect(settings.layout(large: false) == .mediumSources(.radio, .audiobooks))
         #expect(settings.layout(large: true) == .large([.audiobooks, .podcasts]), "the medium choice leaves the large one alone")
-    }
-
-    @Test("every text of the setting is in the catalog in English and German", .needsTheSources)
-    func theSettingsSpeakGerman() throws {
-        let data = try Data(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
-        let catalog = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let strings = try #require(catalog["strings"] as? [String: Any])
-        let texts = ["Continue Listening", "Audiobooks", "Podcasts", "Music", "Radio", "Content", "Last Heard",
-                     "Two Sources", "First Source", "Second Source", "Source"]
-        for text in texts {
-            let entry = strings[text] as? [String: Any]
-            let german = ((entry?["localizations"] as? [String: Any])?["de"] as? [String: Any])?["stringUnit"] as? [String: Any]
-            #expect((german?["value"] as? String)?.isEmpty == false, "\(text) has no German text")
-            #expect(german?["state"] as? String == "translated", "\(text) is not translated")
-        }
-        let shared = try FetchAnswerTests.squeezedSource("Sources/Models/WidgetShared.swift")
-        for text in texts.dropFirst() {
-            #expect(shared.contains("\"\(text)\""), "\(text) is no longer a text of the settings")
-        }
     }
 
     @Test("the snapshot carries the source of its title, no rows; a snapshot without a source reads as before")
@@ -289,7 +250,7 @@ struct ContinueBySourceTests {
         #expect(WidgetRows.withTitle(of: station, at: Date(), in: pass, passAtMs: 10_000) == pass)
     }
 
-    @Test("through the real player: a title the pass left out and that plays again is in its row while listening", .needsAudio)
+    @Test("through the real player: a title the pass left out and that plays again is in its row while listening", .needsAudio, .ownStores, .ownWidgetFiles)
     func aTitleHeardAgainStandsInItsRow() async throws {
         let ticks = TickWorkTests()
         let file = try ticks.tone(seconds: 12)
@@ -310,10 +271,12 @@ struct ContinueBySourceTests {
         let shown = WidgetRows.withTitle(of: written, at: Date(), in: pass, passAtMs: passAt)
         let large = WidgetRows.shown(shown, layout: .large(Set(WidgetSource.allCases)), accessibilitySize: false)
         #expect(large.first?.itemId == id, "the title playing again is missing from its row: \(large.map(\.itemId))")
+        #expect(written.source == .audiobooks, "the player's title carries no source, so it joins no row")
+        #expect(ContinueRows.load() == nil, "the player writes the home pass's rows")
         model.stop()
     }
 
-    @Test("through the real player: a title the restore loads without listening does not lie back over the pass", .needsAudio)
+    @Test("through the real player: a title the restore loads without listening does not lie back over the pass", .needsAudio, .ownStores, .ownWidgetFiles)
     func aRestoredTitleStaysOut() async throws {
         let ticks = TickWorkTests()
         let file = try ticks.tone(seconds: 12)
@@ -340,16 +303,6 @@ struct ContinueBySourceTests {
         model.stop()
     }
 
-    /// The witness above loads as the restore at start does; this one holds
-    /// that the restore still loads without playing. Its own case, so the
-    /// run over the real player stands without the source tree.
-    @Test("the restore at start loads without listening, as the witness before it reproduces it", .needsTheSources)
-    func theRestoreAtStartLoadsWithoutPlaying() throws {
-        let coordinator = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerCoordinator.swift")
-        #expect(coordinator.contains("await open(item: item, autoplay: false, preservesContext: true, origin: .restore)"),
-                "the restore at start plays, so the witness before no longer stands for it")
-    }
-
     @Test("same rows, but the new pass leaves out the snapshot's title: the widget reloads")
     func aPassThatLeavesTheTitleOutReloads() {
         let heard = snapshot("x", .audiobooks, savedAt: 30, heardAtMs: 15_000)
@@ -360,8 +313,9 @@ struct ContinueBySourceTests {
         #expect(!WidgetRows.passMovesTitle(oldPassAtMs: 10_000, newPassAtMs: 20_000, snapshot: nil))
     }
 
-    @Test("a changed source takes only the rows of its titles, without waiting for a pass", .needsTheSources)
-    func aSourceChangeKeepsWhatIsStillThere() throws {
+    @Test("a changed source takes only the rows of its titles, without waiting for a pass", .ownWidgetFiles)
+    @MainActor
+    func aSourceChangeKeepsWhatIsStillThere() async {
         let track = FreeCatalog.jamendoPrefix + "t1"
         let freeBook = FreeCatalog.librivoxPrefix + "b1"
         // The session's answers with every source off but Subsonic: the
@@ -390,19 +344,33 @@ struct ContinueBySourceTests {
         #expect(gone.passAtMs == 20_000, "the snapshot's title lost its source and would join again")
         let none = ContinueBySource.keepingStanding(nil, snapshotItemId: nil, nowMs: 20_000, sourceRead: onlySubsonic)
         #expect(none.rows.isEmpty && none.passAtMs == 20_000)
-        let session = try FetchAnswerTests.squeezedSource("Sources/AppSession.swift")
-        #expect(session.contains("Task { await ContinueRowsWriter.keepStanding { id in let source = self.provider(for: id) return ContinueBySource.sourceStands(available: source.isAvailable, accessUnknown: source.accessUnknown) } }"),
-                "a change of sources no longer cuts the rows by the session's one answer")
+        // The same cut on the file the widget reads.
+        #expect(stored.save())
+        await ContinueRowsWriter.keepStanding(onlySubsonic)
+        #expect(ContinueRows.load()?.rows.map(\.itemId) == table.filter(\.stands).map(\.id),
+                "a change of sources no longer cuts the rows the widget reads")
+        // The same with the sources themselves, as the session asks it.
+        #expect(stored.save())
+        let signedIn = MockProvider(), signedOut = MockProvider(), unread = MockProvider()
+        signedOut.available = false
+        unread.available = false
+        unread.unknownAccess = true
+        await ContinueRowsWriter.keepStanding(provider: { id in
+            ItemNamespace.isSubsonic(id) ? signedIn : ItemNamespace.isJellyfin(id) ? unread : signedOut
+        })
+        #expect(ContinueRows.load()?.rows.map(\.itemId) == table.filter { $0.stands || $0.id == "jf:album:2" }.map(\.id),
+                "a title of a source signed in or not read yet went, or one of a source signed out stayed")
+        #expect(ContinueBySource.sourceStands(available: false, accessUnknown: true),
+                "a source whose access is not read yet counts as signed out")
+        #expect(ContinueBySource.sourceStands(available: true, accessUnknown: false))
+        #expect(!ContinueBySource.sourceStands(available: false, accessUnknown: false))
     }
 
     /// The one place a sign out calls (`theFormerServerIsForgottenInOnePlace`
-    /// holds that `logout` calls it), with a player of its own: the
-    /// session's client, flags and sources stay as the next test finds them.
-    @Test("after signing out of the server no rows remain, through the one place that the sign out calls")
+    /// holds that `logout` calls it), with a player of its own.
+    @Test("after signing out of the server no rows remain, through the one place that the sign out calls", .ownWidgetFiles)
     @MainActor
     func aSignOutForgetsTheRows() async throws {
-        let before = ContinueRows.load()
-        defer { _ = before?.save() }
         // A pass of now: an older one than the stored would be refused (`takesPass`).
         await ContinueRowsWriter.write([row("li_old-server", .audiobooks, at: 1_000)],
                                        passAtMs: Date().timeIntervalSince1970 * 1000)
@@ -418,7 +386,7 @@ struct ContinueBySourceTests {
     /// player on a title of the server ends before the rows forget, so no
     /// snapshot of that title comes back; a station plays on and keeps its
     /// snapshot.
-    @Test("the sign out forgets the snapshot with its cover only for a title of this server and ends its player first; a station stays")
+    @Test("the sign out forgets the snapshot with its cover only for a title of this server and ends its player first; a station stays", .ownWidgetFiles)
     @MainActor
     func aSignOutForgetsOnlyThisServersSnapshot() async throws {
         let ids: [(String, Bool)] = [("li_book", true), ("abspod:show#ep", true), ("radio:rb:x", false), ("rss:feed#ep", false),
@@ -426,17 +394,7 @@ struct ContinueBySourceTests {
         for (id, want) in ids {
             #expect(ItemNamespace.isAudiobookshelf(id) == want, "\(id)")
         }
-        let snapshotURL = try #require(WidgetSnapshot.snapshotURL)
         let coverURL = try #require(WidgetSnapshot.coverURL)
-        let keptSnapshot = try? Data(contentsOf: snapshotURL)
-        let keptCover = try? Data(contentsOf: coverURL)
-        let rows = ContinueRows.load()
-        defer {
-            for (url, data) in [(snapshotURL, keptSnapshot), (coverURL, keptCover)] {
-                if let data { try? data.write(to: url) } else { try? FileManager.default.removeItem(at: url) }
-            }
-            _ = rows?.save()
-        }
         for (id, gone) in [("li_old-server", true), ("radio:rb:station", false)] {
             let player = CoordinatorRig.make(provider: MockProvider())
             player._seedActivePlayerForUITest(item: LibraryItem(id: id, media: nil, addedAt: nil),
@@ -457,27 +415,11 @@ struct ContinueBySourceTests {
     /// A Jellyfin or Subsonic server whose address changes takes its titles
     /// out of the widget's rows, and the player's snapshot with them, at
     /// the family's one place; the same address changes nothing.
-    @Test("a change of address for Jellyfin or Subsonic takes rows and snapshot of the old server out of the widget, the same address nothing")
+    @Test("a change of address for Jellyfin or Subsonic takes rows and snapshot of the old server out of the widget, the same address nothing",
+          .ownStores, .ownWidgetFiles)
     @MainActor
     func anAddressSwitchForgetsTheFormerServersRows() async throws {
-        let snapshotURL = try #require(WidgetSnapshot.snapshotURL)
         let coverURL = try #require(WidgetSnapshot.coverURL)
-        let keptSnapshot = try? Data(contentsOf: snapshotURL)
-        let keptCover = try? Data(contentsOf: coverURL)
-        let rows = ContinueRows.load()
-        let jellyfin = (url: AppStorageKeys.jellyfinServerURLValue, token: AppStorageKeys.jellyfinStoredToken?.reveal() ?? "",
-                        user: AppStorageKeys.jellyfinUserIdValue)
-        let subsonic = AppStorageKeys.subsonicServerURLValue
-        defer {
-            for (url, data) in [(snapshotURL, keptSnapshot), (coverURL, keptCover)] {
-                if let data { try? data.write(to: url) } else { try? FileManager.default.removeItem(at: url) }
-            }
-            _ = rows?.save()
-            AppStorageKeys.jellyfinServerURLValue = jellyfin.url
-            AppStorageKeys.setJellyfinToken(jellyfin.token)
-            AppStorageKeys.jellyfinUserIdValue = jellyfin.user
-            AppStorageKeys.subsonicServerURLValue = subsonic
-        }
         let ids = ["jf:song:1", "sub:album:1", "rss:feed#ep", "li_book", "radio:rb:x"]
         let families: [(name: String, owns: (String) -> Bool, store: (String) -> Void,
                         forget: (String, PlayerCoordinator) -> Bool)] = [
@@ -506,10 +448,7 @@ struct ContinueBySourceTests {
                 let player = playing(heard)
                 #expect(family.forget(to, player) == switches, "\(family.name) \(to): the switch")
                 let want = ids.filter { !(switches && family.owns($0)) }
-                for _ in 0..<50 where ContinueRows.load()?.rows.map(\.itemId) != want {
-                    try await Task.sleep(nanoseconds: 20_000_000)
-                }
-                #expect(ContinueRows.load()?.rows.map(\.itemId) == want, "\(family.name) \(to): the rows")
+                await eventually("\(family.name) \(to): the rows") { ContinueRows.load()?.rows.map(\.itemId) == want }
                 #expect((WidgetSnapshot.load() == nil) == switches, "\(family.name) \(to): the snapshot")
                 #expect(FileManager.default.fileExists(atPath: coverURL.path) == !switches, "\(family.name) \(to): its cover")
                 #expect((player.viewModel == nil) == switches && (player.activeItem == nil) == switches
@@ -521,87 +460,57 @@ struct ContinueBySourceTests {
                                            passAtMs: Date().timeIntervalSince1970 * 1000)
             let station = playing("radio:rb:x")
             #expect(family.forget("https://other.example", station))
-            for _ in 0..<50 where ContinueRows.load()?.rows.contains(where: { family.owns($0.itemId) }) == true {
-                try await Task.sleep(nanoseconds: 20_000_000)
+            await eventually("\(family.name): the rows of the former server leave") {
+                ContinueRows.load()?.rows.contains { family.owns($0.itemId) } == false
             }
             #expect(station.viewModel != nil && station.activeItem?.id == "radio:rb:x", "\(family.name): the station plays on")
         }
     }
 
-    /// The question, not a file: every place that stores a music server's
-    /// address asks its family's one place right before, and that place
-    /// forgets the former server's titles by the family's namespace. A new
-    /// writer of an address fails here until it names its family.
-    @Test("whoever writes a music server's address asks the family's one place first, and it forgets the rows of the old server", .needsTheSources)
-    func anAddressWriterForgetsTheFormerServer() throws {
-        let families: [String: (writer: String, place: String, owns: String)] = [
-            "subsonicServerURLValue": ("SubsonicSourceView.swift", "SubsonicProvider", "ItemNamespace.isSubsonic, covers: .subsonic"),
-            "jellyfinServerURLValue": ("JellyfinSourceView.swift", "JellyfinProvider", "ItemNamespace.isJellyfin, covers: .jellyfin"),
-        ]
-        // The harness seeds an address on a fresh device; gpodder keeps no
-        // titles in the rows.
-        let others: [String: String] = ["subsonicServerURLValue": "UITestSeed.swift",
-                                        "gpodderServerURLValue": "GPodderSettingsView.swift"]
-        let assignment = try NSRegularExpression(pattern: #"AppStorageKeys\.(\w+ServerURLValue) = "#)
-        var found: [String] = []
-        var leaving: [String] = []
-        var forgetting: [String] = []
-        var ending: [String] = []
-        for (file, text) in ProjectFileIntegrityTests.sourceTexts() {
-            let squeezed = FetchAnswerTests.squeezed(text)
-            if squeezed.contains("ServerLeaving.forget(") { leaving.append(file) }
-            if squeezed.contains("ContinueRowsWriter.forgetServer(") { forgetting.append(file) }
-            if squeezed.contains("endPlayback(ownedBy:") { ending.append(file) }
-            let range = NSRange(squeezed.startIndex..., in: squeezed)
-            for match in assignment.matches(in: squeezed, range: range) {
-                guard let keyRange = Range(match.range(at: 1), in: squeezed) else { continue }
-                let key = String(squeezed[keyRange])
-                found.append("\(file) \(key)")
-                if others[key] == file { continue }
-                guard let family = families[key] else {
-                    Issue.record("\(file) writes \(key), an address of no family the fence knows"); continue
-                }
-                #expect(file == family.writer, "\(file) writes \(key) beside \(family.writer)")
-                #expect(squeezed.contains("\(family.place).forgetAccessOnSwitch(to: address, user: newUser) if !trimmedURL.isEmpty { AppStorageKeys.\(key) = trimmedURL }"),
-                        "\(file) stores the address without asking \(family.place) right before")
-            }
-        }
-        #expect(Set(found) == Set(families.map { "\($1.writer) \($0)" } + others.map { "\($1) \($0)" }),
-                "the writers of an address are others than the fence names: \(found.sorted())")
-        // Every place where a server leaves the device asks the one place,
-        // and only it ends the player and forgets the rows.
-        #expect(Set(leaving) == ["AuthViewModel.swift", "SubsonicProvider.swift", "JellyfinProvider.swift"],
-                "a server leaves the device past the one place: \(leaving.sorted())")
-        #expect(forgetting == ["ServerLeaving.swift"], "the former server's titles are forgotten elsewhere: \(forgetting.sorted())")
-        #expect(ending == ["ServerLeaving.swift"], "a server's player is ended elsewhere: \(ending.sorted())")
-        let one = try FetchAnswerTests.squeezedSource("Sources/Providers/ServerLeaving.swift")
-        #expect(one.contains("(player ?? AppSession.shared.playerCoordinator).endPlayback(ownedBy: owns, replaced: replaced) await ContinueRowsWriter.forgetServer(owns, allRows: allRows) Artwork.forgetServerCovers(of: covers)"),
-                "the player does not end before the rows forget, or the purgeable covers of the kind stay")
-        for (key, family) in families {
-            let place = try FetchAnswerTests.squeezedSource("Sources/Providers/\(family.place).swift")
-            // Another user at the same address is a switch of the account
-            // too; the user is the family's stored one unless the form names one.
-            let user = key.replacingOccurrences(of: "ServerURLValue", with: "UsernameValue")
-            #expect(place.contains("static func forgetAccessOnSwitch(to newURL: String, user newUser: String? = nil, player: PlayerCoordinator? = nil) -> Bool { let storedUser = AppStorageKeys.\(user) guard ServerAddressSwitch.isAccountSwitch(fromAddress: AppStorageKeys.\(key), fromUser: storedUser, toAddress: newURL, toUser: newUser ?? storedUser) else { return false }"),
-                    "\(family.place) does not ask the switch first")
-            #expect(place.contains("Task { await ServerLeaving.forget(\(family.owns), player: player) if userOnly { await queue.forgetPending(onServer: former) queue.release(server: former) } }"),
-                    "\(family.place) does not let the former server leave the device")
-        }
-        let writer = try FetchAnswerTests.squeezedSource("Sources/Providers/ContinueRowsWriter.swift")
-        #expect(writer.contains("static func forgetServer(_ owns: (String) -> Bool, allRows: Bool = false) async { dropSnapshot(ifOwnedBy: owns) guard !allRows else { await write([], passAtMs: Date().timeIntervalSince1970 * 1000) return } let read = ContinueRows.readFile() guard ContinueRows.mayCut(read) else { Logger.library.notice(\"WIDGET rows not cut for a server that left: the file does not read\") return } let stored = if case .rows(let rows) = read { rows.rows } else { [WidgetSourceRow]() } await write(stored.filter { !owns($0.itemId) }, passAtMs: Date().timeIntervalSince1970 * 1000) }"),
-                "the rows keep the former server's titles")
-    }
-
-    @Test("two writers, no loss: what the pass took out, the player does not put back", .needsTheSources)
-    func thePlayerNeverWritesTheRows() throws {
+    @Test("two writers, no loss: what the pass took out, the player does not put back")
+    func thePlayerNeverWritesTheRows() {
         let home = [row("book", .audiobooks, at: 1_000), row("ep", .podcasts, at: 900)]
         let shown = WidgetRows.withTitle(of: snapshot("song", .music, savedAt: 2), at: Date(timeIntervalSince1970: 3),
                                          in: home, passAtMs: 1_500)
         #expect(shown.map(\.itemId) == ["song", "book", "ep"], "the rows are the pass's rows and the playing title")
-        let player = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel+Widget.swift")
-        #expect(!player.contains("ContinueRows"), "the player writes the home pass's rows")
-        #expect(player.contains("source: ContinueBySource.source(for: item.id, markedForm: markedForm),"),
-                "the player's title carries no source, so it joins no row")
+    }
+
+    @Test("the widget draws anew after a pass that changed its rows or leaves the snapshot's title out, not after the same pass again",
+          .ownWidgetFiles)
+    @MainActor
+    func thePassReloadsTheWidget() async {
+        var reloads = 0
+        func pass(_ rows: [WidgetSourceRow], at ms: Double) async -> Int {
+            reloads = 0
+            await ContinueRowsWriter.write(rows, passAtMs: ms, reload: { reloads += 1 })
+            return reloads
+        }
+        let rows = [row("li_a", .audiobooks, at: 1_000)]
+        #expect(await pass(rows, at: 10_000) > 0, "new rows stand in the file and not in the widget")
+        #expect(await pass(rows, at: 11_000) == 0, "the same rows cost a reload")
+        snapshot("x", .audiobooks, savedAt: 30, heardAtMs: 15_000).save()
+        #expect(await pass(rows, at: 12_000) == 0, "the snapshot's title is still in")
+        #expect(await pass(rows, at: 20_000) > 0, "the pass leaves the snapshot's title out, and the widget still shows it")
+        #expect(await pass([], at: 19_000) == 0)
+        #expect(ContinueRows.load()?.rows == rows, "a pass older than the stored one wrote over it")
+    }
+
+    @Test("the line under a row's title: compact only the time or live, a title nobody started names who made it at every size")
+    func theLineUnderTheTitle() {
+        func line(_ fraction: Double?, _ remaining: String?, subtitle: String? = "Band", live: Bool = false,
+                  compact: Bool) -> [String?] {
+            let row = WidgetSourceRow(source: .music, itemId: "x", title: "t", subtitle: subtitle, fraction: fraction,
+                                      remainingText: remaining, isLive: live, kindSymbol: "waveform", cover: nil, playedAt: 1)
+            let detail = row.detail(compact: compact)
+            return [detail.subtitle, detail.time]
+        }
+        #expect(line(0.5, "3 min", compact: false) == ["Band", "3 min"])
+        #expect(line(0.5, "3 min", compact: true) == [nil, "3 min"])
+        #expect(line(0, "40 min", compact: false) == ["Band", ""], "a title nobody started shows its whole length as time left")
+        #expect(line(0, "40 min", compact: true) == ["Band", ""], "a size hides who made a title nobody started")
+        #expect(line(nil, nil, live: true, compact: false) == ["Band", String(localized: "Live")])
+        #expect(line(nil, nil, live: true, compact: true) == [nil, String(localized: "Live")])
+        #expect(line(0.5, nil, subtitle: "", compact: false) == [nil, ""], "an empty name stands as a gap before the time")
     }
 
     @Test("two writers, no loss: the playing title is in its row, even if the pass does not know it")
@@ -658,51 +567,6 @@ struct ContinueBySourceTests {
         }
     }
 
-    @Test("large and medium show the rows of the rule, per row a link and a button with its title", .needsTheSources)
-    func theWidgetShowsTheRows() throws {
-        let widget = try FetchAnswerTests.squeezedSource("LiveActivityWidget/ContinueListeningWidget.swift")
-        #expect(widget.contains("WidgetRows.shown(WidgetRows.withTitle(of: entry.snapshot, at: entry.date, in: entry.homeRows, passAtMs: entry.passAtMs), layout: entry.layout, accessibilitySize: dynamicTypeSize.isAccessibilitySize)"),
-                "the widget picks its rows past the rule, or without the type size")
-        #expect(widget.contains("Link(destination: ResumeLink.url(itemId: row.itemId))"), "a row does not open its own title")
-        #expect(widget.contains("resumeButton(itemId: row.itemId)") && widget.contains("Button(intent: ResumeListeningIntent(itemId: itemId))"),
-                "a row's button does not continue its own title")
-        #expect(widget.contains(".supportedFamilies([.systemSmall, .systemMedium, .systemLarge,"))
-        #expect(widget.contains("ContinueFace.of(showsRowsAtThisSize: isWide, hasRows: !rows.isEmpty, hasSnapshot: entry.snapshot != nil)"),
-                "the widget decides its face past the rule")
-        #expect(widget.contains("case .systemMedium, .systemLarge: medium(snapshot, line)"),
-                "the large widget without rows does not show the one title")
-        #expect(widget.contains("WidgetCovers.images(.continueRows, named:"), "the rows' covers come from another place")
-        #expect(widget.contains(".fixedSize(horizontal: subtitle != nil, vertical: false)"),
-                "beside a long name the time left is cut off again")
-        #expect(widget.contains("Text(verbatim: \" · \") .fixedSize() .accessibilityHidden(true)"),
-                "VoiceOver reads the separator between name and time")
-        #expect(widget.contains("if row.showsProgress { bar(row.fraction"),
-                "a title nobody started draws an empty bar again")
-        #expect(widget.contains("row.isLive ? String(localized: \"Live\") : row.showsProgress ? (row.remainingText ?? \"\") : \"\""),
-                "a title nobody started shows its whole length as time left")
-        #expect(widget.contains("rowDetail(row, compact: compact && started)"),
-                "the medium rows hide who made a title nobody started")
-        #expect(widget.contains("VStack(alignment: .leading, spacing: 2) { HStack(alignment: .firstTextBaseline, spacing: 4) { rowKind(row) Text(row.title) .font(.caption.weight(.semibold)) .lineLimit(1) } rowDetail(row, compact: compact && started)"),
-                "a size hides who made a title nobody started")
-    }
-
-    /// Every row of Continue draws its kind before its title with the
-    /// symbol and the name the app's mark of a mixed row uses; Up Next shows
-    /// only episodes and draws none.
-    @Test("every row of Continue Listening shows the mark of its kind before the title, like the app's mark, Up Next none", .needsTheSources)
-    func everyRowShowsItsKindMark() throws {
-        let widget = try FetchAnswerTests.squeezedSource("LiveActivityWidget/ContinueListeningWidget.swift")
-        #expect(widget.contains("HStack(alignment: .firstTextBaseline, spacing: 4) { rowKind(row) Text(row.title)"),
-                "a row's title stands without its kind before it")
-        #expect(widget.contains("if let kind = row.kind { Image(systemName: kind.systemImage) .font(.caption2) .foregroundStyle(.secondary) .accessibilityLabel(Text(verbatim: kind.label)) }"),
-                "the mark draws or reads another thing than the app's")
-        let glyph = try FetchAnswerTests.squeezedSource("Sources/Views/KindGlyph.swift")
-        #expect(glyph.contains("Image(systemName: kind.systemImage)") && glyph.contains(".accessibilityLabel(Text(verbatim: kind.label))"),
-                "the app's mark changed its symbol or its name, the widget's did not follow")
-        let upNext = try FetchAnswerTests.squeezedSource("LiveActivityWidget/PodcastUpNextWidget.swift")
-        #expect(!upNext.contains("kind.systemImage") && !upNext.contains("rowKind("), "Up Next draws a kind mark")
-    }
-
     /// The kind of a row is the tab of its title, the kind the app's mark of
     /// a mixed row asks, and its symbol the one the writer stores.
     @Test("the mark per kind: book, episode, album and station carry the kind of their tab, the same as the app's mark")
@@ -717,17 +581,6 @@ struct ContinueBySourceTests {
             #expect(row.kind == MediaFamily.kind(for: id), "\(id): the widget's mark and the app's ask different kinds")
             #expect(row.kind?.systemImage == row.kindSymbol, "\(id): the mark and the stored symbol differ")
         }
-    }
-
-    @Test("the widget reads its setting per size and gives each entry its rows", .needsTheSources)
-    func theWidgetReadsItsSettings() throws {
-        let widget = try FetchAnswerTests.squeezedSource("LiveActivityWidget/ContinueListeningWidget.swift")
-        #expect(widget.contains("AppIntentConfiguration( kind: \"ContinueListeningWidget\", intent: ContinueWidgetSettings.self,"),
-                "the widget's kind or its settings changed; a placed widget keeps its kind")
-        #expect(widget.contains("settings.layout(large: context.family == .systemLarge)"))
-        let shared = try FetchAnswerTests.squeezedSource("Sources/Models/WidgetShared.swift")
-        #expect(shared.contains("When(widgetFamily: .equalTo, .systemLarge)") && shared.contains("When(widgetFamily: .equalTo, .systemMedium)"),
-                "the settings are no longer one per size")
     }
 }
 #endif

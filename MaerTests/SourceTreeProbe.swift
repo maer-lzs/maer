@@ -49,30 +49,14 @@ nonisolated enum SourceTree {
         FileManager.default.fileExists(atPath: root.appendingPathComponent("MaerTests").path)
     }
 
-    /// Whether the documents lie with this copy: inventory and contract.
-    static var hasDocs: Bool {
-        FileManager.default.fileExists(atPath: root.appendingPathComponent("docs").path)
-    }
-
-    /// Whether the UI tests lie with this copy.
-    static var hasUITests: Bool {
-        FileManager.default.fileExists(atPath: root.appendingPathComponent("MaerUITests").path)
-    }
-
     /// Whether the pages of the website lie with this copy (`site`).
     static var hasSite: Bool {
         FileManager.default.fileExists(atPath: root.appendingPathComponent("site").path)
     }
 
-    /// Whether the app's Info.plist lies with this copy as a file (built, it
-    /// is inside the bundle, but not in the form the cases read).
-    static var hasInfoPlist: Bool {
-        FileManager.default.fileExists(atPath: root.appendingPathComponent("Maer-Info.plist").path)
-    }
-
     /// The path below the repository root, built from the path COMPONENTS
     /// after both sides are resolved. The one way the tests name a walked
-    /// file; `RelativePathFenceTests` holds that no test cuts a path by text.
+    /// file; `TestCodeFenceTests` in `tools/fences` holds that no test cuts a path by text.
     ///
     /// **Measured at another machine's gate, not here:** the first version
     /// cut the root off with a string replacement. In a worktree under
@@ -84,7 +68,7 @@ nonisolated enum SourceTree {
     /// was green in the tree it was written in and red where releases are
     /// measured.
     static func relativePath(of url: URL) -> String {
-        let root = Self.root.resolvingSymlinksInPath().pathComponents
+        let root = resolvedRootComponents
         let file = url.resolvingSymlinksInPath().pathComponents
         guard file.count > root.count, Array(file.prefix(root.count)) == root else {
             // Not below the root: say the whole path rather than a plausible
@@ -99,13 +83,15 @@ nonisolated enum SourceTree {
     /// outside the repository (a witness's own temporary file) is read
     /// fresh every time, because it may change.
     static func text(_ url: URL) throws -> String {
-        let path = url.resolvingSymlinksInPath().path
-        guard path.hasPrefix(resolvedRoot + "/") else { return try String(contentsOf: url, encoding: .utf8) }
-        if let known = texts.withLock({ $0.read[path] }) {
-            texts.withLock { $0.hits += 1 }
-            return known
+        let path = url.path
+        let known = texts.withLock { kept -> String? in
+            guard let text = kept.read[path] else { return nil }
+            kept.hits += 1
+            return text
         }
+        if let known { return known }
         let read = try String(contentsOf: url, encoding: .utf8)
+        guard liesInTheTree(url) else { return read }
         texts.withLock { $0.read[path] = read }
         return read
     }
@@ -115,21 +101,75 @@ nonisolated enum SourceTree {
     static var textHits: Int { texts.withLock { $0.hits } }
 
     private static let resolvedRoot = root.resolvingSymlinksInPath().path
+    private static let resolvedRootComponents = root.resolvingSymlinksInPath().pathComponents
     private static let texts = OSAllocatedUnfairLock(initialState: (read: [String: String](), hits: 0))
+    private static let walks = OSAllocatedUnfairLock(initialState: [String: [URL]]())
+
+    /// Whether the file or folder lies below the root of the repository.
+    private static func liesInTheTree(_ url: URL) -> Bool {
+        url.resolvingSymlinksInPath().path.hasPrefix(resolvedRoot + "/")
+    }
 
     /// Every file below `folder`, recursively: the one way a test walks
     /// the tree. A walk that finds nothing records an issue at the caller,
     /// so a fence over a missing folder is red, never a pass over nothing;
     /// only the condition in the case's head (`.needsTheSources` and its
-    /// neighbours) turns that into a skip.
+    /// neighbours) turns that into a skip. A folder of the repository is
+    /// walked once per run; an empty walk is never kept, and a folder
+    /// outside is walked every time.
     static func files(under folder: URL, sourceLocation: SourceLocation = #_sourceLocation) -> [URL] {
+        let path = folder.path
+        if let known = walks.withLock({ $0[path] }) { return known }
         let found = (FileManager.default.enumerator(at: folder, includingPropertiesForKeys: nil)?
             .compactMap { $0 as? URL } ?? [])
             .filter { (try? $0.resourceValues(forKeys: [.isRegularFileKey]).isRegularFile) == true }
         if found.isEmpty {
             Issue.record("no file below \(relativePath(of: folder)): the walk read nothing", sourceLocation: sourceLocation)
+        } else if liesInTheTree(folder) {
+            walks.withLock { $0[path] = found }
         }
         return found
+    }
+
+    /// The compiled form of a pattern, compiled once per run: the fences ask
+    /// the same few patterns on every line of the tree. Nil when it does not
+    /// compile; the caller says so.
+    static func expression(_ pattern: String) -> NSRegularExpression? {
+        if let known = expressions.withLock({ $0[pattern] }) { return known }
+        guard let made = try? NSRegularExpression(pattern: pattern) else { return nil }
+        expressions.withLock { $0[pattern] = made }
+        return made
+    }
+
+    private static let expressions = OSAllocatedUnfairLock(initialState: [String: NSRegularExpression]())
+}
+
+/// What the fences make of a whole text (its code without comments, its
+/// comments), made once per run for each text. The text itself is the key,
+/// so a changed text is another one and never meets an older answer; `make`
+/// reads nothing but the text. Short texts, the samples of the fences, are
+/// made anew each time. Two cases at once may both make the same value; both
+/// get the right one.
+nonisolated final class TextMemo<Value: Sendable>: Sendable {
+    /// Hashed by its length alone, which costs nothing to read; the
+    /// comparison of two texts of the same length decides.
+    private struct Key: Hashable, Sendable {
+        let text: String
+        func hash(into hasher: inout Hasher) { hasher.combine(text.utf8.count) }
+    }
+
+    private let known = OSAllocatedUnfairLock(initialState: [Key: Value]())
+    private let make: @Sendable (String) -> Value
+
+    init(_ make: @escaping @Sendable (String) -> Value) { self.make = make }
+
+    func value(for text: String) -> Value {
+        guard text.utf8.count >= 1_000 else { return make(text) }
+        let key = Key(text: text)
+        if let value = known.withLock({ $0[key] }) { return value }
+        let value = make(text)
+        known.withLock { $0[key] = value }
+        return value
     }
 }
 
@@ -152,6 +192,16 @@ struct SourceTreeWalkTests {
         #expect(try SourceTree.text(outside) == "one")
         try "two".write(to: outside, atomically: true, encoding: .utf8)
         #expect(try SourceTree.text(outside) == "two", "a file outside the repository came from the cache")
+        // What is made of a text follows the text: the same one is made
+        // once, one that differs in a single letter is made for itself.
+        let made = OSAllocatedUnfairLock(initialState: 0)
+        let memo = TextMemo<String> { text in
+            made.withLock { $0 += 1 }
+            return String(text.suffix(1))
+        }
+        let long = String(repeating: "x", count: 2_000)
+        #expect([memo.value(for: long + "a"), memo.value(for: long + "b"), memo.value(for: long + "a")] == ["a", "b", "a"])
+        #expect(made.withLock { $0 } == 2, "the same text was made again, or another one was not made")
     }
 
     @Test("a walk over a folder that does not exist reports an issue")
@@ -171,35 +221,6 @@ struct SourceTreeWalkTests {
         try Data("b".utf8).write(to: folder.appendingPathComponent("inner/b.swift"))
         #expect(SourceTree.files(under: folder).map(\.lastPathComponent).sorted() == ["a.swift", "b.swift"])
     }
-
-    /// The run without the tree sees a case that reads the tree only when
-    /// the read fails loudly. A new walk of its own that comes back empty
-    /// without a word would pass there, so the test tree walks through
-    /// `files(under:)` alone. Each other walk is counted, with why.
-    static let ownWalks: [String: (count: Int, reason: String)] = [
-        "SourceTreeProbe.swift": (1, "the one walk itself"),
-        "FeedAuthOwnerTests.swift": (1, "the folder of a test rig, not the tree"),
-    ]
-
-    @Test("no test walks a folder itself, except the one walk and the folder of a test bench", .needsTheTests)
-    func everyWalkGoesThroughTheOne() {
-        // Built from two parts, so this file does not count its own search.
-        let token = "FileManager.default." + "enumerator("
-        var counts: [String: Int] = [:]
-        for url in SourceTree.files(under: SourceTree.root.appendingPathComponent("MaerTests")) where url.pathExtension == "swift" {
-            guard let text = try? String(contentsOf: url, encoding: .utf8) else {
-                Issue.record("unreadable: \(SourceTree.relativePath(of: url))")
-                continue
-            }
-            let hits = text.split(separator: "\n").filter {
-                !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") && $0.contains(token)
-            }.count
-            if hits > 0 { counts[url.lastPathComponent] = hits }
-        }
-        #expect(StockDrift.findings(counts: counts, stock: Self.ownWalks.mapValues(\.count)) == [],
-                "a walk past files(under:), or a stock above the count")
-        #expect(Self.ownWalks.values.allSatisfy { !$0.reason.isEmpty })
-    }
 }
 
 extension Trait where Self == ConditionTrait {
@@ -217,21 +238,6 @@ extension Trait where Self == ConditionTrait {
     /// The case reads the test folder, its fixtures too.
     static var needsTheTests: Self {
         .enabled(if: SourceTree.hasTests, "der Testordner liegt dieser Kopie nicht bei")
-    }
-
-    /// The case reads the documents.
-    static var needsTheDocs: Self {
-        .enabled(if: SourceTree.hasDocs, "die Dokumente liegen dieser Kopie nicht bei")
-    }
-
-    /// The case reads the UI tests.
-    static var needsTheUITests: Self {
-        .enabled(if: SourceTree.hasUITests, "die UI-Tests liegen dieser Kopie nicht bei")
-    }
-
-    /// The case reads the app's Info.plist as a file.
-    static var needsTheInfoPlist: Self {
-        .enabled(if: SourceTree.hasInfoPlist, "die Info.plist liegt dieser Kopie nicht als Datei bei")
     }
 
     /// The case reads the pages of the website.

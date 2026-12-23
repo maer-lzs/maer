@@ -106,7 +106,7 @@ nonisolated enum FeedAdoptionPending {
         }
     }
 
-    static func pending(defaults: UserDefaults = .standard) -> [String: Entry] {
+    static func pending(defaults: UserDefaults = AppStorageKeys.store) -> [String: Entry] {
         var out: [String: Entry] = [:]
         for (key, raw) in defaults.dictionary(forKey: AppStorageKeys.podcastFeedsNeedingSignIn) ?? [:] {
             if let map = raw as? [String: String], let url = map["url"],
@@ -139,14 +139,14 @@ nonisolated enum FeedAdoptionPending {
     /// account brought a NEWER statement than the marker answered: then the
     /// person acted again elsewhere and the marker is spent.
     static func shouldAttempt(feedKey: String, statementT: Double? = nil,
-                              defaults: UserDefaults = .standard) -> Bool {
+                              defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         guard let entry = pending(defaults: defaults)[feedKey] else { return true }
         if let statementT, let answered = entry.statementT, statementT > answered { return true }
         return false
     }
 
     static func mark(feedKey: String, feedURL: String, reason: Reason, status: Int? = nil,
-                     statementT: Double? = nil, defaults: UserDefaults = .standard) {
+                     statementT: Double? = nil, defaults: UserDefaults = AppStorageKeys.store) {
         // A stored value that is no table is set aside before the write, by
         // the decided rule: the marks it may carry stay recoverable.
         CorruptStore.setAsideUnlessTable(of: Any.self, defaultsKey: AppStorageKeys.podcastFeedsNeedingSignIn,
@@ -160,7 +160,7 @@ nonisolated enum FeedAdoptionPending {
     }
 
     /// Idempotent: clearing an unmarked key changes nothing.
-    static func clear(feedKey: String, defaults: UserDefaults = .standard) {
+    static func clear(feedKey: String, defaults: UserDefaults = AppStorageKeys.store) {
         var map = defaults.dictionary(forKey: AppStorageKeys.podcastFeedsNeedingSignIn) ?? [:]
         guard map.removeValue(forKey: feedKey) != nil else { return }
         if map.isEmpty {

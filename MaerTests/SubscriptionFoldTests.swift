@@ -55,23 +55,33 @@ struct SubscriptionFoldTests {
         #expect(premium.mirroredShows.map(\.show.id) == ["m"])
     }
 
-    @Test("the tab follows the switches and the sort of the page, the tile carries the Pinchflat glyph", .needsTheSources)
-    func theTabFollowsTheSwitchesAndTheSort() throws {
-        let tab = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/PodcastsView.swift"), encoding: .utf8))
-        #expect(tab.contains("shows: shows, snapshot: snapshot, sort: subscriptionSort, filter: .alle"),
-                "the preview keeps its own fixed sort")
-        #expect(tab.contains("let shows = premiumFolded ? [] : premiumShows"),
-                "the premium row stands beside the folded premium shows")
-        #expect(tab.contains("premiumFolded: premiumFolded, sort: subscriptionSort.rawValue"),
-                "a flipped switch or sort does not recompute the tab")
-        #expect(tab.contains("RowHeading(title: \"Subscriptions\""))
-        let snapshot = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Podcasts/PodcastSections.swift"), encoding: .utf8))
-        #expect(snapshot.contains("fold: SubscriptionFold.current"), "the live computation ignores the switches")
-        let tile = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Podcasts/PodcastComponents.swift"), encoding: .utf8))
-        #expect(tile.contains("if info.show.origin != nil { PinchflatGlyph() }"))
+    @Test("the live computation follows the two switches", .ownStores)
+    @MainActor
+    func theLiveComputationFollowsTheSwitches() async throws {
+        try await OwnPodcastStore.run { _ in
+            let shows = [show("a", newest: 3), show("m", origin: "pinchflat", newest: 2)]
+            #expect(PodcastSections.snapshot(shows: shows).fold == SubscriptionFold(), "folded in without a switch")
+            for (key, fold) in [(AppStorageKeys.podcastsPinchflatInSubscriptions, SubscriptionFold(pinchflat: true)),
+                                (AppStorageKeys.podcastsPremiumInSubscriptions, SubscriptionFold(premium: true))] {
+                AppStorageKeys.set(true, for: key)
+                let snapshot = PodcastSections.snapshot(shows: shows)
+                #expect(snapshot.fold == fold, "\(key)")
+                let live = await PodcastSections.computeDetached(shows: shows, snapshot: snapshot)
+                #expect(live.recentShows.map(\.show.id) == (fold.pinchflat ? ["a", "m"] : ["a"]), "\(key)")
+                AppStorageKeys.set(false, for: key)
+            }
+        }
+    }
+
+    @Test("folded in, the premium shows have no row of their own; a flipped switch or another sort computes the tab again")
+    func theRowAndTheKeyFollowTheSwitches() {
+        let premium = [show("p", newest: 1)]
+        #expect(PremiumShows.row(premium, folded: true).isEmpty, "the premium row stands beside the folded premium shows")
+        #expect(PremiumShows.row(premium, folded: false).map(\.id) == ["p"])
+        func key(pinchflat: Bool = false, premium: Bool = false, sort: PodcastSortOption = .zuletztAktualisiert) -> String {
+            PodcastsTabKeys.content(hiddenRevision: 0, pinchflatFolded: pinchflat, premiumFolded: premium, sort: sort.rawValue, locks: "")
+        }
+        #expect(Set([key(), key(pinchflat: true), key(premium: true), key(sort: .nameAZ)]).count == 4)
     }
 }
 #endif

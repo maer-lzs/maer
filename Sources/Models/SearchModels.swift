@@ -453,3 +453,14 @@ nonisolated enum SearchHitLock {
         }
     }
 }
+
+/// Where the one close button of the search stands: at the foot of the
+/// side column when the tabs stand there, beside the field when the bars
+/// stand below or the keyboard is up. Never both.
+nonisolated enum SearchClosePlace: Equatable, Sendable {
+    case column, besideField
+
+    static func of(barsBelow: Bool, fieldFocused: Bool) -> SearchClosePlace {
+        barsBelow || fieldFocused ? .besideField : .column
+    }
+}

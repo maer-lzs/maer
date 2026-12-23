@@ -22,7 +22,11 @@ final class OERRLiveStore: ObservableObject {
     private var loaded = false
     private var loading = false
 
-    private init() {}
+    /// The directory's search: a term in a storefront.
+    private let search: @MainActor (String, String) async throws -> [PodcastSearchResult]
+    init(search: @escaping @MainActor (String, String) async throws -> [PodcastSearchResult] = {
+        try await ITunesDirectory().search($0, country: $1)
+    }) { self.search = search }
 
     /// The current row content. Seed synchronously when nothing loaded yet.
     func current(forLanguages codes: [String]) -> [HoerspielCuration.Entry] {
@@ -85,7 +89,7 @@ final class OERRLiveStore: ObservableObject {
                 guard AppStorageKeys.appleCatalogEnabledValue else { continue }
                 let found: [PodcastSearchResult]
                 do {
-                    found = try await ITunesDirectory().search(term, country: storefront)
+                    found = try await search(term, storefront)
                     answers += 1
                 } catch {
                     Logger.rss.notice("OERR live search failed: \(FailureReason.of(error), privacy: .public)")

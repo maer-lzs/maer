@@ -172,6 +172,17 @@ enum UITestSeed {
         }
     }
 
+    static func setOwnServer(auth: AuthViewModel, client: APIClient) {
+        // `isAvailable` is token-driven now. The harness needs one so
+        // the audiobooks tab (and the ABS search path) stay seeded-visible.
+        client.updateToken(Secret("uitest-token"))
+        // The book server is the seed's own, a host that never resolves:
+        // whatever address the simulator holds from a real sign-in, the
+        // harness token never goes there (it went to a production server).
+        auth.serverURLString = Self.bookServer.absoluteString
+        client.updateBaseURL(Self.bookServer)
+    }
+
     static func applyIfRequested() {
         guard isActive else { return }
         // The Continue-hide markers are PERSISTED by design (the
@@ -182,14 +193,7 @@ enum UITestSeed {
         AppStorageKeys.remove(AppStorageKeys.continueHiddenMarkers)
         let session = AppSession.shared
         session.authViewModel.isLoggedIn = true
-        // `isAvailable` is token-driven now. The harness needs one so
-        // the audiobooks tab (and the ABS search path) stay seeded-visible.
-        session.apiClient.updateToken(Secret("uitest-token"))
-        // The book server is the seed's own, a host that never resolves:
-        // whatever address the simulator holds from a real sign-in, the
-        // harness token never goes there (it went to a production server).
-        session.authViewModel.serverURLString = Self.bookServer.absoluteString
-        session.apiClient.updateBaseURL(Self.bookServer)
+        setOwnServer(auth: session.authViewModel, client: session.apiClient)
         // The plain seed shows no error. Two error states on request, for
         // sight checks: the server refused the sign-in, or it is not answering.
         let args = ProcessInfo.processInfo.arguments

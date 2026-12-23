@@ -7,6 +7,7 @@
 import Testing
 import Foundation
 import SwiftUI
+import UIKit
 @testable import Maer
 
 /// The chosen appearance holds in every leaf. A sheet and a full-screen
@@ -15,51 +16,6 @@ import SwiftUI
 /// that keeps its own scheme on purpose stands in the exception list, by
 /// name and with a reason.
 struct AppearanceHostFenceTests {
-    /// Presentations that deliberately do NOT follow the choice.
-    /// Drive mode is always dark: it is meant to be read at a glance in a
-    /// car, in the dark, whatever the app looks like elsewhere.
-    static let exceptions = ["LibraryView.swift": 1]
-
-    static let marker = "followsAppearanceChoice()"
-
-    @Test("Every sheet carries the choice: per file as many building blocks as sheets, exceptions by name", .needsTheSources)
-    func everyPresentedLeafCarriesTheChoice() throws {
-        // Per file, the presentations that do not carry the choice; the
-        // exceptions are that count, both ways.
-        var uncarried: [String: Int] = [:]
-        for file in ProjectFileIntegrityTests.sourceFiles() where file.path.contains("/Sources/") {
-            let text = try SourceTree.text(file)
-            let code = text.split(separator: "\n")
-                .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-                .joined(separator: "\n")
-            let presentations = code.components(separatedBy: ".sheet(").count - 1
-                + code.components(separatedBy: ".fullScreenCover(").count - 1
-            guard presentations > 0 else { continue }
-            let carried = code.components(separatedBy: Self.marker).count - 1
-            if presentations > carried { uncarried[file.lastPathComponent, default: 0] += presentations - carried }
-        }
-        let drift = StockDrift.findings(counts: uncarried, stock: Self.exceptions)
-        #expect(drift.isEmpty, "these presentations do not follow the appearance, or an exception is stale: \(drift)")
-    }
-
-    @Test("The checker sees the difference: a presentation without the building block stands out, one in a comment does not count")
-    func theCheckerWouldSeeIt() {
-        func offends(_ source: String, allowed: Int = 0) -> Bool {
-            let code = source.split(separator: "\n")
-                .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-                .joined(separator: "\n")
-            let presentations = code.components(separatedBy: ".sheet(").count - 1
-                + code.components(separatedBy: ".fullScreenCover(").count - 1
-            let carried = code.components(separatedBy: AppearanceHostFenceTests.marker).count - 1
-            return presentations > 0 && carried + allowed < presentations
-        }
-        #expect(offends(".sheet(isPresented: $x) { Panel() }"), "a bare sheet is a finding")
-        #expect(!offends(".sheet(isPresented: $x) { Panel().followsAppearanceChoice() }"))
-        #expect(!offends(".fullScreenCover(isPresented: $x) { DriveModeView() }", allowed: 1), "the named exception passes")
-        #expect(offends("// .sheet(isPresented: $x) { Panel().followsAppearanceChoice() }\n.sheet(isPresented: $y) { P() }"),
-                "a marker in a comment carries nothing")
-    }
-
     @Test("The choice reads ONE place: system follows the device, light and dark prevail, unknown values follow the system", .needsTheSources)
     func theChoiceIsReadInOnePlace() throws {
         #expect(AppearanceChoice.of("light") == .light)
@@ -82,14 +38,32 @@ struct AppearanceHostFenceTests {
         }
         #expect(readers.sorted() == ["AppearanceHost.swift: 0/1", "DriveModeView.swift: 1/0"],
                 "a file sets a colour scheme beside the building block: \(readers)")
-        // A preferred scheme of nil left an open sheet in the former one.
-        let host = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(
-            "Sources/Views/AppearanceHost.swift"), encoding: .utf8))
-        #expect(host.contains(".background(WindowStyle(style: Self.style(AppearanceChoice.of(appearance))))"),
-                "the choice does not reach the windows")
-        #expect(host.contains("view.style = style") && host.contains("super.didMoveToWindow()\n            apply()"),
-                "the choice does not reach a window when it changes or when a view reaches it")
-        #expect(host.contains("for window in window?.windowScene?.windows ?? []"), "the choice skips a window of the scene")
+    }
+
+    /// A preferred scheme of nil would leave an open sheet in the former
+    /// one, so the choice goes to the windows of the scene, also to those
+    /// that do not carry it themselves.
+    @Test("the choice reaches every window of the scene, at once and when it changes; the system choice frees them")
+    @MainActor
+    func theChoiceReachesEveryWindow() async throws {
+        let scene = try #require(UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }.first)
+        let before = scene.windows.map { ($0, $0.overrideUserInterfaceStyle) }
+        defer { for (window, style) in before { window.overrideUserInterfaceStyle = style } }
+        let own = OwnDefaults([AppStorageKeys.appearance: "dark"])
+        defer { own.remove() }
+        let neighbour = UIWindow(windowScene: scene)
+        neighbour.isHidden = false
+        defer { neighbour.isHidden = true }
+        let page = Text(verbatim: "x").modifier(AppearanceHost()).defaultAppStorage(own.defaults)
+        await DrawnSurface.inWindow(page, size: CGSize(width: 100, height: 100)) { window in
+            for (choice, style) in [("dark", UIUserInterfaceStyle.dark), ("light", .light), ("system", .unspecified)] {
+                own.defaults.set(choice, forKey: AppStorageKeys.appearance)
+                await eventually("\(choice) reaches both windows") {
+                    window.layoutIfNeeded()
+                    return window.overrideUserInterfaceStyle == style && neighbour.overrideUserInterfaceStyle == style
+                }
+            }
+        }
     }
 }
 #endif

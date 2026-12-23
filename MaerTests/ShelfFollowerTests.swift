@@ -119,17 +119,5 @@ struct ShelfFollowerTests {
         #expect(marked.live == Stock(items: ["b", "b-later"]), "a landed replacement was done again over B's writes")
         #expect(try shelf.holding(of: "made-up") == .init(owner: "account-b"))
     }
-
-    @Test("handOver is called only from the wrapper", .needsTheSources)
-    func handOverIsCalledFromTheMantleAlone() throws {
-        var callers: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            if text.contains(".handOver(") { callers.append(file.lastPathComponent) }
-        }
-        #expect(callers == ["ShelfFollower.swift"], "\(callers)")
-        #expect(SyncContractFenceTests.stripped("let step = try shelf.handOver(\n").contains(".handOver("),
-                "the finder sees a call")
-    }
 }
 #endif

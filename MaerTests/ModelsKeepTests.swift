@@ -11,24 +11,14 @@ import Synchronization
 
 /// Models that overflow, or write over what they
 /// could not read.
-@Suite(.serialized)
 struct ModelsKeepTests {
-    private func source(_ path: String) throws -> String {
-        try FetchAnswerTests.squeezedSource(path)
-    }
-
     private func suite() throws -> (UserDefaults, String) {
         let name = "models-keep-\(UUID().uuidString)"
         return (try #require(UserDefaults(suiteName: name)), name)
     }
 
-    @Test("point 1: the device's own pot from the cloud is added without overflow", .needsTheSources)
+    @Test("point 1: the device's own pot from the cloud is added without overflow")
     func theOwnPotAddsWithoutOverflow() throws {
-        let sync = try source("Sources/Models/ListeningStatsSync.swift")
-        let start = try #require(sync.range(of: "static func addedHeldPot("), "the sum is gone, the witness measures nothing")
-        let body = sync[start.upperBound...].prefix(700)
-        #expect(!body.contains("uniquingKeysWith: +"), "the own pot is added with a plain +, which stops the app at Int.max")
-        #expect(body.contains("plausible("), "the own pot from the cloud is taken unchecked")
         let own = ListeningStatsData(secondsPerDay: ["2026-12-07": 60], secondsPerItem: ["t": 60])
         let pot = ListeningStatsData(secondsPerDay: ["2026-12-07": Int.max], secondsPerItem: ["t": Int.max])
         let added = try #require(ListeningStatsSync.addedHeldPot(own: own, pot: pot))
@@ -37,8 +27,8 @@ struct ModelsKeepTests {
         #expect(added.secondsPerItem["t"] == 60 + ListeningStatsSync.secondsPerDayLimit)
     }
 
-    @Test("point 2: a search term is never a leftover of the test bench, and the line names no search term", .needsTheSources)
-    func aSearchIsNoSeed() throws {
+    @Test("point 2: a search term is never a leftover of the test bench, and its family is what a line may name")
+    func aSearchIsNoSeed() {
         #expect(!UserChoiceCatalog.isHarnessSeed(cloudKey: "recentSearch.seed-book thriller"),
                 "a search term is removed on every device as a leftover of the test bench")
         #expect(UserChoiceCatalog.isHarnessSeed(cloudKey: UserChoiceCatalog.favoritePrefix + "radio:rb:seed-1"),
@@ -48,8 +38,6 @@ struct ModelsKeepTests {
             #expect(!UserChoiceCatalog.isHarnessSeed(cloudKey: family + "seed-book-1"), "\(family): a bare name counts as a seed")
         }
         #expect(UserChoiceCatalog.family(ofCloudKey: UserChoiceCatalog.searchPrefix + "x") == UserChoiceCatalog.searchPrefix)
-        let cloud = try source("Sources/Networking/UserChoiceCloudSync.swift")
-        #expect(!cloud.contains("id=\\(key, privacy: .public)"), "the line of a dropped seed names the whole key in clear")
     }
 
     @Test("points 3 and 4: a name of the device that does not read now is kept, never made new")
@@ -64,19 +52,52 @@ struct ModelsKeepTests {
         #expect(StoredIdentity.decide(defaultsValue: nil, defaultsHoldsOther: false, keychainValue: nil, keychainReadable: true) == .create)
     }
 
-    @Test("points 3 and 4: the device ids and the stock owner ask the rule", .needsTheSources)
-    func theNamesAskTheRule() throws {
-        let keys = try source("Sources/Networking/AppStorageKeys+Identity.swift")
-        for head in ["static var gpodderDeviceIdValue: String", "static var jellyfinDeviceIdValue: String"] {
-            let start = try #require(keys.range(of: head), "\(head) is gone")
-            #expect(keys[start.upperBound...].prefix(600).contains("StoredIdentity.resolve("), "\(head) makes a new id when it reads none")
+    @MainActor
+    @Test("points 3 and 4: a device id that reads nowhere now is held, one the keychain holds comes back", .ownStores,
+          arguments: ["gpodderDeviceId", AppStorageKeys.jellyfinDeviceId])
+    func theNamesAskTheRule(_ key: String) throws {
+        func id() -> String? {
+            key == AppStorageKeys.jellyfinDeviceId ? AppStorageKeys.jellyfinDeviceIdValue : AppStorageKeys.gpodderDeviceIdValue
         }
-        #expect(try source("Sources/Models/StockOwner.swift").contains("StoredIdentity.settled("),
-                "the stock owner is written when it reads none")
-        let followers = try source("Sources/Networking/AccessFollowers.swift")
-        #expect(followers.contains("StockOwner.read(in: defaults, shelf: shelf) == .none"),
-                "an owner that is held is taken as none at enrolling")
-        #expect(followers.contains("if read == .held {"), "a held owner judges a change of account")
+        let own = try #require(OwnStores.current)
+        own.keychain.lock()
+        let held = id()
+        #expect(held == nil && own.defaults.object(forKey: key) == nil, "a new id was made while the keychain does not read")
+        own.keychain.lock(false)
+        #expect(own.keychain.accounts.isEmpty, "a held id was written")
+        let made = try #require(id())
+        #expect(own.keychain.accounts.count == 1, "a new id is not kept in the keychain")
+        own.defaults.removeObject(forKey: key)
+        #expect(id() == made, "the keychain's id did not come back")
+    }
+
+    /// A runner that counts what it hears.
+    @MainActor
+    private final class Runner: AccessFollower {
+        let followerName = "witness"
+        private(set) var handOvers: [String?] = []
+        func followAccess(signedIn: Bool, identityChanged: Bool, by caller: String) {}
+        func followOwner(previous: String?) { handOvers.append(previous) }
+    }
+
+    @MainActor
+    @Test("point 3: while the stock owner does not read, enrolling takes no owner and a change of account judges nothing")
+    func aHeldOwnerJudgesNothing() throws {
+        let (defaults, name) = try suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let kept = Shelf()
+        StockOwner.setOwner("scope-a", in: defaults, shelf: kept.shelf)
+        defaults.removeObject(forKey: StockOwner.key)
+        kept.readable.withLock { $0 = false }
+        var switches = 0
+        let register = AccessRegister(identity: { "scope-b" }, defaults: defaults, shelf: kept.shelf) { switches += 1 }
+        let runner = register.enroll(Runner())
+        #expect(defaults.object(forKey: StockOwner.key) == nil, "an owner that is held was taken as none")
+        register.followAll(by: "witness")
+        #expect(runner.handOvers.isEmpty && switches == 0, "a held owner judged a change of account")
+        kept.readable.withLock { $0 = true }
+        register.followAll(by: "witness")
+        #expect(runner.handOvers == ["scope-a"] && switches == 1, "the change was not judged once the owner read")
     }
 
     /// A keychain of the witness's own.
@@ -156,7 +177,7 @@ struct ModelsKeepTests {
                 "a readable list was set aside")
     }
 
-    @Test("point 6: a server with a date that is no finite number is not taken, and a write that fails says so", .needsTheSources)
+    @Test("point 6: a server with a date that is no finite number is not taken")
     func anEndlessDateIsNotTaken() throws {
         let (defaults, name) = try suite()
         defer { defaults.removePersistentDomain(forName: name) }
@@ -164,9 +185,6 @@ struct ModelsKeepTests {
         KnownServers.remember("https://b.example", service: .audiobookshelf, now: .infinity, defaults: defaults)
         let urls = KnownServers.all(defaults: defaults).map(\.url)
         #expect(urls.contains { $0.contains("a.example") }, "a server with an endless date threw the whole list away")
-        let source = try source("Sources/Models/KnownServers.swift")
-        #expect(!source.contains("guard var data = try? JSONEncoder().encode(list) else { return }"),
-                "a write that fails returns in silence")
     }
 
     @Test("point 7: a full radio list is not cut to one station while the play counts do not read")

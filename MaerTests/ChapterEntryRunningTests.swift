@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import Combine
 @testable import Maer
 
 /// A chapter entry stays in Up Next while it plays, so a restart finds it;
@@ -71,6 +72,7 @@ struct ChapterEntryRunningRuleTests {
 }
 
 @MainActor
+@Suite(.ownStores, .ownWidgetFiles)
 struct ChapterEntryRunningQueueTests {
     @Test("the queue shows everything but the running entry, a move among the shown keeps it where it is, and a book heard to its end takes it along")
     func theQueueHidesTheRunningEntry() {
@@ -83,6 +85,24 @@ struct ChapterEntryRunningQueueTests {
         #expect(queue.ids == [entry, "rss:feed:b", "rss:feed:a"], "the move landed on the wrong entries: \(queue.ids)")
         queue.markedPlayed("li_book-1")
         #expect(!queue.ids.contains(entry), "the running entry outlived its book heard to its end")
+    }
+
+    @Test("a listener of the shown list hears the state now, a new entry and a change of the running one")
+    func theShownListSaysItsChanges() {
+        let queue = PlayQueue(isPlayable: { _ in true })
+        var heard = 0
+        let listening = queue.shownChanges.sink { heard += 1 }
+        defer { listening.cancel() }
+        #expect(heard > 0, "the state now did not come at once")
+        heard = 0
+        queue.playLast(ChapterEntryRunningRuleTests.middle)
+        #expect(heard > 0, "a new entry was not heard")
+        heard = 0
+        queue.running = ChapterEntryRunningRuleTests.middle
+        #expect(heard > 0, "a chapter that begins was not heard")
+        heard = 0
+        queue.running = nil
+        #expect(heard > 0, "a chapter that ends was not heard")
     }
 
     @Test("a jump out of the chapter calls the leave once and never the end")
@@ -101,52 +121,10 @@ struct ChapterEntryRunningQueueTests {
 }
 
 /// Every reader that shows Up Next or picks the next title reads the list
-/// without the running entry, and the restore sets the range the way the
-/// open does.
+/// without the running entry.
 struct ChapterEntryRunningFenceTests {
     private static func code(_ path: String) throws -> String {
         SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-    }
-
-    @Test("the car rebuilds its lists when what decides the shown list changes: the queue and the running entry, in both of its signals", .needsTheSources)
-    func theCarHearsTheRunningEntry() throws {
-        let car = try Self.code("Sources/CarPlay/CarPlaySceneDelegate.swift")
-        let observe = try #require(ABSPodcastRefreshTests.body(of: "private func observe()", in: car))
-        for source in ["queue.$ids", "queue.$running"] {
-            let count = observe.components(separatedBy: source).count - 1
-            #expect(count == 2, "\(source) drives \(count) of the two signals of the car")
-        }
-    }
-
-    @Test("Up Next, the home rows, CarPlay, the widget and the advance read the shown list", .needsTheSources)
-    func theReadersReadTheShownList() throws {
-        let readers = ["Sources/Views/PlayQueueView.swift", "Sources/Views/HomeView.swift", "Sources/CarPlay/CarPlaySceneDelegate.swift"]
-        for path in readers {
-            let text = try Self.code(path)
-            #expect(!text.contains("queue.ids"), "\(path) reads the whole queue, the running entry with it")
-            #expect(text.contains("queue.shownIds"), "\(path) does not read the shown list")
-        }
-        let queue = try Self.code("Sources/Providers/PlayQueue.swift")
-        let snapshot = try #require(ABSPodcastRefreshTests.body(of: "private func writeWidgetSnapshot()", in: queue))
-        #expect(snapshot.contains("shownIds.prefix("), "the widget shows the running entry as next")
-        let coordinator = try Self.code("Sources/ViewModels/PlayerCoordinator.swift")
-        let inputs = try #require(ABSPodcastRefreshTests.body(of: "private func advanceInputs()", in: coordinator))
-        #expect(inputs.contains("orders.shownIds"), "the advance may start the running entry again")
-        #expect(!inputs.contains("orders.ids"))
-    }
-
-    @Test("the open and the restore set the range through one watch that leaves Up Next at the end and on a jump out", .needsTheSources)
-    func theOpenAndTheRestoreWatchAlike() throws {
-        let coordinator = try Self.code("Sources/ViewModels/PlayerCoordinator.swift")
-        let open = try #require(ABSPodcastRefreshTests.body(of: "private func openChapter(", in: coordinator))
-        #expect(open.contains("watchEntry("), "the open sets the range by hand")
-        #expect(!open.contains("leaveBothLists(entryId)"), "the open takes the entry out of Up Next at its start")
-        let restore = try #require(ABSPodcastRefreshTests.body(of: "func restoreLastSession(", in: coordinator))
-        #expect(restore.contains("ChapterEntryRules.restoredEntry("), "the restore does not look for a running entry")
-        #expect(restore.contains("watchEntry("), "the restore sets the range another way than the open")
-        let watch = try #require(ABSPodcastRefreshTests.body(of: "private func watchEntry(", in: coordinator))
-        #expect(watch.contains("onLeave:"), "a jump out does not take the entry out of Up Next")
-        #expect(watch.contains("orders.running ="), "the queue does not learn which entry plays")
     }
 }
 #endif

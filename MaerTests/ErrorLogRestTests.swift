@@ -32,20 +32,6 @@ struct ErrorLogRestTests {
         #expect(!FailureReason.of(error).contains(marker), "the reason of the fence names no password")
     }
 
-    @Test("the three requests that can carry a typed user part log the reason, not the description", .needsTheSources)
-    func theThreeSitesLogTheReason() throws {
-        let sites = ["Sources/Networking/PodcastServerSave.swift": "SERVERSAVE progress push failed for \\(new, privacy: .public): \\(FailureReason.of(error), privacy: .public)",
-                     "Sources/Providers/LibriVoxImporter.swift": "LIBRIVOX import upload failed: \\(FailureReason.of(error), privacy: .public)",
-                     "Sources/Providers/JellyfinProvider.swift": "JELLYFIN folded neighbour write failed track=\\(index) reason=\\(FailureReason.of(error), privacy: .public)"]
-        for (file, line) in sites {
-            let text = try FetchAnswerTests.squeezedSource(file)
-            #expect(text.contains(line), "\(file) describes the error freely")
-        }
-        for file in ["PodcastServerSave.swift", "LibriVoxImporter.swift", "JellyfinProvider.swift"] {
-            #expect(ErrorLogFenceTests.stock[file] == nil, "\(file) still stands in the stock")
-        }
-    }
-
     @Test("a failed player item logs domain and number of its last event, never its comment")
     func aPlayerFailureLogsNoComment() {
         let event = PlayerFailureLine.Event(domain: "CoreMediaErrorDomain", status: -12938,
@@ -58,17 +44,5 @@ struct ErrorLogRestTests {
         #expect(PlayerFailureLine.reason(error: nil, lastEvent: nil) == nil)
     }
 
-    @Test("the fence sees the widget's logger, and its two lines stand in the stock")
-    func theFenceSeesTheWidgetLogger() {
-        #expect(ErrorLogFenceTests.freeDescriptions(in: #"WidgetLog.logger.error("WIDGET x: \(String(describing: error), privacy: .public)")"#) == 1)
-        #expect(ErrorLogFenceTests.stock["WidgetShared.swift"]?.count == 2)
-    }
-
-    @Test("no reason in the stock rests on the header alone")
-    func theStockNamesTheWay() {
-        for (file, entry) in ErrorLogFenceTests.stock {
-            #expect(!entry.reason.contains("rides in the header"), "\(file): \(entry.reason)")
-        }
-    }
 }
 #endif

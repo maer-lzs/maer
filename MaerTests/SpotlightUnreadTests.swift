@@ -17,11 +17,12 @@ struct SpotlightUnreadTests {
         #expect(BookQuery.readItems([])?.isEmpty == true, "an empty stock is no empty library")
     }
 
-    @Test("the reading of the rows asks the rule", .needsTheSources)
-    func theReadingAsksTheRule() throws {
-        let text = try FetchAnswerTests.squeezedSource("Sources/AppShortcuts.swift")
-        #expect(text.contains("guard let items = readItems(try await rows.loadAll()?.items) else"),
-                "the rows' reading makes an empty library of no stock")
+    @Test("rows without a stock give no reading, rows with a stock give theirs")
+    func theRowsWithoutAStockGiveNoReading() async throws {
+        let rows = try await LibraryRowStore(connection: try SQLiteConnection(path: ":memory:"))
+        #expect(await BookQuery.read(rows: rows) == nil, "the rows' reading makes an empty library of no stock")
+        _ = try await rows.replaceAll(LibraryDiskCache(items: [SourcesWidgetsShowTests.item("a")], progress: [:]))
+        #expect(await BookQuery.read(rows: rows)?.map(\.id) == ["a"], "a stock is read as none")
     }
 }
 #endif

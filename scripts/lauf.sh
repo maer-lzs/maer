@@ -11,10 +11,14 @@
 #                                         on own simulators, the app reset
 #                                         (erased only when new); green
 #                                         writes the note at the head
-#   texte                                 the selection of the staged change
-#                                         in a throwaway worktree of the
-#                                         staged tree; green marks the tree
-#                                         for the commit hook
+#   verteilt                              the whole suite on 27, then on 18.6,
+#                                         built once, split over three
+#                                         simulators each; green
+#                                         writes the same note as abschluss
+#   texte                                 the fences that read a document, at
+#                                         the staged tree and without a
+#                                         simulator; green marks the tree for
+#                                         the commit hook
 #   push <zweig|dev|nachzug|doku>         checks the note and pushes
 #   wiederhole <Suite[/Fall]> [Anzahl]   one case many times in one run,
 #                                         then three cold runs; counts reds
@@ -29,6 +33,11 @@
 #   aufraeumen [Zweig ...]                deletes branches on the server that
 #                                         dev holds whole and no worktree
 #                                         holds; without a name shows them
+# Every run of tests begins with the fence program (tools/fences) and the pure
+# rules (tools/rules): two packages of this Mac, no simulator. A red there, a
+# package that is missing and one in which no case ran stop the run before a
+# simulator starts; the note names how many cases of each ran. wiederhole runs
+# them only when no green mark of them stands for the same content.
 # Every run: at least LAUF_MIN_GB GiB free (25), waits while a foreign simulator
 # is booted, no parallel testing, nice 10 for xcodebuild and the processes of
 # its simulator, no access file, the store of the run
@@ -42,8 +51,13 @@
 # so whoever reviews reads them.
 set -u
 ROOT="$(git rev-parse --show-toplevel)" || exit 2
+# The run script beside this one, also when it measures another worktree.
+ROOT_OF_SCRIPT="$(cd "$(dirname "$0")" && pwd)"
 cd "$ROOT" || exit 2
 XB="${LAUF_XCODEBUILD:-xcodebuild}"
+SWIFT="${LAUF_SWIFT:-swift}"
+# How long the text gate may take, its build included.
+TEXTE_S="${LAUF_TEXTE_S:-120}"
 SIMCTL="${LAUF_SIMCTL:-xcrun simctl}"
 SYSCTL="${LAUF_SYSCTL:-sysctl}"
 TOP="${LAUF_TOP:-top}"
@@ -60,6 +74,8 @@ TICK_S="${LAUF_TICK_S:-30}"
 SIM_ARBEIT="${LAUF_SIM:-C1F0240C-E988-41D2-9081-4CFF0B8EA34B}"
 SIM_27_NAME="${LAUF_SIM_27_NAME:-Maer-Abschluss-27}"
 SIM_18_NAME="${LAUF_SIM_18_NAME:-Maer-Abschluss-18}"
+SIMS_27="${LAUF_SIMS_27:-$SIM_27_NAME $SIM_ARBEIT Maer-Journeys-iOS-27-0}"
+SIMS_18="${LAUF_SIMS_18:-$SIM_18_NAME Maer-Probe-18 Maer-Journeys-iOS-18-6}"
 SIM_DEVICES="${LAUF_SIM_DEVICES:-$HOME/Library/Developer/CoreSimulator/Devices}"
 SILENT_DEVICE="${LAUF_STILLES_GERAET:-BlackHole2ch_UID}"
 ARCHIVE_ROOT="${LAUF_ARCHIVE:-$HOME/Library/Developer/Xcode/Archives}"
@@ -103,17 +119,17 @@ for devices in json.load(sys.stdin)['devices'].values():
 sys.exit(1)" "$1"
 }
 
-# Waits while a booted simulator that is not the run's own stands; stops with
-# its name once the wait is over.
+# Waits while a booted simulator that is not one of the run's own (udids,
+# separated by spaces) stands; stops with its name once the wait is over.
 wait_for_foreign() {
     local own="$1" waited=0 foreign
     while :; do
         foreign="$(sim_json | python3 -c "
 import json, sys
-own = sys.argv[1]
+own = sys.argv[1].split()
 for devices in json.load(sys.stdin)['devices'].values():
     for d in devices:
-        if d['state'] == 'Booted' and d['udid'] != own:
+        if d['state'] == 'Booted' and d['udid'] not in own:
             print(d['name'] + ' (' + d['udid'] + ')'); sys.exit(0)" "$own")"
         [ -z "$foreign" ] && return 0
         [ "$waited" -ge "$WARTE_S" ] && stop "fremder Simulator gebootet: $foreign, Abbruch nach $waited s" 4
@@ -199,7 +215,7 @@ for key in sorted(apps):
 # boot), so the list is asked again after each round.
 reset_app() {
     local udid="$1" name="$2" id dir ids round
-    BOOTED_SIM="$udid"
+    BOOTED_SIM="$BOOTED_SIM $udid"
     $SIMCTL bootstatus "$udid" -b >/dev/null 2>&1 || stop "$name liess sich nicht booten" 2
     ids="$(app_bundles "$udid")" || stop "die Liste der Apps auf $name liess sich nicht lesen" 2
     ids="$(printf '%s\n' "$APP_ID" $ids | sort -u)"
@@ -264,7 +280,7 @@ lower_simulator() {
 STORE=""
 CHILD=""
 LOWER=""
-# The simulator this run booted itself; every way out shuts it down.
+# The simulators this run booted itself; every way out shuts them down.
 BOOTED_SIM=""
 # Ends the run's xcodebuild: TERM, ten seconds to end its test session,
 # then KILL; xcodebuild can go on after TERM.
@@ -297,17 +313,181 @@ end_standing() {
     exit 6
 }
 
+# The lock on the standing tree, held by this run.
+LOCK=""
 cleanup() {
     [ -n "$LOWER" ] && kill "$LOWER" 2>/dev/null
     [ -n "$CHILD" ] && end_child "$CHILD"
     [ -n "$STORE" ] && rm -rf -- "$STORE"
-    [ -n "$BOOTED_SIM" ] && $SIMCTL shutdown "$BOOTED_SIM" >/dev/null 2>&1
-    [ -n "${TEXTE_WT:-}" ] && remove_throwaway "$TEXTE_WT"
+    for booted in $BOOTED_SIM; do $SIMCTL shutdown "$booted" >/dev/null 2>&1; done
+    [ -n "$LOCK" ] && rm -rf -- "$LOCK"
     [ -n "${ZWISCHEN_WT:-}" ] && remove_throwaway "$ZWISCHEN_WT"
-    STORE=""; CHILD=""; LOWER=""; BOOTED_SIM=""; TEXTE_WT=""; ZWISCHEN_WT=""
+    STORE=""; CHILD=""; LOWER=""; BOOTED_SIM=""; LOCK=""; ZWISCHEN_WT=""
 }
 trap 'cleanup' EXIT
 trap 'cleanup; exit 143' TERM INT
+
+# What a log of a test run says: how many cases ran (Swift Testing and XCTest,
+# each by the line its runner writes), the names of the red cases, and in
+# BUILT whether the build went through (no line of the compiler's errors).
+cases_in() {
+    awk '/Test run with [0-9]+ tests? in / { for (i = 1; i <= NF; i++) if ($i == "with") { st += $(i + 1); break } }
+         /Executed [0-9]+ tests?, / { for (i = 1; i <= NF; i++) if ($i == "Executed") { n = $(i + 1) + 0; if (n > xc) xc = n; break } }
+         END { print st + xc }' "$1"
+}
+red_names_in() { grep -o '✘ Test "[^"]*"' "$1" | sed 's/^✘ Test "//; s/"$//' | sort -u | paste -sd ';' -; }
+built_in() { if grep -qE '\.swift:[0-9]+:[0-9]+: error:' "$1"; then BUILT=""; else BUILT=1; fi; }
+
+# One tree outside every worktree that stands from run to run. A package
+# compiles its own path in, so a throwaway worktree would build it whole each
+# time; here only what differs from the last run is written, and the build
+# goes on from there. The text gate and zwischen use it, one run at a time.
+STAND_ROOT="$BAU_ROOT/stand"
+STAND="$STAND_ROOT/baum"
+at_stand() { GIT_INDEX_FILE="$STAND_ROOT/index" git --work-tree="$STAND" "$@"; }
+standing_tree() { # <tree>
+    local waited=0 holder place="$STAND_ROOT/schloss"
+    mkdir -p "$STAND" || stop "kein Ort fuer den stehenden Baum: $STAND" 2
+    while ! mkdir "$place" 2>/dev/null; do
+        holder="$(cat "$place/pid" 2>/dev/null)"
+        if [ -n "$holder" ] && ! kill -0 "$holder" 2>/dev/null; then rm -rf -- "$place"; continue; fi
+        [ "$waited" -ge "$WARTE_S" ] && stop "der stehende Baum ist belegt (${holder:-ohne Kennung}, $place), Abbruch nach $waited s" 4
+        [ "$waited" = 0 ] && say "der stehende Baum ist belegt, ich warte"
+        sleep 1; waited=$((waited + 1))
+    done
+    LOCK="$place"
+    echo $$ > "$place/pid"
+    at_stand read-tree --reset -u "$1" || stop "git read-tree scheiterte: der stehende Baum ist nicht der verlangte" 2
+}
+# Whether the standing tree still holds exactly what was written there: no
+# file changed, none added. One that does not goes whole, and the next run
+# writes it anew.
+standing_whole() {
+    local more
+    at_stand update-index --refresh >/dev/null \
+        && more="$(at_stand ls-files --others --exclude-standard)" && [ -z "$more" ] && return 0
+    rm -rf -- "$STAND" "$STAND_ROOT/index"
+    return 1
+}
+
+# The build of the packages of a worktree, outside of it: a build folder
+# inside tools/ would be read by the fences. A build whose worktree is gone
+# is removed.
+package_builds() {
+    local place gone mine
+    for place in "$BAU_ROOT/pakete"/*/; do
+        gone="$(cat "$place/baum" 2>/dev/null)"
+        [ -n "$gone" ] && [ ! -d "$gone" ] && rm -rf -- "$place"
+    done
+    mine="$BAU_ROOT/pakete/$(printf '%s' "$ROOT" | cksum | cut -d' ' -f1)"
+    mkdir -p "$mine" && printf '%s\n' "$ROOT" > "$mine/baum" || return 1
+    echo "$mine"
+}
+
+# Runs one package: <tree> <fences|rules> <build folder> <cases written>
+# [arguments of swift test]. Red as well when no case ran, and when fewer ran
+# than stand written: a target that lost its files builds and passes. A package that is not there was not
+# measured, which is no green.
+run_package() {
+    local tree="$1" package="$2" builds="$3" written="$4" rc kept; shift 4
+    RAN=0; RED_NAMES=""; BUILT=""
+    [ -f "$tree/tools/$package/Package.swift" ] || { say "kein Paket tools/$package im Baum: nicht gemessen"; return 1; }
+    mkdir -p "$ABLAGE_ROOT" "$builds"
+    STORE="$(mktemp -d "$ABLAGE_ROOT/lauf.XXXXXX")"
+    nice -n 10 "$SWIFT" test --package-path "$tree/tools/$package" --scratch-path "$builds/$package" "$@" > "$STORE/lauf.log" 2>&1 &
+    CHILD=$!
+    wait "$CHILD"; rc=$?
+    CHILD=""
+    RAN="$(cases_in "$STORE/lauf.log")"
+    RED_NAMES="$(red_names_in "$STORE/lauf.log")"
+    built_in "$STORE/lauf.log"
+    if [ $rc -eq 0 ] && [ "$RAN" -eq 0 ]; then say "tools/$package: kein Fall gelaufen: rot"; rc=1; fi
+    if [ $rc -eq 0 ] && [ "$RAN" -lt "$written" ]; then say "tools/$package: nur $RAN von $written Faellen gelaufen: rot"; rc=1; fi
+    if [ $rc -ne 0 ]; then
+        grep -E '✘ (Test|Suite) |error: |Fatal error|unexpected exit|crashed' "$STORE/lauf.log" | head -40
+        kept="$ABLAGE_ROOT/rot-$(date +%Y%m%d-%H%M%S)-$package.log"
+        cp "$STORE/lauf.log" "$kept" && say "Beleg des roten Laufs: $kept"
+    fi
+    rm -rf -- "$STORE"; STORE=""
+    return $rc
+}
+
+# The content of the working tree as git would store it, open and new files
+# included, from an index of its own, so the staged change stays as it is.
+content_tree() {
+    local index="$1/index" own tree
+    own="$(git rev-parse --path-format=absolute --git-path index)" || return 1
+    cp "$own" "$index" 2>/dev/null || return 1
+    GIT_INDEX_FILE="$index" git add -A 2>/dev/null || return 1
+    tree="$(GIT_INDEX_FILE="$index" git write-tree)" || return 1
+    echo "$tree"
+}
+content_now() {
+    local place tree rc
+    place="$(mktemp -d "${TMPDIR:-/tmp}/lauf-inhalt.XXXXXX")" || return 1
+    tree="$(content_tree "$place")"; rc=$?
+    rm -rf -- "$place"
+    [ $rc -eq 0 ] && [ -n "$tree" ] && echo "$tree"
+}
+# The green mark of the packages for a tree, in the common git directory like
+# that of the text gate. A tree git does not name has no mark.
+package_marks() {
+    local common
+    common="$(git rev-parse --path-format=absolute --git-common-dir)" || return 1
+    echo "$common/lauf/pakete"
+}
+packages_marked() { # <tree>
+    local marks
+    marks="$(package_marks)" || return 1
+    [ -n "$1" ] && grep -q "^pakete baum=$1 ergebnis=gruen" "$marks" 2>/dev/null
+}
+mark_packages() { # <tree>
+    local marks
+    marks="$(package_marks)" || return 1
+    mkdir -p "$(dirname "$marks")" \
+        && echo "pakete baum=$1 ergebnis=gruen datum=$(date +%Y-%m-%dT%H:%M:%S) zaeune=$FENCES_RAN regeln=$RULES_RAN" >> "$marks"
+}
+
+# The first stage of every run: the fences over the tree, then the pure
+# rules, both also when the first is red. Leaves in RAN, RED_NAMES and BUILT
+# what both said together. Under zwischen the tree is a throwaway worktree of
+# a commit, so its packages are built at the standing tree. A green stage
+# marks the content it read, when that content is the same after it.
+FENCES_RAN=""
+RULES_RAN=""
+packages_first() {
+    local tree="$ROOT" builds commit="" package written red=0 ran=0 names="" built=1 began=$SECONDS
+    command -v "$SWIFT" >/dev/null 2>&1 || stop "kein swift ($SWIFT): die Zaeune und Regeln laufen hier nicht, kein Vermerk" 4
+    if [ -n "${LAUF_ZWISCHEN:-}" ]; then
+        commit="$(git rev-parse 'HEAD^{tree}')" || stop "git rev-parse scheiterte: kein Baum des Commits" 2
+        standing_tree "$commit"
+        tree="$STAND"; builds="$STAND_ROOT/bau"
+    else
+        builds="$(package_builds)" || stop "kein Ort fuer den Bau der Pakete unter $BAU_ROOT" 2
+        commit="$(content_now)" || commit=""
+    fi
+    for package in fences rules; do
+        written="$($AUSWAHL --faelle "$tree/tools/$package/Tests")" || stop "die Faelle von tools/$package liessen sich nicht zaehlen" 2
+        run_package "$tree" "$package" "$builds" "$written" || red=1
+        ran=$((ran + RAN)); names="${names:+$names${RED_NAMES:+;}}$RED_NAMES"; [ -n "$BUILT" ] || built=""
+        if [ "$package" = fences ]; then FENCES_RAN="$RAN"; else RULES_RAN="$RAN"; fi
+    done
+    if [ -n "$LOCK" ]; then
+        standing_whole || { say "der stehende Baum ist nicht mehr der des Commits: nicht gemessen"; red=1; built=""; }
+        rm -rf -- "$LOCK"; LOCK=""
+    elif [ "$red" = 0 ] && [ -n "$commit" ]; then
+        [ "$(content_now)" = "$commit" ] || commit=""
+    fi
+    if [ "$red" = 0 ] && [ -n "$commit" ]; then
+        mark_packages "$commit" || say "die Marke der Pakete liess sich nicht schreiben"
+    fi
+    RAN="$ran"; RED_NAMES="$names"; BUILT="$built"
+    say "Stufe 1 ohne Simulator: $FENCES_RAN Zaeune, $RULES_RAN Regeln, $((SECONDS - began)) s"
+    return $red
+}
+packages_or_stop() {
+    packages_first || stop "Stufe 1 rot (tools/fences, tools/rules): kein Simulator gestartet, kein Vermerk" 1
+}
 
 # Runs MaerTests on one simulator. Arguments after the udid go to xcodebuild.
 run_tests() {
@@ -331,16 +511,14 @@ run_tests() {
     # no suite ends with passed and 0, silently. The cases of Swift Testing
     # and of XCTest together, each by the line its runner writes.
     local ran
-    ran="$(awk '/Test run with [0-9]+ tests? in / { for (i = 1; i <= NF; i++) if ($i == "with") { st += $(i + 1); break } }
-               /Executed [0-9]+ tests?, / { for (i = 1; i <= NF; i++) if ($i == "Executed") { n = $(i + 1) + 0; if (n > xc) xc = n; break } }
-               END { print st + xc }' "$STORE/lauf.log")"
+    ran="$(cases_in "$STORE/lauf.log")"
     if [ $rc -eq 0 ] && [ "$ran" -eq 0 ]; then
         say "kein Fall gelaufen: rot"; rc=1
     fi
     # For a red note: whether the build went through (no line of the
     # compiler's errors) and how many cases ran.
     RAN="$ran"
-    if grep -qE '\.swift:[0-9]+:[0-9]+: error:' "$STORE/lauf.log"; then BUILT=""; else BUILT=1; fi
+    built_in "$STORE/lauf.log"
     if [ $rc -ne 0 ]; then
         # The red cases by their markers, not every line with the word
         # error; the log stays in the store as the evidence of the red run.
@@ -350,7 +528,7 @@ run_tests() {
     fi
     # The red cases by name, and how often a case failed (once per
     # repetition in a run that repeats).
-    RED_NAMES="$(grep -o '✘ Test "[^"]*"' "$STORE/lauf.log" | sed 's/^✘ Test "//; s/"$//' | sort -u | paste -sd ';' -)"
+    RED_NAMES="$(red_names_in "$STORE/lauf.log")"
     # A repeated run writes a start line per repetition and only issue
     # lines for a red one: a repetition (or a case) is red when an issue
     # line follows its start before the next start.
@@ -372,6 +550,16 @@ release_keys_witness() {
         echo "$out" | grep -E '^FAIL ' | head -5
         stop "der Zeuge der Release-Schluessel ist rot: kein Vermerk" 1
     fi
+}
+
+# The tree of a final run lies where it stays: never under a temporary path.
+lasting_tree() {
+    local real t
+    real="$(cd "$ROOT" && pwd -P)/"
+    for t in $TEMP_ROOTS; do
+        case "$real" in "$t"*|"$(cd "$t" 2>/dev/null && pwd -P)/"*) stop "der Baum liegt unter einem temporaeren Pfad: $ROOT";; esac
+        case "$ROOT/" in "$t"*) stop "der Baum liegt unter einem temporaeren Pfad: $ROOT";; esac
+    done
 }
 
 RED_NAMES=""
@@ -403,12 +591,36 @@ secret_in_string() {
     return 1
 }
 
-# Whether the head changes tests. Stops when git does not say.
-head_touches_tests() {
+# The paths of the tests: those of the app, which a simulator runs, and those
+# of the packages.
+APP_TESTS='^(MaerTests|MaerUITests)/'
+PACKAGE_TESTS='^tools/(fences|rules)/Tests/'
+# Whether the head changes tests: <APP_TESTS|PACKAGE_TESTS>. Stops when git
+# does not say.
+head_touches() {
     local paths
     paths="$(git diff-tree --no-commit-id --name-only -r --root HEAD)" \
         || stop "git diff-tree scheiterte: ob der Commit Tests aendert, ist nicht gemessen, kein Vermerk" 2
-    echo "$paths" | grep -qE '^(MaerTests|MaerUITests)/'
+    echo "$paths" | grep -qE "$1"
+}
+
+# A commit of tests that is red notes its red cases: the proof of R8 that the
+# witnesses were red before the code. Only a red at the behaviour: a build
+# that failed, or a run in which no case ran, proves no witness red. Only the
+# stage whose tests the commit changes: a red fence says nothing of a witness
+# of the app that never ran. Under zwischen a red run notes nothing, it stops
+# the package.
+note_red() { # <APP_TESTS|PACKAGE_TESTS>
+    local cases
+    [ "$kind" = auswahl ] && [ -z "${LAUF_ZWISCHEN:-}" ] && still_measured && head_touches "$1" || return 0
+    if [ -z "$BUILT" ]; then
+        say "Bau gescheitert: kein Rot"
+    elif [ "${RAN:-0}" -eq 0 ]; then
+        say "kein Fall gelaufen: kein Rot"
+    elif [ -n "$RED_NAMES" ]; then
+        cases="$(echo "$RED_NAMES" | tr ';' '\n' | grep -c .)"
+        note_head "art=rot gebaut=ja gelaufen=$RAN rot=$cases" "faelle=$RED_NAMES"
+    fi
 }
 
 # The names of test hooks in a program, _testXxx and testXxx, among its
@@ -492,7 +704,7 @@ r8_order() {
         [ $rc -ne 2 ] || { unmeasured "am Vermerk von $(short "$c")"; return 2; }
         if [ $rc = 0 ]; then
             proven=1
-        elif echo "$paths" | grep -qE '^(MaerTests|MaerUITests)/'; then
+        elif echo "$paths" | grep -qE "$APP_TESTS|$PACKAGE_TESTS"; then
             unproven="${unproven:-$(short "$c")}"
         fi
         if echo "$paths" | grep -q '^Sources/'; then
@@ -504,20 +716,41 @@ r8_order() {
     return 0
 }
 
-# The -only-testing arguments for the top-level types of the chosen files.
-# An attribute stands in a line above the type or in its own line
-# (`@Suite struct`, `@MainActor @Suite struct`, `@Suite(.serialized) final
-# class`); a suite whose attribute stood in its line was dropped without a
-# word before. A private helper type is no suite.
+# The -only-testing arguments for the suites of the chosen files, wherever
+# below MaerTests a file lies. An attribute stands in a line above the type
+# or in its own line (`@Suite struct`, `@MainActor @Suite struct`,
+# `@Suite(.serialized) final class`), a modifier before the kind (`@Suite
+# nonisolated struct`); tests in an extension belong to the suite it extends.
+# A private type is no suite; a helper beside the suites names its other
+# types too, which run nothing. A name without a file, and a file whose tests
+# lead to no suite, end with 1 and say so: a list cut short looked whole, and
+# green was noted for what never ran.
 types_of_files() {
     python3 -c "
 import os, re, sys
-root = sys.argv[1]
+places = {f[:-6]: os.path.join(at, f) for at, _, files in os.walk(os.path.join(sys.argv[1], 'MaerTests')) for f in files if f.endswith('.swift')}
+kind = r'^(?:@\w+(?:\(.*\))?[ \t]*\n)*(?:@\w+(?:\(.*?\))?[ \t]+)*(?:(?:final|nonisolated|public|internal|package)[ \t]+)*(?:struct|class|enum|actor) (\w+)'
+added = r'^extension (\w+)[^\n]*\{\n(.*?)^\}'
 for name in sys.stdin.read().split():
-    path = os.path.join(root, 'MaerTests', name + '.swift')
-    text = open(path, encoding='utf-8', errors='replace').read()
-    for t in re.findall(r'^(?:@\w+(?:\(.*\))?[ \t]*\n)*(?:@\w+(?:\(.*?\))?[ \t]+)*(?:final[ \t]+)?(?:struct|class|enum) (\w+)', text, re.M):
+    if name not in places:
+        sys.exit('lauf: keine Testdatei ' + name)
+    text = open(places[name], encoding='utf-8').read()
+    suites = re.findall(kind, text, re.M) + [of for of, body in re.findall(added, text, re.M | re.S) if '@Test' in body]
+    if not suites and re.search(r'^[ \t]*(?:@\w+(?:\(.*?\))?[ \t]+)*@Test\b', text, re.M):
+        sys.exit('lauf: die Tests in ' + name + ' gehoeren zu keiner Suite')
+    for t in dict.fromkeys(suites):
         print('-only-testing:MaerTests/' + t)" "$ROOT"
+}
+
+# Reads the suites of a plan into `args`; what does not read stops the run,
+# and so does a plan without a suite, which xcodebuild would take for all; a
+# change inside the two packages names none.
+args_of_plan() { # <plan> <root>
+    local suites
+    suites="$(set -o pipefail; echo "$1" | sed -n 's/^datei //p' | ROOT="$2" types_of_files)" \
+        || stop "die Suiten der Auswahl liessen sich nicht lesen: kein Lauf, kein Vermerk" 2
+    args=($suites)
+    [ ${#args[@]} -gt 0 ] || echo "$1" | grep -qx "art: pakete" || stop "die Auswahl nennt keine Suite: kein Lauf, kein Vermerk" 2
 }
 
 # Whether the tree is clean; what is open stands in OPEN_TREE. A state git
@@ -526,6 +759,27 @@ OPEN_TREE=""
 clean_tree() {
     OPEN_TREE="$(git status --porcelain)" || stop "git status scheiterte: ob der Baum sauber ist, ist nicht gemessen" 2
     [ -z "$OPEN_TREE" ]
+}
+# What a run measures is the tree of the commit it began at. A note is
+# written only when the tree was clean then and is that very one at the end:
+# a commit or an edit made meanwhile was not measured.
+MEASURED_TREE=""
+BEGAN_CLEAN=""
+begin_measuring() {
+    MEASURED_TREE="$(git rev-parse 'HEAD^{tree}')" || stop "git rev-parse scheiterte: kein Baum des Commits" 2
+    if clean_tree; then BEGAN_CLEAN=1; else BEGAN_CLEAN=""; fi
+}
+still_measured() {
+    local now
+    now="$(git rev-parse 'HEAD^{tree}')" || stop "git rev-parse scheiterte: kein Vermerk ohne den Baum des Commits" 2
+    [ -n "$BEGAN_CLEAN" ] && [ "$now" = "$MEASURED_TREE" ] && clean_tree
+}
+# The green note of a run: none for a tree that was open from the start, and
+# a stop for one that changed meanwhile.
+note_measured() { # <kind> <runtimes>
+    if [ -z "$BEGAN_CLEAN" ]; then say "der Baum war offen: kein Vermerk"; return 0; fi
+    still_measured || stop "der Baum hat sich waehrend des Laufs geaendert: kein Vermerk" 1
+    write_note "$1" "$2"
 }
 # Writes a note line at the head, with its tree and the time: <fields before
 # the tree> [fields after the time]. A note without its tree, or one git did
@@ -546,6 +800,8 @@ BENCH_NOTE=""
 # The testbeds a change since the base touches, the working tree included;
 # without a base, both. A change of the hooks touches both: the cases of
 # pre-push, which reads rules.py through ask-rules.sh, are in test-lauf.sh.
+# So does a change of the two fences rules.py reads its names and shapes from.
+HOOK_SOURCES='^scripts/hooks/|^tools/fences/Tests/FenceTests/(TextGate/PublicReadmeFenceTests|Repository/CommentReader)\.swift$'
 benches_touched() {
     local base="$1" paths untracked
     [ -n "$base" ] || { echo "hooks,lauf"; return 0; }
@@ -553,7 +809,7 @@ benches_touched() {
     untracked="$(git ls-files --others --exclude-standard -- scripts)" || return 2
     paths="$paths
 $untracked"
-    if echo "$paths" | grep -q '^scripts/hooks/'; then echo "hooks,lauf"
+    if echo "$paths" | grep -qE "$HOOK_SOURCES"; then echo "hooks,lauf"
     elif echo "$paths" | grep -qE '^scripts/lauf(\.sh$|/)'; then echo "lauf"; fi
     return 0
 }
@@ -570,8 +826,7 @@ run_benches() {
         say "unter der Marke eines Pruefstands: keiner startet, der Vermerk sagt es"
         BENCH_NOTE="marke"; return 0
     fi
-    # The testbeds of the tree the run measures: in texte the throwaway
-    # worktree of the staged tree, not the tree it started in.
+    # The testbeds of the tree the run measures.
     local top
     # git: without the folder no testbed is found, and the run stops there.
     top="$(git rev-parse --show-toplevel)"
@@ -615,10 +870,10 @@ only_benches() {
     paths="$(git diff --name-only HEAD^ HEAD)" || stop "git diff scheiterte: ob der Commit nur Pruefstaende aendert, ist nicht gemessen, kein Vermerk des Rots" 2
     [ -n "$paths" ] && ! echo "$paths" | grep -vqxE 'scripts/hooks/test-hooks\.sh|scripts/lauf/test-lauf\.sh'
 }
-# The one entry of every way to a note (auswahl and voll, abschluss, texte,
-# and zwischen through auswahl): the suite, and after its first green run
-# the testbeds of the scripts the change since the base touches, once per
-# run of this script. Returns the suite's return; the testbeds stop the run
+# The one entry of every way to a note that starts a simulator (auswahl and
+# voll, abschluss, and zwischen through auswahl): the suite, and after its
+# first green run the testbeds of the scripts the change since the base
+# touches, once per run of this script. Returns the suite's return; the testbeds stop the run
 # themselves. Only wiederhole calls run_tests beside it: it notes nothing.
 BENCHES_DONE=""
 measured() {
@@ -637,15 +892,19 @@ benches_after() {
     run_benches "$list"; rc=$?
     [ $rc = 0 ] && return 0
     [ $rc = 2 ] && stop "ein Pruefstand endete ohne seine Schlusszeile: kein Vermerk" 1
-    if [ "$kind" = auswahl ] && [ -z "${LAUF_ZWISCHEN:-}" ] && clean_tree && only_benches; then
+    if [ "$kind" = auswahl ] && [ -z "${LAUF_ZWISCHEN:-}" ] && still_measured && only_benches; then
         note_head "art=rot gebaut=ja gelaufen=$BENCH_RAN rot=$BENCH_RED" "pruefstand=$BENCH_RED_OF faelle=$BENCH_RED_NAMES"
     fi
     stop "Pruefstand rot ($BENCH_RED_OF): kein gruener Vermerk" 1
 }
 
+# Suites a split run found red at this tree in an earlier run.
+RED_BEFORE=""
 write_note() {
     local more=""
-    [ -n "$BENCH_NOTE" ] && more="pruefstaende=$BENCH_NOTE"
+    [ -n "$RED_BEFORE" ] && more="vorher_rot=$RED_BEFORE"
+    [ -n "$BENCH_NOTE" ] && more="${more:+$more }pruefstaende=$BENCH_NOTE"
+    [ -n "$FENCES_RAN" ] && more="${more:+$more }zaeune=$FENCES_RAN regeln=$RULES_RAN"
     [ -n "$LOAD_START" ] && more="${more:+$more }last_beginn=$LOAD_START last_ende=$(load_now)"
     note_head "art=$1 laufzeiten=$2 ergebnis=gruen" "$more"
 }
@@ -660,7 +919,11 @@ note_ok() {
     [ $rc -le 1 ] || { unmeasured "notes show"; return 2; }
     [ -n "$notes" ] || { echo "kein Vermerk am Commit $(short "$commit")"; return 1; }
     tree="$(git rev-parse "$commit^{tree}")" || { unmeasured rev-parse; return 2; }
-    local line kind fits="" marked=""
+    # A commit that holds the fence program needs a note that names its cases
+    # and those of the rules: a run script without that stage did not ask
+    # them, and MaerTests no longer holds them.
+    local line kind fits="" marked="" unstaged="" stage
+    stage="$(git ls-tree --name-only "$commit" -- tools/fences/Package.swift)" || { unmeasured ls-tree; return 2; }
     while read -r line; do
         kind="$(echo "$line" | sed -n 's/.*art=\([a-z]*\).*/\1/p')"
         case " $kinds " in *" $kind "*) ;; *) continue;; esac
@@ -669,11 +932,13 @@ note_ok() {
         # them: it is never taken.
         if echo "$line" | grep -q "pruefstaende=marke"; then marked=1; continue; fi
         if [ -n "$runtimes" ]; then echo "$line" | grep -q "laufzeiten=$runtimes" || continue; fi
+        if [ -n "$stage" ] && ! echo "$line" | grep -qE "zaeune=[1-9][0-9]* regeln=[1-9]"; then unstaged=1; continue; fi
         fits=1
         echo "$line" | grep -q "baum=$tree" && return 0
     done <<< "$notes"
     if [ -n "$fits" ]; then echo "der Vermerk passt nicht zum Inhalt des Commits $(short "$commit")"; return 1; fi
     if [ -n "$marked" ]; then echo "der Vermerk am Commit $(short "$commit") entstand unter der Marke eines Pruefstands (pruefstaende=marke): kein Push nimmt ihn"; return 1; fi
+    if [ -n "$unstaged" ]; then echo "der Vermerk am Commit $(short "$commit") nennt keine Zaeune und Regeln (zaeune=, regeln=): sein Lauf hat sie nicht gefragt"; return 1; fi
     echo "kein Vermerk der Art ($kinds${runtimes:+, $runtimes}) am Commit $(short "$commit")"
     return 1
 }
@@ -774,6 +1039,7 @@ kind="${1:-}"; shift || true
 case "$kind" in
 auswahl|voll)
     show=""; basis=""
+    begin_measuring
     while [ $# -gt 0 ]; do
         case "$1" in
             --nur-zeigen) show=1;;
@@ -786,38 +1052,37 @@ auswahl|voll)
     else plan="$($AUSWAHL ${basis:+--basis "$basis"})" || exit 2; fi
     if [ -n "$show" ]; then echo "$plan"; exit 0; fi
     space
+    if ! packages_first; then
+        note_red "$PACKAGE_TESTS"
+        stop "Stufe 1 rot (tools/fences, tools/rules): kein Simulator gestartet, kein Vermerk" 1
+    fi
     note_kind="$kind"
     echo "$plan" | grep -qx "art: doku" && note_kind=doku
     if [ "$kind" = voll ] || echo "$plan" | grep -qx "voll"; then
         [ "$kind" = auswahl ] && say "eine Bau-Datei ist geaendert: der volle Lauf"
         args=()
     else
-        args=($(echo "$plan" | sed -n 's/^datei //p' | types_of_files))
+        args_of_plan "$plan" "$ROOT"
     fi
     echo "$plan" | grep -v '^datei ' | sed 's/^/lauf: /'
+    if echo "$plan" | grep -qx "art: pakete"; then
+        # The change stays inside the two packages, which are green: no suite
+        # of the app reads them. The note says that no runtime was asked. The
+        # commit hooks read two files there, so their testbeds may run.
+        # git: without a base both testbeds run.
+        benches_after "${basis:-$(git merge-base origin/dev HEAD 2>/dev/null)}"
+        note_measured auswahl keine
+        exit 0
+    fi
     [ "$kind" = voll ] && wait_for_quiet
     wait_for_foreign "$SIM_ARBEIT"
     silence "$SIM_ARBEIT"
     # git: without a base both testbeds run.
     if ! measured "${basis:-$(git merge-base origin/dev HEAD 2>/dev/null)}" "$SIM_ARBEIT" "${args[@]+"${args[@]}"}"; then
-        # A commit of only tests that is red at the selection notes its red
-        # cases: the proof of R8 that the witnesses were red before the code.
-        # Only a red at the behaviour: a build that failed, or a run in which
-        # no case ran, proves no witness red. Under `zwischen` a red run
-        # notes nothing, it stops the package.
-        if [ "$kind" = auswahl ] && [ -z "${LAUF_ZWISCHEN:-}" ] && clean_tree && head_touches_tests; then
-            if [ -z "$BUILT" ]; then
-                say "Bau gescheitert: kein Rot"
-            elif [ "${RAN:-0}" -eq 0 ]; then
-                say "kein Fall gelaufen: kein Rot"
-            elif [ -n "$RED_NAMES" ]; then
-                red_cases="$(echo "$RED_NAMES" | tr ';' '\n' | grep -c .)"
-                note_head "art=rot gebaut=ja gelaufen=$RAN rot=$red_cases" "faelle=$RED_NAMES"
-            fi
-        fi
+        note_red "$APP_TESTS"
         stop "rot" 1
     fi
-    if clean_tree; then write_note "$note_kind" 27; else say "der Baum ist offen: kein Vermerk"; fi
+    note_measured "$note_kind" 27
     if echo "$plan" | grep -qx "ui: ja" && [ "$kind" = auswahl ]; then
         say "UI beruehrt: die Journeys laufen"
         # One folder of the run's build state, the same every run: a new
@@ -827,47 +1092,41 @@ auswahl|voll)
     ;;
 texte)
     # The gate of a commit that changes a document, the changelog or a
-    # readme (scripts/hooks/pre-commit): the selection of the staged change
-    # runs in a throwaway worktree of exactly the staged tree, and a green
-    # run marks that tree in the common git directory, where the hook of
-    # every worktree finds it. A red run, a run that stops before the tests
-    # and a copy without xcodebuild mark nothing: not knowing is no green.
-    command -v "$XB" >/dev/null 2>&1 || stop "kein xcodebuild ($XB): die Textzaeune laufen hier nicht, kein Vermerk" 4
+    # readme (scripts/hooks/pre-commit): the fences that read a document
+    # (auswahl.py --texte derives them) run at the staged tree, written to the
+    # standing tree. Code in the same commit pulls no suite here; it stays for
+    # the selection and the full run. A green run marks the staged tree in the
+    # common git directory, where the hook of every worktree finds it. A red
+    # run, a run that stops before the tests and a Mac without swift mark
+    # nothing: not knowing is no green.
+    command -v "$SWIFT" >/dev/null 2>&1 || stop "kein swift ($SWIFT): die Textzaeune laufen hier nicht, kein Vermerk" 4
     space
     staged="$(git write-tree)" || stop "der gestagte Baum ist nicht lesbar" 2
-    base="$(git rev-parse HEAD)" || stop "git rev-parse scheiterte: kein Commit unter dem gestagten Baum" 2
     marks="$(git rev-parse --path-format=absolute --git-common-dir)" || stop "git rev-parse scheiterte: kein Ort fuer den Vermerk" 2
     marks="$marks/lauf/texte"
-    snapshot="$(git commit-tree "$staged" -p "$base" -m "lauf texte: der gestagte Baum")" || stop "kein Commit des gestagten Baums" 2
-    TEXTE_WT="$(mktemp -d "${TMPDIR:-/tmp}/lauf-texte.XXXXXX")"
-    rmdir "$TEXTE_WT"
-    git worktree add -q --detach "$TEXTE_WT" "$snapshot" >/dev/null 2>&1 || stop "kein Wegwerf-Worktree des gestagten Baums" 2
-    plan="$(cd "$TEXTE_WT" && $AUSWAHL --basis "$base")" || stop "die Auswahl des gestagten Baums scheiterte" 2
-    if echo "$plan" | grep -qx "voll"; then args=()
-    else args=($(echo "$plan" | sed -n 's/^datei //p' | ROOT="$TEXTE_WT" types_of_files)); fi
-    say "die Textzaeune am gestagten Baum ${staged:0:8}: $(echo "$plan" | grep -c '^datei ') Testdateien"
-    wait_for_foreign "$SIM_ARBEIT"
-    silence "$SIM_ARBEIT"
-    cd "$TEXTE_WT" || stop "der Wegwerf-Worktree fehlt" 2
-    measured "$base" "$SIM_ARBEIT" "${args[@]+"${args[@]}"}"; rc=$?
-    cd "$ROOT" || exit 2
-    # A worktree that stays is said; it stays remembered, so the trap at the
-    # end tries again.
-    remove_throwaway "$TEXTE_WT" && TEXTE_WT=""
-    [ $rc = 0 ] || stop "die Textzaeune sind rot: kein Vermerk" 1
+    standing_tree "$staged"
+    began=$SECONDS
+    plan="$($AUSWAHL --texte "$STAND")" || stop "die Auswahl des gestagten Baums scheiterte" 2
+    args=()
+    while IFS= read -r name; do [ -n "$name" ] && args+=(--filter "$name"); done <<< "$(echo "$plan" | sed -n 's/^filter //p')"
+    [ ${#args[@]} -gt 0 ] || stop "kein Zaun liest ein Dokument: nicht gemessen, kein Vermerk" 1
+    say "die Textzaeune am gestagten Baum ${staged:0:8}"
+    later="$(echo "$plan" | sed -n 's/^bleibt //p' | paste -sd ' ' -)"
+    [ -z "$later" ] || say "erst in der Auswahl, sie brauchen die App: $later"
+    run_package "$STAND" fences "$STAND_ROOT/bau" "$(echo "$plan" | sed -n 's/^faelle //p')" "${args[@]}" || stop "die Textzaeune sind rot: kein Vermerk" 1
+    standing_whole || stop "der stehende Baum ist nicht mehr der gestagte: kein Vermerk" 2
+    took=$((SECONDS - began))
+    [ "$took" -le "$TEXTE_S" ] || say "ZU LANGSAM: die Textzaeune brauchten $took s, erlaubt sind $TEXTE_S s"
     mkdir -p "$(dirname "$marks")"
-    line="texte baum=$staged ergebnis=gruen datum=$(date +%Y-%m-%dT%H:%M:%S)"
+    line="texte baum=$staged ergebnis=gruen datum=$(date +%Y-%m-%dT%H:%M:%S) faelle=$RAN sekunden=$took"
     echo "$line" >> "$marks" && say "Vermerk: $line"
-    end_standing
     ;;
 abschluss)
-    clean_tree || stop "der Baum ist nicht sauber: $(echo "$OPEN_TREE" | head -5 | tr '\n' ' ')"
-    real="$(cd "$ROOT" && pwd -P)/"
-    for t in $TEMP_ROOTS; do
-        case "$real" in "$t"*|"$(cd "$t" 2>/dev/null && pwd -P)/"*) stop "der Baum liegt unter einem temporaeren Pfad: $ROOT";; esac
-        case "$ROOT/" in "$t"*) stop "der Baum liegt unter einem temporaeren Pfad: $ROOT";; esac
-    done
+    begin_measuring
+    [ -n "$BEGAN_CLEAN" ] || stop "der Baum ist nicht sauber: $(echo "$OPEN_TREE" | head -5 | tr '\n' ' ')"
+    lasting_tree
     space
+    packages_or_stop
     wait_for_quiet
     for pair in "27:$SIM_27_NAME" "18.6:$SIM_18_NAME"; do
         runtime="${pair%%:*}"; name="${pair#*:}"
@@ -905,7 +1164,74 @@ abschluss)
     done
     release_keys_witness
     release_symbols
-    write_note abschluss 27,18.6
+    note_measured abschluss 27,18.6
+    ;;
+verteilt)
+    # The final run in minutes: one build, then one runtime after the other,
+    # each split over simulators of its own (scripts/lauf/verteilt.py). It asks
+    # what abschluss asks and writes the same note, only when every part is
+    # green and ran the cases it was given.
+    begin_measuring
+    [ -n "$BEGAN_CLEAN" ] || stop "der Baum ist nicht sauber: $(echo "$OPEN_TREE" | head -5 | tr '\n' ' ')"
+    lasting_tree
+    space
+    packages_or_stop
+    LOAD_START="$(load_now)"
+    ids_27=""; ids_18=""
+    for name in $SIMS_27; do udid="$(sim_id "$name")" || stop "kein Simulator $name" 2; ids_27="$ids_27 $udid"; done
+    for name in $SIMS_18; do udid="$(sim_id "$name")" || stop "kein Simulator $name" 2; ids_18="$ids_18 $udid"; done
+    wait_for_foreign "$ids_27 $ids_18"
+    mkdir -p "$ABLAGE_ROOT" "$BAU_ROOT/verteilt"
+    STORE="$(mktemp -d "$ABLAGE_ROOT/lauf.XXXXXX")"
+    nice -n 10 env -u MAER_SERVER_ACCESS_FILE -u TEST_RUNNER_MAER_SERVER_ACCESS \
+        $XB build-for-testing -scheme MaerTests -destination 'generic/platform=iOS Simulator' ARCHS=arm64 \
+        -derivedDataPath "$BAU_ROOT/verteilt" > "$STORE/bau.log" 2>&1 &
+    CHILD=$!
+    # One after the other, while the build runs: several boots at once drove
+    # the load to a thousand and every part waited minutes for its start.
+    for udid in $ids_27 $ids_18; do
+        silence "$udid"
+        reset_app "$udid" "$udid"
+    done
+    wait "$CHILD"; rc=$?; CHILD=""
+    [ $rc = 0 ] || { grep 'error:' "$STORE/bau.log" | sort -u | head -10; stop "der Bau ist rot: kein Vermerk" 1; }
+    secret_in_string "$STORE/bau.log" "$BAU_ROOT/verteilt" || stop "ein Geheimnis in einer Zeichenkette der App: kein Vermerk" 1
+    say "gebaut und $(echo $BOOTED_SIM | wc -w | tr -d ' ') Simulatoren bereit nach $SECONDS s"
+    # The boots drive the load for a while; under it cases fail and the
+    # system's own services do not answer.
+    FENSTER_S="${LAUF_FENSTER_S:-30}" wait_for_quiet "nach dem Booten"
+    still_measured || stop "der Baum hat sich waehrend des Baus geaendert: kein Vermerk" 1
+    python3 -I "$ROOT_OF_SCRIPT/lauf/verteilt.py" "$BAU_ROOT/verteilt/Build/Products" "$STORE" "$BAU_ROOT/dauern.json" \
+        "$BAU_ROOT/gemessen.json" "$MEASURED_TREE" \
+        "27=$(echo $ids_27 | tr ' ' ',')" "18.6=$(echo $ids_18 | tr ' ' ',')" > "$STORE/teile.txt" &
+    CHILD=$!
+    wait "$CHILD"; rc=$?; CHILD=""
+    cat "$STORE/teile.txt"
+    # Suites read the sources of the tree while they run, so what was kept as
+    # green for this tree is worth nothing when it changed under them.
+    if ! still_measured; then
+        rm -f "$BAU_ROOT/gemessen.json"
+        stop "der Baum hat sich waehrend des Laufs geaendert: kein Vermerk" 1
+    fi
+    for log in "$STORE"/27-*.log "$STORE"/18.6-*.log; do
+        [ -f "$log" ] || continue
+        grep -E '✘ (Test|Suite) |Fatal error|unexpected exit|crashed' "$log" | head -20
+        [ $rc = 0 ] || cp "$log" "$ABLAGE_ROOT/rot-$(date +%Y%m%d-%H%M%S)-$(basename "$log")"
+    done
+    [ $rc = 3 ] && stop "ein Teil ist nicht gemessen: kein Vermerk" 3
+    [ $rc = 0 ] || stop "rot: kein Vermerk" 1
+    teile="$(grep -c 'Teil .*: gruen' "$STORE/teile.txt")"
+    RED_BEFORE="$(sed -n 's/^verteilt: Laufzeit [0-9.]*: MaerTests\/\(.*\) war an diesem Baum schon rot$/\1/p' "$STORE/teile.txt" | sort -u | paste -sd ',' -)"
+    faelle="$(sed -n 's/.*Laufzeit 27: \([0-9]*\) von.*/\1/p' "$STORE/teile.txt")"
+    for udid in $BOOTED_SIM; do $SIMCTL shutdown "$udid" >/dev/null 2>&1; done
+    BOOTED_SIM=""
+    say "alle Teile gruen nach $SECONDS s"
+    # git: without a base both testbeds run.
+    benches_after "$(git merge-base origin/dev HEAD 2>/dev/null)"
+    release_keys_witness
+    release_symbols
+    note_measured abschluss 27,18.6
+    say "$teile Teile, $faelle Faelle je Laufzeit, $SECONDS s"
     ;;
 push)
     target="${1:-}"; shift || true
@@ -977,8 +1303,9 @@ zwischen)
         fi
         say "Auswahl an $name"
         # In the background, so the trap can end it before it removes the
-        # place.
-        (cd "$place" && LAUF_ZWISCHEN=1 bash scripts/lauf.sh auswahl --basis "$c^1") &
+        # place; exec, so the end reaches the run itself and not a shell
+        # around it.
+        (cd "$place" && exec env LAUF_ZWISCHEN=1 bash scripts/lauf.sh auswahl --basis "$c^1") &
         CHILD=$!
         wait "$CHILD"; rc=$?
         CHILD=""
@@ -999,6 +1326,13 @@ wiederhole)
     [ -n "$target" ] || stop "wiederhole <Suite[/Fall]> [Anzahl]" 2
     echo "$count" | grep -Eq '^[1-9][0-9]*$' || stop "keine Anzahl: $count" 2
     space
+    # The named suites are asked again, not the tree: the packages run only
+    # when they are not marked green for this very content.
+    if packages_marked "$(content_now)"; then
+        say "Stufe 1 ist fuer diesen Baum schon gruen"
+    else
+        packages_or_stop
+    fi
     wait_for_quiet
     wait_for_foreign "$SIM_ARBEIT"
     silence "$SIM_ARBEIT"
@@ -1114,5 +1448,5 @@ release)
     say "$tag an $(short "$commit")${main:+, main ebenso}, nur nach origin"
     ;;
 *)
-    stop "lauf.sh auswahl | voll | abschluss | texte | zwischen | push <zweig|dev|nachzug|doku> | wiederhole <Suite> [Anzahl] | release <tag> <build> | aufraeumen [Zweig ...]" 2;;
+    stop "lauf.sh auswahl | voll | abschluss | verteilt | texte | zwischen | push <zweig|dev|nachzug|doku> | wiederhole <Suite> [Anzahl] | release <tag> <build> | aufraeumen [Zweig ...]" 2;;
 esac

@@ -7,13 +7,13 @@
 import Testing
 import Foundation
 import UIKit
+import os
 @testable import Maer
 
 /// A fetched cover is held and stored at display size, never as its
 /// original: a 3000 px cover is 36 MB decoded. A cell gets a picture at the
 /// size it asked for, and memory pressure releases the full covers.
 @MainActor
-@Suite(.serialized)
 struct CoverMemoryTests {
     private func png(_ side: Int) -> Data {
         UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: {
@@ -32,7 +32,9 @@ struct CoverMemoryTests {
 
     @Test("a large cover is brought to display size before it is held, a small one stays")
     func aLargeCoverIsReducedBeforeItIsHeld() async throws {
-        let limit = ImageCache.shared.displayPixelSize
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let limit = ImageCache(root: own.url).displayPixelSize
         let (large, largeBytes) = try #require(try await ImageCache.displaySized(png(3000), maxPixelSize: limit))
         #expect(CGFloat(pixels(large)) <= limit, "held at display size: \(pixels(large)) for \(limit)")
         let stored = try #require(UIImage(data: largeBytes))
@@ -53,13 +55,45 @@ struct CoverMemoryTests {
         #expect(await ImageCache.reduced(small, maxPixelSize: 400) === small, "a picture already as small stays")
     }
 
-    @Test("the image door gives a preview cell a preview after the network", .needsTheSources)
-    func theDoorSizesTheNetworkAnswer() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/Artwork.swift"), encoding: .utf8))
-        #expect(code.components(separatedBy: "Answer(image: await sized(image, maxPixel), pot: \"net").count - 1 == 2,
-                "both network answers are sized for the cell")
-        #expect(!code.contains("Answer(image: image, pot: \"net"), "a network answer goes to the cell unsized")
+    /// Runs `body` with a server of its own and with an image door whose
+    /// cache lies in a folder of its own.
+    private func atTheDoor(_ reply: @escaping @Sendable (LoopbackServer.Request) -> LoopbackServer.Reply,
+                           _ body: (LoopbackServer, ImageCache) async throws -> Void) async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let server = try await LoopbackServer.start(reply)
+        defer { server.stop() }
+        let cache = ImageCache(root: own.url)
+        try await Artwork.$testTiers.withValue(cache) {
+            try await Artwork.$testRetryPause.withValue(0) { try await body(server, cache) }
+        }
+    }
+
+    @Test("the image door gives a preview cell a preview after the network")
+    func theDoorSizesTheNetworkAnswer() async throws {
+        let picture = png(1200)
+        try await atTheDoor({ _ in .answer(.file(picture, type: "image/png")) }) { server, _ in
+            let answer = try #require(await Artwork.image(for: server.url("/first.png"), thumbnail: 100))
+            #expect(answer.pot == "net", "the precondition: the network answered")
+            #expect(pixels(answer.image) == 100)
+        }
+    }
+
+    @Test("the second attempt of the image door gives a preview cell a preview too")
+    func theDoorSizesTheSecondAnswer() async throws {
+        let picture = png(1200)
+        let asked = OSAllocatedUnfairLock(initialState: 0)
+        try await atTheDoor({ _ in
+            let count = asked.withLock { count in
+                count += 1
+                return count
+            }
+            return .answer(.file(count == 1 ? Data("no picture".utf8) : picture, type: "image/png"))
+        }) { server, _ in
+            let answer = try #require(await Artwork.image(for: server.url("/second.png"), thumbnail: 100))
+            #expect(answer.pot == "net2", "the precondition: the second attempt answered")
+            #expect(pixels(answer.image) == 100)
+        }
     }
 
     /// Memory pressure releases the full covers and leaves the thumbnails,
@@ -67,16 +101,15 @@ struct CoverMemoryTests {
     /// the device sends it.
     @Test("memory pressure releases the large covers, the previews stay warm")
     func memoryPressureReleasesTheFullCovers() async throws {
-        let cache = ImageCache.shared
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let cache = ImageCache(root: own.url)
         let url = URL(string: "https://covers.example.invalid/pressure-\(UUID().uuidString).png")!
         let (shown, kept) = try #require(try await ImageCache.displaySized(png(600), maxPixelSize: cache.displayPixelSize))
         cache.set(shown, data: kept, for: url, startedAt: cache.invalidationCount(for: url))
-        // A thumbnail is read from disk, where the write of `set` lands a
-        // moment later.
-        for _ in 0..<40 where cache.cachedThumbnail(for: url) == nil {
-            _ = await cache.thumbnail(for: url)
-            if cache.cachedThumbnail(for: url) == nil { try await Task.sleep(for: .milliseconds(50)) }
-        }
+        // A thumbnail is read from disk, once the write of `set` landed.
+        await cache.testDiskSettled(url)
+        _ = await cache.thumbnail(for: url)
         #expect(cache.holdsFullCover(for: url), "the precondition: the cover stands in memory")
         #expect(cache.cachedThumbnail(for: url) != nil, "the precondition: the thumbnail is warm")
         let releases = cache.fullCoverReleases
@@ -86,53 +119,25 @@ struct CoverMemoryTests {
         #expect(cache.cachedThumbnail(for: url) != nil, "the pressure took the thumbnail too")
     }
 
-    /// No path in the network layer stores a fetched cover as it came: every
-    /// caller of `set` hands it the picture and the bytes `displaySized`
-    /// gave, whatever their names: `let (image, data) = reduced ?? (…)`,
-    /// where `reduced` is what `displaySized` returned.
-    @Test("no path in the network folder stores a freshly loaded cover unreduced", .needsTheSources)
-    func noPathStoresTheOriginal() throws {
-        // Not `\b`: by Unicode's word rules `tiers.set` is one word.
-        let call = try Regex(#"(?:^|\W)set\((\w+), data: (\w+), for:"#)
-        var calls = 0
-        var offenders: [String] = []
-        for url in SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources/Networking")) where url.pathExtension == "swift" {
-            guard let text = try? SourceTree.text(url) else {
-                Issue.record("unreadable: \(SourceTree.relativePath(of: url))")
-                continue
-            }
-            let code = SyncContractFenceTests.stripped(text)
-            for match in code.matches(of: call) {
-                calls += 1
-                let image = match.output[1].substring ?? "", data = match.output[2].substring ?? ""
-                // The pair comes from the reduction: with a fallback
-                // (`= reduced ?? (…)`) or without one (`guard let … = reduced`).
-                let pair = try Regex(#"let \(\#(image), \#(data)\) = (\w+) \?\? \("#)
-                let guarded = try Regex(#"guard let \(\#(image), \#(data)\) = (\w+)\b"#)
-                let sizedFrom = (code.firstMatch(of: pair) ?? code.firstMatch(of: guarded))
-                    .flatMap { $0.output[1].substring }.map(String.init) ?? ""
-                let sized = try Regex(#"\b\#(sizedFrom.isEmpty ? "-" : sizedFrom) = try await (Self|ImageCache)\.displaySized\("#)
-                if sizedFrom.isEmpty || !code.contains(sized) {
-                    offenders.append("\(url.lastPathComponent): set(\(image), data: \(data)")
-                }
-            }
-        }
-        #expect(calls >= 3, "the fence found no caller of set, so it measures nothing: \(calls)")
-        #expect(offenders == [], "stores the original: \(offenders)")
-    }
-
     /// The one network path reduces before it stores and hands on: the
-    /// picture `set` gets and the fetch returns is the reduced one.
-    @Test("the network path stores only the reduced version and passes on only that", .needsTheSources)
-    func theNetworkPathHoldsTheReducedCover() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/Artwork.swift"), encoding: .utf8))
-        let fetch = try #require(code.range(of: "private static func fetch("), "the network path")
-        let body = code[fetch.lowerBound...]
-        #expect(body.contains("ImageCache.displaySized(data"), "the fetch reduces the bytes")
-        #expect(body.contains("tiers.set(shown, data: kept"), "it stores the reduced cover")
-        #expect(body.contains("return .picture(shown)"), "it hands on the reduced cover")
-        #expect(!body.contains("tiers.set(image"), "the original is stored")
+    /// picture in memory, the bytes on the disk and the picture returned are
+    /// the reduced cover.
+    @Test("the network path stores only the reduced version and passes on only that")
+    func theNetworkPathHoldsTheReducedCover() async throws {
+        let picture = png(3000)
+        try await atTheDoor({ _ in .answer(.file(picture, type: "image/png")) }) { server, cache in
+            let url = server.url("/large.png")
+            let limit = cache.displayPixelSize
+            let answer = try #require(await Artwork.image(for: url))
+            #expect(answer.pot == "net", "the precondition: the network answered")
+            #expect(CGFloat(pixels(answer.image)) <= limit, "it hands on \(pixels(answer.image)) px")
+            #expect(cache.holdsFullCover(for: url))
+            let held = try #require(await cache.image(for: url))
+            #expect(CGFloat(pixels(held)) <= limit, "it holds \(pixels(held)) px")
+            await cache.testDiskSettled(url)
+            let stored = try #require(cache.testCacheBytes(url).flatMap { UIImage(data: $0) })
+            #expect(CGFloat(pixels(stored)) <= limit, "it stores \(pixels(stored)) px")
+        }
     }
 }
 #endif

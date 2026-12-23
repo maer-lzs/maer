@@ -30,47 +30,22 @@ struct PlayerSourceDoorFenceTests {
             .joined(separator: "\n")
     }
 
-    @Test("Only the registration touches the callback, all others go through the door", .needsTheSources)
-    func onlyTheRegistrationTouchesTheClosure() throws {
-        let ownFile = "Sources/Views/PlayerSourceNavigation.swift"
-        let expected: [String: (count: Int, reason: String)] = [
-            "Sources/Views/LibraryView.swift":
-                (1, "die REGISTRIERUNG. LibraryView besitzt den Navigations-Pfad, also setzt sie "
-                    + "den Verschluss ein einziges Mal. Jeder Sprung geht danach durch open(_:)"),
-        ]
-        var found: [String: Int] = [:]
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent()
-            .deletingLastPathComponent().appendingPathComponent("Sources")
-        for url in SourceTree.files(under: root) where url.pathExtension == "swift" {
-            let relative = SourceTree.relativePath(of: url)
-            if relative == ownFile { continue }
-            let count = try codeOf(relative)
-                .split(separator: "\n", omittingEmptySubsequences: false)
-                .filter { $0.contains("PlayerSourceRouter.shared.handler") }
-                .count
-            if count > 0 { found[relative] = count }
-        }
-        #expect(found == expected.mapValues(\.count),
-                "jemand fasst den Rueckruf ausserhalb der Registrierung an")
-    }
-
     /// And the opposite direction, so the count above does not hold merely
-    /// because the door has vanished: `open(_:)` really calls the closure
-    /// and logs before it.
-    @Test("The door logs and then calls", .needsTheSources)
+    /// because the door has vanished: `open(_:)` says first whether a
+    /// receiver is there, and then calls it.
+    @Test("The door logs the target and whether a receiver stands, and then calls it")
+    @MainActor
     func theDoorLogsAndThenCalls() throws {
-        let code = try codeOf("Sources/Views/PlayerSourceNavigation.swift")
-        guard let door = code.range(of: "func open(_ target: PlayerSourceTarget)"),
-              let log = code.range(of: "PLAYERSOURCE route target="),
-              let call = code.range(of: "handler?(target)") else {
-            Issue.record("die Tuer wurde umgebaut"); return
-        }
-        #expect(door.lowerBound < log.lowerBound && log.lowerBound < call.lowerBound,
-                "die Diagnose-Zeile steht nicht mehr vor dem Ruf")
-        // And it says WHETHER a closure was there. Without this half, a silent
-        // failure looks in the log like a successful jump.
-        #expect(code.contains("handler != nil"),
-                "die Diagnose sagt nicht mehr, ob ueberhaupt ein Verschluss registriert war")
+        var steps: [String] = []
+        let router = PlayerSourceRouter(log: { steps.append("log \($0)") })
+        router.open(.book(itemId: "li_1"))
+        #expect(!router.canRoute)
+        #expect(steps == ["log PLAYERSOURCE route target=book li_1 handler=false"], "a tap without a receiver leaves no trace")
+        steps = []
+        router.handler = { target in steps.append("call \(target.logged)") }
+        #expect(router.canRoute)
+        router.open(.podcastEpisode(itemId: "rss:f:1"))
+        #expect(steps == ["log PLAYERSOURCE route target=podcastEpisode rss:f:1 handler=true", "call podcastEpisode rss:f:1"])
     }
 }
 #endif

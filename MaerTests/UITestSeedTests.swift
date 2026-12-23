@@ -34,44 +34,6 @@ struct UITestSeedTests {
         #expect(abs((now - monthAgo) - 35 * 24 * 3600 * 1000) < 60_000)
     }
 
-    @Test("no seeded progress lies before 2000", .needsTheSources)
-    func noSeededProgressBefore2000() throws {
-        let seed = try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/UITestSeed.swift"), encoding: .utf8)
-        let arguments = seed.components(separatedBy: "lastUpdate: ").dropFirst()
-            .map { String($0.prefix(while: { $0 != ")" && $0 != "," })) }
-        #expect(!arguments.isEmpty)
-        for argument in arguments {
-            if argument.hasPrefix("msAgo(") { continue }
-            // The detail a seeded book answers with copies the moment of its
-            // own seeded progress, which this loop checks where it is set.
-            if argument == "progress.lastUpdate" { continue }
-            let literal = Double(argument.replacingOccurrences(of: "_", with: ""))
-            #expect((literal ?? 0) >= Self.year2000Ms, "a seeded lastUpdate is not milliseconds: \(argument)")
-        }
-    }
-
-    /// A server sends a progress with its time; a seeded one without it
-    /// starts the player at 0 while Continue shows the fraction.
-    @Test("every seeded stand carries its time like a server", .needsTheSources)
-    func everySeededProgressCarriesItsTime() throws {
-        let seed = try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/UITestSeed.swift"), encoding: .utf8)
-        // Each call ends with `))` (its own and the entry's); a single `)`
-        // closes `msAgo(…)` inside it.
-        let calls = seed.components(separatedBy: "BookProgress(").dropFirst()
-            .map { $0.components(separatedBy: "))").first ?? "" }
-        #expect(calls.count == 4, "the fence read the seeded progresses: \(calls.count)")
-        for call in calls {
-            #expect(call.contains("currentTime:"), "a seeded progress without its time: \(call)")
-        }
-        // Every seeded book has a track as long as itself, so a position lands.
-        #expect(seed.contains("contentUrl: seedBookAudioURL"))
-        // The detail the player starts from carries the same progress.
-        #expect(seed.contains("userMediaProgress: entry.progress.map { progress in"))
-        #expect(!seed.contains("userMediaProgress: nil)) }"), "the seeded detail knows no position again")
-    }
-
     @Test("without -uitest-store every fixture keeps the seed's own name")
     func storeNamesStayOffWithoutTheirArgument() {
         #expect(UITestSeed.seedsStorePictures == false)

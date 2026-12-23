@@ -21,10 +21,10 @@ enum MusopenLoader {
     /// Every answer in turn, within the limit, for the page and for the end
     /// of a movement alike; a reading that ended without failure counts as
     /// read. A page left in the middle of its reading does not count.
-    static func readAll(_ start: MusopenPageReading = MusopenPageReading(),
+    static func readAll(_ start: MusopenPageReading = MusopenPageReading(), using clients: CatalogClients = .live,
                         show: (MusopenPageReading) -> Void = { _ in }) async -> MusopenPageReading {
         let reading = await MusopenPageReading.readAll(start, maxAnswers: MusopenCatalog.readingLimit,
-                                                       fetch: { await next(from: $0) }, show: show)
+                                                       fetch: { await next(from: $0, using: clients) }, show: show)
         if !Task.isCancelled { musopenReadToEnd = !reading.failed }
         return reading
     }

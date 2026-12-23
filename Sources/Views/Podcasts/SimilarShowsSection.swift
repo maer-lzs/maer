@@ -16,21 +16,8 @@ struct SimilarShowsSection: View {
     var body: some View {
         Group {
             if let answer, !answer.picks.isEmpty {
-                VStack(alignment: .leading, spacing: 8) {
-                    RowHeading.plain(verbatim: answer.heading)
-                    ScrollView(.horizontal) {
-                        LazyHStack(alignment: .top, spacing: 14) {
-                            ForEach(answer.picks, id: \.feedURL) { pick in
-                                RecommendationTile(result: PodcastSearchResult(title: pick.title, author: nil,
-                                                                               artworkURL: pick.artworkURL, feedURL: pick.feedURL),
-                                                   subtitle: pick.fromPodroll ? String(localized: "Named by this show") : nil)
-                                .cardRowSlot()
-                            }
-                        }
-                        .padding(.horizontal)
-                    }
-                }
-                .padding(.vertical, 12)
+                SimilarShowsRow(answer: answer)
+                    .padding(.vertical, 12)
             } else {
                 Color.clear.frame(height: 1)
             }
@@ -39,6 +26,28 @@ struct SimilarShowsSection: View {
             let similar = await SimilarShowsLoader.answer(for: show, subscribed: subscribed)
             guard !Task.isCancelled else { return }
             answer = similar
+        }
+    }
+}
+
+/// The heading and the tiles, each in the slot of a card row.
+struct SimilarShowsRow: View {
+    let answer: SimilarShowsLoader.Answer
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            RowHeading.plain(verbatim: answer.heading)
+            ScrollView(.horizontal) {
+                LazyHStack(alignment: .top, spacing: 14) {
+                    ForEach(answer.picks, id: \.feedURL) { pick in
+                        RecommendationTile(result: PodcastSearchResult(title: pick.title, author: nil,
+                                                                       artworkURL: pick.artworkURL, feedURL: pick.feedURL),
+                                           subtitle: pick.fromPodroll ? String(localized: "Named by this show") : nil)
+                        .cardRowSlot()
+                    }
+                }
+                .padding(.horizontal)
+            }
         }
     }
 }

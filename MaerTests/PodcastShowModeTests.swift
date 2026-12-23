@@ -83,68 +83,29 @@ struct PodcastShowModeTests {
 
     // MARK: - There is only one show page left
 
-    /// The second show page is gone, and the route leads both states
-    /// to the same view. Without this fence the preview would return as a
-    /// special case, and the two surfaces would drift apart again.
-    @Test("there is one show page, and the route leads both states to it", .needsTheSources)
-    func oneShowPageOnly() throws {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let sources = root.appendingPathComponent("Sources")
-        var names: [String] = []
-        for url in SourceTree.files(under: sources) where url.pathExtension == "swift" {
-            names.append(url.lastPathComponent)
-        }
-        #expect(!names.isEmpty, "der Zaun hat keine Quelldatei gelesen, also misst er nichts")
-        #expect(!names.contains("PodcastShowPreviewView.swift"),
-                "die zweite Sendungsseite ist zurueck")
-
-        let navigation = try String(
-            contentsOf: sources.appendingPathComponent("Views/Podcasts/PodcastNavigation.swift"),
-            encoding: .utf8)
-        #expect(!navigation.contains("showPreview"),
-                "die Vorschau-Route ist zurueck")
-        #expect(navigation.contains("PodcastShowView(feedURL:"),
-                "die Route fuehrt einen nicht abonnierten Feed nicht mehr auf die Seite")
-    }
-
     /// The subscription state must not depend on the LOADING STATE of the stores. The
     /// stores fill concurrently; a page opened during a
     /// cold start finds them empty. Whoever passes the show in as a VALUE
     /// has it from a store, and the search ends there.
     /// Otherwise the page would offer to subscribe to an already subscribed show,
     /// and that is exactly the acceptance mark.
-    @Test("a show handed in by value ends the lookup, so a cold open stays subscribed", .needsTheSources)
-    func aSeededShowCountsAsSubscribed() throws {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let page = try String(
-            contentsOf: root.appendingPathComponent("Sources/Views/Podcasts/PodcastShowView.swift"),
-            encoding: .utf8)
-        let body = try #require(functionBody(of: "private var storedShow: PodcastShow? {", in: page))
-        #expect(body.contains("return seedShow"),
-                "die Suche endet nicht mehr beim hereingereichten Wert")
-        #expect(!body.contains("return nil"),
-                "die Suche kann wieder leer ausgehen, obwohl eine Sendung hereingereicht wurde")
-    }
-
-    /// The download button is ABSENT in the viewed state, not
-    /// disabled. The page resolves the capability once and passes it
-    /// down, like the origin capsule.
-    @Test("the row asks for the download ability instead of deciding itself", .needsTheSources)
-    func theRowIsHandedItsDownloadAbility() throws {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let components = try String(
-            contentsOf: root.appendingPathComponent("Sources/Views/Podcasts/PodcastComponents.swift"),
-            encoding: .utf8)
-        #expect(components.contains("var showsDownload: Bool"),
-                "die Zeile entscheidet wieder selbst ueber den Download")
-        let page = try String(
-            contentsOf: root.appendingPathComponent("Sources/Views/Podcasts/PodcastShowView.swift"),
-            encoding: .utf8)
-        #expect(page.contains("showsDownload: caps.downloads"),
-                "die Seite reicht die Faehigkeit nicht mehr hinunter")
+    @Test("a show handed in by value ends the lookup, so a cold open stays subscribed; a stored one wins over it")
+    func aSeededShowCountsAsSubscribed() {
+        func show(_ id: String, feed: String = "https://a.example/feed.xml", title: String) -> PodcastShow {
+            PodcastShow(id: id, title: title, author: nil, artworkURL: nil, description: nil, feedURL: feed, episodes: [])
+        }
+        func found(_ seed: PodcastShow?, here: [PodcastShow] = [], server: [PodcastShow] = []) -> String? {
+            PodcastShowSources.stored(seed: seed, normalizedFeed: PodcastIdentity.normalizeFeedURL("http://www.a.example/feed.xml/"),
+                                      subscribed: here, absShows: server)?.title
+        }
+        let rss = show("feed:a", title: "seed"), abs = show("abspod:s", title: "server seed")
+        #expect(found(rss) == "seed" && found(abs) == "server seed", "the stores are not loaded yet")
+        #expect(found(nil) == nil)
+        let here = show("feed:a", title: "here"), other = show("feed:b", feed: "https://b.example/feed.xml", title: "other")
+        let server = show("abspod:s", title: "server"), same = show("abspod:t", title: "another server show")
+        #expect(found(rss, here: [other, here], server: [server]) == "here")
+        #expect(found(nil, here: [other], server: [server]) == "server")
+        #expect(found(abs, here: [here], server: [same, server]) == "server", "a server's page took the copy followed here")
     }
 
     // MARK: - Marking as heard by hand
@@ -160,7 +121,8 @@ struct PodcastShowModeTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
 
-        let feed = "https://example.org/mark.xml"
+        // The app's one memory of browsed episodes, under a feed of its own.
+        let feed = "https://example.org/mark-\(UUID().uuidString).xml"
         let heard = "rss:\(feed):heard"
         let untouched = "rss:\(feed):untouched"
         let show = PodcastShow(
@@ -311,22 +273,4 @@ struct PodcastShowSettingsReachTests {
         let speed = try #require(sheet.range(of: "Section(\"Playback Speed\")", range: form.upperBound..<sheet.endIndex))
         #expect(name.upperBound < speed.lowerBound, "die Sendung steht vor allen Feldern")
     }
-}
-
-/// Cuts a declaration's body brace-exact. A character window would read past
-/// the closing brace and answer for the code after it.
-func functionBody(of head: String, in text: String) -> String? {
-    guard let start = text.range(of: head) else { return nil }
-    var depth = 0
-    var index = text.index(before: start.upperBound)
-    while index < text.endIndex {
-        let character = text[index]
-        if character == "{" { depth += 1 }
-        if character == "}" {
-            depth -= 1
-            if depth == 0 { return String(text[start.upperBound..<index]) }
-        }
-        index = text.index(after: index)
-    }
-    return nil
 }

@@ -17,16 +17,5 @@ struct FoldOrientationTests {
         #expect(!FoldOrientation.uprightOnly(hingeClosed: false))
         #expect(!FoldOrientation.uprightOnly(hingeClosed: nil))
     }
-
-    @Test("the scene asks the rule, reads the hinge and reports every change", .needsTheSources)
-    func theSceneAsksTheRule() throws {
-        let app = SyncContractFenceTests.stripped(
-            try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/MaerApp.swift"), encoding: .utf8))
-        #expect(app.contains("func supportedInterfaceOrientations(for windowScene: UIWindowScene) -> UIInterfaceOrientationMask {"))
-        #expect(app.contains("if FoldOrientation.uprightOnly(hingeClosed: hingeClosed) { return .portrait }"))
-        #expect(app.contains("UIHingeInteraction {"))
-        #expect(app.contains("setNeedsUpdateOfSupportedInterfaceOrientations()"),
-                "a change of the hinge does not ask the system again")
-    }
 }
 #endif

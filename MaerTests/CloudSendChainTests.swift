@@ -121,22 +121,49 @@ struct CloudSendChainTests {
         #expect(zone.modifies.count == settled, "the carrier sends again after settling")
     }
 
-    /// Every carrier that writes to the cloud holds the one chain and sends
-    /// through it; no carrier keeps a chain of its own.
-    @Test("every cloud carrier sends through the one chain, none builds its own", .needsTheSources)
-    func everyCarrierSendsThroughTheChain() throws {
-        var writers: [String] = []
-        var unchained: [String] = []
-        for (name, text) in ProjectFileIntegrityTests.sourceTexts(in: ["Sources"]) {
-            let code = StockDriftTests.squeezed(SyncContractFenceTests.stripped(text))
-            guard code.contains("database.modify(") else { continue }
-            writers.append(name)
-            let chained = code.components(separatedBy: "letsends=SendChain()").count - 1 == 1
-                && code.components(separatedBy: "sends.run{").count - 1 == 1
-            if !chained || code.contains("Task<Int,Never>?") { unchained.append(name) }
+    // MARK: - The stop
+
+    @Test("Choices: a carrier stopped during a hanging modify sends no further batch")
+    func aStoppedChoiceCarrierSendsNoFurtherBatch() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = CloudKitChoiceCarrierTests.FakeZone()
+        let carrier = CloudKitChoiceCarrier(database: zone, fallback: KeyValueChoiceCarrier(store: InMemoryCloudStore()),
+                                            defaults: defaults)
+        carrier.start {}
+        await carrier.refresh(by: "witness")
+        zone.hold.holdNext = true
+        carrier.storeBlob(["sort.books": UserChoiceEntry(value: .string("title"), t: 1000).plist])
+        await zone.hold.entered()
+        carrier.storeBlob(["sort.books": UserChoiceEntry(value: .string("author"), t: 2000).plist])
+        carrier.stop()
+        zone.hold.release()
+        await settle()
+        #expect(zone.saves.map { $0.map(\.t) } == [[1000]], "the stopped carrier sent another batch: \(zone.modifies)")
+    }
+
+    @Test("Playlists: a carrier stopped during a hanging modify sends no further batch")
+    func aStoppedPlaylistCarrierSendsNoFurtherBatch() async {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let zone = CloudKitPlaylistCarrierTests.FakeZone()
+        let carrier = CloudKitPlaylistCarrier(database: zone, fallback: KeyValuePlaylistCarrier(store: InMemoryCloudStore()),
+                                              defaults: defaults)
+        carrier.start {}
+        await carrier.refresh(by: "witness")
+        func mix(_ moment: Double) -> MaerPlaylistMerge.Snapshot {
+            var snapshot = MaerPlaylistMerge.Snapshot()
+            snapshot.lists["l1"] = .init(name: "Mix", updatedAt: moment, itemIds: ["jam:\(Int(moment))"], device: "phone")
+            return snapshot
         }
-        #expect(writers.count == 4, "the cloud writers are not the four carriers: \(writers.sorted())")
-        #expect(unchained.isEmpty, "a carrier sends beside the one chain: \(unchained.sorted())")
+        zone.hold.holdNext = true
+        carrier.store(mix(1000))
+        await zone.hold.entered()
+        carrier.store(mix(2000))
+        carrier.stop()
+        zone.hold.release()
+        await settle()
+        #expect(zone.saves.map { $0.map(\.t) } == [[1000]], "the stopped carrier sent another batch: \(zone.modifies)")
     }
 }
 #endif

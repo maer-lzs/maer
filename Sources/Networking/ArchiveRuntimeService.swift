@@ -78,7 +78,7 @@ actor ArchiveRuntimeService {
         guard await TileDwell.stood(TileDwell.lookup) else { return nil }
         // bearable, because the failure is already named in `lookup` and a caller that left needs no answer
         return try? await lookups.value(for: identifier) { [self] in
-            // The answer goes into a `let` before the tuple (`TupleTryAwaitFenceTests`).
+            // The answer goes into a `let` before the tuple (`ToolSourceFormFenceTests`).
             let seconds = try await self.lookup(identifier)
             return (seconds, 0)
         }

@@ -47,33 +47,28 @@ struct CatalogLastUpdatedTests {
         #expect(CatalogStockRules.lastUpdatedLine(fresh, isDump: true, isReady: true, now: now) == nil)
     }
 
-    @Test("the notice says the line where the rule gives a date; the service reads the kept stock; the three places hand it in", .needsTheSources)
-    func theNoticeAndItsPlaces() throws {
-        let notice = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/CatalogStockNotice.swift"))
-        #expect(notice.contains("Text(\"Last updated on \\(lastUpdated.formatted(date: .abbreviated, time: .omitted)).\")"),
-                "the notice does not say the line")
-        let service = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/CatalogStockService.swift"))
-        let method = try #require(service.range(of: "    func lastUpdated(_ surface: String, now: Date = Date()) -> Date? {"))
-        let body = service[method.upperBound...].prefix(500)
-        #expect(body.contains("kept(surface)") && !body.contains("store.load"), "the line reads the stock file per appearance")
-        #expect(body.contains("CatalogStockRules.lastUpdatedLine("), "the service does not ask the rule")
-        var handed = 0
-        for file in ["Sources/Views/CatalogSourcePage.swift", "Sources/Views/Music/ArchiveMusicPages.swift"] {
-            let text = try SourceTree.text(SourceTree.root.appendingPathComponent(file))
-            handed += text.components(separatedBy: "lastUpdated: stockService.lastUpdated(").count - 1
+    /// Off Wi-Fi a stock that is due is not fetched: the service shows the
+    /// kept one and says how old it is.
+    @Test("the service says when its kept stock was last updated, and reads the file of the stock once for every asking")
+    @MainActor func theServiceAnswersFromTheHeldStock() async {
+        let surface = "last-updated-\(UUID().uuidString)"
+        let settings = OwnDefaults()
+        defer { settings.remove() }
+        let kept = stock(daysAgo: 2, surface: surface)
+        let at = now
+        let service = CatalogStockService(fetch: CatalogStockRetryTests.FailingFetch(), onWiFi: { false },
+                                          retryDefaults: settings.defaults, now: { at },
+                                          decode: { _ in CatalogStockStore.Reading(stock: kept, file: "present") },
+                                          fileStands: { _ in true })
+        #expect(service.lastUpdated(surface, now: at) == nil, "a stock nobody asked for has a date")
+        await service.ensureStock(surface: surface, archiveQuery: "collection:x")
+        await eventually("the kept stock is held") { service.stock(surface) != nil }
+        let reads = service.decodes
+        for _ in 0..<5 {
+            #expect(service.lastUpdated(surface, now: at) == Date(timeIntervalSince1970: kept.takenAt))
         }
-        #expect(handed == 3, "the three places hand in \(handed)")
+        #expect(service.decodes == reads, "the line reads the file of the stock per appearance")
     }
 
-    @Test("the sentence is in German as chosen, and in Spanish, French and Italian", .needsTheSources)
-    func theSentenceIsTranslated() throws {
-        let key = "Last updated on %@."
-        let values = try CatalogValues.all().filter { $0.catalog == "Localizable" && $0.key == key && $0.part.isEmpty }
-        #expect(values.first { $0.language == "de" }?.text == "Zuletzt aktualisiert am %@.")
-        for language in ["es", "fr", "it"] {
-            let text = values.first { $0.language == language }?.text ?? ""
-            #expect(!text.isEmpty && text != key, "\(language): \(text)")
-        }
-    }
 }
 #endif

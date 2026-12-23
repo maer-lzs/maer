@@ -41,39 +41,42 @@ struct ListeningMomentTests {
         #expect(ListeningMoment.label(local: 0, server: 0, playingNowMs: nil) == .none)
     }
 
-    @Test("The row of the start page asks the same clock as the cards (one question, no second calculation)", .needsTheSources)
-    func oneQuestionForRowAndCard() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        func code(_ path: String) throws -> String {
-            let text = try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8)
-            return text.split(separator: "\n")
-                .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-                .joined(separator: "\n")
+    /// The other title was heard a second ago, the playing one half a minute
+    /// ago: by the stands alone it would rank second and name a time.
+    @Test("what plays leads its row and its card says so, for a book and for an episode; without it both go by the stands")
+    @MainActor func oneQuestionForRowAndCard() {
+        let mark = UUID().uuidString
+        let playing = "playing-\(mark)", other = "other-\(mark)"
+        let now = Date().timeIntervalSince1970 * 1000
+        func item(_ id: String) -> LibraryItem {
+            LibraryItem(id: id, media: LibraryItemMedia(
+                metadata: LibraryItemMetadata(title: id, authorName: nil, narratorName: nil, seriesName: nil,
+                                              genres: nil, publishedYear: nil, description: nil),
+                duration: 100, chapters: nil, tracks: nil), addedAt: nil)
         }
-        // The cards ask the one rule, not their own arithmetic: through the
-        // one place their status words come from.
-        #expect(try code("Sources/Views/CardStatusLine.swift").contains("ListeningMoment.label("),
-                "the cards' status words ask the one rule")
-        for (card, words) in [("Sources/Views/BookFeaturedCard.swift", "CardStatusLine.bookText("),
-                              ("Sources/Views/Podcasts/PodcastComponents.swift", "CardStatusLine.episodeText(")] {
-            #expect(try code(card).contains(words), "\(card) takes its words from the one place")
+        func heard(_ id: String, _ moment: Double) -> LibraryEntry {
+            LibraryEntry(item: item(id), progress: BookProgress(fraction: 0.5, isFinished: false, lastUpdate: moment))
         }
-        // And the row hands the playing moment in, on every stream.
-        // The row takes its book and episode streams from the one place the
-        // car asks too, and the music stream stays on Home.
-        let home = try code("Sources/Views/HomeView.swift")
-        let streams = try code("Sources/ViewModels/SharedRows.swift")
-        #expect(home.contains("SharedRows.continueStreams("), "the row builds its own streams")
-        #expect((home + streams).components(separatedBy: "playingNowMs: PlayingNow.momentMs(").count - 1 >= 3,
-                "books, episodes and music all know what plays")
-        // The books stream itself, not just its neighbours: the statement
-        // is "the row's own sources ask the one clock". Rediscover keeps
-        // the plain stands on purpose (it looks for what PAUSED), so the
-        // form is not forbidden, its place is what counts.
-        let books = streams.components(separatedBy: "let bookStream = books.map")
-        try #require(books.count == 2, "one books stream")
-        #expect(books[1].prefix(400).contains("playingNowMs: PlayingNow.momentMs("),
-                "the books stream hands the playing moment in")
+        let books = [heard(other, now - 1_000), heard(playing, now - 30_000)]
+        func streams() -> (books: [String], episodes: [String]) {
+            let streams = SharedRows.continueStreams(books: books, episodes: [item(other), item(playing)], hidden: [:], browsed: [])
+            return (HomeSections.byRecency([streams.books], limit: 9),
+                    streams.episodes.filter { $0.ts > 0 }.map(\.id))
+        }
+        let words = CardStatusLine.joined([String(localized: "Playing now")])
+
+        PlayingTitle.$assumed.withValue(playing) {
+            #expect(streams().books == [playing, other], "the row does not rank what plays first")
+            #expect(streams().episodes == [playing], "the episodes do not know what plays")
+            #expect(CardStatusLine.bookText(books[1]).hasSuffix(words), "the card of the book: \(CardStatusLine.bookText(books[1]))")
+            #expect(!CardStatusLine.bookText(books[0]).contains(words), "another title says that it plays")
+            #expect(CardStatusLine.episodeText(item(playing)).hasSuffix(words), "the card of the episode")
+        }
+        PlayingTitle.$assumed.withValue("nothing-\(mark)") {
+            #expect(streams().books == [other, playing], "without a playing title the stands rank")
+            #expect(streams().episodes.isEmpty)
+            #expect(!CardStatusLine.bookText(books[1]).contains(words))
+        }
     }
 }
 #endif

@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import OSLog
 @testable import Maer
 
 /// An action of the person that the server did not take is not done: the
@@ -13,45 +14,29 @@ import Foundation
 /// ask the answer and say a refusal (`actionFailedAlert`).
 @MainActor
 struct ActionFailureTests {
-    /// The actions that read `try? await …` and went on as if they had
-    /// landed; the old form must not come back.
-    nonisolated static let swallowedActions: [(file: String, old: String)] = [
-        ("Sources/Views/Music/PlaylistCard.swift", "try? await music.renamePlaylist("),
-        ("Sources/Views/Music/PlaylistCard.swift", "try? await music.deletePlaylist("),
-        ("Sources/Views/Music/MusicAlbumView.swift", "try? await music.removeSongs("),
-        ("Sources/Views/Music/MusicAlbumView.swift", "try? await music.renamePlaylist("),
-        ("Sources/Views/Music/MusicAlbumView.swift", "try? await music.deletePlaylist("),
-        ("Sources/Providers/SubsonicProvider.swift", "try? await client.star("),
-        ("Sources/Providers/SubsonicProvider.swift", "try? await client.createBookmark("),
-        ("Sources/Providers/SubsonicProvider.swift", "try? await client.scrobble("),
-        ("Sources/Providers/JellyfinProvider.swift", "try? await client.setFavorite("),
-    ]
-
     private static func squeezed(_ relative: String) throws -> String {
         try FetchAnswerTests.squeezedSource(relative)
     }
 
-    @Test("the actions that swallowed a failure ask for the answer and report a refusal", .needsTheSources)
-    func theSwallowedActionsAskTheAnswer() throws {
-        var offenders: [String] = []
-        for site in Self.swallowedActions {
-            let text = try Self.squeezed(site.file)
-            if text.contains(site.old) { offenders.append("\(site.file): \(site.old)") }
+    @Test("a change of a list or a favourite the server refuses reaches the surface with its number, and the favourite stays as it was",
+          arguments: ["star", "updatePlaylist", "deletePlaylist"])
+    func aRefusedChangeReachesTheSurface(_ endpoint: String) async throws {
+        let stand = try await SubsonicStand.start(["getStarred2": #""starred2": {"album": []}"#])
+        defer { stand.stop() }
+        #expect(await stand.provider.isStarred(itemId: "sub:album:al-1") == false)
+        let change: () async throws -> Void = {
+            switch endpoint {
+            case "star": try await stand.provider.setStar(itemId: "sub:album:al-1", starred: true)
+            case "updatePlaylist": try await stand.provider.renamePlaylist(itemId: "sub:playlist:pl-1", newName: "New")
+            default: try await stand.provider.deletePlaylist(itemId: "sub:playlist:pl-1")
+            }
         }
-        #expect(offenders.isEmpty, "an action swallows its failure again: \(offenders)")
-        // The page closes only on a deleted list, and both surfaces say a refusal.
-        let album = try Self.squeezed("Sources/Views/Music/MusicAlbumView.swift")
-        #expect(album.contains("if let refusal { actionRefusal = refusal } else { dismissView() }"),
-                "a refused delete closes the page as if the list were gone")
-        #expect(album.contains(".actionFailedAlert($actionRefusal)"))
-        #expect(try Self.squeezed("Sources/Views/Music/PlaylistCard.swift").contains(".actionFailedAlert($actionRefusal)"))
-        // The heart turns back when the server did not take it.
-        #expect(album.contains("}) { starred = !target actionRefusal = refusal }"),
-                "a refused favorite keeps the heart the server never had")
-        // A press of "change password" gets the answer of now, like the others.
-        let settings = try Self.squeezed("Sources/Views/MaerSyncSettingsView.swift")
-        #expect(settings.contains("show(await LookupOccasion.deliberate { await MaerSyncSignIn.changePassword("),
-                "the password change waits out the rest after a refusal")
+        stand.refuse(endpoint)
+        #expect(await ActionRefusal.of("change", logger: .music, change) == ActionRefusal(code: 70), "the refusal was swallowed")
+        #expect(await stand.provider.isStarred(itemId: "sub:album:al-1") == false, "the heart shows what the server never took")
+        stand.refuse(endpoint, false)
+        #expect(await ActionRefusal.of("change", logger: .music, change) == nil, "a taken change counts as refused")
+        #expect(await stand.provider.isStarred(itemId: "sub:album:al-1") == (endpoint == "star"))
     }
 
     /// A press while the automatic pass runs: no pass ran, so the line does

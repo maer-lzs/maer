@@ -101,6 +101,10 @@ nonisolated enum PlayerGrabHandle {
     static let intoReservedEdge: CGFloat = 6
     static let minimumTop: CGFloat = 6
 
+    /// Without the side column the handle closes the player; beside it the
+    /// column's close button does.
+    static func shows(besideColumn: Bool) -> Bool { !besideColumn }
+
     static func top(topInset: CGFloat) -> CGFloat {
         max(minimumTop, topInset - intoReservedEdge)
     }

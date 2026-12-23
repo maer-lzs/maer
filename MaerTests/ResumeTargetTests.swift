@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 #if canImport(Testing)
+import AppIntents
 import Foundation
 import Testing
 @testable import Maer
@@ -53,42 +54,17 @@ struct ResumeTargetTests {
                     == ["item", "no last played", "last played not found"])
         // The door keeps its answer, so the view and the command say the
         // case they met.
-        let coordinator = CoordinatorRig.make(provider: MockProvider())
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("resume-notices-\(UUID().uuidString)")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let coordinator = CoordinatorRig.make(provider: MockProvider(), notices: PlaybackNotices(ablage: Ablage(directory: folder)))
         let library = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
         let target = await coordinator.resume(namedItemId: nil, by: .view, library: library, lastPlayedId: nil)
         #expect(target == .nothing(missing: .noLastPlayed))
         #expect(coordinator.lastResumeTarget == target, "the door forgot the case it met")
-    }
-
-    /// What was missing is a case of its own, never text: a new way of
-    /// finding nothing must name its sentence and its symbol, and no caller
-    /// can ask by a word the rule does not know.
-    @Test("what was missing is a case of its own with a sentence and a symbol, not text", .needsTheSources)
-    func whatWasMissingIsACase() throws {
-        let rule = try FetchAnswerTests.squeezedSource("Sources/Models/ResumeTarget.swift")
-        #expect(rule.contains("case nothing(missing: Missing)"), "the nothing case carries text again")
-        #expect(!rule.contains("missing: String") && !rule.contains("missing: \""), "what was missing is text again")
-        let door = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerCoordinator+Resume.swift")
-        for word in [ResumeTarget.Missing.item, .noLastPlayed, .lastPlayedNotFound].map(\.rawValue) {
-            #expect(!door.contains("\"\(word)\""), "the door names a case by its word: \(word)")
-            #expect(rule.components(separatedBy: "\"\(word)\"").count <= 2, "the rule asks by the word: \(word)")
-        }
-    }
-
-    /// The three sentences as the catalog holds them, each with its own
-    /// wording in English and German.
-    @Test("the sentences for nothing found in the catalog: its own wording per case in English and German", .needsTheSources)
-    func theNothingSentencesInTheCatalog() throws {
-        let catalog = try StringCatalogOrderTests.entries()
-        func value(_ key: String, _ language: String) -> String? {
-            let localized = (catalog[key]?["localizations"] as? [String: Any])?[language] as? [String: Any]
-            return (localized?["stringUnit"] as? [String: Any])?["value"] as? String
-        }
-        #expect(value("Nothing to continue yet.", "de") == "Noch nichts zum Weiterhören.")
-        #expect(value("Nothing to resume: last played not found", "en") == "The last thing you played is no longer available.")
-        #expect(value("Nothing to resume: last played not found", "de") == "Das zuletzt Gehörte ist nicht mehr verfügbar.")
-        #expect(value("Nothing to resume: title not found", "en") == "This title is no longer available.")
-        #expect(value("Nothing to resume: title not found", "de") == "Dieser Titel ist nicht mehr verfügbar.")
+        // The sentence the person sees is the one of that case, with its symbol.
+        let said = PlaybackNotice.openFailed(String(localized: ResumeTarget.Missing.noLastPlayed.sentence), ResumeTarget.Missing.noLastPlayed.cause)
+        coordinator.sayNothingToResume()
+        #expect(coordinator.notices.shown == said, "said \(String(describing: coordinator.notices.shown))")
     }
 
     @Test("view and command make the same decision at the door: a title of the library is last heard, an unknown one is nothing")
@@ -215,23 +191,19 @@ struct ResumeTargetTests {
         #expect(runs == [nil, "row-title"], "the work did not run once per command, with the title a row names")
     }
 
-    @Test("if the command finds nothing, it brings the app to the front and it says so; if it finds something, the app stays in the background")
-    func aCommandThatFindsNothingSaysSo() async throws {
-        let before = (ResumeListeningIntent.handler, ResumeListeningIntent.saysNothing, ResumeListeningIntent.opensApp)
-        defer { (ResumeListeningIntent.handler, ResumeListeningIntent.saysNothing, ResumeListeningIntent.opensApp) = before }
+    @Test("if the command finds nothing, it brings the app to the front and it says so; if it finds something, the app stays in the background",
+          arguments: [(true, true, [String]()), (false, true, ["front", "says"]),
+                      // Where the system cannot bring the app to the front, nothing is said into the dark.
+                      (false, false, ["front"])])
+    func aCommandThatFindsNothingSaysSo(finds: Bool, comesToTheFront: Bool, want: [String]) async throws {
         var steps: [String] = []
-        ResumeListeningIntent.saysNothing = { steps.append("says") }
-        ResumeListeningIntent.opensApp = { _ in steps.append("front"); return true }
-        ResumeListeningIntent.handler = { _ in true }
-        _ = try await ResumeListeningIntent().perform()
-        #expect(steps.isEmpty, "a command that continues brought the app to the front: \(steps)")
-        ResumeListeningIntent.handler = { _ in false }
-        _ = try await ResumeListeningIntent().perform()
-        #expect(steps == ["front", "says"], "nothing found: the app comes to the front, then says so")
-        steps = []
-        ResumeListeningIntent.opensApp = { _ in steps.append("front"); return false }
-        _ = try await ResumeListeningIntent().perform()
-        #expect(steps == ["front"], "where the system cannot bring the app to the front, nothing is said into the dark")
+        try await ResumeListeningIntent.run(itemId: "row-title", handler: { _ in finds }, saysNothing: { steps.append("says") },
+                                            bringsAppToFront: { steps.append("front"); return comesToTheFront })
+        #expect(steps == want)
+    }
+
+    @Test("only a target without a title finds nothing")
+    func whatFindsNothing() {
         #expect(ResumeTarget.nothing(missing: .item).findsNothing && !ResumeTarget.waitForLibrary.findsNothing
                     && !ResumeTarget.lastPlayed("a").findsNothing && !ResumeTarget.resumeActive.findsNothing)
     }
@@ -249,8 +221,8 @@ struct ResumeTargetTests {
         #expect(!ResumeLink.asksToResume(other) && ResumeLink.itemId(in: other) == nil)
     }
 
-    @Test("Siri says what it knows beforehand: resuming without a last heard title and without a player is nothing; a request stands at most two minutes", .needsTheSources)
-    func siriIsHonestAndARequestHasATime() throws {
+    @Test("Siri says what it knows beforehand: resuming without a last heard title and without a player is nothing; a request stands at most two minutes")
+    func siriIsHonestAndARequestHasATime() {
         #expect(ResumeAsk.continueFindsNothing(lastPlayedId: nil, hasActivePlayer: false))
         #expect(ResumeAsk.continueFindsNothing(lastPlayedId: "", hasActivePlayer: false))
         #expect(!ResumeAsk.continueFindsNothing(lastPlayedId: "li_1", hasActivePlayer: false))
@@ -260,17 +232,20 @@ struct ResumeTargetTests {
         #expect(!ResumeAsk.stillStands(askedAt: asked, now: asked.addingTimeInterval(ResumeAsk.standsAtMost + 1)),
                 "a request started a title long after it was made")
         #expect(ResumeAsk.stillStands(askedAt: nil, now: asked))
-        let shortcuts = try FetchAnswerTests.squeezedSource("Sources/AppShortcuts.swift")
-        #expect(shortcuts.contains("if AppSession.shared.playerCoordinator.findsNothingToContinue {"),
-                "Siri decides on its own what the door knows")
-        #expect(shortcuts.contains("throw ResumeAsk.Refusal(ResumeTarget.Missing.noLastPlayed.sentence)"),
-                "Siri reports success with nothing to continue")
-        let view = try FetchAnswerTests.squeezedSource("Sources/Views/LibraryView.swift")
-        #expect(view.contains("guard ResumeAsk.stillStands(askedAt: ResumeRequest.askedAt, now: Date()) else {"),
-                "a request waits without end")
-        let app = try FetchAnswerTests.squeezedSource("Sources/MaerApp.swift")
-        #expect(app.contains("static var pending = false { didSet { if pending { askedAt = Date() } } }"))
-        #expect(app.contains("static var pendingItemId: String? { didSet { if pendingItemId != nil { askedAt = Date() } } }"))
+        // Every request, for a title or to continue, notes when it was made.
+        let kept = (ResumeRequest.pending, ResumeRequest.pendingItemId, ResumeRequest.askedAt)
+        defer { (ResumeRequest.pending, ResumeRequest.pendingItemId, ResumeRequest.askedAt) = kept }
+        let asks: [@MainActor () -> Void] = [{ ResumeRequest.pending = true }, { ResumeRequest.pendingItemId = "li_1" },
+                                             { ResumeRequest.askContinue() }]
+        for ask in asks {
+            ResumeRequest.askedAt = nil
+            ask()
+            #expect(ResumeRequest.askedAt.map { abs($0.timeIntervalSinceNow) < 60 } == true, "a request waits without end")
+        }
+        ResumeRequest.askedAt = nil
+        ResumeRequest.pending = false
+        ResumeRequest.pendingItemId = nil
+        #expect(ResumeRequest.askedAt == nil, "the end of a request counts as a new one")
     }
 
     @Test("a maer: link is read strictly: only the form of the widget and a known id, otherwise it asks nothing")
@@ -299,54 +274,10 @@ struct ResumeTargetTests {
         return String(rest[..<end])
     }
 
-    @Test("the command of the widget does not sit beside Siri's action of the same name in Shortcuts and search", .needsTheSources)
-    func theWidgetsCommandIsNotListed() throws {
-        let shared = try FetchAnswerTests.squeezedSource("Sources/Models/WidgetShared.swift")
-        let intent = try #require(shared.range(of: "struct ResumeListeningIntent: AudioPlaybackIntent {"), "the command is gone")
-        let head = String(shared[intent.upperBound...].prefix(400))
-        #expect(head.contains("static let isDiscoverable = false"),
-                "the widget's command is listed beside Siri's action of the same name")
-    }
-
-    @Test("view, Siri and command carry no decision of their own, all ask the door; the app sets the worker at launch", .needsTheSources)
-    func noCallerDecidesOnItsOwn() throws {
-        let view = try body(of: "private func handlePendingResumeRequest() async", in: "Sources/Views/LibraryView.swift")
-        #expect(view.contains("playerCoordinator.resume(namedItemId: named, by: .view, library: viewModel)"), "the view does not ask the door")
-        let siri = try body(of: "func perform() async throws -> some IntentResult", in: "Sources/AppShortcuts.swift")
-        let command = try body(of: "func perform() async throws -> some IntentResult", in: "Sources/Models/WidgetShared.swift")
-        for (name, text) in [("view", view), ("siri", siri), ("command", command)] {
-            for decision in ["lastPlayedItemIdValue", "playWithServerCheck", "open(item:"] {
-                #expect(!text.contains(decision), "\(name) decides on its own: \(decision)")
-            }
-        }
-        #expect(!command.contains("ResumeRequest"), "the command leaves a request for the view")
-        let door = try body(of: "func resume(namedItemId: String?, by caller: ResumeCaller,",
-                            in: "Sources/ViewModels/PlayerCoordinator+Resume.swift")
-        #expect(door.contains("await self.resolveStandbyItem(id, entries: entries, allowsShowNewest: allowsShowNewest)"),
-                "the door resolves titles another way than the app's own restore")
-        #expect(door.contains("named = await resolve(namedItemId, entries, false)"),
-                "a named title may become the show's newest episode beside it")
-        #expect(door.contains("last = await resolve(lastPlayedId, entries, false)"),
-                "the last played title may become the show's newest episode beside it, and plays")
-        let app = try FetchAnswerTests.squeezedSource("Sources/MaerApp.swift")
-        #expect(app.contains("ResumeListeningIntent.handler = { itemId in let target = await AppSession.shared.playerCoordinator.resume(namedItemId: itemId, by: .command) return !target.findsNothing }"),
-                "the app does not give the command its work at start, with the title a row names")
-        #expect(app.contains("ResumeListeningIntent.saysNothing = { AppSession.shared.playerCoordinator.sayNothingToResume() }"),
-                "the command says nothing found another way than the view")
-        #expect(view.contains("if target.findsNothing { playerCoordinator.sayNothingToResume() }"),
-                "the view says nothing found another way than the command")
-        let sentence = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerCoordinator+Resume.swift")
-        #expect(sentence.contains("sayOpenFailure(String(localized: missing.sentence), cause: missing.cause, title: nil)"),
-                "the sentence or its symbol for nothing found is not the one rule's")
-        #expect(!sentence.contains("Audiobook could not be loaded."), "the door says a sentence of its own")
-        #expect(door.contains("lastResumeTarget = target"), "the door does not keep the case it met")
-        let shortcuts = try FetchAnswerTests.squeezedSource("Sources/AppShortcuts.swift")
-        #expect(shortcuts.contains("ResumeRequest.pendingItemId = book.itemId"), "Siri's named book does not reach the door through the view")
-        let link = try FetchAnswerTests.squeezedSource("Sources/Views/LibraryView.swift")
-        #expect(link.contains("guard let ask = ResumeLinkCheck.ask(in: url) else {"), "a link reaches the door unchecked")
-        #expect(link.contains("if case .title(let id) = ask { ResumeRequest.pendingItemId = id } else { ResumeRequest.askContinue() }"),
-                "the widget's link does not hand its title to the door")
-        #expect(!link.contains("ResumeRequest.pendingItemId = ResumeLink.itemId(in: url)"))
+    @Test("the command of the widget does not sit beside Siri's action of the same name in Shortcuts and search")
+    func theWidgetsCommandIsNotListed() {
+        #expect(!ResumeListeningIntent.isDiscoverable)
+        #expect(ContinueListeningIntent.isDiscoverable, "Siri's own action is hidden as well")
     }
 
     /// The door waits while the title resolves; another title opened
@@ -368,15 +299,43 @@ struct ResumeTargetTests {
         #expect(coordinator.activeItem?.id == other.id, "the door opened its title over the one opened meanwhile")
     }
 
-    /// The standby mirror and the open on a foreign claim ask the same
-    /// window after their title resolved; the mirror also yields to a play.
-    @Test("standby mirror and foreign claim ask the window after the resolving", .needsTheSources)
-    func theMirrorAndTheClaimAskTheWindow() throws {
-        let coordinator = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerCoordinator.swift")
-        #expect(coordinator.contains("let before = waitWindow if let item = await resolveStandbyItem(itemId, allowsShowNewest: false) { guard WaitWindow.stillStands(before, waitWindow) else {"),
-                "the open on a foreign claim does not ask after the wait")
-        #expect(coordinator.contains("let before = waitWindow if let item = await resolveStandbyItem(target, allowsShowNewest: false) { guard WaitWindow.stillStands(before, waitWindow), viewModel?.isPlaying != true else {"),
-                "the mirror swaps without asking after the wait")
+    /// The play on a foreign claim waits while its title resolves; a title
+    /// opened meanwhile wins over it (`WaitWindow`).
+    @Test("the play on a foreign claim opens nothing over a title opened while it resolved", .ownStores)
+    func theClaimYieldsToATitleOpenedMeanwhile() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let claimed = "claimed-\(UUID().uuidString)", other = "meanwhile-\(UUID().uuidString)"
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        coordinator._testStandbyAnswer = { [unowned coordinator] id in
+            await coordinator.open(item: TitleHost.item(other), autoplay: false)
+            return TitleHost.item(id)
+        }
+        await Reachability.$assumed.withValue(true) { await coordinator.playForeignClaim(claimed) }
+        #expect(coordinator.activeItem?.id == other, "the claim opened its title over the one opened meanwhile")
+        #expect(host.asked == [other])
+    }
+
+    /// The mirror follows a later foreign pointer; a play that came while
+    /// its title resolved wins over it.
+    @Test("the standby mirror swaps the paused title, but not over a title that began to play while it resolved", .ownStores, arguments: [false, true])
+    func theMirrorAndTheClaimAskTheWindow(playsMeanwhile: Bool) async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let held = "held-\(UUID().uuidString)", foreign = "foreign-\(UUID().uuidString)"
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        await Reachability.$assumed.withValue(true) {
+            await coordinator.open(item: TitleHost.item(held), autoplay: false, origin: .restore)
+            AppStorageKeys.lastPlayedItemIdValue = foreign
+            coordinator._testStandbyAnswer = { [unowned coordinator] id in
+                if playsMeanwhile { coordinator.viewModel?.isPlaying = true }
+                return TitleHost.item(id)
+            }
+            await coordinator.refreshStandbyFromTruth()
+        }
+        #expect(coordinator.activeItem?.id == (playsMeanwhile ? held : foreign))
     }
 }
 #endif

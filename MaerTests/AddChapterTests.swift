@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
 @testable import Maer
 
 /// "Add Chapter": one chapter per tap at the end of Up Next, named as the
@@ -119,77 +120,32 @@ struct AddChapterTests {
         #expect(resolved.chapters.map(\.start) == [0, 600, 1_200])
     }
 
-    @Test("the menu's entry observes Up Next and the learned chapters, adds one chapter, and the rows use the shown name", .needsTheSources)
-    func surfaces() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
+    @Test("the menu's entry names the chapter the next tap adds; chapters not known yet leave it without a line; with none left it is gone")
+    func theMenuEntry() {
+        let book = Self.chapters(["Preface", "Er tat es", "Chapter 3"])
+        func entry(_ chapters: [ABSChapter]?, _ position: Double, _ queue: [String] = []) -> AddChapterRule.MenuEntry? {
+            AddChapterRule.menuEntry(bookId: "b", chapters: chapters, position: position, queue: queue)
         }
-        let button = try code("Sources/Views/ChapterChainButton.swift")
-        #expect(button.contains("@ObservedObject"), "the menu does not rebuild when a chapter is added or learned")
-        // A menu shows a subtitle only from the button's own label: inside a
-        // Label it shows the first line alone.
-        #expect(!button.contains("Label {"), "the chapter's line does not reach the menu")
-        #expect(button.contains("AddChapterRule.next(") && button.contains("AddChapterRule.shown("))
-        #expect(button.contains("addChapter("))
-        #expect(!button.contains("enqueueChain("), "the chain to the book's end is gone from the menu")
-        #expect(try code("Sources/Models/ChapterEntryRules.swift").contains("AddChapterRule.shown("), "Up Next shows the bare name")
-        #expect(try code("Sources/ViewModels/PlayerCoordinator.swift").contains("AddChapterRule.heard("), "a heard chapter stays in Up Next")
-        let catalog = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"), encoding: .utf8)
-        #expect(catalog.contains("\"Add Chapter\" : {") && catalog.contains("\"Kapitel hinzufügen\""))
+        #expect(entry(book, 0) == .init(line: "1. Preface"))
+        #expect(entry(book, 0, [Self.entry("b", book[0])]) == .init(line: "2. Er tat es"), "the entry does not go on after a tap")
+        #expect(entry(book, 1_300) == .init(line: "Chapter 3"))
+        #expect(entry(nil, 0) == .init(line: nil), "a book whose chapters are not read yet offers nothing to tap")
+        #expect(entry(book, 1_790) == nil, "nothing is left to add, and the entry stays")
+        #expect(entry(Self.chapters(["Only"]), 0) == nil)
     }
 
-    /// The sentences only the removed chain said. "No chapter follows from
-    /// here." is not one of them: Add Chapter says it too.
-    static let chainSentences = ["This book already waits in Up Next.", "This book cannot go into Up Next."]
-
-    @Test("when no chapter follows, Add Chapter says so in the app's language: the catalog holds the sentence in every language", .needsTheSources)
-    func theLastChapterSaysItsSentence() throws {
-        let data = try Data(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
-        let strings = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["strings"] as? [String: Any]
-        let entry = strings?["No chapter follows from here."] as? [String: Any]
-        let languages = Set(((entry?["localizations"] as? [String: Any]) ?? [:]).keys)
-        #expect(languages == ["de", "es", "fr", "it"], "the sentence stands in English for: \(languages)")
+    /// Read from the view itself: a menu shows a second line only from the
+    /// button's own label, inside a `Label` it shows the first alone.
+    @Test("the menu's entry follows Up Next, and its second line reaches the menu") @MainActor
+    func theMenuFollowsTheQueue() {
+        let button = ChapterChainButton(itemId: "b", title: "The Book",
+                                        playerCoordinator: CoordinatorRig.make(provider: MockProvider()))
+        #expect(Mirror(reflecting: button).children.contains { $0.value is ObservedObject<PlayQueue> },
+                "the menu does not rebuild when a chapter is added or learned")
+        let form = String(reflecting: ChapterChainButton.Body.self)
+        #expect(form.contains("Button<"), "the precondition: the form of the view is read, not hidden: \(form)")
+        #expect(!form.contains("Label<"), "the chapter's line does not reach the menu")
     }
 
-    /// What is left of the chain that put a whole book into Up Next: its
-    /// call, its sentence and the chapter type of its outcome. The radio
-    /// logo service has a `ChainOutcome` of its own; only the chapter type
-    /// counts, qualified or declared in `ChapterEntryRules.swift`.
-    static func chainLeftovers(in files: [(name: String, text: String)]) -> [String] {
-        var found: [String] = []
-        for file in files {
-            for mark in ["enqueueChain(", "chainRefusal(", "ChapterEntryRules.ChainOutcome"] where file.text.contains(mark) {
-                found.append("\(file.name): \(mark)")
-            }
-            if file.name == "ChapterEntryRules.swift", file.text.contains("enum ChainOutcome") {
-                found.append("\(file.name): enum ChainOutcome")
-            }
-        }
-        return found
-    }
-
-    @Test("the probes: the chapter chain is caught, the radio logo's outcome is not")
-    func theChainProbesTear() {
-        let chapter: [(name: String, text: String)] = [
-            ("ChapterEntryRules.swift", "nonisolated enum ChapterEntryRules {\n    enum ChainOutcome: Equatable {}\n}"),
-            ("PlayQueue.swift", "func enqueueChain(bookId: String) -> ChapterEntryRules.ChainOutcome { .queued }"),
-        ]
-        #expect(Self.chainLeftovers(in: chapter) == [
-            "ChapterEntryRules.swift: enum ChainOutcome",
-            "PlayQueue.swift: enqueueChain(", "PlayQueue.swift: ChapterEntryRules.ChainOutcome",
-        ])
-        let logo: [(name: String, text: String)] = [
-            ("RadioLogoService.swift", "nonisolated enum ChainOutcome: Sendable {}\nfunc booking(_ outcome: ChainOutcome) {}"),
-        ]
-        #expect(Self.chainLeftovers(in: logo).isEmpty)
-    }
-
-    @Test("the chain to a book's end is gone: no call, no outcome, no sentence", .needsTheSources)
-    func theChainIsGone() throws {
-        let files = ProjectFileIntegrityTests.sourceFiles().map { (name: $0.lastPathComponent, text: (try? SourceTree.text($0)) ?? "") }
-        #expect(Self.chainLeftovers(in: files) == [])
-        let catalog = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
-        #expect(Self.chainSentences.filter { catalog.contains("\"\($0)\"") } == [])
-    }
 }
 #endif

@@ -6,7 +6,6 @@
 #if canImport(Testing)
 import Combine
 import Foundation
-import OSLog
 import Testing
 @testable import Maer
 
@@ -14,8 +13,9 @@ import Testing
 /// session against the loopback stand-in (`ABSLoopback`, its routes
 /// rebuilt from the server's source, not recorded). The provider's page is
 /// a window that comes back at once with the state the page carried.
+extension SignOutSuites {
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .ownStores)
 struct ABSSSOSignInTests {
     /// Comes back from the provider's page with a code and the page's state.
     private struct ReturningWindow: SignInWindow {
@@ -215,10 +215,7 @@ struct ABSSSOSignInTests {
 
     /// The lines of the library log since a moment that begin with `prefix`.
     private func logged(since: Date, prefix: String) throws -> [String] {
-        let store = try OSLogStore(scope: .currentProcessIdentifier)
-        return try store.getEntries(at: store.position(date: since)).compactMap { $0 as? OSLogEntryLog }
-            .filter { $0.subsystem == AppLogSubsystem.value && $0.category == "library" }
-            .map(\.composedMessage).filter { $0.hasPrefix(prefix) }
+        try AppLogLines.library(since: since, prefix: prefix)
     }
 
     @Test("Every outcome of the sign-in writes a line: signed in, not adopted, error outside the flow")
@@ -251,5 +248,6 @@ struct ABSSSOSignInTests {
         let failed = try logged(since: since, prefix: "AUTH sso failed")
         #expect(failed.contains { $0.contains("host=127.0.0.1") && $0.contains("reason=") }, "\(failed)")
     }
+}
 }
 #endif

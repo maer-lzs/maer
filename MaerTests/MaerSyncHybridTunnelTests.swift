@@ -14,6 +14,7 @@ import Foundation
 /// responders: the hybrid one only in this test target, because the app
 /// never encapsulates.
 @MainActor
+@Suite(.ownStores)
 struct MaerSyncHybridTunnelTests {
     /// How the stand-in answers the hybrid path.
     enum HybridPath: Sendable { case carried, absent, refused }
@@ -118,7 +119,6 @@ struct MaerSyncHybridTunnelTests {
     @Test("a service with the addition gets the hybrid handshake, not the classic one, and a request goes through it")
     func aHybridServiceGetsTheHybridHandshake() async throws {
         let base = host()
-        defer { KeychainStore.delete(forKey: ServiceKeyPin.account(for: base)!) }
         let service = HybridService(hybridPath: .carried)
         _ = try await exchangeOnce(service, at: base, canKEM: true)
         let asked = await service.plainPaths
@@ -131,8 +131,8 @@ struct MaerSyncHybridTunnelTests {
     @Test("a service without the addition: 404 at /v2, the same handshake goes to /v1, and the next one asks /v1 at once")
     func aServiceWithoutTheAdditionFallsBackOnce() async throws {
         let base = host()
-        defer { KeychainStore.delete(forKey: ServiceKeyPin.account(for: base)!) }
         let service = HybridService(hybridPath: .absent)
+        let start = Date()
         let tunnel = MaerSyncTunnel(base: base, wire: { request in try await service.answer(request) }, canKEM: true)
         _ = try await tunnel.exchange(method: "GET", target: "/v1/doc/stands?scope=", headers: [:], body: Data())
         let first = await service.plainPaths.filter { $0.hasSuffix("/session") }
@@ -142,13 +142,16 @@ struct MaerSyncHybridTunnelTests {
         _ = try await exchangeOnce(service, at: base, canKEM: true)
         let all = await service.plainPaths.filter { $0.hasSuffix("/session") }
         #expect(all.filter { $0.hasSuffix("/v2/session") }.count == 1, "the hybrid path was asked again: \(all)")
+        // The host is this case's alone, so the line is its own.
+        let lines = try AppLogLines.library(since: start, prefix: "MAERSYNC the service at ").filter { $0.contains(base.host() ?? "-") }
+        #expect(lines.count == 1, "the fallback is said once per service and start: \(lines)")
+        #expect(lines.first?.contains("does not carry the hybrid session") == true, "\(lines)")
     }
 
     @available(iOS 26.0, macOS 26.0, *)
     @Test("another refusal at /v2 does not fall back: it throws, and /v1 is not asked")
     func anotherRefusalAtV2DoesNotFallBack() async throws {
         let base = host()
-        defer { KeychainStore.delete(forKey: ServiceKeyPin.account(for: base)!) }
         let service = HybridService(hybridPath: .refused)
         let tunnel = MaerSyncTunnel(base: base, wire: { request in try await service.answer(request) }, canKEM: true)
         await #expect(throws: (any Error).self) {
@@ -161,7 +164,6 @@ struct MaerSyncHybridTunnelTests {
     @Test("without ML-KEM only /v1 is asked, and that is no fallback")
     func withoutMLKEMOnlyV1() async throws {
         let base = host()
-        defer { KeychainStore.delete(forKey: ServiceKeyPin.account(for: base)!) }
         let service = HybridService(hybridPath: .carried)
         _ = try await exchangeOnce(service, at: base, canKEM: false)
         let asked = await service.plainPaths.filter { $0.hasSuffix("/session") }
@@ -171,18 +173,10 @@ struct MaerSyncHybridTunnelTests {
     @Test("below iOS 26 a tunnel told it can encapsulate still asks only /v1", .enabled(if: !MaerSyncHandshakeForm.deviceCanKEM))
     func belowIOS26TheTunnelAsksV1() async throws {
         let base = host()
-        defer { KeychainStore.delete(forKey: ServiceKeyPin.account(for: base)!) }
         let service = HybridService(hybridPath: .carried)
         _ = try await exchangeOnce(service, at: base, canKEM: true)
         let asked = await service.plainPaths.filter { $0.hasSuffix("/session") }
         #expect(asked.map { String($0.suffix(11)) } == ["/v1/session"], "the handshake: \(asked)")
-    }
-
-    @Test("the fallback is said once per service and start, the service named by its host", .needsTheSources)
-    func theFallbackIsLoggedOnce() throws {
-        let tunnel = try FetchAnswerTests.squeezedSource("Sources/Networking/MaerSyncTunnel.swift")
-        #expect(tunnel.contains("MAERSYNC the service at \\(base.host ?? \"-\", privacy: .public) does not carry the hybrid session; this start uses /v1 with it"),
-                "the fallback leaves no line")
     }
 }
 #endif

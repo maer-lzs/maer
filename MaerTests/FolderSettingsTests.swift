@@ -81,12 +81,27 @@ struct FolderSettingsTests {
                 "the deleted folder's settings stay on the other device")
     }
 
-    @Test("Fence: a folder that goes, here or by the merge of another device, takes its settings with it", .needsTheSources)
-    func goneFolderForgets() throws {
-        let store = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Providers/MaerPlaylists.swift"), encoding: .utf8))
-        #expect(store.components(separatedBy: "PodcastFolderSettings.forgetGone(").count - 1 == 2,
-                "the delete and the merge both forget a folder's settings")
+    @Test("a folder that goes, here or by the merge of another device, takes its settings with it", .ownStores, arguments: [true, false])
+    func goneFolderForgets(deletedHere: Bool) throws {
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let lists = MaerPlaylists(database: folder.database())
+        lists.routinesChanged = {}
+        func entry(_ name: String) -> MaerPlaylistMerge.Entry {
+            MaerPlaylistMerge.Entry(name: name, updatedAt: 1, itemIds: [PodcastFolder.entry(feedKey: name)])
+        }
+        lists.apply(merged: ["F1": entry("one"), "F2": entry("two")], rescued: [], tombstones: [:], rescueName: \.name)
+        try #require(Set(lists.playlists.map(\.id)) == ["F1", "F2"])
+        let chosen = PodcastFolderSettings(start: .allUnheard, showsCount: false, order: .name)
+        for id in ["F1", "F2"] { PodcastFolderSettings.write(chosen, folderId: id) { _, _ in } }
+        if deletedHere {
+            lists.delete(playlistId: "F1")
+        } else {
+            lists.apply(merged: ["F2": entry("two")], rescued: [], tombstones: ["F1": 2], rescueName: \.name)
+        }
+        #expect(PodcastFolderSettings.keys(folderId: "F1").allSatisfy { AppStorageKeys.store.object(forKey: $0) == nil },
+                "the settings of a folder that is gone stay")
+        #expect(PodcastFolderSettings.read(folderId: "F2") == chosen, "a folder that stays keeps its settings")
     }
 
     // MARK: What the start plays
@@ -108,37 +123,10 @@ struct FolderSettingsTests {
         #expect(PodcastFolderPlay.allUnheard([], online: true).isEmpty)
     }
 
-    @Test("Fence: a folder's start asks its setting", .needsTheSources)
-    func startAsks() throws {
-        let playback = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Providers/RoutinePlayback.swift"), encoding: .utf8))
-        #expect(playback.contains("PodcastFolderSettings.read(folderId: list.id).start == .allUnheard"))
-        #expect(playback.contains("PodcastFolderPlay.allUnheard("))
-    }
-
     @Test("the line under the folder's play says what its start plays")
     func startLine() {
         #expect(PodcastFolderPlay.line(for: .newestPerShow) == String(localized: "Plays the newest unheard episode of each show, by date."))
         #expect(PodcastFolderPlay.line(for: .allUnheard) == String(localized: "Plays every unheard episode, oldest first."))
-    }
-
-    @Test("Fence: the folder page takes its line from the folder's setting", .needsTheSources)
-    func startLineAsks() throws {
-        let views = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Views/Podcasts/PodcastFolderViews.swift"), encoding: .utf8))
-        #expect(views.contains("PodcastFolderPlay.line(for: settings.start)"))
-        #expect(!views.contains("Text(\"Plays the newest unheard episode of each show, by date.\")"), "the page says one start whatever the setting")
-    }
-
-    @Test("Fence: the folder page reads its settings again when the edit sheet closes or choices arrive, and its shows follow the order", .needsTheSources)
-    func pageFollowsTheSettings() throws {
-        let views = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Views/Podcasts/PodcastFolderViews.swift"), encoding: .utf8))
-        #expect(views.contains(".sheet(item: $editing, onDismiss: { settings = PodcastFolderSettings.read(folderId: folderId) })"),
-                "the page keeps the settings from before the sheet")
-        #expect(views.contains("PodcastFolderPlay.line(for: settings.start)"))
-        #expect(views.contains("by: settings.order,"))
-        #expect(views.contains(".onReceive(NotificationCenter.default.publisher(for: .userChoicesAdopted)) { _ in settings = PodcastFolderSettings.read(folderId: folderId) }"))
     }
 
     // MARK: The order of the shows in a folder
@@ -167,20 +155,18 @@ struct FolderSettingsTests {
         #expect(ids(.meisteUngespielte) == ["1", "3", "2"])
     }
 
-    @Test("Fence: the page of all folders carries the sort, the row follows it, the tile counts only when asked, the edit sheet holds the settings", .needsTheSources)
-    func surfaces() throws {
-        let views = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Views/Podcasts/PodcastFolderViews.swift"), encoding: .utf8))
-        #expect(views.contains("SectionSortControl(activeLabel:"), "the page of all folders has no sort")
-        // One sort for the row and the page: the row's `ordered` asks the
-        // rule, the page asks the row's `ordered`.
-        #expect(views.contains("PodcastFolderSort.sorted(") && views.contains("PodcastFolderRow.ordered(all, by: sort,"),
-                "the row and the page do not share the sort")
-        #expect(views.contains("PodcastFolderSettings.read(folderId: folder.id).showsCount"), "the tile counts whatever the setting")
-        #expect(views.contains("PodcastFolderOrder.sorted("), "the folder page keeps one order")
-        let sheet = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Views/Podcasts/AddShowToFolderSheet.swift"), encoding: .utf8))
-        #expect(sheet.contains("PodcastFolderSettings.write("), "saving the edit keeps no settings")
+    @Test("the row of the folders sorts by the newest and the unplayed episodes of the shows inside")
+    func theRowSortsByItsShows() {
+        func folder(_ name: String, _ shows: [String]) -> MaerPlaylists.Playlist {
+            MaerPlaylists.Playlist(id: name, name: name, updatedAt: 0, itemIds: shows.map(PodcastFolder.entry(feedKey:)))
+        }
+        let folders = [folder("Morgens", ["a", "b"]), folder("Abends", ["c"]), folder("Leer", ["unknown"])]
+        func names(_ option: PodcastSortOption) -> [String] {
+            PodcastFolderRow.ordered(folders, by: option, newest: ["a": 1, "b": 9, "c": 5], unplayed: ["a": 2, "b": 2, "c": 3]).map(\.name)
+        }
+        #expect(names(.zuletztAktualisiert) == ["Morgens", "Abends", "Leer"], "the newest episode of any show inside counts")
+        #expect(names(.meisteUngespielte) == ["Morgens", "Abends", "Leer"], "the unplayed episodes of all shows inside add up")
+        #expect(names(.nameAZ) == ["Abends", "Leer", "Morgens"])
     }
 }
 #endif

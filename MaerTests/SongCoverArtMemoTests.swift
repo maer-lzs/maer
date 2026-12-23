@@ -71,43 +71,66 @@ struct SongCoverArtMemoTests {
         #expect(try JSONDecoder().decode(SongCoverArtMemo.self, from: JSONEncoder().encode(memo)) == memo)
     }
 
-    /// The provider asks the memory for a song's cover, learns from every
-    /// answer that carries songs, and moves a downloaded song's kept cover.
-    @Test("The provider asks for a song's cover field and learns from every answer with songs", .needsTheSources)
-    func theProviderAsksTheSongsCoverField() throws {
-        let text = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/SubsonicProvider.swift"),
-            encoding: .utf8))
-        let flat = text.split(whereSeparator: { $0.isWhitespace }).joined(separator: " ")
-        #expect(flat.contains("let cover = Self.subParts(itemId)?.kind == \"song\" ? (songCoverMemo.coverArt(of: id) ?? id) : id"))
-        #expect(flat.contains("return client.mediaURL(\"getCoverArt\", [\"id\": cover, \"size\": \"600\"])"))
-        // Album, playlist and song detail; genre and top songs; the shuffle
-        // pools; the search. Each answer that hands songs to a surface; and
-        // the songs a device list holds that were met nowhere else.
-        let learnSites = flat.components(separatedBy: "learnCovers(").count - 2
-        #expect(learnSites == 7, "learnCovers call sites: \(learnSites)")
-        #expect(flat.contains(#"for songId in missing where !Task.isCancelled { do { if let song = try await client.song(id: songId) { songs.append(song) } else { silent.append(songId) } } catch { guard SubsonicClient.isServersAnswer(error) else { if !error.isCancellation { Logger.music.notice("COVER song cover pass ends reason=\(SubsonicClient.logName(error), privacy: .public)") } break } silent.append(songId) } }"#),
-                "an answer without a song and the server's refusal note it; anything else ends the pass, and the log names why unless it was cancelled")
-        #expect(!flat.contains("try? await client.song("))
-        #expect(flat.contains("let missing = UnansweredSongs.toAsk(itemIds.compactMap { Self.id($0, kind: \"song\") }, known: { memo.coverArt(of: $0) != nil }, asking: songCoversAsking, unanswered: songCoversUnanswered, limit: Self.songCoverPassLimit)"),
-                "only songs without a named cover, each once, at most one pass's worth")
-        #expect(flat.contains("songCoversUnanswered = songCoversUnanswered.belonging(to: server)"),
-                "a pass reads the unanswered songs of its own server")
-        #expect(flat.contains("if songCoversUnanswered.server == server { songCoversUnanswered.note(silent) }"))
-        #expect(flat.contains("songCoverStore = nil songCoversUnanswered = UnansweredSongs(server: \"\")"),
-                "a new configuration starts without the unanswered songs")
-        #expect(flat.contains("keeps: { !downloads.hasScanned || downloads.downloadedItemIds.contains(Self.itemId(songId: $0)) }"),
-                "before the scan of the downloads the trim keeps every song")
-        #expect(flat.contains("learnCovers(songs) let (tracks, chapters, total) = Self.tracksAndChapters(from: songs)"))
-        #expect(flat.contains("learnCovers(hits.song ?? [])"))
-        #expect(flat.contains("Artwork.rename(from: old, to: new) Artwork.invalidate(new) await Artwork.persist(new)"))
-        #expect(flat.contains("songCoverStore = nil"), "a new server starts its own memory")
-        // The song list: the page shown learns the cover each kept entry names.
-        #expect(flat.contains("let page = Array(sorted.dropFirst(offset).prefix(size)) learnCoverArt(Self.pageCoverArt(page)) return MusicPage(page)"))
-        #expect(flat.contains("played: song.played, playCount: song.playCount, coverArt: song.coverArt)"))
-        #expect(flat.contains("playCount: entry.playCount, coverArt: entry.coverArt)"))
-        #expect(flat.components(separatedBy: "learnCoverArt(").count - 1 == 3,
-                "one definition, the answers with songs and the device list's songs (through learnCovers), the song list page")
+    /// Each answer that hands songs to a surface names a cover of its own
+    /// for its song, and the address of the song's cover carries it.
+    @Test("the provider asks for a song's cover field and learns it from every answer with songs", .ownStores)
+    @MainActor
+    func theProviderAsksTheSongsCoverField() async throws {
+        func songs(_ id: String) -> String { #"[{"id": "\#(id)", "title": "T", "coverArt": "cover-\#(id)"}]"# }
+        let stand = try await SubsonicStand.start([
+            "getAlbum": #""album": {"id": "a", "name": "A", "song": \#(songs("album"))}"#,
+            "getSongsByGenre": #""songsByGenre": {"song": \#(songs("genre"))}"#,
+            "getTopSongs": #""topSongs": {"song": \#(songs("top"))}"#,
+            "getRandomSongs": #""randomSongs": {"song": \#(songs("random"))}"#,
+            "getPlaylist": #""playlist": {"id": "p", "name": "P", "entry": \#(songs("pool"))}"#,
+            "getSong": #""song": {"id": "list", "title": "T", "coverArt": "cover-list"}"#,
+            "getScanStatus": #""scanStatus": {"count": 1}"#,
+            "search3": #""searchResult3": {"song": \#(songs("search"))}"#])
+        defer { stand.stop() }
+        let provider = stand.provider
+        func cover(_ id: String) -> String? { SubsonicSignInTests.value("id", in: provider.coverURL(forItemId: "sub:song:\(id)")) }
+        #expect(cover("album") == "album", "its own id while the server named none")
+
+        _ = try await provider.fetchItemDetail(itemId: "sub:album:a")
+        _ = try await provider.genreSongs(genre: "Jazz", offset: 0, size: 10)
+        provider.cacheSearchedArtist(MusicArtist(id: "ar", itemId: "sub:artist:ar", name: "Anna", albumCount: 1))
+        _ = await provider.topSongs(artistId: "ar", count: 5)
+        _ = await provider.shuffleLibrarySongItems(limit: 5)
+        _ = await provider.songItems(forItemId: "sub:playlist:p")
+        _ = try await provider.search(query: "t")
+        #expect(await provider.learnSongCovers(itemIds: ["sub:song:list"]))
+        for id in ["album", "genre", "top", "random", "pool", "search", "list"] { #expect(cover(id) == "cover-\(id)", "\(id)") }
+
+        stand.answer("search3", #""searchResult3": {"song": \#(songs("page"))}"#)
+        _ = try await provider.songPage(offset: 0, size: 50, sort: .nameAZ)
+        #expect(cover("page") == "cover-page", "the song list's page learned no cover")
+        _ = await provider.forgetSongCatalog(at: stand.server.url())
+    }
+
+    @Test("a pass asks each song once, at most sixty; the server's no is not asked again on this server, a refusal at the door is", .ownStores)
+    @MainActor
+    func aPassAsksWhatIsUnknown() async throws {
+        let stand = try await SubsonicStand.start()
+        defer { stand.stop() }
+        let provider = stand.provider
+        // A door before the server says nothing about the song.
+        stand.block("getSong")
+        #expect(await !provider.learnSongCovers(itemIds: ["sub:song:1", "sub:song:2"]))
+        #expect(stand.asked("getSong").count == 1, "the pass goes on after a failure that is no answer")
+        stand.block("getSong", false)
+        // The server knows no such song.
+        stand.refuse("getSong")
+        #expect(await !provider.learnSongCovers(itemIds: ["sub:song:1", "sub:song:1", "sub:song:2"]))
+        #expect(stand.asked("getSong").count == 3, "a song is asked once, and again after a refusal at the door")
+        #expect(await !provider.learnSongCovers(itemIds: ["sub:song:1", "sub:song:2"]))
+        #expect(stand.asked("getSong").count == 3, "a song without an answer is asked at every look")
+        // The settings name another server: what this one did not know says
+        // nothing about it.
+        AppStorageKeys.subsonicServerURLValue = "https://next.example"
+        #expect(await !provider.learnSongCovers(itemIds: ["sub:song:1"]))
+        #expect(stand.asked("getSong").count == 4, "the next server inherits the answers of this one")
+        #expect(await !provider.learnSongCovers(itemIds: (100..<180).map { "sub:song:\($0)" }))
+        #expect(stand.asked("getSong").count == 4 + SubsonicProvider.songCoverPassLimit)
     }
 
     /// A song the server did not answer for is skipped by the next passes

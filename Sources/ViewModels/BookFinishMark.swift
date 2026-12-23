@@ -69,7 +69,9 @@ enum BookFinishMark {
     @MainActor
     static func apply(_ entry: LibraryEntry, target: Bool, progress: BookProgress?,
                       provider: any AudioProvider, coordinator: PlayerCoordinator,
-                      libraryViewModel: LibraryViewModel?) async -> Outcome {
+                      libraryViewModel: LibraryViewModel?,
+                      history: ListenHistory = .shared, sync: SyncQueue = .shared,
+                      upNext: PlayQueue = .shared) async -> Outcome {
         let isCatalog = FreeCatalog.isCatalogId(entry.id)
         // The source says whether it writes a stand at all: a local file's
         // does not, and a mark sent there was gone at the next start.
@@ -122,27 +124,27 @@ enum BookFinishMark {
                     Logger.library.error("BOOK finish mark refused on send reason=\(FailureReason.of(error), privacy: .public)")
                     return Outcome(step: .refuse, reason: ErrorSentence.of(error))
                 }
-                guard await SyncQueue.shared.enqueue(itemId: entry.id, currentTime: currentTime,
-                                                     duration: duration, isFinished: target, after: error) else {
+                guard await sync.enqueue(itemId: entry.id, currentTime: currentTime,
+                                         duration: duration, isFinished: target, after: error) else {
                     return Outcome(step: .refuse, reason: ErrorSentence.of(error))
                 }
             }
             libraryViewModel?.noteLocalProgress(itemId: entry.id, currentTime: currentTime,
                                                 duration: duration, isFinished: target)
         case .queue(let currentTime, let duration):
-            await SyncQueue.shared.enqueue(itemId: entry.id, currentTime: currentTime,
-                                           duration: duration, isFinished: target)
+            await sync.enqueue(itemId: entry.id, currentTime: currentTime,
+                               duration: duration, isFinished: target)
             libraryViewModel?.noteLocalProgress(itemId: entry.id, currentTime: currentTime,
                                                 duration: duration, isFinished: target)
         case .refuse:
             return Outcome(step: step, reason: reason)
         }
         // Out of Up Next only once the mark is written or queued.
-        if target { PlayQueue.shared.markedPlayed(entry.id) }
+        if target { upNext.markedPlayed(entry.id) }
         // The listening history the same way: finished comes in, taken
         // back leaves the page until a newer hearing.
-        ListenHistory.shared.noteFinished(target, id: entry.id, title: entry.item.media?.metadata?.title ?? "",
-                                          subtitle: entry.item.media?.metadata?.authorName ?? "")
+        history.noteFinished(target, id: entry.id, title: entry.item.media?.metadata?.title ?? "",
+                             subtitle: entry.item.media?.metadata?.authorName ?? "")
         // The list shows the mark at once, from what it already holds and
         // without the network: a catalogue mark is read from the device, a
         // server mark was just noted. The server's own answer follows when

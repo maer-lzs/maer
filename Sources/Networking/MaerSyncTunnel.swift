@@ -78,7 +78,7 @@ actor MaerSyncTunnel {
     private let canKEM: Bool
 
     init(base: URL, wire: @escaping MaerSyncWire = MaerSyncWires.guarded,
-         pinAdding: @escaping @Sendable (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) },
+         pinAdding: @escaping @Sendable (CFDictionary) -> OSStatus = { KeychainCalls.current.add($0) },
          canKEM: Bool = MaerSyncHandshakeForm.deviceCanKEM) {
         self.base = base
         self.wire = wire
@@ -92,7 +92,7 @@ actor MaerSyncTunnel {
     /// line of its own: a stream of announcements interleaved with the
     /// replies of a request session would race its counter.
     static func handshake(at base: URL, wire: MaerSyncWire,
-                          pinAdding: (CFDictionary) -> OSStatus = { SecItemAdd($0, nil) },
+                          pinAdding: (CFDictionary) -> OSStatus = { KeychainCalls.current.add($0) },
                           canKEM: Bool = MaerSyncHandshakeForm.deviceCanKEM) async throws -> MaerSyncLine {
         let (keyBytes, keyResponse) = try await wire(URLRequest(url: MaerSyncPaths.key(base)))
         guard let keyResponse else { throw MaerSyncFailure.unreadable }

@@ -36,6 +36,12 @@ nonisolated enum SideColumnStyle {
     static func scheme(page: ColorScheme?, system: ColorScheme) -> ColorScheme {
         page ?? system
     }
+
+    /// Only the visible tab's page is heard: a hidden tab keeps its pages
+    /// mounted, and their brightness is none of the column's.
+    static func asked(_ page: ColorScheme?, visible: Bool) -> ColorScheme? {
+        visible ? page : nil
+    }
 }
 
 /// What a page under the side column asks of the column's brightness;
@@ -51,6 +57,24 @@ extension View {
     /// The page stands on a ground of this brightness under the side column.
     func sideColumnScheme(_ scheme: ColorScheme?) -> some View {
         preference(key: SideColumnSchemeKey.self, value: scheme)
+    }
+
+    /// A page that is dark in either appearance: the side column beside it
+    /// turns dark as well while this page is the top one. A page pushed over
+    /// it stands light, and its own brightness reaches the column.
+    func darkPageBesideSideColumn() -> some View {
+        modifier(DarkPageBesideSideColumn())
+    }
+}
+
+private struct DarkPageBesideSideColumn: ViewModifier {
+    @State private var isTopPage = false
+
+    func body(content: Content) -> some View {
+        content
+            .sideColumnScheme(isTopPage ? .dark : nil)
+            .onAppear { isTopPage = true }
+            .onDisappear { isTopPage = false }
     }
 }
 

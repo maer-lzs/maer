@@ -7,13 +7,13 @@
 import Testing
 import Foundation
 import Synchronization
-import OSLog
 @testable import Maer
 
 /// The rows of the free catalogues built from the index of a Mär Sync
 /// service: ordered by the popularity step of the source, cut by the same
 /// rotation as before, asked at the one place every archive.org row goes
 /// through; without an index the source is asked as before.
+@Suite(.ownCatalog)
 struct CatalogIndexShelfTests {
     nonisolated static func json(_ id: String, step: Int? = nil, language: String? = nil, shelves: [String] = [],
                                  licence: String? = nil, year: Int? = nil, extra: [String: Any] = [:]) -> Data {
@@ -193,10 +193,7 @@ struct CatalogIndexShelfTests {
         let reader = CatalogIndexShelfReader(read: { _ in (version: 1, rows: [Data("{kaputt".utf8), Self.json("lva:net-a", step: 1)]) })
         let answer = await reader.answer(query: ArchiveMusicCatalog.netlabels.query, rows: 12, page: 1)
         #expect(answer?.docs.compactMap(\.identifier) == ["net-a"])
-        let logStore = try OSLogStore(scope: .currentProcessIdentifier)
-        let lines = try logStore.getEntries(at: logStore.position(date: since)).compactMap { $0 as? OSLogEntryLog }
-            .filter { $0.subsystem == AppLogSubsystem.value && $0.category == "library" }
-            .map(\.composedMessage).filter { $0.hasPrefix("CATALOG index netlabel row passed over") }
+        let lines = try AppLogLines.library(since: since, prefix: "CATALOG index netlabel row passed over")
         #expect(lines.count == 1 && lines.first?.contains("reason=") == true, "the line: \(lines)")
     }
 
@@ -210,23 +207,24 @@ struct CatalogIndexShelfTests {
         #expect(await shelves.answer(query: ArchiveMusicCatalog.classical.query, rows: 12, page: 1) == nil)
     }
 
-    @Test("Fence: the archive.org question asks the index first, only for the popularity order", .needsTheSources)
-    func fence() throws {
-        let text = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/FreeCatalogClients.swift"), encoding: .utf8))
-        let start = try #require(text.range(of: "static func popularWithTotal("))
-        let body = text[start.upperBound...].prefix(700)
-        let asked = try #require(body.range(of: "await index.answer(query: query, rows: rows, page: page)"))
-        let built = try #require(body.range(of: "URLComponents(string:"))
-        #expect(asked.lowerBound < built.lowerBound)
-        #expect(body.contains("sort == ArchiveOrgClient.popularitySort"))
-    }
-
-    @Test("the contract is the text with the rule and the popularity step", .needsTheSources)
-    func contract() throws {
-        let text = try String(contentsOf: SourceTree.root.appendingPathComponent("docs/maer-sync-contract.md"), encoding: .utf8)
-        #expect(text.contains("`beliebt_stufe`"))
-        #expect(text.contains("## Always backwards compatible"))
-        #expect(try SyncContractFenceTests.contractDigest(in: SourceTree.root).hasPrefix("c191aa464391"))
+    /// The index holds one order only, the popularity. The page asking for
+    /// another order is left before it begins, so the question that would
+    /// go to archive.org ends by itself and no network is asked.
+    @Test("a question in another order than the popularity goes past the index")
+    @MainActor func fence() async throws {
+        let reads = Reads([Self.json("lva:net-a", step: 1)])
+        let reader = CatalogIndexShelfReader(read: reads.read)
+        let query = ArchiveMusicCatalog.netlabels.query
+        let random = Task { try await ArchiveOrgClient.popularWithTotal(query: query, rows: 12, page: 1, sort: "random", index: reader).docs.count }
+        random.cancel()
+        let left = await random.result
+        #expect(throws: (any Error).self, "the index answered a random order") { try left.get() }
+        #expect(reads.count.withLock { $0 } == 0, "the index was asked for a random order")
+        // The precondition: in its own order the same reader answers, also
+        // for a page that left.
+        let popular = Task { try await ArchiveOrgClient.popularWithTotal(query: query, rows: 12, page: 1, index: reader).docs.count }
+        popular.cancel()
+        #expect(try await popular.value == 1)
     }
 }
 #endif

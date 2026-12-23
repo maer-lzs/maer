@@ -10,6 +10,10 @@ import SwiftUI
 struct ListenAgainTile: Equatable {
     let id: String
     let momentMs: Double
+
+    /// Takes the tile out of the row until a newer moment.
+    @MainActor
+    func remove() { ContinueHiddenStore.hide(id: id, lastUpdate: momentMs) }
 }
 
 extension EnvironmentValues {
@@ -37,7 +41,7 @@ struct ListenAgainRemoveButton: View {
     var body: some View {
         if let tile {
             Button(role: .destructive) {
-                ContinueHiddenStore.hide(id: tile.id, lastUpdate: tile.momentMs)
+                tile.remove()
             } label: { Label("Remove from Listen Again", systemImage: "minus.circle") }
             .accessibilityIdentifier("remove-from-listen-again")
         }

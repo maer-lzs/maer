@@ -70,40 +70,37 @@ struct GPodderAddressTests {
         #expect(GPodderError.colonInUserName.errorDescription?.isEmpty == false)
     }
 
-    /// Every value interpolated into a request path goes through `segment`,
-    /// counted per path, so one raw value among segmented ones is seen.
-    @Test("every value inserted into a request path goes through segment", .needsTheSources)
-    func everyPathValueIsASegment() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/GPodderClient.swift"), encoding: .utf8))
-        let raw = Self.rawPathValues(in: code)
-        #expect(Self.pathValues(in: code) >= 6, "the fence read the paths")
-        #expect(raw.isEmpty, "a value goes into a path without segment: \(raw)")
-        // Calibration: a raw value beside a segmented one counts.
-        #expect(Self.rawPathValues(in: #"request("api/2/x/\(Self.segment(a))/\(b).json")"#) == [#"\(b)"#])
-    }
-
-    /// The interpolations in `"api/2/` path literals.
-    nonisolated static func pathValues(in code: String) -> Int {
-        code.split(separator: "\n").filter { $0.contains("\"api/2/") }
-            .map { $0.components(separatedBy: "\\(").count - 1 }.reduce(0, +)
-    }
-
-    /// The interpolations in path literals that are not `\(Self.segment(`.
-    nonisolated static func rawPathValues(in code: String) -> [String] {
-        code.split(separator: "\n").filter { $0.contains("\"api/2/") }.flatMap { line in
-            line.matches(of: #/\\\((?!Self\.segment\()[^)]*\)/#).map { String($0.output) }
+    /// Every request the client can send, against a server: the name and the
+    /// device stand in each address encoded once, as one segment each.
+    @Test("every request names the person and the device encoded once, whatever the names carry", .ownStores)
+    @MainActor
+    func everyRequestEncodesItsNamesOnce() async throws {
+        let server = try await LoopbackServer.start { request in
+            if request.method == "GET", request.path.contains("/episodes/") {
+                return .answer(.json(#"{"actions": [], "timestamp": 1}"#))
+            }
+            return .answer(.json(request.method == "GET" ? "[]" : "{}"))
         }
-    }
-
-    /// The class, asked of the source: an encoded segment never passes
-    /// `appendingPathComponent`, which encodes every `%` again.
-    @Test("the gpodder client never builds its addresses through appendingPathComponent", .needsTheSources)
-    func noSecondEncoding() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/GPodderClient.swift"), encoding: .utf8))
-        #expect(code.contains("Self.segment("), "the fence read the client")
-        #expect(!code.contains("appendingPathComponent("), "an encoded segment goes through appendingPathComponent")
+        defer { server.stop() }
+        let client = GPodderClient(config: GPodderConfig(baseURL: server.url(), username: "a/b ä 50%",
+                                                         password: Secret("p"), deviceId: "mein/iPhone 1%"))
+        try await client.registerDevice(caption: "c")
+        _ = try await client.devices()
+        try await client.login()
+        _ = try await client.subscriptions()
+        try await client.uploadSubscriptions(add: ["https://feeds.example/a.xml"], remove: [])
+        _ = try await client.episodeActions(since: 0)
+        _ = try await client.uploadEpisodeActions([["action": "play"]])
+        let person = "a%2Fb%20%C3%A4%2050%25", device = "mein%2FiPhone%201%25"
+        #expect(server.requests.map { "\($0.method) \($0.target)" } == [
+            "POST /api/2/devices/\(person)/\(device).json",
+            "GET /api/2/devices/\(person).json",
+            "POST /api/2/auth/\(person)/login.json",
+            "GET /api/2/subscriptions/\(person)/\(device).json",
+            "POST /api/2/subscriptions/\(person)/\(device).json",
+            "GET /api/2/episodes/\(person).json?since=0",
+            "POST /api/2/episodes/\(person).json",
+        ])
     }
 }
 #endif

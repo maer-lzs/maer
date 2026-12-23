@@ -30,12 +30,6 @@ struct MaerSyncAddressTravelTests {
         UserDefaults().removePersistentDomain(forName: suite)
     }
 
-    private func sourceText(_ relative: String) throws -> String {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-        return try String(contentsOf: root.appendingPathComponent(relative), encoding: .utf8)
-    }
-
     private var blob: (UserChoiceFakeCloud) -> [String: Any] {
         { $0.storage[UserChoiceCloudSync.blobKey] as? [String: Any] ?? [:] }
     }
@@ -94,23 +88,26 @@ struct MaerSyncAddressTravelTests {
                 "der Eintrag bleibt fuer Geraete liegen, die ihn kennen")
     }
 
-    @Test("The sign-in remembers the address, the field offers it", .needsTheSources)
-    func wiring() throws {
-        let anmeldung = try sourceText("Sources/Networking/MaerSyncSignIn.swift")
-        let store = try #require(anmeldung.range(of: "static func store(_ access: MaerSyncAccess"))
-        // The body to the end of the function, so a longer signature or body
-        // keeps what is checked below inside.
-        let end = try #require(anmeldung[store.upperBound...].range(of: "\n    }\n"))
-        let body = String(anmeldung[store.upperBound..<end.lowerBound])
-        #expect(body.contains("rememberAddress(access)"), "store merkt die Adresse nicht")
-        // After the runners followed, so a change of account puts the
-        // address into the new account's register, not into the resting one.
-        let followed = try #require(body.range(of: "AccessFollowers.followAll(by: \"sign-in\")"))
-        #expect(body[followed.upperBound...].contains("rememberAddress(access)"),
-                "store merkt die Adresse, bevor die Laeufer folgen")
-        #expect(anmeldung.contains("KnownServers.remember(access.baseURL.absoluteString, service: .maerSync"))
-        let seite = try sourceText("Sources/Views/MaerSyncSettingsView.swift")
-        #expect(seite.contains("id: \"maer-sync-url\",\n                                          service: .maerSync)"))
+    /// A runner that writes down whether the address stood already when it
+    /// was asked to follow.
+    private final class Watcher: AccessFollower {
+        let followerName = "address-witness"
+        var stoodWhenAsked: [Bool] = []
+        func followAccess(signedIn: Bool, identityChanged: Bool, by caller: String) {
+            stoodWhenAsked.append(!KnownServers.suggestions(for: .maerSync, defaults: AppStorageKeys.store).isEmpty)
+        }
+    }
+
+    /// After the runners followed, so a change of account puts the address
+    /// into the new account's register, not into the resting one.
+    @Test("a sign-in remembers its address, after the runners followed the account", .ownStores)
+    func theSignInRemembersTheAddress() {
+        let watcher = AccessFollowers.enrolled(Watcher())
+        defer { MaerSyncSignOutReadBackTests.sessionReadsTheAppAgain() }
+        MaerSyncSignIn.store(MaerSyncAccess(baseURL: URL(string: "https://sync.example.test")!, token: "token-of-a"), owner: "probe")
+        #expect(watcher.stoodWhenAsked == [false], "the address stood before the runners followed: \(watcher.stoodWhenAsked)")
+        #expect(KnownServers.suggestions(for: .maerSync, defaults: AppStorageKeys.store).map(\.url) == ["https://sync.example.test"])
+        withExtendedLifetime(watcher) {}
     }
 }
 #endif

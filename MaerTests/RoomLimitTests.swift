@@ -114,33 +114,5 @@ struct RoomLimitTests {
         #expect(carrier.held().lists["l1"]?.name == "Mix", "a fitting snapshot lands")
         #expect(refusals.count == 1)
     }
-
-    /// Every carrier on the key-value store reckons before it writes; the
-    /// claim alone does not, counted here with its reason.
-    static let unreckonedWrites: [String: (count: Int, reason: String)] = [
-        "ClaimCarrier.swift": (1, "a claim of a few hundred bytes every ten seconds; reckoning the whole store each beat costs more than the claim, and the store's refusal reaches CloudQuotaWatch.note"),
-    ]
-
-    @Test("every writer to the key store reckons the ceiling beforehand; the exception is counted, with a reason", .needsTheSources)
-    func everyKeyValueWriterReckonsFirst() {
-        var counts: [String: Int] = [:]
-        var reckoningFiles = 0
-        for url in SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources")) where url.pathExtension == "swift" {
-            guard let text = try? SourceTree.text(url) else {
-                Issue.record("unreadable: \(SourceTree.relativePath(of: url))")
-                continue
-            }
-            let code = SyncContractFenceTests.stripped(text)
-            guard code.contains("any UserChoiceCloudStore") else { continue }
-            let writes = ["store.set(", "cloud.set("].map { code.components(separatedBy: $0).count - 1 }.reduce(0, +)
-            let reckonings = ["RoomLimit.reckon(", "RoomLimit.refusal("].map { code.components(separatedBy: $0).count - 1 }.reduce(0, +)
-            if reckonings > 0 { reckoningFiles += 1 }
-            if writes > 0 && reckonings == 0 { counts[url.lastPathComponent] = writes }
-        }
-        #expect(reckoningFiles >= 4, "the precondition: the walk found the carriers that reckon")
-        #expect(StockDrift.findings(counts: counts, stock: Self.unreckonedWrites.mapValues(\.count)) == [],
-                "a key-value writer writes without a reckoning, or a stock above the count")
-        #expect(Self.unreckonedWrites.values.allSatisfy { !$0.reason.isEmpty })
-    }
 }
 #endif

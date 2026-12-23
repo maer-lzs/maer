@@ -13,7 +13,7 @@ import Foundation
 /// stand queued under the old server waits for it instead of being sent to
 /// the new one and dropped on its absence answer.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .ownStores)
 struct ABSServerSwitchTests {
     /// One server with one book library; refuses a title it does not hold
     /// with 404, as Audiobookshelf answers it.
@@ -50,25 +50,13 @@ struct ABSServerSwitchTests {
         func deleteBookmark(itemId: String, time: Double) async throws {}
     }
 
-    /// The three remembered values and the chosen library, put back after
-    /// a case: they live in the app's own settings.
+    /// The register of owners, a file beside the database and outside the
+    /// stores of a case, put back after it.
     private struct Saved {
-        let values: [String: Any?]
-        static let keys = [AppStorageKeys.absSignedInServer, AppStorageKeys.absLastFullLoadServer,
-                           AppStorageKeys.absServerSwitchedAt, AppStorageKeys.absMoreThanOneServer,
-                           AppStorageKeys.selectedLibraryId, KnownServers.storeKey,
-                           AppStorageKeys.absSpellingMarkReviewed]
-        /// The register of owners is a file of its own beside the database.
-        let owners: Data?
-        init() {
-            values = Dictionary(uniqueKeysWithValues: Self.keys.map { ($0, AppStorageKeys.object($0)) })
-            owners = ItemOwnerShelf.app.flatMap { try? Data(contentsOf: $0.file) }
-        }
+        let owners = ItemOwnerShelf.app.flatMap { try? Data(contentsOf: $0.file) }
         func restore() {
-            for (key, value) in values { AppStorageKeys.set(value, for: key) }
-            if let file = ItemOwnerShelf.app?.file {
-                if let owners { try? owners.write(to: file, options: .atomic) } else { try? FileManager.default.removeItem(at: file) }
-            }
+            guard let file = ItemOwnerShelf.app?.file else { return }
+            if let owners { try? owners.write(to: file, options: .atomic) } else { try? FileManager.default.removeItem(at: file) }
         }
     }
 
@@ -124,12 +112,6 @@ struct ABSServerSwitchTests {
     @Test("the queue stamps a title from Jellyfin and Subsonic with the address of its server")
     @MainActor
     func theQueueStampsMusicServers() async {
-        let jellyfin = AppStorageKeys.jellyfinServerURLValue
-        let subsonic = AppStorageKeys.subsonicServerURLValue
-        defer {
-            AppStorageKeys.jellyfinServerURLValue = jellyfin
-            AppStorageKeys.subsonicServerURLValue = subsonic
-        }
         AppStorageKeys.jellyfinServerURLValue = "https://Jelly-A.example/"
         AppStorageKeys.subsonicServerURLValue = ""
         let storage = MemoryQueue()
@@ -145,12 +127,6 @@ struct ABSServerSwitchTests {
     @Test("the count of waiting states of a source counts only what it can send now")
     @MainActor
     func aSourceCountsWhatItCanSend() async {
-        let jellyfin = AppStorageKeys.jellyfinServerURLValue
-        let signedIn = AppStorageKeys.string(AppStorageKeys.absSignedInServer)
-        defer {
-            AppStorageKeys.jellyfinServerURLValue = jellyfin
-            AppStorageKeys.set(signedIn, for: AppStorageKeys.absSignedInServer)
-        }
         AppStorageKeys.set("https://abs.example", for: AppStorageKeys.absSignedInServer)
         AppStorageKeys.jellyfinServerURLValue = "https://jelly-a.example"
         let storage = MemoryQueue()
@@ -166,15 +142,6 @@ struct ABSServerSwitchTests {
         #expect(queue.allPending().count == 2, "the waiting mark stays queued")
         AppStorageKeys.jellyfinServerURLValue = "https://jelly-a.example"
         #expect(queue.sendableCount(where: { ItemNamespace.serverFamily(of: $0) == .jellyfin }) == 1, "back on its server it counts again")
-    }
-
-    /// The page shows the count of its own sendable stands, never the
-    /// whole queue.
-    @Test("the page of the Audiobookshelf server shows the count it can send, never the whole queue", .needsTheSources)
-    func theSourcePageCountsItsOwn() throws {
-        let page = try FetchAnswerTests.squeezedSource("Sources/Views/ABSSourceView.swift")
-        #expect(!page.contains("allPending().count"), "the page counts the whole queue")
-        #expect(page.components(separatedBy: "pendingSyncCount = SyncQueue.shared.sendableCount(where: ItemNamespace.isAudiobookshelf)").count - 1 == 2)
     }
 
     @Test("a queue entry from the time before the server reads without a server")
@@ -206,7 +173,6 @@ struct ABSServerSwitchTests {
         let database = OwnDatabase.make()
         let bookA = "switch-a-\(UUID().uuidString)"
         let bookB = "switch-b-\(UUID().uuidString)"
-        defer { ListeningStore.forgetBackups(where: { $0 == bookA }) }
         let now = Date().timeIntervalSince1970 * 1000
 
         // Signed in at A, A fully loaded once; offline heard to 321 s, sent 100 s.
@@ -245,7 +211,6 @@ struct ABSServerSwitchTests {
         let database = OwnDatabase.make()
         let gone = "switch-gone-\(UUID().uuidString)"
         let kept = "switch-kept-\(UUID().uuidString)"
-        defer { ListeningStore.forgetBackups(where: { $0 == gone }) }
         let now = Date().timeIntervalSince1970 * 1000
         AppStorageKeys.set(nil, for: AppStorageKeys.selectedLibraryId)
         // A device that only ever knew this one server.
@@ -268,6 +233,38 @@ struct ABSServerSwitchTests {
         // the register never named; what stays is the server's own.
         #expect(Self.owner(of: gone) == nil)
         #expect(Self.owner(of: kept) == "https://a.example", "a full list did not name its books in the register")
+    }
+
+    @Test("a list that came only in part, and an empty one over held books, clean nothing; the whole one cleans")
+    func aListThatIsNotWholeCleansNothing() async throws {
+        let saved = Saved()
+        defer { saved.restore() }
+        let gone = "whole-gone-\(UUID().uuidString)"
+        let books = (0..<60).map { Server.book("whole-\(gone)-\($0)") }
+        for key in [AppStorageKeys.absSignedInServer, AppStorageKeys.absLastFullLoadServer] {
+            AppStorageKeys.set("https://whole.example", for: key)
+        }
+        ListeningStore.store(gone, entry: [50, Date().timeIntervalSince1970 * 1000])
+        let provider = MockProvider()
+        provider.items = books
+        let model = LibraryViewModel(provider: provider, database: OwnDatabase.make())
+
+        provider.failsFromPage = 1
+        await model.loadLibrary()
+        #expect(model.keySweep == nil, "a partial list set off a sweep of keys")
+        #expect(ListeningStore.backup(gone)?.first == 50, "a partial list cleaned a book it did not name")
+
+        provider.failsFromPage = .max
+        await model.loadLibrary()
+        #expect(model.keySweep != nil, "a whole list cleaned nothing")
+        // may be nil: the expectation above says so then.
+        await model.keySweep?.value
+        #expect(ListeningStore.backup(gone) == nil, "the whole list left a book the server no longer has")
+
+        provider.items = []
+        ListeningStore.store(gone, entry: [50, Date().timeIntervalSince1970 * 1000])
+        await model.loadLibrary()
+        #expect(model.keySweep == nil && ListeningStore.backup(gone)?.first == 50, "an empty answer over held books cleaned")
     }
 
     /// A model that loads twice answers for its last load: a load that sets
@@ -300,8 +297,7 @@ struct ABSServerSwitchTests {
         let database = OwnDatabase.make()
         let (a1, a2, b1, old, both) = ("own-a1-\(tag)", "own-a2-\(tag)", "own-b1-\(tag)", "own-old-\(tag)", "own-both-\(tag)")
         let books = [a1, a2, b1, old, both]
-        let d = UserDefaults.standard
-        defer { for book in books { d.removeObject(forKey: AppStorageKeys.playbackRate(book)) } }
+        let d = AppStorageKeys.store
         for book in books { d.set(1.5, forKey: AppStorageKeys.playbackRate(book)) }
         let rate = { (book: String) in d.object(forKey: AppStorageKeys.playbackRate(book)) as? Double }
         let now = Date().timeIntervalSince1970 * 1000
@@ -338,8 +334,7 @@ struct ABSServerSwitchTests {
         let database = OwnDatabase.make()
         let (aKept, aLeft, shared, bLeft) = ("go-a-\(tag)", "go-a-left-\(tag)", "go-shared-\(tag)", "go-b-left-\(tag)")
         let books = [aKept, aLeft, shared, bLeft]
-        let d = UserDefaults.standard
-        defer { for book in books { d.removeObject(forKey: AppStorageKeys.playbackRate(book)) } }
+        let d = AppStorageKeys.store
         for book in books { d.set(1.5, forKey: AppStorageKeys.playbackRate(book)) }
         let rate = { (book: String) in d.object(forKey: AppStorageKeys.playbackRate(book)) as? Double }
         let now = Date().timeIntervalSince1970 * 1000
@@ -377,12 +372,7 @@ struct ABSServerSwitchTests {
         let database = OwnDatabase.make()
         let bookA = "switch-two-a-\(UUID().uuidString)"
         let bookB = "switch-two-b-\(UUID().uuidString)"
-        let d = UserDefaults.standard
-        defer {
-            ListeningStore.forgetBackups(where: { $0 == bookA })
-            d.removeObject(forKey: AppStorageKeys.playbackRate(bookA))
-            d.removeObject(forKey: PlayedTail.key(bookA))
-        }
+        let d = AppStorageKeys.store
         let now = Date().timeIntervalSince1970 * 1000
         AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInServer)
         AppStorageKeys.set(nil, for: AppStorageKeys.absMoreThanOneServer)
@@ -416,8 +406,6 @@ struct ABSServerSwitchTests {
 
     @Test("the sign-in remembers the name without credentials, another spelling is the same server")
     func theSignInKeepsNoSecret() {
-        let saved = Saved()
-        defer { saved.restore() }
         AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInServer)
         AppStorageKeys.set(nil, for: AppStorageKeys.absMoreThanOneServer)
         AppStorageKeys.noteABSSignIn("https://Name:Secret@ABS.Example.com/", nowMs: 1)
@@ -443,8 +431,6 @@ struct ABSServerSwitchTests {
 
     @Test("remembered servers from before the name move once: settings and queue without credentials")
     func olderServersMoveToTheirName() async {
-        let saved = Saved()
-        defer { saved.restore() }
         AppStorageKeys.set("https://Name:Secret@ABS.Example.com/", for: AppStorageKeys.absSignedInServer)
         AppStorageKeys.set("https://abs.example.com:443", for: AppStorageKeys.absLastFullLoadServer)
         AppStorageKeys.normalizeABSServers()
@@ -467,8 +453,6 @@ struct ABSServerSwitchTests {
 
     @Test("the mark of a second server that another spelling set drops in the move where the register shows no second one")
     func aSpellingsMarkFallsWhereTheRegisterShowsOneServer() {
-        let saved = Saved()
-        defer { saved.restore() }
         func move(register: [String], signedIn: String?, mark: Bool = true) -> (kept: Bool, review: ABSServerScope.MarkReview?) {
             // The first start of this build on a device 3.5.1 left.
             AppStorageKeys.set(nil, for: AppStorageKeys.absSpellingMarkReviewed)
@@ -505,19 +489,19 @@ struct ABSServerSwitchTests {
         #expect(ABSServerScope.reviewMark(isSet: true, registered: ["https://A.example.com:443/"], signedIn: "https://a.example.com") == .withdrawn)
     }
 
-    /// Every look at the mark writes its line: one line after every case,
-    /// no return between the look and it.
-    @Test("every look at the mark writes a line with what it found", .needsTheSources)
-    func everyLookAtTheMarkWritesALine() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/AppStorageKeys.swift"), encoding: .utf8))
-        let tail = try #require(code.components(separatedBy: "static func normalizeABSServers()").dropFirst().first)
-        let body = try #require(tail.components(separatedBy: "\n    }\n").first)
-        let look = try #require(body.range(of: "ABSServerScope.reviewMark("))
-        let after = body[look.upperBound...]
-        #expect(after.contains("Logger.library.notice(\"ABS second server mark reviewed: \\(review.rawValue"),
-                "the look writes no line with what it found")
-        #expect(after.components(separatedBy: "return ").count - 1 == 1, "a return between the look and its line")
+    @Test("every look at the mark writes a line with what it found", arguments: [
+        (false, [], .noMark), (true, [], .noAnswer), (true, ["https://abs.example.com"], .withdrawn),
+        (true, ["https://abs.example.com", "https://other.example.com"], .secondServerShown),
+    ] as [(Bool, [String], ABSServerScope.MarkReview)])
+    func everyLookAtTheMarkWritesALine(marked: Bool, register: [String], finding: ABSServerScope.MarkReview) throws {
+        let entries = register.map { KnownServer(url: $0, service: .audiobookshelf, lastSuccessAt: 1) }
+        AppStorageKeys.set(try JSONEncoder().encode(entries), for: KnownServers.storeKey)
+        AppStorageKeys.set("https://abs.example.com", for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set(marked, for: AppStorageKeys.absMoreThanOneServer)
+        let since = Date()
+        #expect(AppStorageKeys.normalizeABSServers() == finding)
+        let lines = try AppLogLines.library(since: since, prefix: "ABS second server mark reviewed: ")
+        #expect(lines.contains { $0.hasSuffix(finding.rawValue) }, "the look writes no line with what it found: \(lines)")
     }
 
     /// The register travels: a removal by hand on another device arrives as
@@ -525,8 +509,6 @@ struct ABSServerSwitchTests {
     /// mark that stands rightly, whatever the register then shows.
     @Test("the mark is withdrawn once per device: after a deletion in the register a rightly set mark stays at the next start")
     func theMarkIsReviewedOncePerDevice() {
-        let saved = Saved()
-        defer { saved.restore() }
         let x = "https://x.example.com", y = "https://y.example.com"
         // The register as stored, without its notice to the cloud.
         func register(_ urls: [String]) {

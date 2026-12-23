@@ -63,6 +63,21 @@ enum PinchflatClient {
         return kept
     }
 
+    /// Asks with what was typed first, a field left empty with what this
+    /// host already keeps: nothing is stored before the server answered with
+    /// a channel list. Returns what `setServer` returns; a server that did
+    /// not answer so throws. The password asked with is `password`; the one
+    /// stored is what `passwordToStore` gives after the answer.
+    static func signIn(url: URL, typedToken: String, typedUser: String, password: String,
+                       passwordToStore: () -> String) async throws -> Bool {
+        let host = url.host ?? ""
+        let token = typedToken.isEmpty ? routeToken(host: host) : typedToken
+        let login = typedUser.isEmpty ? credentials(host: host)
+                                      : (user: typedUser, password: password)
+        _ = try await fetchFeedURLs(base: url, token: token, login: login)
+        return setServer(url: url, routeToken: typedToken, user: typedUser, password: passwordToStore())
+    }
+
     /// The keys a sign-in at `url` lives under, for the sentence of a write
     /// that failed.
     static func signInKeys(for url: URL) -> [String] {

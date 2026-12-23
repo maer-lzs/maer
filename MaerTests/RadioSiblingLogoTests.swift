@@ -204,25 +204,6 @@ import Foundation
         }
     }
 
-    @Test("Fence: every surface that holds the station hands its stream to the logo chain", .needsTheSources)
-    @MainActor func everySurfaceHandsTheStream() throws {
-        let components = try FetchAnswerTests.squeezedSource("Sources/Views/Radio/RadioComponents.swift")
-        #expect(components.components(separatedBy: "homepage: station.homepage, stream: station.streamURL").count - 1 == 4,
-                "a surface of the components gives the chain no stream")
-        #expect(!components.contains("homepage: station.homepage)"), "a surface gives the chain no stream")
-        let detail = try FetchAnswerTests.squeezedSource("Sources/Views/Radio/RadioStationDetailView.swift")
-        #expect(detail.contains("homepage: station.homepage, stream: station.streamURL"))
-        for file in ["Sources/Views/Radio/RadioView.swift", "Sources/Views/Radio/RadioGenreView.swift"] {
-            let text = try FetchAnswerTests.squeezedSource(file)
-            #expect(text.contains("homepage: $0.homepage, stream: Optional($0.streamURL))"), "\(file) warms without the stream")
-        }
-        let artwork = try FetchAnswerTests.squeezedSource("Sources/Views/Radio/RadioArtwork.swift")
-        #expect(artwork.contains("chainAddress(name: name, homepage: homepage, stream: stream, known: known)")
-                && artwork.contains("homepage: address.homepage, stream: address.stream)"),
-                "the chain is not asked with the addresses the rule gives")
-        #expect(artwork.contains("name: name, homepage: homepage, stream: stream)"), "the tile gives the chain no stream")
-    }
-
     /// The player, the mini player, drive mode and a search result hold a
     /// name only; the station the provider knows gives what they lack, so
     /// their chain runs with the addresses the tile would run with.

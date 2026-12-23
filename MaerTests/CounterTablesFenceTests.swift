@@ -50,23 +50,5 @@ struct CounterTablesFenceTests {
         #expect(Set(Self.kinds.keys).subtracting(tables).isEmpty,
                 "a sort without a table: \(Set(Self.kinds.keys).subtracting(tables).sorted())")
     }
-
-    @Test("every summing table is written only behind the read lock", .needsTheSources)
-    func summingTablesHoldTheLock() {
-        let summed = KeyedRowStore<Int>.Table.allCases.filter { Self.kinds[$0.rawValue]?.kind == .summed }
-        #expect(!summed.isEmpty, "the fence knows no summing table")
-        let files = ProjectFileIntegrityTests.sourceTexts()
-        for table in summed {
-            let openers = files.filter { SyncContractFenceTests.stripped($0.text).contains("table: .\(table)") }
-            #expect(!openers.isEmpty, "nobody opens \(table), the fence measures nothing")
-            for file in openers {
-                // The call, not the declaration: `func rowsReadForWrite()`
-                // carries the same words and asks nothing.
-                let code = SyncContractFenceTests.stripped(file.text)
-                #expect(code.contains("await rowsReadForWrite()") || code.contains("await self.rowsReadForWrite()"),
-                        "\(file.name) opens the summing table \(table) without asking the write lock")
-            }
-        }
-    }
 }
 #endif

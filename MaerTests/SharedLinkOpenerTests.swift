@@ -121,14 +121,22 @@ struct SharedLinkOpenerTests {
         #expect(SharedLinkOpener.target(of: .refused(reason: "form")) == nil)
     }
 
-    @Test("Fence: a link shows and starts no playback", .needsTheSources)
-    func aLinkNeverStartsPlayback() throws {
-        let file = SourceTree.root.appendingPathComponent("Sources/ViewModels/SharedLinkOpener.swift")
-        let code = SyncContractFenceTests.stripped(try SourceTree.text(file))
-        #expect(code.contains("PlayerSourceRouter.shared.open(target)"), "the precondition: the opener navigates")
-        let playing = ["playerCoordinator", "PlayerCoordinator", "PlayerViewModel", ".play(", "playItem", "startPlayback"]
-            .filter { code.contains($0) }
-        #expect(playing.isEmpty, "the opener starts playback: \(playing)")
+    @Test("the app's own open hands the router one page per link and leaves the player as it was; a link that opens nothing says its sentence")
+    func aLinkShowsAndNeverPlays() async throws {
+        let player = AppSession.shared.playerCoordinator
+        let before = player.viewModel, item = player.activeItem?.id
+        var pages: [String] = [], said: [String] = []
+        // Everything known here, so the open reads nothing over the network.
+        let opener = SharedLinkOpener.live(knows: { _ in true })
+        let links = [try link(.episode(feedURL: Self.feed, guid: "g", .init(audioURL: "https://cdn.example.org/a.mp3"))),
+                     try link(.show(feedURL: Self.feed, .init())), try #require(URL(string: "https://maer.fm/l/#2?k=s&f=x"))]
+        for url in links {
+            await opener.open(url, through: { pages.append($0.logged) }, refuse: { said.append($0) })
+        }
+        let episode = SharedLink.episodeId(feedURL: Self.feed, guid: "g")
+        #expect(pages == [PlayerSourceTarget.podcastEpisode(itemId: episode).logged, PlayerSourceTarget.podcastShow(feedURL: Self.feed).logged])
+        #expect(said == [SharedLinkOpener.refusal])
+        #expect(player.viewModel === before && player.activeItem?.id == item && !player.isLoading, "a link touched the player")
     }
 
     @Test("A hand-built link around an address with access opens nothing, per kind, without asking")

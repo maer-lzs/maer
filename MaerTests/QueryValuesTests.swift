@@ -29,11 +29,9 @@ struct QueryValuesTests {
         #expect(comps.url?.query == nil)
     }
 
-    @Test("Subsonic: username and search with a plus go out as %2B, and a Wikidata search term likewise")
+    @Test("Subsonic: username and search with a plus go out as %2B, and a Wikidata search term likewise", .ownStores)
     func subsonicAndWikidataCarryThePlusEncoded() throws {
-        let server = "plus-\(UUID().uuidString.lowercased()).test"
-        defer { AppStorageKeys.set(nil, for: "subsonicSignIn.\(server)/sub") }
-        let client = try #require(SubsonicClient(serverURL: "https://\(server)/sub",
+        let client = try #require(SubsonicClient(serverURL: "https://plus.example.org/sub",
                                                  username: "hoerer+plus@example.org", password: "geheim-42"))
         let search = try #require(client.mediaURL("search3", ["query": "Zett+Plus"])?.query)
         #expect(search.contains("u=hoerer%2Bplus"), "\(search)")
@@ -44,22 +42,5 @@ struct QueryValuesTests {
 
     /// The tokens that set a query, and the one file that may hold them.
     nonisolated static let setters = ["queryItems =", "queryItems?.append", "queryItems.append", "percentEncodedQuery ="]
-
-    @Test("Fence: the query is set only in QueryValues, no caller sets queryItems or percentEncodedQuery itself", .needsTheSources)
-    func onlyTheOnePlaceSetsTheQuery() throws {
-        var offenders: [String] = []
-        var seen = 0
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            let sites = Self.setters.reduce(0) { $0 + text.components(separatedBy: $1).count - 1 }
-            guard sites > 0 else { continue }
-            if file.lastPathComponent == "QueryValues.swift" { seen = sites } else {
-                offenders.append("\(file.lastPathComponent): \(sites)")
-            }
-        }
-        #expect(seen == 2, "the one place sets queryItems and percentEncodedQuery once each: \(seen)")
-        #expect(offenders.isEmpty, "a query set past the one place: \(offenders)")
-        #expect(Self.setters.reduce(0) { $0 + "comps?.queryItems = [\n]\ncomp.queryItems?.append(x)".components(separatedBy: $1).count - 1 } == 2)
-    }
 }
 #endif

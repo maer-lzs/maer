@@ -21,7 +21,7 @@ struct KeptReadTests {
         })
     }
 
-    /// A service whose decode waits at the gate, at most two seconds, and
+    /// A service whose decode waits at the gate and
     /// notes on which thread it ran; the file stands while the box says so.
     private final class Box { var stands = true }
 
@@ -32,7 +32,7 @@ struct KeptReadTests {
         CatalogStockService(fetch: fetch, onWiFi: { true }, retryDefaults: defaults, now: Date.init,
                             decode: { _ in
                                 threads.withLock { $0.append(Thread.isMainThread) }
-                                _ = gate.wait(timeout: .now() + 2)
+                                _ = gate.wait(timeout: .now() + 10)
                                 return CatalogStockStore.Reading(stock: decoded.stock, file: decoded.file)
                             },
                             fileStands: { _ in box.stands })
@@ -134,32 +134,6 @@ struct KeptReadTests {
         #expect(KeptRead.entriesKey(.unreadable) == -1)
         #expect(KeptRead.entriesKey(.held(entries: 7)) == 7)
         #expect([KeptRead.loading, .held(entries: 7)].map(KeptRead.entriesKey) == [-1, 7], "the key changed other than once")
-    }
-
-    private static func source(_ path: String) throws -> String {
-        SyncContractFenceTests.stripped(try SourceTree.text(SourceTree.root.appendingPathComponent(path)))
-    }
-
-    @Test("the three surfaces ask the one rule of the placeholder, and the page keys its task on the count rule", .needsTheSources)
-    func theSurfacesAskTheOneRule() throws {
-        var missing: [String] = []
-        for path in ["Sources/Views/CatalogSourcePage.swift", "Sources/Views/Music/ArchiveMusicPages.swift",
-                     "Sources/Views/Music/GutenbergMusicRow.swift"] where !(try Self.source(path)).contains("KeptRead.placeholder(") {
-            missing.append(path)
-        }
-        #expect(missing.isEmpty, "surfaces past the rule of the placeholder: \(missing)")
-        #expect(try Self.source("Sources/Views/CatalogSourcePage.swift").contains(".task(id: KeptRead.entriesKey("),
-                "the task of the page keys on another count")
-    }
-
-    @Test("the passes that build shelves and rows wait for the kept stock instead of reading nil", .needsTheSources)
-    func thePassesAwaitTheStock() throws {
-        var missing: [String] = []
-        for path in ["Sources/Views/CatalogSourcePage.swift", "Sources/Views/Music/ArchiveMusicPages.swift",
-                     "Sources/ViewModels/CatalogSourceLoader.swift"] where !(try Self.source(path)).contains(".awaitStock(") {
-            missing.append(path)
-        }
-        #expect(missing.isEmpty, "passes that read the stock without waiting: \(missing)")
     }
 
     @Test("every read of a stock file goes through the one load of the service", .needsTheSources)

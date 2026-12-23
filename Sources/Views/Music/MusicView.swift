@@ -40,8 +40,8 @@ struct MusicView: View {
     /// Row flip re-renders the browse deck live.
     private var jamendoRowIsVisible: Bool { settings.jamendoRowIsVisible }
     /// Same store rows as Home. No second fetch.
-    @ObservedObject private var freeCatalogStore = FreeCatalogStore.shared
-    @ObservedObject private var stockService = CatalogStockService.shared
+    @ObservedObject var freeCatalogStore = FreeCatalogStore.shared
+    @ObservedObject var stockService = CatalogStockService.shared
     /// The old-records lane of the Browse row (`ShellacSection.rowTitles`).
     @State private var shellacTitles: [LibraryItem] = []
 
@@ -111,7 +111,7 @@ struct MusicView: View {
             // Pull-to-refresh also pulls fresh artwork: a server-side re-tag
             // keeps the cover id (and thus the URL key) unchanged, so without
             // invalidation the cache would keep serving the old cover.
-            for item in vm.albums + vm.newest + vm.frequent + vm.recent {
+            for item in vm.coversToRenew() {
                 if let url = router.coverURL(item.id) {
                     Artwork.invalidate(url)
                 }
@@ -190,7 +190,7 @@ struct MusicView: View {
     /// The music lanes of the Browse page as one row. Same store rows as
     /// the sections; the old records come from the row's own query.
     @ViewBuilder
-    private var browseRow: some View {
+    var browseRow: some View {
         let rows = freeCatalogStore.rows
         let gutenberg = CatalogShelfEntries.gutenbergMusicFill(classical: false, stocks: stockService)
         let tiles = BrowsePage.rowTiles(in: .music) { section in
@@ -223,7 +223,7 @@ struct MusicView: View {
 
     /// The music sections of the Browse page, each with its tiles.
     @ViewBuilder
-    private var catalogSections: some View {
+    var catalogSections: some View {
         if netlabelsArea || shellacArea || (jamendoArea && jamendoRowIsVisible) || AppStorageKeys.musopenActive {
             OpenCatalogsHeading()
         }
@@ -288,29 +288,11 @@ struct MusicView: View {
     }
 
     private func libraryEntries(downloaded: Int) -> [CategoryDeckEntry] {
-        let entries: [CategoryDeckEntry] = [
-            deckEntry(String(localized: "Artists"), systemImage: "music.mic", count: vm.artists.isEmpty ? nil : vm.artists.count,
-                      route: .artists(vm.artists)),
-            deckEntry(String(localized: "Albums"), systemImage: "square.stack.fill", count: vm.albums.isEmpty ? nil : vm.albums.count,
-                      route: .albums),
-            deckEntry(String(localized: "Songs"), systemImage: "music.note", count: nil, route: .songs),
-            deckEntry(String(localized: "Playlists"), systemImage: "music.note.list",
-                      count: vm.playlists.count + musicLists.count,
-                      route: .playlists(sortedPlaylists)),
-            deckEntry(String(localized: "Genres"), systemImage: "guitars", count: nil, route: .genres),
-            deckEntry(String(localized: "Downloads list"), systemImage: "arrow.down.circle", count: downloaded, route: .downloaded),
-        ]
-        // No free shelf here: the deck is
-        // the way into the OWN library, and one of ten Archive shelves sat
-        // in it as a seventh entry. The shelves stay fully reachable through
-        // the "Old Records" row above.
-        return entries
-    }
-
-    private func deckEntry(_ title: String, systemImage: String, count: Int?,
-                           route: MusicRoute) -> CategoryDeckEntry {
-        CategoryDeckEntry(id: route.accessibilityId, title: title, systemImage: systemImage,
-                          count: count, accessibilityId: route.accessibilityId) { pushRoute(route) }
+        MusicLibraryEntry.all(artists: vm.artists, albumCount: vm.albums.count, playlists: sortedPlaylists,
+                              playlistCount: vm.playlists.count + musicLists.count, downloaded: downloaded).map { entry in
+            CategoryDeckEntry(id: entry.route.accessibilityId, title: entry.title, systemImage: entry.systemImage,
+                              count: entry.count, accessibilityId: entry.route.accessibilityId) { pushRoute(entry.route) }
+        }
     }
 
     /// Free-catalog tile row on the tab. NACHSCHLAGEN taps (detail
@@ -659,35 +641,74 @@ struct CollectionMenuItems: View {
     /// The global Up-Next queue both queue entries write to.
     private let queue = PlayQueue.shared
 
-    var body: some View {
+    nonisolated enum Entry: Hashable {
+        case play, playNext, playLast, shuffle, addToPlaylist, catalogDetails, details, download, removeFromListenAgain
+    }
+
+    /// The entries this collection offers, in their one order.
+    var entries: [Entry] {
+        Self.entries(isPlayable: isPlayable, canEnqueue: PlayQueue.canEnqueue(itemId), offersShuffle: offersShuffle,
+                     hasCatalogDetails: catalogDetails != nil, hasDetails: details != nil, hasDownload: musicDownload != nil)
+    }
+
+    nonisolated static func entries(isPlayable: Bool, canEnqueue: Bool, offersShuffle: Bool, hasCatalogDetails: Bool,
+                                    hasDetails: Bool, hasDownload: Bool) -> [Entry] {
+        var entries: [Entry] = []
         if isPlayable {
+            entries.append(.play)
+            if canEnqueue { entries += [.playNext, .playLast] }
+            if offersShuffle { entries.append(.shuffle) }
+        }
+        entries.append(.addToPlaylist)
+        if hasCatalogDetails { entries.append(.catalogDetails) } else if hasDetails { entries.append(.details) }
+        if hasDownload { entries.append(.download) }
+        entries.append(.removeFromListenAgain)
+        return entries
+    }
+
+    var body: some View {
+        ForEach(entries, id: \.self) { button(for: $0) }
+    }
+
+    @ViewBuilder
+    private func button(for entry: Entry) -> some View {
+        switch entry {
+        case .play:
             Button {
                 Task { await play() }
             } label: { Label("Play", systemImage: "play.fill") }
-            if PlayQueue.canEnqueue(itemId) {
-                Button {
-                    Task { for id in await queueIds().reversed() { queue.playNext(id) } }
-                } label: { Label("Play Next", systemImage: "text.insert") }
-                Button {
-                    Task { for id in await queueIds() { queue.playLast(id) } }
-                } label: { Label("Play Last", systemImage: "text.append") }
-            }
-            if offersShuffle {
-                ShufflePlayButton(playerCoordinator: playerCoordinator, style: .menuItem, pool: songs)
-            }
-        }
-        AddToPlaylistButton(itemId: itemId, knownTitles: knownTitles, resolve: addEntries)
-        if let catalogDetails {
-            CatalogDetailsButton(itemId: catalogDetails)
-        } else if let details {
+        case .playNext:
             Button {
-                details()
-            } label: { Label("Details", systemImage: "info.circle") }
+                Task { for id in await queueIds().reversed() { queue.playNext(id) } }
+            } label: { Label("Play Next", systemImage: "text.insert") }
+        case .playLast:
+            Button {
+                Task { for id in await queueIds() { queue.playLast(id) } }
+            } label: { Label("Play Last", systemImage: "text.append") }
+        case .shuffle:
+            ShufflePlayButton(playerCoordinator: playerCoordinator, style: .menuItem, pool: songs)
+        case .addToPlaylist:
+            AddToPlaylistButton(itemId: itemId, knownTitles: knownTitles, resolve: addEntries)
+        case .catalogDetails:
+            if let catalogDetails { CatalogDetailsButton(itemId: catalogDetails) }
+        case .details:
+            if let details {
+                Button {
+                    details()
+                } label: { Label("Details", systemImage: "info.circle") }
+            }
+        case .download:
+            downloadEntry
+        case .removeFromListenAgain:
+            ListenAgainRemoveButton()
         }
+    }
+
+    @ViewBuilder
+    private var downloadEntry: some View {
         if let musicDownload {
             MusicDownloadMenuItems(itemId: musicDownload)
         }
-        ListenAgainRemoveButton()
     }
 }
 

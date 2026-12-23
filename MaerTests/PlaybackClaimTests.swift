@@ -373,7 +373,7 @@ struct PlaybackClaimSyncTests {
     /// at the way they came from: the key-value carriers keep their
     /// measured ten seconds of heartbeat and pull and their minute of
     /// sending, the service chooses its own.
-    @Test("the beat comes from the carrier, not from a constant") @MainActor
+    @Test("the beat comes from the carrier, not from a constant", .ownStores) @MainActor
     func theCadenceIsTheCarriers() {
         let keyValue = KeyValueClaimCarrier(cloud: InMemoryCloudStore())
         #expect(keyValue.heartbeatSeconds == 10)
@@ -381,8 +381,7 @@ struct PlaybackClaimSyncTests {
         // The gate lives in the runner: within the beat a second claim is
         // not written, a forced one always is, and the runner keeps the
         // moment, not the player.
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
+        AppStorageKeys.store.set(true, forKey: AppStorageKeys.podcastICloudSync)
         let recording = ClaimCarrierTests.RecordingCarrier()
         var clock: Double = 1_000_000
         let sync = PlaybackClaimSync(carrier: recording, deviceId: { "dev-a" }, deviceName: { "x" }, now: { clock })

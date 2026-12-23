@@ -13,12 +13,20 @@ import Foundation
 /// only `stop()` ended them, and a model nobody used any more lived on.
 /// Each loop binds the model per pass, after its sleep.
 struct LoopsLetGoTests {
-    @Test("no loop of the player holds the model through its sleep", .needsTheSources)
-    func noLoopHoldsTheModel() throws {
-        for file in ["PlayerViewModel+Sync.swift", "PlayerViewModel+SleepTimer.swift"] {
-            let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/\(file)"))
-            #expect(!text.contains("while let self"), "\(file) holds the model through a sleep")
+    @Test("a model nobody holds any more goes, although its sync loop and its sleep timer were never stopped", .ownStores, .ownWidgetFiles)
+    @MainActor
+    func noLoopHoldsTheModel() async {
+        weak var left: PlayerViewModel?
+        do {
+            let model = PlayerViewModel(provider: MockProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+            left = model
+            model.startSyncTimer()
+            model.startSleepTimer(minutes: 30, remember: false)
+            // Both loops reach their sleep before the last hold goes.
+            for _ in 0..<20 { await Task.yield() }
+            #expect(left != nil, "the precondition: the model lives while it is held")
         }
+        await eventually("the model went") { left == nil }
     }
 }
 #endif

@@ -37,6 +37,9 @@ struct FeedDateParsingTests {
         """.utf8)
     }
 
+    /// 9 September 2026, 10:30 UTC, in milliseconds.
+    private static let halfPastTen: Double = 1788949800000
+
     private func pubDate(_ itemDate: String) -> Double? {
         RSSFeedParser(feedURL: "https://example.org/feed.xml")
             .parse(feed(itemDate: itemDate))?.episodes.first?.pubDate
@@ -45,7 +48,7 @@ struct FeedDateParsingTests {
     @Test("The ordinary RFC 822 date is read")
     func plainRFC822IsRead() {
         let date = pubDate("<pubDate>Wed, 09 Sep 2026 10:30:00 +0200</pubDate>") ?? 0
-        #expect(date > 0)
+        #expect(date == Self.halfPastTen - 2 * 3_600_000)
         // A feed that names the wrong weekday (the 9th is a Wednesday) is
         // read to the same moment: the day and time carry the date, and the
         // weekday is not checked.
@@ -57,16 +60,16 @@ struct FeedDateParsingTests {
     /// forms. Before, the shorter fell to 0 and took the show out of the tab.
     @Test("RFC 822 WITHOUT seconds is read")
     func rfc822WithoutSecondsIsRead() {
-        #expect(pubDate("<pubDate>Wed, 09 Sep 2026 10:30 +0200</pubDate>") ?? 0 > 0)
-        #expect(pubDate("<pubDate>09 Sep 2026 10:30 GMT</pubDate>") ?? 0 > 0)
+        #expect(pubDate("<pubDate>Wed, 09 Sep 2026 10:30 +0200</pubDate>") == Self.halfPastTen - 2 * 3_600_000)
+        #expect(pubDate("<pubDate>09 Sep 2026 10:30 GMT</pubDate>") == Self.halfPastTen)
     }
 
     /// Feeds that never write `pubDate` date with Dublin Core or with
     /// Atom's `updated`. Before, all their episodes had the date 0.
     @Test("dc:date and Atom updated are read when pubDate is missing")
     func dublinCoreAndAtomAreRead() {
-        #expect(pubDate("<dc:date>2026-09-09T10:30:00Z</dc:date>") ?? 0 > 0)
-        #expect(pubDate("<updated>2026-09-09T10:30:00Z</updated>") ?? 0 > 0)
+        #expect(pubDate("<dc:date>2026-09-09T10:30:00Z</dc:date>") == Self.halfPastTen)
+        #expect(pubDate("<updated>2026-09-09T10:30:00Z</updated>") == Self.halfPastTen)
     }
 
     /// The choice does NOT depend on the order in the XML: `pubDate` is the
@@ -75,13 +78,12 @@ struct FeedDateParsingTests {
     /// the two lie in separate fields and are chosen only at build time.
     @Test("If a feed carries both, pubDate wins, whatever the order")
     func publicationDateWinsRegardlessOfOrder() {
-        let published = pubDate("<pubDate>Wed, 09 Sep 2026 10:30:00 +0000</pubDate>") ?? 0
         let bothWays = [
             "<pubDate>Wed, 09 Sep 2026 10:30:00 +0000</pubDate><updated>2027-01-01T00:00:00Z</updated>",
             "<updated>2027-01-01T00:00:00Z</updated><pubDate>Wed, 09 Sep 2026 10:30:00 +0000</pubDate>",
         ]
         for order in bothWays {
-            #expect(pubDate(order) == published, "die Reihenfolge im XML entscheidet mit")
+            #expect(pubDate(order) == Self.halfPastTen, "the order in the XML decides")
         }
     }
 

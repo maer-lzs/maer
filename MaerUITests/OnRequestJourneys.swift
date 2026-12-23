@@ -7,8 +7,8 @@ import XCTest
 
 /// Journeys that run only when asked (`MAER_JOURNEY_ON_REQUEST=1` in
 /// `scripts/journeys.sh`), each on the freshly erased template: the small
-/// suite holds at most ten ways. The unit witness of the same entrance,
-/// `ImportEntranceChainTests`, runs always.
+/// suite holds at most ten ways. The fence over the same entrance,
+/// `PodcastPlacesFenceTests` in `tools/fences`, runs always.
 nonisolated final class OnRequestJourneys: XCTestCase {
     override func setUp() { continueAfterFailure = false }
 

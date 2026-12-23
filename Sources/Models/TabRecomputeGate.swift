@@ -58,6 +58,12 @@ nonisolated enum PremiumShows {
     static func pick(_ shows: [PodcastShow], index: FeedLockIndex) -> [PodcastShow] {
         shows.filter { index.isPremium(feedURL: $0.feedURL) }
     }
+
+    /// What their own row shows: folded into the subscriptions, the premium
+    /// shows stand there.
+    static func row(_ premium: [PodcastShow], folded: Bool) -> [PodcastShow] {
+        folded ? [] : premium
+    }
 }
 
 /// When Start's Discover row recomputes: the recommendations and which

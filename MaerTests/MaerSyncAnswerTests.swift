@@ -153,39 +153,6 @@ struct MaerSyncAnswerTests {
     }
 
     // MARK: - The fence
-
-    /// The door fetches bytes and hands them in; it compares no status
-    /// itself. Otherwise a second translation grows in the shell, untested,
-    /// which is exactly where the 412 lived until this file existed. The
-    /// one number the door passes on is the health route's, and it passes
-    /// it on as a number, not as a decision.
-    @Test("the door compares no status; the translation lives in one place", .needsTheSources)
-    func theDoorComparesNoStatus() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let whole = try String(contentsOf: root.appendingPathComponent("Sources/Networking/MaerSyncClient.swift"),
-                               encoding: .utf8)
-        let start = try #require(whole.range(of: "final class MaerSyncHTTP"))
-        let end = whole.range(of: "final class MaerSyncSocket") ?? whole.endIndex..<whole.endIndex
-        let door = SyncContractFenceTests.stripped(String(whole[start.upperBound..<end.lowerBound]))
-        #expect(!door.contains("switch response.statusCode"), "the door switches on a status")
-        #expect(!door.contains("statusCode =="), "the door compares a status")
-        #expect(door.range(of: "case [0-9]{3}", options: .regularExpression) == nil, "the door names a status")
-        #expect(door.contains("MaerSyncAnswer."), "the door hands its answers to the translation at all")
-        // Every way its OWN translation, not one call somewhere: a door
-        // that translated three ways and answered the fourth by hand would
-        // have passed the line above. Named limit of the first version,
-        // found by a null probe from the other side.
-        for way in ["document(", "written(", "listing(", "token(", "serviceKey("] {
-            #expect(door.contains("MaerSyncAnswer.\(way)"), "the door does not hand \(way) to the translation")
-        }
-        // The counter direction: the translation exists and carries the
-        // statuses the contract fixes, so this case cannot pass over a door
-        // that simply stopped answering.
-        let translation = SyncContractFenceTests.stripped(String(whole[..<start.lowerBound]))
-        for status in ["200", "401", "404", "409", "412", "503"] {
-            #expect(translation.contains("case \(status)"), "\(status) is translated somewhere")
-        }
-    }
 }
 
 /// The changes socket: a close the device makes on purpose ends its loop
@@ -194,18 +161,45 @@ struct MaerSyncAnswerTests {
 struct MaerSyncSocketCloseTests {
     final class Count { var closes = 0 }
 
-    @Test("a socket closed during its handshake does not report its end")
+    /// A handshake that hangs until it is let go, and then fails.
+    actor Gate {
+        private var isOpen = false
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        private(set) var asked = 0
+        func pass() async {
+            asked += 1
+            if !isOpen { await withCheckedContinuation { waiting.append($0) } }
+        }
+        func open() {
+            isOpen = true
+            waiting.forEach { $0.resume() }
+            waiting = []
+        }
+    }
+
+    /// The second socket stays open at the same gate: once it has reported
+    /// its end, the first one, let go before it, had its turn too.
+    @Test("a socket closed during its handshake does not report its end; one that stays open does")
     func aSocketClosedOnPurposeSaysNothing() async throws {
-        let socket = MaerSyncSocket(wire: { _ in
-            try? await Task.sleep(for: .milliseconds(100))
-            throw URLError(.timedOut)
-        })
-        let count = Count()
+        let gate = Gate()
+        func socket() -> MaerSyncSocket {
+            MaerSyncSocket(wire: { _ in
+                await gate.pass()
+                throw URLError(.timedOut)
+            })
+        }
+        let closed = socket(), kept = socket()
+        let closedCount = Count(), keptCount = Count()
         let access = MaerSyncAccess(baseURL: URL(string: "https://sync.example.test")!, token: "a-token")
-        socket.open(access: access, onAnnouncement: { _ in }, onClose: { _ in count.closes += 1 })
-        socket.close()
-        try await Task.sleep(for: .milliseconds(400))
-        #expect(count.closes == 0, "the end of a socket closed on purpose counted as a failed opening")
+        closed.open(access: access, onAnnouncement: { _ in }, onClose: { _ in closedCount.closes += 1 })
+        await eventually("the first handshake hangs") { await gate.asked == 1 }
+        closed.close()
+        kept.open(access: access, onAnnouncement: { _ in }, onClose: { _ in keptCount.closes += 1 })
+        await eventually("the second handshake hangs") { await gate.asked == 2 }
+        await gate.open()
+        await eventually("the open socket reports its end") { keptCount.closes == 1 }
+        for _ in 0..<200 { await Task.yield() }
+        #expect(closedCount.closes == 0, "the end of a socket closed on purpose counted as a failed opening")
     }
 }
 #endif

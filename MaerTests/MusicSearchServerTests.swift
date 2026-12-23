@@ -6,6 +6,8 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
+import UIKit
 @testable import Maer
 
 /// Which music server: the search can be narrowed under
@@ -59,41 +61,48 @@ struct MusicSearchServerTests {
                 "a failure has its own page")
     }
 
-    @Test("the page narrows by identifier, only under music, and the catalog steps in only when the library has nothing", .needsTheSources)
-    func theScreenIsWired() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let screen = try String(contentsOf: root.appendingPathComponent("Sources/Views/SearchScreen.swift"), encoding: .utf8)
-        #expect(screen.contains("section.results.filter { MusicSourceRule.keeps($0.id, chosen: chosen) }"),
-                "the hit's id decides, never the query")
-        #expect(screen.contains("guard scope == .music, let musicServer,"), "the narrowing holds only under Music")
-        #expect(screen.contains("if scope == .music, isQueryActive, servers.count > 1 {"), "the row shows only with two servers")
-        #expect(screen.contains("SearchEmptyLine.of(libraryEmpty: unnarrowed.isEmpty, shownEmpty: own.isEmpty,"),
-                "one server's silence is not the library's")
-        #expect(screen.contains("let autoCatalog = emptyLine == .library"), "the catalog steps in on the rule's word")
-        #expect(screen.contains("if emptyLine == .server, let chosen = narrowedServer,"),
-                "the server's line stands on the rule's word, so never while the search runs")
-        #expect(screen.contains("MusicServerRow(servers: servers, chosen: narrowedServer)"), "the row stands on the page")
-        let row = try #require(functionBody(of: "struct MusicServerRow: View {", in: screen))
-        let large = try #require(row.range(of: "if typeSize.isAccessibilitySize {"))
-        #expect(row[large.upperBound...].prefix(120).contains("VStack(alignment: .leading"),
-                "at large text the choices stand one below the other, none past the edge")
+    private static let both = [MusicServerChoice(server: .subsonic, name: "Navidrome"),
+                               MusicServerChoice(server: .jellyfin, name: "Jellyfin")]
+
+    @Test("the search is narrowed only under music and while the picked server is offered; the choice shows with a query and two servers")
+    func theChoiceHoldsOnlyUnderMusic() {
+        for scope in SearchScope.allCases {
+            let isMusic = scope == .music
+            #expect(MusicSourceRule.searchChoice(.jellyfin, scope: scope, among: Self.both) == (isMusic ? .jellyfin : nil), "\(scope)")
+            #expect(MusicSourceRule.offersSearchChoice(scope: scope, isQueryActive: true, among: Self.both) == isMusic, "\(scope)")
+        }
+        #expect(MusicSourceRule.searchChoice(nil, scope: .music, among: Self.both) == nil)
+        #expect(MusicSourceRule.searchChoice(.jellyfin, scope: .music, among: [Self.both[0]]) == nil,
+                "a server that stopped serving music still narrows")
+        #expect(!MusicSourceRule.offersSearchChoice(scope: .music, isQueryActive: false, among: Self.both))
+        #expect(!MusicSourceRule.offersSearchChoice(scope: .music, isQueryActive: true, among: [Self.both[0]]))
     }
 
-    /// The catalog page is never white. Measured on iOS 27: the one lazy
-    /// stack switched from the long library results to the short catalog
-    /// card drew nothing; the same code on iOS 26.5 drew the card. The
-    /// journey `testGlobalSearchFindsAllTypes` holds it on the device; this
-    /// holds the construction that cures it.
-    @Test("The catalog view is a list of its own, so that iOS 27 draws it after the tap", .needsTheSources)
-    func theCatalogViewIsItsOwnList() throws {
-        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-        let screen = try String(contentsOf: root.appendingPathComponent("Sources/Views/SearchScreen.swift"), encoding: .utf8)
-        let code = screen.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-            .joined(separator: "\n")
-        let stack = try #require(code.range(of: "LazyVStack(alignment: .leading, spacing: 0) {"))
-        let identity = try #require(code.range(of: ".id(showCatalog)", range: stack.upperBound..<code.endIndex))
-        let clearance = try #require(code.range(of: ".bottomBarClearance()", range: stack.upperBound..<code.endIndex))
-        #expect(identity.lowerBound < clearance.lowerBound, "the identity sits on the results stack itself")
+    @Test("a narrowed page keeps the hits of the server by their identifier, and no empty section")
+    func aNarrowedPageKeepsTheServersHits() {
+        func hit(_ id: String, _ title: String) -> SearchResult {
+            SearchResult(id: id, kind: .album, title: title, subtitle: nil, coverURL: nil)
+        }
+        let sections = [
+            GlobalSearchModel.Section(kind: .album, results: [hit("sub:album:1", "Jellyfin Live"), hit("jf:album:1", "A"), hit("jam:1", "B")]),
+            GlobalSearchModel.Section(kind: .artist, results: [hit("sub:artist:1", "C")]),
+        ]
+        #expect(SearchScreen.narrowed(sections, to: nil) == sections)
+        let narrowed = SearchScreen.narrowed(sections, to: .jellyfin)
+        #expect(narrowed.map(\.kind) == [.album], "a section without a hit of the server still stands")
+        #expect(narrowed.flatMap(\.results).map(\.id) == ["jf:album:1"], "not the hit's id decides")
+    }
+
+    /// In a row the last choice ran past the edge at AX3, findable only by
+    /// scrolling.
+    @Test("at large text the choices stand one below the other, at the usual size in one line")
+    func theChoicesStackAtLargeText() {
+        func height(_ servers: [MusicServerChoice], _ size: DynamicTypeSize) -> CGFloat {
+            UIHostingController(rootView: MusicServerRow(servers: servers, chosen: nil) { _ in }.environment(\.dynamicTypeSize, size))
+                .sizeThatFits(in: CGSize(width: 340, height: CGFloat.greatestFiniteMagnitude)).height
+        }
+        #expect(height(Self.both, .accessibility3) > height([Self.both[0]], .accessibility3), "the choices stand in one line")
+        #expect(height(Self.both, .large) == height([Self.both[0]], .large))
     }
 }
 #endif

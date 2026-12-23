@@ -274,7 +274,7 @@ struct PlaylistSongSemanticsTests {
 
     /// The footer of a Mär playlist's page names no server's music when no
     /// music server is set up.
-    @Test("without a music server the footer sentence of a Mär playlist names no server's music", .needsTheSources)
+    @Test("without a music server the footer sentence of a Mär playlist names no server's music")
     func withoutAMusicServerTheFooterNamesNone() throws {
         let withoutServer = "Playlists on your devices mix music from open catalogs and your own files. They stay on your devices."
         #expect(MaerPlaylistFooter.text(anyMusicServer: false, routine: false) == String(localized: String.LocalizationValue(withoutServer)))
@@ -293,10 +293,6 @@ struct PlaylistSongSemanticsTests {
                 == "Playlists auf deinen Geräten mischen Musik aus offenen Katalogen und eigene Dateien. Sie bleiben auf deinen Geräten.")
         #expect(german.localizedString(forKey: routine, value: nil, table: nil)
                 == "Routinen auf deinen Geräten wählen ihre Folgen, wenn sie starten. Sie bleiben auf deinen Geräten.")
-        let page = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/MusicLibraryPages.swift"), encoding: .utf8))
-        #expect(page.contains("MaerPlaylistFooter.text(anyMusicServer:"), "the page writes its own footer again")
-        #expect(FetchAnswerTests.squeezed(page).contains("routine: playlist.isRoutine))"), "the page names its kind")
         // A rule this version cannot read: the one row the reason reaches.
         let unread = "A routine rule this version cannot read: the routine starts without it"
         #expect(MaerPlaylistPage.reasonText(.routineRule) == String(localized: String.LocalizationValue(unread)))

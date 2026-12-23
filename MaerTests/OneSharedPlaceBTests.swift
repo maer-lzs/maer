@@ -21,33 +21,6 @@ struct OneSharedPlaceBTests {
             .reduce(0) { $0 + $1.components(separatedBy: needle).count - 1 }
     }
 
-    @Test("the status line of a book is built in one place", .needsTheSources)
-    func oneBookStatus() throws {
-        #expect(!(try Self.text("Sources/Views/BookDetailScreen.swift").contains("listened\"))")))
-    }
-
-    @Test("the progress of an episode is read in one place", .needsTheSources)
-    func oneEpisodeFraction() {
-        #expect(Self.count("if case .inProgress(let", under: "Views") == 0)
-    }
-
-    @Test("the corner badge of a show cover and the mirror words stand once", .needsTheSources)
-    func oneShowBadge() throws {
-        let grid = try Self.text("Sources/Views/Podcasts/LatestEpisodesGrid.swift")
-        #expect(!grid.contains("\"YouTube\""))
-        #expect(!grid.contains("func showBadgeURL"))
-    }
-
-    @Test("the LIVE badge is one component", .needsTheSources)
-    func oneLiveBadge() {
-        #expect(Self.count("Text(verbatim: \"LIVE\")", under: "Sources") == 1)
-    }
-
-    @Test("a curated feed becomes a tile in one place", .needsTheSources)
-    func oneCuratedTile() {
-        #expect(Self.count("artworkURL: entry.artworkURL, feedURL: entry.feedURL", under: "Views") == 0)
-    }
-
     @Test("the status line of a book: an override wins, nothing heard says nothing")
     func theBookStatus() {
         #expect(bookStatusText(nil, duration: 100, finished: true) == String(localized: "Completed"))
@@ -100,11 +73,6 @@ struct OneSharedPlaceBTests {
                                         episodeTitle: "E", audioURL: "https://f/e.mp3", duration: 0)
         #expect(kept.libraryItem().media?.duration == nil)
         #expect(kept.libraryItem().media?.metadata?.seriesName == "Show")
-    }
-
-    @Test("a kept episode becomes an entry in one place", .needsTheSources)
-    func oneKeptEntry() throws {
-        #expect(!(try Self.text("Sources/Providers/RSSProvider.swift").contains("title: kept.episodeTitle")))
     }
 }
 #endif

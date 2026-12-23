@@ -82,7 +82,7 @@ nonisolated struct ResolutionCacheStore<Value: Codable & Sendable>: Sendable {
     /// TODAY. An entry whose fingerprint does not match is skipped: it is the
     /// answer of a rule that no longer exists. A caller without a rule
     /// (`nil`) gets the previous behaviour.
-    func load(defaults: UserDefaults = .standard, now: Date = Date(),
+    func load(defaults: UserDefaults = AppStorageKeys.store, now: Date = Date(),
               rule: ((String) -> String)? = nil) -> [String: Value?] {
         guard let data = defaults.data(forKey: key),
               let stored = try? JSONDecoder().decode([String: Stored].self, from: data) else { return [:] }
@@ -105,7 +105,7 @@ nonisolated struct ResolutionCacheStore<Value: Codable & Sendable>: Sendable {
     /// never is, which is the whole point of this type.
     @discardableResult
     func store(_ outcome: Outcome, for id: String, rule: String? = nil,
-               defaults: UserDefaults = .standard, now: Date = Date()) -> Bool {
+               defaults: UserDefaults = AppStorageKeys.store, now: Date = Date()) -> Bool {
         let value: Value?
         switch outcome {
         case .found(let found): value = found

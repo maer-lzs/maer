@@ -12,9 +12,7 @@ import Foundation
 /// stay stable across the per-request auth salt/token.
 @MainActor
 struct ImageCacheKeyTests {
-    // Exercise the key indirectly through invalidate/hit behavior would need a
-    // running cache; instead assert the pure keying via the exposed helper.
-    private func key(_ s: String) -> String { ImageCache.shared.testKey(for: URL(string: s)!) }
+    private func key(_ s: String) -> String { ImageCache.fileKey(for: URL(string: s)!) }
 
     @Test func distinctSubsonicIdsGetDistinctKeys() {
         let a = key("https://music.maer.fm/rest/getCoverArt.view?id=al-1&size=600&u=x&t=aaa&s=111&c=maer&v=1.16&f=json")
@@ -187,7 +185,7 @@ struct ImageCacheKeyTests {
         #expect(!ImageCache.isClientImage(URL(string: "https://media.npr.org/assets/img/show.jpg?s=1400")!))
         // At a client image the short names still carry the sign-in.
         let built = try #require(subsonic.mediaURL("getCoverArt", ["id": "al-1", "size": "600"]))
-        let name = ImageCache.shared.testKey(for: built)
+        let name = ImageCache.fileKey(for: built)
         #expect(!name.contains("t=") && !name.contains("s=") && !name.contains("u=hoerer"), "a sign-in part entered: \(name)")
     }
 

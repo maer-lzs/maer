@@ -264,22 +264,6 @@ struct SyncQueueSwitchTests {
         #expect(TokenStore.store("b", save: { _ in false }, read: { .undecodable }) == .unreadable)
     }
 
-    @Test("13, Fence: the sign-in stores the token before it holds; OLD keeps the user before and releases without a forget; NONE and NEW go on", .needsTheSources)
-    func signInStoresFirst() throws {
-        let auth = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/ViewModels/AuthViewModel.swift"), encoding: .utf8))
-        let store = try #require(auth.range(of: "let stored = storeToken(token)"))
-        let token = try #require(auth.range(of: "apiClient.updateToken(token)", range: store.upperBound..<auth.endIndex))
-        let old = try #require(auth.range(of: "if stored == .old || stored == .unreadable {", range: store.upperBound..<token.lowerBound))
-        // The access before is read with its unknown kept apart.
-        #expect(!auth.contains("!(KeychainStore.load(forKey: KeychainKey.apiToken) ?? \"\").isEmpty"), "an unreadable access before reads as none")
-        let oldBranch = auth[old.upperBound...].prefix(600)
-        #expect(oldBranch.contains("queue.release(server: formerAddress)") && !oldBranch.contains("forgetPending"),
-                "OLD forgets the user before")
-        #expect(auth.components(separatedBy: "KeychainStore.save(token, forKey: KeychainKey.apiToken)").count == 1,
-                "the token is stored a second time, unread")
-    }
-
     @Test("f: a new switch at the same server while a stranded hold is resolved keeps its own hold; the new sign-in forgets and releases by itself")
     func newSwitchInTheWait() async throws {
         try await withServer { defaults in
@@ -351,39 +335,132 @@ struct SyncQueueSwitchTests {
                     "the weighed rest: the unsent stands of the user before are lost, never sent to another account")
         }
     }
+}
 
-    @Test("7, 8 and 11, Fence: the sign-in holds before the token without a wait between, only for another user at the same server, and nothing after the token can fail it", .needsTheSources)
-    func signInOrder() throws {
-        let auth = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/ViewModels/AuthViewModel.swift"), encoding: .utf8))
-        let hold = try #require(auth.range(of: "if switched, !serverSwitched { queue.holdForSwitch(server: formerAddress, toUser: userId) }"))
-        let token = try #require(auth.range(of: "apiClient.updateToken(token)", range: hold.upperBound..<auth.endIndex))
-        #expect(!auth[hold.upperBound..<token.lowerBound].contains("await"), "a wait between the hold and the token")
-        // The switch is marked before the token is stored: never stands of
-        // one account in another; OLD releases without a forget.
-        let stored = try #require(auth.range(of: "let stored = storeToken(token)"))
-        let marked = try #require(auth.range(of: "queue.markSwitched(server: formerAddress)", range: hold.upperBound..<stored.lowerBound),
-                                  "the switch is not marked between the hold and the stored token")
-        #expect(!auth[hold.lowerBound..<stored.lowerBound].contains("await"))
-        _ = marked
-        let forget = try #require(auth.range(of: "await queue.forgetPending(onServer: formerAddress)", range: token.upperBound..<auth.endIndex))
-        let release = try #require(auth.range(of: "queue.release(server: formerAddress)", range: forget.upperBound..<auth.endIndex))
-        // Nothing between the token and the end of the sign-in can throw:
-        // a sign-in that failed after the token would be a switch half done.
-        #expect(!auth[token.upperBound..<release.upperBound].contains("try "), "a step after the token can fail the sign-in")
-        // The music servers hold the same way, before their forget task.
-        for file in ["SubsonicProvider.swift", "JellyfinProvider.swift"] {
-            let code = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-                .appendingPathComponent("Sources/Providers/\(file)"), encoding: .utf8))
-            let held = try #require(code.range(of: "if userOnly { queue.holdForSwitch(server: former, toUser: newUser ?? storedUser) }"), "\(file) does not hold")
-            let task = try #require(code.range(of: "Task {", range: held.upperBound..<code.endIndex))
-            #expect(code[task.upperBound...].prefix(300).contains("queue.release(server: former)"), "\(file) does not release after its forget")
-        }
-        let queue = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Networking/SyncQueue.swift"), encoding: .utf8))
-        #expect(queue.contains("guard !isHeldOrOwed(itemId, update) else"), "the flush does not check before each send")
-        // One place answers whose an entry is: hold, forget and send.
-        #expect(queue.components(separatedBy: "owner(of: ").count - 1 >= 3, "hold, forget and send ask another owner each")
+/// The sign-in itself, through the real `connect()` with a token, a queue
+/// and settings of the case's own and a server on the loopback: whose stands
+/// wait, go or stay when another user signs in.
+extension SignOutSuites {
+@MainActor
+@Suite(.serialized, .ownStores)
+struct SyncQueueSignInTests {
+    /// What stood at the moment the sign-in stores its token.
+    private struct AtTheStore: Equatable {
+        var held: Set<String>
+        var marked: Bool?
+        var clientToken: Secret?
+        /// Whether the main actor let another task in since the hold.
+        var turned = false
     }
+
+    /// What tasks of the main actor saw at their next turn: they get one at
+    /// the first suspension of the sign-in.
+    @MainActor
+    private final class Turns {
+        var client: APIClient?
+        var hadOneBeforeTheStore = false
+        var tokensAfterTheStore: [Secret?] = []
+    }
+
+    /// Signs `newUser` in at `server` on a device where anna is signed in at
+    /// `former`, with one stand of hers waiting there.
+    private func signIn(at server: ABSLoopback, former: String, stored: TokenStore.Outcome)
+        async -> (auth: AuthViewModel, queue: SyncQueue, storage: SyncQueueSwitchTests.Storage, moments: [AtTheStore],
+                  tokenAtTheNextTurn: Secret?) {
+        KeychainStore.save(former, forKey: KeychainKey.serverURL)
+        KeychainStore.save("token-of-anna", forKey: KeychainKey.apiToken)
+        AppStorageKeys.set(ABSServerScope.identity(of: former), for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set("anna", for: AppStorageKeys.absSignedInUser)
+        let storage = SyncQueueSwitchTests.Storage()
+        storage.dict = ["a": SyncQueueSwitchTests.entry(former)]
+        let settings = AppStorageKeys.store
+        let queue = SyncQueue(storage: storage, defaults: settings)
+        let turns = Turns()
+        var moments: [AtTheStore] = []
+        let auth = AuthViewModel(saveAddress: { address in
+            if !queue.heldServers.isEmpty { Task { @MainActor in turns.hadOneBeforeTheStore = true } }
+            return KeychainStore.save(address, forKey: KeychainKey.serverURL)
+        }, storeToken: { _ in
+            let holds = settings.dictionary(forKey: AppStorageKeys.syncQueueHeldServers) as? [String: [String: Any]]
+            moments.append(AtTheStore(held: queue.heldServers, marked: holds?.values.first?["switched"] as? Bool,
+                                      clientToken: turns.client?.token, turned: turns.hadOneBeforeTheStore))
+            Task { @MainActor in turns.tokensAfterTheStore.append(turns.client?.token) }
+            return stored
+        }, syncQueue: queue)
+        turns.client = auth.apiClient
+        auth.serverURLString = server.address
+        auth.loginMode = .token
+        auth.apiToken = "token-typed"
+        await auth.connect()
+        await eventually("the turn after the store") { !turns.tokensAfterTheStore.isEmpty }
+        return (auth, queue, storage, moments, turns.tokensAfterTheStore.first ?? nil)
+    }
+
+    @Test("another user at the same server: held and marked before the token is stored, forgotten once it holds, kept when the keychain keeps the token before",
+          arguments: [TokenStore.Outcome.new, .none, .old, .unreadable])
+    func anotherUserAtTheSameServer(stored: TokenStore.Outcome) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await ABSLoopback.start(login: .refuse, libraries: .accept, userId: "ben")
+        defer { server.stop() }
+        let (auth, queue, storage, moments, tokenAtTheNextTurn) = await signIn(at: server, former: server.address, stored: stored)
+        let name = ABSServerScope.identity(of: server.address)
+        #expect(moments == [AtTheStore(held: [name], marked: true, clientToken: "token-of-anna")],
+                "at the one time the token is stored the server is not held and marked, another task had a turn, or the client has the new token: \(server.diagnosis)")
+        // The stub stores nothing, so the keychain still has anna's.
+        #expect(KeychainStore.read(forKey: KeychainKey.apiToken) == .value("token-of-anna"), "the token was stored past the read back")
+        #expect(queue.heldServers.isEmpty, "the server stays held for ever")
+        #expect(queue.owedForgets.isEmpty)
+        if stored == .new || stored == .none {
+            #expect(auth.apiClient.token == "token-typed")
+            #expect(tokenAtTheNextTurn == "token-typed", "another task had a turn between the stored token and the client's")
+            #expect(storage.dict.isEmpty, "a stand of the user before waits to go with the new token")
+            #expect(auth.errorMessage == nil)
+            #expect((auth.signInNotKept == nil) == (stored == .new), "a token that holds for this run only is not said")
+            #expect(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == "ben")
+        } else {
+            #expect(auth.apiClient.token == "token-of-anna", "the client took a token nobody stored")
+            #expect(storage.dict["a"] != nil, "the stands of the user who stays were forgotten")
+            #expect(auth.errorMessage != nil, "the refused sign-in says nothing")
+            #expect(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == "anna")
+        }
+    }
+
+    @Test("the same user again, and another server: nothing is held and the waiting stand stays", arguments: [true, false])
+    func noSwitchOfTheUserHoldsNothing(sameServer: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await ABSLoopback.start(login: .refuse, libraries: .accept, userId: sameServer ? "anna" : "ben")
+        defer { server.stop() }
+        let former = sameServer ? server.address : "https://abs.a.example"
+        let (auth, queue, storage, moments, _) = await signIn(at: server, former: former, stored: .new)
+        #expect(moments == [AtTheStore(held: [], marked: nil, clientToken: "token-of-anna")], "\(server.diagnosis)")
+        #expect(auth.apiClient.token == "token-typed", "the precondition: the sign-in went through")
+        #expect(storage.dict["a"] != nil, "a stand of this account at its own server was forgotten")
+        #expect(queue.heldServers.isEmpty && queue.owedForgets.isEmpty)
+    }
+
+    /// The music servers go through the app's one queue, which keeps its
+    /// holds in the app's settings; the address is this case's alone.
+    @Test("another user at the same music server holds it at once and lets it go after the forget; the same user holds nothing",
+          .timeLimit(.minutes(1)), arguments: ["subsonic", "jellyfin"])
+    func anotherUserAtAMusicServer(kind: String) async {
+        let url = "https://\(kind)-\(UUID().uuidString.lowercased()).example"
+        let name = ABSServerScope.identity(of: url)
+        func signIn(_ user: String) -> Bool {
+            if kind == "subsonic" { return SubsonicProvider.forgetAccessOnSwitch(to: url, user: user) }
+            return JellyfinProvider.forgetAccessOnSwitch(to: url, user: user)
+        }
+        AppStorageKeys.set(url, for: kind == "subsonic" ? AppStorageKeys.subsonicServerURL : AppStorageKeys.jellyfinServerURL)
+        AppStorageKeys.set("anna", for: kind == "subsonic" ? AppStorageKeys.subsonicUsername : AppStorageKeys.jellyfinUsername)
+        #expect(!signIn("anna"))
+        #expect(!SyncQueue.shared.heldServers.contains(name), "the same user holds the server")
+        #expect(signIn("ben"), "the precondition: another user is a switch")
+        #expect(SyncQueue.shared.heldServers.contains(name), "the server is not held before the new access is stored")
+        await eventually("the server is let go after the forget", within: .seconds(30)) {
+            !SyncQueue.shared.heldServers.contains(name)
+        }
+    }
+}
 }
 #endif

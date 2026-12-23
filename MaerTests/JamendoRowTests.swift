@@ -5,6 +5,7 @@
 
 import Testing
 import Foundation
+import Synchronization
 @testable import Maer
 
 /// The Jamendo row: a reported failure does not decay into an
@@ -55,9 +56,9 @@ struct JamendoRowTests {
     /// unfindable.
     @Test("the Jamendo track survives the day and carries its own rule")
     func theJamendoLaneSurvivesItsDay() throws {
-        let suite = "jamendo-tag-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let defaults = own.defaults
         let heute = Date(timeIntervalSince1970: 1_756_000_000)
 
         let id = CatalogShelfSource.stockId(surface: JamendoClient.daySurface,
@@ -70,15 +71,12 @@ struct JamendoRowTests {
                                                  tracks: [track])),
             for: id, rule: JamendoClient.popularRule, defaults: defaults, now: heute))
 
-        let tag = CatalogShelfSource.storedDay(surface: JamendoClient.daySurface,
-                                               defaults: defaults)
         // dayBound checks against NOW; the entry of `heute` is visible to the
         // test only through `load` with the same point in time.
         let geladen = CatalogShelfSource.shelfStore.load(
             defaults: defaults, now: heute, rule: CatalogShelfSource.shelfRule(forId:))
         #expect(geladen[id]??.tracks?.first?.id == "168",
                 "die Quellform ueberlebt den Schreibweg nicht")
-        _ = tag
 
         // The rule is that of the Jamendo track, not empty and not that of a
         // different surface. An empty rule would keep every old entry
@@ -90,29 +88,40 @@ struct JamendoRowTests {
                     forId: CatalogShelfSource.stockId(surface: "librivox", shelf: "popular")))
     }
 
-    /// Only a GOOD answer is written down. The fence sits at the
-    /// source text of the write site: the store call stands in the
-    /// non-empty branch, after the emptiness check.
-    @Test("only a good answer is written down", .needsTheSources)
-    func onlyAGoodAnswerIsWrittenDown() throws {
-        let text = try String(
-            contentsOf: URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent()
-                .appendingPathComponent("Sources/ViewModels/FreeCatalogLoader.swift"),
-            encoding: .utf8)
-            .split(whereSeparator: \.isWhitespace).joined()
-        // Order in the condensed text: first the emptiness check with
-        // its line, THEN the store call. If it stood before, an empty
-        // answer would be written too.
-        let leerPruefung = try #require(text.range(of: "ifrows.freeMusic.isEmpty"))
-        let schreibstelle = try #require(text.range(of: "shelfStore.store"))
-        #expect(leerPruefung.lowerBound < schreibstelle.lowerBound,
-                "die Schreibstelle steht vor der Leer-Pruefung")
-        // And the day is read BEFORE the network.
-        // The call now also names the store it reads (`defaults: dayStore`).
-        let tagLesen = try #require(text.range(of: "storedDay(surface:JamendoClient.daySurface"))
-        #expect(tagLesen.lowerBound < leerPruefung.lowerBound,
-                "die Reihe fragt das Netz, bevor sie den Tag liest")
+    /// What the row asked Jamendo for, and what it answers next.
+    private nonisolated final class Asked: Sendable {
+        let offsets = Mutex<[Int]>([])
+        let answers: Mutex<[Result<[JamendoTrack], URLError>]>
+        init(_ answers: [Result<[JamendoTrack], URLError>]) { self.answers = Mutex(answers) }
+        func next(_ offset: Int) throws -> [JamendoTrack] {
+            offsets.withLock { $0.append(offset) }
+            return try answers.withLock { $0.isEmpty ? .success([]) : $0.removeFirst() }.get()
+        }
+    }
+
+    private static func row(_ asked: Asked, day: UserDefaults) async -> FreeCatalogLoader.Rows {
+        var clients = CatalogLoaderWitness.answering()
+        clients.jamendo.popularTracks = { _, _, offset, _ in try asked.next(offset) }
+        let jamendoAlone = CatalogGates(librivox: false, archiveBooks: false, gutenberg: false, jamendo: true,
+                                        freeAudiobooksArea: false, freeClassical: false, netlabels: false, languages: [])
+        return await FreeCatalogLoader.load(using: clients, gates: jamendoAlone, dayStore: day)
+    }
+
+    @Test("only a good answer is written down: an empty and a failed one ask again, a good one carries the day without another question")
+    func onlyAGoodAnswerIsWrittenDown() async {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let asked = Asked([.success([]), .failure(URLError(.badServerResponse)), .success([CatalogLoaderWitness.track()])])
+        let empty = await Self.row(asked, day: own.defaults)
+        #expect(empty.freeMusic.isEmpty && empty.freeMusicProblem == String(localized: "Jamendo answered without tracks right now."))
+        let failed = await Self.row(asked, day: own.defaults)
+        #expect(failed.freeMusic.isEmpty && failed.freeMusicProblem == String(localized: "The Jamendo row could not be loaded."))
+        let good = await Self.row(asked, day: own.defaults)
+        #expect(good.freeMusic.count == 1 && good.freeMusicProblem == nil)
+        #expect(asked.offsets.withLock { $0.count } == 3, "an answer without a track was written down for the day")
+        let again = await Self.row(asked, day: own.defaults)
+        #expect(again.freeMusic.map(\.id) == good.freeMusic.map(\.id), "the day does not carry its first good answer")
+        #expect(asked.offsets.withLock { $0.count } == 3, "the row asked the network before it read the day")
     }
 
     @Test("the full count Jamendo names is read; without it, nothing is read and all stays as today")
@@ -130,9 +139,13 @@ struct JamendoRowTests {
         #expect(CatalogRotation.capped(remembered: nil, chosen: 6_000) == 6_000, "without a named number all stays as today")
     }
 
-    @Test("Fence: the Jamendo row cuts its window through the named number", .needsTheSources)
-    func theRowCapsItsWindow() throws {
-        let loader = try FetchAnswerTests.squeezedSource("Sources/ViewModels/FreeCatalogLoader.swift")
-        #expect(!loader.contains("total: JamendoClient.rotationWindow"), "the row cuts its window from the chosen number alone")
+    @Test("the twelve tracks of a day begin inside the number Jamendo named; without one the days spread over the whole window")
+    func theRowCapsItsWindow() {
+        let days = (0..<60).map { Date(timeIntervalSince1970: 1_756_000_000 + Double($0) * 86_400) }
+        // 480 tracks: the best tenth is 48, four rows of twelve.
+        let capped = Set(days.map { FreeCatalogLoader.jamendoOffset(remembered: 480, day: $0) })
+        #expect(capped == [0, 12, 24, 36], "a day begins past the best of what the query holds: \(capped.sorted())")
+        let whole = Set(days.map { FreeCatalogLoader.jamendoOffset(remembered: nil, day: $0) })
+        #expect(whole == Set(stride(from: 0, to: JamendoClient.rotationWindow / CatalogRotation.windowShare, by: 12)), "\(whole.sorted())")
     }
 }

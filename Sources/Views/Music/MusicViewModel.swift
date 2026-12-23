@@ -121,6 +121,10 @@ final class MusicViewModel: ObservableObject {
         self.source = source
     }
 
+    /// The titles whose covers a pull to refresh fetches anew: every shelf
+    /// of the tab.
+    func coversToRenew() -> [LibraryItem] { albums + newest + frequent + recent }
+
     /// Switch the album sort and re-query from the first page. Paging reset is
     /// inherent. `reload()` always starts at offset 0.
     func setSort(_ newSort: MusicSortOption) async {

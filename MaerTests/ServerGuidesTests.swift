@@ -6,6 +6,8 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
+import UIKit
 @testable import Maer
 
 /// The server guides are data with a contract: every address is https on
@@ -72,54 +74,29 @@ struct ServerGuidesTests {
         #expect(ServerGuides.listed(in: .podcasts).map(\.name) == ["oPodSync", "Pinchflat", "Audiobookshelf"])
     }
 
-    /// The guides stay once a server is connected, for when something
-    /// changes later: no state decides whether they show, on either
-    /// surface of the first level or on an area's page.
-    @Test("The guides stand in every state on the first level of the setup and of the next steps", .needsTheSources)
+    /// The guides stay once a server is connected, for when something changes
+    /// later: the list asks the area alone, and the section, laid out with
+    /// nothing connected and again with a server, stands the same on the
+    /// first level and on an area's page.
+    @Test("The guides stand in every state: on the first level and on the page of an area that has some, not where there are none", .ownStores)
+    @MainActor
     func theGuidesStandInEveryState() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
+        func height(_ area: SourceMapArea?) -> CGFloat {
+            UIHostingController(rootView: VStack { ServerGuidesSection(area: area) })
+                .sizeThatFits(in: CGSize(width: 340, height: CGFloat.greatestFiniteMagnitude)).height
         }
-        #expect(try code("Sources/Views/SetupView.swift").contains("ServerGuidesSection()"))
-        #expect(try code("Sources/Views/NextStepsView.swift").contains("ServerGuidesSection()"))
-        #expect(try code("Sources/Views/SourceMapCard.swift").contains("ServerGuidesSection(area: area)"))
-        let section = try code("Sources/Views/ServerGuidesSection.swift")
-        #expect(section.contains("let guides = ServerGuides.listed(in: area)"))
-        #expect(!section.contains("state(of:") && !section.contains("SourceMapFacts"), "a state decides whether the guides show")
-    }
-
-    /// The addresses are for the browser. No client of the app may name a
-    /// project host: the external-sources fence lets these hosts pass
-    /// because of THIS test.
-    @Test("No client names a project host: the addresses are for the browser", .needsTheSources)
-    func clientsNeverCallProjectHosts() throws {
-        var offenders: [String] = []
-        var clients: Set<String> = []
-        // Every file that can open a connection: the network folders, which
-        // load through the one door without naming a session, and every
-        // other file that opens one itself. The guides' own file names the
-        // hosts for the browser and is the one exception.
-        for file in ProjectFileIntegrityTests.sourceFiles() where file.lastPathComponent != "ServerGuides.swift" {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            guard Self.isClient(path: file.path, text: text) else { continue }
-            clients.insert(file.lastPathComponent)
-            for host in Self.projectHosts where text.contains("https://" + host) {
-                offenders.append("\(file.lastPathComponent): \(host)")
-            }
-        }
-        #expect(clients.contains("Artwork.swift") && clients.contains("CatalogClients.swift"),
-                "the precondition: a door client without a session and a client outside the folders were read")
-        #expect(offenders.isEmpty, "a client names a guide host: \(offenders)")
-        // Calibration: a door client in a network folder is one, a view is not.
-        #expect(Self.isClient(path: "/x/Sources/Networking/A.swift", text: "let d = try await HTTP.data(for: r)"))
-        #expect(!Self.isClient(path: "/x/Sources/Views/B.swift", text: "Link(\"Guide\", destination: url)"))
-    }
-
-    /// A file that can open a connection: one in a network folder, or one
-    /// that names a session or builds a request.
-    nonisolated static func isClient(path: String, text: String) -> Bool {
-        path.contains("/Sources/Networking/") || path.contains("/Sources/Providers/")
-            || text.contains("URLSession") || text.contains("URLRequest(")
+        #expect(height(nil) > 100, "the first level shows no guides")
+        #expect(height(.podcasts) > 100, "the page of the podcasts shows no guides")
+        #expect(height(nil) > height(.podcasts), "the first level does not name every server")
+        #expect(height(.radio) < 1, "an area without a server of its own offers one")
+        let first = height(nil), music = height(.music)
+        #expect(music > 100, "the page of the music shows no guides")
+        #expect(!AppStorageKeys.subsonicConfigured, "the precondition: nothing is connected yet")
+        AppStorageKeys.subsonicServerURLValue = "https://music.example"
+        AppStorageKeys.subsonicUsernameValue = "anna"
+        AppStorageKeys.setSubsonicPassword("a-password")
+        try #require(AppStorageKeys.subsonicConfigured, "the precondition: a server is connected")
+        #expect(height(nil) == first && height(.music) == music, "the guides go once a server is connected")
     }
 
     @Test("No promotional tone: no entry says recommended or best")

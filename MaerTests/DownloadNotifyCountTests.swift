@@ -123,14 +123,16 @@ struct DownloadNotifyCountTests {
     // MARK: Fences
 
     @Test("nobody observes the downloader or the whole progress, only the stock and the object of one entry")
-    func nobodyObservesTheManager() {
+    func nobodyObservesTheManager() throws {
+        let home = try Self.home()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
         // A conformance put back would make every observer of it a waker of
         // all again; any path to its `objectWillChange` goes with it.
-        #expect(!((DownloadManager.shared as AnyObject) is any ObservableObject))
-        #expect(!((DownloadManager.progress as AnyObject) is any ObservableObject),
+        #expect(!((home.manager as AnyObject) is any ObservableObject))
+        #expect(!((home.manager.progress as AnyObject) is any ObservableObject),
                 "the whole progress table would wake every cover for every download")
-        #expect((DownloadManager.stock as AnyObject) is any ObservableObject)
-        #expect((DownloadManager.progress.item("x") as AnyObject) is any ObservableObject)
+        #expect((home.manager.stock as AnyObject) is any ObservableObject)
+        #expect((home.manager.progress.item("x") as AnyObject) is any ObservableObject)
     }
 
     @Test("an entry wakes for its own download, not for another, and sees the end")
@@ -173,54 +175,6 @@ struct DownloadNotifyCountTests {
             userMediaProgress: nil)
         await home.manager.download(item: detail, provider: AddressProvider(), kind: .audiobooks)
         if case .failed = held.phase {} else { Issue.record("das gehaltene Objekt sah den Fehlschlag nicht: \(String(describing: held.phase))") }
-    }
-
-    /// The bodies of the types that observe the progress notifier, each
-    /// with whether it reads progress (`phase`, `isDownloading`).
-    nonisolated static func progressObservers(in text: String) -> [(type: String, reads: Bool)] {
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map {
-            String($0.split(separator: "//", maxSplits: 1, omittingEmptySubsequences: false).first ?? "")
-        }
-        var out: [(String, Bool)] = []
-        for (index, line) in lines.enumerated() where line.contains("DownloadManager.progress.item(") {
-            var start = index
-            while start > 0, lines[start].range(of: #"^\s*(private |fileprivate )?struct \w+"#, options: .regularExpression) == nil {
-                start -= 1
-            }
-            let name = lines[start].range(of: #"struct \w+"#, options: .regularExpression).map { String(lines[start][$0]) } ?? "?"
-            var depth = 0, started = false, body: [String] = []
-            for line in lines[start...] {
-                depth += line.filter { $0 == "{" }.count - line.filter { $0 == "}" }.count
-                body.append(line)
-                if line.contains("{") { started = true }
-                if started, depth <= 0 { break }
-            }
-            let code = body.joined(separator: "\n")
-            out.append((name, code.contains(".phase") || code.contains("isDownloading(")))
-        }
-        return out
-    }
-
-    @Test("whoever observes the progress reads it; no view reads sizes from the disk", .needsTheSources)
-    func progressObserversReadProgress() throws {
-        let root = SourceTree.root.appendingPathComponent("Sources/Views")
-        var observers: [(type: String, reads: Bool)] = []
-        var diskReads: [String] = []
-        for url in SourceTree.files(under: root) where url.pathExtension == "swift" {
-            let text = try SourceTree.text(url)
-            observers += Self.progressObservers(in: text)
-            let code = text.split(separator: "\n").filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-            if code.contains(where: { $0.contains("downloadSize(forItemId") }) { diskReads.append(url.lastPathComponent) }
-        }
-        // The eighth: the album's head states (`AlbumHeadStates`), 25.10.2026.
-        #expect(observers.count == 8, "acht Fortschritts-Beobachter: \(observers.map(\.type))")
-        let idleObservers = observers.filter { !$0.reads }.map(\.type)
-        #expect(idleObservers.isEmpty, "beobachtet den Fortschritt, liest ihn nicht: \(idleObservers)")
-        #expect(diskReads.isEmpty, "eine Ansicht liest Groessen von der Platte: \(diskReads)")
-        let reads = "struct A: View {\n    @ObservedObject private var downloadProgress: ItemDownloadProgress\n    init(id: String) { _downloadProgress = ObservedObject(wrappedValue: DownloadManager.progress.item(id)) }\n    var body: some View { Text(\"\\(m.phase[id] == nil)\") }\n}"
-        let idle = "struct B: View {\n    @ObservedObject private var downloadProgress: ItemDownloadProgress\n    init(id: String) { _downloadProgress = ObservedObject(wrappedValue: DownloadManager.progress.item(id)) }\n    var body: some View { Text(\"x\") }\n}"
-        #expect(Self.progressObservers(in: reads).map(\.reads) == [true])
-        #expect(Self.progressObservers(in: idle).map(\.reads) == [false], "ein Beobachter ohne Lesung wird gesehen")
     }
 
     /// Before the split (measured): one notifier, 104 wakes

@@ -13,6 +13,7 @@ import Foundation
 /// The show asks, never silently; Yes carries the listening states over and
 /// remembers the paid address on the device, No leaves the notice in place.
 @MainActor
+@Suite(.ownStores)
 struct FreeTwinTests {
     /// A directory that counts every search.
     final class FakeDirectory: PodcastDirectory {
@@ -29,20 +30,11 @@ struct FreeTwinTests {
     private let day = FeedRefusal.span
 
     private func harness(_ name: String) throws -> (subs: PodcastSubscriptions, defaults: UserDefaults, close: () -> Void) {
-        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("twin-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-        let suite = "twin-\(name)-\(UUID().uuidString)"
-        let defaults = try #require(UserDefaults(suiteName: suite))
-        let closeTheGate = PodcastPublishCountTests.openTheRSSGate()
-        let subs = PodcastSubscriptions(
-            fileURL: folder.appendingPathComponent("podcast_subscriptions.json"),
-            database: MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path),
-            defaults: defaults, isTheApp: false)
-        return (subs, defaults, {
-            closeTheGate()
-            defaults.removePersistentDomain(forName: suite)
-            try? FileManager.default.removeItem(at: folder)
-        })
+        try #require(AppStorageKeys.rssActive, "the precondition of \(name): the RSS source is on")
+        let folder = try OwnFolder()
+        let subs = PodcastSubscriptions(fileURL: folder.file("podcast_subscriptions.json"), database: folder.database(),
+                                        defaults: AppStorageKeys.store, isTheApp: false)
+        return (subs, AppStorageKeys.store, folder.remove)
     }
 
     private struct Feeds {
@@ -298,29 +290,6 @@ struct FreeTwinTests {
         #expect(h.defaults.stringArray(forKey: AppStorageKeys.podcastFreeTwinDeclined)?.contains(show.id) != true)
         let searched = h.defaults.dictionary(forKey: AppStorageKeys.podcastFreeTwinSearched) as? [String: [String]]
         #expect(searched?[show.id] == nil)
-    }
-
-    // MARK: - Wiring
-
-    private func sourceText(_ relative: String) throws -> String {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-        return try String(contentsOf: root.appendingPathComponent(relative), encoding: .utf8)
-    }
-
-    @Test("The show asks through the notice; past the twin only the switch follows", .needsTheSources)
-    func wiring() throws {
-        let seite = try sourceText("Sources/Views/Podcasts/PodcastShowView.swift")
-        for teil in ["freeTwin: subs.freeTwinOffer(show)", "subs.switchToFreeTwin(showId:", "subs.declineFreeTwin(show)"] {
-            #expect(seite.contains(teil), "Seite ohne \(teil)")
-        }
-        let hinweis = try sourceText("Sources/Views/Podcasts/ShowAccessRefusedBanner.swift")
-        #expect(hinweis.contains("show-access-free-twin-switch") && hinweis.contains("show-access-free-twin-no"))
-        let speicher = try sourceText("Sources/Providers/PodcastSubscriptions.swift")
-        #expect(speicher.components(separatedBy: "allowingFreeTwinOf").count == 3,
-                "die Erklaerung am Parameter und genau ein Rufer")
-        #expect(speicher.components(separatedBy: "rememberFreeTwin(").count == 4,
-                "die Erklaerung und zwei Stellen, an denen die freie Adresse gesehen wird")
     }
 
     /// The target of the move was "the first show that

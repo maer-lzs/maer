@@ -26,6 +26,10 @@ nonisolated enum BookRouteEntry {
 /// The item a book page names: the entry's, and where that carries no
 /// title the detail the page loaded, which does.
 nonisolated enum BookPageItem {
+    /// Whether the page offers a download: not for a catalog title, whose
+    /// copy every other surface keeps closed too.
+    static func offersDownload(_ id: String) -> Bool { !FreeCatalog.isCatalogId(id) }
+
     static func namesItself(_ item: LibraryItem) -> Bool {
         !(item.media?.metadata?.title ?? "").isEmpty
     }

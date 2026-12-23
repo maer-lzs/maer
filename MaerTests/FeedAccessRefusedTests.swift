@@ -46,14 +46,23 @@ struct FeedAccessRefusedTests {
         #expect(none == 0)
     }
 
-    @Test("The store tells the account: old address unsubscribed, new one subscribed", .needsTheSources)
-    func theLoadTellsTheAccount() throws {
-        let source = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/PodcastSubscriptions.swift"), encoding: .utf8))
-        let body = try #require(functionBody(of: "private func migrated(_ decoded: [PodcastShow]) -> [PodcastShow] {", in: source))
-        let collapsed = body.components(separatedBy: .whitespacesAndNewlines).joined()
-        #expect(collapsed.contains("Self.stateSubscription(twin.loser,subscribed:false)"))
-        #expect(collapsed.contains("Self.stateSubscription(twin.survivor,subscribed:true)"))
+    @Test("The store tells the account: old address unsubscribed, new one subscribed")
+    @MainActor
+    func theLoadTellsTheAccount() async throws {
+        let own = OwnDefaults(), folder = try OwnFolder()
+        defer { own.remove(); folder.remove() }
+        let old = show("OLDTOKEN", episodes: 3), new = show("NEWTOKEN", episodes: 40)
+        let database = folder.database()
+        try await PodcastRowStore(connection: try database.connection()).replaceAll([old, new])
+        let subs = PodcastSubscriptions(fileURL: folder.file("podcast_subscriptions.json"), database: database,
+                                        defaults: own.defaults, isTheApp: false)
+        var told: [String: Bool] = [:]
+        subs.notesSubscription = { told[$0] = $1 }
+        await subs.ensureLoaded()
+        await subs.awaitPendingWrites()
+        #expect(subs.shows.map(\.feedURL) == [new.feedURL], "the precondition: the two are twins")
+        await eventually("the account hears of both addresses") { told.count == 2 }
+        #expect(told == [old.feedURL: false, new.feedURL: true])
     }
 
     @Test("A 401/403 on a token address without credentials means access refused, never needs a sign-in")
@@ -84,19 +93,50 @@ struct FeedAccessRefusedTests {
         #expect(FeedAdoptionPending.retryOnNewAccess(pending) == ["a", "b"])
     }
 
-    @Test("Mär Sync sign-in and arriving feed accesses report it, the subscriptions try again", .needsTheSources)
-    func theTriggersAreWired() throws {
-        func source(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-                .components(separatedBy: .whitespacesAndNewlines).joined()
+    /// What the observer saw. Unchecked because the post comes synchronously
+    /// on the thread of the case, which alone reads it after.
+    nonisolated private final class Seen: @unchecked Sendable { var occasions: [String] = [] }
+
+    @Test("a Mär Sync sign-in reports that access arrived", .ownStores)
+    @MainActor
+    func aSignInReportsTheAccess() throws {
+        let seen = Seen()
+        let observer = NotificationCenter.default.addObserver(forName: FeedAdoptionPending.accessArrived, object: nil,
+                                                              queue: nil) { note in
+            seen.occasions.append(note.userInfo?["by"] as? String ?? "-")
         }
-        let signIn = try source("Sources/Networking/MaerSyncSignIn.swift")
-        #expect(signIn.contains("post(name:FeedAdoptionPending.accessArrived"))
-        let feedAuth = try source("Sources/Networking/FeedAuthSync.swift")
-        #expect(feedAuth.contains("post(name:FeedAdoptionPending.accessArrived"))
-        let subs = try source("Sources/Providers/PodcastSubscriptions.swift")
-        #expect(subs.contains("forName:FeedAdoptionPending.accessArrived"))
-        #expect(subs.contains("forkeyinkeys{retryAdoption(feedKey:key)}"))
+        defer {
+            NotificationCenter.default.removeObserver(observer)
+            MaerSyncCarriers.session.reloadAccess()
+        }
+        let base = try #require(URL(string: "https://sync.example.test"))
+        try #require(MaerSyncSignIn.store(MaerSyncAccess(baseURL: base, token: "probe-token"), owner: "probe"))
+        #expect(seen.occasions.contains("maer-sync sign-in"), "the feeds that wait for a sign-in hear nothing")
+    }
+
+    @Test("when access arrives the store asks the refused feeds once more, and only them", .ownStores)
+    @MainActor
+    func theStoreTriesTheRefusedAgain() async throws {
+        let refused = "https://x.example/refused.xml", gone = "https://x.example/gone.xml"
+        let own = AppStorageKeys.store
+        FeedAdoptionPending.mark(feedKey: PodcastIdentity.feedKey(refused), feedURL: refused, reason: .signIn, defaults: own)
+        FeedAdoptionPending.mark(feedKey: PodcastIdentity.feedKey(gone), feedURL: gone, reason: .notFound, defaults: own)
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let subs = PodcastSubscriptions(fileURL: folder.file("podcast_subscriptions.json"), database: folder.database(),
+                                        defaults: own, isTheApp: false)
+        subs.serverShowsRead = { true }
+        await subs.ensureLoaded()
+        var asked: [String] = []
+        subs._testFeedFetcher = { url in
+            asked.append(url.absoluteString)
+            return .show(OwnSubscriptions.show(url, title: "Arrived"))
+        }
+        subs.retryAfterAccess(by: "witness")
+        await eventually("the refused feed is followed") { subs.feedsNotFollowed[PodcastIdentity.feedKey(refused)] == nil }
+        #expect(asked == [refused])
+        #expect(subs.shows.map(\.feedURL) == [refused])
+        #expect(subs.feedsNotFollowed.keys.sorted() == [PodcastIdentity.feedKey(gone)])
     }
 
     @Test("The measurement line never carries the token, and the same feed has the same key on both devices")

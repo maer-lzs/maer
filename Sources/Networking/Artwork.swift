@@ -98,7 +98,7 @@ enum Artwork {
         // Nor for a tile that left: its first answer was the cancellation.
         if Task.isCancelled { return .unanswered }
         switch await CoverFetchCoalescer.fetch(url, work: {
-            await fetch(url, retryDelay: 800_000_000, attempt: attempt)
+            await fetch(url, retryDelay: retryPause, attempt: attempt)
         }) {
         case .picture(let image): return .picture(Answer(image: await sized(image, maxPixel), pot: "net2"))
         case .absent: AbsentCovers.noteAbsent(url); return .absent
@@ -164,7 +164,30 @@ enum Artwork {
 
     /// The one grip on the cache: every way through this door reaches it
     /// here, so the coupling to the singleton stands on one line.
-    private static var tiers: ImageCache { ImageCache.shared }
+    private static var tiers: ImageCache {
+        #if DEBUG
+        if let testTiers { return testTiers }
+        #endif
+        return ImageCache.shared
+    }
+
+    #if DEBUG
+    /// Test seam: the cache of a witness's own in place of the app's, for
+    /// the task that set it and the tasks that task starts.
+    @TaskLocal static var testTiers: ImageCache?
+    /// Test seam: the pause before the second attempt, for the same tasks.
+    @TaskLocal static var testRetryPause: UInt64?
+    /// Test seam: what the network answers for an address, for the same tasks.
+    @TaskLocal static var testAnswer: (@Sendable (URL) -> Fetched)?
+    #endif
+
+    /// The pause before the automatic second attempt, in nanoseconds.
+    private static var retryPause: UInt64 {
+        #if DEBUG
+        if let testRetryPause { return testRetryPause }
+        #endif
+        return 800_000_000
+    }
 
     /// A downloaded item's cover leaves the purgeable tier for the
     /// persistent one (moved, or fetched once).
@@ -188,8 +211,9 @@ enum Artwork {
 
     #if DEBUG
     /// Test seam: the earlier address of a cover in place of
-    /// `CoverAddressHistory`, so a local stand can stand in for the source.
-    static var testFormerAddress: ((URL) -> URL?)?
+    /// `CoverAddressHistory`, so a local stand can stand in for the source,
+    /// for the task that set it and the tasks that task starts.
+    @TaskLocal static var testFormerAddress: (@Sendable (URL) -> URL?)?
 
     /// A generated cover placed for the test mode, synchronously and before
     /// the first render, where a tile's fetch would leave it.
@@ -295,9 +319,11 @@ enum Artwork {
         return data
     }
 
-    static func bytes(from url: URL) async throws -> (Data, HTTPURLResponse?) {
+    /// `draw`: a witness hands in a renderer that gives no picture.
+    static func bytes(from url: URL, draw: @MainActor (URL) -> Data? = { DrawnCoverRenderer.jpeg(for: $0) })
+        async throws -> (Data, HTTPURLResponse?) {
         if let parts = DrawnCover.parts(of: url) {
-            guard let data = DrawnCoverRenderer.jpeg(for: url) else {
+            guard let data = draw(url) else {
                 // The callers swallow the throw; without this line a drawn
                 // cover that does not render leaves no trace.
                 Logger.library.error("COVER drawn not rendered: title=\(parts.title, privacy: .public)")
@@ -311,10 +337,21 @@ enum Artwork {
         return try await HTTP.data(from: url, lane: .cover)
     }
 
+    /// Whether the bytes are a service's placeholder; then the address is
+    /// remembered as "none here".
+    static func notesPlaceholder(data: Data, url: URL, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
+        guard ArchiveServicePlaceholder.isPlaceholder(data: data, url: url) else { return false }
+        AbsentCovers.insert(url, defaults: defaults)
+        return true
+    }
+
     /// `storedAs`: the address the picture is kept under when `url` is the
     /// earlier address a larger cover fell back to (`CoverAddressHistory`).
     private static func fetch(_ url: URL, retryDelay: UInt64?, attempt: Int,
                               storedAs asked: URL? = nil) async -> Fetched {
+        #if DEBUG
+        if let testAnswer { return testAnswer(url) }
+        #endif
         let target = asked ?? url
         // Offline there is nothing to fetch. Per-cell attempts during
         // scrolling would only burn cycles. A drawn cover needs no network.
@@ -355,8 +392,7 @@ enum Artwork {
         // answers with its pillar logo or a waveform strip. Recognised here,
         // where the bytes already are, never cached as a picture, and
         // remembered as "none" for good.
-        if ArchiveServicePlaceholder.isPlaceholder(data: data, url: url) {
-            AbsentCovers.insert(url)
+        if notesPlaceholder(data: data, url: url) {
             CoverTraceLog.note(pot: .network, outcome: .servicePlaceholder, attempt: attempt, url: url)
             return .absent
         }

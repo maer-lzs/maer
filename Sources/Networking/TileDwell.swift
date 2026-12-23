@@ -27,9 +27,18 @@ nonisolated enum TileDwell {
     /// Before a runtime, a metadata record, a portrait or a logo is asked for.
     static let lookup: Duration = .milliseconds(800)
 
+    /// The clock a stay is counted on; a witness hands in one it moves.
+    struct Pace: Sendable {
+        var now: @Sendable () -> ContinuousClock.Instant = { ContinuousClock.now }
+        var wait: @Sendable (ContinuousClock.Instant) async throws -> Void = {
+            try await Task.sleep(until: $0, clock: .continuous)
+        }
+    }
+
     /// The moment a tile appeared, carried in its task.
     struct Stay: Sendable {
         let began: ContinuousClock.Instant
+        var pace = Pace()
     }
 
     @TaskLocal static var stay: Stay?
@@ -37,8 +46,8 @@ nonisolated enum TileDwell {
     /// Runs `body` as the questions of a tile that just appeared, on the
     /// caller's isolation. Every network question inside stays first.
     nonisolated(nonsending)
-    static func standing<T>(_ body: nonisolated(nonsending) () async throws -> T) async rethrows -> T {
-        try await $stay.withValue(Stay(began: ContinuousClock.now), operation: body)
+    static func standing<T>(pace: Pace = Pace(), _ body: nonisolated(nonsending) () async throws -> T) async rethrows -> T {
+        try await $stay.withValue(Stay(began: pace.now(), pace: pace), operation: body)
     }
 
     /// Whether the tile has stood `duration` since it appeared, waiting for
@@ -48,9 +57,9 @@ nonisolated enum TileDwell {
     static func stood(_ duration: Duration) async -> Bool {
         guard let stay else { return true }
         let until = stay.began + duration
-        guard until > ContinuousClock.now else { return true }
+        guard until > stay.pace.now() else { return true }
         do {
-            try await Task.sleep(until: until, clock: .continuous)
+            try await stay.pace.wait(until)
             return true
         } catch {
             // The tile left during its stay: the only thing the sleep can

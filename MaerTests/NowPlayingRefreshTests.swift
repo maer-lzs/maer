@@ -13,6 +13,7 @@ import UIKit
 /// a drift of the time the system runs on (a stall, a jump no event
 /// wrote); and the artwork is built anew for a new image only.
 @MainActor
+@Suite(.ownStores, .ownWidgetFiles)
 struct NowPlayingRefreshTests {
     private let fields = NowPlayingRefresh.Fields(title: "Buch", subtitle: "Kapitel 1", duration: 3600, rate: 1,
                                                   isLive: false, artwork: nil)

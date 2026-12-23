@@ -270,35 +270,5 @@ struct SharedLinkTests {
         #expect(SharedLink.shareURL(Self.show, staysHome: { _ in true }) == nil)
         #expect(SharedLink.shareURL(Self.show, staysHome: Self.open) == SharedLink.url(for: Self.show))
     }
-
-    /// The seam: the link is written in one place, a page shares through
-    /// the one button, and the system's share link stands only where it is
-    /// known to stand.
-    @Test("Fence: the link is made only in SharedLink, sharing goes through the one button on the five pages", .needsTheSources)
-    func theLinkHasOneHome() throws {
-        var writesTheLink: Set<String> = []
-        var systemShareLink: Set<String> = []
-        var usesTheButton: Set<String> = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let code = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            let name = file.lastPathComponent
-            if code.contains("maer.fm/l") || code.contains("\"/l\"") || code.contains("\"/l/\"") || code.contains("/l#")
-                || code.contains("/l/#") { writesTheLink.insert(name) }
-            if code.contains("ShareLink(") { systemShareLink.insert(name) }
-            if code.contains("SharedLinkButton(") { usesTheButton.insert(name) }
-        }
-        #expect(writesTheLink == ["SharedLink.swift"], "the link is written elsewhere: \(writesTheLink.sorted())")
-        #expect(systemShareLink == ["SharedLinkButton.swift", "PodcastSourceView.swift", "MetricRecordsView.swift"],
-                "a share link stands past the one button: \(systemShareLink.sorted())")
-        #expect(usesTheButton == ["PodcastEpisodeDetailView.swift", "PodcastShowView.swift",
-                                  "RadioStationDetailView.swift", "BookDetailScreen.swift", "CatalogSourcePage.swift"],
-                "the pages that share: \(usesTheButton.sorted())")
-        // The catalog page shares a music track by its id alone; the stream
-        // address of a Jamendo track never reaches the link from there.
-        let catalog = SourceTree.root.appendingPathComponent("Sources/Views/CatalogSourcePage.swift")
-        let catalogCode = SyncContractFenceTests.stripped(try SourceTree.text(catalog))
-        #expect(catalogCode.contains("SharedLink.content(trackId: itemId, title: title, artist: metadata.authorName, audioURL: nil)"),
-                "the catalog page builds its link otherwise")
-    }
 }
 #endif

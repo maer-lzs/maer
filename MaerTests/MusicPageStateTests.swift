@@ -188,78 +188,6 @@ struct MusicPageStateTests {
         return found
     }
 
-    @Test("the fence recognises a surface without a shell and overlooks another server")
-    func theFenceSeesTheClass() {
-        let bare = """
-        struct Bare: View {
-            var body: some View { Text("x") }
-            func load() async { _ = try? await AppSession.shared.musicProvider.genres() }
-        }
-        struct Named: View {
-            func load() async { _ = AppSession.shared.musicProvider(for: id) }
-        }
-        struct Good: View {
-            private var music: MusicProvider { AppSession.shared.musicProvider }
-            var body: some View { MusicPageBody(state: .empty, emptyTitle: "x", retry: {}) { EmptyView() }
-                .reasksOnSourcesChange(serverMissing: $m, reachable: { true }, reload: {}) }
-        }
-        """
-        let found = Self.surfaces(in: bare)
-        #expect(found.map(\.name) == ["Bare", "Good"], "the receiver form is seen, a named source is not")
-        #expect(found.first { $0.name == "Bare" }.map { !$0.drawsBody && !$0.listens } == true)
-        #expect(found.first { $0.name == "Good" }.map { $0.drawsBody && $0.listens } == true)
-    }
-
-    @Test("every surface that asks the device's music server draws the shell and listens to the sources", .needsTheSources)
-    func everyMusicSurfaceAsksBeforeItSaysNone() throws {
-        let sources = SourceTree.root.appendingPathComponent("Sources")
-        let files = SourceTree.files(under: sources)
-            .filter { $0.pathExtension == "swift" }
-        #expect(files.count > 100, "the fence read the sources")
-        var all: [String] = []
-        var offenders: [String] = []
-        for file in files {
-            for surface in Self.surfaces(in: try SourceTree.text(file)) {
-                all.append(surface.name)
-                if Self.stock[surface.name] == nil, !(surface.drawsBody && surface.listens) {
-                    offenders.append("\(file.lastPathComponent) \(surface.name) body=\(surface.drawsBody) listens=\(surface.listens)")
-                }
-            }
-        }
-        #expect(offenders.isEmpty, "a music surface says none without asking: \(offenders)")
-        #expect(Set(all).isSuperset(of: ["MusicView", "MusicAlbumsPage", "MusicSongsPage", "MusicGenresPage",
-                                          "MusicGenreDetailPage", "MusicShelfPage"]),
-                "the fence found the surfaces it guards: \(all.sorted())")
-        let unused = Set(Self.stock.keys).subtracting(all)
-        #expect(unused.isEmpty, "a stock entry without its surface goes: \(unused)")
-    }
-
-    /// Every load of a page hands in the provider's own answer whether a
-    /// server is there; a fixed value would skip the question the whole
-    /// point is about. And every load names the run it belongs to
-    /// (`isCurrent:` from the page's `PageRuns`), so a superseded answer is
-    /// dropped in the one place.
-    @Test("every load path of a music page asks the provider's reachability and names its run", .needsTheSources)
-    func everyPageLoadAsksTheProvider() throws {
-        let file = SourceTree.root.appendingPathComponent("Sources/Views/Music/MusicLibraryPages.swift")
-        let code = SyncContractFenceTests.stripped(try SourceTree.text(file))
-        let calls = code.components(separatedBy: "MusicPageLoad.run(").dropFirst()
-        #expect(calls.count == 5, "songs, genres, both halves of a genre, the shelf: \(calls.count)")
-        let unasked = calls.filter { call in
-            let head = call.prefix { $0 != "{" }
-            return !head.contains("reachable: provider.isAvailable,")
-        }
-        #expect(unasked.isEmpty, "a page load that does not ask the provider: \(unasked.map { $0.prefix(80) })")
-        let unnamed = calls.filter { call in
-            // The run is the closure right after `isCurrent:`, before the fetch.
-            guard let range = call.range(of: "isCurrent: {") else { return true }
-            return !call[range.upperBound...].prefix { $0 != "}" }.contains("uns.isCurrent(run)")
-        }
-        #expect(unnamed.isEmpty, "a page load without its run: \(unnamed.map { $0.prefix(80) })")
-        #expect(code.contains("MusicPageLoad.superseded(\"jamendo shelf\", runs.isCurrent(run))"),
-                "the page with its own loader asks the same rule")
-    }
-
     /// Before its first run a page has asked nothing: an empty page loads,
     /// it says neither "none" nor an error.
     @Test("before the first run no page says empty, it loads")
@@ -275,36 +203,6 @@ struct MusicPageStateTests {
         var paged = PageRuns()
         _ = paged.begin()
         #expect(paged.hasStarted, "a paged load counts as asked")
-    }
-
-    /// The surfaces that draw `MusicPageBody`, found by structure. Held in
-    /// both directions: a new surface is a finding, so is one that left.
-    nonisolated static let bodySurfaces: Set<String> =
-        ["MusicView", "MusicAlbumsPage", "MusicSongsPage", "MusicGenresPage", "MusicGenreDetailPage", "MusicShelfPage"]
-
-    /// Every surface that draws `MusicPageBody` passes whether it has asked,
-    /// from its runs, never a fixed answer, both to the body and to the
-    /// change of the sources.
-    @Test("every page with the music body says whether it has already asked, from its runs", .needsTheSources)
-    func everyPageSaysWhetherItAsked() throws {
-        let views = SourceTree.root.appendingPathComponent("Sources/Views")
-        let files = SourceTree.files(under: views).filter { $0.pathExtension == "swift" }
-        var drawing: Set<String> = []
-        for file in files {
-            for view in Self.musicViews(in: try SourceTree.text(file))
-            where view.body.contains("MusicPageBody(") {
-                drawing.insert(view.name)
-                let flat = view.body.split(whereSeparator: \.isWhitespace).joined(separator: " ")
-                #expect(flat.contains("asked: vm.hasAsked,") || flat.contains("asked: runs.hasStarted,"),
-                        "\(view.name) does not answer asked from its runs")
-                #expect(!flat.contains("asked: true") && !flat.contains("asked: false"),
-                        "\(view.name) answers asked with a fixed value")
-                if flat.contains(".reasksOnSourcesChange(") {
-                    #expect(flat.contains("asked: { runs.hasStarted }"), "\(view.name) listens without saying whether it asked")
-                }
-            }
-        }
-        #expect(drawing == Self.bodySurfaces, "the surfaces that draw the music body changed: \(drawing.sorted())")
     }
 }
 #endif

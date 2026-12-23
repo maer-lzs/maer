@@ -57,54 +57,41 @@ struct ReviewPromptTests {
                 "\(itemId) form \(String(describing: form)) as entry \(endedAsEntry)")
     }
 
-    @Test("the natural end of a book, an episode and a catalog audiobook sets the mark in the store, of catalog music not")
-    func theNaturalEndSetsTheMark() {
-        Self.withCleanKeys {
-            ReviewPromptBook.noteNaturalEnd(itemId: "li_book_1", markedForm: nil, endedAsEntry: false)
-            #expect(ReviewPromptBook.isDue, "the end of a book set no mark")
-            UserDefaults.standard.removeObject(forKey: AppStorageKeys.reviewPromptDue)
-            ReviewPromptBook.noteNaturalEnd(itemId: "rss:show#episode", markedForm: nil, endedAsEntry: false)
-            #expect(ReviewPromptBook.isDue, "the end of an episode set no mark")
-            UserDefaults.standard.removeObject(forKey: AppStorageKeys.reviewPromptDue)
-            ReviewPromptBook.noteNaturalEnd(itemId: "radio:station", markedForm: nil, endedAsEntry: false)
-            #expect(!ReviewPromptBook.isDue, "the end of a radio item set the mark")
-            ReviewPromptBook.noteNaturalEnd(itemId: "lv:123", markedForm: nil, endedAsEntry: false)
-            #expect(ReviewPromptBook.isDue, "the end of a LibriVox reading set no mark")
-            UserDefaults.standard.removeObject(forKey: AppStorageKeys.reviewPromptDue)
-            ReviewPromptBook.noteNaturalEnd(itemId: "gut:77", markedForm: .work, endedAsEntry: false)
-            #expect(ReviewPromptBook.isDue, "the end of a Gutenberg audiobook set no mark")
-            UserDefaults.standard.removeObject(forKey: AppStorageKeys.reviewPromptDue)
-            ReviewPromptBook.noteNaturalEnd(itemId: "gut:77", markedForm: .album, endedAsEntry: false)
-            #expect(!ReviewPromptBook.isDue, "the end of a Gutenberg music work set the mark")
-            ReviewPromptBook.noteNaturalEnd(itemId: "jam:9", markedForm: nil, endedAsEntry: false)
-            #expect(!ReviewPromptBook.isDue, "the end of a Jamendo track set the mark")
-        }
+    @Test("the natural end of a book, an episode and a catalog audiobook sets the mark in the store, of catalog music not", .ownStores,
+          arguments: [
+            ("li_book_1", nil, true),
+            ("rss:show#episode", nil, true),
+            ("radio:station", nil, false),
+            ("lv:123", nil, true),
+            ("gut:77", .work, true),
+            ("gut:77", .album, false),
+            ("jam:9", nil, false),
+          ] as [(String, ProgressMark.StartedForm?, Bool)])
+    func theNaturalEndSetsTheMark(itemId: String, form: ProgressMark.StartedForm?, marks: Bool) {
+        #expect(!ReviewPromptBook.isDue, "the precondition: nothing is due")
+        ReviewPromptBook.noteNaturalEnd(itemId: itemId, markedForm: form, endedAsEntry: false)
+        #expect(ReviewPromptBook.isDue == marks)
     }
 
-    /// The player hands in the form the ended item was started with, so a
-    /// Gutenberg music work started as an album does not mark it due.
-    @Test("the player hands the started form of the ended item to the mark", .needsTheSources)
-    func thePlayerHandsTheForm() throws {
-        let player = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel.swift")
-        #expect(player.contains("ReviewPromptBook.noteNaturalEnd(itemId: endedId, markedForm: startedForm(of: endedId),"),
-                "the end is noted without the started form")
-    }
-
-    /// Only the natural end reaches the mark: it is noted in `finishBook`,
-    /// which the end of the last track runs, and nowhere else. „Mark as
-    /// finished" by hand and a skip take other paths.
-    @Test("the mark is noted only in the natural end of an item", .needsTheSources)
-    func onlyTheNaturalEndNotesIt() throws {
-        let player = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel.swift")
-        let finish = try #require(player.range(of: "func finishBook() async {"))
-        let note = try #require(player.range(of: "ReviewPromptBook.noteNaturalEnd("),
-                                "finishBook does not note the end")
-        #expect(note.lowerBound > finish.lowerBound)
-        let sources = try Self.swiftSources()
-        let noting = sources.filter { $0.text.contains("ReviewPromptBook.noteNaturalEnd(") }.map(\.path)
-        #expect(noting == ["Sources/ViewModels/PlayerViewModel.swift"], "noted at \(noting)")
-        #expect(player.components(separatedBy: "ReviewPromptBook.noteNaturalEnd(").count == 2,
-                "the end is noted more than once")
+    /// The player at the end of a Gutenberg work: started as an album it is
+    /// music, started as a work it is an audiobook. A stop is no end.
+    @Test("the player's natural end hands the form the item was started in to the mark, a stop marks nothing", .ownStores,
+          arguments: [(ProgressMark.StartedForm.work, true), (.album, false)])
+    func thePlayerHandsTheForm(form: ProgressMark.StartedForm, marks: Bool) async {
+        let id = "gut:77"
+        ListeningStore.noteStartedForm(id, form: form, atMs: Date().timeIntervalSince1970 * 1000)
+        let player = PlayerViewModel(provider: MockProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        player.item = LibraryItemDetail(
+            id: id,
+            media: LibraryItemMedia(
+                metadata: LibraryItemMetadata(title: "Work", authorName: nil, narratorName: nil,
+                                              seriesName: nil, genres: nil, publishedYear: nil, description: nil),
+                duration: 120, chapters: nil, tracks: nil),
+            userMediaProgress: nil)
+        player.stop()
+        #expect(!ReviewPromptBook.isDue, "a stop marked the prompt as due")
+        await player.finishBook()
+        #expect(ReviewPromptBook.isDue == marks)
     }
 
     // MARK: 4, 5: once in 365 days
@@ -177,34 +164,15 @@ struct ReviewPromptTests {
 
     // MARK: 9: a showing books
 
-    @Test("a showing writes its date and clears the mark")
+    @Test("a showing writes its date and clears the mark", .ownStores)
     func aShowingBooks() {
-        Self.withCleanKeys {
-            UserDefaults.standard.set(true, forKey: AppStorageKeys.reviewPromptDue)
-            ReviewPromptBook.book(now: Self.now)
-            #expect(!ReviewPromptBook.isDue, "the mark stayed after the showing")
-            #expect(ReviewPromptBook.lastShown == Self.now, "the date of the showing was not written")
-        }
+        AppStorageKeys.reviewPromptIsDue = true
+        ReviewPromptBook.book(now: Self.now)
+        #expect(!ReviewPromptBook.isDue, "the mark stayed after the showing")
+        #expect(ReviewPromptBook.lastShown == Self.now, "the date of the showing was not written")
     }
 
     // MARK: 10: one place in the sources
-
-    @Test("the system sheet is asked at exactly one place, which asks the rule, and never in CarPlay",
-          .needsTheSources)
-    func onePlace() throws {
-        let sources = try Self.swiftSources()
-        let asking = sources.filter { $0.text.contains("requestReview") }.map(\.path)
-        #expect(asking == ["Sources/Views/ReviewPromptMoment.swift"], "asked at \(asking)")
-        let moment = try #require(sources.first { $0.path == "Sources/Views/ReviewPromptMoment.swift" })
-        #expect(moment.text.contains("ReviewPromptBook.asksNow("), "the place does not ask the rule")
-        let carPlay = sources.filter { $0.path.hasPrefix("Sources/CarPlay/") }
-        #expect(!carPlay.isEmpty, "no CarPlay sources were read")
-        #expect(carPlay.allSatisfy { !$0.text.contains("requestReview") && !$0.text.contains("reviewPromptMoment") })
-        // The library view places the moment, with the place of its tab.
-        let library = try FetchAnswerTests.squeezedSource("Sources/Views/LibraryView.swift")
-        #expect(library.contains(".reviewPromptMoment(place: ReviewPromptRules.place(tab: selectedMediaType, fullPlayerShown: isShowingFullPlayer, driveModeActive: driveMode.isActive))"),
-                "the library view does not place the moment")
-    }
 
     // MARK: 11: the keys stay on the device
 
@@ -215,24 +183,4 @@ struct ReviewPromptTests {
     }
 
     // MARK: helpers
-
-    private static func withCleanKeys(_ body: () -> Void) {
-        let keys = [AppStorageKeys.reviewPromptDue, AppStorageKeys.reviewPromptLastShown]
-        let before = keys.map { UserDefaults.standard.object(forKey: $0) }
-        defer {
-            for (key, value) in zip(keys, before) {
-                if let value { UserDefaults.standard.set(value, forKey: key) }
-                else { UserDefaults.standard.removeObject(forKey: key) }
-            }
-        }
-        keys.forEach { UserDefaults.standard.removeObject(forKey: $0) }
-        body()
-    }
-
-    private static func swiftSources() throws -> [(path: String, text: String)] {
-        try SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources"))
-            .filter { $0.pathExtension == "swift" }
-            .map { (SourceTree.relativePath(of: $0), try SourceTree.text($0)) }
-            .sorted { $0.0 < $1.0 }
-    }
 }

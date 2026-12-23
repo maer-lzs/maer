@@ -11,7 +11,7 @@ nonisolated enum RecentSearches {
     static let storageKey = "recentSearches"
     static let cap = 8
 
-    static func list(defaults: UserDefaults = .standard) -> [String] {
+    static func list(defaults: UserDefaults = AppStorageKeys.store) -> [String] {
         AppStorageKeys.stringArray(storageKey, defaults: defaults) ?? []
     }
 
@@ -20,7 +20,7 @@ nonisolated enum RecentSearches {
     /// Cap eviction deliberately does NOT note a removal (only explicit
     /// remove/clear are tombstones; eviction is re-derived on read).
     @MainActor
-    static func record(_ term: String, defaults: UserDefaults = .standard) {
+    static func record(_ term: String, defaults: UserDefaults = AppStorageKeys.store) {
         let trimmed = term.trimmingCharacters(in: .whitespacesAndNewlines)
         guard trimmed.count >= 2 else { return }
         var terms = list(defaults: defaults)
@@ -31,7 +31,7 @@ nonisolated enum RecentSearches {
     }
 
     @MainActor
-    static func remove(_ term: String, defaults: UserDefaults = .standard) {
+    static func remove(_ term: String, defaults: UserDefaults = AppStorageKeys.store) {
         var terms = list(defaults: defaults)
         terms.removeAll { $0 == term }
         defaults.set(terms, forKey: storageKey)
@@ -39,7 +39,7 @@ nonisolated enum RecentSearches {
     }
 
     @MainActor
-    static func clear(defaults: UserDefaults = .standard) {
+    static func clear(defaults: UserDefaults = AppStorageKeys.store) {
         let terms = list(defaults: defaults)
         defaults.removeObject(forKey: storageKey)
         UserChoiceCloudSync.shared.noteSearchesCleared(terms)

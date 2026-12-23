@@ -28,10 +28,30 @@ struct ImportSummaryLineTests {
         #expect(!line.contains("http"))
     }
 
-    @Test("the import writes the line at every way out, by a defer after its read", .needsTheSources)
-    func theImportWritesTheLine() throws {
-        let subs = try FetchAnswerTests.squeezedSource("Sources/Providers/PodcastSubscriptions.swift")
-        #expect(subs.contains("defer { Logger.rss.notice(\"FOREIGN import summary \\(result.summary(read: feeds.count, states: library.states.count), privacy: .public)\") }"))
+    @Test("the import writes one line at every way out: Audiobookshelf unread, no states, and a whole run")
+    @MainActor
+    func theImportWritesTheLine() async throws {
+        let (subs, cleanup) = try await OwnSubscriptions.store()
+        defer { cleanup() }
+        subs.serverShows = { [] }
+        subs.readServerShows = {}
+        let feed = "https://summary.example/feed.xml"
+        subs._testFeedFetcher = { _ in .show(OwnPodcastStore.show(feed)) }
+        var lines: [String] = []
+        subs._testImportSummary = { lines.append($0) }
+
+        subs.serverShowsRead = { false }
+        _ = await subs.importForeignLibrary(ForeignLibrary(feedURLs: [feed], states: []))
+        subs.serverShowsRead = { true }
+        _ = await subs.importForeignLibrary(ForeignLibrary(feedURLs: [feed], states: []))
+        let state = ForeignListeningState(feedURL: "https://elsewhere.example/feed.xml", episodeTitle: "Heard elsewhere",
+                                          position: 90, finished: false)
+        _ = await subs.importForeignLibrary(ForeignLibrary(feedURLs: [], states: [state]))
+        #expect(lines == [
+            "read=1 followed=0 already=0 onServer=0 notReached=0 paid=0 states=0 applied=0 serverUnread=true inSource=-",
+            "read=1 followed=1 already=0 onServer=0 notReached=0 paid=0 states=0 applied=0 serverUnread=false inSource=-",
+            "read=0 followed=0 already=0 onServer=0 notReached=0 paid=0 states=1 applied=0 serverUnread=false inSource=-",
+        ])
     }
 }
 #endif

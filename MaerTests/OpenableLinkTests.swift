@@ -55,21 +55,6 @@ struct OpenableLinkTests {
         }
     }
 
-    @Test("Fence: the pages of a show and an episode open no link past the rule", .needsTheSources)
-    func noLinkOpensPastTheRule() throws {
-        for file in ["Sources/Views/Podcasts/PodcastEpisodeDetailView.swift", "Sources/Views/Podcasts/PodcastShowView.swift"] {
-            let lines = try SourceTree.text(SourceTree.root.appendingPathComponent(file)).components(separatedBy: "\n")
-            var links = 0
-            for (index, line) in lines.enumerated() where line.contains("Link(destination:") {
-                links += 1
-                #expect(index > 0 && lines[index - 1].contains("OpenableLink.url("),
-                        "\(file):\(index + 1) opens a link the rule did not let through")
-            }
-            #expect(links == 2, "\(file): the precondition: two links")
-            #expect(!lines.contains { $0.contains("openURL") }, "\(file) opens through openURL past the rule")
-        }
-    }
-
     // MARK: - What must keep working
 
     @Test("an ordinary https link stays character for character")
@@ -147,43 +132,6 @@ struct RemoteLinkTests {
         #expect(provider.sourceURL(forItemId: FreeCatalog.librivoxPrefix + "lv-ftp") == nil, "LibriVox")
         _ = provider.remember(recording: musopen(9_101, page: "https://u:p@commons.example/wiki/File:Nocturne.ogg"))
         #expect(provider.sourceURL(forItemId: MusopenCatalog.prefix + "9101") == nil, "Musopen")
-    }
-
-    /// The places that hand an address to the system: a link, an open, and
-    /// every share but one of text, which the item names (`…Text(`, `text`).
-    /// Read by name; a share whose item is no text by name counts, so a new
-    /// share is counted unless it says it is text.
-    nonisolated static func handsOnAnAddress(_ line: String) -> Bool {
-        if line.contains("Link(destination:") && !line.contains("ShareLink(") { return true }
-        if line.contains("openURL(") || line.contains("UIApplication.shared.open(") { return true }
-        if let share = line.range(of: "ShareLink(item:") {
-            let item = line[share.upperBound...].prefix { $0 != "," && $0 != ")" }
-            return !item.lowercased().contains("text")
-        }
-        return false
-    }
-
-    @Test("Fence: every place that hands an address to the system asks exactly one of the two rules", .needsTheSources)
-    func everyAddressAsksOneRule() throws {
-        var places = 0
-        var past: [String] = []
-        for (name, text) in ProjectFileIntegrityTests.sourceTexts(in: ["Sources"]) {
-            let lines = SyncContractFenceTests.stripped(text).components(separatedBy: "\n")
-            for (index, line) in lines.enumerated() where Self.handsOnAnAddress(line) {
-                places += 1
-                let here = line + (index > 0 ? lines[index - 1] : "")
-                let remote = here.contains("OpenableLink.url(")
-                let local = here.contains("LocalAddress.")
-                // The stripped text has fewer lines than the file: the place is named by its line.
-                if remote == local { past.append("\(name): \(line.trimmingCharacters(in: .whitespaces).prefix(60))") }
-            }
-        }
-        #expect(places >= 13, "the precondition: the places were read (\(places))")
-        #expect(past.isEmpty, "places that hand an address on past the rules: \(past.sorted())")
-        #expect(Self.handsOnAnAddress("ShareLink(item: offer.url, subject: s)"))
-        #expect(Self.handsOnAnAddress("ShareLink(item: file) {"))
-        #expect(!Self.handsOnAnAddress("ShareLink(item: MetricRecord.shareText(records))"))
-        #expect(!Self.handsOnAnAddress("@Environment(\\.openURL) private var openURL"))
     }
 
     // MARK: - What must keep working
@@ -278,24 +226,6 @@ struct LocalAddressTests {
         LocalAddress.clearExports(folder: folder)
         #expect(!FileManager.default.fileExists(atPath: old.path), "the export of the earlier build stayed")
         #expect(FileManager.default.fileExists(atPath: other.path), "a file beside it that is no export went")
-    }
-
-    @Test("Fence: the share of the OPML discards its file when it closes, and the start clears the folder", .needsTheSources)
-    func theShareAndTheStartDiscard() throws {
-        let view = try FetchAnswerTests.squeezedSource("Sources/Views/PodcastSourceView.swift")
-        let sheet = view.components(separatedBy: ".sheet(isPresented: Binding(get: { opmlShareURL != nil }").dropFirst().first ?? ""
-        #expect(!sheet.isEmpty, "the precondition: the share of the OPML reads")
-        #expect(sheet.prefix(400).contains("LocalAddress.discardExport("), "the share of the OPML keeps its file after it closes")
-        let housekeeping = try FetchAnswerTests.squeezedSource("Sources/ViewModels/AppHousekeeping.swift")
-        let maintenance = housekeeping.components(separatedBy: "static func maintenance() {").dropFirst().first ?? ""
-        // Reading and deleting files stays off the main thread: the start
-        // awaits the clearing that leaves the main actor (`@concurrent`).
-        #expect(maintenance.prefix(600).contains("Task { await LocalAddress.clearExportsAtStart() }"),
-                "the start leaves the exports of an earlier run, or clears them on the main thread")
-        let address = try FetchAnswerTests.squeezedSource("Sources/Views/LocalAddress.swift")
-        #expect(address.contains("@concurrent nonisolated static func clearExportsAtStart() async { clearExports() }"),
-                "the clearing at the start does not leave the main actor")
-        #expect(address.contains("nonisolated static func clearExports("), "clearing the exports is tied to the main actor")
     }
 
     // MARK: - What must keep working

@@ -44,29 +44,26 @@ struct DownloadStatusSentenceTests {
                 == ErrorSentence.with(String(localized: "Download failed."), code: 404))
     }
 
-    /// The function is witnessed alone; this fence holds that the failure of
-    /// a track and the failure of the details take exactly it.
-    @Test("the failure of a track and of the details take the sentence from the one function", .needsTheSources)
-    func theTrackFailureTakesTheFunction() throws {
-        let manager = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"))
-        #expect(manager.components(separatedBy: "phase[itemId] = .failed(Self.failureSentence(for: error))").count - 1 == 2,
-                "the failure of a track or of the details does not take the function")
-        let failure = try #require(manager.range(of: "// Keep partial files: the next attempt fetches only missing tracks,"))
-        #expect(manager[failure.upperBound...].prefix(700).contains(".failed(Self.failureSentence(for: error))"),
-                "the function is not on the way of a track that failed")
-        #expect(!manager.contains("\"Download failed: \\(ErrorSentence.of(error))\"))\n            Logger.library.error(\"DOWNLOAD detail fetch failed"),
-                "the details still say the long sentence")
-    }
-
-    @Test("the sentence is in German as chosen, and in Spanish, French and Italian", .needsTheSources)
-    func theSentenceIsTranslated() throws {
-        let key = "Download failed."
-        let values = try CatalogValues.all().filter { $0.catalog == "Localizable" && $0.key == key && $0.part.isEmpty }
-        #expect(values.first { $0.language == "de" }?.text == "Download fehlgeschlagen.")
-        for language in ["es", "fr", "it"] {
-            let text = values.first { $0.language == language }?.text ?? ""
-            #expect(!text.isEmpty && text != key, "\(language): \(text)")
-        }
+    /// The details' failure stands in
+    /// `DownloadProviderFenceTests/theOneActionReportsAFailedFetch`.
+    @Test("a track the server refuses with a status ends the download with the short sentence and its number", .ownStores)
+    @MainActor
+    func aRefusedTrackSaysTheShortSentence() async throws {
+        let server = try await LoopbackServer.start { _ in .answer(.status(404)) }
+        defer { server.stop() }
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let own = try #require(OwnStores.current)
+        let downloader = FileDownloader(identifier: "own-\(UUID().uuidString)", defaults: own.defaults)
+        defer { downloader.testEndSession() }
+        let manager = DownloadManager(documents: folder.url, database: folder.database(), downloader: downloader)
+        await manager.ensureScanned()
+        let book = TrackFileSizeTests.book("li_refused", path: server.url("/track.mp3").absoluteString, size: 100)
+        await manager.download(item: book, provider: TrackFileSizeTests.SizedProvider(original: true), kind: .audiobooks)
+        #expect(server.requests.map(\.path) == ["/track.mp3"], "the precondition: the server was asked for the track")
+        #expect(manager.phase["li_refused"] == .failed(ErrorSentence.with(String(localized: "Download failed."), code: 404)),
+                "it says \(String(describing: manager.phase["li_refused"]))")
+        #expect(manager.localTrackMap(forItemId: "li_refused").isEmpty, "the answer of the refusal was kept as a track")
     }
 }
 #endif

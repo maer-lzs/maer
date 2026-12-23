@@ -12,6 +12,7 @@ import Foundation
 /// its ids is unknown. Playlists and choices that hold the server's ids
 /// wait with their round; the others go on.
 @MainActor
+@Suite(.ownStores)
 struct IdFormHoldTests {
     private final class RecordingCarrier: PlaylistCarrier {
         var name: String { "recording" }
@@ -24,13 +25,9 @@ struct IdFormHoldTests {
         func refresh(by caller: String) async {}
     }
 
+    /// Over the case's own settings, so nothing is put back.
     private func withSyncOn(_ body: () async throws -> Void) async rethrows {
-        let was = UserDefaults.standard.object(forKey: AppStorageKeys.podcastICloudSync)
-        UserDefaults.standard.set(true, forKey: AppStorageKeys.podcastICloudSync)
-        defer {
-            if let was { UserDefaults.standard.set(was, forKey: AppStorageKeys.podcastICloudSync) }
-            else { UserDefaults.standard.removeObject(forKey: AppStorageKeys.podcastICloudSync) }
-        }
+        AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
         try await body()
     }
 
@@ -222,20 +219,13 @@ struct IdFormHoldTests {
 
     @Test("the form is settled without a server, with type and version, after an attempt that taught nothing, or after the deadline; the rounds then run again")
     func theWaitEnds() async throws {
-        let previous = AppStorageKeys.subsonicServerURLValue
+        // The waits are kept per process and server, so the names are the case's own.
         let run = UUID().uuidString.prefix(8)
         let never = "http://127.0.0.1:9/never-\(run)"
         let idle = "https://idle-\(run).example/music"
         let navi = "https://navi-\(run).example/music"
-        let servers = try [never, idle, navi].map { SubsonicClient.serverKey(for: try #require(URL(string: $0))) }
-        defer {
-            AppStorageKeys.subsonicServerURLValue = previous
-            for server in servers {
-                AppStorageKeys.set(nil, for: "subsonicType.\(server)")
-                AppStorageKeys.set(nil, for: "subsonicServerVersion.\(server)")
-                AppStorageKeys.set(nil, for: "subsonicSignIn.\(server)")
-            }
-        }
+        let naviURL = try #require(URL(string: navi))
+        let naviServer = SubsonicClient.serverKey(for: naviURL)
         let now = Date().timeIntervalSince1970
         AppStorageKeys.subsonicServerURLValue = ""
         #expect(SubsonicProvider.idFormSettled(now: now), "without a server there is nothing to wait for")
@@ -272,58 +262,11 @@ struct IdFormHoldTests {
 
         // Navidrome needs its version too: the type alone decides nothing.
         AppStorageKeys.subsonicServerURLValue = navi
-        SubsonicClient.persistReportedType("navidrome", server: servers[2])
+        SubsonicClient.persistReportedType("navidrome", server: naviServer)
         #expect(!SubsonicProvider.idFormSettled(now: now), "the type alone settled the form of a Navidrome")
-        SubsonicClient.persistReportedVersion("0.64.2 (38dc2727)", server: servers[2])
+        SubsonicClient.persistReportedVersion("0.64.2 (38dc2727)", server: naviServer)
         #expect(SubsonicProvider.idFormSettled(now: now))
         #expect(NavidromeIDRule.isDecided(type: "gonic", version: nil), "a server that is not Navidrome needs no version")
-    }
-
-    /// The two rounds that hold while the music server's id form is open
-    /// ask, unless told, the server set up in the standard defaults. A
-    /// witness built without saying it then depends on what another test or
-    /// an earlier launch left there: three rekey witnesses went red on a
-    /// simulator whose defaults held the UI harness's server. Every
-    /// construction in the tests therefore names `idFormSettled`.
-    nonisolated static func constructionsWithoutTheForm(in code: String) -> Int {
-        var count = 0
-        for type in ["UserChoice" + "CloudSync(", "MaerPlaylist" + "CloudSync("] {
-            var rest = code[...]
-            while let found = rest.range(of: type) {
-                var depth = 1
-                var index = found.upperBound
-                while depth > 0, index < rest.endIndex {
-                    if rest[index] == "(" { depth += 1 } else if rest[index] == ")" { depth -= 1 }
-                    index = rest.index(after: index)
-                }
-                let lineStart = rest[..<found.lowerBound].lastIndex(of: "\n").map { rest.index(after: $0) } ?? rest.startIndex
-                let isComment = rest[lineStart..<found.lowerBound].trimmingCharacters(in: .whitespaces).hasPrefix("//")
-                if !isComment, !rest[found.upperBound..<index].contains("idFormSettled:") { count += 1 }
-                rest = rest[index...]
-            }
-        }
-        return count
-    }
-
-    @Test("every test construction of a sync says whether the form of the ids is settled", .needsTheTests)
-    func everyTestConstructionNamesTheForm() throws {
-        var offenders: [String] = []
-        var seen = 0
-        for url in SourceTree.files(under: SourceTree.root.appendingPathComponent("MaerTests"))
-        where url.pathExtension == "swift" {
-            let code = try SourceTree.text(url)
-            seen += code.components(separatedBy: "UserChoice" + "CloudSync(").count - 1
-            let missing = Self.constructionsWithoutTheForm(in: code)
-            if missing > 0 { offenders.append("\(url.lastPathComponent): \(missing)") }
-        }
-        #expect(seen >= 22, "the fence does not find the constructions: \(seen)")
-        #expect(offenders.isEmpty, "a construction leaves the id form to the standard defaults: \(offenders)")
-        // Calibration: over lines, with the form, inside a comment, nested parentheses.
-        let type = "UserChoice" + "CloudSync"
-        #expect(Self.constructionsWithoutTheForm(in: "let s = \(type)(defaults: d,\n  now: { f(1) })") == 1)
-        #expect(Self.constructionsWithoutTheForm(in: "let s = \(type)(defaults: d, idFormSettled: { true })") == 0)
-        #expect(Self.constructionsWithoutTheForm(in: "// let s = \(type)(defaults: d)") == 0)
-        #expect(Self.constructionsWithoutTheForm(in: "let r = MaerPlaylist" + "CloudSync(carrier: c(), playlists: p)") == 1)
     }
 }
 #endif

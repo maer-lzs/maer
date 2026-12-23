@@ -229,7 +229,7 @@ enum PodcastAutoDownload {
     /// since when, how many, the old value, the last error and since when
     /// it fills Up Next. They go without a word to the other devices; the
     /// keys that travel stay, they are the person's choice on every device.
-    static func forgetLocal(_ showId: String, defaults: UserDefaults = .standard) {
+    static func forgetLocal(_ showId: String, defaults: UserDefaults = AppStorageKeys.store) {
         for key in [flagKey(showId), sinceKey(showId), keepKey(showId), legacyKey(showId),
                     errorKey(showId), UpNextAuto.sinceKey(showId)] {
             defaults.removeObject(forKey: key)
@@ -242,17 +242,17 @@ enum PodcastAutoDownload {
 
     // MARK: On or off, on this device
 
-    static func isEnabled(_ showId: String, defaults: UserDefaults = .standard) -> Bool {
+    static func isEnabled(_ showId: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         storedEnabled(showId, defaults: defaults) ?? generalEnabled(defaults: defaults)
     }
 
     /// The show's own switch, nil when it follows the one for all shows.
     /// Every build that wrote a direction wrote this switch beside it.
-    static func storedEnabled(_ showId: String, defaults: UserDefaults = .standard) -> Bool? {
+    static func storedEnabled(_ showId: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool? {
         defaults.object(forKey: flagKey(showId)) as? Bool
     }
 
-    static func generalEnabled(defaults: UserDefaults = .standard) -> Bool {
+    static func generalEnabled(defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         if let on = defaults.object(forKey: generalOnKey) as? Bool { return on }
         return legacyDirection(defaults.string(forKey: generalLegacyKey)) != nil
     }
@@ -278,16 +278,16 @@ enum PodcastAutoDownload {
 
     // MARK: The direction, which travels
 
-    static func direction(_ showId: String, defaults: UserDefaults = .standard) -> Direction {
+    static func direction(_ showId: String, defaults: UserDefaults = AppStorageKeys.store) -> Direction {
         storedDirection(showId, defaults: defaults) ?? generalDirection(defaults: defaults)
     }
 
-    static func storedDirection(_ showId: String, defaults: UserDefaults = .standard) -> Direction? {
+    static func storedDirection(_ showId: String, defaults: UserDefaults = AppStorageKeys.store) -> Direction? {
         legacyDirection(defaults.string(forKey: directionKey(showId)))
             ?? legacyDirection(defaults.string(forKey: legacyKey(showId)))
     }
 
-    static func generalDirection(defaults: UserDefaults = .standard) -> Direction {
+    static func generalDirection(defaults: UserDefaults = AppStorageKeys.store) -> Direction {
         legacyDirection(defaults.string(forKey: generalDirectionKey))
             ?? legacyDirection(defaults.string(forKey: generalLegacyKey))
             ?? .newest
@@ -318,15 +318,15 @@ enum PodcastAutoDownload {
 
     // MARK: The count, on this device
 
-    static func keep(_ showId: String, defaults: UserDefaults = .standard) -> Int {
+    static func keep(_ showId: String, defaults: UserDefaults = AppStorageKeys.store) -> Int {
         storedKeep(showId, defaults: defaults) ?? generalKeep(defaults: defaults)
     }
 
-    static func storedKeep(_ showId: String, defaults: UserDefaults = .standard) -> Int? {
+    static func storedKeep(_ showId: String, defaults: UserDefaults = AppStorageKeys.store) -> Int? {
         defaults.object(forKey: keepKey(showId)) as? Int
     }
 
-    static func generalKeep(defaults: UserDefaults = .standard) -> Int {
+    static func generalKeep(defaults: UserDefaults = AppStorageKeys.store) -> Int {
         defaults.object(forKey: generalKeepKey) as? Int ?? PodcastAutoDownloadRules.keepByDefault
     }
 
@@ -346,49 +346,71 @@ enum PodcastAutoDownload {
     /// The cutoff of "newest" a run reads, in milliseconds like `pubDate`:
     /// the show's own, or for a show that follows, the moment the
     /// automatism was switched on for all (stored in seconds).
-    static func since(_ showId: String) -> Double {
-        PodcastAutoDownloadRules.cutoffMs(storedSeconds: storedEnabled(showId) != nil
-            ? AppStorageKeys.double(sinceKey(showId))
-            : AppStorageKeys.double(generalSinceKey))
+    static func since(_ showId: String, defaults: UserDefaults = AppStorageKeys.store) -> Double {
+        let key = storedEnabled(showId, defaults: defaults) != nil ? sinceKey(showId) : generalSinceKey
+        return PodcastAutoDownloadRules.cutoffMs(storedSeconds: (defaults.object(forKey: key) as? NSNumber)?.doubleValue)
     }
 
     /// The automatism's state for one show on THIS device, as one line of
     /// the show's copyable report: on or off, the direction and where it came
     /// from (a choice, the value of an older build, or all shows), the count,
     /// and the cutoff of "newest". A diagnosis line, not a sentence for the page.
-    static func stateLine(_ showId: String, format: (Double) -> String) -> String {
-        let on = isEnabled(showId) ? "on" : "off"
-        let onOrigin = storedEnabled(showId) != nil ? "chosen" : "for all shows"
-        let directionOrigin = AppStorageKeys.string(directionKey(showId)) != nil ? "chosen"
-            : storedDirection(showId) != nil ? "from the older setting" : "for all shows"
+    static func stateLine(_ showId: String, defaults: UserDefaults = AppStorageKeys.store, format: (Double) -> String) -> String {
+        let on = isEnabled(showId, defaults: defaults) ? "on" : "off"
+        let onOrigin = storedEnabled(showId, defaults: defaults) != nil ? "chosen" : "for all shows"
+        let directionOrigin = defaults.string(forKey: directionKey(showId)) != nil ? "chosen"
+            : storedDirection(showId, defaults: defaults) != nil ? "from the older setting" : "for all shows"
         // The cutoff is in milliseconds, the format takes seconds.
-        let cutoff = since(showId) / 1000
+        let cutoff = since(showId, defaults: defaults) / 1000
         let cutoffText = cutoff > 0 ? format(cutoff) : "-"
-        return "Auto download on this device: \(on) (\(onOrigin)), direction \(direction(showId).rawValue) (\(directionOrigin)), keep \(keep(showId)), newest since \(cutoffText)"
+        return "Auto download on this device: \(on) (\(onOrigin)), direction \(direction(showId, defaults: defaults).rawValue) (\(directionOrigin)), keep \(keep(showId, defaults: defaults)), newest since \(cutoffText)"
     }
 
     /// What the automatism itself downloaded. The cleanup below touches
     /// nothing else. A property of the data, not a guess from a file's age.
     private static let ownedKey = "podcastAutoDownloadedIds"
-    static var ownedByAutomation: Set<String> {
-        get { Set(AppStorageKeys.stringArray(ownedKey) ?? []) }
-        set { AppStorageKeys.set(Array(newValue), for: ownedKey) }
+
+    /// Where the runs of one device read and write: its settings, and what
+    /// they keep in memory. The app has one; a witness hands in its own.
+    @MainActor
+    final class Place {
+        static let app = Place(defaults: .standard)
+
+        let defaults: UserDefaults
+        /// Where the line of each show and run goes.
+        let note: (String) -> Void
+
+        init(defaults: UserDefaults,
+             note: @escaping (String) -> Void = { Logger.library.notice("\($0, privacy: .public)") }) {
+            self.defaults = defaults
+            self.note = note
+        }
+
+        /// What the run asked to load in this session, also where the download
+        /// began nothing: the phase it left (no room, for one) is the run's own
+        /// and is tried again. As long as the phases live, in memory.
+        fileprivate var begunThisSession: Set<String> = []
+
+        /// A run is going: a second one started meanwhile returns at once.
+        fileprivate var isRunning = false
+
+        var ownedByAutomation: Set<String> {
+            get { ids(PodcastAutoDownload.ownedKey) }
+            set { defaults.set(Array(newValue), forKey: PodcastAutoDownload.ownedKey) }
+        }
+
+        /// A set of episode ids as the settings hold it.
+        func ids(_ key: String) -> Set<String> {
+            Set(AppStorageKeys.stringArray(key, defaults: defaults) ?? [])
+        }
     }
-
-    /// What the run asked to load in this session, also where the download
-    /// began nothing: the phase it left (no room, for one) is the run's own
-    /// and is tried again. As long as the phases live, in memory.
-    private static var begunThisSession: Set<String> = []
-
-    /// A run is going: a second one started meanwhile returns at once.
-    private static var isRunning = false
 
     /// Why the last run could not fetch an episode of this show. Shown in the
     /// show's settings next to the switch. A background job that fails must
     /// be findable where it was switched on.
     static func errorKey(_ showId: String) -> String { "podcastAutoDownloadError.\(showId)" }
-    static func lastError(_ showId: String) -> String? {
-        AppStorageKeys.string(errorKey(showId))
+    static func lastError(_ showId: String, defaults: UserDefaults = AppStorageKeys.store) -> String? {
+        defaults.string(forKey: errorKey(showId))
     }
 
     /// For all enabled shows, hold the chosen number of episodes downloaded,
@@ -401,47 +423,53 @@ enum PodcastAutoDownload {
     /// without Wi-Fi too.
     ///
     /// The source of each episode is asked of `router`, the downloads of
-    /// `disk` and the network of `wifi`, so a witness can answer them
-    /// without the session.
+    /// `disk`, the network of `wifi`, the settings of `place` and the state
+    /// of an episode of `playState` (`podcastPlayState` when nil), so a
+    /// witness can answer them without the session.
     static func run(shows: [PodcastShow], router: ItemRouter = .live,
                     disk: any AutoDownloadDisk = DownloadManager.shared,
-                    wifi: () async -> Bool = { await NetworkStatus.isOnWiFi() }) async {
+                    wifi: () async -> Bool = { await NetworkStatus.isOnWiFi() },
+                    place: Place = .app,
+                    playState: ((LibraryItem) -> EpisodePlayState)? = nil) async {
         // One run at a time: the page and the background refresh both start
         // one, and two would delete and begin the same episodes side by side.
-        guard !isRunning else {
+        guard !place.isRunning else {
             Logger.library.notice("AUTODOWNLOAD run already going: this one is skipped")
             return
         }
-        isRunning = true
-        defer { isRunning = false }
+        place.isRunning = true
+        defer { place.isRunning = false }
         let onWiFi = await wifi()
         if !onWiFi {
             Logger.library.notice("AUTODOWNLOAD no Wi-Fi: tidying only, nothing fetched (cellular is never used unattended)")
         }
         let dm = disk
-        let owned = ownedByAutomation
+        let defaults = place.defaults
+        let judgement = playState ?? { podcastPlayState(for: $0, defaults: defaults) }
+        let owned = place.ownedByAutomation
         // The automatism does not know the player; the episode the player
         // holds is the standby pointer, and it counts as playing.
-        let standby = AppStorageKeys.string(AppStorageKeys.lastPlayedItemId)
-        for show in shows where isEnabled(show.id) {
+        let standby = defaults.string(forKey: AppStorageKeys.lastPlayedItemId)
+        for show in shows where isEnabled(show.id, defaults: defaults) {
             let entries = show.episodes.map { (item: podcastLibraryItem(show: show, episode: $0), episode: $0) }
             let byId = Dictionary(entries.map { ($0.item.id, $0) }) { first, _ in first }
             // One judgement per episode and run, the shared one a routine and
             // the rows ask: the newest mark across the bridge to a server's
             // episode, and the server's state when it is newer. Heard, begun
             // and started all read it.
-            let states = Dictionary(entries.map { ($0.item.id, podcastPlayState(for: $0.item)) }) { first, _ in first }
+            let states = Dictionary(entries.map { ($0.item.id, judgement($0.item)) }) { first, _ in first }
             let state: (PodcastEpisode) -> EpisodePlayState = { states[$0.guid] ?? .unplayed }
             // The DIRECTION is the show's choice.
-            let direction = direction(show.id)
+            let direction = direction(show.id, defaults: defaults)
+            let cutoff = since(show.id, defaults: defaults)
             let wanted = PodcastAutoDownloadRules.wanted(show.episodes, direction: direction,
-                                                         since: since(show.id), state: state)
+                                                         since: cutoff, state: state)
             let own = entries
                 .filter { owned.contains($0.item.id) && dm.isDownloaded(itemId: $0.item.id) }
                 .map { PodcastAutoDownloadRules.Owned(id: $0.item.id, pubDate: $0.episode.pubDate,
                                                       isProtected: PodcastAutoDownloadRules.protects(state($0.episode))
                                                           || $0.item.id == standby) }
-            let keep = keep(show.id)
+            let keep = keep(show.id, defaults: defaults)
             let plan = PodcastAutoDownloadRules.hold(wanted: wanted, isDownloaded: { dm.isDownloaded(itemId: $0) },
                                                      own: own, direction: direction, limit: keep)
             for id in plan.drop { dm.deleteDownload(itemId: id) }
@@ -451,16 +479,16 @@ enum PodcastAutoDownload {
             // ("in order" chosen, the newest loaded) cannot tell which
             // direction the run had read.
             let fetchDates = plan.fetch.compactMap { byId[$0]?.episode.pubDate }
-            Logger.library.notice("AUTODOWNLOAD show=\(show.id, privacy: .public) direction=\(direction.rawValue, privacy: .public) keep=\(keep) since=\(WholeNumber.logged(since(show.id))) own=\(own.count) fetch=\(onWiFi ? plan.fetch.count : 0) drop=\(plan.drop.count) oldest=\(WholeNumber.logged(fetchDates.min() ?? 0)) newest=\(WholeNumber.logged(fetchDates.max() ?? 0))")
+            place.note("AUTODOWNLOAD show=\(show.id) direction=\(direction.rawValue) keep=\(keep) since=\(WholeNumber.logged(cutoff)) own=\(own.count) fetch=\(onWiFi ? plan.fetch.count : 0) drop=\(plan.drop.count) oldest=\(WholeNumber.logged(fetchDates.min() ?? 0)) newest=\(WholeNumber.logged(fetchDates.max() ?? 0))")
             guard onWiFi else { continue }
             var failure: String?
             for item in plan.fetch.compactMap({ byId[$0]?.item }) where !dm.isDownloaded(itemId: item.id) {
-                let begunByRun = ownedByAutomation.contains(item.id) || begunThisSession.contains(item.id)
+                let begunByRun = place.ownedByAutomation.contains(item.id) || place.begunThisSession.contains(item.id)
                 guard PodcastAutoDownloadRules.takes(hasPhase: dm.downloadPhase(itemId: item.id) != nil,
                                                      partial: dm.hasPartialDownload(itemId: item.id),
                                                      begunByRun: begunByRun,
-                                                     pausedByHand: DownloadManager.pausedByHand.contains(item.id),
-                                                     failedByHand: DownloadManager.failedByHand.contains(item.id)) else {
+                                                     pausedByHand: place.ids(DownloadManager.pausedByHandKey).contains(item.id),
+                                                     failedByHand: place.ids(DownloadManager.failedByHandKey).contains(item.id)) else {
                     Logger.library.notice("AUTODOWNLOAD left to the download by hand: \(item.id, privacy: .public)")
                     continue
                 }
@@ -474,18 +502,18 @@ enum PodcastAutoDownload {
                     guard PodcastAutoDownloadRules.takes(hasPhase: dm.downloadPhase(itemId: item.id) != nil,
                                                          partial: dm.hasPartialDownload(itemId: item.id),
                                                          begunByRun: begunByRun,
-                                                         pausedByHand: DownloadManager.pausedByHand.contains(item.id),
-                                                         failedByHand: DownloadManager.failedByHand.contains(item.id)) else {
+                                                         pausedByHand: place.ids(DownloadManager.pausedByHandKey).contains(item.id),
+                                                         failedByHand: place.ids(DownloadManager.failedByHandKey).contains(item.id)) else {
                         Logger.library.notice("AUTODOWNLOAD left to the download by hand: \(item.id, privacy: .public)")
                         continue
                     }
-                    begunThisSession.insert(item.id)
+                    place.begunThisSession.insert(item.id)
                     // The entry stands before the load: a load that ends
                     // with the app leaves a partial folder the note names.
-                    let wasOwn = ownedByAutomation.contains(item.id)
-                    ownedByAutomation.insert(item.id)
+                    let wasOwn = place.ownedByAutomation.contains(item.id)
+                    place.ownedByAutomation.insert(item.id)
                     let began = await dm.download(item: detail, provider: provider, kind: .podcasts)
-                    if !began && !wasOwn { ownedByAutomation.remove(item.id) }
+                    if !began && !wasOwn { place.ownedByAutomation.remove(item.id) }
                 } catch {
                     // An episode that cannot be fetched used to fall
                     // out of the run silently. It says so now, and says why.
@@ -494,26 +522,27 @@ enum PodcastAutoDownload {
                     Logger.library.error("AUTODOWNLOAD failed for \(item.id, privacy: .public): \(FailureReason.of(error), privacy: .public)")
                 }
             }
-            AppStorageKeys.set(failure, for: errorKey(show.id))
+            defaults.set(failure, forKey: errorKey(show.id))
         }
-        sweep(disk: disk)
+        sweep(disk: disk, place: place)
     }
 
     /// Delete finished automatic downloads after the keep window. And only
     /// those. Anything downloaded by hand is untouched, whatever its age.
     static func sweep(now: Double = Date().timeIntervalSince1970,
-                      disk: any AutoDownloadDisk = DownloadManager.shared) {
+                      disk: any AutoDownloadDisk = DownloadManager.shared,
+                      place: Place = .app) {
         let dm = disk
-        let owned = ownedByAutomation
+        let owned = place.ownedByAutomation
         guard !owned.isEmpty else { return }
         let items: [PodcastAutoDownloadRules.Item] = owned.map { id in
-            let stored = ListeningStore.backup(id)
+            let stored = ListeningStore.backup(id, in: place.defaults)
             // The mark already carries the moment it was written (milliseconds).
             // No second bookkeeping for "finished when".
             let finishedAt = (ProgressMark.timestamp(stored) ?? 0) / 1000
             let duration = dm.loadCachedDetail(forItemId: id)?.media.duration ?? 0
             let finished = stored.map {
-                ProgressMark.isPlayed(stored: $0, currentDuration: duration, tail: PlayedTail.seconds(forItemId: id))
+                ProgressMark.isPlayed(stored: $0, currentDuration: duration, tail: PlayedTail.seconds(forItemId: id, defaults: place.defaults))
             } ?? false
             return .init(id: id, isFinished: finished, finishedAt: finishedAt)
         }
@@ -527,10 +556,10 @@ enum PodcastAutoDownload {
         // Before the disk was read nothing is known to be gone, and a
         // download that just began has no file yet: both stay own.
         let present = Set(owned.filter { dm.isDownloaded(itemId: $0) || dm.hasPartialDownload(itemId: $0) })
-        let begun = begunThisSession.union(owned.filter { dm.downloadPhase(itemId: $0) != nil })
+        let begun = place.begunThisSession.union(owned.filter { dm.downloadPhase(itemId: $0) != nil })
         let stillThere = PodcastAutoDownloadRules.stillOwned(owned: owned, present: present,
                                                              scanned: dm.hasScanned, begun: begun)
-        ownedByAutomation = PodcastAutoDownloadRules.forget(
+        place.ownedByAutomation = PodcastAutoDownloadRules.forget(
             ownedByAutomation: owned, deleted: expired, stillDownloaded: stillThere)
     }
 }

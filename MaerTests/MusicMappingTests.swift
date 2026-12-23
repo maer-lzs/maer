@@ -6,6 +6,8 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
+import UIKit
 @testable import Maer
 
 /// Stage 1½: the wire→domain mapping at the Subsonic boundary.
@@ -55,11 +57,22 @@ struct ArtistPortraitLookupTests {
         #expect(!ArtistPortraitLookup.chainAllowed(musicBrainzOn: false, wikimediaOn: true))
     }
 
-    @Test("the service asks the rule with both switches before the chain", .needsTheSources)
-    func theServiceAsksTheRule() throws {
-        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/ArtistPortraitService.swift"))
-        #expect(text.contains("guard ArtistPortraitLookup.chainAllowed(musicBrainzOn: AppStorageKeys.musicArtistImagesOnlineValue,"))
-        #expect(text.contains("wikimediaOn: AppStorageKeys.radioLogoChainEnabledValue) else { return nil }"))
+    /// A picture the service already keeps is the witness, so nothing is
+    /// asked: with either switch off it neither shows nor loads it, the
+    /// server's own image passes always.
+    @Test("a kept web portrait shows only with both switches on, the server's own image always", .ownStores, arguments: [
+        (musicBrainz: true, wikimedia: true), (musicBrainz: false, wikimedia: true),
+        (musicBrainz: true, wikimedia: false), (musicBrainz: false, wikimedia: false),
+    ])
+    @MainActor func theServiceAsksTheRule(_ on: (musicBrainz: Bool, wikimedia: Bool)) async throws {
+        let key = "sub:artist:\(UUID().uuidString)"
+        let picture = try #require(URL(string: "https://music.example/ar-1.jpg"))
+        AppStorageKeys.store.set(on.musicBrainz, forKey: AppStorageKeys.musicArtistImagesOnline)
+        AppStorageKeys.store.set(on.wikimedia, forKey: AppStorageKeys.radioLogoChainEnabled)
+        let service = ArtistPortraitService.shared
+        #expect(await service.portraitURL(artistKey: key, name: nil, serverImageURL: picture, musicBrainzId: nil) == picture)
+        #expect(await service.portraitURL(artistKey: key, name: nil, serverImageURL: nil, musicBrainzId: nil)
+                == (on.musicBrainz && on.wikimedia ? picture : nil))
     }
 
     @Test("Unique strong hit only — ambiguity yields nil")
@@ -123,24 +136,28 @@ struct MusicPopularityTests {
         #expect(MusicPopularity.bars(playCounts: []) == [])
     }
 
-    @Test("the album page shows the bars in the one line, the section above it is gone", .needsTheSources)
-    func thePageWiresTheBars() throws {
-        let flat = try FetchAnswerTests.squeezedSource("Sources/Views/Music/MusicAlbumView.swift")
-        #expect(flat.contains("MusicPopularity.bars(playCounts: music.trackPlayCounts(forItemId: item.id))"))
-        #expect(flat.contains("let bars = popularity") && flat.contains("bars: bars.indices.contains(index) ? bars[index] : 0)"))
-        #expect(!flat.contains("Your most played"), "the section above the list is back")
-        #expect(PopularityBars.label(3) != PopularityBars.label(1), "the level is said in words")
+    @Test("VoiceOver says each number of bars in words of its own")
+    func theLevelIsSaidInWords() {
+        #expect(Set((1...3).map { PopularityBars.label($0) }).count == 3)
     }
 
-    @Test("with large type the title stands on its own line and wraps, bars and duration below", .needsTheSources)
-    func theRowGivesTheTitleItsLine() throws {
-        let flat = try FetchAnswerTests.squeezedSource("Sources/Views/Music/PopularityBars.swift")
-        let large = try #require(flat.range(of: "if typeSize.isAccessibilitySize {"))
-        let small = try #require(flat.range(of: "} else {", range: large.upperBound..<flat.endIndex))
-        let branch = flat[large.upperBound..<small.lowerBound]
-        #expect(branch.contains("VStack(alignment: .trailing"), "bars and duration stand below, on the right")
-        #expect(branch.contains("Text(title).frame(maxWidth: .infinity"), "the title takes the whole line")
-        #expect(!branch.contains("lineLimit"), "the title wraps instead of being cut")
+    /// Laid out at a phone's width. Beside the bars and the duration a title
+    /// kept four letters at AX3, so there its room does not depend on them.
+    @Test("with large type the title stands on its own line and wraps, bars and duration below")
+    @MainActor func theRowGivesTheTitleItsLine() {
+        func height(_ title: String, bars: Int, duration: String?, _ size: DynamicTypeSize) -> CGFloat {
+            let row = TrackRowLabel(lead: .number(1), title: title, duration: duration, bars: bars)
+            return UIHostingController(rootView: row.environment(\.dynamicTypeSize, size))
+                .sizeThatFits(in: CGSize(width: 340, height: CGFloat.greatestFiniteMagnitude)).height
+        }
+        let short = "Lied", long = "Ein Lied mit einem sehr langen Namen in vielen Worten"
+        #expect(height(long, bars: 3, duration: "3:20", .large) == height(short, bars: 3, duration: "3:20", .large), "one line at the usual size")
+        let grown = height(long, bars: 3, duration: "3:20", .accessibility3) - height(short, bars: 3, duration: "3:20", .accessibility3)
+        #expect(grown > 0, "the title is cut instead of wrapping")
+        let alone = height(long, bars: 0, duration: nil, .accessibility3) - height(short, bars: 0, duration: nil, .accessibility3)
+        #expect(abs(grown - alone) < 1, "bars and duration take the title's room")
+        #expect(height(short, bars: 3, duration: "3:20", .accessibility3) > height(short, bars: 0, duration: nil, .accessibility3),
+                "bars and duration do not stand below the title")
     }
 }
 

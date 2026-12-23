@@ -21,13 +21,21 @@ struct PlayInOrderContextTests {
         #expect(!PlayerCoordinator.takesContext(opened: "A", active: nil), "no session after the open")
     }
 
-    /// The coordinator's `open` cannot run in a unit test (its provider
-    /// comes from the session), so the wiring is read.
-    @Test("a collection start asks the rule after its open and before it replaces the context", .needsTheSources)
-    func theStartAsksTheRule() throws {
-        let coordinator = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerCoordinator.swift")
-        let wiring = "await open(item: first, restart: Self.restartsFirst(items, resuming: resuming), preservesContext: true) guard Self.takesContext(opened: first.id, active: activeItem?.id) else {"
-        #expect(coordinator.contains(wiring))
+    /// Offline, a title that is not on the device is turned away before
+    /// anything of the running session is touched.
+    @Test("a collection start that is turned away leaves the running title's context as it was")
+    @MainActor
+    func theStartAsksTheRule() async {
+        let coordinator = CoordinatorRig.make(provider: MockProvider())
+        coordinator.context.replace(ids: ["rest-1", "rest-2"], source: "Running", whole: ["rest-0", "rest-1", "rest-2"])
+        let started = ["a", "b"].map { LibraryItem(id: "in-order-\($0)-\(UUID().uuidString)", media: nil, addedAt: nil) }
+        await Reachability.$assumed.withValue(false) {
+            await coordinator.playInOrder(items: started, contextSource: "New")
+        }
+        #expect(coordinator.activeItem == nil, "the precondition: the open was turned away")
+        #expect(coordinator.context.ids == ["rest-1", "rest-2"], "the running title goes on into a collection nobody started")
+        #expect(coordinator.context.sourceTitle == "Running")
+        #expect(coordinator.context.whole == ["rest-0", "rest-1", "rest-2"])
     }
 }
 #endif

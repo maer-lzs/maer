@@ -295,24 +295,31 @@ struct MaerSyncFormatHoldTests {
         #expect(foreign(under: key, in: defaults) == entry, "the foreign entry was not carried as stored")
     }
 
-    @Test("Fence: a foreign kind in the record is a line of state", .needsTheSources)
-    func aForeignKindSaysSo() throws {
-        let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"))
-        let start = try #require(source.range(of: "private func loadRests()"), "the reading of the rests")
-        let end = try #require(source.range(of: "private func saveRests()"), "the end of the reading")
-        let body = source[start.lowerBound..<end.lowerBound]
-        #expect(body.contains("Logger.library.info(\"MAERSYNC rests carry unknown kinds"), "a foreign kind is carried without a line of state")
+    @Test("a foreign kind in the record is said in the log, by its name")
+    func aForeignKindSaysSo() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport()
+        let key = try await restingRecord(transport, defaults: defaults)
+        try addForeign(["format": "x"], under: key, in: defaults)
+        let start = Date()
+        _ = session(transport, defaults: defaults)
+        let lines = try AppLogLines.library(since: start, prefix: "MAERSYNC rests carry unknown kinds=")
+        #expect(lines.contains { $0.contains("kinds=newkind:") }, "\(lines)")
     }
 
-    @Test("Fence: reading and writing the rests do not fail without a line in the log", .needsTheSources)
-    func theRestsFailAloud() throws {
-        let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"))
-        let start = try #require(source.range(of: "private func loadRests()"), "the reading of the rests")
-        let end = try #require(source.range(of: "private func showRest()"), "the end of the writing")
-        let body = source[start.lowerBound..<end.lowerBound]
-        #expect(!body.contains("try?"), "the rests read or write through a silent try?")
-        #expect(body.contains("rests unreadable"), "an unreadable record has no line in the log")
-        #expect(body.contains("rests not written"), "a record that does not encode has no line in the log")
+    @Test("a record of the rests that does not read says so in the log, with the kind that waits")
+    func theRestsFailAloud() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport()
+        let key = try await restingRecord(transport, defaults: defaults)
+        _ = try breakEntry(MaerSyncSession.playlistsKind, under: key, in: defaults)
+        let start = Date()
+        let s = session(transport, defaults: defaults)
+        #expect(s.formatHolds[MaerSyncSession.standsKind] != nil, "the precondition: the rest of the record reads")
+        let lines = try AppLogLines.library(since: start, prefix: "MAERSYNC rests unreadable: ")
+        #expect(lines.contains { $0.contains("kinds=\(MaerSyncSession.playlistsKind) write nothing until a fetch") }, "\(lines)")
     }
 
     // MARK: - The sentence under a refusal
@@ -367,13 +374,14 @@ struct MaerSyncFormatHoldTests {
         #expect(s.refusalWaitsForUpdate, "after a launch the resting kind says it tries again")
     }
 
-    @Test("the page chooses the sentence under a refusal through the rule, in one place", .needsTheSources)
-    func thePageChoosesThroughTheRule() throws {
-        let page = try FetchAnswerTests.squeezedSource("Sources/Views/MaerSyncSettingsView.swift")
-        #expect(page.components(separatedBy: "refusalFooterText(").count == 3, "one definition and one use")
-        #expect(page.contains("case .waitsForUpdate"), "the page does not name the case of a resting kind")
-        let session = try FetchAnswerTests.squeezedSource("Sources/Networking/MaerSyncCarriers.swift")
-        #expect(session.contains("MaerSyncRefusalFooter.of(kind:"), "the session does not ask the rule")
+    @Test("the sentence under a refusal: a resting kind waits for the update, every other one tries again")
+    func theFooterSaysWhatFollows() {
+        let holds = [MaerSyncSession.standsKind: 2]
+        let resting = MaerSyncRefusalFooter.of(kind: MaerSyncSession.standsKind, formatHolds: holds)
+        let other = MaerSyncRefusalFooter.of(kind: MaerSyncSession.playlistsKind, formatHolds: holds)
+        #expect(resting.sentence == String(localized: "Nothing was lost. This device syncs again once Mär is updated."))
+        #expect(other.sentence == String(localized: "Nothing was lost: the device keeps what it wrote and tries again at the next occasion. A pot that shrank or a format the service holds newer is not something this device decides on its own."))
+        #expect(resting.sentence != other.sentence)
     }
 
     @Test("what is noted while the kind rests waits, and goes out once the document is gone")
@@ -510,25 +518,6 @@ struct MaerSyncFormatHoldTests {
                 "the rest asked again on an occasion")
     }
 
-    @Test("every refused write goes through the one rule, and no write path passes a rest", .needsTheSources)
-    func everyRefusalGoesThroughTheRule() throws {
-        let source = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/MaerSyncCarriers.swift"))
-        let refusals = source.components(separatedBy: "case .refused(let reason):").dropFirst()
-        // Three write paths: the stands, the whole documents (playlists and
-        // choices, one path since they were twins) and the families per device.
-        #expect(refusals.count == 3, "the fence finds \(refusals.count) refusals")
-        for branch in refusals {
-            let body = branch.components(separatedBy: "} catch {").first ?? branch
-            #expect(body.contains("await restsAfterRefusal("), "a refusal passes the rule: \(body.prefix(100))")
-        }
-        for send in ["private func sendStands(", "private func sendWhole(",
-                     "private func send(_ family: ScopedFamily"] {
-            let body = source.components(separatedBy: send).dropFirst().first ?? ""
-            let head = body.components(separatedBy: "while generation").first ?? body
-            #expect(head.contains("formatHolds["), "\(send) writes past a rest")
-        }
-    }
-
     @Test("the own forms are those of the wires unless a witness hands others in")
     func theOwnFormsAreTheWires() throws {
         let (defaults, name) = suite()
@@ -542,46 +531,13 @@ struct MaerSyncFormatHoldTests {
         #expect(s.ownFormats[MaerSyncSession.feedAuthKind] == FeedAuthCrypto.format)
     }
 
-    /// A kind that rests waits for an update of this app and does not try
-    /// again at the next occasion, so the branch of the rest says the update
-    /// and the other branch says the next occasion, with no placeholder. The
-    /// page is a view, so its source is read; the choice of the branch is
-    /// witnessed above.
-    @Test("a resting kind says it syncs again once Mär is updated", .needsTheSources)
-    func aRestingKindSaysTheUpdate() throws {
-        let english = "Nothing was lost. This device syncs again once Mär is updated."
-        let page = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/MaerSyncSettingsView.swift"))
-        let start = try #require(page.range(of: "    private func refusalFooterText(_ footer: MaerSyncRefusalFooter) -> Text {"))
-        let body = page[start.upperBound...].prefix(900)
-        let rest = try #require(body.range(of: "case .waitsForUpdate:"))
-        #expect(body[rest.upperBound...].contains("Text(\"\(english)\")"), "the resting kind says another sentence")
-        #expect(body[..<rest.lowerBound].contains("tries again at the next occasion"), "the other case lost its sentence")
-        #expect(!page.contains("until the wording of a resting kind is set") && !page.contains("Until the wording"),
-                "a placeholder is left")
-        let catalog = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"), encoding: .utf8)
-        let json = try #require(try JSONSerialization.jsonObject(with: Data(catalog.utf8)) as? [String: Any])
-        let entry = try #require((json["strings"] as? [String: Any])?[english] as? [String: Any], "the catalog lacks the sentence")
-        let german = ((entry["localizations"] as? [String: Any])?["de"] as? [String: Any])?["stringUnit"] as? [String: Any]
-        #expect(german?["value"] as? String == "Nichts ist verloren. Dieses Gerät gleicht wieder ab, sobald Mär aktualisiert ist.")
-    }
-
-    /// The line of a refusal says when, in the language of the person. The
-    /// reason is the service's own English text; it stays in the model and
-    /// in the log line, and the footer below says what follows.
-    @Test("the line of a refusal says only its date, and the reason stays out of the page", .needsTheSources)
-    func aRefusalLineSaysTheDate() throws {
-        let english = "The service refused a write on %@."
-        let page = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/MaerSyncSettingsView.swift"))
-        #expect(page.contains("Text(\"The service refused a write on \\(refusal.at.formatted(date: .abbreviated, time: .shortened)).\")"),
-                "the line is not the sentence of the date")
-        #expect(!page.contains("refusal.reason"), "the page shows the reason of the service")
-        let catalog = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"), encoding: .utf8)
-        let json = try #require(try JSONSerialization.jsonObject(with: Data(catalog.utf8)) as? [String: Any])
-        let strings = try #require(json["strings"] as? [String: Any])
-        #expect(strings["The service refused a write on %@: %@"] == nil, "the old key stands")
-        let entry = try #require(strings[english] as? [String: Any], "the catalog lacks the sentence")
-        let german = ((entry["localizations"] as? [String: Any])?["de"] as? [String: Any])?["stringUnit"] as? [String: Any]
-        #expect(german?["value"] as? String == "Der Dienst hat am %@ ein Schreiben abgelehnt.")
+    @Test("the line of a refusal says when, and not the service's own reason")
+    func aRefusalLineSaysTheDate() {
+        let at = Date(timeIntervalSince1970: 1_700_000_000)
+        let refusal = MaerSyncRefusal(kind: MaerSyncSession.standsKind, reason: "shrank below the floor", at: at)
+        #expect(refusal.sentence == String(localized: "The service refused a write on \(at.formatted(date: .abbreviated, time: .shortened))."))
+        #expect(refusal.sentence.contains(at.formatted(date: .abbreviated, time: .shortened)))
+        #expect(!refusal.sentence.contains("shrank"), "the line shows the reason of the service")
     }
 }
 #endif

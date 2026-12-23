@@ -109,7 +109,7 @@ struct GutenbergDumpTests {
         let wire = DumpWire(file: file, chunk: 2000)
         let works = try await CatalogStockFetch.gutenbergStock(partial: partial) { request in
             // Before the second slice: the first lies on the disk, the lever runs.
-            if wire.requests == 1 { CatalogStockStore.shared.clear(in: folder) }
+            if wire.requests == 1 { CatalogStockStore(folder: folder).clear() }
             return wire.answer(request)
         }
         #expect(works.count == 2, "the run in memory finishes")
@@ -129,7 +129,7 @@ struct GutenbergDumpTests {
         let works = try await CatalogStockFetch.gutenbergStock(partial: partial) { request in
             // Before the second slice the lever runs, so that slice is refused;
             // before the third a mark lies where the file was.
-            if wire.requests == 1 { CatalogStockStore.shared.clear(in: folder) }
+            if wire.requests == 1 { CatalogStockStore(folder: folder).clear() }
             if wire.requests == 2 { try partial.append(Data("mark".utf8), after: 0, total: nil) }
             return wire.answer(request)
         }
@@ -149,7 +149,7 @@ struct GutenbergDumpTests {
         _ = try partial.noteEmptyRead()
         let before = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
         #expect(before.count == 3, "the precondition: the dump, its total and its count: \(before)")
-        CatalogStockStore.shared.clear(in: folder)
+        CatalogStockStore(folder: folder).clear()
         let after = try FileManager.default.contentsOfDirectory(atPath: folder.path).sorted()
         #expect(after.isEmpty, "left after the lever: \(after)")
     }
@@ -225,34 +225,69 @@ struct GutenbergDumpTests {
         #expect(archive.map(\.id) == ["lva:librivox-work"], "an archive entry keeps its prefix")
     }
 
-    @Test("every exit of ensureStock and an empty end of finish write one line; the partial piece goes only after the stock", .needsTheSources)
-    func everyEndSaysWhy() throws {
-        let service = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/CatalogStockService.swift"), encoding: .utf8))
-        let ensure = try #require(functionBody(of: "func ensureStock(surface: String, archiveQuery: String?) async {", in: service))
-        // The host's rest after a refusal is no exit of `ensureStock` any
-        // more: the run waits in the courtesy gate, which writes
-        // `COURTESY rest` itself.
-        #expect(!ensure.contains("host recently refused"))
-        for line in ["is running already", "waits: failed",
-                     "asks about cellular", "STOCK load surface="] {
-            #expect(ensure.contains(line), "ensureStock says: \(line)")
+    @Test("a run that is under way, a gap, a missing Wi-Fi, a load and an empty end each write one line")
+    @MainActor
+    func everyEndSaysWhy() async throws {
+        // The log holds the lines of every service, so each surface has a
+        // name of its own.
+        func lines(_ surface: String, _ since: Date) throws -> [String] {
+            try AppLogLines.library(since: since, prefix: "STOCK ").filter { $0.contains(surface) }
         }
-        let finish = try #require(functionBody(of: "private func finish(surface: String, entries: [CatalogStockEntry],", in: service))
-        #expect(finish.contains("run ended with no entries"))
-        #expect(service.contains("if try await finish(surface: surface, entries: entries, previous: nil) { partial.reset() }"),
-                "the unfinished file goes only after the stock stands")
-        let fetch = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/CatalogStockFetch.swift"), encoding: .utf8))
-        // The function reaches to the next declaration of the enum: its head
-        // carries the default `wire` closure, so the first brace is not the body.
-        let start = try #require(fetch.range(of: "static func gutenbergStock("))
-        let end = try #require(fetch.range(of: "static func dumpChangedUpstream(", range: start.upperBound..<fetch.endIndex))
-        let stock = fetch[start.upperBound..<end.lowerBound]
-        let resets = stock.components(separatedBy: "partial?.reset()").count - 1
-        #expect(resets == 3, "only the start over, not UTF-8 and empty twice reset the file")
-        let startsOver = stock.components(separatedBy: "startOver()").count - 1
-        #expect(startsOver == 4, "the start over and its three callers: shrank, changed upstream, longer than its total")
+        let since = Date()
+
+        let (gate, open) = AsyncStream.makeStream(of: Void.self)
+        var held = StockWire.Answers()
+        held.slice = { _, _ in
+            for await _ in gate { break }
+            throw URLError(.cannotConnectToHost)
+        }
+        let busy = try OwnStockService(held)
+        defer { busy.remove() }
+        let running = "busy-\(UUID().uuidString)"
+        let first = Task { await busy.service.ensureStock(surface: running, archiveQuery: "q") }
+        await eventually("the run asked its first slice") { !busy.wire.questions.isEmpty }
+        await busy.service.ensureStock(surface: running, archiveQuery: "q")
+        #expect(try lines(running, since).filter { $0.contains("is running already") }.count == 1)
+        open.yield(())
+        await first.value
+        #expect(busy.wire.questions.count == 1, "a second occasion asked beside the run")
+        await busy.service.ensureStock(surface: running, archiveQuery: "q")
+        let said = try lines(running, since)
+        #expect(said.filter { $0.contains("waits: failed, failures=1 next=900 s") }.count == 1, "\(said)")
+        #expect(said.filter { $0.contains("load surface=") }.count == 1, "\(said)")
+
+        for megabytes in [nil, 21] as [Int?] {
+            var answers = StockWire.Answers()
+            answers.megabytes = megabytes
+            let cellular = try OwnStockService(answers, onWiFi: false)
+            defer { cellular.remove() }
+            let surface = "cellular-\(UUID().uuidString)"
+            await cellular.service.ensureStock(surface: surface, archiveQuery: "q")
+            let question = megabytes.map { CatalogStockService.State.asksForCellular(megabytes: $0) }
+            #expect(cellular.service.state(surface) == question ?? .waitingForWiFi)
+            #expect(cellular.wire.questions.isEmpty, "a run went over cellular unasked")
+            #expect(try lines(surface, since).filter { $0.contains("asks about cellular") }.count == 1)
+        }
+
+        var nothing = StockWire.Answers()
+        nothing.slice = { _, _ in .init(entries: [], cursor: nil, total: 0) }
+        let empty = try OwnStockService(nothing)
+        defer { empty.remove() }
+        let surface = "empty-\(UUID().uuidString)"
+        await empty.service.ensureStock(surface: surface, archiveQuery: "q")
+        #expect(try lines(surface, since).filter { $0.contains("run ended with no entries; kept=0") }.count == 1)
+        #expect(empty.service.state(surface) == .failed)
+    }
+
+    @Test("a file that is no text fails and goes, so no later run goes on from it")
+    func aFileThatIsNoTextGoes() async throws {
+        let (partial, folder) = try partial()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let wire = DumpWire(file: Data([0xFF, 0xFE, 0xFF]), chunk: 4096)
+        await #expect(throws: (any Error).self) {
+            _ = try await CatalogStockFetch.gutenbergStock(partial: partial) { wire.answer($0) }
+        }
+        #expect(partial.load().body.isEmpty && partial.load().total == nil, "a broken file is resumed for ever")
     }
 }
 #endif

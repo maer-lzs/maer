@@ -169,26 +169,6 @@ struct ForeignMarksTests {
         #expect(ForeignMarks.importedIDs(in: own).isEmpty, "removed marks leave no held copy")
     }
 
-    /// Removing a whole domain does not reach the stamp's observation
-    /// (measured: the held copy survived it). The app never removes one,
-    /// and this keeps it so; a new place that does would need the held
-    /// lists to hear it first.
-    @Test("the app deletes no whole domain that the held marks do not hear", .needsTheSources)
-    func theAppRemovesNoDomain() throws {
-        let files = ProjectFileIntegrityTests.sourceFiles()
-        try #require(files.contains { $0.lastPathComponent == "ForeignMarks.swift" },
-                     "the finder sees the file whose held lists this protects")
-        var hits: [String] = []
-        for file in files {
-            let source = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            for form in ["removePersistentDomain", "setPersistentDomain", "resetStandardUserDefaults"]
-            where source.contains(form) {
-                hits.append("\(file.lastPathComponent): \(form)")
-            }
-        }
-        #expect(hits.isEmpty, "\(hits)")
-    }
-
     @Test("many tombstones in one reconcile write each list once")
     func tombstonesInMassWriteEachListOnce() {
         let ids = (0..<300).map { "rss:tomb:\($0)" }
@@ -202,15 +182,6 @@ struct ForeignMarksTests {
         #expect(ForeignMarks.listWrites - writes == 2, "one write per list: \(ForeignMarks.listWrites - writes)")
         #expect(ForeignMarks.importedIDs(in: defaults).isEmpty)
         #expect(ids.filter { ForeignMarks.isArchived($0, in: defaults) }.isEmpty)
-    }
-
-    @Test("the reconcile and mark-all clear in one go", .needsTheSources)
-    func theMassPathsClearTogether() throws {
-        for path in ["Sources/Networking/PodcastCloudSync.swift", "Sources/Views/Podcasts/PodcastShowView.swift"] {
-            let source = SyncContractFenceTests.stripped(try String(
-                contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-            #expect(source.components(separatedBy: "ForeignMarks.clearingTogether {").count - 1 == 1, "\(path)")
-        }
     }
 }
 #endif

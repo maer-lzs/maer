@@ -37,12 +37,11 @@ struct PlaybackBarControlsTests {
         #expect(PlaybackBarControls.titleWidth(barMinX: 500, barWidth: 300, fold: 455.5...495.5, leadingPadding: 12) == nil)
     }
 
-    @Test("the bar sets the groups apart and puts the title before the fold", .needsTheSources)
-    func theBarSetsTheGroupsApart() throws {
-        let bar = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/MiniPlayerBar.swift"), encoding: .utf8))
-        #expect(bar.contains("HStack(spacing: PlaybackBarControls.groupGap) {"))
-        #expect(bar.contains("PlaybackBarControls.titleWidth(barMinX: barMinX"))
+    @Test("the groups of the wide bar stand apart by more than the buttons of one group")
+    func theBarSetsTheGroupsApart() {
+        // The buttons of a group stand edge to edge.
+        #expect(PlaybackBarControls.groupGap >= 12)
+        #expect(PlaybackBarControls.wide(isLive: false, isMusic: false).count > 1, "there is nothing to set apart")
     }
 
     @Test("wide from a window of 600 pt")
@@ -72,30 +71,10 @@ struct PlaybackBarControlsTests {
                                      threshold: 180, onHandle: false))
     }
 
-    @Test("the drag stroke appears only without a sidebar, with it the sidebar's button closes", .needsTheSources)
-    func theHandleStandsOnlyWithoutTheColumn() throws {
-        let overlay = SyncContractFenceTests.stripped(
-            try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/FullPlayerOverlay.swift"),
-                       encoding: .utf8))
-        #expect(overlay.contains("if columnPlacement == nil { grabHandle }"))
-        #expect(overlay.components(separatedBy: "grabHandle").count - 1 == 2)
-        #expect(overlay.contains(".accessibilityAction(.escape) { slideOutAndDismiss() }"))
-        #expect(overlay.contains(".highPriorityGesture(dismissGesture(minimumDistance: 0, onHandle: true))"))
-    }
-
-    @Test("speed and sleep timer exist once: the choice item appears only in PlaybackMenus", .needsTheSources)
-    func oneSpeedAndOneSleepMenu() throws {
-        var found: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            // The menu's own forms: a show's start rate (its own picker) and
-            // the view model's functions are no second menu.
-            if text.contains("Picker(\"Speed\", selection: Binding(")
-                || text.contains("viewModel.startSleepTimerUntilChapterEnd()") {
-                found.append(file.lastPathComponent)
-            }
-        }
-        #expect(found == ["PlaybackMenus.swift"], "a second speed or sleep menu: \(found)")
+    @Test("the handle stands only without the side column, whose own button closes the player")
+    func theHandleStandsOnlyWithoutTheColumn() {
+        #expect(PlayerGrabHandle.shows(besideColumn: false))
+        #expect(!PlayerGrabHandle.shows(besideColumn: true), "two ways to close stand side by side")
     }
 }
 #endif

@@ -121,10 +121,12 @@ struct SharedLinkOpener {
 
     /// The catalog's answer about a station id, asked only while Radio
     /// Browser is switched on.
-    static func lookUpStation(_ uuid: String) async -> StationLookup {
-        guard ExternalSources.isAllowed(ExternalSources.radioBrowser) else { return .sourceOff }
+    static func lookUpStation(_ uuid: String,
+                              isAllowed: () -> Bool = { ExternalSources.isAllowed(ExternalSources.radioBrowser) },
+                              ask: (String) async throws -> RadioStation? = { try await RadioBrowserClient.station(uuid: $0) }) async -> StationLookup {
+        guard isAllowed() else { return .sourceOff }
         do {
-            return try await RadioBrowserClient.station(uuid: uuid).map { .found($0) } ?? .unknown
+            return try await ask(uuid).map { .found($0) } ?? .unknown
         } catch {
             // A device without a way out, a failed request or a cancelled
             // one: no answer of the catalog.
@@ -169,7 +171,8 @@ struct SharedLinkOpener {
 
     /// Opens what the link names through the one navigation point, or hands
     /// the one sentence to `refuse` and writes the reason to the log.
-    func open(_ url: URL, refuse: (String) -> Void) async {
+    func open(_ url: URL, through route: (PlayerSourceTarget) -> Void = { PlayerSourceRouter.shared.open($0) },
+              refuse: (String) -> Void) async {
         let outcome = await outcome(for: url)
         if case .stationPage(_, let gap) = outcome {
             Logger.library.notice("SHAREDLINK station page gap=\(String(describing: gap), privacy: .public)")
@@ -181,7 +184,7 @@ struct SharedLinkOpener {
             refuse(Self.sentence(for: outcome) ?? Self.refusal)
             return
         }
-        PlayerSourceRouter.shared.open(target)
+        route(target)
     }
 
     /// The page an outcome opens; nil for a refusal. A music track opens by

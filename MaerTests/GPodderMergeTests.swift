@@ -243,15 +243,11 @@ struct GPodderMergeTests {
                                     defaults: UserDefaults(suiteName: "wipe-\(UUID().uuidString)")!, isTheApp: false)
     }
 
-    @Test("the wipe guard is tried on subscriptions of its own, never on the app's") @MainActor
-    func theWipeGuardLeavesTheAppsRows() {
-        #expect(Self.wipeSubject() !== PodcastSubscriptions.shared, "the wipe witness writes the app's subscription rows")
-    }
-
     @Test("wipe guard — an empty snapshot never overwrites data")
     @MainActor
     func wipeGuard() async throws {
         let subs = Self.wipeSubject()
+        try #require(!subs.isTheApp && subs !== PodcastSubscriptions.shared, "the wipe witness writes the app's subscription rows")
         await subs.ensureLoaded()
         let show = PodcastShow(id: "wipe-test", title: "Wipe Test", author: nil,
                                artworkURL: nil, description: nil,

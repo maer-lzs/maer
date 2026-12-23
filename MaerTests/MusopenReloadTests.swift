@@ -115,18 +115,5 @@ struct MusopenReloadTests {
             #expect(run.reads == 0 && run.started.isEmpty && run.outcome == .notNeeded)
         }
     }
-
-    @Test("Fence: the end of a title asks the reload when the advance has nothing; the page reads through the one loader", .needsTheSources)
-    func wiring() throws {
-        func source(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let coordinator = try source("Sources/ViewModels/PlayerCoordinator.swift")
-        #expect(coordinator.contains("MusopenReload.run("), "the end of a movement never reads the catalog")
-        let page = try source("Sources/Views/Music/MusopenViews.swift")
-        #expect(page.contains("MusopenLoader.readAll("), "the page reads past the loader that notes the end")
-        let loader = try source("Sources/ViewModels/MusopenLoader.swift")
-        #expect(loader.contains("musopenReadToEnd = !reading.failed"), "a reading that ended without failure, at the end or at its limit, counts as read")
-    }
 }
 #endif

@@ -203,7 +203,7 @@ nonisolated enum ListeningStore {
     /// while the held stock came from a failed table read: the table may
     /// hold stands under old ids that the old keys lack.
     static func rekey(_ map: (String) -> String,
-                      in defaults: UserDefaults = .standard) -> (changed: Int, total: Int)? {
+                      in defaults: UserDefaults = AppStorageKeys.store) -> (changed: Int, total: Int)? {
         // The first question loads the stock, so the read is decided here.
         let keys = Array(positions(in: defaults).keys)
         if readFailures.withLock({ $0.contains(ObjectIdentifier(defaults)) }) { return nil }
@@ -213,22 +213,22 @@ nonisolated enum ListeningStore {
     }
 
     /// Whether the table is the stock of `defaults`.
-    static func isMoved(in defaults: UserDefaults = .standard) -> Bool {
+    static func isMoved(in defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         defaults.bool(forKey: movedKey)
     }
 
     /// Whether a start already began the move in `defaults`.
-    static func isMoveStarted(in defaults: UserDefaults = .standard) -> Bool {
+    static func isMoveStarted(in defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         defaults.bool(forKey: moveStartedKey)
     }
 
     /// Records that the move begins, synchronously, before the start writes.
-    static func markMoveStarted(in defaults: UserDefaults = .standard) {
+    static func markMoveStarted(in defaults: UserDefaults = AppStorageKeys.store) {
         defaults.set(true, forKey: moveStartedKey)
     }
 
     /// The old keys as they lie, for the move.
-    static func legacyEntries(in defaults: UserDefaults = .standard) -> Stock {
+    static func legacyEntries(in defaults: UserDefaults = AppStorageKeys.store) -> Stock {
         loadFromDefaults(defaults)
     }
 
@@ -439,7 +439,7 @@ nonisolated enum ListeningStore {
     /// The best local witness for an id, whichever key holds it. The backup
     /// leads when both exist: it is the fresher statement by construction (the
     /// flushed one is written when the backup is retired).
-    static func mark(_ itemId: String, in defaults: UserDefaults = .standard) -> Mark? {
+    static func mark(_ itemId: String, in defaults: UserDefaults = AppStorageKeys.store) -> Mark? {
         if let stored = backup(itemId, in: defaults),
            let mark = mark(from: stored, source: .backup) {
             return mark
@@ -448,14 +448,14 @@ nonisolated enum ListeningStore {
         return mark(from: stored, source: .flushed)
     }
 
-    static func position(_ itemId: String, in defaults: UserDefaults = .standard) -> Double? {
+    static func position(_ itemId: String, in defaults: UserDefaults = AppStorageKeys.store) -> Double? {
         mark(itemId, in: defaults)?.position
     }
 
     /// The raw entry this device holds for a title: the backup, else the
     /// flushed one, the order `mark(_:)` reads in. For a rule that reads the
     /// array itself (`ProgressMark.reachedEnd(stored:)`).
-    static func storedEntry(_ itemId: String, in defaults: UserDefaults = .standard) -> [Double]? {
+    static func storedEntry(_ itemId: String, in defaults: UserDefaults = AppStorageKeys.store) -> [Double]? {
         backup(itemId, in: defaults) ?? flushed(itemId, in: defaults)
     }
 
@@ -463,12 +463,12 @@ nonisolated enum ListeningStore {
     /// (iCloud blob, gpodder). Reading surfaces use `mark(_:)` instead.
     /// A stand written under another music server reads as absent
     /// (`MusicServerStampBook`); back on its server it is there again.
-    static func backup(_ itemId: String, in defaults: UserDefaults = .standard) -> [Double]? {
+    static func backup(_ itemId: String, in defaults: UserDefaults = AppStorageKeys.store) -> [Double]? {
         guard !MusicServerStampBook.isElsewhere(itemId, kind: .stand, in: defaults) else { return nil }
         return withStock(defaults) { $0.backups[itemId] }
     }
 
-    static func flushed(_ itemId: String, in defaults: UserDefaults = .standard) -> [Double]? {
+    static func flushed(_ itemId: String, in defaults: UserDefaults = AppStorageKeys.store) -> [Double]? {
         guard !MusicServerStampBook.isElsewhere(itemId, kind: .stand, in: defaults) else { return nil }
         return withStock(defaults) { $0.flushed[itemId] }
     }
@@ -485,7 +485,7 @@ nonisolated enum ListeningStore {
     /// entry that knows its reference point never loses it to a caller that
     /// does not.
     static func record(_ itemId: String, position: Double, duration: Double,
-                       atMs: Double, epoch: Int? = nil, in defaults: UserDefaults = .standard) {
+                       atMs: Double, epoch: Int? = nil, in defaults: UserDefaults = AppStorageKeys.store) {
         guard ListeningClasses.keepsPosition(itemId) else { return }
         // A playback that began under the account before writes nothing
         // into the stock of the account now (`ownerEpoch`).
@@ -532,7 +532,7 @@ nonisolated enum ListeningStore {
     /// `epoch` as in `record`: a round that took it before its waits writes
     /// nothing once the account changed meanwhile.
     static func noteFlushed(_ itemId: String, position: Double, atMs: Double, epoch: Int?,
-                            in defaults: UserDefaults = .standard) {
+                            in defaults: UserDefaults = AppStorageKeys.store) {
         keepWhileUnread(defaults, .init(kind: .flushed, titles: [itemId])) { noteFlushed(itemId, position: position, atMs: atMs, epoch: epoch, in: $0) }
         let wrote = withStock(defaults) { stock -> Bool in
             guard holds(epoch, in: defaults) else { return false }
@@ -550,7 +550,7 @@ nonisolated enum ListeningStore {
     /// `epoch` as in `record`: a writer that took the epoch before its work
     /// writes nothing once the account changed meanwhile.
     static func store(_ itemId: String, entry: [Double], epoch: Int?,
-                      in defaults: UserDefaults = .standard) {
+                      in defaults: UserDefaults = AppStorageKeys.store) {
         guard ListeningClasses.keepsPosition(itemId), entry.count >= 2 else { return }
         keepWhileUnread(defaults, .init(kind: .other, titles: [itemId])) { store(itemId, entry: entry, epoch: epoch, in: $0) }
         let wrote = withStock(defaults) { stock -> Bool in
@@ -570,7 +570,7 @@ nonisolated enum ListeningStore {
     /// write. Returns what it stored; nil also when `epoch` is no longer the
     /// account's.
     @discardableResult
-    static func merge(_ itemId: String, epoch: Int?, in defaults: UserDefaults = .standard,
+    static func merge(_ itemId: String, epoch: Int?, in defaults: UserDefaults = AppStorageKeys.store,
                       _ rule: ([Double]?) -> [Double]?) -> [Double]? {
         guard ListeningClasses.keepsPosition(itemId) else { return nil }
         // A rule decides from the entry as it stands; on a stock from a
@@ -618,7 +618,7 @@ nonisolated enum ListeningStore {
     /// and the position tick would create it a second later anyway. Position 0
     /// reads as "unplayed" everywhere, so nothing is invented.
     static func noteStartedForm(_ itemId: String, form: ProgressMark.StartedForm,
-                                atMs: Double, in defaults: UserDefaults = .standard) {
+                                atMs: Double, in defaults: UserDefaults = AppStorageKeys.store) {
         guard ListeningClasses.keepsPosition(itemId) else { return }
         // Playback start is the earliest moment at which "this was listened to"
         // is true. Same rule as in `record`.
@@ -642,19 +642,19 @@ nonisolated enum ListeningStore {
 
     /// What an entry says it was started as. Nil when it predates this.
     static func startedForm(_ itemId: String,
-                            in defaults: UserDefaults = .standard) -> ProgressMark.StartedForm? {
+                            in defaults: UserDefaults = AppStorageKeys.store) -> ProgressMark.StartedForm? {
         backup(itemId, in: defaults).flatMap(ProgressMark.markedForm)
     }
 
     /// Does this id hold a local state at all? The existence question, asked
     /// without reading a shape.
-    static func hasStand(_ itemId: String, in defaults: UserDefaults = .standard) -> Bool {
+    static func hasStand(_ itemId: String, in defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         backup(itemId, in: defaults) != nil
     }
 
     /// `epoch` as in `record`: the backup of the account now is not the one
     /// a round of the account before may clear.
-    static func clearBackup(_ itemId: String, epoch: Int?, in defaults: UserDefaults = .standard) {
+    static func clearBackup(_ itemId: String, epoch: Int?, in defaults: UserDefaults = AppStorageKeys.store) {
         keepWhileUnread(defaults, .init(kind: .other, titles: [itemId])) { clearBackup(itemId, epoch: epoch, in: $0) }
         let cleared = withStock(defaults) { stock -> Bool in
             guard holds(epoch, in: defaults) else { return false }
@@ -672,7 +672,7 @@ nonisolated enum ListeningStore {
     /// when it is newer. Otherwise a device that already listened to the
     /// server-side twin would lose that by being re-keyed.
     static func move(from old: String, to new: String,
-                     in defaults: UserDefaults = .standard) {
+                     in defaults: UserDefaults = AppStorageKeys.store) {
         // A move onto itself changes nothing and says nothing: the body below
         // would write the stand and then clear the same key.
         guard old != new else { return }
@@ -703,7 +703,7 @@ nonisolated enum ListeningStore {
     /// The ONE legitimate removal: the user deleted the item itself, so its
     /// state has nothing left to belong to. Every other path replaces instead
     /// of removing. That is the invariant.
-    static func forgetUserDeleted(_ itemId: String, in defaults: UserDefaults = .standard) {
+    static func forgetUserDeleted(_ itemId: String, in defaults: UserDefaults = AppStorageKeys.store) {
         withStock(defaults) { stock in
             stock.backups[itemId] = nil
             stock.flushed[itemId] = nil
@@ -717,7 +717,7 @@ nonisolated enum ListeningStore {
     /// titles that no longer exist asks. Each removal is announced like any
     /// other, so the row copy follows.
     static func forgetBackups(where shouldForget: (String) -> Bool,
-                              in defaults: UserDefaults = .standard) {
+                              in defaults: UserDefaults = AppStorageKeys.store) {
         let gone: [String] = withStock(defaults) { stock in
             let ids = stock.backups.keys.filter(shouldForget)
             for id in ids {
@@ -762,14 +762,14 @@ nonisolated enum ListeningStore {
     /// takes it when it starts and hands it to every write, send and claim
     /// (`record(epoch:)`): a playback that began under the account before
     /// then writes nothing into the stock of the account now.
-    static func ownerEpoch(in defaults: UserDefaults = .standard) -> Int {
+    static func ownerEpoch(in defaults: UserDefaults = AppStorageKeys.store) -> Int {
         ownerEpochs.withLock { $0[ObjectIdentifier(defaults)] ?? 0 }
     }
 
     /// Whether the table read at the start left rows unread (a failed read
     /// as a whole, or rows that did not read): a pass that must reach every
     /// stand names it (the id move), and nothing holds on it.
-    static func startMissedRows(in defaults: UserDefaults = .standard) -> Bool {
+    static func startMissedRows(in defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         _ = withStock(defaults) { _ in 0 }
         let id = ObjectIdentifier(defaults)
         return readFailures.withLock { $0.contains(id) } || rowsMissed.withLock { $0.contains(id) }
@@ -781,7 +781,7 @@ nonisolated enum ListeningStore {
     /// reaches the table. False while the read still fails or there is no
     /// table.
     @discardableResult
-    static func readAgainAfterFailure(in defaults: UserDefaults = .standard) -> Bool {
+    static func readAgainAfterFailure(in defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         let id = ObjectIdentifier(defaults)
         guard readFailures.withLock({ $0.contains(id) }),
               let table = tables.withLock({ $0[id] }) else { return false }
@@ -804,7 +804,7 @@ nonisolated enum ListeningStore {
     }
 
     /// How many writes wait for a read of the table that succeeds.
-    static func heldWriteCount(in defaults: UserDefaults = .standard) -> Int {
+    static func heldWriteCount(in defaults: UserDefaults = AppStorageKeys.store) -> Int {
         heldWrites.withLock { $0[ObjectIdentifier(defaults)]?.count ?? 0 }
     }
 
@@ -854,7 +854,7 @@ nonisolated enum ListeningStore {
 
     /// Whether the stock answered from the old keys after a failed table
     /// read: then it is not whole, and nothing of it may rest or go.
-    static func readFailed(in defaults: UserDefaults = .standard) -> Bool {
+    static func readFailed(in defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         _ = withStock(defaults) { _ in 0 }
         return readFailures.withLock { $0.contains(ObjectIdentifier(defaults)) }
     }
@@ -873,7 +873,7 @@ nonisolated enum ListeningStore {
         }
     }
 
-    static func resting(where travels: (String) -> Bool, in defaults: UserDefaults = .standard) -> Resting {
+    static func resting(where travels: (String) -> Bool, in defaults: UserDefaults = AppStorageKeys.store) -> Resting {
         withStock(defaults) { stock in
             Resting(backups: stock.backups.filter { travels($0.key) },
                     flushed: stock.flushed.filter { travels($0.key) },
@@ -900,7 +900,7 @@ nonisolated enum ListeningStore {
     }
 
     static func replaceForNewOwner(with incoming: Resting?, where travels: (String) -> Bool,
-                                   in defaults: UserDefaults = .standard, replacement: Replacement? = nil) {
+                                   in defaults: UserDefaults = AppStorageKeys.store, replacement: Replacement? = nil) {
         let changes = withStock(defaults) { stock -> (backups: [(String, [Double]?)], flushed: [(String, [Double]?)]) in
             var backups: [(String, [Double]?)] = []
             var flushed: [(String, [Double]?)] = []
@@ -952,7 +952,7 @@ nonisolated enum ListeningStore {
     /// scanners that used to walk the whole defaults domain for the
     /// `localPosition.` keys. The class filter belongs here, so no surface
     /// has to remember that a live stream writes nothing worth reading.
-    static func positions(in defaults: UserDefaults = .standard) -> [String: [Double]] {
+    static func positions(in defaults: UserDefaults = AppStorageKeys.store) -> [String: [Double]] {
         let held = withStock(defaults) { stock in
             stock.backups.filter { $0.value.count >= 2 && ListeningClasses.keepsPosition($0.key) }
         }
@@ -972,7 +972,7 @@ nonisolated enum ListeningStore {
     }
 
     /// Every pushed witness, for the row copy.
-    static func allFlushed(in defaults: UserDefaults = .standard) -> [String: [Double]] {
+    static func allFlushed(in defaults: UserDefaults = AppStorageKeys.store) -> [String: [Double]] {
         withStock(defaults) { $0.flushed }.filter { !MusicServerStampBook.isElsewhere($0.key, kind: .stand, in: defaults) }
     }
 }

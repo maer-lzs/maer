@@ -9,7 +9,6 @@ import Foundation
 import AVFoundation
 import Network
 import os
-import OSLog
 @testable import Maer
 
 /// A stored track holds the whole file its source names, at three gates:
@@ -56,57 +55,8 @@ struct TrackFileSizeTests {
                 "a source whose download may not be the file, or that states no size")
     }
 
-    /// Bytes that read as an MPEG audio file to the download's sniffing.
-    static func audioBytes(_ count: Int) -> Data {
-        Data((0..<count).map { [0xFF, 0xFB, 0x90, 0x64][$0 % 4] })
-    }
-
-    /// A host that sends one fixed answer to every request and closes.
-    /// Unchecked because the listener and its connections are only touched
-    /// on the listener's own queue after start.
-    nonisolated final class FixedAnswerHost: @unchecked Sendable {
-        private let listener: NWListener
-        private let answer: Data
-        private(set) var port: UInt16 = 0
-
-        init(head: String, body: Data) throws {
-            answer = Data(head.utf8) + body
-            listener = try LoopbackListener.make()
-        }
-
-        func start() async throws {
-            listener.newConnectionHandler = { [answer] connection in
-                connection.start(queue: .global())
-                connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { _, _, _, _ in
-                    connection.send(content: answer, completion: .contentProcessed { _ in
-                        DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { connection.cancel() }
-                    })
-                }
-            }
-            port = try await withCheckedThrowingContinuation { continuation in
-                let once = OSAllocatedUnfairLock(initialState: false)
-                listener.stateUpdateHandler = { [listener] state in
-                    let first = once.withLock { done in
-                        let was = done
-                        if case .ready = state { done = true } else if case .failed = state { done = true }
-                        return !was && done
-                    }
-                    if first, case .ready = state { continuation.resume(returning: listener.port?.rawValue ?? 0) }
-                    if first, case .failed(let error) = state { continuation.resume(throwing: error) }
-                }
-                listener.start(queue: .global())
-            }
-        }
-
-        func stop() { listener.cancel() }
-        var url: URL { URL(string: "http://127.0.0.1:\(port)/0.mp3")! }
-    }
-
     static let noLength = "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nConnection: close\r\n\r\n"
     static let chunked = "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nTransfer-Encoding: chunked\r\nConnection: close\r\n\r\n"
-    static func withLength(_ length: Int) -> String {
-        "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: \(length)\r\nConnection: close\r\n\r\n"
-    }
 
     /// One download through the app's session; what it threw and what lies
     /// at the destination afterwards.
@@ -208,11 +158,7 @@ struct TrackFileSizeTests {
         let stored = try await store(head: missing, body: Data("not found".utf8), stated: nil)
         let error = try #require(stored.error as? DownloadStatusError, "ends with the status: \(String(describing: stored.error))")
         #expect(error.status == 404 && stored.bytes == nil)
-        let logStore = try OSLogStore(scope: .currentProcessIdentifier)
-        let entries = try logStore.getEntries(at: logStore.position(date: since)).compactMap { $0 as? OSLogEntryLog }
-        let lines: [String] = entries.filter { entry in
-            entry.subsystem == AppLogSubsystem.value && entry.category == "library"
-        }.map(\.composedMessage).filter { $0.hasPrefix("DOWNLOAD status") }
+        let lines = try AppLogLines.library(since: since, prefix: "DOWNLOAD status")
         #expect(lines.contains { $0.contains("status=404") }, "the path wrote its line: \(lines)")
         #expect(!lines.contains { $0.contains("127.0.0.1") }, "no address in the line")
     }
@@ -246,37 +192,6 @@ struct TrackFileSizeTests {
         let error = try #require(outcome, "no end after 60 s")
         #expect(error is ShortDownloadError, "ends as a track that arrived incomplete: \(String(describing: error))")
         #expect(TrackFileSize.bytes(at: destination) == nil, "nothing lies as a track")
-    }
-
-    /// A source whose capability says whether its download is the file.
-    final class SizedProvider: AudioProvider {
-        let original: Bool
-        init(original: Bool) { self.original = original }
-        var providerId: String { "sized" }
-        var keepsMarksOnDevice: Bool { true }
-        var capabilities: ProviderCapabilities { original ? [.downloadable, .downloadsTheOriginalFile] : [.downloadable] }
-        var streamAuthHeaders: [String: String] { [:] }
-        func fetchLibraries() async throws -> [ABSLibrary] { [] }
-        func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] { [] }
-        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail { throw NSError(domain: "sized", code: 404) }
-        func coverURL(forItemId itemId: String) -> URL? { nil }
-        func streamURL(forContentPath contentPath: String) -> URL? {
-            contentPath.hasPrefix("/") ? URL(fileURLWithPath: contentPath) : URL(string: contentPath)
-        }
-        func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
-        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
-        func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
-        func createBookmark(itemId: String, time: Double, title: String) async throws {}
-        func deleteBookmark(itemId: String, time: Double) async throws {}
-    }
-
-    static func book(_ id: String, path: String, size: Int64, seconds: Double = 1) -> LibraryItemDetail {
-        LibraryItemDetail(
-            id: id,
-            media: LibraryItemMedia(metadata: nil, duration: seconds, chapters: nil, tracks: [
-                ABSAudioTrack(index: 0, startOffset: 0, duration: seconds, contentUrl: path, metadata: ABSFileMetadata(size: size)),
-            ]),
-            userMediaProgress: nil)
     }
 
     @Test("Resuming: a stored track with fewer bytes than stated is not skipped, but loaded anew")
@@ -383,7 +298,7 @@ struct TrackFileSizeTests {
         let id = "trackfile-\(UUID().uuidString)"
         // Offline the server cannot be reached: its address is dead.
         let offline = PlayerViewModel(provider: SizedProvider(original: true), localTracks: { _ in [0: local] }, isOnline: { false }, stats: OwnStats.make())
-        await offline.load(item: Self.book(id, path: "http://127.0.0.1:1/0.caf", size: stated, seconds: 2))
+        await offline.load(item: Self.book(id, path: DeadTrack.address("0.caf"), size: stated, seconds: 2))
         #expect(playedURL(offline)?.path != local.path, "the short file is not played")
         offline.play()
         await waitFor { offline.sourceHint != nil }

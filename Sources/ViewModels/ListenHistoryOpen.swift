@@ -22,11 +22,15 @@ enum ListenHistoryOpen {
         case cancelled
     }
 
-    static func open(_ entry: ListenHistory.Entry) async -> Outcome {
-        let session = AppSession.shared
-        let router = PlayerSourceRouter.shared
-        let target = ListenHistory.target(of: entry, onShelf: session.libraryViewModel.entry(id: entry.id) != nil,
-                                          sourceConfigured: session.provider(for: entry.id).isAvailable)
+    /// `router`, `onShelf`, `isConfigured` and `albumOfSong` are the app's
+    /// own; a witness hands in others.
+    static func open(_ entry: ListenHistory.Entry, router: PlayerSourceRouter = .shared,
+                     onShelf: (String) -> Bool = { AppSession.shared.libraryViewModel.entry(id: $0) != nil },
+                     isConfigured: (String) -> Bool = { AppSession.shared.provider(for: $0).isAvailable },
+                     albumOfSong: (String) async throws -> LibraryItem? = {
+                         try await AppSession.shared.musicProvider(for: $0).album(ofSong: $0)
+                     }) async -> Outcome {
+        let target = ListenHistory.target(of: entry, onShelf: onShelf(entry.id), sourceConfigured: isConfigured(entry.id))
         switch target {
         case .book(let itemId):
             router.open(.book(itemId: itemId))
@@ -36,7 +40,7 @@ enum ListenHistoryOpen {
             router.open(.catalogAlbum(itemId: itemId))
         case .serverSong(let itemId):
             do {
-                guard let album = try await session.musicProvider(for: itemId).album(ofSong: itemId) else {
+                guard let album = try await albumOfSong(itemId) else {
                     Logger.library.notice("HISTORY open song without album on the server")
                     return .unavailable(.notInLibrary)
                 }
@@ -51,5 +55,14 @@ enum ListenHistoryOpen {
             return .unavailable(reason)
         }
         return .opened
+    }
+
+    /// What the page says after a tap; nil when there is nothing to say.
+    static func sentence(for outcome: Outcome) -> String? {
+        switch outcome {
+        case .opened, .cancelled: nil
+        case .unavailable(let reason): MaerPlaylistPage.reasonText(reason)
+        case .failed(let sentence): sentence
+        }
     }
 }

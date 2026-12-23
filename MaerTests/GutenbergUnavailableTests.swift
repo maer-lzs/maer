@@ -42,10 +42,29 @@ struct GutenbergUnavailableTests {
                 == String(localized: "Gutenberg is not answering right now."))
     }
 
-    @Test("Fence: the read of gutendex asks the status before it decodes", .needsTheSources)
-    func readAsks() throws {
-        let clients = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/FreeCatalogClients.swift"), encoding: .utf8))
-        #expect(clients.contains("try answered(status: response?.statusCode)\n        return try decodeWithCount(data)"))
+    /// What the read of gutendex makes of one answer.
+    private static func read(_ status: Int, _ body: String) async throws -> (books: [GutenbergClient.Book], total: Int?) {
+        try await GutenbergClient.audiobooksWithTotal(languages: ["en"]) { request in
+            let url = try #require(request.url)
+            return (Data(body.utf8), HTTPURLResponse(url: url, statusCode: status, httpVersion: nil, headerFields: nil))
+        }
+    }
+
+    @Test("the read asks the status before it decodes: a maintenance page is Gutenberg not answering, a throttled answer is an error and no empty shelf")
+    func readAsks() async throws {
+        await #expect(throws: GutenbergUnavailable.self, "a page of the maintenance was decoded") { try await Self.read(503, "<html></html>") }
+        await #expect(throws: APIError.self, "a throttled answer reads as an empty shelf") { try await Self.read(429, #"{"detail":"slow down"}"#) }
+        let end = try await Self.read(404, #"{"detail":"Invalid page."}"#)
+        #expect(end.books.isEmpty, "the page past the last is the end")
+        let page = try await Self.read(200, #"{"count":7,"results":[{"id":829,"title":"T"}]}"#)
+        #expect(page.books.map(\.id) == [829] && page.total == 7)
+    }
+
+    @Test("a timeout of the read is Gutenberg not answering")
+    func aTimedOutReadSaysSo() async {
+        await #expect(throws: GutenbergUnavailable.self) {
+            try await GutenbergClient.audiobooksWithTotal(languages: ["en"]) { _ in throw URLError(.timedOut) }
+        }
     }
 }
 #endif

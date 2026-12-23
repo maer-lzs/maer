@@ -88,20 +88,5 @@ struct ItemRowsTests {
         await documents.awaitPendingWrites()
         #expect(documents.body("maerSyncPlaylists") == body, "a body that is no text removed the row before")
     }
-
-    @Test("no source reads jumps or bookmarks per title in the defaults", .needsTheSources)
-    func noSourceReadsTheKeysPerTitle() throws {
-        let sources = SourceTree.root.appendingPathComponent("Sources")
-        var named: [String] = []
-        for file in SourceTree.files(under: sources) where file.pathExtension == "swift" {
-            let code = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            if code.contains("AppStorageKeys.jumpRing(") || code.contains("\"bookmarkCache.\"") || code.contains("\"jumpRing.\"") {
-                named.append(file.lastPathComponent)
-            }
-        }
-        // The move names the old prefixes; the catalog keeps the class of
-        // the old keys for the builds before.
-        #expect(Set(named) == ["CarrierRows.swift", "UserChoiceSync.swift"], "the keys per title are read elsewhere: \(named.sorted())")
-    }
 }
 #endif

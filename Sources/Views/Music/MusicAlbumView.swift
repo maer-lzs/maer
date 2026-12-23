@@ -366,7 +366,7 @@ struct MusicAlbumView: View {
     }
 
     private var header: some View {
-        DetailHeader(title: renamedTitle ?? item.title) { side in
+        DetailHeader(title: PlaylistNaming.shown(renamed: renamedTitle, opened: item.title)) { side in
             Group {
                 // A playlist shows the mosaic. The same component as the
                 // cards/rows, not the server's single playlist cover; it is
@@ -496,7 +496,7 @@ struct MusicAlbumView: View {
             let reason = await CatalogPageFailure.sentence(for: error, at: "album-detail") ?? ""
             // The stored detail stays: a refresh that fails takes nothing
             // away from what is on the device.
-            guard plan == .network else {
+            guard plan.failureIsThePages else {
                 Logger.library.notice("ALBUM detail refresh failed, stored kept reason=\(FailureReason.of(error), privacy: .public) ns=\(ItemNamespace.of(item.id) ?? "-", privacy: .public)")
                 return
             }

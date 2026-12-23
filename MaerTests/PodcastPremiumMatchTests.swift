@@ -63,16 +63,16 @@ struct PodcastPremiumMatchTests {
         #expect(bridge.count == 2)
     }
 
-    @Test("ambiguous premium enclosures poison the key — no match")
+    @Test("ambiguous premium enclosures poison the key: only a unique title still pairs, in either order")
     func ambiguousEnclosure() {
-        let free = [episode("f1", title: "A", audio: "https://h/e.mp3")]
-        let premium = [episode("p1", title: "A", audio: "https://h/e.mp3"),
-                       episode("p2", title: "B", audio: "https://h/e.mp3")]
-        // Enclosure is ambiguous AND the title fallback stays conservative
-        // (only p1 shares the title, so the unique-title rule may still apply).
-        // Assert the enclosure path did NOT force p2.
-        let m = PodcastPremiumMatch.episodeMatches(free: free, premium: premium)
-        #expect(m["f1"] != "p2")
+        let two = [episode("p1", title: "A", audio: "https://h/e.mp3"),
+                   episode("p2", title: "B", audio: "https://h/e.mp3")]
+        for premium in [two, two.reversed()] {
+            #expect(PodcastPremiumMatch.episodeMatches(free: [episode("f1", title: "A", audio: "https://h/e.mp3")], premium: premium)
+                    == ["f1": "p1"])
+            #expect(PodcastPremiumMatch.episodeMatches(free: [episode("f1", title: "C", audio: "https://h/e.mp3")], premium: premium).isEmpty,
+                    "the shared enclosure forced a match")
+        }
     }
 
     @Test("fallback: unique title on both sides within the 48h window")
@@ -156,14 +156,14 @@ struct PodcastTokenFeedTests {
             "https://premium-feed.zeit.de/x/rss-podcatcher?freebie=TOKEN"))
     }
 
-    @Test("manual marking feeds the ONE premium truth")
+    @Test("manual marking feeds the ONE premium truth", .ownStores)
     func manualMarking() {
-        let defaults = UserDefaults(suiteName: "premium-marking-test")!
-        defaults.removePersistentDomain(forName: "premium-marking-test")
+        let defaults = AppStorageKeys.store
         let url = "https://example.org/hidden-premium/feed.xml"
         #expect(!PodcastSubscriptions.isManuallyMarkedPremium(url, defaults: defaults))
         PodcastSubscriptions.setManualPremium(true, feedURL: url, defaults: defaults)
         #expect(PodcastSubscriptions.isManuallyMarkedPremium(url, defaults: defaults))
+        #expect(PodcastSubscriptions.isPremiumFeed(url, defaults: defaults, access: { _ in .absent }))
         #expect(PodcastSubscriptions.manualPremiumFeedKeys(defaults: defaults).count == 1)
         PodcastSubscriptions.setManualPremium(false, feedURL: url, defaults: defaults)
         #expect(PodcastSubscriptions.manualPremiumFeedKeys(defaults: defaults).isEmpty)
@@ -263,21 +263,20 @@ struct PodcastFeedBlockTests {
             feedHead: "<channel><podcast:block value=\"no\"/>"))
     }
 
-    @Test("the premium test reads the recorded signal; membership hosts stay data")
+    @Test("the premium test reads the recorded signal; membership hosts stay data", .ownStores)
     func premiumTestUsesSignal() {
-        let defaults = UserDefaults(suiteName: "feed-block-test")!
-        defaults.removePersistentDomain(forName: "feed-block-test")
+        let defaults = AppStorageKeys.store
         let feed = "https://feeds.example.com/private/abc123/feed.xml"
         #expect(!PodcastSubscriptions.isFeedBlocked(feed, defaults: defaults))
         PodcastSubscriptions.noteFeedBlocked(feed, defaults: defaults)
         #expect(PodcastSubscriptions.isFeedBlocked(feed, defaults: defaults))
+        #expect(PodcastSubscriptions.isPremiumFeed(feed, defaults: defaults, access: { _ in .absent }))
         // The path-token class the query-param heuristic cannot see.
         #expect(!PodcastFeedAddress.isTokenFeedURL(feed))
         // Membership hosters are recognised by host alone.
         #expect(premiumHere("https://steadyhq.com/feed/x"))
         #expect(premiumHere("https://api.supportingcast.fm/feed/1"))
         #expect(premiumHere("https://supercast.com/f/9"))
-        defaults.removePersistentDomain(forName: "feed-block-test")
     }
 }
 
@@ -343,42 +342,24 @@ struct ProviderTokenChainTests {
         #expect(offers.isEmpty)
     }
 
-    /// Whether a feed sign-in lands in the keychain of this test host. A
-    /// moment is booked only beside a sign-in that landed; where none lands,
-    /// the witness below would measure nothing and stands aside.
-    nonisolated static func aFeedSignInLands() -> Bool {
-        let key = "probe-lands-\(UUID().uuidString)"
-        let suite = "probe-lands-\(UUID().uuidString)"
-        guard let defaults = UserDefaults(suiteName: suite) else { return false }
-        defer {
-            PodcastFeedAuth.remove(feedKey: key)
-            defaults.removePersistentDomain(forName: suite)
-        }
-        return PodcastFeedAuth.set(feedKey: key, user: "probe", password: "pw", defaults: defaults)
-    }
-
-    @Test("the mirrored feed witness leaves no moment of a sign-in in the app's store",
-          .enabled(if: aFeedSignInLands(), "a feed sign-in does not land in this test host's keychain, no moment would be booked"))
+    @Test("a feed sign-in books its moment in the settings it is given, never beside them", .ownStores)
     func theMirroredWitnessLeavesNoStamp() {
         let key = PodcastIdentity.feedKey("https://tube.example/sources/abc/feed.xml")
-        func stamp() -> Double? {
-            (UserDefaults.standard.dictionary(forKey: PodcastFeedAuth.stampsKey) as? [String: Double])?[key]
-        }
-        let before = stamp()
-        mirroredFeedIsNeverPremium()
-        #expect(stamp() == before, "the witness left a moment of a sign-in under \(PodcastFeedAuth.stampsKey)")
+        let given = OwnDefaults([:])
+        defer { given.remove() }
+        #expect(PodcastFeedAuth.set(feedKey: key, user: "probe", password: "pw", defaults: given.defaults))
+        #expect(PodcastFeedAuth.moment(feedKey: key, defaults: given.defaults) != nil)
+        #expect(PodcastFeedAuth.moment(feedKey: key) == nil, "a moment of a sign-in stands under \(PodcastFeedAuth.stampsKey)")
     }
 
-    @Test("mirrored feed NEVER carries premium, also with host credentials")
+    @Test("mirrored feed NEVER carries premium, also with host credentials", .ownStores)
     func mirroredFeedIsNeverPremium() {
         let feedURL = "https://tube.example/sources/abc/feed.xml"
         let key = PodcastIdentity.feedKey(feedURL)
         // Host credentials from the server setup. Exactly the class the
-        // premium heuristic used to trip over. The moment of the sign-in goes
-        // into the witness's own store, never the app's.
-        let defaults = UserDefaults(suiteName: "t2-zaun-\(UUID().uuidString)")!
+        // premium heuristic used to trip over.
+        let defaults = AppStorageKeys.store
         PodcastFeedAuth.set(feedKey: key, user: "probe", password: "pw", defaults: defaults)
-        defer { PodcastFeedAuth.remove(feedKey: key) }
         // Without membership the credentials DO mark premium (heuristic works)…
         // The witness set the sign-in in the keychain itself: it asks the
         // read of the app, named.
@@ -419,14 +400,10 @@ struct ProviderTokenChainTests {
         #expect(PodcastIdentity.merge(show("b", episodes: 2), show("b", episodes: 5)).origin == nil)
     }
 
-    @Test("Artwork failure persists NO negative, the next call tries again")
+    /// The service keeps its positive results in the settings of the case.
+    @Test("Artwork failure persists NO negative, the next call tries again", .ownStores)
     func artworkFailureIsNotAbsence() async {
         let service = FeedArtworkService()
-        // The service persists its POSITIVE results in the real
-        // UserDefaults, so a fixed URL made this test poison ITSELF. The
-        // healing step of one run answered the "poisoned" first call of the
-        // next one from storage (green only on a freshly erased simulator).
-        // A per-run URL isolates the persistence and checks the same rule.
         let feed = "https://tube.example/sources/u4/\(UUID().uuidString)/feed.xml"
         let head = "<rss><channel><itunes:image href=\"https://tube.example/cover.jpg\"/></channel></rss>"
         // First call: the endpoint answers 401 (server connected before the

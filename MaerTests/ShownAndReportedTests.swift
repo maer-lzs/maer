@@ -15,6 +15,7 @@ import Foundation
 /// gpodder request, the plan of the next background refresh, and an older
 /// network path after a newer one.
 @MainActor
+@Suite(.ownStores)
 struct ShownAndReportedTests {
     @Test("point 35: a round that adopted only own stations reports them under their key")
     func adoptedOwnStationsReport() {
@@ -77,8 +78,6 @@ struct ShownAndReportedTests {
 
     @Test("point 42: a claim held for a missing device id stamps no cadence; a second later with the id it is written")
     func aHeldClaimStampsNothing() {
-        let restoreSwitch = SyncSwitchProbe.armOn()
-        defer { restoreSwitch() }
         let carrier = ClaimCarrierTests.RecordingCarrier()
         var id: String?
         var clock: Double = 1_000_000
@@ -94,18 +93,14 @@ struct ShownAndReportedTests {
     @Test("point 42: a send the switch held stamps no cadence; a second later with the switch on it sends")
     func aHeldSendStampsNothing() {
         let key = AppStorageKeys.podcastICloudSync
-        let was = UserDefaults.standard.object(forKey: key)
-        defer { if let was { UserDefaults.standard.set(was, forKey: key) } else { UserDefaults.standard.removeObject(forKey: key) } }
         let carrier = StandCarrierTests.RecordingCarrier()
-        let sync = PodcastCloudSync(carrier: carrier)
-        let id = "rss:cadence:\(UUID().uuidString)"
-        defer { ListeningStore.clearBackup(id) }
-        let future = Date().timeIntervalSince1970 * 1000 + 60_000
-        ListeningStore.store(id, entry: [100, future, 3_600])
-        UserDefaults.standard.set(false, forKey: key)
+        let sync = PodcastCloudSync(carrier: carrier, defaults: AppStorageKeys.store)
+        let id = "rss:cadence:held"
+        ListeningStore.store(id, entry: [100, 1_700_000_000_000, 3_600])
+        AppStorageKeys.set(false, for: key)
         sync.sendState(changedId: id, deliberate: false, nowMs: 1_000_000)
         #expect(carrier.writes.isEmpty, "the precondition: held by the switch")
-        UserDefaults.standard.set(true, forKey: key)
+        AppStorageKeys.set(true, for: key)
         sync.sendState(changedId: id, deliberate: false, nowMs: 1_001_000)
         #expect(carrier.writes.count == 1, "the held send stamped the cadence, the next waited a whole minute")
     }
@@ -132,8 +127,7 @@ struct ShownAndReportedTests {
             },
             schedule: { planned += 1 })
         let task = Task { @MainActor in await work() }
-        for _ in 0..<20 { await Task.yield() }
-        #expect(planned == 1, "a run that does not return planned nothing")
+        await eventually("a run that does not return plans the next one") { planned > 0 }
         task.cancel()
         await task.value
         #expect(planned == 1, "planned twice")
@@ -144,27 +138,6 @@ struct ShownAndReportedTests {
         #expect(!NetworkMonitor.takes(1, after: 2), "the older path was taken")
         #expect(NetworkMonitor.takes(3, after: 2))
         #expect(NetworkMonitor.takes(1, after: 0))
-    }
-
-    /// A sender that forgets the epoch must not turn its check off in
-    /// silence, so none of the six carries a default for it.
-    @Test("the six signatures that take the owner epoch carry no default for it", .needsTheSources)
-    func noEpochHasADefault() throws {
-        let sites: [(String, String)] = [
-            ("Sources/Networking/PodcastCloudSync.swift", "func sendState("),
-            ("Sources/Models/ListeningStore.swift", "static func store("),
-            ("Sources/Models/ListeningStore.swift", "static func noteFlushed("),
-            ("Sources/Models/ListeningStore.swift", "static func clearBackup("),
-            ("Sources/Networking/PlaybackClaimSync.swift", "func claimIfDue("),
-            ("Sources/Networking/PlaybackClaimSync.swift", "func release("),
-        ]
-        for (file, head) in sites {
-            let text = try FetchAnswerTests.squeezedSource(file)
-            let start = try #require(text.range(of: head), "\(head) is not in \(file)")
-            let signature = text[start.lowerBound...].prefix { $0 != "{" }
-            #expect(signature.contains("epoch: Int?"), "\(head) takes no epoch")
-            #expect(!signature.contains("epoch: Int? = nil"), "\(head) defaults the epoch to nil")
-        }
     }
 }
 #endif

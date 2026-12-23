@@ -34,22 +34,5 @@ struct CatalogIntroTests {
             #expect(!intro.lowercased().contains("tile") && !intro.lowercased().contains("kachel"), "\(intro)")
         }
     }
-
-    @Test("every introduction of a catalog page and the rights note stay left of the fold", .needsTheSources)
-    func everyIntroKeepsLeftOfTheFold() throws {
-        func text(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(
-                contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-                .replacing(#/\s+/#, with: " ")
-        }
-        let music = try text("Sources/Views/Music/ArchiveMusicPages.swift")
-        #expect(music.contains("Text(area.headerNote) .font(.caption) .foregroundStyle(.secondary) .padding(.horizontal) .foldLeadingHalf()"))
-        #expect(music.contains("The recording year is the only rights information the source states.\") .font(.caption) .foregroundStyle(.secondary) .padding(.horizontal) .foldLeadingHalf()"))
-        let source = try text("Sources/Views/CatalogSourcePage.swift")
-        #expect(source.contains("Text(note) .font(.caption) .foregroundStyle(.secondary) .padding(.horizontal) .foldLeadingHalf()"))
-        let note = try #require(try text("Sources/Views/TabContentLayout.swift")
-            .components(separatedBy: "struct ArchiveRightsNote: View {").last)
-        #expect(note.contains(".accessibilityElement(children: .combine) .foldLeadingHalf() } }"))
-    }
 }
 #endif

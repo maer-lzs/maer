@@ -4,7 +4,6 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 #if canImport(Testing)
-import AVFoundation
 import Foundation
 import Testing
 @testable import Maer
@@ -12,6 +11,7 @@ import Testing
 /// Playing on after a pause: the stand in the local store moves the player
 /// only when it is stamped after the player's own stand
 /// (`SyncRules.storedStand`, `PlayerViewModel.storedStandTarget`).
+@Suite(.ownStores)
 struct ResumeStandTests {
 
     @Test("the rule: a state next to one's own moves nothing, an older one never, a newer one does, before the first listen the freshest")
@@ -88,25 +88,48 @@ struct ResumeStandTests {
         #expect(PlaybackClaimRules.releasePosition(wasPlaying: false, currentTime: 42) == nil)
     }
 
-    @Test("the pause asks the release rule and sets its own state only if a piece played", .needsTheSources)
-    func thePauseAsksTheReleaseRule() throws {
-        let text = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel.swift")
-        #expect(text.contains("position: PlaybackClaimRules.releasePosition(wasPlaying: wasPlaying, currentTime: currentTime),"),
-                "the pause's release carries the position without asking")
-        #expect(text.contains("if wasPlaying { recordHaltStand() }"),
-                "a pause makes the stand its own without having played")
-        // The stamp past every stand this device saw (`ownStampMs`), not the bare clock.
-        #expect(text.contains("ownStandMs = stampMs"), "the hold's stand is the device's own")
+    /// The position the release carries is held by the rule above and by
+    /// `PlayerViewWiresFenceTests`.
+    @Test("a pause of a running piece writes its stand under the player's own stamp, a pause of a silent one writes none", .needsAudio)
+    func thePauseAsksTheReleaseRule() async throws {
+        let file = try TickWorkTests().tone(seconds: 12)
+        defer { try? FileManager.default.removeItem(at: file) }
+        for plays in [true, false] {
+            let id = "rss:pause-\(UUID().uuidString):ep"
+            let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: false),
+                                        localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+            await model.load(item: TrackFileSizeTests.book(id, path: file.path, size: 1, seconds: 12))
+            await model.seek(to: 9, userInitiated: false)
+            model.isPlaying = plays
+            let before = ListeningStore.mark(id)?.updatedAtMs
+            model.pause()
+            if plays {
+                #expect(ListeningStore.mark(id)?.updatedAtMs == model.ownStandMs && model.ownStandMs != nil, "the stand in the store is not the player's own")
+                #expect(abs((ListeningStore.mark(id)?.position ?? 0) - 9) < 1)
+            } else {
+                #expect(model.ownStandMs == nil && ListeningStore.mark(id)?.updatedAtMs == before, "a pause wrote a stand nobody heard")
+            }
+            model.stop()
+        }
     }
 
-    @Test("Playing on asks the rule and not a bare distance of the positions", .needsTheSources)
-    func playingOnAsksTheRule() throws {
-        let text = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel.swift")
-        let start = try #require(text.range(of: "func playWithServerCheck(caller: String = #function) async {"), "playWithServerCheck is gone")
-        let rest = text[start.upperBound...]
-        let body = String(rest[..<(rest.range(of: " func ")?.lowerBound ?? rest.endIndex)])
-        #expect(body.contains("if let target = storedStandTarget() {"), "playing on does not ask the rule")
-        #expect(!body.contains("abs(mark.position - currentTime)"), "playing on moves by distance alone")
+    @Test("Playing on keeps the player's own stand over an older one and starts at a newer one", .needsAudio,
+          arguments: [(-60_000.0, 9.0), (1_000.0, 3.0)])
+    func playingOnAsksTheRule(stampedMsAfterThePause: Double, startsAt: Double) async throws {
+        let file = try TickWorkTests().tone(seconds: 12)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let id = "rss:play-on-\(UUID().uuidString):ep"
+        let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: false),
+                                    localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: TrackFileSizeTests.book(id, path: file.path, size: 1, seconds: 12))
+        await model.seek(to: 9, userInitiated: false)
+        model.isPlaying = true
+        model.pause()
+        let paused = try #require(model.ownStandMs, "the precondition: the pause is the player's own stand")
+        ListeningStore.record(id, position: 3, duration: 12, atMs: paused + stampedMsAfterThePause)
+        await model.playWithServerCheck(caller: "witness")
+        #expect(abs(model.currentTime - startsAt) < 2, "playing on started at \(model.currentTime)")
+        model.stop()
     }
 
     /// The calls of `play` in one text: on any receiver, whatever its name
@@ -130,26 +153,6 @@ struct ResumeStandTests {
             if count > 0 { out[file.name] = count }
         }
         return out
-    }
-
-    /// The calls that may start at once, with the reason.
-    static let playStock: [String: (count: Int, reason: String)] = [
-        "PlayerViewModel.swift": (1, "the end of playWithServerCheck, after the check"),
-        "BookDetailScreen.swift": (2, "the deliberate jumps: from the start, and to a chapter"),
-        "BookmarkMeasure.swift": (1, "an AVAudioPlayer of a measuring surface, not the player"),
-    ]
-
-    @Test("every path to resuming asks the sync first; only a deliberate jump (chapter, from the start) starts at once", .needsTheSources)
-    func everyWayToPlayOnAsksFirst() throws {
-        #expect(ProjectFileIntegrityTests.sourceTexts(in: ["Sources"]).count > 100, "the fence did not read the sources")
-        #expect(Self.playCalls() == Self.playStock.mapValues(\.count),
-                "a way to play on starts without the check: \(Self.playCalls())")
-        #expect(Self.playCalls(in: "model.play()", playerFile: false) == 1, "a model called otherwise is counted")
-        #expect(Self.playCalls(in: "started?.play(caller: \"x\")", playerFile: false) == 1)
-        #expect(Self.playCalls(in: "func play(caller: String) {", playerFile: true) == 0, "the declaration is no call")
-        let text = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerViewModel.swift")
-        #expect(text.contains("play(caller: caller) if asksTheServer { keepAskingUntilAnswered(after: reconcile) } }"),
-                "the one bare call is not the end of playWithServerCheck, before its further tries")
     }
 
     @Test("two devices: resuming through the sync starts at the later state of the other device", .needsAudio)
@@ -210,7 +213,9 @@ struct ResumeStandTests {
                                                  isFinished: false, lastUpdate: lastUpdate))
         }
         func coverURL(forItemId itemId: String) -> URL? { nil }
-        func streamURL(forContentPath contentPath: String) -> URL? { URL(fileURLWithPath: contentPath) }
+        func streamURL(forContentPath contentPath: String) -> URL? {
+            contentPath.hasPrefix("http") ? URL(string: contentPath) : URL(fileURLWithPath: contentPath)
+        }
         func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
         func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {
             writes += 1
@@ -272,23 +277,21 @@ struct ResumeStandTests {
         playing.stop()
     }
 
-    @Test("an interruption while listening writes the state the device owes", .needsAudio)
+    @Test("an interruption while listening writes the state the device owes", .heldTrack, .needsAudio)
     func anInterruptionWritesTheOwedStand() async throws {
-        let file = try TickWorkTests().tone(seconds: 60)
-        defer { try? FileManager.default.removeItem(at: file) }
         let id = "resume-call-\(UUID().uuidString)"
-        let server = SharedServer(file: file.path, position: 5)
+        // Held: a tick of a real file writes its own place over the one set here.
+        let server = SharedServer(file: try HeldTrack.address(), position: 5)
         let model = try await Self.device(server, id)
+        defer { model.stop() }
         let before = server.writes
         model.isPlaying = true
         model.currentTime = 25
-        NotificationCenter.default.post(
-            name: AVAudioSession.interruptionNotification, object: AVAudioSession.sharedInstance(),
-            userInfo: [AVAudioSessionInterruptionTypeKey: AVAudioSession.InterruptionType.began.rawValue])
+        // Told to this model alone: every live player hears the notification.
+        model.handleInterruption(began: true, shouldResume: false)
         for _ in 0..<100 where server.writes == before { try await Task.sleep(nanoseconds: 50_000_000) }
         #expect(!model.isPlaying, "the precondition: the interruption halted the player")
         #expect(server.writes == before + 1 && server.position == 25, "the interruption lost the stand: \(server.position)")
-        model.stop()
     }
 
     @Test("two devices: if the other really plays on, the first jumps to its state afterwards", .needsAudio)

@@ -128,7 +128,7 @@ struct MediaTabBar: View {
             // A column has no width to fall back on: no labels, no ladder.
             // The column's one capsule (`SideCapsule`).
             SideCapsule {
-                TabRowCandidate(cells: collapsed ? cells.filter { $0.id == selected } : cells,
+                TabRowCandidate(cells: TabBarCell.shown(cells, selected: selected, collapsed: collapsed),
                                 selected: selected,
                                 labelSize: Self.baseLabelSize, form: .symbol,
                                 namespace: namespace, upright: true, onSelect: onSelect)
@@ -178,6 +178,17 @@ nonisolated struct TabBarCell: Identifiable, Equatable {
         self.label = label
         self.tint = tint
         self.wordTint = wordTint ?? tint
+    }
+
+    /// The cells the upright bar shows: collapsed only the chosen one.
+    static func shown(_ cells: [TabBarCell], selected: String, collapsed: Bool) -> [TabBarCell] {
+        collapsed ? cells.filter { $0.id == selected } : cells
+    }
+
+    /// A tap on the one tab a collapsed column shows opens the column and
+    /// stays on the page; every other tap switches.
+    static func tapOnlyOpens(collapsed: Bool, tapped: MediaType, selected: MediaType) -> Bool {
+        collapsed && tapped == selected
     }
 
     @MainActor init(mediaType type: MediaType) {

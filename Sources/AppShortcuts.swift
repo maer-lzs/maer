@@ -116,6 +116,16 @@ struct AudiobookQuery: EntityStringQuery {
     }
 }
 
+/// Where the book query reads: the rows of this device and its tags. A
+/// witness binds one of its own to its task (`own`).
+nonisolated struct BookStock: Sendable {
+    var rows: @Sendable () async throws -> LibraryRowStore? = { try await MaerDatabase.libraryRows() }
+    var tags: @Sendable () -> ((String) -> String?)? = { OutwardServerTag.appTagOf() }
+
+    /// The stock of one task and every task it starts; nil in the app.
+    @TaskLocal static var own: BookStock?
+}
+
 struct BookQuery: EntityStringQuery {
     /// The items the rows hold; no rows or a failed read is no item.
     nonisolated static func items(rows: LibraryRowStore?) async -> [LibraryItem] {
@@ -209,10 +219,11 @@ struct BookQuery: EntityStringQuery {
     /// `rowsRead` and `tagsKnown` say whether it knows the library.
     nonisolated static func current() async -> (items: [LibraryItem], tagOf: (String) -> String?,
                                                 rowsRead: Bool, tagsKnown: Bool) {
-        let tags = OutwardServerTag.appTagOf()
+        let stock = BookStock.own ?? BookStock()
+        let tags = stock.tags()
         var rows: LibraryRowStore?
         do {
-            rows = try await MaerDatabase.libraryRows()
+            rows = try await stock.rows()
         } catch {
             Logger.library.error("SHORTCUT rows unavailable reason=\(String(describing: error), privacy: .public)")
         }
@@ -430,7 +441,7 @@ struct PodcastShowQuery: EntityStringQuery {
     /// The shows on offer: those with an episode on offer.
     @MainActor
     static func shows() -> [PodcastShowEntity] {
-        offer(PodcastShowSources.active())
+        offer(SiriDoors.current.shows())
     }
 
     /// The shows on offer among `shows`, as entities.
@@ -485,7 +496,7 @@ struct PodcastEpisodeQuery: EntityStringQuery {
     /// The shows as the podcast surface holds them; the one read on the
     /// main actor, a copy of values.
     @MainActor
-    static func shows() -> [PodcastShow] { PodcastShowSources.active() }
+    static func shows() -> [PodcastShow] { SiriDoors.current.shows() }
 
     /// Works `work` out off the main actor: every episode of every show can
     /// be a hundred thousand rows for long histories, too much for the
@@ -543,18 +554,19 @@ struct RadioStationEntity: AppEntity {
 
 @available(iOS 27, *)
 struct RadioStationQuery: EntityStringQuery {
-    static func stations() -> [RadioStation] { RadioStore.onHand() }
+    @MainActor
+    static func stations() -> [RadioStation] { SiriDoors.current.stations() }
 
     func entities(for identifiers: [String]) async throws -> [RadioStationEntity] {
-        EntityPick.picked(identifiers, from: Self.stations(), id: \.id).map(RadioStationEntity.init)
+        EntityPick.picked(identifiers, from: await Self.stations(), id: \.id).map(RadioStationEntity.init)
     }
 
     func entities(matching string: String) async throws -> [RadioStationEntity] {
-        AudioAsk.stations(for: .search(string), in: Self.stations(), lastPlayedId: nil).map(RadioStationEntity.init)
+        AudioAsk.stations(for: .search(string), in: await Self.stations(), lastPlayedId: nil).map(RadioStationEntity.init)
     }
 
     func suggestedEntities() async throws -> [RadioStationEntity] {
-        BookQuery.suggested(in: Self.stations()).map(RadioStationEntity.init)
+        BookQuery.suggested(in: await Self.stations()).map(RadioStationEntity.init)
     }
 }
 
@@ -597,7 +609,7 @@ enum PlaylistOwner {
 struct PlaylistQuery: EntityStringQuery {
     /// The lists of this device, in their order.
     @MainActor
-    static func lists() -> MaerPlaylists { RoutineQuery.lists() }
+    static func lists() -> MaerPlaylists { SiriDoors.current.lists() }
 
     func entities(for identifiers: [String]) async throws -> [PlaylistEntity] {
         EntityPick.picked(identifiers, from: await Self.lists().playlists, id: \.id).map(PlaylistEntity.init)
@@ -646,6 +658,42 @@ enum PlayableAudio {
     }
 }
 
+/// What Siri's search reads and Siri's play starts, each the app's own. A
+/// witness binds its own to its task (`own`).
+@available(iOS 27, *)
+struct SiriDoors: Sendable {
+    typealias Front = @MainActor () async throws -> Bool
+
+    /// The shows as the podcast surface holds them.
+    var shows: @MainActor @Sendable () -> [PodcastShow] = { PodcastShowSources.active() }
+    /// The stations the person keeps.
+    var stations: @MainActor @Sendable () -> [RadioStation] = { RadioStore.onHand() }
+    /// The lists of this device.
+    var lists: @MainActor @Sendable () -> MaerPlaylists = { RoutineQuery.lists() }
+    var lastPlayedId: @MainActor @Sendable () -> String? = { AppStorageKeys.lastPlayedItemIdValue }
+    /// How far an episode is heard.
+    var heard: @MainActor @Sendable (PodcastEpisode) -> EpisodePlayState = {
+        PodcastProgressStore.shared.state(guid: $0.guid, duration: $0.duration)
+    }
+    /// The one door of continue listening.
+    var resume: @MainActor @Sendable (String, Front) async throws -> Void = { itemId, front in
+        try await ResumeListeningIntent.run(itemId: itemId, bringsAppToFront: front)
+    }
+    /// The one start of every list.
+    var startList: @MainActor @Sendable (MaerPlaylists.Playlist, Bool) async -> Bool = { list, shuffled in
+        await RoutinePlayback.start(list, in: PlaylistQuery.lists(), on: SiriDoors.coordinator, shuffled: shuffled)
+    }
+    /// The app's way to say a sentence once it is in front.
+    var say: @MainActor @Sendable (String, NoticeCause) -> Void = { sentence, cause in
+        SiriDoors.coordinator.sayOpenFailure(sentence, cause: cause, title: nil)
+    }
+    @MainActor private static var coordinator: PlayerCoordinator { AppSession.shared.playerCoordinator }
+
+    /// The doors of one task and every task it starts; nil in the app.
+    @TaskLocal static var own: SiriDoors?
+    static var current: SiriDoors { own ?? SiriDoors() }
+}
+
 /// Siri's start of a list: the one start of every list
 /// (`RoutinePlayback.start`), as the list's Play button, in the background.
 /// The app comes to the front only to say that the list is not here or
@@ -653,9 +701,6 @@ enum PlayableAudio {
 @available(iOS 27, *)
 @MainActor
 enum PlaylistStart {
-    /// The player that starts the list and says why it did not.
-    private static var coordinator: PlayerCoordinator { AppSession.shared.playerCoordinator }
-
     /// What a request comes to; the sentence the app says for it, if any.
     nonisolated static func sentence(for request: RoutinePlayback.Request, started: Bool) -> String? {
         switch request {
@@ -675,30 +720,20 @@ enum PlaylistStart {
         }
     }
 
-    /// The list's start; a witness stands in for the app's.
-    static var start: @MainActor (MaerPlaylists.Playlist, Bool) async -> Bool = { list, shuffled in
-        await RoutinePlayback.start(list, in: PlaylistQuery.lists(), on: coordinator, shuffled: shuffled)
-    }
-
-    /// The app's way to say a sentence once it is in front.
-    static var say: @MainActor (String, NoticeCause) -> Void = { sentence, cause in
-        coordinator.sayOpenFailure(sentence, cause: cause, title: nil)
-    }
-
     /// Starts the list `listId` among `store`'s lists. A list the start read
     /// has not reached yet is not here for Siri: there is no view to wait in.
     static func run(listId: String, shuffled: Bool = false, in store: MaerPlaylists,
                     bringsAppToFront: @MainActor () async throws -> Bool) async throws {
         let request = RoutinePlayback.request(listId, in: store.playlists, complete: !store.startIncomplete)
         var started = false
-        if case .start(let list) = request { started = await start(list, shuffled) }
+        if case .start(let list) = request { started = await SiriDoors.current.startList(list, shuffled) }
         Logger.library.notice("SIRI list start=\(started) found=\(request != .missing && request != .wait)")
         guard let sentence = sentence(for: request, started: started) else { return }
         guard try await bringsAppToFront() else {
             Logger.library.notice("SIRI list says nothing: the system cannot bring the app to the front")
             return
         }
-        say(sentence, cause(for: request, started: started))
+        SiriDoors.current.say(sentence, cause(for: request, started: started))
     }
 }
 
@@ -712,11 +747,16 @@ struct PlayableAudioSearch: IntentValueQuery {
         case .url: .unanswered
         @unknown default: .unanswered
         }
-        let lastPlayed = AppStorageKeys.lastPlayedItemIdValue
+        return await Self.found(for: ask)
+    }
+
+    /// What the ask finds among everything on offer.
+    static func found(for ask: AudioAsk) async -> [PlayableAudio] {
+        let lastPlayed = await SiriDoors.current.lastPlayedId()
         let now = await BookQuery.current()
         let books = AudioAsk.books(for: ask, in: BookQuery.books(from: now.items, tagOf: now.tagOf), lastPlayedId: lastPlayed)
         let episodes = await PodcastEpisodeQuery.answer(for: ask, lastPlayedId: lastPlayed)
-        let stations = AudioAsk.stations(for: ask, in: RadioStationQuery.stations(), lastPlayedId: lastPlayed)
+        let stations = AudioAsk.stations(for: ask, in: await RadioStationQuery.stations(), lastPlayedId: lastPlayed)
         let lists = AudioAsk.lists(for: ask, in: await PlaylistQuery.lists().playlists)
         // A show is found by its name; nothing named continues a title, never a show.
         let shows = AudioAsk.found(for: ask, in: await PodcastShowQuery.shows(), itemId: \.id,
@@ -758,6 +798,36 @@ struct AudioWarmupResult: AppEntity {
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(id)") }
 }
 
+/// What Siri's play starts: a title through the one door of continue
+/// listening, a list through the one start of lists, a show by its episode.
+@available(iOS 27, *)
+@MainActor
+enum SiriPlay {
+    static func run(_ start: AudioStart, shuffled: Bool, bringsAppToFront: SiriDoors.Front) async throws {
+        let doors = SiriDoors.current
+        switch start {
+        case .item(let itemId):
+            try await doors.resume(itemId, bringsAppToFront)
+        case .episode(let id):
+            let itemId = await PodcastEpisodeQuery.offMain { EpisodeOffer.inner(of: id, in: $0) }
+            try await doors.resume(itemId, bringsAppToFront)
+        case .list(let listId):
+            try await PlaylistStart.run(listId: listId, shuffled: shuffled, in: PlaylistQuery.lists(),
+                                        bringsAppToFront: bringsAppToFront)
+        case .show(let showId):
+            let show = doors.shows().first { $0.id == showId }
+            guard let pick = show.flatMap({ EpisodeOffer.showStart($0) { doors.heard($0) } }) else {
+                Logger.library.notice("SIRI show starts nothing found=\(show != nil)")
+                _ = try await bringsAppToFront()
+                // Said the way a list that starts nothing says it.
+                doors.say(String(localized: "This show has nothing to play right now."), .nothingYet)
+                return
+            }
+            try await doors.resume(pick, bringsAppToFront)
+        }
+    }
+}
+
 /// Siri's "play" for this app: the title goes through the one door of
 /// continue listening (`ResumeListeningIntent.run`), in the background,
 /// and the app comes to the front only to say it found nothing.
@@ -778,33 +848,8 @@ struct PlayAudioIntent: AppIntent {
             // the shuffle (below), every other wish is noted, not followed.
             Logger.library.notice("SIRI play attributes=\(playbackAttributes.map(\.rawValue).sorted(), privacy: .public) queue=\(queueLocation?.rawValue ?? "none", privacy: .public) not followed")
         }
-        switch audioEntity.start {
-        case .item(let itemId):
-            try await ResumeListeningIntent.run(itemId: itemId) {
-                try await bringsAppToFront()
-            }
-        case .episode(let id):
-            let itemId = await PodcastEpisodeQuery.offMain { EpisodeOffer.inner(of: id, in: $0) }
-            try await ResumeListeningIntent.run(itemId: itemId) {
-                try await bringsAppToFront()
-            }
-        case .list(let listId):
-            try await PlaylistStart.run(listId: listId, shuffled: playbackAttributes.contains(.shuffle), in: PlaylistQuery.lists()) {
-                try await bringsAppToFront()
-            }
-        case .show(let showId):
-            let show = PodcastShowSources.active().first { $0.id == showId }
-            let store = PodcastProgressStore.shared
-            guard let pick = show.flatMap({ EpisodeOffer.showStart($0) { store.state(guid: $0.guid, duration: $0.duration) } }) else {
-                Logger.library.notice("SIRI show starts nothing found=\(show != nil)")
-                _ = try await bringsAppToFront()
-                // Said the way a list that starts nothing says it.
-                PlaylistStart.say(String(localized: "This show has nothing to play right now."), .nothingYet)
-                return .result()
-            }
-            try await ResumeListeningIntent.run(itemId: pick) {
-                try await bringsAppToFront()
-            }
+        try await SiriPlay.run(audioEntity.start, shuffled: playbackAttributes.contains(.shuffle)) {
+            try await bringsAppToFront()
         }
         return .result()
     }
@@ -844,7 +889,7 @@ enum NowPlayingEntities {
     /// The identifiers for the playing title; the device's tags are read
     /// only when the kept answer no longer holds, and only for a library id.
     static func identifiers(forItem itemId: String?,
-                            tagOf: () -> ((String) -> String?)? = { OutwardServerTag.appTagOf() },
+                            tagOf: () -> ((String) -> String?)? = { (BookStock.own ?? BookStock()).tags() },
                             generation: Int = OutwardServerTag.registerGeneration,
                             now: Date = Date()) -> [MPAppEntityIdentifier] {
         if let memo, holds(itemId: memo.itemId, identifiers: memo.identifiers.count, generation: memo.generation,
@@ -889,8 +934,39 @@ extension PodcastShowEntity: IndexedEntity {}
 @available(iOS 27, *)
 @MainActor
 enum SpotlightIndex {
-    /// The last pass or sign out asked for; the next one waits for it.
-    private static var line: Task<Void, Never>?
+    /// What the index keeps between two calls. The app has one; a witness
+    /// binds one of its own to its task (`ownStand`).
+    final class Stand {
+        /// The last pass or sign out asked for; the next one waits for it.
+        var line: Task<Void, Never>?
+        var bookKind: Kind<AudiobookEntity>
+        var showKind: Kind<PodcastShowEntity>
+        /// The pass of the shows asked and not begun yet; the writes of one
+        /// turn ask one pass.
+        var showsAsked: Task<Void, Never>?
+
+        init(books: Index<AudiobookEntity>, shows: Index<PodcastShowEntity>) {
+            bookKind = Kind(index: books, prints: nil, name: "books")
+            showKind = Kind(index: shows, prints: nil, name: "shows")
+        }
+    }
+
+    /// The stand of one task and every task it starts; nil in the app.
+    @TaskLocal static var ownStand: Stand?
+
+    private static let appStand: Stand = {
+        let books = Index<AudiobookEntity>(
+            removeAll: { try await CSSearchableIndex.default().deleteAppEntities(ofType: AudiobookEntity.self) },
+            add: { try await CSSearchableIndex.default().indexAppEntities($0) },
+            asksTheSystem: true)
+        let shows = Index<PodcastShowEntity>(
+            removeAll: { try await CSSearchableIndex.default().deleteAppEntities(ofType: PodcastShowEntity.self) },
+            add: { try await CSSearchableIndex.default().indexAppEntities($0) },
+            asksTheSystem: true)
+        return Stand(books: atStart(books), shows: atStart(shows))
+    }()
+
+    private static var stand: Stand { ownStand ?? appStand }
 
     /// Waits for everything asked before; a witness of a removal in line
     /// (`forgetInLine`) reads the index after it.
@@ -900,12 +976,13 @@ enum SpotlightIndex {
 
     /// Runs `work` after everything asked before it.
     private static func inLine(_ work: @escaping @MainActor () async -> Void) async {
-        let previous = line
+        let stand = stand
+        let previous = stand.line
         let next = Task { @MainActor in
             await previous?.value
             await work()
         }
-        line = next
+        stand.line = next
         await next.value
     }
 
@@ -920,6 +997,21 @@ enum SpotlightIndex {
     struct Index<Entity>: Sendable {
         var removeAll: @MainActor @Sendable () async throws -> Void
         var add: @MainActor @Sendable ([Entity]) async throws -> Void
+        /// Whether the calls go to the system's service, which may take
+        /// minutes to answer.
+        var asksTheSystem = false
+    }
+
+    /// The index a kind of the app starts with: `system`, and in the host
+    /// of the unit tests one that answers at once and keeps nothing. The
+    /// host starts passes of its own, and one the service does not answer
+    /// would hold every case behind it in line.
+    private static func atStart<Entity>(_ system: Index<Entity>) -> Index<Entity> {
+        #if DEBUG
+        // The unit test host only: a journey runs the app as it is.
+        if TestProcess.isUnitTestHost { return Index(removeAll: {}, add: { _ in }) }
+        #endif
+        return system
     }
 
     /// The books' index of one task and every task it starts, ahead of
@@ -938,23 +1030,15 @@ enum SpotlightIndex {
         let name: String
     }
 
-    private static var bookKind = Kind(index: Index<AudiobookEntity>(
-        removeAll: { try await CSSearchableIndex.default().deleteAppEntities(ofType: AudiobookEntity.self) },
-        add: { try await CSSearchableIndex.default().indexAppEntities($0) }), prints: nil, name: "books")
-
-    private static var showKind = Kind(index: Index<PodcastShowEntity>(
-        removeAll: { try await CSSearchableIndex.default().deleteAppEntities(ofType: PodcastShowEntity.self) },
-        add: { try await CSSearchableIndex.default().indexAppEntities($0) }), prints: nil, name: "shows")
-
     /// The seams of the two kinds, where a witness stands in for the system.
     static var index: Index<AudiobookEntity> {
-        get { bookKind.index }
-        set { bookKind.index = newValue }
+        get { stand.bookKind.index }
+        set { stand.bookKind.index = newValue }
     }
 
     static var showIndex: Index<PodcastShowEntity> {
-        get { showKind.index }
-        set { showKind.index = newValue }
+        get { stand.showKind.index }
+        set { stand.showKind.index = newValue }
     }
 
     /// Whether a pass with `offer` changes the index: not when it holds
@@ -981,10 +1065,6 @@ enum SpotlightIndex {
         await Task.detached(priority: .userInitiated) { Set(offer.map(fingerprint)) }.value
     }
 
-    /// The pass of the shows asked and not begun yet; the writes of one
-    /// turn ask one pass.
-    private static var showsAsked: Task<Void, Never>?
-
     /// Asks a pass of the shows. Every writer of what
     /// `PodcastShowSources.active()` reads calls here: the subscriptions,
     /// the server's shows and their archive, and the switch of the sources.
@@ -992,12 +1072,13 @@ enum SpotlightIndex {
     @discardableResult
     static func showsChanged(shows: @escaping @MainActor () -> [PodcastShowEntity] = { PodcastShowQuery.shows() },
                              showsRead: @escaping @MainActor () -> Bool = { PodcastShowSources.absShowsRead() }) -> Task<Void, Never> {
-        if let showsAsked { return showsAsked }
+        let stand = stand
+        if let showsAsked = stand.showsAsked { return showsAsked }
         let asked = Task { @MainActor in
-            showsAsked = nil
+            stand.showsAsked = nil
             await reconcileShows(shows: shows, showsRead: showsRead)
         }
-        showsAsked = asked
+        stand.showsAsked = asked
         return asked
     }
 
@@ -1031,7 +1112,7 @@ enum SpotlightIndex {
                 Logger.library.notice("SPOTLIGHT books kept: the library or its tags did not read")
                 return
             }
-            bookKind.prints = await replace(known.map(AudiobookEntity.init), in: bookIndex, of: bookKind)
+            stand.bookKind.prints = await replace(known.map(AudiobookEntity.init), in: bookIndex, of: stand.bookKind)
         }
     }
 
@@ -1044,7 +1125,7 @@ enum SpotlightIndex {
                 Logger.library.notice("SPOTLIGHT shows kept: the server's shows are not read yet")
                 return
             }
-            showKind.prints = await replace(known, in: showKind.index, of: showKind)
+            stand.showKind.prints = await replace(known, in: stand.showKind.index, of: stand.showKind)
         }
     }
 
@@ -1073,8 +1154,8 @@ enum SpotlightIndex {
     /// sign in and the sign out go on (measured on iOS 27: 0.6 to 7 s, under
     /// load 37 s), and a pass asked after still runs after it.
     static func forgetInLine() {
-        let previous = line
-        line = Task { @MainActor in
+        let previous = stand.line
+        stand.line = Task { @MainActor in
             await previous?.value
             await removeBooks()
         }
@@ -1087,10 +1168,10 @@ enum SpotlightIndex {
 
     /// The removal of every book, run in line by both ways.
     private static func removeBooks() async {
-        bookKind.prints = nil
+        stand.bookKind.prints = nil
         do {
             try await bookIndex.removeAll()
-            bookKind.prints = []
+            stand.bookKind.prints = []
             Logger.library.notice("SPOTLIGHT books removed")
         } catch {
             Logger.library.error("SPOTLIGHT books not removed: \(FailureReason.of(error), privacy: .public)")

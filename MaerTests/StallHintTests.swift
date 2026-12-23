@@ -18,15 +18,18 @@ import os
 /// it away; playback is never stopped for a wait.
 @MainActor
 struct StallHintTests {
-    /// A short notice expires after 0.2 s here, so a hint still standing
-    /// later stands because it holds, not because its time is long.
-    private func channel(stallHint: Double) -> (PlaybackNotices, URL) {
+    /// A channel whose clock and timers stand until the case moves them.
+    private func channel(clock: HandClock, timer: HandTimer) -> (PlaybackNotices, URL) {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("stall-\(UUID().uuidString)")
-        return (PlaybackNotices(expirySeconds: 0.2, stallHintSeconds: stallHint, ablage: Ablage(directory: folder)), folder)
+        return (PlaybackNotices(ablage: Ablage(directory: folder), now: clock.date, pause: { await timer.pause($0) }), folder)
     }
 
-    private func wait(_ seconds: Double) async {
-        try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
+    /// The hint's time passes; what waited for it has run.
+    private func passTheHintsTime(_ clock: HandClock, _ timer: HandTimer) async {
+        await eventually("the hint has its timer") { timer.seconds.contains(StallRule.hintAfterSeconds) }
+        clock.advance(StallRule.hintAfterSeconds)
+        timer.end()
+        for _ in 0..<5 { await Task { @MainActor in }.value }
     }
 
     @Test("the hint comes after 5 s of waiting")
@@ -35,35 +38,6 @@ struct StallHintTests {
         #expect(!StallRule.hints(waitedSeconds: 4.9))
         #expect(StallRule.hints(waitedSeconds: 5))
         #expect(StallRule.hints(waitedSeconds: 600))
-    }
-
-    /// No halt timer and no deadline: the wait reaches the channel, the
-    /// channel shows the hint, nothing on that way stops playback.
-    @Test("a wait never stops playback: no deadline, no halt on the way of the hint", .needsTheSources)
-    func aWaitNeverStopsPlayback() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let rule = try code("Sources/Models/PlaybackNotice.swift")
-        let start = try #require(rule.range(of: "nonisolated enum StallRule {"), "the precondition: the rule was read")
-        let ruleBody = String(rule[start.upperBound...]).components(separatedBy: "\n}\n").first ?? ""
-        #expect(ruleBody.contains("hintAfterSeconds"), "the precondition: the body of the rule was read")
-        #expect(!ruleBody.lowercased().contains("halt"), "the rule knows a stop again")
-        let channel = try code("Sources/ViewModels/PlaybackNotices.swift")
-        let wait = try #require(channel.range(of: "func streamWaits("), "the precondition: the channel's wait was read")
-        // Up to the next function: the fence reads this one alone.
-        let waitBody = String(channel[wait.upperBound...]).components(separatedBy: "func ").first ?? ""
-        #expect(waitBody.contains("show(.waitingForNetwork"), "the precondition: the body of the wait was read")
-        for stop in ["pause(", "stop(", "halt", "cannotPlay", "loadFailed"] {
-            #expect(!waitBody.contains(stop), "the way of the hint holds playback: \(stop)")
-        }
-        let model = try code("Sources/ViewModels/PlayerViewModel.swift")
-        let observe = try #require(model.range(of: "private func observeStalls(of newPlayer: AVQueuePlayer) {"))
-        let observeBody = String(model[observe.upperBound...]).components(separatedBy: "func ").first ?? ""
-        #expect(observeBody.contains("waitsOnTheStream = waits"), "the precondition: the body of the watch was read")
-        for stop in ["pause(", "stop(", ".rate = 0", "cannotPlay", "handleItemLoadFailure"] {
-            #expect(!observeBody.contains(stop), "the watch of the wait holds playback: \(stop)")
-        }
     }
 
     @Test("the hint holds as long as the wait lasts, is no error, and running again removes only it")
@@ -88,11 +62,12 @@ struct StallHintTests {
 
     @Test("the channel shows the hint only after the time, a short wait says nothing, running again removes it")
     func theChannelTimesTheHint() async {
-        let (notices, folder) = channel(stallHint: 0.3)
+        let clock = HandClock(), timer = HandTimer()
+        let (notices, folder) = channel(clock: clock, timer: timer)
         defer { try? FileManager.default.removeItem(at: folder) }
         notices.streamWaits(true, title: "Buch")
         #expect(notices.shown == nil, "the hint came before its time")
-        await wait(0.8)
+        await passTheHintsTime(clock, timer)
         #expect(notices.shown == .waitingForNetwork, "a lasting wait said nothing: \(String(describing: notices.shown))")
         #expect(notices.log.last?.kind == .waitingForNetwork && notices.log.last?.title == "Buch")
         notices.streamWaits(false, title: "Buch")
@@ -101,17 +76,9 @@ struct StallHintTests {
         let logged = notices.log.count
         notices.streamWaits(true, title: "Buch")
         notices.streamWaits(false, title: "Buch")
-        await wait(0.8)
+        await passTheHintsTime(clock, timer)
         #expect(notices.shown == nil, "a wait that ended in time still said so")
         #expect(notices.log.count == logged)
-    }
-
-    @Test("the coordinator passes the model's wait to the channel as a state", .needsTheSources)
-    func theCoordinatorHandsTheWaitOver() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerCoordinator.swift"), encoding: .utf8))
-        #expect(code.contains("viewModel?.$waitsOnTheStream.removeDuplicates().sink"), "the coordinator does not listen to the wait")
-        #expect(code.contains("self?.notices.streamWaits(waits, title:"), "the wait does not reach the channel")
     }
 
     /// Serves a WAV with ranges: long reads get the first `sendBytes` and then
@@ -128,8 +95,7 @@ struct StallHintTests {
         private let sendBytes: Int
         private(set) var port: UInt16 = 0
         private let notes = OSAllocatedUnfairLock<[String]>(initialState: [])
-        /// The connections held open, ended at `stop()`.
-        private let held = OSAllocatedUnfairLock<[NWConnection]>(initialState: [])
+        private let taken = OpenConnections()
         /// The ranges asked and what each got, for the witness's message.
         var log: [String] { notes.withLock { $0 } }
 
@@ -158,10 +124,11 @@ struct StallHintTests {
 
         func stop() {
             listener.cancel()
-            for connection in held.withLock({ $0 }) { connection.cancel() }
+            taken.end()
         }
 
         private func serve(_ connection: NWConnection) {
+            taken.hold(connection)
             connection.start(queue: .global())
             connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [self] data, _, _, _ in
                 let head = String(decoding: data ?? Data(), as: UTF8.self)
@@ -184,10 +151,7 @@ struct StallHintTests {
                                     completion: .contentProcessed { _ in })
                 } else if lower < sendBytes {
                     let chunk = body.subdata(in: lower..<min(upper + 1, sendBytes))
-                    held.withLock { $0.append(connection) }
                     connection.send(content: Data(header.utf8) + chunk, completion: .contentProcessed { _ in })
-                } else {
-                    held.withLock { $0.append(connection) }
                 }
             }
         }
@@ -212,8 +176,10 @@ struct StallHintTests {
     /// The real player, not the rule: a stream that stops delivering leaves
     /// a ready item waiting with the stall reason, and the model says so; a
     /// pause ends the wait. The stall comes at the start here: the host sends
-    /// the first twenty seconds and then nothing more.
-    @Test("a stream that stops delivering is reported by the model as waiting for the stream, a pause ends it", .needsAudio)
+    /// the first twenty seconds and then nothing more. The coordinator hands
+    /// the wait to the channel, whose hint stands while the model still says
+    /// it plays: nothing on that way stops playback.
+    @Test("a stream that stops delivering waits, says so in the channel after the time and is never stopped; a pause ends it", .needsAudio)
     func aStreamThatStopsIsAWait() async throws {
         let body = wav(seconds: 60)
         let host = try CuttingHost(body: body, sendBytes: 44 + 44_100 * 20)
@@ -222,20 +188,24 @@ struct StallHintTests {
         let duration = Double(body.count - 44) / 44_100
         let tracks = [ABSAudioTrack(index: 0, startOffset: 0, duration: duration,
                                     contentUrl: "http://127.0.0.1:\(host.port)/stall.wav", metadata: nil)]
+        let metadata = LibraryItemMetadata(title: "Stalling title", authorName: nil, narratorName: nil, seriesName: nil, genres: nil,
+                                           publishedYear: nil, description: nil)
         let detail = LibraryItemDetail(id: "stall-\(UUID().uuidString)",
-                                       media: LibraryItemMedia(metadata: nil, duration: duration, chapters: nil, tracks: tracks),
+                                       media: LibraryItemMedia(metadata: metadata, duration: duration, chapters: nil, tracks: tracks),
                                        userMediaProgress: nil)
         let model = PlayerViewModel(provider: FailedLoadTests.MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         defer { model.stop() }
         await model.load(item: detail)
+        let clock = HandClock(), timer = HandTimer()
+        let (notices, folder) = channel(clock: clock, timer: timer)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let coordinator = CoordinatorRig.make(provider: FailedLoadTests.MixedProvider(), notices: notices)
+        coordinator._testAdopt(model)
         model.play()
-        var rounds = 0
-        while !model.waitsOnTheStream, rounds < 120 {
-            await wait(0.25)
-            rounds += 1
+        await eventually("the ready player waits for more of the stream", within: .seconds(40)) {
+            model.waitsOnTheStream && model.player?.currentItem?.status == .readyToPlay
+                && model.player?.reasonForWaitingToPlay == .toMinimizeStalls
         }
-        // Let the wait settle past the first bytes, then read the player.
-        await wait(3)
         let ready = model.player?.currentItem?.status == .readyToPlay
         let reason = model.player?.reasonForWaitingToPlay
         let seen = "status \(model.player?.timeControlStatus.rawValue ?? -1), reason \(reason?.rawValue ?? "-"), host \(host.log)"
@@ -243,12 +213,13 @@ struct StallHintTests {
         #expect(reason == .toMinimizeStalls, "the precondition: the player waits for the stall reason; \(seen)")
         #expect(model.waitsOnTheStream, "a stream that stopped delivering did not read as a wait; \(seen)")
         #expect(model.isPlaying, "the player no longer says it plays, so the wait would be its own sign; \(seen)")
+        await passTheHintsTime(clock, timer)
+        #expect(notices.shown == .waitingForNetwork, "the wait did not reach the channel: \(String(describing: notices.shown))")
+        #expect(notices.log.last?.title == "Stalling title", "the line of the wait names no title")
+        #expect(model.isPlaying && model.waitsOnTheStream, "the hint stopped playback")
         model.pause()
-        rounds = 0
-        while model.waitsOnTheStream, rounds < 40 {
-            await wait(0.25)
-            rounds += 1
-        }
+        await eventually("the pause ends the wait") { !model.waitsOnTheStream }
+        #expect(notices.shown == nil, "the hint stands after the pause")
         #expect(!model.waitsOnTheStream, "a pause did not end the wait")
     }
 }

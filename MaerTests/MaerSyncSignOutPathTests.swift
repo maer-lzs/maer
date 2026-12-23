@@ -13,7 +13,7 @@ import Testing
 /// key of its host and marks the root, and the log says why the service is
 /// gone.
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .ownStores)
 struct MaerSyncSignOutPathTests {
     let root = URL(string: "https://sync.example.test")!
     let stored = "https://sync.example.test/maer"
@@ -34,64 +34,50 @@ struct MaerSyncSignOutPathTests {
         #expect(!MaerSyncPaths.readsSignedOutForPath(""))
     }
 
-    /// The host's own access, put back afterwards, with the marks of the
-    /// root lifted and the feed key of the case gone.
-    final class Stand {
-        /// The host's whole access, item included, as it stood.
-        let host = MaerSyncAccessStand()
-        func restore(_ root: URL) {
-            if let account = FeedKeyStore.account(for: root) { KeychainStore.delete(forKey: account) }
-            MaerSyncSignedOutMark.lift(root)
-            host.putBack()
-        }
-    }
-
-    /// Stored with a path, a token and the host's feed key in the keychain.
-    private func storedWithPath() throws -> Stand { try stored(at: stored) }
-
-    /// Stored at `address`, a token and the host's feed key in the keychain,
-    /// from no access: the host's goes for the case and comes back after.
-    private func stored(at address: String) throws -> Stand {
-        let stand = Stand()
-        stand.host.clear()
+    /// Stored at `address`, a token and the host's feed key in the keychain.
+    private func stored(at address: String) throws {
         AppStorageKeys.maerSyncURLValue = address
-        AppStorageKeys.setMaerSyncToken("token-of-a")
+        try #require(AppStorageKeys.setMaerSyncToken("token-of-a"))
         FeedKeyStore.keep(Data(repeating: 7, count: 32), for: root)
         try #require(FeedKeyStore.held(for: root) != nil, "the precondition: the feed key stands")
-        return stand
     }
 
     @Test("signing out at an address stored with a path forgets the host's feed key, reads it back as gone and marks the root")
     func signingOutForgetsTheFeedKey() throws {
-        let stand = try storedWithPath()
-        defer { stand.restore(root) }
+        try stored(at: stored)
+        defer { MaerSyncSignOutReadBackTests.sessionReadsTheAppAgain() }
         let back = MaerSyncSignIn.signOut()
         #expect(FeedKeyStore.held(for: root) == nil, "the feed key stayed")
         #expect(back.feedKey == .gone)
         #expect(MaerSyncSignedOutMark.isSet(root), "no mark at the root")
     }
 
-    @Test("signing out at an address with a path forgets the feed key, also over a service access an earlier run left in the app's store")
-    func signingOutOverALeftoverAccess() async throws {
-        try await Leftover.maerSyncAccess { try signingOutForgetsTheFeedKey() }
+    @Test("signing out at an address with a path forgets the feed key, also over a service access that stands from before")
+    func signingOutOverALeftoverAccess() throws {
+        try #require(AppStorageKeys.setMaerSyncAccess(MaerSyncStoredAccess(url: "https://other.example.test", owner: "other", token: "token-of-other")))
+        try signingOutForgetsTheFeedKey()
+        #expect(AppStorageKeys.maerSyncAccessRead == .missing, "the access from before stayed")
     }
 
     @Test("the start under that mark deletes a feed key that stayed, and reads it back")
     func theStartDeletesItAgain() throws {
-        let stand = try storedWithPath()
-        defer { stand.restore(root) }
+        try stored(at: stored)
+        defer { MaerSyncSignOutReadBackTests.sessionReadsTheAppAgain() }
         MaerSyncSignedOutMark.set(root)
         let back = MaerSyncSignIn.repeatSignOutAtStart()
         #expect(back?.feedKey == .gone, "the start left the feed key: \(String(describing: back))")
         #expect(FeedKeyStore.held(for: root) == nil)
     }
 
-    @Test("the read of the access says once per start why an address with a path reads as signed out", .needsTheSources)
+    /// Said once per process, whichever case reads such an address first.
+    @Test("the read of the access says once per start why an address with a path reads as signed out")
     func theReadSaysWhy() throws {
-        let text = try FetchAnswerTests.squeezedSource("Sources/Networking/MaerSyncClient.swift")
-        #expect(text.contains("if MaerSyncPaths.readsSignedOutForPath(url) { MaerSyncPathSilence.sayOnce(url) }"),
-                "an address with a path goes silently")
-        #expect(text.contains("MAERSYNC stored address with a path, query or fragment reads as signed out host="))
+        try stored(at: stored)
+        #expect(MaerSyncAccess.read() == .absent)
+        #expect(MaerSyncAccess.read() == .absent)
+        let lines = try AppLogLines.library(since: Date().addingTimeInterval(-86_400),
+                                            prefix: "MAERSYNC stored address with a path, query or fragment reads as signed out host=")
+        #expect(lines.count == 1, "said \(lines.count) times: \(lines)")
     }
 
     /// The five forms measured: a query or a fragment after the host, no path.
@@ -123,8 +109,8 @@ struct MaerSyncSignOutPathTests {
 
     @Test("an old stored address with a query reads as signed out without a throw, and signing out at it forgets the host's feed key and marks the root")
     func aStoredQueryThrowsNothing() throws {
-        let stand = try stored(at: "https://sync.example.test/?x=1")
-        defer { stand.restore(root) }
+        try stored(at: "https://sync.example.test/?x=1")
+        defer { MaerSyncSignOutReadBackTests.sessionReadsTheAppAgain() }
         #expect(MaerSyncAccess.read() == .absent, "the stored query reads as an access")
         let back = MaerSyncSignIn.signOut()
         #expect(FeedKeyStore.held(for: root) == nil, "the feed key stayed")

@@ -543,29 +543,29 @@ extension CarrierRows where Value == [ABSBookmark] {
 enum CarrierRowStores {
     /// The one database of the app, named once for every store below.
     private static let database = MaerDatabase.shared
-    static let stands = CarrierStandRows(spec: .stands, database: database, defaults: AppStorageKeys.store)
-    static let records = CarrierRecordRows(spec: .records, database: database, defaults: AppStorageKeys.store)
-    static let stamps = ChoiceStampRows(spec: .stamps, database: database, defaults: AppStorageKeys.store)
-    static let documents = CarrierDocumentRows(spec: .documents, database: database, defaults: AppStorageKeys.store)
-    static let jumpRings = JumpRingRows(spec: .jumpRings, database: database, defaults: AppStorageKeys.store)
-    static let bookmarks = BookmarkCacheRows(spec: .bookmarks, database: database, defaults: AppStorageKeys.store)
+    static let stands = CarrierStandRows(spec: .stands, database: database, defaults: .standard)
+    static let records = CarrierRecordRows(spec: .records, database: database, defaults: .standard)
+    static let stamps = ChoiceStampRows(spec: .stamps, database: database, defaults: .standard)
+    static let documents = CarrierDocumentRows(spec: .documents, database: database, defaults: .standard)
+    static let jumpRings = JumpRingRows(spec: .jumpRings, database: database, defaults: .standard)
+    static let bookmarks = BookmarkCacheRows(spec: .bookmarks, database: database, defaults: .standard)
 
     /// The entries of a book that left the library go with it: its jump
     /// ring and the offline copy of its bookmarks (the copy was never
     /// cleaned up before). Only with a FULL library list, by the rule of
     /// `AppStorageKeys.cleanupPerBookKeys`.
-    static func cleanupPerBookRows(validItemIds: Set<String>, in defaults: UserDefaults = .standard) {
+    static func cleanupPerBookRows(validItemIds: Set<String>, in defaults: UserDefaults = AppStorageKeys.store) {
         cleanupPerBookRows(where: { AppStorageKeys.prunedByBookCleanup($0, validItemIds: validItemIds) }, in: defaults)
     }
 
     /// The same for the ids `gone` names (`AppStorageKeys.cleanupPerBookKeys(where:in:)`).
-    static func cleanupPerBookRows(where gone: (String) -> Bool, in defaults: UserDefaults = .standard) {
+    static func cleanupPerBookRows(where gone: (String) -> Bool, in defaults: UserDefaults = AppStorageKeys.store) {
         JumpRingRows.matching(defaults).removeEntries(CarrierRowsSpec.entryOwner, where: gone)
         BookmarkCacheRows.matching(defaults).removeEntries(CarrierRowsSpec.entryOwner, where: gone)
     }
 
     static func matching<Value>(_ defaults: UserDefaults, spec: CarrierRowsSpec) -> CarrierRows<Value> {
-        if defaults === AppStorageKeys.store {
+        if defaults === UserDefaults.standard {
             // Only the six app stores exist for the app's own defaults.
             let app: AnyObject = switch spec.table {
             case CarrierRowsSpec.stands.table: stands

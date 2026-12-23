@@ -6,14 +6,15 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import os
 @testable import Maer
 
 /// Courtesy toward third-party services: at most four requests
 /// at once per host, MusicBrainz and the Cover Art Archive together
 /// at most one per second, and after 429 or 503 the whole host rests as
 /// long as it asks, an own server too. The cases wait for the courtesy's own
-/// counter of held requests, not for a time; the limit makes a request that
-/// is never held fail instead of hang.
+/// counter of held requests and move its clock by hand; the limit makes a
+/// request that is never held fail instead of hang.
 @Suite(.timeLimit(.minutes(1)))
 struct HostCourtesyTests {
     /// Turns until the courtesy counts at least `count` held requests of
@@ -99,85 +100,115 @@ struct HostCourtesyTests {
 
     // MARK: - The actor, own instance
 
-    @Test("Actor: a refused connection lets the whole host rest, for every path")
+    /// A clock the case moves: a wait on it ends when the clock reaches its
+    /// end, by `advance` or, with `passes`, at once, and is written down.
+    nonisolated final class HandInstant: Sendable {
+        private struct State {
+            var now = ContinuousClock.now
+            var waited: [Duration] = []
+        }
+        private let state = OSAllocatedUnfairLock(initialState: State())
+        private let passes: Bool
+
+        init(passes: Bool = false) { self.passes = passes }
+
+        var now: ContinuousClock.Instant { state.withLock { $0.now } }
+        /// Every wait so far, by its length.
+        var waited: [Duration] { state.withLock { $0.waited } }
+        func advance(_ step: Duration) { state.withLock { $0.now += step } }
+
+        func sleep(until end: ContinuousClock.Instant) async throws {
+            state.withLock { state in
+                state.waited.append(state.now.duration(to: end))
+                if passes { state.now = max(state.now, end) }
+            }
+            while now < end {
+                try Task.checkCancellation()
+                await Task.yield()
+            }
+        }
+
+        func courtesy(ownHosts: Set<String> = []) -> HostCourtesy {
+            HostCourtesy(ownHosts: { ownHosts }, time: { [self] in now }, sleep: { [self] in try await sleep(until: $0) })
+        }
+    }
+
+    @Test("Actor: a refused connection lets the whole host rest, for every path, and the rest ends after its time")
     func aRefusalRestsTheHost() async throws {
-        let courtesy = HostCourtesy(ownHosts: { [] })
+        let clock = HandInstant()
+        let courtesy = clock.courtesy()
         let pass = try await courtesy.enter(Self.url("archive.org"))
         await courtesy.leave(pass, status: nil, retryAfter: nil, refused: true)
-        let remaining = try #require(await courtesy.restRemaining(group: "archive.org"))
-        #expect(remaining > .seconds(29) && remaining <= .seconds(30))
+        #expect(await courtesy.restRemaining(group: "archive.org") == .seconds(30))
+        #expect(courtesy.rests(Self.url("archive.org")), "the ways past the gate do not see the rest")
         #expect(await courtesy.counts(group: "archive.org").refused == 1)
         #expect(await courtesy.restRemaining(group: "ia800.us.archive.org") == nil,
                 "a file server is a machine of its own")
+        clock.advance(.seconds(30))
+        #expect(await courtesy.restRemaining(group: "archive.org") == nil)
+        #expect(!courtesy.rests(Self.url("archive.org")))
     }
 
     @Test("Actor: a refused connection does NOT let an own server rest, the next request goes at once")
     func aRefusalDoesNotRestAnOwnServer() async throws {
-        let courtesy = HostCourtesy(ownHosts: { ["abs.home.example", "sync.home.example"] })
-        let clock = ContinuousClock()
+        let clock = HandInstant(passes: true)
+        let courtesy = clock.courtesy(ownHosts: ["abs.home.example", "sync.home.example"])
         for host in ["abs.home.example", "sync.home.example"] {
             let first = try await courtesy.enter(Self.url(host))
             await courtesy.leave(first, status: nil, retryAfter: nil, refused: true)
             #expect(await courtesy.restRemaining(group: host) == nil, "\(host) rests after a refusal")
-            let started = clock.now
             let second = try await courtesy.enter(Self.url(host))
-            #expect(started.duration(to: clock.now) < .milliseconds(200), "\(host) waited after a refusal")
             await courtesy.leave(second, status: 200, retryAfter: nil)
             #expect(await courtesy.counts(group: host).asked == 2, "both requests went out")
         }
+        #expect(clock.waited.isEmpty, "an own server was waited for after a refusal: \(clock.waited)")
         // A 429 from an own server still rests it.
         let pass = try await courtesy.enter(Self.url("abs.home.example"))
         await courtesy.leave(pass, status: 429, retryAfter: "5")
-        #expect(await courtesy.restRemaining(group: "abs.home.example") != nil)
+        #expect(await courtesy.restRemaining(group: "abs.home.example") == .seconds(5))
     }
 
     @Test("Actor: after a refused connection a deliberate question goes at once, an unmarked one waits, a 429 holds both")
     func aDeliberateQuestionPassesTheRefusalRest() async throws {
-        let courtesy = HostCourtesy(ownHosts: { [] })
-        let clock = ContinuousClock()
-        let first = try await courtesy.enter(Self.url("new.example"))
+        let clock = HandInstant()
+        let courtesy = clock.courtesy()
+        let host = "new.example"
+        let first = try await courtesy.enter(Self.url(host))
         await courtesy.leave(first, status: nil, retryAfter: nil, refused: true)
-        #expect(await courtesy.restRemaining(group: "new.example") != nil, "the refusal rests the host")
-        let started = clock.now
-        let pressed = try await LookupOccasion.deliberate { try await courtesy.enter(Self.url("new.example")) }
-        #expect(started.duration(to: clock.now) < .milliseconds(200), "the press waited out the rest")
+        #expect(await courtesy.restRemaining(group: host) != nil, "the refusal rests the host")
+        let pressed = try await LookupOccasion.deliberate { try await courtesy.enter(Self.url(host)) }
+        #expect(clock.waited.isEmpty, "the press waited out the rest")
         // The server is still down: the press is refused too, the rest stands.
         await courtesy.leave(pressed, status: nil, retryAfter: nil, refused: true)
-        #expect(await courtesy.counts(group: "new.example").asked == 2, "the press did not go out")
-        let passed = Passed()
-        let heldBefore = await courtesy.counts(group: HostCourtesyRule.group(of: "new.example")).held
-        let unmarked = Task {
-            let pass = try await courtesy.enter(Self.url("new.example"))
-            await passed.add()
-            return pass
-        }
-        // The question is held: the decision not to send it is made.
-        await Self.held(courtesy, host: "new.example", atLeast: heldBefore + 1)
-        #expect(await passed.count == 0, "an unmarked question went out during the rest")
+        #expect(await courtesy.counts(group: host).asked == 2, "the press did not go out")
+        let unmarked = Task { try await courtesy.enter(Self.url(host)) }
+        await Self.held(courtesy, host: host, atLeast: 1)
+        #expect(await courtesy.counts(group: host).asked == 2, "an unmarked question went out during the rest")
         unmarked.cancel()
         _ = await unmarked.result
         // A 429 holds the press like everything else.
-        let asked = try await LookupOccasion.deliberate { try await courtesy.enter(Self.url("new.example")) }
-        let rested = clock.now
-        await courtesy.leave(asked, status: 429, retryAfter: "1")
-        let afterRest = try await LookupOccasion.deliberate { try await courtesy.enter(Self.url("new.example")) }
-        #expect(rested.duration(to: clock.now) >= .milliseconds(950), "the press was asked during a 429 rest")
-        await courtesy.leave(afterRest, status: 200, retryAfter: nil)
+        let asked = try await LookupOccasion.deliberate { try await courtesy.enter(Self.url(host)) }
+        await courtesy.leave(asked, status: 429, retryAfter: "5")
+        let held = Task { try await LookupOccasion.deliberate { try await courtesy.enter(Self.url(host)) } }
+        await Self.held(courtesy, host: host, atLeast: 2)
+        #expect(await courtesy.counts(group: host).asked == 3, "the press was asked during a 429 rest")
+        clock.advance(.seconds(5))
+        await courtesy.leave(try await held.value, status: 200, retryAfter: nil)
+        #expect(await courtesy.counts(group: host).asked == 4)
     }
 
     @Test("Actor: an answer from a refusal rest ends it, the next unmarked question goes at once")
     func anAnswerEndsTheRefusalRest() async throws {
-        let courtesy = HostCourtesy(ownHosts: { [] })
-        let clock = ContinuousClock()
+        let clock = HandInstant(passes: true)
+        let courtesy = clock.courtesy()
         let first = try await courtesy.enter(Self.url("back.example"))
         await courtesy.leave(first, status: nil, retryAfter: nil, refused: true)
         #expect(await courtesy.restRemaining(group: "back.example") != nil, "the refusal rests the host")
         let pressed = try await LookupOccasion.deliberate { try await courtesy.enter(Self.url("back.example")) }
         await courtesy.leave(pressed, status: 200, retryAfter: nil)
         #expect(await courtesy.restRemaining(group: "back.example") == nil, "the answer left the rest standing")
-        let started = clock.now
         let unmarked = try await courtesy.enter(Self.url("back.example"))
-        #expect(started.duration(to: clock.now) < .milliseconds(200), "an unmarked question waited after the host answered")
+        #expect(clock.waited.isEmpty, "an unmarked question waited after the host answered")
         await courtesy.leave(unmarked, status: 200, retryAfter: nil)
         #expect(await courtesy.counts(group: "back.example").asked == 3)
     }
@@ -189,13 +220,8 @@ struct HostCourtesyTests {
         #expect(await courtesy.isOwn("mine.example") == false, "the host is own before it is remembered")
         own.set(["mine.example"])
         NotificationCenter.default.post(name: KnownServers.didChange, object: nil)
-        // The copy is dropped on the actor's next turn; wait for that, briefly.
-        var isOwn = false
-        for _ in 0..<40 where !isOwn {
-            try await Task.sleep(for: .milliseconds(25))
-            isOwn = await courtesy.isOwn("mine.example")
-        }
-        #expect(isOwn, "the copy outlived the change of the servers")
+        // The copy is dropped on the actor's next turn.
+        await eventually("the copy ends with the change of the servers") { await courtesy.isOwn("mine.example") }
         let pass = try await courtesy.enter(Self.url("mine.example"))
         await courtesy.leave(pass, status: nil, retryAfter: nil, refused: true)
         #expect(await courtesy.restRemaining(group: "mine.example") == nil, "a refusal rested the just-remembered server")
@@ -251,32 +277,30 @@ struct HostCourtesyTests {
 
     @Test("Actor: MusicBrainz and the Cover Art Archive share the one second")
     func musicBrainzSpacing() async throws {
-        let courtesy = HostCourtesy(ownHosts: { [] })
-        let clock = ContinuousClock()
-        let started = clock.now
-        let first = try await courtesy.enter(Self.url("musicbrainz.org"))
-        await courtesy.leave(first, status: 200, retryAfter: nil)
-        let second = try await courtesy.enter(Self.url("coverartarchive.org"))
-        await courtesy.leave(second, status: 200, retryAfter: nil)
-        let spent = started.duration(to: clock.now)
-        #expect(spent >= .milliseconds(950), "two starts in the group less than a second apart: \(spent)")
+        let clock = HandInstant(passes: true)
+        let courtesy = clock.courtesy()
+        for host in ["musicbrainz.org", "coverartarchive.org"] {
+            await courtesy.leave(try await courtesy.enter(Self.url(host)), status: 200, retryAfter: nil)
+        }
+        #expect(clock.waited == [.seconds(1)], "two starts in the group stood apart by \(clock.waited)")
         #expect(await courtesy.counts(group: "musicbrainz").asked == 2)
     }
 
     @Test("Actor: a 429 with Retry-After holds ALL requests to the host for that long, also to an own server")
     func retryAfterHoldsTheWholeHost() async throws {
-        let courtesy = HostCourtesy(ownHosts: { ["own.example"] })
-        let clock = ContinuousClock()
+        let clock = HandInstant()
+        let courtesy = clock.courtesy(ownHosts: ["own.example"])
         for host in ["far.example", "own.example"] {
             let pass = try await courtesy.enter(Self.url(host))
-            let refused = clock.now
-            await courtesy.leave(pass, status: host == "own.example" ? 503 : 429, retryAfter: "1")
-            async let a = courtesy.enter(Self.url(host))
-            async let b = courtesy.enter(Self.url(host))
-            let (passA, passB) = try await (a, b)
-            #expect(refused.duration(to: clock.now) >= .milliseconds(950), "\(host) was asked during its rest")
-            await courtesy.leave(passA, status: 200, retryAfter: nil)
-            await courtesy.leave(passB, status: 200, retryAfter: nil)
+            await courtesy.leave(pass, status: host == "own.example" ? 503 : 429, retryAfter: "7")
+            let waiting = (0..<2).map { _ in Task { try await courtesy.enter(Self.url(host)) } }
+            await Self.held(courtesy, host: host, atLeast: 2)
+            clock.advance(.seconds(6))
+            #expect(await courtesy.restRemaining(group: host) == .seconds(1))
+            #expect(await courtesy.counts(group: host).asked == 1, "\(host) was asked during its rest")
+            clock.advance(.seconds(1))
+            for waiter in waiting { await courtesy.leave(try await waiter.value, status: 200, retryAfter: nil) }
+            #expect(await courtesy.counts(group: host).asked == 3)
             #expect(await courtesy.counts(group: host).refused == 1)
         }
     }
@@ -321,61 +345,5 @@ struct HostCourtesyTests {
         return SyncContractFenceTests.stripped(try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8))
     }
 
-    @Test("Fence: every request to a session goes through the courtesy gate, the exceptions are named", .needsTheSources)
-    func everyWayPassesTheGate() throws {
-        let retry = try Self.code("Sources/Networking/Retry.swift")
-        #expect(retry.contains("try await courteously(request) {\n                    try await session.data(for: request, delegate: redirects)"),
-                "fetch asks its session inside the gate, per attempt")
-        #expect(retry.components(separatedBy: "session.data(").count - 1 == 1)
-        let http = try Self.code("Sources/Networking/HTTP.swift")
-        // Each ask carries the redirect rule of the server headers as its delegate.
-        // The data way asks with the guard its caller chose (a way to the
-        // sync service follows no redirect off its origin), else the rule.
-        for ask in ["session(lane).data(for: prepared, delegate: redirects ?? RedirectGuard.following())",
-                    "session(.stream).bytes(for: prepared, delegate: RedirectGuard.following())",
-                    "session(lane).download(for: prepared, delegate: RedirectGuard.following())",
-                    "session(lane).upload(for: prepared, fromFile: file, delegate: RedirectGuard.following())"] {
-            #expect(http.contains("courteously(prepared) {") && http.contains(ask), "\(ask)")
-            let site = try #require(http.range(of: ask))
-            let before = http[..<site.lowerBound].suffix(80)
-            #expect(before.contains("courteously(prepared)"), "\(ask) asks past the gate")
-        }
-        // Named exceptions: the socket lane talks to the person's own sync
-        // service and holds one standing connection; the background session
-        // is scheduled by the system and runs what the person asked for.
-        #expect(http.components(separatedBy: "webSocketTask(with:").count - 1 == 1)
-        let downloader = try Self.code("Sources/Networking/FileDownloader.swift")
-        #expect(downloader.components(separatedBy: "downloadTask(with: ").count - 1 == 1)
-        #expect(downloader.components(separatedBy: "downloadTask(withResumeData: ").count - 1 == 1)
-    }
-
-    @Test("Fence: one ledger per host, and unasked is answered at the source, not by name", .needsTheSources)
-    func oneLedgerOneQuestion() throws {
-        var byName: [String] = []
-        var refusalCallers: Set<String> = []
-        var refusalDefinitions: Set<String> = []
-        var read = 0
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            read += 1
-            let name = file.lastPathComponent
-            if text.contains("is FetchHeldBack") || text.contains("as? FetchHeldBack") { byName.append(name) }
-            if text.contains("func isRefusal(") { refusalDefinitions.insert(name) }
-            if text.contains(".isRefusal(") { refusalCallers.insert(name) }
-        }
-        #expect(read > 100, "der Zaun hat die Quellen nicht gelesen: \(read)")
-        #expect(byName.isEmpty, "a place asks for an unasked end by name: \(byName)")
-        #expect(refusalDefinitions == ["HostCourtesyRule.swift"], "\(refusalDefinitions)")
-        #expect(refusalCallers == ["Retry.swift"], "a refusal is booked in the one ledger only: \(refusalCallers)")
-    }
-
-    @Test("Fence: nobody but the gate keeps an own spacing toward a third-party service", .needsTheSources)
-    func noOwnPace() throws {
-        for path in ["Sources/Networking/CoverArtArchive.swift", "Sources/Networking/RadioArtworkService.swift",
-                     "Sources/Networking/ArtistPortraitService.swift", "Sources/Networking/RadioLogoService.swift"] {
-            let text = try Self.code(path)
-            #expect(!text.contains("Task.sleep") && !text.contains("lastRequest"), "\(path) keeps its own pace")
-        }
-    }
 }
 #endif

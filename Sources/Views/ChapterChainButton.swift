@@ -27,11 +27,8 @@ struct ChapterChainButton: View {
                                          markedForm: ListeningStore.startedForm(itemId)) {
             let source = AppSession.shared.bookChapters
             let chapters = source.chapters(of: itemId)
-            let next = chapters.flatMap {
-                AddChapterRule.next(bookId: itemId, chapters: $0,
-                                    position: source.position(of: itemId, known: known), queue: queue.ids)
-            }
-            if chapters == nil || next != nil {
+            let position = source.position(of: itemId, known: known)
+            if let entry = AddChapterRule.menuEntry(bookId: itemId, chapters: chapters, position: position, queue: queue.ids) {
                 Button {
                     Task { await playerCoordinator.addChapter(bookId: itemId, title: title, known: known) }
                 } label: {
@@ -39,7 +36,7 @@ struct ChapterChainButton: View {
                     // the title, the second as the line under it, the image
                     // as the sign. Inside a Label a menu shows the first alone.
                     Text("Add Chapter")
-                    if let next, let chapters { Text(AddChapterRule.shown(next, in: chapters)) }
+                    if let line = entry.line { Text(line) }
                     Image(systemName: "text.badge.plus")
                 }
                 .onAppear {

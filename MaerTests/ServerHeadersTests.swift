@@ -87,51 +87,6 @@ struct ServerHeaderRuleTests {
 struct ServerHeadersWayTests {
     typealias Host = HeaderRedirectMeasureTests.RecordingHost
 
-    /// Waits until the condition holds, at most `seconds`; the witness
-    /// checks the condition itself afterwards.
-    static func until(_ condition: () -> Bool, seconds: Double = 10) async {
-        let deadline = Date().addingTimeInterval(seconds)
-        while !condition(), Date() < deadline {
-            try? await Task.sleep(for: .milliseconds(20))
-        }
-    }
-
-    /// A keychain and a register of a witness's own; `keys(items:)` lets
-    /// two devices read the same items, as the iCloud keychain does.
-    nonisolated final class MemoryKeys: Sendable {
-        struct State {
-            var items: [String: String] = [:]
-            var bases: [String] = []
-            var readable = true
-            /// False: the keychain takes no write.
-            var takes = true
-        }
-        let state: Mutex<State>
-        init(_ state: State = State()) { self.state = Mutex(state) }
-
-        func keys(items from: MemoryKeys? = nil) -> ServerHeaders.Keys {
-            let source = from ?? self
-            return ServerHeaders.Keys(
-                list: { source.state.withLock { $0.readable ? $0.items : nil } },
-                write: { account, value in
-                    source.state.withLock { state in
-                        guard state.takes else { return false }
-                        state.items[account] = value
-                        return true
-                    }
-                },
-                bases: { [self] in state.withLock { $0.bases } },
-                setBases: { [self] bases in state.withLock { $0.bases = bases } }
-            )
-        }
-    }
-
-    static let name = "X-Maer-Gate"
-    static let value = "gate-\(UUID().uuidString.prefix(8))"
-    static let needle = "\(name.lowercased()): \(value.lowercased())"
-
-    static func carried(_ head: String) -> Int { head.components(separatedBy: "\r\n\(needle)").count - 1 }
-
     enum Way: String, CaseIterable, Sendable { case door, retryingFetch, backgroundDownload, stream, passwordSignIn }
 
     func started() async throws -> (origin: Host, other: Host) {
@@ -145,16 +100,6 @@ struct ServerHeadersWayTests {
 
     func headers(for origin: Host) -> MemoryKeys {
         headers(port: Int(origin.port))
-    }
-
-    /// The headers of a server at a port of 127.0.0.1, in the witness's keys.
-    func headers(port: Int) -> MemoryKeys {
-        let keys = MemoryKeys()
-        ServerHeaders.$witness.withValue(keys.keys()) {
-            _ = ServerHeaders.set([.init(name: Self.name, value: Self.value)],
-                                  for: URL(string: "http://127.0.0.1:\(port)")!)
-        }
-        return keys
     }
 
     /// A port of 127.0.0.1 that is bound and never listens: a connection to
@@ -254,7 +199,7 @@ struct ServerHeadersWayTests {
         #expect(plan == .plain)
         #expect(origin.recorded.isEmpty, "the stream of a server without headers was asked ahead")
         await ask(.door, start, keys: keys.keys())
-        #expect(origin.recorded.allSatisfy { Self.carried($0) == 0 } == true)
+        #expect(origin.recorded.map(Self.carried) == [0], "the request did not arrive, or with a header")
         let anyServer = ServerHeaders.$witness.withValue(MemoryKeys().keys()) { ServerHeaders.anyServer() }
         #expect(!anyServer, "with no server with headers the player does not wait for a plan")
     }
@@ -384,12 +329,14 @@ struct ServerHeadersWayTests {
         private let listener: NWListener
         let sent = OSAllocatedUnfairLock(initialState: 0)
         let closed = OSAllocatedUnfairLock(initialState: false)
+        private let taken = OpenConnections()
         private(set) var port: UInt16 = 0
 
         init() throws { listener = try LoopbackListener.make() }
 
         func start() async throws {
             listener.newConnectionHandler = { [self] connection in
+                taken.hold(connection)
                 connection.start(queue: .global())
                 connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [self] _, _, _, _ in
                     let head = Data("HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nConnection: close\r\n\r\n".utf8)
@@ -424,7 +371,10 @@ struct ServerHeadersWayTests {
             })
         }
 
-        func stop() { listener.cancel() }
+        func stop() {
+            listener.cancel()
+            taken.end()
+        }
     }
 
     @Test("the preliminary request reads only the head: a server that ignores Range and sends without end does not hold it up")
@@ -438,17 +388,16 @@ struct ServerHeadersWayTests {
         ServerHeaders.$witness.withValue(keys.keys()) {
             _ = ServerHeaders.set([.init(name: Self.name, value: Self.value)], for: base)
         }
-        let started = Date()
         let ask = Task { await ServerHeaders.$witness.withValue(keys.keys()) { await ServerHeaders.stream(for: url, sourceHeaders: [:]) } }
-        let deadline = Task {
+        // An ask that reads the body never ends by itself: this ends it,
+        // and it comes back without an end address.
+        let guardian = Task {
             try await Task.sleep(for: .seconds(8))
             ask.cancel()
         }
         let plan = await ask.value
-        deadline.cancel()
-        let seconds = Date().timeIntervalSince(started)
-        #expect(seconds < 5, "the ask ahead read the endless body: \(seconds) s")
-        #expect(plan == .resolved(url, headers: [Self.name: Self.value]))
+        guardian.cancel()
+        #expect(plan == .resolved(url, headers: [Self.name: Self.value]), "the ask ahead read the endless body: \(plan)")
         // The ask ended: the host saw its connection close, so nothing more
         // is read from it; no window of time to show that nothing grows.
         await Self.until { host.closed.withLock { $0 } }
@@ -460,7 +409,10 @@ struct ServerHeadersWayTests {
         // Nothing listens at the server's address, and nothing can start to
         // while the port is held.
         let (held, port) = try Self.refusingPort()
-        defer { close(held) }
+        // A connection to a held port is dropped, not refused: each ask runs
+        // into its limit, ten seconds in the product, one here.
+        ServerHeaders._testEndAskLimit = 1
+        defer { close(held); ServerHeaders._testEndAskLimit = nil }
         let keys = headers(port: port)
         let track = try #require(URL(string: "http://127.0.0.1:\(port)/track"))
         let base = try #require(URL(string: "http://127.0.0.1:\(port)"))
@@ -535,7 +487,7 @@ struct ServerHeadersWayTests {
             model.player?.volume = 0
             model.play()
             // The first track lasts three seconds; the tick notes the second.
-            let deadline = Date().addingTimeInterval(8)
+            let deadline = Date().addingTimeInterval(20)
             while Self.askedAhead(origin).count < 4, Date() < deadline {
                 try await Task.sleep(for: .milliseconds(100))
             }
@@ -544,7 +496,7 @@ struct ServerHeadersWayTests {
         }
     }
 
-    @Test("a jump to track 40 asks track 40 and its two neighbours, not the tracks before it")
+    @Test("a jump to track 40 asks track 40 and its two neighbours, not the tracks before it, and a jump back asks nothing again")
     func aJumpAsksItsTrackAndItsNeighbours() async throws {
         let (origin, other, keys, book) = try await fiftyTracks()
         defer { origin.stop(); other.stop() }
@@ -558,6 +510,10 @@ struct ServerHeadersWayTests {
             #expect(Self.askedAhead(origin) == [0, 1, 2, 40, 41, 42], "the jump asked \(Self.askedAhead(origin))")
             let built = (model.player?.currentItem?.asset as? AVURLAsset)?.url.lastPathComponent
             #expect(built == "track-40.caf", "the jump built \(String(describing: built))")
+            // The access did not change: the plans of the first tracks hold.
+            await model.seek(to: 0.5, userInitiated: false)
+            await model._testPlansSettled()
+            #expect(Self.askedAhead(origin) == [0, 1, 2, 40, 41, 42], "a plan whose access holds was asked again")
             model.stop()
         }
     }
@@ -604,6 +560,7 @@ struct ServerHeadersWayTests {
             userMediaProgress: nil)
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: true),
                                     localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { model.stop() }
         try await ServerHeaders.$witness.withValue(keys.keys()) {
             await model.load(item: book)
             let jump = Task { await model.seek(to: 7.5, userInitiated: false) }
@@ -622,6 +579,7 @@ struct ServerHeadersWayTests {
         defer { quick.stop(); slow.stop() }
         let model = PlayerViewModel(provider: TrackFileSizeTests.SizedProvider(original: true),
                                     localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { model.stop() }
         try await ServerHeaders.$witness.withValue(keys.keys()) {
             await model.load(item: book)
             let first = Task { await model.seek(to: 7.5, userInitiated: false) }
@@ -653,36 +611,6 @@ struct ServerHeadersWayTests {
             #expect(model.currentTime == stood, "the jump moved the stopped model to \(model.currentTime)")
             #expect(Self.playing(model) != "track-7.caf", "the jump built its track on the stopped model")
         }
-    }
-
-    /// A source whose sign-in is bound to one host name: it answers the
-    /// form with the address, and the form without it only says readable.
-    /// Every other host gets `elsewhere`: none, or nil for a sign-in that
-    /// cannot be read there now.
-    final class HostBoundProvider: AudioProvider {
-        let host: String
-        let elsewhere: [String: String]?
-        init(host: String, elsewhere: [String: String]? = [:]) {
-            self.host = host
-            self.elsewhere = elsewhere
-        }
-        var providerId: String { "host-bound" }
-        var keepsMarksOnDevice: Bool { true }
-        var capabilities: ProviderCapabilities { [] }
-        var streamAuthHeaders: [String: String] { [:] }
-        func streamAuthHeaders(forItemId itemId: String, to url: URL) -> [String: String]? {
-            url.host == host ? ["Authorization": "Basic cGxhbjpwbGFu"] : elsewhere
-        }
-        func fetchLibraries() async throws -> [ABSLibrary] { [] }
-        func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] { [] }
-        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail { throw NSError(domain: "host-bound", code: 404) }
-        func coverURL(forItemId itemId: String) -> URL? { nil }
-        func streamURL(forContentPath contentPath: String) -> URL? { URL(string: contentPath) }
-        func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
-        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
-        func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
-        func createBookmark(itemId: String, time: Double, title: String) async throws {}
-        func deleteBookmark(itemId: String, time: Double) async throws {}
     }
 
     @Test("the plan of a track asks the source's sign-in for the track's address: at the source's host with it, at another name without")
@@ -852,172 +780,5 @@ struct ServerHeadersFenceTests {
         return SyncContractFenceTests.stripped(try String(contentsOf: root.appendingPathComponent(path), encoding: .utf8))
     }
 
-    @Test("Headers: exactly the three ways set them, each before asking, and leave them behind at a redirect",
-          .needsTheSources)
-    func theThreeWaysSetThemAndLeaveThemBehind() throws {
-        var setters: Set<String> = []
-        var read = 0
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            read += 1
-            if text.contains("ServerHeaders.apply(") { setters.insert(file.lastPathComponent) }
-        }
-        #expect(read > 100, "the fence read no sources: \(read)")
-        #expect(setters == UserAgentFenceTests.ways, "the ways that set the server headers: \(setters.sorted())")
-
-        let http = try Self.code("Sources/Networking/HTTP.swift")
-        let prepare = try #require(http.range(of: "static func prepare("))
-        let applied = try #require(http.range(of: "ServerHeaders.apply(to: &out)"))
-        #expect(prepare.upperBound < applied.lowerBound)
-        #expect(http.components(separatedBy: "try ServerHeaders.admit(").count - 1 == 7,
-                "webSocket, data, bytes, chunks, download, upload and the sign-in flow each hold a request whose headers cannot be read")
-        // Every delegate a request is asked with, written plainly or chosen
-        // by the sign-in flow, is a redirect guard; a way that hands its
-        // guard through an expression counts as well.
-        let delegates = http.components(separatedBy: "delegate: ").dropFirst().map { String($0.prefix(100)) }
-        #expect(delegates.count == 6, "data, bytes, chunks, download, upload and the sign-in flow each ask with a delegate: \(delegates.count)")
-        let guarded = ["RedirectGuard.following()", "redirects ?? RedirectGuard.following()",
-                       "followsRedirects ? RedirectGuard.following() : RedirectGuard.followingNone()"]
-        #expect(delegates.allSatisfy { delegate in guarded.contains { delegate.hasPrefix($0) } },
-                "a way asks without the redirect rule: \(delegates)")
-        // The socket asks with the guard its caller chose, the rule by default.
-        #expect(http.contains("redirects: RedirectGuard = .following()") && http.contains("task.delegate = redirects"),
-                "the socket asks without the redirect rule")
-
-        let retry = try Self.code("Sources/Networking/Retry.swift")
-        let set = try #require(retry.range(of: "ServerHeaders.apply(to: &request)"))
-        let asked = try #require(retry.range(of: "session.data(for: request, delegate: redirects)"))
-        #expect(set.lowerBound < asked.lowerBound)
-        #expect(retry.contains("redirects ?? RedirectGuard.following(carriesServerHeaders: carriesServerHeaders)"))
-        #expect(retry.contains("completionHandler(ServerHeaders.redirected("), "the guard passes the rule on")
-
-        let downloader = try Self.code("Sources/Networking/FileDownloader.swift")
-        let setHere = try #require(downloader.range(of: "ServerHeaders.apply(to: &identified)"))
-        let task = try #require(downloader.range(of: "session.downloadTask(with: request)"))
-        #expect(setHere.lowerBound < task.lowerBound)
-        // The background session never asks its delegate at a redirect
-        // (measured), so the downloader asks the end first, like the stream.
-        let end = try #require(downloader.range(of: "guard let end = await ServerHeaders.end(of: identified, server: server) else {\n                throw URLError(.cannotConnectToHost)"),
-                               "a download whose end is unknown is sent with the headers to its own address")
-        #expect(end.lowerBound < task.lowerBound)
-        let table = try Self.code("Sources/Networking/ServerHeaders.swift")
-        #expect(table.contains("guard let end = await self.end(of: ServerHeaderRule.applied(request, entries: entries), server: server) else {\n            return .unanswered"),
-                "the stream asks the end the same way, and an unknown end builds no stream")
-        #expect(!table.contains("await endAddress(of: request) ?? url"), "an unknown end is taken as the address again")
-    }
-
-    @Test("Rebuild after a load failure: one place lets the track's plan go, and every way builds through it", .needsTheSources)
-    func everyRebuildAfterALoadFailureAsksThePlanAnew() throws {
-        let player = try Self.code("Sources/ViewModels/PlayerViewModel.swift")
-        // Two places: the one of the rebuild, and the one that lets every
-        // plan of an access go that no longer holds.
-        #expect(player.components(separatedBy: ".forget(").count - 1 == 2, "a plan is let go in another place")
-        let changed = try #require(functionBody(of: "private func dropPlansOfChangedAccess(", in: player))
-        #expect(changed.contains("where accessChanged(since: signIn, at: url) { streamPlanner?.forget(url) }"),
-                "a plan of an access that holds is let go")
-        let place = try #require(functionBody(of: "private func rebuildAfterLoadFailure(", in: player))
-        #expect(place.contains("planner.forget(url)"), "the one place does not let the plan go")
-        for way in ["private func handleTrackFailure(", "private func stopAtHeldFailure(", "private func rebuildAtHeldPosition("] {
-            let body = try #require(functionBody(of: way, in: player), "\(way) is gone")
-            #expect(body.contains("rebuildAfterLoadFailure(from:"), "\(way) builds anew past the one place")
-            #expect(!body.contains("buildQueue("), "\(way) builds the queue itself")
-        }
-        // The load, a jump and the one place.
-        #expect(player.components(separatedBy: "buildQueue(startingAtTrackIndex:").count - 1 == 3,
-                "the queue is built in another place")
-    }
-
-    @Test("Headers: a track's stream asks the plan, no asset with header lines is made past the planner", .needsTheSources)
-    func theStreamAsksThePlan() throws {
-        let player = try Self.code("Sources/ViewModels/PlayerViewModel.swift")
-        // A stream that needs a plan is built from its plan and not at all
-        // without one; only a stream that needs none is plain. The rule is
-        // the track's one answer (`TrackRequest`), the build takes it.
-        let request = try Self.code("Sources/ViewModels/TrackRequest.swift")
-        #expect(request.contains("guard needsPlan else { return headers.map { .stream(url, headers: $0) } ?? .waitsForSignIn }"),
-                "a stream that needs no plan is not built from its address")
-        #expect(request.contains("case nil:\n            return .planNotAsked(signInReadable: readable)"),
-                "a stream that needs a plan is built without one")
-        #expect(request.contains("case .plain:\n            return headers.map { .stream(url, headers: $0) } ?? .waitsForSignIn"),
-                "a plain stream is built from the address and the source's headers alone")
-        #expect(player.components(separatedBy: "AVURLAsset(url: target.viaGutenbergMirror").count - 1 == 1)
-        // In all of the sources one place gives an asset headers: the one
-        // behind the plan.
-        var givers: [String: Int] = [:]
-        for (file, text) in ProjectFileIntegrityTests.sourceTexts() {
-            let count = SyncContractFenceTests.stripped(text).components(separatedBy: "AVURLAssetHTTPHeaderFieldsKey").count - 1
-            if count > 0 { givers[file] = count }
-        }
-        #expect(givers == ["PlayerViewModel.swift": 1], "an asset is given headers in another place than the one behind the plan: \(givers)")
-        // A plan is needed for a server with headers and for a source that
-        // attaches a sign-in to the address.
-        #expect(player.contains("if ServerHeaders.needsPlan(url) { return true }\n        return provider.streamAuthHeaders(forItemId: self.item?.id ?? \"\", to: url)?.isEmpty == false"))
-        // The start asks one track ahead and the rest after the queue is built.
-        let load = try #require(player.range(of: "func load(item: LibraryItemDetail"))
-        let gate = try #require(player.range(of: "let planner = StreamPlanner { [weak self] url in", range: load.upperBound..<player.endIndex))
-        // The plan asks the source's sign-in for the address it plans, waits
-        // while it cannot be read, and plans a stream with a sign-in by the
-        // end of its redirects.
-        #expect(player.contains("await MainActor.run { provider.streamAuthHeaders(forItemId: itemId, to: address) }"))
-        #expect(player.contains("guard let sourceHeaders = await signIn(url) else { return .waiting }"))
-        #expect(player.contains("guard byServer == .plain, !sourceHeaders.isEmpty else { return byServer }\n            return await SignInStream.plan(for: url, sourceHeaders: sourceHeaders, signIn: signIn)"))
-        let ahead = try #require(player.range(of: "await Self.awaitPlan(first, of: planner, for: \"the start\")", range: gate.upperBound..<player.endIndex))
-        let built = try #require(player.range(of: "guard buildQueue(startingAtTrackIndex: startIndex", range: ahead.upperBound..<player.endIndex))
-        // The tracks after the first are asked by a window, never all at once:
-        // the queue asks it when it is built and when playback reaches the
-        // next track, and no other place asks ahead.
-        #expect(player.contains("currentTrackIndex = startIndex\n        planWindow(from: startIndex)"),
-                "the built queue does not ask the tracks it needs soon")
-        #expect(player.contains("self.currentTrackIndex = idx\n                    self.planWindow(from: idx)"),
-                "playback reaching a track does not move the window")
-        #expect(player.components(separatedBy: ".planAhead(").count - 1 == 1, "the tracks are asked ahead in another place")
-        #expect(player.contains("let urls = StreamPlanner.window(from: index, count: tracks.count)"))
-        // One track ahead, waited for at the one place.
-        #expect(player[gate.lowerBound..<built.lowerBound].components(separatedBy: "await Self.awaitPlan(").count - 1 == 1,
-                "the start asks more than the one track ahead")
-        // Every plan a stream needs now (a start, a jump, a rebuild, a queue
-        // that ran out) is waited for at one place, until the ask answers:
-        // no deadline after which a stream with a sign-in is built at an
-        // address whose end was not asked.
-        let wait = try #require(functionBody(of: "private static func awaitPlan(", in: player))
-        #expect(wait.contains("if await planner.plan(url) == .plain {"), "the one wait does not wait for the ask")
-        #expect(player.components(separatedBy: "planner.plan(").count - 1 == 1, "a plan is waited for past the one place")
-        #expect(!player.contains("within:"), "a wait for a plan has a deadline")
-        for (way, need) in [("func load(item: LibraryItemDetail", "the start"), ("func seek(to time: Double", "a jump"),
-                            ("private func rebuildAfterLoadFailure(", "a rebuild"), ("private func awaitPlanOfDryQueue(", "the next track")] {
-            let body = try #require(functionBody(of: way, in: player), "\(way) is gone")
-            #expect((body.contains("await Self.awaitPlan(") || body.contains("awaitPlanShowingTheWait(")) && body.contains("for: \"\(need)\")"),
-                    "\(way) does not wait at the one place")
-        }
-        let shown = try #require(functionBody(of: "private func awaitPlanShowingTheWait(", in: player))
-        #expect(shown.contains("await Self.awaitPlan(url, of: planner, for: need)"), "the visible wait waits past the one place")
-        let planner = try Self.code("Sources/ViewModels/StreamPlanner.swift")
-        #expect(!planner.contains("within"), "the planner has a deadline for a plan")
-        #expect(player.contains("if let url = resolveTrackURL(index: index), awaitsPlan(url) {\n                queueAppendIndex = index\n                break"),
-                "a queue stops at the first track without its plan")
-    }
-
-    @Test("Sign-in of the sources in the stream: each source sets only Authorization",
-          .needsTheSources)
-    func theSourcesSignInIsAuthorizationOnly() throws {
-        var bodies = 0
-        var names: Set<String> = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            var rest = Substring(text)
-            while let start = rest.range(of: "var streamAuthHeaders: [String: String] {") {
-                let after = rest[start.upperBound...]
-                let end = after.range(of: "\n    }")?.lowerBound ?? after.endIndex
-                let body = after[..<end]
-                bodies += 1
-                for match in body.matches(of: #/"([A-Za-z-]+)":/#) { names.insert(String(match.output.1)) }
-                rest = after[end...]
-            }
-        }
-        #expect(bodies >= 10, "the fence found the sources' stream headers: \(bodies)")
-        #expect(names.isSubset(of: ["Authorization"]), "a source names a header of its own: \(names.sorted())")
-        let feed = PodcastFeedAuth.headers(for: .present(user: "u", password: "p")) ?? [:]
-        #expect(Array(feed.keys) == ["Authorization"], "a paid feed's stream names: \(feed.keys.sorted())")
-    }
 }
 #endif

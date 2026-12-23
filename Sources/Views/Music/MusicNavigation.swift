@@ -5,6 +5,14 @@
 
 import SwiftUI
 
+extension PlaylistHome {
+    /// The name of the lists of one home: routines, or playlists as soon as
+    /// one of them is none. No list at all is no routine.
+    nonisolated static func title(of lists: [MaerPlaylists.Playlist]) -> LocalizedStringKey {
+        !lists.isEmpty && lists.allSatisfy(\.isRoutine) ? "Routines" : "Playlists"
+    }
+}
+
 /// Value-based navigation for the music area. The exact pattern the
 /// podcast area uses (see PodcastNavigation). Pushes go through the library's
 /// `navigationPath`, so a media-tab tap (which empties that path) pops music
@@ -146,6 +154,39 @@ enum MusicRoute: Hashable {
     }
 }
 
+/// One entry of the music tab's own library: what its tile shows and where
+/// it leads. The search deck shows the same six (`SearchDeckTiles`).
+struct MusicLibraryEntry {
+    let title: String
+    let systemImage: String
+    let count: Int?
+    let route: MusicRoute
+
+    /// The entries in their order. A count stands only where it is known:
+    /// none for the artists and the albums until they are loaded, none for
+    /// songs and genres. `playlistCount` is handed in apart from the list:
+    /// it counts the lists on the devices too.
+    static func all(artists: [MusicArtist], albumCount: Int, playlists: [MusicPlaylist], playlistCount: Int,
+                    downloaded: Int) -> [MusicLibraryEntry] {
+        // No free shelf here: the deck is
+        // the way into the OWN library, and one of ten Archive shelves sat
+        // in it as a seventh entry. The shelves stay fully reachable through
+        // the "Old Records" row of the tab.
+        [
+            MusicLibraryEntry(title: String(localized: "Artists"), systemImage: "music.mic", count: artists.isEmpty ? nil : artists.count,
+                              route: .artists(artists)),
+            MusicLibraryEntry(title: String(localized: "Albums"), systemImage: "square.stack.fill", count: albumCount == 0 ? nil : albumCount,
+                              route: .albums),
+            MusicLibraryEntry(title: String(localized: "Songs"), systemImage: "music.note", count: nil, route: .songs),
+            MusicLibraryEntry(title: String(localized: "Playlists"), systemImage: "music.note.list",
+                              count: playlistCount,
+                              route: .playlists(playlists)),
+            MusicLibraryEntry(title: String(localized: "Genres"), systemImage: "guitars", count: nil, route: .genres),
+            MusicLibraryEntry(title: String(localized: "Downloads list"), systemImage: "arrow.down.circle", count: downloaded, route: .downloaded),
+        ]
+    }
+}
+
 /// Push callback for a music route from a button-based tile (MediaTile uses
 /// an onTap closure, not a NavigationLink). Set on the NavigationStack itself
 /// by LibraryView, like `pushPodcastRoute`, so pushed views inherit it.
@@ -179,61 +220,67 @@ extension View {
     /// once on the stack ROOT (LibraryView), like the podcast destinations. The
     /// Home tab shows music tiles too, so the registration must always be present.
     func musicNavigationDestinations(playerCoordinator: PlayerCoordinator) -> some View {
-        navigationDestination(for: MusicRoute.self) { route in
-            switch route {
-            case .album(let item):
-                MusicAlbumView(item: item, playerCoordinator: playerCoordinator)
-            case .artist(let artist):
-                MusicArtistView(artist: artist, playerCoordinator: playerCoordinator)
-            case .artists(let artists):
-                MusicArtistsView(artists: artists, playerCoordinator: playerCoordinator)
-            case .playlists(let playlists):
-                MusicPlaylistsView(playlists: playlists, playerCoordinator: playerCoordinator)
-            case .albums:
-                MusicAlbumsPage(playerCoordinator: playerCoordinator)
-            case .songs:
-                MusicSongsPage(playerCoordinator: playerCoordinator)
-            case .downloaded:
-                MusicDownloadedPage(playerCoordinator: playerCoordinator)
-            case .genres:
-                MusicGenresPage()
-            case .genre(let genre):
-                MusicGenreDetailPage(genre: genre, playerCoordinator: playerCoordinator)
-            case .archiveMusic(let area):
-                ArchiveMusicPage(area: area, playerCoordinator: playerCoordinator)
-            case .shellacArea:
-                ShellacShelvesPage(playerCoordinator: playerCoordinator)
-            case .maerPlaylist(let id):
-                MaerPlaylistPage(playlistId: id, playerCoordinator: playerCoordinator)
-            case .maerPlaylists(let home):
-                MaerPlaylistsPage(home: home, playerCoordinator: playerCoordinator)
-            case .catalogAlbum(let id):
-                ArchiveSeriesPage(itemId: id, flavor: .album,
+        navigationDestination(for: MusicRoute.self) { $0.page(playerCoordinator: playerCoordinator) }
+    }
+}
+
+extension MusicRoute {
+    /// The page this route opens.
+    @MainActor @ViewBuilder
+    func page(playerCoordinator: PlayerCoordinator) -> some View {
+        switch self {
+        case .album(let item):
+            MusicAlbumView(item: item, playerCoordinator: playerCoordinator)
+        case .artist(let artist):
+            MusicArtistView(artist: artist, playerCoordinator: playerCoordinator)
+        case .artists(let artists):
+            MusicArtistsView(artists: artists, playerCoordinator: playerCoordinator)
+        case .playlists(let playlists):
+            MusicPlaylistsView(playlists: playlists, playerCoordinator: playerCoordinator)
+        case .albums:
+            MusicAlbumsPage(playerCoordinator: playerCoordinator)
+        case .songs:
+            MusicSongsPage(playerCoordinator: playerCoordinator)
+        case .downloaded:
+            MusicDownloadedPage(playerCoordinator: playerCoordinator)
+        case .genres:
+            MusicGenresPage()
+        case .genre(let genre):
+            MusicGenreDetailPage(genre: genre, playerCoordinator: playerCoordinator)
+        case .archiveMusic(let area):
+            ArchiveMusicPage(area: area, playerCoordinator: playerCoordinator)
+        case .shellacArea:
+            ShellacShelvesPage(playerCoordinator: playerCoordinator)
+        case .maerPlaylist(let id):
+            MaerPlaylistPage(playlistId: id, playerCoordinator: playerCoordinator)
+        case .maerPlaylists(let home):
+            MaerPlaylistsPage(home: home, playerCoordinator: playerCoordinator)
+        case .catalogAlbum(let id):
+            ArchiveSeriesPage(itemId: id, flavor: .album,
+                              playerCoordinator: playerCoordinator)
+        case .jamendoShelf(let key):
+            JamendoShelfPage(shelfKey: key, playerCoordinator: playerCoordinator)
+        case .musopen:
+            MusopenPage(playerCoordinator: playerCoordinator)
+        case .gutenbergMusic(let classical):
+            GutenbergMusicPage(playerCoordinator: playerCoordinator, stockService: CatalogStockService.shared,
+                               classical: classical)
+        case .archiveMusicShelf(let areaKey, let shelfKey):
+            ArchiveMusicShelfPage(areaKey: areaKey, shelfKey: shelfKey,
                                   playerCoordinator: playerCoordinator)
-            case .jamendoShelf(let key):
-                JamendoShelfPage(shelfKey: key, playerCoordinator: playerCoordinator)
-            case .musopen:
-                MusopenPage(playerCoordinator: playerCoordinator)
-            case .gutenbergMusic(let classical):
-                GutenbergMusicPage(playerCoordinator: playerCoordinator, stockService: CatalogStockService.shared,
-                                   classical: classical)
-            case .archiveMusicShelf(let areaKey, let shelfKey):
-                ArchiveMusicShelfPage(areaKey: areaKey, shelfKey: shelfKey,
-                                      playerCoordinator: playerCoordinator)
-            case .archiveMusicPopular(let areaKey):
-                // The SAME view without the shelves. The full page is not a
-                // second page but the same one in its second role.
-                if let area = ArchiveMusicCatalog.all.first(where: { $0.key == areaKey }) {
-                    ArchiveMusicPage(area: area.withoutGenreShelves,
-                                     playerCoordinator: playerCoordinator)
-                }
-            case .shelfPage(let shelf):
-                MusicShelfPage(shelf: shelf, playerCoordinator: playerCoordinator)
-            case .freeJamendo:
-                FreeJamendoPage(playerCoordinator: playerCoordinator)
-            case .history:
-                ListenHistoryScreen(family: .music)
+        case .archiveMusicPopular(let areaKey):
+            // The SAME view without the shelves. The full page is not a
+            // second page but the same one in its second role.
+            if let area = ArchiveMusicCatalog.all.first(where: { $0.key == areaKey }) {
+                ArchiveMusicPage(area: area.withoutGenreShelves,
+                                 playerCoordinator: playerCoordinator)
             }
+        case .shelfPage(let shelf):
+            MusicShelfPage(shelf: shelf, playerCoordinator: playerCoordinator)
+        case .freeJamendo:
+            FreeJamendoPage(playerCoordinator: playerCoordinator)
+        case .history:
+            ListenHistoryScreen(family: .music)
         }
     }
 }

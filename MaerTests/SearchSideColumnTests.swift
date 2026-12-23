@@ -20,21 +20,12 @@ struct SearchSideColumnTests {
         }
     }
 
-    @Test("the column stays in the search, the scopes stand only there, the X stands once", .needsTheSources)
-    func theColumnStaysInTheSearch() throws {
-        let library = SyncContractFenceTests.stripped(
-            try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/LibraryView.swift"), encoding: .utf8))
-        #expect(!library.contains("if tabBarPlacement.isSide, !isShowingFullPlayer, !isShowingSearch,"),
-                "the column leaves the search again")
-        #expect(library.contains("scopesAtSide: tabBarPlacement.isSide"))
-        #expect(library.contains("searchScopeColumn"))
-        // The X: in the column unless the keyboard is up, at the bottom only
-        // with the bars below or with the keyboard up.
-        #expect(library.contains("if searchFieldFocused {\n                                Color.clear.frame(height: Self.sideColumnWidth)"))
-        #expect(library.contains("if barsBelow || searchFieldFocused { searchCloseButton() }"))
-        let screen = SyncContractFenceTests.stripped(
-            try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/SearchScreen.swift"), encoding: .utf8))
-        #expect(screen.contains("if !scopesAtSide {\n                scopeBar"), "the page draws its scope bar beside the column")
+    @Test("the X stands once: in the column while the tabs stand at the side, beside the field with the bars below or the keyboard up")
+    func theColumnStaysInTheSearch() {
+        #expect(SearchClosePlace.of(barsBelow: false, fieldFocused: false) == .column)
+        #expect(SearchClosePlace.of(barsBelow: false, fieldFocused: true) == .besideField)
+        #expect(SearchClosePlace.of(barsBelow: true, fieldFocused: false) == .besideField)
+        #expect(SearchClosePlace.of(barsBelow: true, fieldFocused: true) == .besideField)
     }
 }
 #endif

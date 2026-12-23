@@ -27,15 +27,16 @@ struct ListenHistoryScreen: View {
 
     var body: some View {
         Group {
-            if unread {
+            switch Self.face(unread: unread, loaded: loaded, isEmpty: entries.isEmpty) {
+            case .unreadable:
                 EmptyStateView("Listening History", systemImage: "exclamationmark.triangle",
                                description: Text("Your listening history cannot be read on this device right now."))
-            } else if loaded, entries.isEmpty {
+            case .empty:
                 EmptyStateView("No listening history yet", systemImage: "checkmark.circle",
                                description: family == .book
                                    ? Text("Books you finish appear here.")
                                    : Text("Songs you listen to appear here."))
-            } else {
+            case .rows:
                 // Every row opens its target: the book, or the song's album
                 // (`ListenHistoryOpen`); one that cannot says why.
                 List(entries, id: \.id) { entry in
@@ -66,11 +67,18 @@ struct ListenHistoryScreen: View {
         }
     }
 
+    nonisolated enum Face {
+        case unreadable, empty, rows
+    }
+
+    /// What the page shows: rows that could not be read are said, never
+    /// shown as empty, and nothing is called empty before the first read.
+    nonisolated static func face(unread: Bool, loaded: Bool, isEmpty: Bool) -> Face {
+        if unread { return .unreadable }
+        return loaded && isEmpty ? .empty : .rows
+    }
+
     private func open(_ entry: ListenHistory.Entry) async {
-        switch await ListenHistoryOpen.open(entry) {
-        case .opened, .cancelled: openFailure = nil
-        case .unavailable(let reason): openFailure = MaerPlaylistPage.reasonText(reason)
-        case .failed(let sentence): openFailure = sentence
-        }
+        openFailure = ListenHistoryOpen.sentence(for: await ListenHistoryOpen.open(entry))
     }
 }

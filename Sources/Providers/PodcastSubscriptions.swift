@@ -23,9 +23,24 @@ nonisolated struct PremiumReplacementOffer: Equatable {
     let showTitle: String
 }
 
+#if DEBUG
+/// A witness's subscriptions in the place of the app's, for the task that
+/// set them and the tasks that task starts. The app never sets it.
+nonisolated enum OwnSubscriptionStore {
+    @TaskLocal static var current: PodcastSubscriptions?
+}
+#endif
+
 @MainActor
 final class PodcastSubscriptions: ObservableObject {
-    static let shared = PodcastSubscriptions(
+    static var shared: PodcastSubscriptions {
+        #if DEBUG
+        if let own = OwnSubscriptionStore.current { return own }
+        #endif
+        return app
+    }
+
+    private static let app = PodcastSubscriptions(
         fileURL: FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0]
             .appendingPathComponent("podcast_subscriptions.json"),
         database: .shared, defaults: .standard, isTheApp: true, upNext: PlayQueue.shared)
@@ -429,8 +444,11 @@ final class PodcastSubscriptions: ObservableObject {
     /// the choice how two feeds under one key stay apart; a device archive
     /// carries it.
     private func noteKeyCensus() {
-        let census = PodcastIdentity.keyCensus(shows.map(\.feedURL))
-        Logger.rss.notice("SUBKEYS census shows=\(self.shows.count) withCapitals=\(census.withCapitals) collisions=\(census.collisions)")
+        let line = PodcastIdentity.keyCensus(shows.map(\.feedURL)).line(shows: shows.count)
+        #if DEBUG
+        _testCensusLine?(line)
+        #endif
+        Logger.rss.notice("\(line, privacy: .public)")
     }
 
     init(fileURL: URL, database: MaerDatabase, defaults: UserDefaults, isTheApp: Bool, upNext: PlayQueue? = nil) {
@@ -762,6 +780,10 @@ final class PodcastSubscriptions: ObservableObject {
     /// Test seam: runs between the head stage and the full read, where a
     /// person can already act on the list. Set as `_testFullReadFails`.
     var _testBetweenStages: (() -> Void)?
+    /// Test seam: takes each line of the key census. Set as `_testFullReadFails`.
+    var _testCensusLine: ((String) -> Void)?
+    /// Test seam: takes the summary line of each import.
+    var _testImportSummary: ((String) -> Void)?
     /// UI-test seeding only (see UITestSeed). Injects deterministic shows.
     func _seedForUITest(_ shows: [PodcastShow]) { self.shows = shows }
     /// Drive the wipe guard + load gate deterministically.
@@ -792,7 +814,7 @@ final class PodcastSubscriptions: ObservableObject {
     /// Feeds whose CHANNEL states `<itunes:block>`/`<podcast:block>`.
     /// The standard "do not list publicly" signal. Persisted per feed key,
     /// filled while parsing (no extra request), and read by the premium test.
-    nonisolated static func blockedFeedKeys(defaults: UserDefaults = .standard) -> Set<String> {
+    nonisolated static func blockedFeedKeys(defaults: UserDefaults = AppStorageKeys.store) -> Set<String> {
         Set(AppStorageKeys.stringArray(AppStorageKeys.blockedFeedKeys, defaults: defaults) ?? [])
     }
 
@@ -800,7 +822,7 @@ final class PodcastSubscriptions: ObservableObject {
     /// cleared (the feed was read whole with its access and carries no
     /// tag), or kept as it stands.
     nonisolated static func noteFeedBlocked(_ feedURL: String, _ mark: FeedBlockMark = .note,
-                                            defaults: UserDefaults = .standard) {
+                                            defaults: UserDefaults = AppStorageKeys.store) {
         var keys = blockedFeedKeys(defaults: defaults)
         let key = PodcastIdentity.feedKey(feedURL)
         switch mark {
@@ -819,7 +841,7 @@ final class PodcastSubscriptions: ObservableObject {
     }
 
     nonisolated static func isFeedBlocked(_ feedURL: String,
-                                          defaults: UserDefaults = .standard) -> Bool {
+                                          defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         blockedFeedKeys(defaults: defaults).contains(PodcastIdentity.feedKey(feedURL))
     }
 
@@ -838,7 +860,7 @@ final class PodcastSubscriptions: ObservableObject {
     }
 
     nonisolated static func isPremiumFeed(_ feedURL: String,
-                                          defaults: UserDefaults = .standard,
+                                          defaults: UserDefaults = AppStorageKeys.store,
                                           access: (String) -> PodcastFeedAuth.Access = { PodcastFeedAuth.access(feedKey: $0) }) -> Bool {
         premiumAnswer(feedURL, defaults: defaults, access: access) ?? false
     }
@@ -927,22 +949,22 @@ final class PodcastSubscriptions: ObservableObject {
     }
 
     /// The mirrored-group feed keys (maintained in rebuildCaches).
-    nonisolated static func mirroredFeedKeys(defaults: UserDefaults = .standard) -> Set<String> {
+    nonisolated static func mirroredFeedKeys(defaults: UserDefaults = AppStorageKeys.store) -> Set<String> {
         Set(AppStorageKeys.stringArray(AppStorageKeys.pinchflatMirroredFeedKeys, defaults: defaults) ?? [])
     }
 
     /// Manual premium markings (persisted feed keys).
-    nonisolated static func manualPremiumFeedKeys(defaults: UserDefaults = .standard) -> Set<String> {
+    nonisolated static func manualPremiumFeedKeys(defaults: UserDefaults = AppStorageKeys.store) -> Set<String> {
         Set(AppStorageKeys.stringArray(AppStorageKeys.premiumMarkedFeeds, defaults: defaults) ?? [])
     }
 
     nonisolated static func isManuallyMarkedPremium(_ feedURL: String,
-                                                    defaults: UserDefaults = .standard) -> Bool {
+                                                    defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         manualPremiumFeedKeys(defaults: defaults).contains(PodcastIdentity.feedKey(feedURL))
     }
 
     nonisolated static func setManualPremium(_ marked: Bool, feedURL: String,
-                                             defaults: UserDefaults = .standard) {
+                                             defaults: UserDefaults = AppStorageKeys.store) {
         var keys = manualPremiumFeedKeys(defaults: defaults)
         let key = PodcastIdentity.feedKey(feedURL)
         if marked { keys.insert(key) } else { keys.remove(key) }
@@ -989,8 +1011,8 @@ final class PodcastSubscriptions: ObservableObject {
             // token's statement is withdrawn, the survivor's is stated.
             Task { @MainActor in
                 for twin in retiredTwins {
-                    Self.stateSubscription(twin.loser, subscribed: false)
-                    Self.stateSubscription(twin.survivor, subscribed: true)
+                    notesSubscription(twin.loser, false)
+                    notesSubscription(twin.survivor, true)
                     Logger.rss.notice("PREMIUM token twin retired to the account: \(PodcastIdentity.shownFeedAddress(twin.loser), privacy: .public) -> \(PodcastIdentity.shownFeedAddress(twin.survivor), privacy: .public)")
                 }
             }
@@ -1194,7 +1216,7 @@ final class PodcastSubscriptions: ObservableObject {
         }
         save()
         if notesCloud {
-            Self.stateSubscription(show.feedURL, subscribed: true)
+            notesSubscription(show.feedURL, true)
         }
         return .followed(title: show.title, wasNew: wasNew, episodes: show.episodes.count, showId: show.id)
     }
@@ -1515,7 +1537,7 @@ final class PodcastSubscriptions: ObservableObject {
 
     /// The ONE place a statement about a subscription goes to the account:
     /// subscribing, unsubscribing, a retired token twin, a new link.
-    /// The person's unsubscribe as told to the account: the seam a witness
+    /// Every statement of this store passes here: the seam a witness
     /// counts, `stateSubscription` everywhere else.
     var notesSubscription: (String, Bool) -> Void = { PodcastSubscriptions.stateSubscription($0, subscribed: $1) }
 
@@ -1548,7 +1570,7 @@ final class PodcastSubscriptions: ObservableObject {
                 // case, tracking parameters): withdrawing the old address
                 // would withdraw the subscription just stated.
                 if Self.withdrawsOldAddress(oldFeedURL: entry.feedURL, newURL: newURL) {
-                    Self.stateSubscription(entry.feedURL, subscribed: false)
+                    self.notesSubscription(entry.feedURL, false)
                 }
             case .onServer:
                 // Held on Audiobookshelf: nothing was stated here, so the old
@@ -1774,17 +1796,17 @@ final class PodcastSubscriptions: ObservableObject {
 
     /// Normalized URLs the USER unsubscribed. The only removes the
     /// gpodder sync may push to the server without the two-sync confirmation.
-    nonisolated static func userRemovedFeeds(defaults: UserDefaults = .standard) -> Set<String> {
+    nonisolated static func userRemovedFeeds(defaults: UserDefaults = AppStorageKeys.store) -> Set<String> {
         Set(AppStorageKeys.stringArray(AppStorageKeys.gpodderUserRemovedFeeds, defaults: defaults) ?? [])
     }
 
-    nonisolated static func recordUserRemovedFeed(_ norm: String, defaults: UserDefaults = .standard) {
+    nonisolated static func recordUserRemovedFeed(_ norm: String, defaults: UserDefaults = AppStorageKeys.store) {
         var set = userRemovedFeeds(defaults: defaults)
         set.insert(norm)
         defaults.set(Array(set).sorted(), forKey: AppStorageKeys.gpodderUserRemovedFeeds)
     }
 
-    nonisolated static func consumeUserRemovedFeeds(_ applied: Set<String>, defaults: UserDefaults = .standard) {
+    nonisolated static func consumeUserRemovedFeeds(_ applied: Set<String>, defaults: UserDefaults = AppStorageKeys.store) {
         let rest = userRemovedFeeds(defaults: defaults).subtracting(applied)
         defaults.set(Array(rest).sorted(), forKey: AppStorageKeys.gpodderUserRemovedFeeds)
     }
@@ -2370,7 +2392,13 @@ final class PodcastSubscriptions: ObservableObject {
         twinEnclosureBridge = [:]
         let feeds = library.feedURLs
         // One line at every way out: what was read and what was taken.
-        defer { Logger.rss.notice("FOREIGN import summary \(result.summary(read: feeds.count, states: library.states.count), privacy: .public)") }
+        defer {
+            let summary = result.summary(read: feeds.count, states: library.states.count)
+            #if DEBUG
+            _testImportSummary?(summary)
+            #endif
+            Logger.rss.notice("FOREIGN import summary \(summary, privacy: .public)")
+        }
         var statesByFeed: [String: [Int]] = [:]
         for (index, state) in library.states.enumerated() {
             if let feed = state.feedURL { statesByFeed[PodcastIdentity.feedKey(feed), default: []].append(index) }

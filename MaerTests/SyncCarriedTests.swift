@@ -90,15 +90,5 @@ struct SyncCarriedTests {
             #expect(SyncCarried.coverStaysHome(cover: cover, premium: premium) == !travels, "\(cover) \(String(describing: premium))")
         }
     }
-
-    @Test("both ways a title is carried hand in the paid state of its feed", .needsTheSources)
-    func bothCarriersHandInThePaidState() throws {
-        let session = try FetchAnswerTests.squeezedSource("Sources/AppSession.swift")
-        #expect(session.contains("return SyncCarried.snapshot(forId: itemId, known: libraryItem(forId: itemId), coverURL: coverURL(forItemId: itemId), premium:"))
-        let lists = try FetchAnswerTests.squeezedSource("Sources/Providers/MaerPlaylists.swift")
-        #expect(lists.contains("SyncCarried.snapshot(forId: id, known: fetched, coverURL: provider.coverURL(forItemId: id), premium:"))
-        let routine = try FetchAnswerTests.squeezedSource("Sources/Providers/RoutinePlayback.swift")
-        #expect(routine.contains("SyncCarried.coverStaysHome(cover:"), "the show's snapshot keeps a rule of its own")
-    }
 }
 #endif

@@ -23,8 +23,8 @@ extension GPodderClient: GPodderSubscriptionTransport {}
 /// `RSSProvider`; this service only syncs the subscription list + `localPosition`.
 @MainActor
 final class GPodderSync {
+    /// The app's one runner; a witness builds its own.
     static let shared = GPodderSync()
-    private init() {}
 
     struct Report: Equatable, Codable {
         var addedLocally = 0        // newly subscribed from the server
@@ -203,6 +203,33 @@ final class GPodderSync {
         }
     }
 
+    /// What Apply comes to on the state loaded anew: the sentence of a load
+    /// that failed, the question before subscriptions leave this device
+    /// (`removed` of them), or the actions at once.
+    enum ApplyStep {
+        case failed(String?)
+        case asks(GPodderConflictResolution.Actions, ConflictSnapshot, removed: Int)
+        case applies(GPodderConflictResolution.Actions, ConflictSnapshot)
+    }
+
+    static func applyStep(on load: ConflictLoad, keep: [String: Bool]) -> ApplyStep {
+        guard case .ready(let s) = load else { return .failed(loadSentence(load)) }
+        let actions = GPodderConflictResolution.resolve(
+            local: s.localNorms, server: s.serverNorms,
+            choices: GPodderConflictResolution.choices(keep: keep, local: s.localNorms, server: s.serverNorms))
+        let removed = GPodderConflictResolution.removedHere(actions)
+        guard removed == 0 else { return .asks(actions, s, removed: removed) }
+        return .applies(actions, s)
+    }
+
+    /// The same on the state as it is now: the page may have stood open
+    /// while this device or the server changed. `keep` is read after the
+    /// load, so a switch set meanwhile counts.
+    func applyStep(keep: () -> [String: Bool]) async -> ApplyStep {
+        let load = await conflictLoad()
+        return Self.applyStep(on: load, keep: keep())
+    }
+
     /// The snapshot from the server's list: the server side through the
     /// same visibility as the round (`visibleServerURLs`), so the sheet sees
     /// neither the feeds left on the server nor, without the opt-in, the
@@ -302,6 +329,12 @@ final class GPodderSync {
     nonisolated static func disconnectPlace(signedIn: Bool, rest: GPodderRest) -> GPodderDisconnectPlace? {
         if rest == .restsAfterSwitch { return .inRest }
         return signedIn ? .atBottom : nil
+    }
+
+    /// The same place, read from what is stored, not from the typed fields.
+    static func storedDisconnectPlace(rest: GPodderRest) -> GPodderDisconnectPlace? {
+        disconnectPlace(signedIn: isSignedIn(address: AppStorageKeys.gpodderServerURLValue, name: AppStorageKeys.gpodderUsernameValue),
+                        rest: rest)
     }
 
     /// Whether this device is signed in to gpodder: address and name are
@@ -900,11 +933,12 @@ final class GPodderSync {
                     GPodderVisibleSubscriptions.mayCarryActions(feedURL: show.feedURL, premiumOptIn: premiumOptIn)
                 }
                 .map { (show, ep) in (show.feedURL, ep.audioURL, ep.guid, ep.duration) }
+        let settings = AppStorageKeys.storeOfThisTask
         // detached because the match is CPU work off the MainActor
         let changed = await Task.detached(priority: .userInitiated) {
             () -> [(feed: String, audioURL: String, pos: Double, tsMs: Double, duration: Double)] in
             return candidates.compactMap { c in
-                guard let arr = ListeningStore.backup(c.guid), arr.count >= 2,
+                guard let arr = ListeningStore.backup(c.guid, in: settings()), arr.count >= 2,
                       GPodderPushRules.isAfterCursor(entryMs: arr[1], cursorSeconds: lastPush) else { return nil }
                 return (c.feed, c.audioURL, arr[0], arr[1], c.duration)
             }

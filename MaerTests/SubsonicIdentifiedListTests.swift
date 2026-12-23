@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import os
 @testable import Maer
 
 /// A Subsonic entry without an id leaves its list; the rest of the answer
@@ -17,18 +18,6 @@ struct SubsonicIdentifiedListTests {
                                  from: Data(#"{"subsonic-response":{"status":"ok",\#(json)}}"#.utf8)).subsonicResponse
     }
 
-    private func code(_ path: String) throws -> String {
-        try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8)
-    }
-
-    /// The text of the function named `name` in `code`, to its next `func`.
-    private func function(_ name: String, in code: String) throws -> Substring {
-        let start = try #require(code.range(of: "func \(name)("))
-        let rest = code[start.upperBound...]
-        let end = rest.range(of: "\n    func ")?.lowerBound ?? rest.endIndex
-        return rest[..<end]
-    }
-
     // MARK: Removing by position from a shortened list
 
     @Test("a playlist that lost an entry removes nothing by position: the server would remove another song")
@@ -37,11 +26,24 @@ struct SubsonicIdentifiedListTests {
         #expect(PlaylistRemoval.mayRemove(dropped: 0))
     }
 
-    @Test("Fence: removing from a playlist asks whether its list is whole, and refuses with the sentence there is", .needsTheSources)
-    func removingAsksTheRule() throws {
-        let remove = try function("removeSongs", in: try code("Sources/Providers/SubsonicProvider.swift"))
-        #expect(remove.contains("PlaylistRemoval.mayRemove(") && remove.contains("throw PlaylistRemoval.Changed()"),
-                "a playlist that lost an entry is still removed from by position")
+    @Test("removing from a playlist whose answer lost an entry is refused and asks the server for no change; a whole one is removed from")
+    @MainActor
+    func removingAsksTheRule() async throws {
+        let stand = try await SubsonicStand.start([
+            "getPlaylist": #""playlist": {"id": "p", "name": "P", "entry": [{"id": "s1", "title": "One"}, {"id": "s2", "title": "Two"}]}"#])
+        defer { stand.stop() }
+        _ = try await stand.provider.fetchItemDetail(itemId: "sub:playlist:p")
+        // The rows shown still hold their songs; one after them lost its id.
+        stand.answer("getPlaylist", #""playlist": {"id": "p", "name": "P", "entry": [{"id": "s1", "title": "One"}, {"id": "s2", "title": "Two"}, {"title": "no id"}]}"#)
+        await #expect(throws: PlaylistRemoval.Changed()) {
+            try await stand.provider.removeSongs(at: [1], fromPlaylistItemId: "sub:playlist:p")
+        }
+        #expect(stand.asked("updatePlaylist").isEmpty, "a playlist that lost an entry is still removed from by position")
+
+        stand.answer("getPlaylist", #""playlist": {"id": "p", "name": "P", "entry": [{"id": "s1", "title": "One"}, {"id": "s2", "title": "Two"}]}"#)
+        _ = try await stand.provider.fetchItemDetail(itemId: "sub:playlist:p")
+        try await stand.provider.removeSongs(at: [1], fromPlaylistItemId: "sub:playlist:p")
+        #expect(stand.asked("updatePlaylist").map { $0.query("songIndexToRemove") } == ["1"])
     }
 
     // MARK: Lists keep what has an id
@@ -83,21 +85,33 @@ struct SubsonicIdentifiedListTests {
         #expect(starred?.song?.map(\.id) == ["s2"])
     }
 
-    @Test("Fence: every list of Subsonic entries leaves out what has no id", .needsTheSources)
-    func everyListIsIdentified() throws {
-        // The entries that carry an id; genres, folders, bookmarks and
-        // lyrics lines carry none and stay plain lists. Each of the four is
-        // a `SubsonicIdentified`, which routes every decode of its lists,
-        // and no hand-written decode goes around that.
-        let models = try code("Sources/Models/SubsonicModels.swift")
-        let unmarked = ["Song", "Album", "Artist", "Playlist"].filter {
-            !models.contains("nonisolated struct Subsonic\($0): SubsonicIdentified")
-        }
-        #expect(unmarked.isEmpty, "entries whose lists fail whole for one without an id: \(unmarked)")
-        let around = models.split(separator: "\n").filter {
-            $0.range(of: #"decodeIfPresent\(\[Subsonic(Song|Album|Artist|Playlist)\]"#, options: .regularExpression) != nil
-        }
-        #expect(around.isEmpty, "a hand-written decode around the rule: \(around.count) places")
+    /// Every list of songs, albums, artists and playlists an answer can
+    /// carry: its JSON around the entries, and the ids read from it.
+    nonisolated static let lists: [(json: String, ids: @Sendable (SubsonicBody) -> [String]?)] = [
+        (#""albumList2":{"album":[#]}"#, { $0.albumList2?.album?.map(\.id) }),
+        (#""album":{"id":"x","song":[#]}"#, { $0.album?.song?.map(\.id) }),
+        (#""artists":{"index":[{"name":"A","artist":[#]}]}"#, { $0.artists?.index?.first?.artist?.map(\.id) }),
+        (#""artist":{"id":"x","album":[#]}"#, { $0.artist?.album?.map(\.id) }),
+        (#""searchResult3":{"artist":[#]}"#, { $0.searchResult3?.artist?.map(\.id) }),
+        (#""searchResult3":{"album":[#]}"#, { $0.searchResult3?.album?.map(\.id) }),
+        (#""searchResult3":{"song":[#]}"#, { $0.searchResult3?.song?.map(\.id) }),
+        (#""playlists":{"playlist":[#]}"#, { $0.playlists?.playlist?.map(\.id) }),
+        (#""playlist":{"id":"x","entry":[#]}"#, { $0.playlist?.entry?.map(\.id) }),
+        (#""starred2":{"album":[#]}"#, { $0.starred2?.album?.map(\.id) }),
+        (#""starred2":{"song":[#]}"#, { $0.starred2?.song?.map(\.id) }),
+        (#""starred2":{"artist":[#]}"#, { $0.starred2?.artist?.map(\.id) }),
+        (#""artistInfo2":{"similarArtist":[#]}"#, { $0.artistInfo2?.similarArtist?.map(\.id) }),
+        (#""topSongs":{"song":[#]}"#, { $0.topSongs?.song?.map(\.id) }),
+        (#""randomSongs":{"song":[#]}"#, { $0.randomSongs?.song?.map(\.id) }),
+        (#""songsByGenre":{"song":[#]}"#, { $0.songsByGenre?.song?.map(\.id) }),
+    ]
+
+    @Test("every list of songs, albums, artists and playlists leaves out what has no id and keeps the rest", arguments: lists.indices)
+    func everyListIsIdentified(_ index: Int) throws {
+        let list = Self.lists[index]
+        let entries = #"{"id":"e1","name":"One","title":"One"},{"name":"no id","title":"no id"},{"id":"e3","name":"Three","title":"Three"}"#
+        let answer = try body(list.json.replacingOccurrences(of: "#", with: entries))
+        #expect(list.ids(answer) == ["e1", "e3"], "\(list.json)")
     }
 
     // MARK: A list that lost an entry is not the whole list
@@ -117,13 +131,61 @@ struct SubsonicIdentifiedListTests {
         #expect(next.wholeAt == 100, "a list that lost an entry says it is whole")
     }
 
-    @Test("Fence: the song pages end at the number of entries that came, not at those that stayed", .needsTheSources)
-    func thePagesEndAtWhatCame() throws {
-        let provider = try code("Sources/Providers/SubsonicProvider.swift")
-        #expect(try function("wholeSongCatalog", in: provider).contains(".received < pageSize"),
-                "the whole load ends at a page that lost an entry")
-        #expect(try function("songCatalogAddingNew", in: provider).contains(".received < pageSize"),
-                "the new albums end at a page that lost an entry")
+    /// A server with 501 songs and, after a scan, 51 new albums of one song
+    /// each. In phase 0 a song and in phase 2 an album on the first, full
+    /// page has no id; in phase 1 the list is whole.
+    @Test("the song pages end at the number of entries that came, not at those that stayed", .ownStores)
+    @MainActor
+    func thePagesEndAtWhatCame() async throws {
+        let phase = OSAllocatedUnfairLock(initialState: 0)
+        let server = try await LoopbackServer.start { request in
+            let entry: (String?, String) -> String = { id, rest in "{" + (id.map { #""id": "\#($0)", "# } ?? "") + rest + "}" }
+            let ok: (String) -> LoopbackServer.Reply = { inner in
+                .answer(.json(#"{"subsonic-response": {"status": "ok", "version": "1.16.1", \#(inner)}}"#))
+            }
+            let now = phase.withLock { $0 }
+            switch SubsonicStand.endpoint(request) {
+            case "getScanStatus":
+                return ok(now == 2 ? #""scanStatus": {"count": 552, "lastScan": "2"}"# : #""scanStatus": {"count": 501, "lastScan": "1"}"#)
+            case "search3":
+                let first = min(Int(request.query("songOffset") ?? "") ?? 0, 501)
+                let songs = (first..<min(first + 500, 501)).map {
+                    entry(now == 0 && $0 == 7 ? nil : "s\($0)", #""title": "T\#($0)", "created": "2025-01-01T00:00:00Z""#)
+                }
+                return ok(#""searchResult3": {"song": [\#(songs.joined(separator: ","))]}"#)
+            case "getAlbumList2":
+                let first = min(Int(request.query("offset") ?? "") ?? 0, 51)
+                let albums = (first..<min(first + 50, 51)).map {
+                    entry($0 == 7 ? nil : "a\($0)", #""name": "A\#($0)", "created": "2025-06-01T00:00:00Z""#)
+                }
+                return ok(#""albumList2": {"album": [\#(albums.joined(separator: ","))]}"#)
+            case "getAlbum":
+                let id = request.query("id") ?? ""
+                return ok(#""album": {"id": "\#(id)", "name": "A", "song": [{"id": "new-\#(id)", "title": "N", "created": "2025-06-01T00:00:00Z"}]}"#)
+            default:
+                return ok(#""type": "stand""#)
+            }
+        }
+        defer { server.stop() }
+        func provider() throws -> SubsonicProvider {
+            SubsonicProvider(client: try #require(SubsonicClient(serverURL: server.url().absoluteString, username: "hoerer", password: "geheim-42")))
+        }
+        func songs(_ provider: SubsonicProvider) async throws -> [String] {
+            try await provider.songPage(offset: 0, size: 2000, sort: .nameAZ).items.map(\.id)
+        }
+        let first = try provider()
+        let shortened = try await songs(first)
+        #expect(shortened.count == 500 && shortened.contains("sub:song:s500"), "the whole load ends at a page that lost an entry: \(shortened.count)")
+        _ = await first.forgetSongCatalog(at: server.url())
+
+        phase.withLock { $0 = 1 }
+        #expect(try await songs(provider()).count == 501, "the precondition: a whole list is held")
+        phase.withLock { $0 = 2 }
+        let last = try provider()
+        let added = try await songs(last)
+        #expect(added.contains("sub:song:new-a50"), "the new albums end at a page that lost an entry: \(added.count)")
+        #expect(added.count == 551, "the album without an id came along, or a song of the held list went")
+        _ = await last.forgetSongCatalog(at: server.url())
     }
 }
 #endif

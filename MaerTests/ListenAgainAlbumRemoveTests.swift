@@ -67,14 +67,25 @@ struct ListenAgainAlbumRemoveTests {
         #expect(RecentlyPlayedRow.albumMomentMs(server: nil, position: nil, album: nil) == 0)
     }
 
-    @Test("the album tiles of Start and the mixed page hand their album to the remove", .needsTheSources)
-    func theAlbumTilesHandTheirAlbum() throws {
-        for file in ["Sources/Views/HomeView.swift", "Sources/Views/MixedMediaPage.swift"] {
-            let text = try SourceTree.text(SourceTree.root.appendingPathComponent(file))
-            #expect(text.contains("ListenAgainRemove(tile: SharedRows.listenAgainTile(id, album: item))"), "\(file) hands no album")
+    /// The row reads what the process holds beside the shelf, so the case
+    /// asks only for its own two albums.
+    @Test("a tile of the row takes its album out of the row until the album is heard again, and leaves the others", .ownStores)
+    @MainActor func aTileTakesItsAlbumOut() throws {
+        AppStorageKeys.jellyfinEnabledValue = true
+        let mine = "jf:album:\(UUID().uuidString)", other = "jf:album:\(UUID().uuidString)"
+        func row(heardAgain: Bool = false) -> [String] {
+            let shelf = [album(mine, lastPlayedMs: (t0 + (heardAgain ? 60 : 0)) * 1000), album(other, lastPlayedMs: t0 * 1000 - 1000)]
+            return SharedRows.listenAgain(albums: SharedRows.musicHeard(shelf: shelf), continued: [], limit: Int.max).entries
+                .compactMap { if case .album(let id) = $0, id == mine || id == other { id } else { nil } }
         }
-        let rows = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/ViewModels/SharedRows.swift"))
-        #expect(rows.contains("RecentlyPlayedRow.shelfAlbums("), "the row does not leave out a removed album")
+        #expect(row() == [mine, other], "the precondition: both stand, the last heard first")
+        let tile = try #require(SharedRows.listenAgainTile(mine, album: album(mine, lastPlayedMs: t0 * 1000)))
+        #expect(tile == ListenAgainTile(id: mine, momentMs: t0 * 1000))
+        tile.remove()
+        #expect(row() == [other], "the removed album still stands")
+        #expect(row(heardAgain: true) == [mine, other], "a newer listen does not bring it back")
+        AppStorageKeys.jellyfinEnabledValue = false
+        #expect(row().isEmpty, "albums of a music server stand though none is set up")
     }
 }
 #endif

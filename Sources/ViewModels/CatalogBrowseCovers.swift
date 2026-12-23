@@ -13,7 +13,8 @@ extension CatalogCoverRule {
     /// page on screen is not asked again: a cover that turns out absent
     /// while it shows leaves its tile standing until the next build.
     @MainActor
-    static func browsable(_ items: [LibraryItem], register: FreeCatalogProvider) -> [LibraryItem] {
-        items.filter { shows(coverURL: register.coverURL(forItemId: $0.id), isAbsent: { AbsentCovers.contains($0) }) }
+    static func browsable(_ items: [LibraryItem], register: FreeCatalogProvider,
+                          isAbsent: (URL) -> Bool = { AbsentCovers.contains($0) }) -> [LibraryItem] {
+        items.filter { shows(coverURL: register.coverURL(forItemId: $0.id), isAbsent: isAbsent) }
     }
 }

@@ -12,6 +12,7 @@ import Foundation
 /// beginning): what the device heard under A stays A's, B starts at zero,
 /// each account publishes only its own, and the device's rows lose nothing.
 @MainActor
+@Suite(.ownStores)
 struct StatsOwnerTests {
     /// One set of pots per account.
     private final class AccountCarrier: StatsCarrier {
@@ -42,13 +43,9 @@ struct StatsOwnerTests {
         return Rig(folder: folder)
     }
 
+    /// The sync switch on, in the settings of the case.
     private func withSyncOn(_ body: () async throws -> Void) async rethrows {
-        let was = UserDefaults.standard.object(forKey: AppStorageKeys.podcastICloudSync)
-        UserDefaults.standard.set(true, forKey: AppStorageKeys.podcastICloudSync)
-        defer {
-            if let was { UserDefaults.standard.set(was, forKey: AppStorageKeys.podcastICloudSync) }
-            else { UserDefaults.standard.removeObject(forKey: AppStorageKeys.podcastICloudSync) }
-        }
+        AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
         try await body()
     }
 

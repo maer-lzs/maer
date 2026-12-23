@@ -6,19 +6,29 @@
 """The selection of the run script: from a change to the test files to run.
 
 `auswahl.py [--basis REV] [--kopf REV] [--nur PREFIX] [--voll]` prints one
-line per decision:
+line per decision, or with `--texte DIR` the selection of the text gate:
   datei <TestFile>    a test file under MaerTests/ to run
   voll                a build file changed: the full run
   art: doku           only documents changed
+  art: pakete         only tools/fences and tools/rules changed: the run ends
+                      after its first stage, no suite of the app reads them
   ui: ja              a path of the journeys changed
   keine UI-Tests: kein Pfad der Liste beruehrt
   keine eigene Suite getroffen: <path>
+  filter <regex>      --texte: the fences of tools/fences that read a document
+  faelle <n>          --texte: how many cases those fences have
+  bleibt <TestFile>   --texte: a suite of the app that reads one and is left
+                      for the selection, since it needs a simulator
 
 The one map from file to suite:
-  - a changed test file selects itself;
+  - a changed test file selects itself; one without a suite, a helper,
+    selects the suites that name one of its types, through other helpers too;
+  - a changed string catalog selects the test files that name it;
   - a changed Swift source selects every test file that names one of its
     types or its file name, read at the base for a deleted or renamed file
     and at the head otherwise;
+  - a change under tools/ outside the two packages selects the test files
+    that name its folder; the fences of tools/fences always run before;
   - karte.txt maps path prefixes to test files, each line with its reason;
   - the fences always run: every test file that reads the whole source
     (sourceFiles, allSources, a directory walk) and those in zaeune.txt;
@@ -27,8 +37,10 @@ The one map from file to suite:
   - the measurements in nur-voll.txt run only with --voll;
   - project, package, xcconfig, Info.plist and entitlements select the full
     run, since a type name finds nothing there and the effect reaches all.
+With `--faelle DIR` it prints how many cases stand written below a folder.
 Without --kopf the head is the working tree, uncommitted changes included.
 """
+import functools
 import os
 import re
 import subprocess
@@ -37,6 +49,9 @@ import sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 TESTS = "MaerTests/"
 UI_PREFIXES = ("Sources/Views/", "Sources/Localizable.xcstrings", "MaerWidgets/", "LiveActivityWidget/", "MaerUITests/")
+# The packages of the fences and of the pure rules, whose tests run in the
+# first stage of every run.
+PACKAGES = ("tools/fences/", "tools/rules/")
 DOCUMENT = re.compile(r"(^docs/|^site/|\.md$|^README)")
 TYPE = re.compile(r"^\s*(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:public|private|fileprivate|internal|open|final|nonisolated|indirect)\s+)*"
                   r"(?:class|struct|enum|actor|protocol|extension|typealias)\s+([A-Z]\w*)", re.M)
@@ -49,6 +64,12 @@ def git(*args, answers=(0,)):
     if result.returncode not in answers:
         raise SystemExit(f"git {' '.join(args)}: {result.stderr.strip()}")
     return result.stdout
+
+
+@functools.lru_cache(None)
+def tests_here():
+    """The paths below MaerTests in the index and beside it."""
+    return git("ls-files", "--cached", "--others", "--exclude-standard", "--", TESTS).split("\n")
 
 
 def is_build_file(path):
@@ -75,6 +96,18 @@ def read_list(name):
 WHOLE_SOURCE = re.compile(r"sourceFiles\(|allSources|enumerator\(at")
 
 
+# The mark of a case at the start of its line, other attributes before it; a
+# sample inside a string stands behind a quote.
+CASE = re.compile(r"^[ \t]*(?:@\w+(?:\([^)\n]*\))?\s+)*@Test\b", re.M)
+
+
+def is_suite(text):
+    """Whether a test file has a case of its own; one without is a helper and
+    never runs by itself. A sample in a comment is no case."""
+    return bool(CASE.search(text)) or any(
+        "XCTestCase" in line and not line.lstrip().startswith("//") for line in text.split("\n"))
+
+
 DOCUMENT_READER = re.compile(r'needsTheDocs|"docs/|"CHANGELOG\.md"|"README')
 
 
@@ -84,15 +117,53 @@ def document_readers():
     change of a document, derived and not listed, so a new reader runs too
     (15 readers stood outside the selection of such a change, 21.12.2026)."""
     found = set()
-    for path in git("ls-files", "--cached", "--others", "--exclude-standard", "--", TESTS).split("\n"):
+    for path in tests_here():
         if path.endswith(".swift") and DOCUMENT_READER.search(content(None, path)):
             found.add(os.path.basename(path)[:-6])
     return found
 
 
+# How a fence of tools/fences names a document, a page of the site included.
+FENCE_READER = re.compile(r'"docs["/]|"CHANGELOG\.md"|"README|"site["/]|"\.md"|PublicTexts\.(?!carriesDash)')
+APP_READER = re.compile(DOCUMENT_READER.pattern + r'|"site/')
+
+
+def swift_files(folder):
+    for place, _, names in sorted(os.walk(folder)):
+        for name in sorted(names):
+            if name.endswith(".swift"):
+                yield name[:-6], content(None, os.path.join(place, name))
+
+
+def text_gate(tree):
+    """The selection of the text gate, read from the files of the tree, which
+    need not be a worktree: the group TextGate, and outside it every suite
+    whose block of the file reads a document, so a new reader runs without an
+    entry in a list. A helper that reads one makes readers of the suites that
+    name it. A block with cases and without a suite's name stops the gate."""
+    found, count = {"TextGate"}, 0
+    blocks = []
+    for _, text in swift_files(os.path.join(tree, "tools/fences/Tests")):
+        blocks += re.split(r"^(?=extension |struct |enum |@Suite)", text, flags=re.M)
+    helpers = {name for block in blocks if FENCE_READER.search(block) and not CASE.search(block)
+               for name in re.findall(r"^(?:enum|struct) (\w+)", block)} - {"PublicTexts"}
+    for block in blocks:
+        reads = FENCE_READER.search(block) or any(re.search(rf"\b{name}\.", block) for name in helpers)
+        if block.startswith("extension TextGate"):
+            count += len(CASE.findall(block))
+        elif reads and CASE.search(block):
+            names = re.findall(r"@Suite(?:\([^\n]*\))?\s+(?:\w+\s+)*?(?:struct|class|enum) (\w+)", block)
+            if not names:
+                raise SystemExit(f"a fence that reads a document has no suite with a name: {block[:120]!r}")
+            found.update(f"[./]{name}/" for name in names)
+            count += len(CASE.findall(block))
+    later = {name for name, text in swift_files(os.path.join(tree, TESTS)) if APP_READER.search(text)}
+    return sorted(found), count, sorted(later)
+
+
 def whole_source_fences():
     found = set()
-    for path in git("ls-files", "--cached", "--others", "--exclude-standard", "--", TESTS).split("\n"):
+    for path in tests_here():
         if path.endswith(".swift") and WHOLE_SOURCE.search(content(None, path)):
             found.add(os.path.basename(path)[:-6])
     return found
@@ -121,6 +192,67 @@ def read_map(existing):
     return entries
 
 
+def helpers_among(names):
+    """The names whose file stands in the working tree and has no suite."""
+    found = set()
+    for path in tests_here():
+        if path.endswith(".swift") and os.path.basename(path)[:-6] in names and not is_suite(content(None, path)):
+            found.add(os.path.basename(path)[:-6])
+    return found
+
+
+def users_of(paths, kopf):
+    """The test files with a suite that name a type of these helpers, through
+    other helpers too."""
+    found, asked, waiting = set(), set(), list(paths)
+    while waiting:
+        path = waiting.pop()
+        if path in asked:
+            continue
+        asked.add(path)
+        words, members = helper_names(kopf, path)
+        named = (files_naming(kopf, words) | files_naming(kopf, members, words=False)) - {os.path.basename(path)[:-6]}
+        named = {name for name in named if uses(name, words, members)}
+        more = helpers_among(named)
+        found |= named - more
+        waiting += [p for p in tests_here()
+                    if p.endswith(".swift") and os.path.basename(p)[:-6] in more]
+    return found
+
+
+def uses(name, words, members):
+    """Whether the code of a test file in the working tree names one of these;
+    a mention in a comment is no use. A file read elsewhere counts."""
+    paths = [p for p in tests_here() if os.path.basename(p) == name + ".swift" and os.path.exists(p)]
+    code = "\n".join(line for p in paths for line in content(None, p).split("\n") if not line.lstrip().startswith("//"))
+    return not paths or not words.isdisjoint(re.findall(r"\w+", code)) or any(member in code for member in members)
+
+
+def helper_names(rev, path):
+    """What a test file names to use a helper: the words it declares at the
+    top level, and the members it adds to a type declared elsewhere, as they
+    are written: with the type of a suite, behind a dot for any other. The
+    extended type alone says nothing, it may be one of the system."""
+    names, members = set(), set()
+    for block in re.split(r"^(?=\S)", content(rev, path), flags=re.M):
+        head = re.match(r"(?:@\w+\s+|nonisolated\s+)*extension (\w+)", block)
+        if head:
+            of = head.group(1) if head.group(1).endswith("Tests") else ""
+            names.update([of] if of else [])
+            members.update(f"{of}.{name}" for name in re.findall(r"^    (?:@\w+\s+)*(?:(?:static|nonisolated|mutating)\s+)*(?:func|var|let|enum|struct) (\w+)", block, re.M))
+        else:
+            names.update(re.findall(r"^(?:@\w+(?:\([^)]*\))?\s+)*(?:(?:final|nonisolated|indirect)\s+)*"
+                                    r"(?:class|struct|enum|actor|protocol|typealias|func|let|var)\s+(\w+)", block))
+    return names, members
+
+
+def with_users(names, kopf):
+    """The names, each helper among them replaced by the suites that use it. A
+    suite that holds a helper beside its cases stays, with its users."""
+    paths = [p for p in tests_here() if p.endswith(".swift") and os.path.basename(p)[:-6] in names]
+    return (names - helpers_among(names)) | users_of(paths, kopf)
+
+
 def test_files(rev):
     """The test files at a revision, or in the working tree for None."""
     if rev is None:
@@ -130,6 +262,7 @@ def test_files(rev):
     return {os.path.basename(p)[:-6] for p in out.split("\n") if p.endswith(".swift")}
 
 
+@functools.lru_cache(None)
 def content(rev, path):
     if rev is None:
         try:
@@ -148,10 +281,10 @@ def names_of(rev, path):
     return names
 
 
-def files_naming(rev, names):
+def files_naming(rev, names, words=True):
     if not names:
         return set()
-    args = ["grep", "-l", "-w", "-F"]
+    args = ["grep", "-l", "-F"] + (["-w"] if words else [])
     for name in sorted(names):
         args += ["-e", name]
     if rev is None:
@@ -199,6 +332,17 @@ def main():
     full = "--voll" in args
     kopf = option("--kopf")
     only = option("--nur")
+    if option("--texte"):
+        filters, count, later = text_gate(option("--texte"))
+        for name in filters:
+            print(f"filter {name}")
+        print(f"faelle {count}")
+        for name in later:
+            print(f"bleibt {name}")
+        return 0
+    if option("--faelle"):
+        print(sum(len(CASE.findall(text)) for _, text in swift_files(option("--faelle"))))
+        return 0
     os.chdir(git("rev-parse", "--show-toplevel").strip())
     existing = test_files(None)
     fences = read_list("zaeune.txt")
@@ -220,8 +364,18 @@ def main():
     chosen, lines = set(fences) | whole_source_fences(), []
     whole, ui, all_documents = False, False, True
     changed = changes(basis, kopf, only)
+    if changed and all(p.startswith(PACKAGES) for c in changed for p in c[1:]):
+        print("art: pakete")
+        print("keine UI-Tests: kein Pfad der Liste beruehrt")
+        return 0
     for status, old, new in changed:
         paths = {old, new}
+        if all(p.startswith(PACKAGES) for p in paths):
+            all_documents = False
+            continue
+        folders = {"/".join(p.split("/")[:2]) for p in paths if p.startswith("tools/") and p.count("/") > 1}
+        if folders:
+            chosen.update(files_naming(kopf, folders, words=False) & (existing | at_head))
         if not any(DOCUMENT.search(p) for p in paths):
             all_documents = False
         else:
@@ -233,8 +387,11 @@ def main():
         for prefix, files in mapping:
             if any(p.startswith(prefix) for p in paths):
                 chosen.update(files)
+        if any(p.endswith(".xcstrings") for p in paths):
+            chosen |= with_users(files_naming(kopf, {os.path.basename(p) for p in paths}, words=False) & (existing | at_head), kopf)
         if new.startswith(TESTS) and new.endswith(".swift") and status != "D":
-            chosen.add(os.path.basename(new)[:-6])
+            name = os.path.basename(new)[:-6]
+            chosen |= with_users({name}, kopf) if kopf is None else {name}
             continue
         if new.endswith(".swift") and not new.startswith(TESTS):
             names = names_of(basis, old) if status != "A" else set()
@@ -250,6 +407,9 @@ def main():
                 chosen.update(hits)
             else:
                 lines.append(f"keine eigene Suite getroffen: {new}")
+    # A helper never runs by itself, and a file deleted but not staged is not
+    # there: neither may reach the list of suites.
+    chosen -= helpers_among(chosen)
     if whole:
         print("voll")
     if changed and all_documents:

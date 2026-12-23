@@ -75,9 +75,9 @@ struct CatalogBrowseCoverTests {
 
     @Test("a page leaves out a LibriVox reading without an archive copy, a Jamendo song without a picture and a title whose cover is absent; the rest stays in order")
     func browsingLeavesTitlesWithoutCover() throws {
-        AbsentCovers.dropSessionCopy()
-        defer { AbsentCovers.dropSessionCopy() }
-        let provider = FreeCatalogProvider.shared
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let provider = FreeCatalogProvider(ablage: Ablage(directory: folder.url))
         // A reading without an archive copy and a song without a picture.
         let reading = provider.remember(book: LibriVoxBook(
             id: "cover-\(UUID().uuidString)", title: "T", language: "English", totaltimesecs: 60, url_iarchive: nil,
@@ -88,8 +88,8 @@ struct CatalogBrowseCoverTests {
         let gone = try #require(provider.remember(popular: CatalogLoaderWitness.doc()))
         let kept = try #require(provider.remember(popular: CatalogLoaderWitness.doc()))
         let alsoKept = try #require(provider.remember(popular: CatalogLoaderWitness.doc()))
-        AbsentCovers.insert(try #require(provider.coverURL(forItemId: gone.id)))
-        let shown = Rule.browsable([reading, kept, song, gone, alsoKept], register: provider).map(\.id)
+        let absent = try #require(provider.coverURL(forItemId: gone.id))
+        let shown = Rule.browsable([reading, kept, song, gone, alsoKept], register: provider, isAbsent: { $0 == absent }).map(\.id)
         #expect(shown == [kept.id, alsoKept.id])
     }
 
@@ -98,30 +98,33 @@ struct CatalogBrowseCoverTests {
             try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
     }
 
-    @Test("Fence: every entry a browse builder makes passes the rule, the search and the tile never ask it", .needsTheSources)
-    func theBuildersFilter() throws {
-        let write = #/\.remember\(\s*(?:popular|gutenberg|book|track)\s*:/#
-        for path in ["Sources/ViewModels/CatalogShelfEntries.swift", "Sources/ViewModels/FreeCatalogLoader.swift",
-                     "Sources/ViewModels/ArchiveMusicLoader.swift", "Sources/ViewModels/JamendoLoader.swift",
-                     "Sources/ViewModels/CatalogSourceLoader.swift"] {
-            let lines = try Self.text(path).split(separator: "\n")
-            let writes = lines.filter { !$0.matches(of: write).isEmpty }
-            #expect(!writes.isEmpty, "\(path): the fence found no entry")
-            for line in writes {
-                #expect(line.contains("CatalogCoverRule.browsable("), "\(path): \(line.trimmingCharacters(in: .whitespaces))")
-            }
+    @Test("the door notes an absence it learned from the network at the first or the second asking, never an unanswered question")
+    func theDoorNotesAbsences() async throws {
+        let folder = try OwnFolder()
+        defer { folder.remove(); AbsentCovers.dropSessionCopy() }
+        /// The network's answers in order; the last one stays.
+        final class Net {
+            var answers: [Artwork.Fetched]
+            init(_ answers: [Artwork.Fetched]) { self.answers = answers }
+            func next() -> Artwork.Fetched { answers.count > 1 ? answers.removeFirst() : answers[0] }
         }
-        #expect(!(try Self.text("Sources/ViewModels/GlobalSearchModel.swift")).contains("browsable("), "the search keeps every title")
-        let tile = try Self.text("Sources/Views/FeedArtwork.swift")
-        #expect(!tile.contains("browsable(") && !tile.contains("AbsentCovers"), "a tile on screen stays where it is")
-    }
-
-    @Test("Fence: the door notes an absence it learned from the network, never an unanswered question", .needsTheSources)
-    func theDoorNotesAbsences() throws {
-        let text = try Self.text("Sources/Networking/Artwork.swift")
-        let notes = text.split(separator: "\n").filter { $0.contains("AbsentCovers.noteAbsent(url)") }
-        #expect(notes.count == 2, "both network answers of the verdict note an absence")
-        #expect(notes.allSatisfy { $0.contains("case .absent:") })
+        func notes(_ answers: [Artwork.Fetched]) async throws -> Bool {
+            let url = URL(string: "https://archive.org/services/img/door-\(UUID().uuidString)")!
+            let net = Net(answers)
+            let answer: @Sendable (URL) -> Artwork.Fetched = { _ in MainActor.assumeIsolated { net.next() } }
+            _ = await Artwork.$testTiers.withValue(ImageCache(root: folder.url)) {
+                await Artwork.$testRetryPause.withValue(0) {
+                    await Artwork.$testAnswer.withValue(answer) { await Artwork.verdict(for: url) }
+                }
+            }
+            return AbsentCovers.contains(url)
+        }
+        let first = try await notes([.absent])
+        let second = try await notes([.unanswered, .absent])
+        let never = try await notes([.unanswered])
+        #expect(first, "an absence at the first asking was not noted")
+        #expect(second, "an absence at the second asking was not noted")
+        #expect(!never, "an unanswered question left a title out of browsing for 30 days")
     }
 }
 #endif

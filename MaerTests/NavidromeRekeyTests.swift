@@ -13,23 +13,18 @@ import Foundation
 /// after the last holding, a second run writes nothing.
 @MainActor
 struct NavidromeRekeyTests {
-    static let old = NavidromeDoorTests.old
-    static let new = NavidromeDoorTests.new
     static let map: (String) -> String = { SubsonicProvider.canonicalItemId($0, canonical: true) }
 
     // MARK: - The rule
 
     /// Where an old and a new key land on one, one rule decides for every
     /// family: the key already in the new form, else the smaller key.
-    @Test("the collision rule exists once: the new key wins, otherwise the smaller", .needsTheSources)
-    func theCollisionRuleStandsOnce() throws {
+    @Test("the collision rule: the new key wins, otherwise the smaller")
+    func theCollisionRuleStandsOnce() {
         #expect(NavidromeRekey.prefers("new", over: "old", newKey: "new"))
         #expect(!NavidromeRekey.prefers("old", over: "new", newKey: "new"))
         #expect(NavidromeRekey.prefers("a", over: "b", newKey: "n"), "neither is new: the smaller key")
         #expect(!NavidromeRekey.prefers("b", over: "a", newKey: "n"))
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/NavidromeRekey.swift"), encoding: .utf8))
-        #expect(code.components(separatedBy: "native != heldNative").count - 1 == 1, "the collision rule is written twice")
     }
 
     /// The stats step of the pass: this device's seconds of a title under
@@ -130,18 +125,6 @@ struct NavidromeRekeyTests {
     /// turns into the same 128 bits in base 62. No exception per kind.
     static let hexAlbum = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
 
-    static func detail(_ id: String, songs: [String]) -> LibraryItemDetail {
-        LibraryItemDetail(
-            id: id,
-            media: LibraryItemMedia(
-                metadata: LibraryItemMetadata(title: "Album", authorName: nil, narratorName: nil,
-                                              seriesName: nil, genres: nil, publishedYear: nil, description: nil),
-                duration: 300, chapters: nil,
-                tracks: songs.enumerated().map { ABSAudioTrack(index: $0.offset, startOffset: nil, duration: 100,
-                                                               contentUrl: $0.element, metadata: nil) }),
-            userMediaProgress: nil)
-    }
-
     @Test("the rule: a download names its titles in the new form, even where the album stays; an audiobook keeps its tracks")
     func theDownloadDetailRule() {
         let hexAlbum = "sub:album:\(Self.hexAlbum)"
@@ -164,25 +147,6 @@ struct NavidromeRekeyTests {
                 "a book's track is a path of its server, never a song id")
         let jellyfin = Self.detail("jf:album:x", songs: [Self.old])
         #expect(NavidromeRekey.downloadDetail(jellyfin, id: "jf:album:x", holder: "jf:album:x", Self.map) == jellyfin)
-    }
-
-    /// Finished downloads: a folder with one file per track and the mark
-    /// in the rows of the database beside it.
-    static func plant(_ items: [(id: String, songs: [String])], in directory: URL) async throws {
-        let downloads = directory.appendingPathComponent("Downloads", isDirectory: true)
-        var marks: [String: LibraryItemDetail] = [:]
-        for (id, songs) in items {
-            let folder = downloads.appendingPathComponent(id, isDirectory: true)
-            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-            for index in songs.indices {
-                // An MPEG frame header: the track map takes only what sniffs as audio.
-                try Data([0xFF, 0xFB] + [UInt8](repeating: 0, count: 10)).write(to: folder.appendingPathComponent("\(index).mp3"))
-            }
-            marks[id] = Self.detail(id, songs: songs)
-        }
-        let database = MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path)
-        let rows = try await KeyedRowStore<LibraryItemDetail>(connection: try database.connection(), table: .downloadMeta)
-        _ = try await rows.replaceAll(marks)
     }
 
     @Test("a remaining album finds its songs after the move in the same process, without a restart")
@@ -470,18 +434,13 @@ struct NavidromeRekeyTests {
         func refresh(by caller: String) async {}
     }
 
-    @Test("calm with an old device for the Mär playlists: no write for the old form, a removal does not come back")
+    @Test("calm with an old device for the Mär playlists: no write for the old form, a removal does not come back", .ownStores)
     func playlistsQuietBesideAnOldDevice() throws {
         let directory = FileManager.default.temporaryDirectory
             .appendingPathComponent("rekey-playlists-\(UUID().uuidString)", isDirectory: true)
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         defer { try? FileManager.default.removeItem(at: directory) }
-        let was = UserDefaults.standard.object(forKey: AppStorageKeys.podcastICloudSync)
-        UserDefaults.standard.set(true, forKey: AppStorageKeys.podcastICloudSync)
-        defer {
-            if let was { UserDefaults.standard.set(was, forKey: AppStorageKeys.podcastICloudSync) }
-            else { UserDefaults.standard.removeObject(forKey: AppStorageKeys.podcastICloudSync) }
-        }
+        AppStorageKeys.store.set(true, forKey: AppStorageKeys.podcastICloudSync)
         func store(_ name: String) throws -> MaerPlaylists {
             let folder = directory.appendingPathComponent(name, isDirectory: true)
             try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -515,6 +474,13 @@ struct NavidromeRekeyTests {
         for _ in 0..<3 { old.reconcile(); moved.reconcile() }
         #expect(carrier.stores == settled, "after one answer each, nobody writes")
         #expect(movedStore.playlist(id: list.id)?.itemIds == ["rss:f:e"], "the removal holds on the moved device")
+
+        // A list the moved device still holds in the old form moves by itself.
+        let own = movedStore.create(name: "Zuhause")
+        _ = movedStore.add(itemId: oldId, to: own.id)
+        moved.reconcile()
+        #expect(movedStore.playlist(id: own.id)?.itemIds == [newId], "a round leaves the own lists in the old form")
+        #expect(carrier.snapshot.lists[own.id]?.itemIds == [newId], "the old form went out")
         withExtendedLifetime((old, moved)) {}
     }
 
@@ -668,7 +634,8 @@ struct NavidromeRekeyTests {
     /// this device to drop), a list that stayed on the disk is "not now".
     @Test("the song list: without an address not possible here, a remaining list not now, a removed one done")
     func theSongListAnswersBothWays() async throws {
-        let provider = SubsonicProvider.shared
+        let client = try #require(SubsonicClient(serverURL: "https://songlist-witness.example/rest", username: "hoerer", password: "geheim-42"))
+        let provider = SubsonicProvider(client: client)
         let none = await provider.forgetSongCatalog(at: nil, removing: { _ in Issue.record("removed without an address") })
         #expect(none == .noAddress)
         #expect(SubsonicProvider.songListOutcome(none) == .notHere(reason: "no server address"))
@@ -683,10 +650,8 @@ struct NavidromeRekeyTests {
 
     /// One reading of the typed address: a setting the client cannot take
     /// gives no server key and no list address either.
-    @Test("one reading of the server address: what the client does not accept also gives no server key and no list address")
+    @Test("one reading of the server address: what the client does not accept also gives no server key and no list address", .ownStores)
     func oneReadingOfTheServerAddress() {
-        let previous = AppStorageKeys.subsonicServerURLValue
-        defer { AppStorageKeys.subsonicServerURLValue = previous }
         for setting in ["//music.example/rest", "  "] {
             AppStorageKeys.subsonicServerURLValue = setting
             #expect(SubsonicClient(serverURL: setting, username: "hoerer", password: "geheim-42") == nil)
@@ -799,8 +764,9 @@ struct NavidromeRekeyTests {
         let release = ImageCache.shared.testHoldDisk(cover(album))
         let pass = Task { await NavidromeRekeyRun.runIfDue(by: "witness", server: server, applies: true,
                                                           defaults: defaults, steps: [step]) }
-        for _ in 0..<200 where renames.queued == 0 || !defaults.bool(forKey: marker) { await Task.yield() }
-        #expect(renames.queued == 1, "the precondition: the rename is queued")
+        await eventually("the precondition: the rename is queued") { renames.queued == 1 }
+        // The pass gets its turns; the held move keeps it from its marker.
+        for _ in 0..<200 { await Task.yield() }
         #expect(!defaults.bool(forKey: marker), "the marker fell before the queued rename landed")
         #expect(ImageCache.shared.testIsPersistent(cover(album)), "the precondition: the move is still held")
 
@@ -908,19 +874,48 @@ struct NavidromeRekeyTests {
     /// A folder held for a resume neither moves nor is cleared: a resume
     /// clears the phase before its download runs, the control stands
     /// throughout. Both ways ask the one question.
-    @Test("the guard of the aborted downloads asks the control as well", .needsTheSources)
-    func theRemnantGuardAsksTheControls() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"), encoding: .utf8))
-        func body(_ head: String, _ length: Int) throws -> String {
-            try #require(code.range(of: head).map { String(code[$0.upperBound...].prefix(length)) })
+    @Test("an aborted download held for a resume, paused or running keeps its folder, a free one beside it moves")
+    func theRemnantGuardAsksTheControls() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("rekey-held-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let downloads = directory.appendingPathComponent("Downloads", isDirectory: true)
+        let resuming = "sub:album:\(Self.hexAlbum)", paused = "sub:playlist:\(Self.old)"
+        let running = "sub:song:\(Self.old)", free = "sub:playlist:\(Self.hexAlbum)"
+        for id in [resuming, paused, running, free] {
+            try FileManager.default.createDirectory(at: downloads.appendingPathComponent(id, isDirectory: true), withIntermediateDirectories: true)
         }
-        let holds = try body("private func downloadHolds(", 200)
-        let rekey = try body("private func rekeyRemnants(", 1800)
-        let clear = try body("private func clearOldRemnants(", 1200)
-        #expect(holds.contains("phase[itemId] != nil || controls[itemId] != nil"), "the question leaves the control out")
-        #expect(rekey.contains("!downloadHolds(oldId)"), "a folder held for a resume can move")
-        #expect(clear.contains("active: downloadHolds(itemId)"), "a folder held for a resume can be cleared")
+        let manager = DownloadManager(documents: directory,
+                                      database: MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path))
+        await manager.ensureScanned()
+        manager._testHoldAsResuming(Self.detail(resuming, songs: [Self.old]))
+        manager._testHoldAsPaused(Self.detail(paused, songs: [Self.old]), provider: nil)
+        manager._testHoldAsDownloading(Self.detail(running, songs: [Self.old]), provider: nil)
+        #expect(manager.rekey(Self.map)?.changed == 1, "not exactly the free folder moved")
+        for id in [resuming, paused, running] {
+            #expect(FileManager.default.fileExists(atPath: downloads.appendingPathComponent(id).path), "\(id) moved away from its resume")
+        }
+        #expect(!FileManager.default.fileExists(atPath: downloads.appendingPathComponent(free).path))
+    }
+
+    @Test("the move and the deletion of many measure the sizes once")
+    func manyMovesMeasureOnce() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("rekey-many-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let ids = ["sub:album:\(Self.hexAlbum)", "sub:playlist:\(Self.old)", "sub:song:\(Self.old)"]
+        try await Self.plant(ids.map { ($0, [Self.old]) }, in: directory)
+        let manager = DownloadManager(documents: directory,
+                                      database: MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path))
+        await manager.ensureScanned()
+        #expect(manager.downloadedItemIds == Set(ids), "the precondition: three downloads")
+        var measured = manager.sizeMeasurements
+        #expect(manager.rekey(Self.map)?.changed == 3)
+        #expect(manager.sizeMeasurements == measured + 1, "the move measures per download")
+        measured = manager.sizeMeasurements
+        manager.deleteDownloads(manager.downloadedItemIds)
+        #expect(manager.downloadedItemIds.isEmpty)
+        #expect(manager.sizeMeasurements == measured + 1, "the deletion measures per download")
     }
 
     /// A pass over many downloads writes the marks and the kinds and
@@ -942,25 +937,6 @@ struct NavidromeRekeyTests {
     }
 
     // MARK: - Unread stores
-
-    /// A database file whose named tables carry no `key` and `payload`
-    /// columns: the start read of each fails as a whole, as a read error
-    /// does, and the file holds a row, so it is no fresh install.
-    static func unreadableDatabase(_ tables: [String], at path: String) async throws -> MaerDatabase {
-        let database = MaerDatabase(path: path)
-        let connection = try database.connection()
-        for table in tables { try await connection.execute("CREATE TABLE \(table) (other TEXT)") }
-        try await connection.execute("INSERT INTO \(tables[0]) (other) VALUES ('x')")
-        _ = try await connection.checkpoint()
-        return database
-    }
-
-    static func temporaryDirectory(_ name: String) throws -> URL {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("\(name)-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        return directory
-    }
 
     /// A store whose start could not read its rows holds in memory only what
     /// this run added; the rows may hold old ids. The step answers nil, so
@@ -1097,35 +1073,15 @@ struct NavidromeRekeyTests {
         await stats.awaitPendingWrites()
     }
 
-    /// Which stores the pass names, held in the sources: a store that keeps
-    /// `sub:` ids and is left out would keep the old key silently.
-    @Test("the seam: the steps of the run and the trigger in maintenance", .needsTheSources)
-    func theSeam() throws {
-        let run = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/NavidromeRekeyRun.swift"), encoding: .utf8))
-        for name in ["queue", "context", "stands", "stats", "pending", "choices", "playlists", "downloads"] {
-            #expect(run.contains("Step(name: \"\(name)\""), "the pass leaves out \(name)")
-        }
-        // Every store with rows says whether its start missed some, so the
-        // line of its step names the rows that keep their old ids.
-        for name in ["queue", "context", "stats", "pending", "playlists", "downloads"] {
-            #expect(run.contains("Step(name: \"\(name)\", missedRows: {"), "\(name) does not say which rows it missed")
-        }
-        #expect(run.contains("SubsonicProvider.songListRekeyStep,"), "the pass leaves out the kept song list")
-        #expect(run.contains("await downloads.ensureScanned()"), "before the scan, no download is known yet")
-        #expect(run.contains("downloadsStep(),") && run.contains("= { SubsonicProvider.canRenameCovers }")
-                    && run.contains("guard canRename() || !downloads.wouldMove(map) else { return nil }"),
-                "the pass's downloads step asks whether the covers can follow")
-        let playlists = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/MaerPlaylistCloudSync.swift"), encoding: .utf8))
-        #expect(playlists.contains("playlists.rekey(map)"), "the runner moves its own lists before it reads the carrier")
-        #expect(run.contains("defaults.set(true, forKey: marker)"))
-        let stats = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/ListeningStats.swift"), encoding: .utf8))
-        #expect(stats.contains("ownData.secondsPerItem = NavidromeRekey.summed(ownData.secondsPerItem, map)"))
-        let housekeeping = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/AppHousekeeping.swift"), encoding: .utf8))
-        #expect(housekeeping.contains("NavidromeRekeyRun.runIfDue(by: \"maintenance\")"))
+    /// A store that keeps `sub:` ids and is left out would keep the old key
+    /// silently, so every one has its step; the kept song list
+    /// goes first, because the server refuses what it holds. That a step
+    /// names the rows its start missed, and who starts the pass, are held by
+    /// the fences `everyStepNamesItsMissedRows` and `everyDecisionIsAsked`.
+    @Test("the pass moves every store of the device, the kept song list first")
+    func theSeam() {
+        #expect(NavidromeRekeyRun.appSteps.map(\.name) == ["songlist", "queue", "context", "stands", "stats", "pending",
+                                                           "choices", "playlists", "stamps", "downloads"])
     }
 }
 #endif

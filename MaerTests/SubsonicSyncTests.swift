@@ -12,15 +12,8 @@ import Foundation
 /// The music sync core. A successful run records exactly one
 /// `.music` history entry (correct counters) and fires the `librarySynced`
 /// signal (the live Music tab reloads on it); a failed run records an error
-/// entry and stays silent.
-/// `.serialized`: every test here swaps `SubsonicProvider.shared.historyStore`
-/// for its own mock (with a `defer` reset). Run in parallel they race on that
-/// one singleton across suspension points (`await mapAlbums`), so an append
-/// can land in a NEIGHBOR test's mock. Seen as a real one-in-many failure of
-/// `successRecordsAndSignals` (entries.count == 0). Serializing the suite
-/// removes the shared-state race; the tests themselves are unchanged.
+/// entry and stays silent. Each case has a provider of its own.
 @MainActor
-@Suite(.serialized)
 struct SubsonicSyncTests {
     private final class MockHistoryStore: SyncHistoryStoring {
         var entries: [SyncHistoryEntry] = []
@@ -37,12 +30,16 @@ struct SubsonicSyncTests {
                       genre: nil, created: nil, musicBrainzId: nil, song: nil)
     }
 
-    @Test("success: one .music entry with album/song counters, signal fired")
-    func successRecordsAndSignals() async {
-        let provider = SubsonicProvider.shared
+    private func ownProvider(history: MockHistoryStore) throws -> SubsonicProvider {
+        let provider = SubsonicProvider(client: try #require(SubsonicClient(serverURL: "https://music.example", username: "hoerer", password: "geheim-42")))
+        provider.historyStore = history
+        return provider
+    }
+
+    @Test("success: one .music entry with album/song counters, signal fired", .ownStores)
+    func successRecordsAndSignals() async throws {
         let mock = MockHistoryStore()
-        provider.historyStore = mock
-        defer { provider.historyStore = SyncHistoryStore.shared }
+        let provider = try ownProvider(history: mock)
         var signals = 0
         let sub = provider.librarySynced.sink { signals += 1 }
         defer { sub.cancel() }
@@ -61,24 +58,22 @@ struct SubsonicSyncTests {
         #expect(entry?.counters.first { $0.key == .songsUpdated }?.value == 15)
     }
 
-    @Test("Y37 trap: isAvailable dispatches through `any AudioProvider`")
-    func availabilityDispatchesDynamically() {
-        let stored = AppStorageKeys.subsonicEnabledValue
-        defer { AppStorageKeys.subsonicEnabledValue = stored }
-        // With the source switched OFF the concrete implementation says false.
-        // Before isAvailable was a protocol REQUIREMENT, the existential bound
-        // statically to the extension default (true). This test pinned it.
+    /// Asked through the protocol: its default says every source is there.
+    @Test("a source that is switched off is not available, asked as any source", .ownStores)
+    func availabilityDispatchesDynamically() throws {
+        let provider: any AudioProvider = try ownProvider(history: MockHistoryStore())
+        AppStorageKeys.musicTabEnabledValue = true
+        AppStorageKeys.subsonicModes = SourceModes(servesMusic: true, servesAudiobooks: false)
+        AppStorageKeys.subsonicEnabledValue = true
+        #expect(provider.isAvailable, "the precondition: with a client and switched on it is there")
         AppStorageKeys.subsonicEnabledValue = false
-        let provider: any AudioProvider = SubsonicProvider.shared
         #expect(provider.isAvailable == false)
     }
 
-    @Test("failure: error entry recorded, no signal")
-    func failureRecordsErrorSilently() async {
-        let provider = SubsonicProvider.shared
+    @Test("failure: error entry recorded, no signal", .ownStores)
+    func failureRecordsErrorSilently() async throws {
         let mock = MockHistoryStore()
-        provider.historyStore = mock
-        defer { provider.historyStore = SyncHistoryStore.shared }
+        let provider = try ownProvider(history: mock)
         var signals = 0
         let sub = provider.librarySynced.sink { signals += 1 }
         defer { sub.cancel() }
@@ -106,7 +101,7 @@ struct SubsonicSyncTests {
     }
 
     // Bookmark continue-scope. Playlists AND albums, in every
-    // mode (the Booksonic-only album condition is gone); single songs never.
+    // mode; single songs never.
     @Test("continueScope: playlists and albums always, songs never (M1)")
     func continueScopeM1() {
         #expect(SubsonicProvider.continueScope(itemId: "sub:playlist:p1"))
@@ -147,19 +142,10 @@ struct SubsonicSyncTests {
     }
 
     // Booksonic negotiates the protocol version down.
-    @Test("Version negotiation persists per server: another server on the same host keeps its own")
+    @Test("Version negotiation persists per server: another server on the same host keeps its own", .ownStores)
     func versionNegotiation() throws {
-        // The HOST is unique per run. With a constant one the
-        // CFPrefs flush race bit: the defer-removal was not flushed at
-        // process end while the write was, so the NEXT run found the key
-        // already there. A per-run host makes the flush irrelevant. Same
-        // class as the real-store fence (a test must not describe the real store).
-        let host = "test-booksonic-\(UUID().uuidString).example"
-        let booksonic = SubsonicClient.serverKey(for: try #require(URL(string: "https://\(host):4533")))
-        let navidrome = SubsonicClient.serverKey(for: try #require(URL(string: "https://\(host)/music")))
-        defer {
-            for key in [booksonic, navidrome, host] { UserDefaults.standard.removeObject(forKey: "subsonicApiVersion.\(key)") }
-        }
+        let booksonic = SubsonicClient.serverKey(for: try #require(URL(string: "https://host.example:4533")))
+        let navidrome = SubsonicClient.serverKey(for: try #require(URL(string: "https://host.example/music")))
         #expect(SubsonicClient.negotiatedVersion(server: booksonic) == nil)
         SubsonicClient.persistNegotiated("1.15.0", server: booksonic)
         #expect(SubsonicClient.negotiatedVersion(server: booksonic) == "1.15.0")
@@ -167,10 +153,26 @@ struct SubsonicSyncTests {
                 "a server that answered 30 pinned every server on its host to the old version")
     }
 
-    @Test("the client keeps its version under its server key", .needsTheSources)
-    func theClientKeepsTheVersionPerServer() throws {
-        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/SubsonicClient.swift"))
-        #expect(!text.contains("host: baseURL.host"), "a way still keeps the version per host")
+    /// Two servers at one host and port: the one below `/old` refuses the
+    /// newer version with error 30.
+    @Test("a client goes down to the older version at the server that asks for it, and only there", .ownStores)
+    func theClientKeepsTheVersionPerServer() async throws {
+        let server = try await LoopbackServer.start { request in
+            if request.path.hasPrefix("/old/"), request.query("v") != "1.15.0" {
+                return .answer(.json(#"{"subsonic-response": {"status": "failed", "version": "1.15.0", "error": {"code": 30, "message": "newer client"}}}"#))
+            }
+            return .answer(.json(#"{"subsonic-response": {"status": "ok", "version": "1.16.1"}}"#))
+        }
+        defer { server.stop() }
+        func client(_ path: String) throws -> SubsonicClient {
+            try #require(SubsonicClient(serverURL: server.url(path).absoluteString, username: "hoerer", password: "geheim-42"))
+        }
+        try await client("/old").ping()
+        #expect(server.requests.map { $0.query("v") } == ["1.16.1", "1.15.0"], "error 30 is not asked again with the older version")
+        try await client("/old").ping()
+        #expect(server.requests.last?.query("v") == "1.15.0", "the version of the server is forgotten")
+        try await client("/new").ping()
+        #expect(server.requests.count == 4 && server.requests.last?.query("v") == "1.16.1", "the other server on the host is asked with the old version")
     }
 }
 #endif

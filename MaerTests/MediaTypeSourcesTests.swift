@@ -72,35 +72,16 @@ import Foundation
 /// subscriptions again, silently.
 struct PodcastSubscribeToServerTests {
 
-    private func suite() -> UserDefaults {
-        UserDefaults(suiteName: "subscribe-to-server-\(UUID().uuidString)")!
-    }
-
-    @Test("switched off stays switched off")
-    func offStaysOff() {
-        let d = suite()
-        // Nothing stored yet: the behaviour every session had so far.
-        #expect(d.object(forKey: AppStorageKeys.podcastSubscribeToServer) == nil)
-        #expect(AppStorageKeys.boolValue(AppStorageKeys.podcastSubscribeToServer) == true,
-                "der Startwert muss true bleiben — alles andere waere eine stille Aenderung")
-
-        d.set(false, forKey: AppStorageKeys.podcastSubscribeToServer)
-        // "Seite verlassen und wieder oeffnen" is exactly that: reading anew.
-        #expect(d.object(forKey: AppStorageKeys.podcastSubscribeToServer) as? Bool == false)
-        d.set(true, forKey: AppStorageKeys.podcastSubscribeToServer)
-        #expect(d.object(forKey: AppStorageKeys.podcastSubscribeToServer) as? Bool == true)
-    }
-
-    @Test("there is nothing to inherit, the value was never stored")
-    func noMigrationNeeded() {
-        // Checked instead of assumed: the key is new,
-        // a legacy stock cannot exist at all, and the default covers the
-        // unset case with the previous behaviour.
-        let d = suite()
-        #expect(d.object(forKey: AppStorageKeys.podcastSubscribeToServer) == nil)
-        #expect(AppStorageKeys.boolValue(AppStorageKeys.podcastSubscribeToServer) == true
-                || UserDefaults.standard.object(
-                    forKey: AppStorageKeys.podcastSubscribeToServer) != nil)
+    @Test("on without an entry; switched off it stays off for the next visit and after a restart", .ownStores)
+    func offStaysOff() throws {
+        let own = try #require(OwnStores.current)
+        let key = AppStorageKeys.podcastSubscribeToServer
+        #expect(AppStorageKeys.boolValue(key), "without an entry a subscription goes to the server")
+        for choice in [false, true] {
+            AppStorageKeys.set(choice, for: key)
+            #expect(AppStorageKeys.boolValue(key) == choice)
+            #expect(AppStorageKeys.boolValue(key, in: own.reopened) == choice, "the choice is gone after a restart")
+        }
     }
 }
 #endif

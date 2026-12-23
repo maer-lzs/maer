@@ -15,6 +15,7 @@ import Security
 /// account over, and the status line of the sync says the sentence until a
 /// way goes through.
 @MainActor
+@Suite(.ownStores)
 struct ServiceKeyPinHoldTests {
     /// The keychain refuses the add, as a locked device does.
     nonisolated private static let refuse: @Sendable (CFDictionary) -> OSStatus = { _ in errSecInteractionNotAllowed }
@@ -24,24 +25,11 @@ struct ServiceKeyPinHoldTests {
         URL(string: "https://\(UUID().uuidString.lowercased()).test")!
     }
 
-    private func source(_ path: String) throws -> String {
-        SyncContractFenceTests.stripped(try SourceTree.text(SourceTree.root.appendingPathComponent(path)))
-    }
-
-    /// A function's body from its signature to its end.
-    private func body(of signature: String, in text: String) throws -> Substring {
-        let start = try #require(text.range(of: signature), "no \(signature)")
-        let end = try #require(text[start.upperBound...].range(of: "\n    }\n"))
-        return text[start.upperBound..<end.lowerBound]
-    }
-
     // MARK: - The hold
 
     @Test("a hold the keychain refuses says false, and no key is held; so does an empty one and one without an account")
     func aRefusedHoldSaysSo() throws {
         let host = freshHost()
-        let account = try #require(ServiceKeyPin.account(for: host))
-        defer { KeychainStore.delete(forKey: account) }
         #expect(!ServiceKeyPin.hold("AAAA-BBBB", for: host, adding: Self.refuse))
         #expect(ServiceKeyPin.read(for: host) == .none, "nothing was held")
         #expect(ServiceKeyPin.failedStatus(for: host) == errSecInteractionNotAllowed, "the status is kept for the sentence")
@@ -51,37 +39,11 @@ struct ServiceKeyPinHoldTests {
         #expect(ServiceKeyPin.failedStatus(for: host) == nil)
     }
 
-    @Test("Fence: the hold reads the keychain's answer and says pinned only after a write", .needsTheSources)
-    func pinnedOnlyAfterAWrite() throws {
-        let hold = try body(of: "static func hold(", in: try source("Sources/Networking/ServiceKeyPin.swift"))
-        #expect(!hold.contains("_ = KeychainStore.save("), "the hold discards the keychain's answer")
-        let refused = try #require(hold.range(of: "return false"), "the hold never says false")
-        let pinned = try #require(hold.range(of: "service key pinned"))
-        #expect(refused.upperBound <= pinned.lowerBound, "pinned is said before the answer is read")
-    }
-
-    @Test("Fence: no caller discards what the hold says, and there are three", .needsTheSources)
-    func noCallerDiscardsTheHold() throws {
-        var calls: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            for line in text.components(separatedBy: "\n") where line.contains("ServiceKeyPin.hold(") {
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                calls.append(file.lastPathComponent)
-                #expect(!trimmed.hasPrefix("_ ="), "\(file.lastPathComponent) discards the hold: \(trimmed)")
-                #expect(!trimmed.hasPrefix("ServiceKeyPin.hold("), "\(file.lastPathComponent) discards the hold: \(trimmed)")
-            }
-        }
-        #expect(calls.sorted() == ["MaerSyncSignIn.swift", "MaerSyncSignIn.swift", "MaerSyncTunnel.swift"], "callers: \(calls.sorted())")
-    }
-
     // MARK: - The sign-in
 
     @Test("a sign-in whose key the keychain refuses stops at the meeting: no salt, no token, the status in its result")
     func theSignInStopsBeforeThePassword() async throws {
         let host = freshHost()
-        let account = try #require(ServiceKeyPin.account(for: host))
-        defer { KeychainStore.delete(forKey: account) }
         let transport = MaerSyncCarrierTests.FakeTransport()
         let outcome = await MaerSyncSignIn.perform(address: host.absoluteString, owner: "owner-a", password: "s",
                                                    device: "dev-a", transport: transport, pinAdding: Self.refuse)
@@ -95,8 +57,6 @@ struct ServiceKeyPinHoldTests {
     @Test("a change of password stops at the same meeting")
     func theChangeStopsToo() async throws {
         let host = freshHost()
-        let account = try #require(ServiceKeyPin.account(for: host))
-        defer { KeychainStore.delete(forKey: account) }
         let transport = MaerSyncCarrierTests.FakeTransport()
         let outcome = await MaerSyncSignIn.changePassword(address: host.absoluteString, owner: "owner-a",
                                                           current: "old-password-1", new: "new-password-22",
@@ -107,42 +67,39 @@ struct ServiceKeyPinHoldTests {
         #expect(transport.tokenRequests == 0)
     }
 
-    @Test("Fence: the meeting returns the result right after a hold that failed", .needsTheSources)
-    func theMeetingStops() throws {
-        let meet = try body(of: "private static func meet(", in: try source("Sources/Networking/MaerSyncSignIn.swift"))
-        let hold = try #require(meet.range(of: "ServiceKeyPin.hold("))
-        let stop = try #require(meet.range(of: "return .keyPinNotStored(status:"), "the meeting goes on after a failed hold")
-        let proceed = try #require(meet.range(of: "case .proceed"))
-        #expect(hold.upperBound <= stop.lowerBound && stop.upperBound <= proceed.lowerBound)
-    }
-
     // MARK: - The acceptance
 
     @Test("accepting a new key the keychain refuses says false and leaves the held key")
     func theAcceptanceSaysSo() throws {
         let host = freshHost()
-        let account = try #require(ServiceKeyPin.account(for: host))
-        defer { KeychainStore.delete(forKey: account) }
         #expect(ServiceKeyPin.hold("AAAA-BBBB", for: host))
         #expect(!MaerSyncSignIn.acceptKey("CCCC-DDDD", forAddress: host.absoluteString, pinAdding: Self.refuse))
         #expect(ServiceKeyPin.read(for: host).held == "AAAA-BBBB", "the held key stays")
+        #expect(!MaerSyncSignIn.acceptKey("CCCC-DDDD", forAddress: ""), "an acceptance without an address says it is held")
     }
 
-    @Test("Fence: the acceptance carries the account over only after a hold, and the page reads its answer", .needsTheSources)
+    /// The app's session reads this case's access; before the case ends it
+    /// reads again without one.
+    @Test("an acceptance the keychain refuses leaves the session as it is and has a status for the page's sentence")
     func theAcceptanceCarriesOnlyAfterAHold() throws {
-        let accept = try body(of: "static func acceptKey(", in: try source("Sources/Networking/MaerSyncSignIn.swift"))
-        let hold = try #require(accept.range(of: "ServiceKeyPin.hold("))
-        let stop = try #require(accept[hold.upperBound...].range(of: "return false"), "the acceptance goes on after a failed hold")
-        let carry = try #require(accept.range(of: "carryIdentity("))
-        let reload = try #require(accept.range(of: "reloadAccess()"))
-        #expect(hold.upperBound <= stop.lowerBound && stop.upperBound <= carry.lowerBound && stop.upperBound <= reload.lowerBound)
+        let session = MaerSyncCarriers.session
+        defer {
+            KeychainStore.delete(forKey: KeychainKey.maerSyncToken)
+            session.reloadAccess()
+        }
+        let base = try #require(URL(string: "https://sync.example.test"))
+        #expect(ServiceKeyPin.hold("AAAA-BBBB", for: base))
+        AppStorageKeys.maerSyncURLValue = base.absoluteString
+        AppStorageKeys.maerSyncOwnerValue = "probe"
+        AppStorageKeys.setMaerSyncToken("token-one")
+        session.reloadAccess()
+        try #require(session.access == MaerSyncAccess(baseURL: base, token: "token-one"), "the precondition: the session is signed in")
 
-        let page = try source("Sources/Views/MaerSyncSettingsView.swift")
-        #expect(!page.contains("_ = MaerSyncSignIn.acceptKey("), "the page discards the acceptance")
-        #expect(page.contains("ErrorSentence.keyNotStored(status:"), "the page does not say the sentence")
-        #expect(page.contains("case .keyPinNotStored(let status):"), "the sign-in result has no sentence")
-        #expect(page.contains("ErrorSentence.keyNotStoredAtSignIn(status:"), "the sign-in does not say its sentence")
-        #expect(page.contains("case .keyNotStored(let status):"), "the status line has no sentence")
+        // A session that read its access again would now hold the second one.
+        AppStorageKeys.setMaerSyncToken("token-two")
+        #expect(!MaerSyncSignIn.acceptKey("CCCC-DDDD", forAddress: base.absoluteString, pinAdding: Self.refuse))
+        #expect(session.access == MaerSyncAccess(baseURL: base, token: "token-one"), "a key nobody holds let the session go on")
+        #expect(MaerSyncSignIn.keyNotStoredStatus(forAddress: base.absoluteString) == errSecInteractionNotAllowed)
     }
 
     // MARK: - The tunnel
@@ -150,8 +107,6 @@ struct ServiceKeyPinHoldTests {
     @Test("a handshake whose first key the keychain refuses throws with the status and opens nothing")
     func theHandshakeDoesNotOpen() async throws {
         let base = freshHost()
-        let account = try #require(ServiceKeyPin.account(for: base))
-        defer { KeychainStore.delete(forKey: account) }
         let service = MaerSyncTunnelTests.FakeService()
         let tunnel = MaerSyncTunnel(base: base, wire: { request in try await service.answer(request) },
                                     pinAdding: Self.refuse)
@@ -165,12 +120,10 @@ struct ServiceKeyPinHoldTests {
     @Test("guard: a first key the keychain takes opens as before, and a held key goes on without a hold")
     func aHeldKeyOpens() async throws {
         let base = freshHost()
-        let account = try #require(ServiceKeyPin.account(for: base))
-        defer { KeychainStore.delete(forKey: account) }
         let service = MaerSyncTunnelTests.FakeService()
         await service.set { _, _, _ in (200, ["ETag": "1"], Data()) }
         let adds = Counter()
-        let counting: @Sendable (CFDictionary) -> OSStatus = { item in adds.bump(); return SecItemAdd(item, nil) }
+        let counting: @Sendable (CFDictionary) -> OSStatus = { item in adds.bump(); return KeychainCalls.current.add(item) }
         let first = MaerSyncTunnel(base: base, wire: { request in try await service.answer(request) }, pinAdding: counting)
         _ = try await first.exchange(method: "GET", target: "/v1/doc/stands", headers: [:], body: Data())
         #expect(ServiceKeyPin.read(for: base).held == (await service.fingerprint), "the first meeting held the key")
@@ -240,14 +193,12 @@ struct ServiceKeyPinHoldTests {
         #expect(session.keyNotStored == nil, "the line ends when a way goes through")
     }
 
-    /// A session over the fake transport at one address, and the pin's
-    /// keychain record of that address cleared afterwards.
+    /// A session over the fake transport at one address.
     private func pinnedSession(_ body: (MaerSyncSession, MaerSyncStandCarrier, MaerSyncCarrierTests.FakeTransport, URL) async -> Void) async {
         let name = "maer-sync-\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: name)!
         defer { defaults.removePersistentDomain(forName: name) }
         let base = URL(string: "https://pin-\(UUID().uuidString).example.test")!
-        defer { if let account = ServiceKeyPin.account(for: base) { KeychainStore.delete(forKey: account) } }
         let transport = MaerSyncCarrierTests.FakeTransport()
         let access = MaerSyncAccess(baseURL: base, token: "a-token")
         let session = MaerSyncSession(transport: transport, announcer: MaerSyncCarrierTests.FakeAnnouncer(),

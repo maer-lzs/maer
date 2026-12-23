@@ -26,29 +26,6 @@ struct OneSharedPlaceDTests {
             .reduce(0) { $0 + $1.components(separatedBy: needle).count - 1 }
     }
 
-    @Test("a Jellyfin request signs in again in one place", .needsTheSources)
-    func oneJellyfinRequest() throws {
-        #expect(try Self.count("for attempt in 0..<2", in: "Sources/Networking/JellyfinClient.swift") == 1)
-    }
-
-    @Test("the Audiobookshelf client builds each of its three pairs once", .needsTheSources)
-    func oneClientPair() throws {
-        let path = "Sources/Networking/APIClient.swift"
-        #expect(try Self.count("fraction = c / d", in: path) == 0)
-        #expect(try Self.count("catch APIError.decoding", in: path) == 1)
-        #expect(try Self.count("if let mediaTokenItem { items.append(mediaTokenItem) }", in: path) == 1)
-    }
-
-    @Test("album favourites are read and set in one place", .needsTheSources)
-    func oneAlbumFavourites() {
-        #expect(Self.count("albums not read, asked again next time", under: "Providers") == 1)
-    }
-
-    @Test("the radio core is resolved in one place", .needsTheSources)
-    func oneRadioCore() {
-        #expect(Self.count("RadioCoreResolve.lookupQueries(", under: "Views") == 0)
-    }
-
     @Test("a Jellyfin address carries a query only when there is one")
     func theJellyfinAddress() throws {
         let base = try #require(URL(string: "https://h/"))
@@ -87,11 +64,17 @@ struct OneSharedPlaceDTests {
         }
         #expect(resolution.stations.isEmpty)
         #expect(!asked.isEmpty && asked.count <= 3)
-    }
 
-    @Test("the newest stand across bridge ids is found in one place", .needsTheSources)
-    func oneNewestStand() {
-        #expect(Self.count("bestTs = arr[1]", under: "Sources") == 0)
+        // The first form fails, the second one finds the name.
+        let station = RadioStation(id: "radio:rb:1", name: "89.0 RTL", streamURL: "https://radio.example/stream")
+        var forms = 0
+        let found = await RadioCoreResolve.resolveWithLookups(core: ["89.0 RTL"], pool: [], countryCode: nil) { _ in
+            forms += 1
+            guard forms > 1 else { throw URLError(.timedOut) }
+            return [station]
+        }
+        #expect(found.stations.map(\.id) == [station.id], "the failed form ended the lookup")
+        #expect(forms == 2)
     }
 }
 #endif

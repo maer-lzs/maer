@@ -5,6 +5,7 @@
 
 #if canImport(Testing)
 import Foundation
+import SwiftUI
 import Testing
 @testable import Maer
 
@@ -71,24 +72,30 @@ struct MusopenOrderTests {
                             "Symphony No. 40", "A Midsummer Night's Dream", "1st violin B 02", "Viola B 02"])
     }
 
-    @Test("the page shows its recordings in that order and reads every answer when it opens", .needsTheSources)
+    @Test("the page shows what it read in that order, in whatever order the answers came") @MainActor
     func pageOrders() throws {
-        let page = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/Music/MusopenViews.swift"), encoding: .utf8))
-        #expect(page.contains("MusopenOrder.ordered(items, title: { $0.title }, composer: { $0.author })"))
-        // The reading of every answer has its witness at the run
-        // (`MusopenPageReadingTests`); the page reads through the loader,
-        // which reads it within its limit and notes the catalog as read.
-        #expect(page.contains("MusopenLoader.readAll(reading"), "the page reads on only while scrolling")
+        func item(_ id: String, _ title: String, _ composer: String?) -> Maer.LibraryItem {
+            Maer.LibraryItem(id: MusopenCatalog.prefix + id, media: LibraryItemMedia(
+                metadata: LibraryItemMetadata(title: title, authorName: composer, narratorName: nil, seriesName: nil, genres: nil,
+                                              publishedYear: nil, description: nil), duration: 1, chapters: nil, tracks: nil), addedAt: nil)
+        }
+        var reading = MusopenPageReading()
+        reading.items = [item("1", "1st violin B 02", "Mozart"), item("2", "Symphony No. 40", "Mozart"),
+                         item("3", "Ballade No. 3", "Frédéric Chopin"), item("4", "Ballade No. 1", "Chopin")]
+        #expect(reading.ordered.map(\.title) == ["Ballade No. 1", "Ballade No. 3", "Symphony No. 40", "1st violin B 02"])
     }
 
-    @Test("the map of the areas names Musopen among what needs no account, in both languages", .needsTheSources)
+    @Test("the map of the areas names Musopen among what needs no account, in every language") @MainActor
     func theMapNamesMusopen() throws {
-        let card = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/SourceMapCard.swift"), encoding: .utf8))
-        #expect(card.contains("Text(\"No account needed: LibriVox, radio plays, netlabels, old records, Musopen\")"))
-        let catalog = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"), encoding: .utf8)
-        #expect(catalog.contains("\"value\" : \"Ohne Konto: LibriVox, Hörspiele, Netlabels, alte Schallplatten, Musopen\""))
+        let key = "No account needed: LibriVox, radio plays, netlabels, old records, Musopen"
+        #expect(SourceMapCard.stateLine(.freeCatalogs, facts: SourceMapFacts()) 
+                == Text("No account needed: LibriVox, radio plays, netlabels, old records, Musopen"))
+        for language in ["de", "es", "fr", "it"] {
+            let bundle = try #require(Bundle.main.path(forResource: language, ofType: "lproj").flatMap(Bundle.init(path:)), "\(language)")
+            let line = bundle.localizedString(forKey: key, value: nil, table: nil)
+            #expect(line != key, "\(language) has no line")
+            for source in ["LibriVox", "Musopen"] { #expect(line.contains(source), "\(language) names no \(source): \(line)") }
+        }
     }
 }
 #endif

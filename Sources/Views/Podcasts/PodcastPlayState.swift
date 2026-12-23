@@ -50,10 +50,11 @@ final class PodcastProgressStore: ObservableObject {
     /// State directly from guid + duration. Without building a `LibraryItem`
     /// (so the podcast sections compute over thousands of episodes without overhead).
     /// `tail` nil is the person's own; 0 asks for the true end.
-    func state(guid: String, duration: Double, tail: Double? = nil) -> EpisodePlayState {
-        let stored = ListeningStore.backup(guid)
+    func state(guid: String, duration: Double, tail: Double? = nil,
+               defaults: UserDefaults = AppStorageKeys.store) -> EpisodePlayState {
+        let stored = ListeningStore.backup(guid, in: defaults)
         return ProgressMark.state(stored: stored, currentDuration: duration,
-                                  tail: tail ?? PlayedTail.seconds(forItemId: guid))
+                                  tail: tail ?? PlayedTail.seconds(forItemId: guid, defaults: defaults))
     }
 
     /// "Played" writes the position to the end; "unplayed" writes a `[0, now]`
@@ -64,7 +65,7 @@ final class PodcastProgressStore: ObservableObject {
     /// elsewhere does not read it straight back (a read right after a write
     /// is the expensive one on a large defaults domain).
     @discardableResult
-    func setPlayed(_ item: LibraryItem, _ played: Bool) -> [Double] {
+    func setPlayed(_ item: LibraryItem, _ played: Bool, defaults: UserDefaults = AppStorageKeys.store) -> [Double] {
         let nowMs = Date().timeIntervalSince1970 * 1000
         let entry: [Double]
         if played {
@@ -87,7 +88,7 @@ final class PodcastProgressStore: ObservableObject {
             // writer its line-window predecessor had missed.
             entry = ProgressMark.entry(position: 0, duration: 0, nowMs: nowMs)
         }
-        ListeningStore.store(item.id, entry: entry, epoch: nil)
+        ListeningStore.store(item.id, entry: entry, epoch: nil, in: defaults)
         changeToken += 1
         objectWillChange.send()
         ListeningRevision.shared.bump("podcast mark")
@@ -108,26 +109,27 @@ final class PodcastProgressStore: ObservableObject {
 /// local+iCloud (after `PodcastCloudSync.reconcile`); for `abspod:` also include
 /// the ABS server state. The newer timestamp wins.
 @MainActor
-func podcastPlayState(for item: LibraryItem, tail: Double? = nil) -> EpisodePlayState {
+func podcastPlayState(for item: LibraryItem, tail: Double? = nil, server: ABSPodcastProvider = .shared,
+                      defaults: UserDefaults = AppStorageKeys.store) -> EpisodePlayState {
     let duration = item.media?.duration ?? 0
     // Equivalent ids of both sources (self + bridge via the feed guid) so the
     // imported rss: history is visible on the ABS copy too.
-    let ids = ABSPodcastProvider.shared.equivalentIds(item.id)
+    let ids = server.equivalentIds(item.id)
 
     // Newest local state across all bridge ids.
-    let newest = ProgressMark.newestStand(among: ids) { ListeningStore.backup($0) }
+    let newest = ProgressMark.newestStand(among: ids) { ListeningStore.backup($0, in: defaults) }
     let bestGuid = newest?.id
     let bestTs = newest?.at ?? -1
 
     // Include the server state of the abspod: copy (newer timestamp wins).
     if let absId = ids.first(where: ItemNamespace.isABSPodcast) {
-        let absTs = ABSPodcastProvider.shared.episodeProgress[absId]?.lastUpdate ?? -1
+        let absTs = server.episodeProgress[absId]?.lastUpdate ?? -1
         if absTs > bestTs {
-            return ABSPodcastProvider.shared.state(forEpisodeId: absId, duration: duration, tail: tail)
+            return server.state(forEpisodeId: absId, duration: duration, tail: tail)
         }
     }
     guard let bestGuid else { return .unplayed }
-    return PodcastProgressStore.shared.state(guid: bestGuid, duration: duration, tail: tail)
+    return PodcastProgressStore.shared.state(guid: bestGuid, duration: duration, tail: tail, defaults: defaults)
 }
 
 /// Does a deliberate Play on this episode start from the beginning? Only at

@@ -98,20 +98,21 @@ enum PodcastImport {
     /// Reads AntennaPod's exported database read-only and hands the three
     /// tables to the pure decoder. nil when the file is no SQLite database
     /// or lacks the feed table; a missing optional column reads as absent
-    /// rather than aborting.
-    nonisolated static func readAntennaPodDatabase(at url: URL) -> ForeignLibrary? {
+    /// rather than aborting. Every way out without a library says why to `say`.
+    nonisolated static func readAntennaPodDatabase(
+        at url: URL, say: (String) -> Void = { Logger.rss.error("\($0, privacy: .public)") }) -> ForeignLibrary? {
         var db: OpaquePointer?
         let uri = url.absoluteString + "?immutable=1"
         guard sqlite3_open_v2(uri, &db, SQLITE_OPEN_READONLY | SQLITE_OPEN_URI, nil) == SQLITE_OK, let db else {
             let code = db.map { sqlite3_errcode($0) } ?? -1
             if let db { sqlite3_close(db) }
-            Logger.rss.error("ANTENNAPOD import: the file does not open as a database, code \(code)")
+            say("ANTENNAPOD import: the file does not open as a database, code \(code)")
             return nil
         }
         defer { sqlite3_close(db) }
         let feedCols = columns(db, table: "Feeds")
         guard feedCols.contains("download_url") else {
-            Logger.rss.error("ANTENNAPOD import: no table Feeds with download_url, not an AntennaPod export")
+            say("ANTENNAPOD import: no table Feeds with download_url, not an AntennaPod export")
             return nil
         }
         let itemCols = columns(db, table: "FeedItems")
@@ -120,7 +121,7 @@ enum PodcastImport {
         func int(_ s: String?) -> Int64 { AntennaPodDatabase.integer(s) }
         var feeds: [AntennaPodDatabase.Feed] = []
         let stateSelect = feedCols.contains("state") ? "state" : "NULL"
-        guard let feedRows = readAll(db, "SELECT id, title, download_url, \(stateSelect) FROM Feeds", table: "Feeds") else {
+        guard let feedRows = readAll(db, "SELECT id, title, download_url, \(stateSelect) FROM Feeds", table: "Feeds", say: say) else {
             return nil
         }
         for row in feedRows {
@@ -130,7 +131,7 @@ enum PodcastImport {
         var items: [AntennaPodDatabase.Item] = []
         if itemCols.contains("feed") {
             let identifier = itemCols.contains("item_identifier") ? "item_identifier" : "NULL"
-            guard let itemRows = readAll(db, "SELECT id, feed, title, \(identifier), link, read FROM FeedItems", table: "FeedItems") else {
+            guard let itemRows = readAll(db, "SELECT id, feed, title, \(identifier), link, read FROM FeedItems", table: "FeedItems", say: say) else {
                 return nil
             }
             for row in itemRows {
@@ -142,7 +143,7 @@ enum PodcastImport {
         if mediaCols.contains("feeditem") {
             let lastPlayed = mediaCols.contains("last_played_time") ? "last_played_time" : "0"
             let completion = mediaCols.contains("playback_completion_date") ? "playback_completion_date" : "0"
-            guard let mediaRows = readAll(db, "SELECT feeditem, duration, position, \(lastPlayed), \(completion), download_url FROM FeedMedia", table: "FeedMedia") else {
+            guard let mediaRows = readAll(db, "SELECT feeditem, duration, position, \(lastPlayed), \(completion), download_url FROM FeedMedia", table: "FeedMedia", say: say) else {
                 return nil
             }
             for row in mediaRows {
@@ -311,10 +312,11 @@ enum PodcastImport {
     /// Every row of a SELECT, or nil with a log line when the table cannot be
     /// read whole (it does not prepare, or a step fails before the end): the
     /// AntennaPod import takes a whole database or none, never a silent part.
-    private nonisolated static func readAll(_ db: OpaquePointer, _ sql: String, table: String) -> [[String?]]? {
+    private nonisolated static func readAll(_ db: OpaquePointer, _ sql: String, table: String,
+                                            say: (String) -> Void) -> [[String?]]? {
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
-            Logger.rss.error("ANTENNAPOD import: table \(table, privacy: .public) does not read, code \(sqlite3_errcode(db))")
+            say("ANTENNAPOD import: table \(table) does not read, code \(sqlite3_errcode(db))")
             return nil
         }
         defer { sqlite3_finalize(stmt) }
@@ -327,7 +329,7 @@ enum PodcastImport {
             step = sqlite3_step(stmt)
         }
         guard step == SQLITE_DONE else {
-            Logger.rss.error("ANTENNAPOD import: table \(table, privacy: .public) broke off after \(rows.count) rows, code \(step)")
+            say("ANTENNAPOD import: table \(table) broke off after \(rows.count) rows, code \(step)")
             return nil
         }
         return rows

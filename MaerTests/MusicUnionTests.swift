@@ -398,42 +398,7 @@ struct MusicUnionTests {
         #expect(quiet.errorText == nil, "ohne Ausfall kein Satz")
     }
 
-    @Test("start asks the kind of a music key at its server", .needsTheSources)
-    func homeAsksTheKindAtTheKeysServer() throws {
-        let text = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/HomeView.swift"),
-                              encoding: .utf8)
-        let lines = Self.code(text).split(separator: "\n").filter { $0.contains(".kind(of:") }
-        #expect(lines.contains { $0.contains("let kind = AppSession.shared.musicProvider(for: key).kind(of: key)") },
-                "der Zaun findet die Stelle, die die angefangene Musik sortiert: \(lines)")
-        #expect(lines.allSatisfy { $0.contains("musicProvider(for:") }, "eine Stelle fragt das Geraet: \(lines)")
-        // And there is one such place, not more: a second asking line would
-        // pass the two checks above without being counted.
-        #expect(lines.count == 1, "the kind is asked in \(lines.count) places")
-    }
-
-    @Test("portraits lie under the identifier with source, never under the raw number", .needsTheSources)
-    func portraitsAreKeyedByTheCarriedId() throws {
-        var calls: [String] = []
-        let root = SourceTree.root.appendingPathComponent("Sources")
-        for url in SourceTree.files(under: root) where url.pathExtension == "swift" {
-            let code = Self.code(try SourceTree.text(url))
-            // A CALL has a receiver; the declaration `func portraitURL(` has none.
-            for match in code.matches(of: try Regex(#"\.portraitURL\(\s*artistKey:\s*([^,]+),"#)) {
-                calls.append(String(match.output[1].substring ?? ""))
-            }
-        }
-        #expect(!calls.isEmpty, "der Zaun hat den Rufer gefunden")
-        #expect(calls.allSatisfy { $0.hasSuffix(".itemId") }, "ein Portraet unter anderer Kennung: \(calls)")
-    }
-
     // MARK: The fence: no raw-number question to the device question
-
-    /// Questions that carry only a server's raw number. The union cannot
-    /// route them, so they must reach a provider through the door per item.
-    nonisolated static let rawQuestions = ["artistAlbums", "artistInfo", "topSongs", "artist(forId",
-                                           "coverURL(coverArtId", "itemId(playlistId", "itemId(songId",
-                                           "itemId(artistId", "streamURL(forContentPath", "lyrics(songId",
-                                           "fetchLibraryItems(libraryId", "fetchLibraryItemsPage"]
 
     /// Code without comments and string contents, whitespace around dots closed.
     nonisolated static func code(_ text: String) -> String {
@@ -442,49 +407,6 @@ struct MusicUnionTests {
             return noComment.replacingOccurrences(of: #""[^"]*""#, with: "\"\"", options: .regularExpression)
         }.joined(separator: "\n")
             .replacingOccurrences(of: #"\s*\.\s*"#, with: ".", options: .regularExpression)
-    }
-
-    /// Raw-number questions asked of `.musicProvider` (the device question,
-    /// not the door `musicProvider(for:)`), directly or through a binding.
-    nonisolated static func rawToDevice(in text: String) -> Int {
-        let code = Self.code(text)
-        let device = #"\.musicProvider(?![A-Za-z0-9_(])"#
-        var receivers = [device]
-        let binding = try! Regex(#"let\s+([A-Za-z_][A-Za-z0-9_]*)\s*=\s*[A-Za-z0-9_.]*"# + device)
-        for match in code.matches(of: binding) {
-            if let name = match.output[1].substring { receivers.append(#"(?:^|[^A-Za-z0-9_.])"# + name) }
-        }
-        let questions = rawQuestions.map { NSRegularExpression.escapedPattern(for: $0) }.joined(separator: "|")
-        var count = 0
-        for receiver in receivers {
-            let pattern = try! Regex(receiver + #"\.(?:"# + questions + #")(?![A-Za-z0-9_])"#)
-            count += code.matches(of: pattern).count
-        }
-        return count
-    }
-
-    @Test("no question with a raw number to the device question, in all of Sources", .needsTheSources)
-    func noRawQuestionToTheDevice() throws {
-        let root = SourceTree.root.appendingPathComponent("Sources")
-        var read = 0
-        var found: [String] = []
-        for url in SourceTree.files(under: root) where url.pathExtension == "swift" {
-            read += 1
-            let count = Self.rawToDevice(in: try SourceTree.text(url))
-            if count > 0 { found.append("\(url.lastPathComponent): \(count)") }
-        }
-        #expect(read > 100, "der Zaun hat die Quellen gelesen")
-        #expect(found.isEmpty, "Frage mit roher Nummer an die Geraete-Frage: \(found)")
-        #expect(Self.rawToDevice(in: "_ = await AppSession.shared.musicProvider.artistInfo(artistId: a.id)") == 1)
-        #expect(Self.rawToDevice(in: "let music = AppSession.shared.musicProvider\nlet u = music.coverURL(coverArtId: c)") == 1,
-                "ueber eine Bindung")
-        #expect(Self.rawToDevice(in: "_ = AppSession.shared\n  .musicProvider\n  .lyrics(songId: s)") == 1, "ueber einen Umbruch")
-        #expect(Self.rawToDevice(in: "_ = await AppSession.shared.musicProvider(for: id).artistInfo(artistId: a.id)") == 0,
-                "die Tuer je Eintrag zaehlt nicht")
-        #expect(Self.rawToDevice(in: "// musicProvider.artistInfo(artistId: x)\n_ = \"musicProvider.topSongs(\"") == 0,
-                "Kommentar und Text zaehlen nicht")
-        #expect(Self.rawToDevice(in: "_ = try await AppSession.shared.musicProvider.allArtists()") == 0,
-                "eine Listen-Frage ist keine rohe")
     }
 
     @Test("with both sources the answer is the union")

@@ -51,18 +51,16 @@ struct SheetCornersTests {
         #expect(SheetCorners.opacity(dragProgress: 1) == 0)
     }
 
-    /// The fence: the player's ground draws the corners, and the overlay's
-    /// rest reveal is the one value the corners fade from, not a second literal.
-    @Test("the player ground draws the corners and the overlay rests on the shared reveal", .needsTheSources)
-    func playerUsesTheCorners() throws {
-        let views = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-            .appendingPathComponent("Sources/Views")
-        let player = try String(contentsOf: views.appendingPathComponent("PlayerView.swift"), encoding: .utf8)
-        let overlay = try String(contentsOf: views.appendingPathComponent("FullPlayerOverlay.swift"), encoding: .utf8)
-        #expect(player.contains("SheetCorners(radius: cornerRadius)"))
-        #expect(player.contains("SheetCorners.opacity(dragProgress: dragProgress)"))
-        #expect(overlay.contains("SheetCorners.restReveal + (1 - SheetCorners.restReveal)"))
-        #expect(!overlay.contains("0.15 + 0.85"))
+    /// The overlay hands this reveal to the ground: resting it shows the
+    /// corners filled, and a pull past the threshold reveals everything.
+    @Test("the sheet rests with filled corners and reveals all at the end of the pull")
+    func theRevealBeginsWhereTheCornersAreFull() {
+        #expect(SheetCorners.reveal(progress: 0) == SheetCorners.restReveal)
+        #expect(SheetCorners.opacity(dragProgress: SheetCorners.reveal(progress: 0)) == 1, "an open corner at rest")
+        #expect(SheetCorners.reveal(progress: 1) == 1)
+        #expect(SheetCorners.opacity(dragProgress: SheetCorners.reveal(progress: 1)) == 0)
+        let steps = stride(from: CGFloat(0), through: 1, by: 0.1).map { SheetCorners.reveal(progress: $0) }
+        #expect(steps == steps.sorted(), "the sheet comes back during a pull")
     }
 }
 #endif

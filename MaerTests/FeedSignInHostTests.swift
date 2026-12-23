@@ -71,7 +71,7 @@ struct FeedSignInHostTests {
             #expect(rss.streamAuthHeaders(forItemId: episode) == [:], "the form without an address hands out the sign-in")
             // The feed of this key is not subscribed: its address is not
             // known, so no address is its own.
-            #expect(rss.streamAuthHeaders(forItemId: episode, to: URL(fileURLWithPath: "/dev/null")) == [:])
+            #expect(rss.streamAuthHeaders(forItemId: episode, to: URL(fileURLWithPath: "/episode.mp3")) == [:])
         }
     }
 
@@ -100,45 +100,30 @@ struct FeedSignInHostTests {
         #expect(abs.streamAuthHeaders(forItemId: "book-1", to: downgraded) == [:], "the token went from https down to http")
     }
 
-    @Test("Pinchflat gives its sign-in only to feeds on the own host", .needsTheSources)
+    @Test("Pinchflat gives its sign-in only to feeds on the own host")
     func pinchflatsSignInStaysWithItsHost() throws {
-        let client = try FetchAnswerTests.squeezedSource("Sources/Networking/PinchflatClient.swift")
-        // The feeds that take the login come from one rule, asked with the
-        // host question for each (the whole group since the password change).
-        #expect(client.contains("PinchflatMirror.feedsTakingLogin(serverFeeds: serverFeeds, diff: diff)"),
-                "the login is handed on past the rule of who takes it")
-        #expect(client.contains("SignInReach.mayCarry(own: PinchflatClient.serverURL, target: $0)"),
-                "a feed on another host inherits the server's sign-in")
         let server = try Self.address("https://pinchflat.example.org")
-        #expect(SignInReach.mayCarry(own: server, target: try Self.address("https://pinchflat.example.org/sources/1/feed.xml")))
-        #expect(!SignInReach.mayCarry(own: server, target: try Self.address("https://other.example.org/feed.xml")))
+        let own = "https://pinchflat.example.org/sources/1/feed.xml"
+        let foreign = "https://other.example.org/feed.xml"
+        let feeds = [own, foreign]
+        let diff = PinchflatMirror.diff(serverFeeds: feeds, mirrored: [], hidden: [])
+        let taking = PinchflatMirror.feedsTakingLogin(serverFeeds: feeds, diff: diff) { feed in
+            URL(string: feed).map { SignInReach.mayCarry(own: server, target: $0) } ?? false
+        }
+        #expect(taking == [own], "a feed on another host inherits the server's sign-in")
     }
 
-    @Test("every reader of the headers asks the form with the address", .needsTheSources)
-    func everyReaderAsksWithTheAddress() {
-        var found: [String: (withAddress: Int, readableOnly: Int)] = [:]
-        for (file, text) in ProjectFileIntegrityTests.sourceTexts() {
-            for line in SyncContractFenceTests.stripped(text).split(separator: "\n")
-            where line.contains("streamAuthHeaders(forItemId:") && !line.contains("func streamAuthHeaders(") {
-                var entry = found[file] ?? (0, 0)
-                if line.contains(", to: ") { entry.withAddress += 1 } else { entry.readableOnly += 1 }
-                found[file] = entry
-            }
+    @Test("the form without an address says whether the sign-in can be read, and never carries it")
+    func theFormWithoutAnAddressNeverCarriesTheSignIn() {
+        let key = "feed-\(UUID().uuidString)"
+        let episode = "rss:\(key):guid-1"
+        PodcastFeedAuth.$reading.withValue(FeedAccessUnknownTests.keychain(key, .value("anna\ngeheim"))) {
+            #expect(RSSProvider.shared.streamAuthHeaders(forItemId: episode) == [:], "the sign-in left without an address")
         }
-        #expect(found.keys.sorted() == Self.readers.keys.sorted(), "the readers of the headers: \(found.keys.sorted())")
-        for (file, expected) in Self.readers {
-            #expect(found[file]?.withAddress == expected.withAddress && found[file]?.readableOnly == expected.readableOnly,
-                    "\(file): \(String(describing: found[file]))")
+        PodcastFeedAuth.$reading.withValue(FeedAccessUnknownTests.keychain(key, .unreadable)) {
+            #expect(RSSProvider.shared.streamAuthHeaders(forItemId: episode) == nil,
+                    "a sign-in that cannot be read now reads as none, the download starts without it")
         }
-    }
-
-    @Test("the form without an address never carries the sign-in for a feed", .needsTheSources)
-    func theFormWithoutAnAddressNeverCarriesTheSignIn() throws {
-        let rss = try FetchAnswerTests.squeezedSource("Sources/Providers/RSSProvider.swift")
-        #expect(rss.contains("PodcastFeedAuth.streamHeaders(forItemId: itemId) == nil ? nil : [:]"))
-        #expect(rss.contains("PodcastFeedAuth.streamHeaders(forItemId: itemId, feed: feedAddress(ofItemId: itemId), to: url)"))
-        let auth = try FetchAnswerTests.squeezedSource("Sources/Networking/PodcastFeedAuth.swift")
-        #expect(auth.contains("guard mayCarry(feed: feed, target: target) else { return [:] }"))
     }
 }
 #endif

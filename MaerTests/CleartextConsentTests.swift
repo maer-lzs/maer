@@ -12,6 +12,7 @@ import Testing
 /// sign-in, no request in the background. The consent is kept per exact
 /// address, a changed address asks anew, signing out forgets it, and a source
 /// that was signed in over public http before has the consent.
+@Suite(.ownStores)
 struct CleartextConsentTests {
     private func defaults() -> UserDefaults {
         let suite = "cleartext-\(UUID().uuidString)"
@@ -50,7 +51,6 @@ struct CleartextConsentTests {
     @Test("the question comes only where the consent is missing, and asks anew for a changed address")
     func theQuestionFollowsTheConsent() {
         let address = "http://consent-\(UUID().uuidString.prefix(8).lowercased()).example.com"
-        defer { CleartextConsent.forget(address) }
         #expect(CleartextAddress.asksBeforeSignIn(address))
         CleartextConsent.give(address)
         #expect(!CleartextAddress.asksBeforeSignIn(address), "asked again after the consent")
@@ -81,17 +81,18 @@ struct CleartextConsentTests {
     // by the form of the code, so a new sending function is found without a
     // list to keep.
 
-    @Test("signing out forgets the consent, and only the question gives it", .needsTheSources)
-    func signingOutForgets() throws {
-        for file in ["Sources/ViewModels/AuthViewModel.swift", "Sources/Networking/GPodderSync.swift",
-                     "Sources/Networking/PinchflatClient.swift"] {
-            #expect(try FetchAnswerTests.squeezedSource(file).contains("CleartextConsent.forget("), "\(file) forgets nothing")
-        }
-        let texts = ProjectFileIntegrityTests.sourceTexts(in: ["Sources"])
-        let giving = texts.filter { SyncContractFenceTests.stripped($0.text).contains("CleartextConsent.give(") }.map(\.name)
-        #expect(giving == ["CleartextHint.swift"], "the consent is given elsewhere: \(giving)")
-        let seeding = texts.filter { SyncContractFenceTests.stripped($0.text).contains("CleartextConsent.seedFromConfigured(") }.map(\.name)
-        #expect(seeding.count == 1, "the step of the update runs in \(seeding.count) places")
+    @Test("signing out of gpodder and removing the Pinchflat server forget the consent of their address, not another's")
+    @MainActor
+    func leavingAServerForgetsItsConsent() throws {
+        let pods = "http://pods.example.com", tube = "http://tube.example.com"
+        AppStorageKeys.set(pods, for: AppStorageKeys.gpodderServerURL)
+        PinchflatClient.setServer(url: try #require(URL(string: tube)), routeToken: nil, user: nil, password: nil)
+        for address in [pods, tube] { CleartextConsent.give(address) }
+        GPodderSync.shared.disconnect(shelf: nil)
+        #expect(!CleartextConsent.isGiven(pods), "signing out of gpodder kept the consent")
+        #expect(CleartextConsent.isGiven(tube), "signing out of gpodder took another server's consent")
+        PinchflatClient.disconnect()
+        #expect(!CleartextConsent.isGiven(tube), "removing the Pinchflat server kept the consent")
     }
 }
 #endif

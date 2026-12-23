@@ -94,23 +94,5 @@ struct SmartFolderTests {
         let none = SmartFolders.create(found, ticked: [], in: store)
         #expect(none.isEmpty && store.playlists.filter { PodcastFolder.isFolder($0.itemIds) }.count == 2)
     }
-
-    @Test("Fence: the rule and the hint write nothing and ask nothing; folders are made only from the preview, the way a folder is made by hand", .needsTheSources)
-    func nothingWithoutATap() throws {
-        let rule = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Models/SmartFolderSuggestion.swift"), encoding: .utf8))
-        for word in ["createFolder", ".set(", "refresh", "fetch", "URLSession", "HTTP."] {
-            #expect(!rule.contains(word), "the rule reaches \(word)")
-        }
-        var makers: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            if text.contains("SmartFolders.create(") { makers.append(file.lastPathComponent) }
-        }
-        #expect(makers == ["SmartFolderSheet.swift"], "\(makers)")
-        let make = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root
-            .appendingPathComponent("Sources/Providers/SmartFolders.swift"), encoding: .utf8))
-        #expect(make.contains("store.createFolder(name:") && make.contains("store.file(show:"))
-    }
 }
 #endif

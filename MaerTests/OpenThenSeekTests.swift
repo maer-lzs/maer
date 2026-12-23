@@ -12,6 +12,7 @@ import Foundation
 /// open that is refused leaves the running title as the session's, and a
 /// jump after it moved that title and wrote its position.
 @MainActor
+@Suite(.ownStores, .ownWidgetFiles)
 struct OpenThenSeekTests {
     @Test("a seek after an opening happens only when the opening stands")
     func theJumpStandsOnlyWithItsOpen() {
@@ -35,29 +36,20 @@ struct OpenThenSeekTests {
         #expect(coordinator.viewModel == nil && coordinator.activeItem == nil, "a refused open left a session")
     }
 
-    /// The surfaces that open a title and jump inside it.
-    static let jumpers: [String: (count: Int, reason: String)] = [
-        "SharedRows.swift": (1, "an album or a server list from one of its songs, for the album page and the car"),
-        "BookDetailScreen.swift": (2, "from the beginning, and a chapter of a book that is not the session's"),
-        "CatalogSourcePage.swift": (1, "a part of a catalogue series"),
-        "PodcastEpisodeDetailView.swift": (1, "a chapter of an episode"),
-    ]
-
-    @Test("every surface that opens and seeks takes the one door; none seeks on the model of the session", .needsTheSources)
-    func everySurfaceTakesTheOneDoor() throws {
-        var jumpers: [String: Int] = [:]
-        var bare: [String] = []
-        for (file, text) in ProjectFileIntegrityTests.sourceTexts() where file != "PlayerCoordinator.swift" {
-            let code = FetchAnswerTests.squeezed(text)
-            let count = code.components(separatedBy: "thenSeekTo:").count - 1
-            if count > 0 { jumpers[file] = count }
-            if code.contains("viewModel?.seek(") { bare.append(file) }
+    @Test("a refused opening leaves the title that stands by where it is, the jump does not reach it")
+    func aRefusedOpenLeavesTheHeldTitle() async throws {
+        let rig = try ChapterEntryWayTests.Rig(stand: 50)
+        defer { rig.end() }
+        await Reachability.$assumed.withValue(true) {
+            await rig.coordinator.open(item: ChapterEntryWayTests.Rig.title(rig.bookId), autoplay: false, origin: .mirror)
         }
-        #expect(jumpers == Self.jumpers.mapValues(\.count), "the surfaces that open and jump: \(jumpers)")
-        #expect(bare.isEmpty, "a jump on whatever title the session holds: \(bare)")
-        let door = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerCoordinator.swift")
-        #expect(door.contains("guard Self.jumpStands(opened: item.id, active: activeItem?.id, loaded: viewModel?.item?.id), let model = viewModel else {"),
-                "the door jumps without asking whether its open stands")
+        let held = try #require(rig.coordinator.viewModel, "the precondition: a title stands by")
+        try #require(held.currentTime == 50, "the precondition: it stands at 50")
+        await Reachability.$assumed.withValue(false) {
+            await rig.coordinator.open(item: ChapterEntryWayTests.Rig.title("open-seek-\(UUID().uuidString)"), thenSeekTo: 120)
+        }
+        for _ in 0..<20 { await Task.yield() }
+        #expect(rig.coordinator.viewModel?.currentTime == 50, "the jump of the refused open moved the title that stood by")
     }
 }
 #endif

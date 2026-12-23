@@ -6,6 +6,8 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
+import UIKit
 @testable import Maer
 
 /// The day labels of the 14-day chart: at AX3 a two-digit day split into a
@@ -33,26 +35,17 @@ struct StatsChartLabelTests {
         #expect(StatsView.barAccessibility(date: date, seconds: 0).value == DurationText.length(seconds: 0))
     }
 
-    @Test("the bars are each one element with day and listening time", .needsTheSources)
-    func theBarsAreElements() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/StatsView.swift"), encoding: .utf8))
-        let chart = try #require(functionBody(of: "private var barChart: some View", in: code))
-        #expect(chart.contains(".accessibilityElement(children: .ignore)"), "a bar is no element of its own")
-        #expect(chart.contains(".accessibilityLabel(Text(Self.barAccessibility(") && chart.contains(".accessibilityValue(Text(Self.barAccessibility("),
-                "a bar says neither its day nor its time")
-    }
-
-    @Test("the day label sits in one line in its own width above the bar", .needsTheSources)
-    func theDayLabelStandsInOneLine() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/StatsView.swift"), encoding: .utf8))
-        let chart = try #require(functionBody(of: "private var barChart: some View", in: code))
-        let label = try #require(chart.range(of: "Text(day.date.formatted(.dateTime.day()))"), "the day label moved")
-        let after = String(chart[label.upperBound...])
-        #expect(after.contains(".lineLimit(1)") && after.contains(".fixedSize()"),
-                "the day label may wrap again (at AX3 a digit over a digit)")
-        #expect(chart.contains(".overlay {"), "the label left the overlay and widens its column")
+    /// A bar at AX3 is narrower than two digits: offered its width, the
+    /// label keeps its own and one line.
+    @Test("the day label sits in one line in its own width above the bar", arguments: [DynamicTypeSize.large, .accessibility3])
+    @MainActor
+    func theDayLabelStandsInOneLine(size: DynamicTypeSize) throws {
+        let date = try #require(Calendar.current.date(from: DateComponents(year: 2026, month: 10, day: 28)))
+        let label = UIHostingController(rootView: StatsView.dayLabel(date).environment(\.dynamicTypeSize, size))
+        let free = label.sizeThatFits(in: CGSize(width: 400, height: 400))
+        let offered = label.sizeThatFits(in: CGSize(width: 8, height: 400))
+        try #require(free.width > 8, "the precondition: the label is wider than the bar")
+        #expect(abs(offered.width - free.width) < 1 && abs(offered.height - free.height) < 1, "\(offered) against \(free)")
     }
 }
 #endif

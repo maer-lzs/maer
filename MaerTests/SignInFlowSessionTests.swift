@@ -12,21 +12,27 @@ import Foundation
 /// and its requests follow no redirect.
 struct SignInFlowSessionTests {
 
-    @Test("A cookie from the sign-in flow does not reach the shared store")
-    func flowCookiesStayApart() throws {
+    @Test("a cookie the server sets in a sign-in comes back within the flow, never in the shared store and never in the next flow")
+    func flowCookiesStayApart() async throws {
+        let name = "flow-\(UUID().uuidString.prefix(8))"
+        let server = try await LoopbackServer.start { _ in
+            .answer(.status(200, headers: [("Set-Cookie", "\(name)=start; Path=/")]))
+        }
+        defer { server.stop() }
+        let request = URLRequest(url: server.url("/auth/openid"))
         let flow = HTTP.SignInFlow()
         defer { flow.close() }
-        #expect(flow.cookieStorage !== HTTPCookieStorage.shared)
-        let host = "sso-flow-\(UUID().uuidString.lowercased()).example"
-        let url = try #require(URL(string: "https://\(host)/auth/openid"))
-        let cookie = try #require(HTTPCookie(properties: [
-            .domain: host, .path: "/", .name: "connect.sid", .value: "flow", .secure: "TRUE",
-        ]))
-        let own = try #require(flow.cookieStorage, "the flow keeps no cookies, so the exchange would lose the start")
-        own.setCookie(cookie)
-        // The precondition: the flow's store took the cookie.
-        #expect(own.cookies(for: url)?.map(\.name) == ["connect.sid"])
-        #expect((HTTPCookieStorage.shared.cookies(for: url) ?? []).isEmpty)
+        _ = try await flow.data(for: request)
+        _ = try await flow.data(for: request)
+        let sent = server.requests.map { $0.header("Cookie") ?? "" }
+        #expect(sent == ["", "\(name)=start"], "the flow lost the cookie of its start")
+
+        let next = HTTP.SignInFlow()
+        defer { next.close() }
+        _ = try await next.data(for: request)
+        #expect(server.requests.last?.header("Cookie") == nil, "the next sign-in carries the cookie of the one before")
+        let shared = (HTTPCookieStorage.shared.cookies ?? []).map(\.name)
+        #expect(!shared.contains(name), "the cookie of a sign-in reached the shared store")
     }
 
     @Test("A request of the flow follows no redirect")

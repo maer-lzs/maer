@@ -101,16 +101,8 @@ struct PodcastFeaturedCard: View {
                 // Remaining · last played (formerly in the play pill). For
                 // played episodes just "Played".
                 CardStatusLine(text: CardStatusLine.episodeText(item), played: isPlayed)
-                // Title and show one under the other without a gap; the room
-                // for a second title line stands below both, so a card with
-                // more text is no taller than its neighbours.
-                VStack(alignment: .leading, spacing: 5) {
-                    Text(item.title)
-                        .font(.headline).foregroundStyle(.white).lineLimit(2)
-                    Text(item.media?.metadata?.authorName ?? " ")
-                        .font(.subheadline).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
-                }
-                .frame(maxWidth: .infinity, minHeight: titleMinHeight + 5 + showMinHeight, alignment: .topLeading)
+                PodcastCardLines(title: item.title, show: item.media?.metadata?.authorName ?? " ",
+                                 room: titleMinHeight + 5 + showMinHeight)
             }
             .padding(14)
             .padding(.bottom, pillReserve)   // room for the overlay pill/download
@@ -139,6 +131,27 @@ struct PodcastFeaturedCard: View {
         } else {
             CardDetailPill(value: PodcastRoute.episode(itemId: item.id))
         }
+    }
+}
+
+/// Title and show of the card, one under the other without a gap; the room
+/// for a second title line stands below both, so a card with more text is no
+/// taller than its neighbours.
+struct PodcastCardLines: View {
+    let title: String
+    let show: String
+    /// The least height of both, from the card: its metrics follow the text
+    /// size around the card, one read in here would stop at the card's cap.
+    let room: CGFloat
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 5) {
+            Text(title)
+                .font(.headline).foregroundStyle(.white).lineLimit(2)
+            Text(show)
+                .font(.subheadline).foregroundStyle(.white.opacity(0.85)).lineLimit(1)
+        }
+        .frame(maxWidth: .infinity, minHeight: room, alignment: .topLeading)
     }
 }
 
@@ -546,19 +559,33 @@ struct EpisodeRowPlayButton: View {
         .accessibilityIdentifier("episode-row-play")
     }
 
+    /// What a tap does. An episode with nothing to play opens nothing; the
+    /// question stands before anything opens.
+    nonisolated enum Tap: Equatable {
+        case pause, resume, nothing, restart, open
+
+        static func of(isPlaying: Bool, isCurrent: Bool, playable: Bool, restarts: @autoclosure () -> Bool) -> Tap {
+            if isPlaying { return .pause }
+            if isCurrent { return .resume }
+            if !playable { return .nothing }
+            return restarts() ? .restart : .open
+        }
+    }
+
     private func tapped() async {
-        if isPlayingThis {
+        switch Tap.of(isPlaying: isPlayingThis, isCurrent: isCurrent, playable: playable, restarts: podcastRestartsOnPlay(item)) {
+        case .pause:
             playerCoordinator.viewModel?.pause()
-        } else if isCurrent {
+        case .resume:
             await playerCoordinator.viewModel?.playWithServerCheck(caller: "episode row")
-        } else if !playable {
+        case .nothing:
             return
-        } else if podcastRestartsOnPlay(item) {
+        case .restart:
             // Replay a finished episode from the beginning + mark unplayed.
             // `restart` writes 0 through on every source (server + iCloud/gpodder).
             podcastSetPlayed(item, false)
             await playerCoordinator.open(item: item, restart: true)
-        } else {
+        case .open:
             await playerCoordinator.open(item: item)
         }
     }
@@ -678,7 +705,7 @@ struct PodcastSubscribeBadge: View {
     /// to find, and the feed is what the person subscribed to, under
     /// whatever scheme or query it was browsed.
     static func settle(_ tap: SubscribeTap, feedURL: String,
-                       browsed: BrowsedEpisodes = .shared, defaults: UserDefaults = .standard) {
+                       browsed: BrowsedEpisodes = .shared, defaults: UserDefaults = AppStorageKeys.store) {
         let subs = PodcastSubscriptions.shared
         switch tap {
         case .subscribed, .heldOnServer:

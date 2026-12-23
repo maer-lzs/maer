@@ -159,7 +159,7 @@ extension PlayerViewModel {
 
         guard let item else { return false }
         let plan = SyncRules.plan(origin: origin, state: syncState(for: item))
-        let queue = SyncQueue.shared
+        let queue = syncQueue
         switch plan.gate {
         case .accountReplaced:
             noteHeld(origin, item.id, because: "its account was replaced")
@@ -374,7 +374,7 @@ extension PlayerViewModel {
     /// since synced.
     func updateSyncStatusFromQueue() async {
         guard let item, syncStatus != .synced else { return }
-        if !SyncQueue.shared.hasPendingUpdate(itemId: item.id) {
+        if !syncQueue.hasPendingUpdate(itemId: item.id) {
             if syncStatus == .queued || syncStatus == .failed { showSourceHint(.saved) }
             syncStatus = .synced
             // Adopt the server timestamp of OUR own flushed write without
@@ -516,7 +516,7 @@ extension PlayerViewModel {
         // Invariant "heard = flies out": marking finished drops it from the
         // global Up-Next queue, whether the server write succeeds now or queues.
         if target { PlayQueue.shared.markedPlayed(item.id) }
-        let queue = SyncQueue.shared
+        let queue = syncQueue
         let queuedBefore = queue.pendingUpdate(itemId: item.id)
         do {
             try await provider.updateProgress(
@@ -592,6 +592,10 @@ extension PlayerViewModel {
     /// The line of a write the plan held back: the occasion and the reason,
     /// never a value.
     func noteHeld(_ origin: SyncOrigin, _ itemId: String, because reason: String) {
+        saysHeld(origin, itemId, reason)
+    }
+
+    static func writeHeld(_ origin: SyncOrigin, _ itemId: String, _ reason: String) {
         Logger.player.notice("SYNC held origin=\(origin.rawValue, privacy: .public) item=\(itemId, privacy: .private(mask: .hash)): \(reason, privacy: .public)")
     }
 
@@ -602,6 +606,12 @@ extension PlayerViewModel {
     func queueUntilAnswered(_ origin: SyncOrigin, _ itemId: String, in queue: SyncQueue) async {
         await queue.enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: reportsFinishedNow)
         Logger.player.notice("SYNC queued origin=\(origin.rawValue, privacy: .public) item=\(itemId, privacy: .private(mask: .hash)): the start has no answer yet")
+    }
+
+    /// The app's wait between two tries of `keepAskingUntilAnswered`.
+    static func retryPause(_ seconds: Double) async {
+        // bearable, because the tries ask for the cancel right after the wait
+        try? await Task.sleep(for: .seconds(seconds))
     }
 
     /// After a start whose reconcile did not answer: it is asked again while
@@ -616,13 +626,15 @@ extension PlayerViewModel {
             var attempt = 0
             // The model is bound per pass, never through the sleep.
             while !Task.isCancelled {
+                let pause: @MainActor (Double) async -> Void
                 do {
                     // A scope of its own, so the model is let go before the sleep.
                     guard let model = self, !model.startSourceResolved, model.isPlaying, model.item?.id == id else { break }
+                    pause = model.reconcilePause
                 }
                 let wait = SyncRules.reconcileRetryDelay(attempt: attempt)
                 Logger.player.notice("RECONCILE again attempt=\(attempt + 1) in=\(WholeNumber.logged(wait))s item=\(id, privacy: .private(mask: .hash))")
-                try? await Task.sleep(for: .seconds(wait))
+                await pause(wait)
                 guard let self, !Task.isCancelled, !self.startSourceResolved, self.isPlaying, self.item?.id == id else { break }
                 await self.reconcileWithServer()
                 attempt += 1
@@ -661,8 +673,7 @@ extension PlayerViewModel {
             // for good. Covers the case the flushed witness cannot: downloaded
             // on this device, listened to on another one, opened offline.
             if let serverProgress = fresh.userMediaProgress {
-                await DownloadManager.shared.updateCachedProgress(itemId: item.id,
-                                                                  progress: serverProgress)
+                await downloads.updateCachedProgress(itemId: item.id, progress: serverProgress)
             }
             // Newer server entry than the last seen + differing position →
             // another device wrote. Adopt. Also BACKWARDS (a deliberate rewind
@@ -677,7 +688,7 @@ extension PlayerViewModel {
             // device clock, and the known moment goes stale when the read
             // after a write fails in a dead spot).
             let flushedTime = ListeningStore.flushed(item.id)?.first
-            let queue = SyncQueue.shared
+            let queue = syncQueue
             let queuedTime = queue.pendingUpdate(itemId: item.id)?.currentTime
             let ownEcho = SyncRules.isOwnServerEcho(serverTime: serverTime, lastSyncedTime: lastSyncedTime,
                                                     flushedTime: flushedTime, queuedTime: queuedTime)

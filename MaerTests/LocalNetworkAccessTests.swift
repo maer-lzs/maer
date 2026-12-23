@@ -31,31 +31,18 @@ struct LocalNetworkAccessTests {
         #expect(!LocalNetworkAccess.isDenied(host: "192.168.1.5", code: .cannotConnectToHost, deviceOnline: true), "a server that refuses")
     }
 
-    @Test("the sentence has its words in English and German, and every server form takes it", .needsTheSources)
-    func theSentenceStands() throws {
-        let english = "Mär may not reach devices on your local network. Allow it in Settings under Mär, Local Network."
-        #expect(LocalNetworkAccess.sentence == String(localized: String.LocalizationValue(english)))
-        let catalog = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"), encoding: .utf8)
-        let json = try #require(try JSONSerialization.jsonObject(with: Data(catalog.utf8)) as? [String: Any])
-        let strings = try #require(json["strings"] as? [String: Any])
-        let entry = try #require(strings[english] as? [String: Any])
-        let german = ((entry["localizations"] as? [String: Any])?["de"] as? [String: Any])?["stringUnit"] as? [String: Any]
-        #expect(german?["value"] as? String
-                == "Mär darf keine Geräte im lokalen Netzwerk erreichen. Erlaube es in den Einstellungen unter Mär, Lokales Netzwerk.")
-        let guardCode = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/AccessGuard.swift"), encoding: .utf8))
-        #expect(guardCode.contains("LocalNetworkAccess.isDenied("), "the forms' one sentence does not ask the rule")
-        for form in ["Sources/Views/SetupView.swift", "Sources/Views/SourceStatusFooter.swift"] {
-            let code = SyncContractFenceTests.stripped(try String(
-                contentsOf: SourceTree.root.appendingPathComponent(form), encoding: .utf8))
-            #expect(code.contains("LocalNetworkSettingsButton("), "\(form) offers no way to the settings")
+    @Test("a form says the refused local network in its own sentence, a guard in the guard's, and else what the form said")
+    func theSentenceStands() async {
+        let own = "Server not reachable."
+        func said(_ answer: AccessGuard.Answer) async -> String {
+            await AccessGuard.sentence(after: own, address: "http://192.168.1.5:8080", ask: { _ in answer })
         }
-        // The source forms end on the one footer, which carries the button.
-        for form in ["Sources/Views/SubsonicSourceView.swift", "Sources/Views/JellyfinSourceView.swift", "Sources/Views/GPodderSettingsView.swift"] {
-            let code = SyncContractFenceTests.stripped(try String(
-                contentsOf: SourceTree.root.appendingPathComponent(form), encoding: .utf8))
-            #expect(code.contains("SourceStatusFooter("), "\(form) does not end on the one footer")
-        }
+        #expect(await said(.localNetworkRefused) == LocalNetworkAccess.sentence)
+        #expect(await said(.guardAhead) != own)
+        #expect(await said(.guardAhead) != LocalNetworkAccess.sentence)
+        #expect(await said(.nothing) == own)
+        #expect(LocalNetworkAccess.sentence
+                == String(localized: "Mär may not reach devices on your local network. Allow it in Settings under Mär, Local Network."))
     }
 }
 #endif

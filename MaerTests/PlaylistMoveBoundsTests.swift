@@ -9,9 +9,8 @@ import Foundation
 @testable import Maer
 
 /// A move in an own playlist names places the page computed from the list
-/// it drew. When a sync shortened the list in the store meanwhile, a place
-/// lay past its end and the store read it unchecked, stopping the app. One
-/// rule now says the new order, or nothing when a place is not in the list.
+/// it drew. A sync may have shortened the list in the store meanwhile, so
+/// one rule says the new order, or nothing when a place is not in the list.
 @MainActor
 struct PlaylistMoveBoundsTests {
     @Test("the rule: forward, backward and to the end as before; a place past the end gives nothing")
@@ -27,38 +26,33 @@ struct PlaylistMoveBoundsTests {
         #expect(PlaylistMove.reordered(ids, from: [], to: 0) == nil)
     }
 
-    private func store() throws -> (MaerPlaylists, URL) {
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("move-bounds-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let store = MaerPlaylists(database: MaerDatabase(path: directory.appendingPathComponent("p.sqlite").path))
-        return (store, directory)
+    private func withStore(_ body: (MaerPlaylists) -> Void) throws {
+        let folder = try OwnFolder()
+        let settings = OwnDefaults()
+        defer { folder.remove(); settings.remove() }
+        body(MaerPlaylists(database: folder.database(), defaults: settings.defaults))
     }
 
     @Test("a move with a place past the end of a list of three stops nothing and changes nothing")
     func aStaleMoveChangesNothing() throws {
-        let (store, directory) = try store()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let list = store.create(name: "Three", itemIds: ["a", "b", "c"])
-        let before = store.playlist(id: list.id)?.updatedAt
-        store.move(playlistId: list.id, from: [5], to: 0)
-        #expect(store.playlist(id: list.id)?.itemIds == ["a", "b", "c"])
-        #expect(store.playlist(id: list.id)?.updatedAt == before, "a refused move stamped the list")
+        try withStore { store in
+            let list = store.create(name: "Three", itemIds: ["jam:1", "jam:2", "jam:3"])
+            let before = store.playlist(id: list.id)
+            for places in [IndexSet([5]), IndexSet([1, 5])] {
+                store.move(playlistId: list.id, from: places, to: 0)
+                #expect(store.playlist(id: list.id) == before, "a refused move of \(Array(places)) changed or stamped the list")
+            }
+        }
     }
 
-    @Test("a sound move reorders as before")
+    @Test("a sound move reorders the list and stamps it")
     func aSoundMoveReorders() throws {
-        let (store, directory) = try store()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let list = store.create(name: "Three", itemIds: ["a", "b", "c"])
-        store.move(playlistId: list.id, from: [0], to: 3)
-        #expect(store.playlist(id: list.id)?.itemIds == ["b", "c", "a"])
-    }
-
-    @Test("the store reads the titles of a move only through the rule", .needsTheSources)
-    func onlyTheRuleReads() throws {
-        let store = try FetchAnswerTests.squeezedSource("Sources/Providers/MaerPlaylists.swift")
-        #expect(!store.contains("source.map { ids[$0] }"), "a move reads a place unchecked")
-        #expect(store.contains("PlaylistMove.reordered("))
+        try withStore { store in
+            let list = store.create(name: "Three", itemIds: ["jam:1", "jam:2", "jam:3"])
+            store.move(playlistId: list.id, from: [0], to: 3)
+            #expect(store.playlist(id: list.id)?.itemIds == ["jam:2", "jam:3", "jam:1"])
+            #expect((store.playlist(id: list.id)?.updatedAt ?? 0) > list.updatedAt)
+        }
     }
 }
 #endif

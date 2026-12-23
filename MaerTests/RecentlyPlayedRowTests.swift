@@ -151,16 +151,6 @@ struct RecentlyPlayedRowTests {
         #expect(car == [.album(id: "sub:album:a"), .album(id: "sub:album:b")])
     }
 
-    /// A rule of the row that no surface calls is gone, not kept for its
-    /// witness: every surface dates albums by `shelfMoments`.
-    @Test("the row keeps no rule that only its witnesses call", .needsTheSources)
-    @MainActor func noRuleWithoutACaller() throws {
-        let row = try FetchAnswerTests.squeezedSource("Sources/Models/RecentlyPlayedRow.swift")
-        for rule in ["static func albumTimes(", "static func deviceTimes("] {
-            #expect(!row.contains(rule), "\(rule) stands without a caller in the app")
-        }
-    }
-
     /// The rule itself, in both directions. A negative time is as
     /// little a time as a zero.
     @Test("non-positive means unknown, positive stays unchanged")
@@ -169,45 +159,6 @@ struct RecentlyPlayedRowTests {
         #expect(RecentlyPlayedRow.knownTime(-1) == nil)
         #expect(RecentlyPlayedRow.knownTime(0.5) == 0.5)
         #expect(RecentlyPlayedRow.knownTime(500) == 500)
-    }
-
-    /// The fence: BOTH surfaces name the doors, and NEITHER builds the
-    /// mapping again by hand. Both are named, so that
-    /// a third does not run along silently beside them.
-    @Test("no surface answers the question a second time", .needsTheSources)
-    func noSurfaceAnswersTheQuestionASecondTime() throws {
-        // The music tab's row is asked by the tab and the car in one place.
-        // Start, the page behind the row and the car read the one row there.
-        let surfaces = ["SharedRows.swift"]
-        var seen: Set<String> = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = try SourceTree.text(file)
-            guard text.contains("RecentlyPlayedRow.merged(") else { continue }
-            let leaf = file.lastPathComponent
-            seen.insert(leaf)
-            #expect(surfaces.contains(leaf),
-                    "eine dritte Flaeche baut die Reihe: \(leaf)")
-            // Every surface, the car among them, dates albums by the one
-            // rule: the newest of the server's moment, this device's and
-            // the shelf's own.
-            #expect(text.contains("RecentlyPlayedRow.shelfMoments(")
-                    && !text.contains("albumTimes: RecentlyPlayedRow.albumTimes(")
-                    && !text.contains("albumTimes: RecentlyPlayedRow.deviceTimes("),
-                    "\(leaf) dates albums by a rule of its own")
-            #expect(text.contains("RecentlyPlayedRow.catalogTimes("),
-                    "\(leaf) baut die Katalog-Zeiten selbst")
-            // Stations only where the row carries them; the music tab
-            // passes none.
-            #expect(text.contains("RadioStore.recentTimes(") || text.contains("stations: [], stationTimes: [:]"),
-                    "\(leaf) holt die Sender-Zeiten nicht aus dem Speicher")
-            // The hand-made form it used to be: a mapping onto
-            // `lastUpdate` or `updatedAtMs` at the call site.
-            #expect(!text.contains("$0.lastUpdate / 1000"),
-                    "\(leaf) rechnet die Album-Zeit wieder selbst um")
-            #expect(!text.contains("$0.updatedAtMs / 1000"),
-                    "\(leaf) rechnet die Katalog-Zeit wieder selbst um")
-        }
-        #expect(seen == Set(surfaces), "Flaechen gefunden: \(seen.sorted())")
     }
 }
 #endif

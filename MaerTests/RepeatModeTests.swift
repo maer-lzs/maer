@@ -5,6 +5,7 @@
 
 #if canImport(Testing)
 import Foundation
+import MediaPlayer
 import Testing
 @testable import Maer
 
@@ -60,14 +61,12 @@ struct RepeatModeTests {
         #expect(stored.whole == nil)
     }
 
-    private static func song(_ id: String) -> LibraryItem {
+    private static func song(_ id: String) -> Maer.LibraryItem {
         LibraryItem(id: id, media: LibraryItemMedia(metadata: nil, duration: 200, chapters: nil, tracks: nil), addedAt: nil)
     }
 
-    @Test("the coordinator names and plays what repeat says: the same song, then the list from its start")
+    @Test("the coordinator names and plays what repeat says: the same song, then the list from its start", .ownStores)
     func coordinatorFollowsRepeat() {
-        let keptMode = AppStorageKeys.musicRepeatModeValue
-        defer { AppStorageKeys.musicRepeatModeValue = keptMode }
         let coordinator = CoordinatorRig.make(provider: RSSProvider.shared)
         let context = coordinator.context
         coordinator.known = { Self.song($0) }
@@ -84,21 +83,24 @@ struct RepeatModeTests {
         #expect(coordinator.resolveAdvance(after: second) == nil, "off: the end")
     }
 
-    @Test("the repeat holds over Up Next an earlier run left in the app's store")
+    @Test("the repeat holds over Up Next an earlier run left in the app's store", .ownStores)
     func repeatOverALeftoverQueue() async {
         await Leftover.queue { coordinatorFollowsRepeat() }
     }
 
-    @Test("Fence: the player's music row carries the repeat button beside the sound, the system's command and the car follow it", .needsTheSources)
-    func surfaces() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
+    /// The system's repeat button, the car's too, keeps no state of its own:
+    /// it reads the command's.
+    @Test("a chosen repeat reaches the system's command, whose state the car's button shows", .ownStores)
+    func theSystemHearsTheRepeat() {
+        let command = MPRemoteCommandCenter.shared().changeRepeatModeCommand
+        let before = command.currentRepeatType
+        defer { command.currentRepeatType = before }
+        for mode in [RepeatMode.one, .all, .off] {
+            PlayerViewModel.setRepeat(mode)
+            #expect(command.currentRepeatType == PlayerViewModel.repeatType(mode), "the system shows another repeat than \(mode)")
+            #expect(AppStorageKeys.musicRepeatModeValue == mode, "the choice is not kept")
         }
-        let all = ProjectFileIntegrityTests.sourceTexts(in: ["Sources"]).map { SyncContractFenceTests.stripped($0.1) }.joined(separator: "\n")
-        #expect(all.contains("RepeatButton("), "no repeat button in the player")
-        #expect(all.contains("changeRepeatModeCommand"), "the system's command does not reach repeat")
-        #expect(try code("Sources/CarPlay/CarPlaySceneDelegate.swift").contains("CPNowPlayingRepeatButton"), "the car has no repeat")
-        #expect(try code("Sources/ViewModels/PlayerCoordinator.swift").contains("RepeatRule.step("), "the end does not ask the rule")
+        #expect(Set([RepeatMode.one, .all, .off].map { PlayerViewModel.repeatType($0).rawValue }).count == 3, "two choices share one state")
     }
 }
 #endif

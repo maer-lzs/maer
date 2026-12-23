@@ -5,7 +5,9 @@
 
 #if canImport(Testing)
 import Foundation
+import SwiftUI
 import Testing
+import UIKit
 @testable import Maer
 
 /// Where a device playlist stands (`PlaylistHome`): by what it holds.
@@ -44,13 +46,94 @@ struct PlaylistHomeTests {
         #expect(Self.home(["lva:x"]) == .library)
     }
 
-    @Test("the page of all lists carries the name of its section, routines or playlists", .needsTheSources)
-    func thePageTakesTheSectionsName() throws {
-        let text = try FetchAnswerTests.squeezedSource("Sources/Views/Music/PlaylistNameList.swift")
-        // The title sits on the whole content, so it stays when the last list goes.
-        #expect(text.contains("if limit == nil { VStack(spacing: 0) { content } .navigationTitle(title)"),
-                "the page of all lists has a name of its own")
-        #expect(!text.contains(".navigationTitle(\"Playlists\")"), "the page is always called Playlists")
+    @Test("the lists of a home are called routines while every one is a routine, else playlists")
+    func thePageTakesTheSectionsName() {
+        func list(_ ids: [String]) -> MaerPlaylists.Playlist {
+            MaerPlaylists.Playlist(id: UUID().uuidString, name: "Test", updatedAt: 1, itemIds: ids)
+        }
+        let routine = list(["rule:newest:feed"]), mixed = list(["sub:song:1", "rss:feed:ep1"])
+        #expect(PlaylistHome.title(of: [routine, routine]) == "Routines")
+        #expect(PlaylistHome.title(of: [routine, mixed]) == "Playlists")
+        #expect(PlaylistHome.title(of: [mixed]) == "Playlists")
+        #expect(PlaylistHome.title(of: []) == "Playlists", "no list is no routine")
+    }
+
+    private enum Page: CaseIterable, Sendable {
+        case library, podcasts, startOpenedEmpty, startAfterTheLastRoutine, startAfterTheLastMixedList
+
+        var home: PlaylistHome {
+            switch self {
+            case .library: .library
+            case .podcasts: .podcasts
+            case .startOpenedEmpty, .startAfterTheLastRoutine, .startAfterTheLastMixedList: .start
+            }
+        }
+        /// What the one list holds that goes while the page is open.
+        var goes: [String]? {
+            switch self {
+            case .startAfterTheLastRoutine: ["rule:newest:feed"]
+            case .startAfterTheLastMixedList: ["sub:song:1", "rss:feed:ep1"]
+            case .library, .podcasts, .startOpenedEmpty: nil
+            }
+        }
+        var name: String { self == .startAfterTheLastRoutine ? String(localized: "Routines") : String(localized: "Playlists") }
+    }
+
+    /// Tells when a view was drawn again after the lists changed.
+    private struct Follower: View {
+        @ObservedObject private var lists = MaerPlaylists.shared
+        let drawn: () -> Void
+        var body: some View {
+            Color.clear.frame(height: 1).onChange(of: lists.playlists.count) { drawn() }
+        }
+    }
+
+    @Test("the page of all playlists carries its name without a list, on Start the one it showed last",
+          .timeLimit(.minutes(1)), arguments: Page.allCases)
+    @MainActor private func thePageCarriesTheName(_ now: Page) async throws {
+        let lists = MaerPlaylists.shared
+        try #require(SharedRows.playlists(at: now.home).isEmpty, "the precondition: no list stands there")
+        let list = now.goes.map { lists.create(name: "Goes", itemIds: $0) }
+        defer { if let list { lists.delete(playlistId: list.id) } }
+        let (changes, change) = AsyncStream.makeStream(of: Void.self)
+        let page = NavigationStack {
+            VStack {
+                Follower { change.yield() }
+                MaerPlaylistsPage(home: now.home, playerCoordinator: CoordinatorRig.make(provider: MockProvider()))
+            }
+        }
+        try await DrawnSurface.inWindow(page, size: CGSize(width: 400, height: 800)) { window in
+            if let list {
+                await Self.waitForTitle(now.name, in: window)
+                try #require(Self.title(in: window) == now.name, "the precondition: the page is named after its list")
+                lists.delete(playlistId: list.id)
+                for await _ in changes { break }
+                await Self.turns(of: window)
+            } else {
+                await Self.waitForTitle(now.name, in: window)
+            }
+            #expect(Self.title(in: window) == now.name)
+        }
+    }
+
+    @MainActor private static func title(in window: UIWindow) -> String {
+        DrawnSurface.views(UINavigationBar.self, in: window).compactMap { $0.topItem?.title }.first { !$0.isEmpty } ?? ""
+    }
+
+    /// Until the title stands, five seconds at the most.
+    @MainActor private static func waitForTitle(_ name: String, in window: UIWindow) async {
+        let clock = ContinuousClock()
+        let end = clock.now + .seconds(5)
+        while title(in: window) != name, clock.now < end { await turns(of: window) }
+    }
+
+    /// The turns of the main queue in which a change of a view reaches the
+    /// navigation bar.
+    @MainActor private static func turns(of window: UIWindow) async {
+        for _ in 0..<20 {
+            window.layoutIfNeeded()
+            await withCheckedContinuation { turn in DispatchQueue.main.async { turn.resume() } }
+        }
     }
 
     @Test("a list whose content changes moves along")

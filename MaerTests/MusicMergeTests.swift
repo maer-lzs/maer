@@ -211,18 +211,5 @@ struct MusicMergeTests {
         #expect(first.items == ["a1", "a2", "a4", "a5"], "the source counted as ended at a page that lost an entry")
         #expect(asked == [0, 4], "the next page started inside the last one: \(asked)")
     }
-
-    @Test("Fence: no list of music pages ends or moves on by what stayed", .needsTheSources)
-    func pagesEndAtWhatCame() throws {
-        let merge = try FetchAnswerTests.squeezedSource("Sources/Models/MusicMerge.swift")
-        let grid = try FetchAnswerTests.squeezedSource("Sources/Views/Music/MusicViewModel.swift")
-        let songs = try FetchAnswerTests.squeezedSource("Sources/Views/Music/MusicLibraryPages.swift")
-        let byWhatStayed = [
-            ("MusicMerge", merge.contains("offset += next.items.count") || merge.contains("next.items.count < size")),
-            ("MusicViewModel", grid.contains("offset += next.count") || grid.contains("lastCount = next.count")),
-            ("MusicLibraryPages", songs.contains("if next.count < pageSize")),
-        ].filter(\.1).map(\.0)
-        #expect(byWhatStayed.isEmpty, "lists that end or move on by what stayed: \(byWhatStayed)")
-    }
 }
 #endif

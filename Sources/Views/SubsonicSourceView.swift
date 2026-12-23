@@ -483,12 +483,9 @@ struct SubsonicSourceView: View {
         // Pruning may have dropped assignments for libraries that are gone.
         // A choice made on the page during the load wins: it is written,
         // and the next load prunes it.
-        let pruned = AppStorageKeys.subsonicAssignment
-        if assignment == before {
-            assignment = pruned
-        } else {
-            AppStorageKeys.subsonicAssignment = assignment
-        }
+        let after = SourcePageWrite.afterLoad(before: before, onPage: assignment, stored: AppStorageKeys.subsonicAssignment)
+        assignment = after.page
+        if let write = after.write { AppStorageKeys.subsonicAssignment = write }
     }
 
     /// A second mode without a library list would show nothing but a question.

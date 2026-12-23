@@ -13,29 +13,24 @@ import Foundation
 struct CatalogStockRetiredTests {
     @Test("the old shellac stock goes at start, finished and half, others stay")
     func theRetiredStockGoes() throws {
-        let fm = FileManager.default
-        let dir = fm.temporaryDirectory.appendingPathComponent("retired-\(UUID().uuidString)", isDirectory: true)
-        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
-        defer { try? fm.removeItem(at: dir) }
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let store = CatalogStockStore(folder: own.url)
         let partial = "shellac-all" + CatalogStockFetch.partialSuffix
         for name in ["shellac-all.json", partial, partial + ".total", "netlabels.json",
                      ArchiveMusicCatalog.shellacAll.key + ".json"] {
-            try Data("x".utf8).write(to: dir.appendingPathComponent(name))
+            try own.write(Data("x".utf8), to: name)
         }
-        #expect(CatalogStockStore.shared.removeRetired(in: dir) == 3)
-        let left = try fm.contentsOfDirectory(atPath: dir.path).sorted()
+        #expect(store.removeRetired() == 3)
+        let left = try FileManager.default.contentsOfDirectory(atPath: own.url.path).sorted()
         #expect(left == ["netlabels.json", ArchiveMusicCatalog.shellacAll.key + ".json"].sorted())
-        // A second start finds nothing more.
-        #expect(CatalogStockStore.shared.removeRetired(in: dir) == 0)
+        #expect(store.removeRetired() == 0, "a second start finds nothing more")
     }
 
-    @Test("no living area is retired, and the start retires", .needsTheSources)
-    func noLiveSurfaceIsRetired() throws {
-        let live = Set(ArchiveMusicCatalog.all.map(\.key))
-        #expect(live.isDisjoint(with: CatalogStockStore.retiredSurfaces))
-        let app = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/MaerApp.swift"), encoding: .utf8))
-        #expect(app.contains("CatalogStockStore.shared.removeRetired()"))
+    @Test("no living area is retired")
+    func noLiveSurfaceIsRetired() {
+        #expect(!CatalogStockStore.retiredSurfaces.isEmpty)
+        #expect(Set(CatalogStockSurfaces.all).isDisjoint(with: CatalogStockStore.retiredSurfaces))
     }
 }
 #endif

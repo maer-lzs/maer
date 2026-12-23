@@ -26,11 +26,15 @@ struct AblageTests {
         let dir = scratch()
         defer { try? FileManager.default.removeItem(at: dir) }
         let ablage = Ablage(directory: dir)
-        for i in 1...20 {
-            try await ablage.save(Doc(items: Array(repeating: i, count: 500)), name: "doc.json")
+        // All twenty are under way together, in this order. The earlier a
+        // document, the larger it is: without the order per name a late
+        // small one lands first and an early large one over it.
+        let saves = (1...20).map { i in
+            Task { try await ablage.save(Doc(items: Array(repeating: i, count: (21 - i) * 5_000)), name: "doc.json") }
         }
+        for save in saves { try await save.value }
         let loaded = await ablage.load(Doc.self, name: "doc.json")
-        #expect(loaded.value == Doc(items: Array(repeating: 20, count: 500)))
+        #expect(loaded.value == Doc(items: Array(repeating: 20, count: 5_000)))
         // Nothing but the document remains: no temporary file left behind.
         let files = try FileManager.default.contentsOfDirectory(atPath: dir.path)
         #expect(files == ["doc.json"])
@@ -106,14 +110,13 @@ struct AblageTests {
         try "not json".write(to: dir.appendingPathComponent("librivox.json"), atomically: true, encoding: .utf8)
         if case .corrupt = Ablage(directory: dir).loadNow(CatalogStock.self, name: "librivox.json") {} else { Issue.record("the precondition: unreadable stock") }
         try "{}".write(to: dir.appendingPathComponent("archive.json"), atomically: true, encoding: .utf8)
-        #expect(CatalogStockStore.shared.clear(in: dir) == 1, "the lever counts the stock files it removed")
+        #expect(CatalogStockStore(folder: dir).clear() == 1, "the lever counts the stock files it removed")
         if case .fresh = Ablage(directory: dir).loadNow(CatalogStock.self, name: "librivox.json") {} else { Issue.record("after the lever the stock stayed unreadable") }
     }
 
     /// A file that is there and cannot be read is no fresh start: it reads
     /// as unreadable, the empty save is refused, and it stays untouched where
-    /// it is. Measured before (W-Sammel 12a): both read as fresh, and the
-    /// empty save over a folder in the file's place replaced the folder.
+    /// it is. A folder in the file's place is unreadable too.
     @Test("an existing, unreadable file is never new: it stays in its place, the empty write is blocked")
     func aPresentUnreadableFileIsNeverFresh() async throws {
         let dir = scratch()

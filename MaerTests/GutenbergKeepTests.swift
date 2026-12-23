@@ -26,12 +26,17 @@ struct GutenbergKeepTests {
         return GutenbergWorks(wire: wire, suiteName: W.defaults())
     }
 
-    private func freshId() -> String { "gut:\(Int.random(in: 800_000...899_999))" }
+    /// A provider with documents of its own.
+    private func provider(_ own: OwnFolder) -> FreeCatalogProvider {
+        FreeCatalogProvider(ablage: Ablage(directory: own.url))
+    }
 
     @Test("a work whose record states the public domain becomes keepable when its detail opens")
     func thePublicDomainIsKeepable() async throws {
-        let provider = FreeCatalogProvider.shared
-        let id = freshId()
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let provider = provider(own)
+        let id = "gut:5884"
         #expect(!provider.mayKeep(itemId: id), "the precondition: before the detail nothing is keepable")
         _ = try await provider.gutenbergDetail(itemId: id, works: try works(rights: "Public domain in the USA."))
         #expect(provider.mayKeep(itemId: id), "a work in the public domain stayed unkeepable")
@@ -39,8 +44,10 @@ struct GutenbergKeepTests {
 
     @Test("a work with other rights stays unkeepable after its detail opened")
     func otherRightsStayUnkeepable() async throws {
-        let provider = FreeCatalogProvider.shared
-        let id = freshId()
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let provider = provider(own)
+        let id = "gut:5884"
         _ = try await provider.gutenbergDetail(itemId: id,
                                                works: try works(rights: "Copyrighted. Read the copyright notice inside this book for details."))
         #expect(!provider.mayKeep(itemId: id), "a copyrighted work became keepable")

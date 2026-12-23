@@ -14,7 +14,7 @@ import Testing
 /// its access. Every other failure queues as before.
 extension SignOutSuites {
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .ownStores)
 struct LeftAccountStandTests {
     typealias Door = SignOutSuites.TokenRenewalTests.MemoryDoor
     /// The one title the loopback server answers for.
@@ -50,11 +50,6 @@ struct LeftAccountStandTests {
         ListeningStore.forgetUserDeleted(id)
     }
 
-    private func waitFor(_ condition: () -> Bool) async {
-        let deadline = Date().addingTimeInterval(10)
-        while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(20)) }
-    }
-
     private func written(_ server: RenewalLoopback, with access: String) -> Int {
         server.requests.filter { $0.path == Self.path && $0.authorization == access }.count
     }
@@ -71,8 +66,7 @@ struct LeftAccountStandTests {
         let client = try client(first, token: "old")
         let model = try await playing(through: client.updateProgress, file: file.path)
         let round = Task { await model.syncProgress(.seek) }
-        await waitFor { written(first, with: "Bearer old") == 1 }
-        try #require(written(first, with: "Bearer old") == 1, "the precondition: the write is on its way")
+        try #require(await eventually("the write is on its way") { written(first, with: "Bearer old") == 1 })
         if !sameServer { client.updateBaseURL(try #require(URL(string: second.address))) }
         client.updateToken("new")
         client.updateRenewal("r9")
@@ -92,7 +86,7 @@ struct LeftAccountStandTests {
         let client = try client(first, token: "old")
         let model = try await playing(through: client.updateProgress, file: file.path)
         let round = Task { await model.syncProgress(.seek) }
-        await waitFor { written(first, with: "Bearer old") == 1 }
+        try #require(await eventually("the write is on its way") { written(first, with: "Bearer old") == 1 })
         first.stop()
         client.updateBaseURL(try #require(URL(string: second.address)))
         client.updateToken("new")
@@ -151,10 +145,10 @@ struct LeftAccountStandTests {
         await Self.clean()
     }
 
-    @Test("a finished mark refused after a switch is said to the person and waits in no queue", .needsAudio)
+    @Test("a finished mark refused after a switch is said to the person and waits in no queue", .heldTrack, .needsAudio)
     func aMarkIsNotQueued() async throws {
         await Self.clean()
-        let source = HaltStandTests.Server(file: "/dev/null", position: 5)
+        let source = HaltStandTests.Server(file: try HeldTrack.address(), position: 5)
         source.write = { _, _, _, _ in throw SignInLeft() }
         let entry = LibraryEntry(item: LibraryItem(id: Self.id, media: nil, addedAt: nil), progress: nil)
         let outcome = await BookFinishMark.apply(entry, target: true, progress: nil, provider: source,
@@ -166,26 +160,12 @@ struct LeftAccountStandTests {
 
     @Test("a bookmark refused after a switch waits in no queue, one that failed otherwise does")
     func aBookmarkIsNotQueued() {
-        let queue = BookmarkQueue.shared
-        let itemId = "left-\(UUID().uuidString)"
+        let queue = BookmarkQueue(store: AppStorageKeys.store)
+        let itemId = "left"
         #expect(!queue.enqueue(.create(itemId: itemId, time: 10, title: "a"), after: SignInLeft()))
-        #expect(!queue.pendingOps().contains { $0.itemId == itemId }, "the bookmark waits for the next account")
+        #expect(queue.pendingOps().isEmpty, "the bookmark waits for the next account")
         #expect(queue.enqueue(.create(itemId: itemId, time: 20, title: "b"), after: URLError(.notConnectedToInternet)))
-        #expect(queue.pendingOps().contains { $0.itemId == itemId })
-        queue.enqueue(.delete(itemId: itemId, time: 10))
-        queue.enqueue(.delete(itemId: itemId, time: 20))
-    }
-
-    @Test("Fence: every place that queues after a failed request hands the failure to the queue, and only a sign-in replaces an account", .needsTheSources)
-    func theFailureIsHandedOn() throws {
-        func code(_ path: String) throws -> String { try FetchAnswerTests.squeezedSource(path) }
-        let sync = try code("Sources/ViewModels/PlayerViewModel+Sync.swift")
-        #expect(sync.components(separatedBy: "after: error").count - 1 == 2, "a round or a mark queues without its failure")
-        #expect(try code("Sources/ViewModels/BookFinishMark.swift").components(separatedBy: "after: error)").count - 1 == 1)
-        #expect(try code("Sources/Views/BookmarksSheet.swift").components(separatedBy: "after: error)").count - 1 == 2)
-        let auth = try code("Sources/ViewModels/AuthViewModel.swift")
-        #expect(auth.contains("if switched { await Self.forgetFormerServer(replaced: true) }"), "the switch ends the player as a sign-out does")
-        #expect(auth.components(separatedBy: "replaced: true").count - 1 == 1)
+        #expect(queue.pendingOps().map(\.itemId) == [itemId], "a bookmark that failed otherwise does not wait")
     }
 }
 }

@@ -246,9 +246,11 @@ struct GutenbergStockTitleTests {
                           licenseurl: nil, year: nil, subject: ArchiveStringList(["Unidentified flying objects"]))
     }
 
-    @Test("A title from the stock becomes a gut: title, never an archive title, and plays all three files")
+    @Test("A title from the stock becomes a gut: title, never an archive title, and plays all three files", .ownStores)
     func aStockTitlePlays() async throws {
-        let provider = FreeCatalogProvider.shared
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let provider = FreeCatalogProvider(ablage: Ablage(directory: own.url))
         let item = try #require(provider.remember(popular: stockDoc(5884)))
         #expect(item.id == "gut:5884")
         #expect(!item.id.hasPrefix(FreeCatalog.archivePrefix), "never lva:gut:")
@@ -266,13 +268,15 @@ struct GutenbergStockTitleTests {
         #expect(detail.media.metadata?.title == "The Flying Saucers are Real")
     }
 
-    @Test("Without an audio file the title is gone, not silently empty")
+    @Test("Without an audio file the title is gone, not silently empty", .ownStores)
     func aWorkWithoutSoundIsGone() async throws {
         let wire = W.wire5884()
         wire.status = 404
         let works = GutenbergWorks(wire: wire.wire, suiteName: W.defaults())
+        let own = try OwnFolder()
+        defer { own.remove() }
         do {
-            _ = try await FreeCatalogProvider.shared.gutenbergDetail(itemId: "gut:5884", works: works)
+            _ = try await FreeCatalogProvider(ablage: Ablage(directory: own.url)).gutenbergDetail(itemId: "gut:5884", works: works)
             Issue.record("a work without sound answered a detail")
         } catch {
             #expect(FreeCatalog.isGone(error))
@@ -313,7 +317,7 @@ struct GutenbergStockTitleTests {
 struct GutenbergRightsTests {
     typealias W = GutenbergWitness
 
-    @Test("The RDF names the rights per work, the title page shows them, the tile shows no capsule")
+    @Test("The RDF names the rights per work, the title page shows them, the tile shows no capsule", .ownStores)
     func theRecordStatesTheRights() async throws {
         let record = try #require(GutenbergRDF.parse(try W.record(5884)))
         #expect(record.rights?.hasPrefix("Copyrighted") == true)
@@ -326,7 +330,9 @@ struct GutenbergRightsTests {
         #expect(FreeCatalog.gutenbergRightsLabel("  ") == FreeCatalog.unstatedRights)
         #expect(FreeCatalog.gutenbergRightsLabel("Something else") == FreeCatalog.unstatedRights, "never guessed")
 
-        let provider = FreeCatalogProvider.shared
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let provider = FreeCatalogProvider(ablage: Ablage(directory: own.url))
         let doc = ArchivePopularDoc(identifier: "gut:777001", title: ArchiveStringList(["R"]), creator: nil,
                                     downloads: nil, runtime: nil, licenseurl: nil, year: nil, subject: nil)
         let tile = try #require(provider.remember(popular: doc))
@@ -338,7 +344,7 @@ struct GutenbergRightsTests {
                 "the title page shows what the record says")
     }
 
-    @Test("The Gutenberg page has the browse row, and it answers from the stock", .needsTheSources)
+    @Test("The Gutenberg page has the browse row, and it answers from the stock")
     func theBrowseShelf() async throws {
         var stock = CatalogStock(surface: "gutenberg", takenAt: 1, watermark: nil, entries: (1...5).map { (n: Int) in
             CatalogStockEntry(id: "gut:\(n)", title: "W\(n)", creator: nil, subjects: [],
@@ -350,10 +356,12 @@ struct GutenbergRightsTests {
         #expect(way == .stock, "the browse row asked past the kept stock")
         let items = try #require(CatalogShelfEntries.shelf(answer, source: .gutenberg, collectionsLast: true)).items
         #expect(items.count == 5 && items.allSatisfy { $0.id.hasPrefix("gut:") }, "titles without a genre are reachable")
-        let page = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Views/CatalogSourcePage.swift"), encoding: .utf8))
-        let shelves = try #require(functionBody(of: "private var pageShelves: [(key: String, title: String)] {", in: page))
-        #expect(shelves.components(separatedBy: .whitespacesAndNewlines).joined().contains("source==.gutenberg"))
+        for source in CatalogSource.allCases {
+            let keys = CatalogGenreAxis.pageShelves(of: source).map(\.key)
+            let browses: Set<CatalogSource> = [.archiveBooks, .oldTimeRadio, .gutenberg]
+            #expect(keys == CatalogGenreAxis.librivoxShelves.map(\.key) + (browses.contains(source) ? [CatalogGenreAxis.browseAllKey] : []),
+                    "\(source.rawValue)")
+        }
     }
 }
 #endif

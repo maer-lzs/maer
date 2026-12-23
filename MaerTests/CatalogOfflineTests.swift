@@ -81,42 +81,12 @@ struct CatalogOfflineTests {
         #expect(ArchiveSeriesPage.offersMusicDownload("mso:1", isAlbum: false))
     }
 
-    @Test("every tile menu of the archive's music carries the download entry of music", .needsTheSources)
-    func archiveMusicTilesCarryTheEntry() throws {
-        let file = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.path.hasSuffix("/Sources/Views/Music/ArchiveMusicPages.swift") })
-        let text = try SourceTree.text(file)
-        let menus = text.components(separatedBy: ".contextMenu {").dropFirst().map { String($0.prefix(260)) }
-        let tileMenus = menus.filter { $0.contains("CatalogDetailsButton(itemId: item.id)") }
-        #expect(tileMenus.count >= 5, "the fence sees \(tileMenus.count) tile menus")
-        #expect(tileMenus.allSatisfy { $0.contains("MusicDownloadMenuItems(itemId: item.id)") },
-                "\(tileMenus.filter { !$0.contains("MusicDownloadMenuItems") }.count) tile menus without the download entry")
-        // The 78s row on the Music tab.
-        let shellac = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.path.hasSuffix("/Sources/Views/Music/ShellacSection.swift") })
-        let shellacMenus = try SourceTree.text(shellac).components(separatedBy: ".contextMenu {").dropFirst()
-            .map { String($0.prefix(320)) }
-        #expect(!shellacMenus.isEmpty, "the fence sees no menu in the 78s row")
-        #expect(shellacMenus.allSatisfy { $0.contains("MusicDownloadMenuItems(itemId: item.id)") },
-                "a 78s tile menu without the download entry")
-        // The catalogue music tiles of Browse and of the Music tab's rows share one menu.
-        let music = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.path.hasSuffix("/Sources/Views/Music/MusicView.swift") })
-        let musicText = try SourceTree.text(music)
-        #expect(musicText.contains("if let musicDownload {\n            MusicDownloadMenuItems(itemId: musicDownload)"),
-                "the shared collection menu draws no download entry")
-        let catalogMenu = try #require(musicText.components(separatedBy: "static func catalog(_ item: LibraryItem").dropFirst().first)
-        #expect(String(catalogMenu.prefix(900)).contains("musicDownload: item.id"),
-                "the catalogue music tile menu passes no download entry")
-        for path in ["/Sources/Views/BrowseRow.swift", "/Sources/Views/Music/MusicView.swift"] {
-            let tiles = try #require(ProjectFileIntegrityTests.sourceFiles().first { $0.path.hasSuffix(path) })
-            #expect(try SourceTree.text(tiles).contains("CollectionMenuItems.catalog(item, playerCoordinator: playerCoordinator)"),
-                    "\(path) draws its catalogue music tiles with another menu")
-        }
-        let page = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.path.hasSuffix("/Sources/Views/CatalogSourcePage.swift") })
-        #expect(try SourceTree.text(page).contains("Self.offersMusicDownload(itemId, isAlbum: effectiveFlavor == .album)"),
-                "the page asks another rule for its download entry")
+    @Test("the shared menu of a catalogue music tile offers the download of its title")
+    func theSharedMenuOffersTheDownload() {
+        let title = LibraryItem(id: FreeCatalog.archivePrefix + "release", media: nil, addedAt: nil)
+        let menu = CollectionMenuItems.catalog(title, playerCoordinator: CoordinatorRig.make(provider: MockProvider()))
+        #expect(menu.musicDownload == title.id)
+        #expect(menu.catalogDetails == title.id)
     }
 
     @Test("an offer needs a source that downloads and a title it may keep; a server title is kept as before")
@@ -124,7 +94,7 @@ struct CatalogOfflineTests {
         #expect(MediaDownloadOffer.isPossible([.downloadable], mayKeep: true))
         #expect(!MediaDownloadOffer.isPossible([.downloadable], mayKeep: false))
         #expect(!MediaDownloadOffer.isPossible([], mayKeep: true))
-        #expect(RSSProvider.shared.mayKeep(itemId: "rss:feed:1"), "a source without a rule keeps every title")
+        #expect(MockProvider().mayKeep(itemId: "rss:feed:1"), "a source without a rule keeps every title")
     }
 
     /// A source that may keep nothing and notes what it was asked.
@@ -160,21 +130,6 @@ struct CatalogOfflineTests {
         await manager.download(item: TrackFileSizeTests.book("jam:withheld-\(UUID().uuidString)", path: "track.mp3", size: 10),
                                provider: source, kind: nil)
         #expect(source.asked.isEmpty, "the downloader asked for a track it may not keep: \(source.asked)")
-    }
-
-    @Test("Fence: every view that offers a download asks whether the title may be kept", .needsTheSources)
-    func everyOfferAsks() throws {
-        var unasked: [String] = []
-        var offers = 0
-        for (file, text) in ProjectFileIntegrityTests.sourceTexts(in: ["Sources"]) {
-            let code = SyncContractFenceTests.stripped(text)
-            let calls = code.components(separatedBy: "MediaDownloadOffer.isPossible(").count - 1
-            guard calls > 0, file != "MediaDownloadOffer.swift" else { continue }
-            offers += calls
-            if code.components(separatedBy: "mayKeep:").count - 1 < calls { unasked.append(file) }
-        }
-        #expect(offers >= 6, "the precondition: the offers were read, \(offers)")
-        #expect(unasked.isEmpty, "an offer that does not ask whether the title may be kept: \(unasked.sorted())")
     }
 }
 #endif

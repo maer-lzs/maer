@@ -79,39 +79,11 @@ struct MaerSyncStatusAnswerTests {
                 == ErrorSentence.with(String(localized: "No Mär Sync service answers at this address."), code: 404))
     }
 
-    @Test("the sentence of an address without the service is in German as chosen, and in Spanish, French and Italian", .needsTheSources)
-    func theAddressSentenceIsTranslated() throws {
-        let key = "No Mär Sync service answers at this address."
-        let values = try CatalogValues.all().filter { $0.catalog == "Localizable" && $0.key == key && $0.part.isEmpty }
-        #expect(values.first { $0.language == "de" }?.text == "An dieser Adresse antwortet kein Mär-Sync-Dienst.")
-        for language in ["es", "fr", "it"] {
-            let text = values.first { $0.language == language }?.text ?? ""
-            #expect(!text.isEmpty && text != key, "\(language): \(text)")
-        }
-    }
-
-    @Test("the page takes both sentences from the one place, on both buttons", .needsTheSources)
-    func thePageTakesTheSentencesFromOnePlace() throws {
-        let page = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/MaerSyncSettingsView.swift"))
-        #expect(page.components(separatedBy: "MaerSyncSignIn.sentence(answeredWithError: status)").count - 1 == 2)
-        #expect(page.components(separatedBy: "MaerSyncSignIn.sentenceForUnreadableAnswer()").count - 1 == 2)
-    }
-
     @Test("the failure reports its status to the one place, and only a status")
     func theFailureReportsItsStatus() {
         #expect(ErrorSentence.code(of: MaerSyncFailure.status(502)) == 502)
         #expect(ErrorSentence.code(of: MaerSyncFailure.unauthorized) == nil)
         #expect(ErrorSentence.code(of: MaerSyncFailure.unreadable) == nil)
-    }
-
-    @Test("the new sentence is in German, Spanish, French and Italian", .needsTheSources)
-    func theNewSentenceIsTranslated() throws {
-        let key = "The service answered with an error."
-        let values = try CatalogValues.all().filter { $0.catalog == "Localizable" && $0.key == key && $0.part.isEmpty }
-        for language in ["de", "es", "fr", "it"] {
-            let text = values.first { $0.language == language }?.text ?? ""
-            #expect(!text.isEmpty && text != key, "\(language): \(text)")
-        }
     }
 
     @Test("an answer that did not read is no silence, on both buttons, with the app's sentence and no bracket")

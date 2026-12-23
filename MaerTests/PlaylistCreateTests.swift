@@ -29,15 +29,42 @@ struct PlaylistCreateTests {
         #expect(after.sentence == nil)
     }
 
-    @Test("the server's way asks the rule once the list exists, and a list not created keeps the form", .needsTheSources)
-    func theServerWayAsksTheRule() throws {
-        let sheet = try FetchAnswerTests.squeezedSource("Sources/Views/Music/AddToPlaylistSheet.swift")
-        #expect(sheet.contains("let added = await addToServer(ids, playlistItemId: playlistItemId) let after = Self.afterCreate(added: added)"),
-                "the server's way does not ask the rule after the add")
-        #expect(!sheet.contains("return await addToServer(ids, playlistItemId: playlistItemId)"),
-                "the add's answer still decides whether the sheet closes")
-        #expect(sheet.contains("guard let playlistItemId = try? await music.createPlaylist(name: name) else { message = String(localized: \"Could not create the playlist.\") return false }"),
-                "a playlist not created closes the form")
+    /// The form of the sheet over a server in memory, with one song to add.
+    @MainActor
+    private func create(on server: InMemoryMusicServer) async -> (closes: Bool, sentence: String?) {
+        server.songs = ["sub:song:1": [InMemoryMusicServer.song("sub:song:1", "Lied")]]
+        let presenter = PlaylistPresenter()
+        let closes = await presenter.create(name: " Abend ", place: .server, server: .subsonic,
+                                            ids: ["sub:song:1"], titles: [:], answering: server)
+        return (closes, presenter.message)
+    }
+
+    @Test("the server's list takes the title and the sheet closes without a sentence")
+    @MainActor func aServerListTakesTheTitle() async {
+        let server = InMemoryMusicServer()
+        let after = await create(on: server)
+        #expect(after.closes && after.sentence == nil)
+        #expect(Array(server.lists.values) == [.init(name: "Abend", songs: ["sub:song:1"])])
+    }
+
+    @Test("the server makes the list and refuses the title: the sheet closes, says so, and the list stands once")
+    @MainActor func theServerWayAsksTheRule() async {
+        let server = InMemoryMusicServer()
+        server.refuses = [.add]
+        let after = await create(on: server)
+        #expect(after.closes, "the add's answer still decides whether the sheet closes")
+        #expect(after.sentence == String(localized: "Playlist created, but the title was not added."))
+        #expect(Array(server.lists.values) == [.init(name: "Abend", songs: [])])
+    }
+
+    @Test("a list the server does not make keeps the form open and says so")
+    @MainActor func aListNotCreatedKeepsTheForm() async {
+        let server = InMemoryMusicServer()
+        server.refuses = [.create]
+        let after = await create(on: server)
+        #expect(!after.closes, "a playlist not created closes the form")
+        #expect(after.sentence == String(localized: "Could not create the playlist."))
+        #expect(server.calls == [.create], "something was added to a list that does not exist")
     }
 }
 #endif

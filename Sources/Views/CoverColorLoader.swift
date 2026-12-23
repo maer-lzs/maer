@@ -27,10 +27,14 @@ final class CoverColorLoader: ObservableObject {
     /// persistence (page-local loaders).
     private let persistenceKey: String?
 
-    init(persistenceKey: String? = nil) {
+    /// The settings `persistenceKey` lies in; a test hands in its own.
+    private let defaults: UserDefaults
+
+    init(persistenceKey: String? = nil, defaults: UserDefaults = AppStorageKeys.store) {
         self.persistenceKey = persistenceKey
+        self.defaults = defaults
         if let persistenceKey,
-           let stored = AppStorageKeys.array(persistenceKey) as? [Double],
+           let stored = defaults.array(forKey: persistenceKey) as? [Double],
            let restored = Self.color(fromComponents: stored) {
             accent = restored
             hasAccent = true
@@ -59,7 +63,7 @@ final class CoverColorLoader: ObservableObject {
             bottomAccent = cached.bottom
             hasAccent = true
             if let persistenceKey {
-                AppStorageKeys.set(Self.components(of: cached.accent), for: persistenceKey)
+                AppStorageKeys.set(Self.components(of: cached.accent), for: persistenceKey, in: defaults)
             }
         }
     }

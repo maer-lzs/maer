@@ -57,7 +57,7 @@ enum CatalogSourceLoader {
 
     /// Runs one source fetch and classifies its outcome, so the group can
     /// hand back a `Sendable` value instead of an error existential. The
-    /// result goes into a `let` before the tuple (`TupleTryAwaitFenceTests`).
+    /// result goes into a `let` before the tuple (`ToolSourceFormFenceTests`).
     nonisolated private static func attempt<T: Sendable>(
         _ op: @escaping @Sendable () async throws -> T) async -> (T?, String?) {
         do {

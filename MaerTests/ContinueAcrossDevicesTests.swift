@@ -30,20 +30,50 @@ struct ContinueAcrossDevicesTests {
         #expect(follow(false, true, 101, 2_000) == nil, "the same stand: nothing moves")
     }
 
-    @Test("Fence: the kept standby asks the player to follow, and the follow jumps without a write", .needsTheSources)
-    func theKeptStandbyFollows() throws {
-        let coordinator = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerCoordinator.swift"), encoding: .utf8))
-        let refresh = try #require(coordinator.range(of: "func refreshStandbyFromTruth() async {"))
-        let keep = try #require(coordinator.range(of: "case .keep:", range: refresh.upperBound..<coordinator.endIndex))
-        let next = try #require(coordinator.range(of: "case .clearFinished:", range: keep.upperBound..<coordinator.endIndex))
-        #expect(coordinator[keep.upperBound..<next.lowerBound].contains("followStoredStand()"))
-        let model = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel+Sync.swift"), encoding: .utf8))
-        let follow = try #require(model.range(of: "func followStoredStand()"))
-        let body = model[follow.upperBound...].prefix(1400)
-        #expect(body.contains("SyncRules.silentFollow("), "the follow asks the rule")
-        #expect(body.contains("userInitiated: false"), "the follow jumps without a write, a claim or the pot")
+    /// A model on a server of its own, loaded and answered, that does not play.
+    @MainActor
+    private static func silentModel(_ id: String, file: URL) async throws -> (PlayerViewModel, CutOffServer) {
+        let server = CutOffServer(file: file.path, position: 5)
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: try await server.fetchItemDetail(itemId: id))
+        await model.reconcileWithServer()
+        return (model, server)
+    }
+
+    @Test("the silent player jumps to a later stand of its title and takes its stamp, and writes nothing", .needsAudio, .ownStores, .ownWidgetFiles) @MainActor
+    func theFollowWritesNothing() async throws {
+        let file = try TickWorkTests().tone(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let id = "follow-\(UUID().uuidString)"
+        let (model, server) = try await Self.silentModel(id, file: file)
+        defer { model.stop() }
+        let written = server.writes
+        let later = Date().timeIntervalSince1970 * 1000 + 60_000
+        ListeningStore.record(id, position: 34, duration: 60, atMs: later)
+        model.followStoredStand()
+        await eventually("the player followed") { model.currentTime == 34 }
+        #expect(model.ownStandMs == later, "the follow does not know whose stand it holds")
+        for _ in 0..<20 { await Task.yield() }
+        #expect(server.writes == written, "the follow wrote to the server")
+        #expect(ListeningStore.mark(id)?.updatedAtMs == later, "the follow stamped the other device's stand anew")
+    }
+
+    @Test("a standby whose title stays follows a later stand of it", .needsAudio, .ownStores, .ownWidgetFiles) @MainActor
+    func theKeptStandbyFollows() async throws {
+        let rig = try ChapterEntryWayTests.Rig(stand: 50)
+        defer { rig.end() }
+        await Reachability.$assumed.withValue(true) {
+            await rig.coordinator.open(item: ChapterEntryWayTests.Rig.title(rig.bookId), autoplay: false, origin: .mirror)
+        }
+        let model = try #require(rig.coordinator.viewModel, "the precondition: the book stands by")
+        AppStorageKeys.set(rig.bookId, for: AppStorageKeys.lastPlayedItemId)
+        ListeningStore.record(rig.bookId, position: 300, duration: 500, atMs: Date().timeIntervalSince1970 * 1000 + 60_000)
+        // Asked once inside the stores of the case, which name the book.
+        rig.coordinator.choiceStamps = { [:] }
+        await rig.coordinator.refreshStandbyFromTruth()
+        rig.coordinator.choiceStamps = { nil }
+        await eventually("the standby followed") { model.currentTime == 300 }
+        #expect(rig.coordinator.viewModel === model, "the standby was opened anew instead of following")
     }
 
     // MARK: e: the hybrid clock
@@ -90,18 +120,32 @@ struct ContinueAcrossDevicesTests {
                 "without an arrival the claim's own time counts, as before")
     }
 
-    @Test("Fence: no own stand and no claim is stamped with the bare clock", .needsTheSources)
-    func noBareClock() throws {
-        let sync = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/PlaybackClaimSync.swift"), encoding: .utf8))
-        // The label `t:` alone: `at: now()` notes when a claim arrived, which is the clock's to say.
-        #expect(sync.range(of: #"(?<![A-Za-z])t: now\(\)"#, options: .regularExpression) == nil,
-                "a claim or release is stamped with the bare clock")
-        let model = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8))
-        let halt = try #require(model.range(of: "func recordHaltStand() {"))
-        #expect(model[halt.upperBound...].prefix(400).contains("ownStampMs("), "the halt stamps with the hybrid clock")
-        #expect(!model.contains("atMs: now * 1000"), "the tick stamps with the bare clock")
+    @Test("a claim, its release and a halt's stand are stamped past everything seen of the title", .needsAudio, .ownStores, .ownWidgetFiles) @MainActor
+    func noBareClock() async throws {
+        AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
+        let carrier = ClaimCarrierTests.RecordingCarrier()
+        let clock = 1_000_000_000.0, ahead = clock + 60_000
+        let sync = PlaybackClaimSync(carrier: carrier, deviceId: { "phone" }, deviceName: { "iPhone" }, now: { clock })
+        carrier.held = [PlaybackClaim(deviceId: "mac", itemId: "rss:f:ep", t: ahead, released: true, position: 300)]
+        sync.poll()
+        sync.claim(itemId: "rss:f:ep", position: 301)
+        #expect(carrier.written.last?.t == ahead + 1, "the claim is stamped with the bare clock")
+        sync.release(itemId: "rss:f:ep", position: 302, epoch: nil)
+        #expect(carrier.written.last?.released == true)
+        #expect(carrier.written.last?.t == ahead + 1, "the release is stamped with the bare clock")
+
+        let file = try TickWorkTests().tone(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let id = "stamp-\(UUID().uuidString)"
+        let (model, _) = try await Self.silentModel(id, file: file)
+        defer { model.stop() }
+        let seen = Date().timeIntervalSince1970 * 1000 + 600_000
+        ListeningStore.record(id, position: 20, duration: 60, atMs: seen)
+        model.isPlaying = true
+        model.currentTime = 30
+        model.recordHaltStand()
+        #expect(ListeningStore.mark(id)?.position == 30, "the halt of what plays did not write")
+        #expect(ListeningStore.mark(id)?.updatedAtMs == seen + 1, "the halt is stamped with the bare clock")
     }
 
     // MARK: A later halt writes only by comparison
@@ -139,14 +183,24 @@ struct ContinueAcrossDevicesTests {
         #expect(ListeningStore.position(id, in: deviceA) == 600, "the old position of A overwrote B's newer stand")
     }
 
-    @Test("Fence: the halt of a piece asks the rule for its stamp and whether it writes", .needsTheSources)
-    func recordHaltStandAsksTheRule() throws {
-        let model = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"), encoding: .utf8))
-        let halt = try #require(model.range(of: "func recordHaltStand() {"))
-        let body = model[halt.upperBound...].prefix(900)
-        #expect(body.contains("AccountSwitchHold.haltStampMs("), "the halt stamps without the rule")
-        #expect(body.contains("AccountSwitchHold.haltWrites("), "the halt writes without comparing")
+    @Test("the halt of a paused piece keeps the stamp of its pause, and leaves a newer stand of another device", .needsAudio, .ownStores, .ownWidgetFiles) @MainActor
+    func recordHaltStandAsksTheRule() async throws {
+        let file = try TickWorkTests().tone(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let id = "halt-rule-\(UUID().uuidString)"
+        let (model, _) = try await Self.silentModel(id, file: file)
+        defer { model.stop() }
+        let paused = Date().timeIntervalSince1970 * 1000 - 60_000
+        ListeningStore.record(id, position: 8, duration: 60, atMs: paused - 1_000)
+        model.ownStandMs = paused
+        model.currentTime = 10
+        model.recordHaltStand()
+        #expect(ListeningStore.mark(id)?.position == 10)
+        #expect(ListeningStore.mark(id)?.updatedAtMs == paused, "a paused piece took a fresh stamp for its old position")
+
+        ListeningStore.record(id, position: 40, duration: 60, atMs: paused + 30_000)
+        model.recordHaltStand()
+        #expect(ListeningStore.mark(id)?.position == 40, "the halt wrote over the newer stand of another device")
     }
 }
 #endif

@@ -6,25 +6,13 @@
 #if canImport(Testing)
 import Foundation
 import os
+import Security
 import Testing
 @testable import Maer
 
 /// The id a title carries out of the app: built from the owner register
 /// and a salt of this device, never stored, no address in it.
 struct OutwardItemRefTests {
-    static let saltA = Data(repeating: 1, count: OutwardServerTag.saltLength)
-    static let saltB = Data(repeating: 2, count: OutwardServerTag.saltLength)
-    static let serverA = "https://books.example.org"
-    static let serverB = "https://other.example.net"
-
-    static func owners(_ pairs: [String: String]) -> ItemOwners {
-        var owners = ItemOwners()
-        for (server, ids) in Dictionary(grouping: pairs, by: \.value) {
-            owners.noteFullLoad(ids: Set(ids.map(\.key)), server: server)
-        }
-        return owners
-    }
-
     @Test("there and back is the identifier of the app, also with a dot and colon in the rest")
     func thereAndBack() throws {
         let ids = ["li_8a7f", "0b1c2d3e-aaaa-bbbb-cccc-1234567890ab", "a.b.c", "x-1/y:z"]
@@ -156,27 +144,22 @@ struct OutwardItemRefTests {
         #expect(salts[0] != nil && salts[0] == salts[1], "two salts were made; ids handed out under the first no longer resolve")
     }
 
-    @Test("the app's salt goes through the one caller at a time", .needsTheSources)
+    /// That it is made by one caller at a time is held by the fence
+    /// `theSaltIsMadeUnderTheLock`.
+    @Test("the app's salt is made once, lies on this device only, and is neither made nor replaced while the keychain is locked", .ownStores)
     func theAppSaltIsMadeOnce() throws {
-        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/OutwardServerTag.swift"))
-        let app = try #require(text.components(separatedBy: "static func appSalt()").dropFirst().first)
-        #expect(app.prefix(200).contains("saltOnce(read:"))
-    }
-
-    @Test("the salt stays on this device, and only the type of the label knows it", .needsTheSources)
-    func theSaltStaysHere() throws {
-        let tagFile = try FetchAnswerTests.squeezedSource("Sources/Networking/OutwardServerTag.swift")
-        #expect(tagFile.contains("kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly"))
-        #expect(!tagFile.contains("synchronizable"), "the salt never travels")
-        var naming: [String] = []
-        var building: [String] = []
-        for (file, text) in ProjectFileIntegrityTests.sourceTexts() {
-            let squeezed = FetchAnswerTests.squeezed(text)
-            if squeezed.contains("outwardSalt") || squeezed.contains("OutwardServerTag.salt(") { naming.append(file) }
-            if squeezed.contains("OutwardItemRef.ref(") || squeezed.contains("OutwardItemRef.itemId(") { building.append(file) }
-        }
-        #expect(naming == ["OutwardServerTag.swift"], "the salt is named elsewhere: \(naming)")
-        #expect(building.sorted() == ["AppShortcuts.swift"], "an outward id is built outside the entities: \(building)")
+        let keychain = try #require(OwnStores.current).keychain
+        keychain.lock()
+        #expect(OutwardServerTag.appSalt() == nil)
+        keychain.lock(false)
+        #expect(keychain.accounts.isEmpty, "a locked keychain got a salt")
+        let salt = try #require(OutwardServerTag.appSalt())
+        #expect(salt.count == OutwardServerTag.saltLength)
+        #expect(OutwardServerTag.appSalt() == salt, "a second question made a second salt")
+        #expect(keychain.accounts == [OutwardServerTag.saltAccount])
+        #expect(keychain.worlds(of: OutwardServerTag.saltAccount) == [false], "the salt travels")
+        #expect(keychain.accessible(of: OutwardServerTag.saltAccount) == kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly as String,
+                "a backup takes the salt to another device")
     }
 }
 #endif

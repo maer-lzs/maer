@@ -93,12 +93,7 @@ struct StatsView: View {
     /// Total. A show nobody can name is no row.
     @ViewBuilder
     private var mostListenedShows: some View {
-        let seconds = stats.itemSeconds(matching: ItemNamespace.isPodcastEpisode)
-        let measured = ListeningByClass.shows(seconds: seconds, showId: AppStorageKeys.podcastShowId(forEpisodeId:))
-        let episodes = ListeningByClass.episodesByShow(seconds.keys, showId: AppStorageKeys.podcastShowId(forEpisodeId:))
-        let top = ListeningByClass.namedTop(measured, limit: Self.topLimit, atLeast: Double(Self.shortest)) {
-            PodcastShowSources.statsTitle(forShowId: $0, episodeIds: episodes[$0] ?? [])
-        }
+        let top = Self.topShows(of: stats)
         if !top.isEmpty {
             Section {
                 ForEach(top, id: \.id) { entry in
@@ -112,11 +107,7 @@ struct StatsView: View {
             } footer: {
                 // Over iCloud only this device's titles count; Total counts
                 // every device.
-                if stats.itemsTravel {
-                    Text("Measured while you listen in Mär, from when it began counting.")
-                } else {
-                    Text("Measured while you listen in Mär on this device, from when it began counting.")
-                }
+                Text(ListeningByClass.showsFooter(itemsTravel: stats.itemsTravel))
             }
         }
     }
@@ -127,14 +118,11 @@ struct StatsView: View {
     /// above.
     @ViewBuilder
     private var mostListenedStations: some View {
-        let top = stats.topItems(limit: Self.topLimit, atLeast: Self.shortest,
-                                 matching: ListeningClasses.isLive)
+        let top = Self.topStations(of: stats)
         if !top.isEmpty {
             Section {
                 ForEach(top, id: \.id) { entry in
-                    rankedRow(RadioStore.stationName(forId: entry.id)
-                                  ?? String(localized: "Unknown Station"),
-                              seconds: entry.seconds)
+                    rankedRow(Self.stationName(entry.id), seconds: entry.seconds)
                 }
             } header: {
                 Text("Most Listened Stations")
@@ -148,6 +136,26 @@ struct StatsView: View {
     /// Below a minute a "most listened" entry reads "0 min" and says
     /// nothing; it stays out and takes no place in the five.
     static let shortest = 60
+
+    /// The shows of the page, longest first, each with its name. `title`
+    /// names a show from its id and its episodes; a witness hands in its own.
+    static func topShows(of stats: ListeningStatsStore,
+                         title: (String, [String]) -> String? = { PodcastShowSources.statsTitle(forShowId: $0, episodeIds: $1) })
+        -> [(id: String, title: String, seconds: Double)] {
+        ListeningByClass.topShows(seconds: stats.itemSeconds(matching: ItemNamespace.isPodcastEpisode),
+                                  limit: Self.topLimit, atLeast: Double(Self.shortest)) { title($0, $1) }
+    }
+
+    /// The stations of the page, longest first.
+    static func topStations(of stats: ListeningStatsStore) -> [(id: String, seconds: Int)] {
+        stats.topItems(limit: Self.topLimit, atLeast: Self.shortest,
+                       matching: ListeningClasses.isLive)
+    }
+
+    /// The name of a station's row; one nobody can name says so, never its id.
+    static func stationName(_ id: String, in defaults: UserDefaults = AppStorageKeys.store) -> String {
+        RadioStore.stationName(forId: id, defaults: defaults) ?? String(localized: "Unknown Station")
+    }
 
     private func rankedRow(_ name: String, seconds: Int) -> some View {
         StatsRankedRow(name: name, duration: formatted(seconds))
@@ -174,12 +182,7 @@ struct StatsView: View {
                         .frame(maxWidth: .infinity)
                         .overlay {
                             if Self.labelsDay(at: index, of: days.count, accessibilitySize: dynamicTypeSize.isAccessibilitySize) {
-                                Text(day.date.formatted(.dateTime.day()))
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .monospacedDigit()
-                                    .lineLimit(1)
-                                    .fixedSize()
+                                Self.dayLabel(day.date)
                             }
                         }
                 }
@@ -189,6 +192,16 @@ struct StatsView: View {
                 .accessibilityValue(Text(Self.barAccessibility(date: day.date, seconds: day.seconds).value))
             }
         }
+    }
+
+    /// The day under a bar: one line in its own width, however narrow the bar.
+    static func dayLabel(_ date: Date) -> some View {
+        Text(date.formatted(.dateTime.day()))
+            .font(.caption2)
+            .foregroundStyle(.secondary)
+            .monospacedDigit()
+            .lineLimit(1)
+            .fixedSize()
     }
 
     private func formatted(_ seconds: Int) -> String {

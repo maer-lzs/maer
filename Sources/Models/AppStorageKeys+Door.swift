@@ -20,26 +20,26 @@ nonisolated extension AppStorageKeys {
     // MARK: Reads
 
     static func bool(_ key: String, default fallback: Bool = false) -> Bool {
-        UserDefaults.standard.object(forKey: key) as? Bool ?? fallback
+        store.object(forKey: key) as? Bool ?? fallback
     }
 
     static func string(_ key: String) -> String? {
-        UserDefaults.standard.string(forKey: key)
+        store.string(forKey: key)
     }
 
     static func double(_ key: String) -> Double? {
-        (UserDefaults.standard.object(forKey: key) as? NSNumber)?.doubleValue
+        (store.object(forKey: key) as? NSNumber)?.doubleValue
     }
 
     static func float(_ key: String) -> Float? {
-        (UserDefaults.standard.object(forKey: key) as? NSNumber)?.floatValue
+        (store.object(forKey: key) as? NSNumber)?.floatValue
     }
 
     /// A stored number as a whole number (`WholeNumber.of`); one the device
     /// cannot count, written by another version or carried from another
     /// device, reads as absent and says so, instead of being cut silently.
     static func int(_ key: String) -> Int? {
-        guard let number = UserDefaults.standard.object(forKey: key) as? NSNumber else { return nil }
+        guard let number = store.object(forKey: key) as? NSNumber else { return nil }
         guard let whole = WholeNumber.of(number) else {
             Logger.library.notice("SETTINGS a stored number is no whole number, read as absent")
             return nil
@@ -48,7 +48,7 @@ nonisolated extension AppStorageKeys {
     }
 
     static func stringArray(_ key: String) -> [String]? {
-        stringArray(key, defaults: .standard)
+        stringArray(key, defaults: store)
     }
 
     /// A list of texts from the given defaults: the one read of such a list.
@@ -66,45 +66,59 @@ nonisolated extension AppStorageKeys {
     }
 
     static func array(_ key: String) -> [Any]? {
-        UserDefaults.standard.array(forKey: key)
+        store.array(forKey: key)
     }
 
     static func dictionary(_ key: String) -> [String: Any]? {
-        UserDefaults.standard.dictionary(forKey: key)
+        store.dictionary(forKey: key)
     }
 
     static func data(_ key: String) -> Data? {
-        UserDefaults.standard.data(forKey: key)
+        store.data(forKey: key)
     }
 
     static func object(_ key: String) -> Any? {
-        UserDefaults.standard.object(forKey: key)
+        store.object(forKey: key)
     }
 
     static func exists(_ key: String) -> Bool {
-        UserDefaults.standard.object(forKey: key) != nil
+        store.object(forKey: key) != nil
     }
 
     /// The store itself, for the pure helpers that take it as a parameter
     /// (a migration over a suite, a witness). Never for a read or a write
     /// at a call site; those go through the functions above.
-    static var store: UserDefaults { .standard }
+    static var store: UserDefaults {
+        #if DEBUG
+        if let own = OwnSettings.store { return own() }
+        #endif
+        return .standard
+    }
+
+    /// The way to `store` as this task sees it, for a detached task it
+    /// starts: that one no longer sees a witness's settings by itself.
+    static var storeOfThisTask: @Sendable () -> UserDefaults {
+        #if DEBUG
+        if let own = OwnSettings.store { return own }
+        #endif
+        return { .standard }
+    }
 
     // MARK: Writes
 
     /// Writes a value; nil removes the key. A choice that travels is noted
     /// by its own setter (the choice family needs the main actor); this
     /// door is the store, not the messenger.
-    static func set(_ value: Any?, for key: String) {
+    static func set(_ value: Any?, for key: String, in defaults: UserDefaults = store) {
         if let value {
-            UserDefaults.standard.set(value, forKey: key)
+            defaults.set(value, forKey: key)
         } else {
-            UserDefaults.standard.removeObject(forKey: key)
+            defaults.removeObject(forKey: key)
         }
     }
 
     static func remove(_ key: String) {
-        UserDefaults.standard.removeObject(forKey: key)
+        store.removeObject(forKey: key)
     }
 
     // MARK: Typed doors per setting, where a coercion or a default is the fact
@@ -152,3 +166,12 @@ nonisolated extension AppStorageKeys {
         set { set(newValue, for: heardLastItemId) }
     }
 }
+
+#if DEBUG
+/// A witness's settings in place of the app's, for the task that set them
+/// and the tasks that task starts; a detached task and an object that took
+/// its settings when it was made keep the app's. The app never sets it.
+nonisolated enum OwnSettings {
+    @TaskLocal static var store: (@Sendable () -> UserDefaults)?
+}
+#endif

@@ -92,61 +92,45 @@ struct ListenAgainPlaylistsTests {
         #expect(PlaylistPlaysStore.moments(defaults: defaults) == ["a": 2_000])
     }
 
-    @Test("starting an own list notes its moment on this device")
-    func startingAListNotesItsMoment() async throws {
-        let before = UserDefaults.standard.object(forKey: AppStorageKeys.playlistPlays)
-        defer { UserDefaults.standard.set(before, forKey: AppStorageKeys.playlistPlays) }
-        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("plays-\(UUID().uuidString)")
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        defer { try? FileManager.default.removeItem(at: directory) }
-        let store = MaerPlaylists(database: MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path))
+    /// A catalogue id plays from itself, without a server.
+    private func startableList(in store: MaerPlaylists) throws -> MaerPlaylists.Playlist {
         let list = store.create(name: "Abends")
-        // A catalogue id plays from itself, without a server.
         _ = store.add(itemId: "jam:1", to: list.id)
-        let current = try #require(store.playlist(id: list.id))
+        return try #require(store.playlist(id: list.id))
+    }
+
+    @Test("starting an own list notes its moment on this device", .ownStores)
+    func startingAListNotesItsMoment() async throws {
+        let store = MaerPlaylists(database: OwnDatabase.make())
+        let current = try startableList(in: store)
         let coordinator = CoordinatorRig.make(provider: MockProvider())
         let since = Date().timeIntervalSince1970 * 1000
         let started = await RoutinePlayback.start(current, in: store, on: coordinator)
         try #require(started, "the list did not start: the case measures nothing")
-        let moment = try #require(PlaylistPlaysStore.moments()[list.id], "no moment for the list")
+        let moment = try #require(PlaylistPlaysStore.moments()[current.id], "no moment for the list")
         #expect(moment >= since)
     }
 
-    @Test("Fence: shuffling a server playlist from its card notes the playlist's moment", .needsTheSources)
-    func shufflingFromTheCardNotes() throws {
-        let card = try FetchAnswerTests.squeezedSource("Sources/Views/Music/PlaylistCard.swift")
-        #expect(card.contains("let pool = await CollectionSongs.serverPool(itemId) if !pool.items.isEmpty { PlaylistPlaysStore.note(itemId) }"),
-                "the server playlist's shuffle leaves no moment")
-        #expect(card.contains("let pool = ShufflePool.of(start.items, resuming: start.fromRule) if !start.items.isEmpty { PlaylistPlaysStore.note(list.id) }"),
-                "an own list's shuffle leaves no moment")
+    @Test("a shuffle from the card notes the playlist's moment, a server's and an own list's; one that draws nothing notes none", .ownStores)
+    func shufflingFromTheCardNotes() async throws {
+        let id = UUID().uuidString
+        let playlist = MusicPlaylist(id: id, itemId: "sub:playlist:\(id)", name: "Mix", songCount: 1, duration: nil, changedAt: nil)
+        let song = LibraryItem(id: "sub:song:1", media: nil, addedAt: nil)
+        for nothing in [ShufflePool.empty, .unavailable] {
+            _ = await PlaylistCardSource.server(playlist, serverPool: { _ in nothing }).shuffleDraw()
+        }
+        #expect(PlaylistPlaysStore.moments().isEmpty, "a shuffle that drew nothing counts as heard")
+        var asked: [String] = []
+        let drawn = await PlaylistCardSource.server(playlist, serverPool: { asked.append($0); return .songs([song]) }).shuffleDraw()
+        #expect(asked == [playlist.itemId] && drawn.items.map(\.id) == [song.id])
+        #expect(Array(PlaylistPlaysStore.moments().keys) == [playlist.itemId])
+
+        let store = MaerPlaylists(database: OwnDatabase.make())
+        _ = await PlaylistCardSource.device(store.create(name: "Leer")).shuffleDraw()
+        let list = try startableList(in: store)
+        #expect(await PlaylistCardSource.device(list).shuffleDraw().items.map(\.id) == ["jam:1"])
+        #expect(Set(PlaylistPlaysStore.moments().keys) == [playlist.itemId, list.id])
     }
 
-    @Test("Fence: Start, the page behind the row and the car read the one row", .needsTheSources)
-    func oneRowForStartPageAndCar() throws {
-        let home = try FetchAnswerTests.squeezedSource("Sources/Views/HomeView.swift")
-        let page = try FetchAnswerTests.squeezedSource("Sources/Views/MixedMediaPage.swift")
-        let car = try FetchAnswerTests.squeezedSource("Sources/CarPlay/CarPlaySceneDelegate.swift")
-        let shared = try FetchAnswerTests.squeezedSource("Sources/ViewModels/SharedRows.swift")
-        #expect(home.contains("SharedRows.listenAgain(albums: recentMusicItems"))
-        #expect(page.contains("SharedRows.listenAgain(albums: listenAgainAlbums"))
-        #expect(car.contains("SharedRows.musicHeard(shelf: await recentAlbums().value ?? [])")
-                && shared.contains("LateMusicValues.merged(shelf: shelf, started: LateMusicValues.shared.recentAlbums)"),
-                "the car does not see the playlists Start resolved")
-        #expect(car.contains("SharedRows.listenAgain(albums: recent, continued: continued"))
-        for text in [home, page] { #expect(!text.contains("RecentlyPlayedRow.merged("), "a surface builds the row a second time") }
-        #expect(shared.contains("RecentlyPlayedRow.ownListTimes(") && shared.contains("PlaylistPlaysStore.moments()"))
-    }
-
-    @Test("Fence: the playlist tiles of the row carry Remove from Listen Again with the one marker", .needsTheSources)
-    func theTilesCarryRemove() throws {
-        let home = try FetchAnswerTests.squeezedSource("Sources/Views/HomeView.swift")
-        #expect(home.contains("case .ownList(let id):"), "an own list has no tile in the row")
-        #expect(home.components(separatedBy: "ListenAgainRemove(").count - 1 >= 2,
-                "the own list and the server playlist do not both carry the remove")
-        let menu = try FetchAnswerTests.squeezedSource("Sources/Views/Music/MusicView.swift")
-        #expect(menu.contains("ListenAgainRemoveButton()"), "the tiles' menu does not offer the remove")
-        let remove = try FetchAnswerTests.squeezedSource("Sources/Views/ListenAgainRemove.swift")
-        #expect(remove.contains("ContinueHiddenStore.hide(id: tile.id, lastUpdate: tile.momentMs)"), "not the one marker")
-    }
 }
 #endif

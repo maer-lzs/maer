@@ -18,98 +18,60 @@ import Security
 /// synchronized twin standing, and its add then met that twin, answered
 /// `errSecDuplicateItem` and wrote nothing, while the status was dropped.
 /// A person changing a feed password changed nothing and was told nothing.
+///
+/// What a save leaves is asked of the case's own keychain and of the
+/// system's: that the system keeps two items of one account, refuses the
+/// second and deletes only the world it is told is its behaviour, not ours.
+@Suite(.ownStores)
 struct KeychainBothWorldsTests {
-    private func attributes(forKey key: String) -> [[String: Any]] {
-        let query: [String: Any] = [
-            kSecClass as String: kSecClassGenericPassword,
-            kSecAttrService as String: KeychainStore.service,
-            kSecAttrAccount as String: key,
-            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
-            kSecReturnAttributes as String: true,
-            kSecMatchLimit as String: kSecMatchLimitAll
-        ]
-        var result: AnyObject?
-        guard SecItemCopyMatching(query as CFDictionary, &result) == errSecSuccess else { return [] }
-        return (result as? [[String: Any]]) ?? []
+    /// The worlds the item stands in: false on this device, true in the
+    /// iCloud keychain.
+    private func worlds(of key: String) throws -> [Bool] {
+        try #require(KeychainStore.made(withPrefix: key), "the keychain could not be listed")[key, default: []].map(\.synchronizable)
     }
 
-    @Test("a second save lands even if the entry is in the iCloud keychain")
-    func theSecondWriteLands() throws {
-        let key = "test.bothworlds.\(UUID().uuidString)"
-        defer { KeychainStore.delete(forKey: key) }
-
-        KeychainStore.save("first", forKey: key, synchronizable: true)
-        // The precondition is ASSERTED, not assumed: without a
-        // truly syncable entry this case does not measure the thing,
-        // and a green run without a measurement is the most expensive outcome.
-        let stored = attributes(forKey: key)
-        try #require(stored.count == 1, "genau ein Eintrag steht da")
-        try #require((stored[0][kSecAttrSynchronizable as String] as? Bool) == true,
-                     "der Eintrag ist wirklich als reisend angelegt")
-
-        KeychainStore.save("second", forKey: key, synchronizable: true)
-        #expect(KeychainStore.load(forKey: key) == "second",
-                "die zweite Aenderung ist angekommen")
-        #expect(attributes(forKey: key).count == 1, "und sie hat keinen zweiten Eintrag daneben gelegt")
+    /// Runs `body` on the system's keychain or on the case's own.
+    private func on(system: Bool, _ body: () throws -> Void) rethrows {
+        try KeychainCalls.$own.withValue(system ? nil : KeychainCalls.own, operation: body)
     }
 
-    @Test("whoever turns off travelling leaves no twin standing at Apple")
-    func turningTravelOffLeavesNoTwin() throws {
-        let key = "test.bothworlds.off.\(UUID().uuidString)"
-        defer { KeychainStore.delete(forKey: key) }
-
-        KeychainStore.save("travelling", forKey: key, synchronizable: true)
-        try #require((attributes(forKey: key).first?[kSecAttrSynchronizable as String] as? Bool) == true,
-                     "der Eintrag reist, bevor die Probe ihn zurueckholt")
-
-        KeychainStore.save("local", forKey: key, synchronizable: false)
-        let after = attributes(forKey: key)
-        #expect(after.count == 1, "genau EIN Eintrag, kein Zwilling: \(after.count)")
-        #expect((after.first?[kSecAttrSynchronizable as String] as? Bool) == false,
-                "und er reist nicht mehr")
-        #expect(KeychainStore.load(forKey: key) == "local")
-    }
-
-    @Test("the door names the two worlds at every addressing query and reads every status", .needsTheSources)
-    func everyCallSaysWhichWorldsAndReadsItsStatus() throws {
-        let door = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.lastPathComponent == "KeychainStore.swift" })
-        let text = try SourceTree.text(door)
-        let lines = text.split(separator: "\n", omittingEmptySubsequences: false).map(String.init)
-
-        // Every SecItem call belongs to a query that names the worlds.
-        // The CALLS are counted, not the occurrences of the word: a
-        // comment about a call is no call.
-        let calls = lines.filter { line in
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            return !trimmed.hasPrefix("//") && trimmed.contains("SecItem")
+    @Test("a second save lands even if the entry is in the iCloud keychain", arguments: [true, false])
+    func theSecondWriteLands(system: Bool) throws {
+        try on(system: system) {
+            let key = "test.bothworlds.\(UUID().uuidString)"
+            defer { KeychainStore.delete(forKey: key) }
+            KeychainStore.save("first", forKey: key, synchronizable: true)
+            try #require(try worlds(of: key) == [true], "the precondition: one item, and it travels")
+            #expect(KeychainStore.save("second", forKey: key, synchronizable: true))
+            #expect(KeychainStore.load(forKey: key) == "second", "the second change did not land")
+            #expect(try worlds(of: key) == [true], "the second save laid an item beside the first")
         }
-        #expect(calls.count >= 4, "der Sucher findet die Aufrufe noch: \(calls.count)")
+    }
 
-        // Whoever may drop its status is listed here WITH a reason. A
-        // call whose verdict nobody reads is otherwise a write without
-        // consequence. Leaving the exception silently in the filter would be the same
-        // class this witness guards: an exception nobody has
-        // checked is a hole with a justification.
-        let mayDropItsStatus: [String: String] = [
-            "SecItemDelete": "ein Raeumen vor dem ersten Schreiben gibt errSecItemNotFound, und das ist kein Fehlschlag; die Loeschung, die etwas BEHAUPTET (delete), liest ihren Status trotzdem",
-        ]
-        let dropped = calls.filter { line in
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard trimmed.hasPrefix("SecItem") else { return false }   // an assignment reads it
-            return !mayDropItsStatus.keys.contains { trimmed.hasPrefix($0) }
+    @Test("a save into the other world leaves no twin, and a delete reaches both worlds", arguments: [true, false], [true, false])
+    func turningTravelOffLeavesNoTwin(travelledFirst: Bool, system: Bool) throws {
+        try on(system: system) {
+            let key = "test.bothworlds.off.\(UUID().uuidString)"
+            defer { KeychainStore.delete(forKey: key) }
+            KeychainStore.save("before", forKey: key, synchronizable: travelledFirst)
+            try #require(try worlds(of: key) == [travelledFirst], "the precondition: one item in its world")
+            KeychainStore.save("after", forKey: key, synchronizable: !travelledFirst)
+            #expect(try worlds(of: key) == [!travelledFirst], "a twin stays in the world the item left")
+            #expect(KeychainStore.load(forKey: key) == "after")
+            KeychainStore.delete(forKey: key)
+            #expect(try worlds(of: key).isEmpty, "an item outlived its delete")
         }
-        #expect(dropped.isEmpty, "hier wird ein Status verworfen: \(dropped)")
-        // And the exception covers only what it names: the other deletion
-        // reads its status, so the list must not grow without it
-        // being noticed (the cleanup under the old service name went away with
-        // its step).
-        let readDeletes = lines.filter { $0.contains("= SecItemDelete(") }.count
-        #expect(readDeletes == 1, "delete liest seinen Status, gezaehlt: \(readDeletes)")
+    }
 
-        // And the number of world statements covers the addressing queries.
-        let worlds = lines.filter { $0.contains("kSecAttrSynchronizableAny") }.count
-        #expect(worlds >= 4, "vier Abfragen nennen die zwei Welten, gezaehlt: \(worlds)")
+    @Test("a write the keychain refuses says so, names its status and leaves the item before", arguments: [true, false])
+    func aRefusedWriteSaysSo(travels: Bool) throws {
+        let own = try #require(OwnStores.current)
+        let key = "test.bothworlds.refused"
+        KeychainStore.save("before", forKey: key, synchronizable: true)
+        own.keychain.refuseWrites(errSecInteractionNotAllowed)
+        #expect(!KeychainStore.save("after", forKey: key, synchronizable: travels), "a refused write said it held")
+        #expect(KeychainStore.failedStatus(forKey: key) == errSecInteractionNotAllowed)
+        #expect(KeychainStore.load(forKey: key) == "before", "a refused write took the item before")
     }
 }
 #endif

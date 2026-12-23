@@ -182,33 +182,20 @@ struct GPodderConflictResolutionView: View {
         let sync = GPodderSync.shared
         applying = true
         applyErrorText = nil
-        let load = await sync.conflictLoad()
-        guard case .ready(let s) = load else {
-            applyErrorText = GPodderSync.loadSentence(load)
+        switch await sync.applyStep(keep: { keep }) {
+        case .failed(let sentence):
+            applyErrorText = sentence
             applying = false
-            return
-        }
         // The page shows the state it applies; a feed new in the conflict
         // keeps its default, kept.
-        snapshot = s
-        // Map the per-feed "keep" toggles to the pure resolution choices.
-        var choices: [String: GPodderConflictResolution.Choice] = [:]
-        let sides = GPodderConflictResolution.conflictingFeeds(local: s.localNorms, server: s.serverNorms)
-        for feed in sides.localOnly {   // local-only: keep = keepLocal (push), else takeServer (drop)
-            choices[feed] = (keep[feed] ?? true) ? .keepLocal : .takeServer
-        }
-        for feed in sides.serverOnly {  // server-only: keep = takeServer (subscribe), else keepLocal (drop)
-            choices[feed] = (keep[feed] ?? true) ? .takeServer : .keepLocal
-        }
-        let actions = GPodderConflictResolution.resolve(
-            local: s.localNorms, server: s.serverNorms, choices: choices)
-        let removed = GPodderConflictResolution.removedHere(actions)
-        guard removed == 0 else {
+        case .asks(let actions, let s, removed: let removed):
+            snapshot = s
             asking = Asking(actions: actions, snapshot: s, removed: removed, sync: sync)
             applying = false
-            return
+        case .applies(let actions, let s):
+            snapshot = s
+            await commit(actions, snapshot: s, sync: sync)
         }
-        await commit(actions, snapshot: s, sync: sync)
     }
 
     private func commit(_ actions: GPodderConflictResolution.Actions, snapshot s: GPodderSync.ConflictSnapshot,

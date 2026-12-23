@@ -91,25 +91,5 @@ struct BookGroupsTests {
         let withoutAuthor = LibraryViewModel.books(of: .authors, named: unknown, in: stock).map(\.id)
         #expect(withoutAuthor == ["n1"], "the group of the books without an author opens an empty page: \(withoutAuthor)")
     }
-
-    @Test("the search has no drill-down level for book groups anymore and pushes the page; the tab shows the tiles", .needsTheSources)
-    func noSecondGroupList() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let deck = try code("Sources/ViewModels/SearchDeck.swift")
-        #expect(!deck.contains("case groups(") && !deck.contains("case entries("), "the search keeps a drill level of book groups")
-        #expect(!deck.contains("baseSeriesName("), "the deck groups the series by itself again")
-        let screen = try code("Sources/Views/SearchScreen.swift")
-        #expect(screen.contains("case .group(let kind):") && screen.contains("onOpenLibraryPage(.groups(kind))"),
-                "a group tile of the search opens no page")
-        let library = try code("Sources/Views/LibraryView.swift")
-        #expect(library.contains("BookGroupsScreen(kind: kind, entries: viewModel.entries)"), "the groups route has no page")
-        #expect(library.contains("searchReturn.opensPage()\n                push(route, to: selectedMediaType)"),
-                "the page opened from the search does not say so before its push, so back does not lead into the search")
-        #expect(library.contains("LibraryListRoute.bookTabEntries.map"), "the books tab shows no tile deck")
-        #expect(library.contains("NavigationLink(value: LibraryListRoute.localFiles)"),
-                "the serverless row reaches local files by another way than the tile")
-    }
 }
 #endif

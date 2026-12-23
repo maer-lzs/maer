@@ -5,6 +5,7 @@
 
 #if canImport(Testing)
 import Foundation
+import Synchronization
 import Testing
 import UIKit
 @testable import Maer
@@ -14,7 +15,7 @@ import UIKit
 /// door falls back to the smaller address, and a cover kept under the
 /// smaller name stays readable offline.
 @MainActor
-@Suite(.serialized)
+@Suite(.ownCatalog)
 struct CatalogCoverAddressTests {
     @Test("the grid keeps the medium form, the large views ask for the scan")
     func theGridKeepsTheMediumFormTheLargeViewsTheScan() throws {
@@ -44,24 +45,57 @@ struct CatalogCoverAddressTests {
             .contains("hiresCover ?? router.largeCoverURL(entry.id)"))
         #expect(try read("Sources/Views/PlayerScreen.swift")
             .contains("coverURL: feedCovers[item.id] ?? router.largeCoverURL(item.id),"))
-        #expect(try read("Sources/ViewModels/PlayerViewModel+NowPlaying.swift")
-            .contains("songCoverURL ?? item.flatMap { provider.largeCoverURL(forItemId: $0.id) }"))
-        #expect(try read("Sources/Providers/AudioProvider.swift")
-            .contains("CoverAddressHistory.large(coverURL(forItemId: itemId))"), "the default asks the larger form")
     }
 
-    @Test("Jamendo asks for 600 pixels everywhere, 300 is the earlier name", .needsTheSources)
+    @Test("a source without a large form of its own answers the larger one of its grid cover")
+    func theDefaultAsksTheLargerForm() throws {
+        let medium = try #require(FreeCatalog.gutenbergCoverURL(number: "1342"))
+        let source = CoverSource(grid: medium)
+        #expect(source.largeCoverURL(forItemId: "gut:1342") == CoverAddressHistory.large(medium))
+        #expect(source.largeCoverURL(forItemId: "gut:1342") != medium)
+    }
+
+    @Test("the lock screen loads the large form of a title, not the one of the grid")
+    func theLockScreenAsksTheLargeForm() async throws {
+        let medium = try #require(FreeCatalog.gutenbergCoverURL(number: "1342"))
+        let scan = try #require(CoverAddressHistory.large(medium))
+        try await ArtworkVerdictTests.withOwnCache { cache in
+            let source = CoverSource(grid: medium)
+            #expect(cache.testPlacePersistent(Self.png(pixels: 24), for: scan))
+            #expect(cache.testPlacePersistent(Self.png(pixels: 12), for: medium))
+            let model = PlayerViewModel(provider: source, stats: OwnStats.make())
+            model.item = Self.detail("gut:1342")
+            model.loadNowPlayingArtwork()
+            await eventually("the lock screen has a cover") { model.artworkImage != nil }
+            #expect(model.artworkImage?.cgImage?.width == 24, "the lock screen shows the cover of the grid")
+        }
+    }
+
+    private static func detail(_ id: String) -> LibraryItemDetail {
+        LibraryItemDetail(id: id, media: LibraryItemMedia(
+            metadata: LibraryItemMetadata(title: "Lock", authorName: nil, narratorName: nil, seriesName: nil,
+                                          genres: nil, publishedYear: nil, description: nil),
+            duration: 60, chapters: nil, tracks: nil), userMediaProgress: nil)
+    }
+
+    @Test("Jamendo asks for 600 pixels everywhere, 300 is the earlier name")
     func jamendoAsksTheLargerSizeEverywhere() throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let cache = ImageCache(root: own.url)
         let large = try #require(URL(string: "https://usercontent.jamendo.com?type=album&id=7&width=600&trackid=9"))
         #expect(CoverAddressHistory.formerAddress(of: large)?.absoluteString
                 == "https://usercontent.jamendo.com?type=album&id=7&width=300&trackid=9")
         #expect(CoverAddressHistory.large(large) == large, "the grid already holds the larger one")
         let small = try #require(URL(string: "https://usercontent.jamendo.com?type=album&id=7&width=300&trackid=9"))
         #expect(CoverAddressHistory.formerAddress(of: small) == nil)
-        #expect(ImageCache.shared.formerNames(for: large).first == ImageCache.shared.testKey(for: small))
-        let clients = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/FreeCatalogClients.swift"), encoding: .utf8))
-        #expect(clients.contains("URLQueryItem(name: \"imagesize\", value: String(FreeCatalog.jamendoCoverSize))"))
+        #expect(cache.formerNames(for: large).first == cache.testKey(for: small))
+        // Both questions of the source: a chart or shelf, and one track.
+        let chart = JamendoClient.popularURL(clientId: "witness", limit: 12, alleTags: ["jazz", "piano"], offset: 24, filter: .none)
+        for asked in [chart, JamendoClient.trackURL(id: "9", clientId: "witness")] {
+            let items = URLComponents(url: try #require(asked), resolvingAgainstBaseURL: false)?.queryItems ?? []
+            #expect(items.first { $0.name == "imagesize" }?.value == "600", "a smaller cover is asked: \(items)")
+        }
         #expect(JamendoClient.popularRule.hasSuffix("|\(FreeCatalog.jamendoCoverSize)"),
                 "a stored answer with smaller covers is still found")
     }
@@ -121,37 +155,7 @@ struct CatalogCoverAddressTests {
         #expect(provider.coverURL(forItemId: album) == service, "the grid left the service")
     }
 
-    /// Every place that names `largeCoverURL`, with how often: the large
-    /// views ask it once each, the path that carries the question names it
-    /// where it declares, routes and answers it. A grid or a row that asks
-    /// it, or a large view that asks it a second time, changes a count.
-    static let largeCoverStock: [String: (count: Int, reason: String)] = [
-        "BookDetailScreen.swift": (1, reason: "the hero cover of a title's page"),
-        "PlayerScreen.swift": (1, reason: "the full player's cover"),
-        "PlayerViewModel+NowPlaying.swift": (3, reason: "the lock screen's cover, a LibriVox book's fallback without a feed cover, and the kept picture it shows while the feed is asked"),
-        "MusicAlbumView.swift": (1, reason: "the album page's cover"),
-        "CatalogSourcePage.swift": (1, reason: "the head of an archive release or series page"),
-        "AudioProvider.swift": (2, reason: "the requirement and its default"),
-        "AppSession.swift": (2, reason: "the routing function and its call into the provider"),
-        "ItemRouterEnvironment.swift": (3, reason: "the closure, its live answer and the empty router"),
-        "FreeCatalogProvider.swift": (1, reason: "the catalogue's answer"),
-        "APIClient.swift": (1, reason: "the Audiobookshelf answer, the unscaled cover"),
-        "ABSPodcastProvider.swift": (2, reason: "the podcast answer and its call to the show's cover"),
-        "DownloadManager.swift": (3, reason: "a download keeps, sweeps and forgets the large cover"),
-    ]
-
-    @Test("only the large views ask largeCoverURL, each exactly as often as counted", .needsTheSources)
-    func onlyTheLargeViewsAskTheLargeCover() throws {
-        var counts: [String: Int] = [:]
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let code = SyncContractFenceTests.stripped(try SourceTree.text(file))
-            let count = code.components(separatedBy: "largeCoverURL").count - 1
-            if count > 0 { counts[file.lastPathComponent] = count }
-        }
-        #expect(counts == Self.largeCoverStock.mapValues(\.count), "the large cover is asked elsewhere or more often: \(counts)")
-    }
-
-    @Test("large player and lock screen show the cover of the book page for LibriVox", .needsTheSources)
+    @Test("the large player shows the cover of the book page for LibriVox, and the lock screen asks the same source", .needsTheSources)
     func theLibriVoxPlayerShowsThePagesCover() throws {
         func read(_ path: String) throws -> String {
             SyncContractFenceTests.stripped(try String(
@@ -162,11 +166,6 @@ struct CatalogCoverAddressTests {
         let player = try read("Sources/Views/PlayerScreen.swift")
         #expect(player.contains("feedCovers[item.id] ?? router.largeCoverURL(item.id)"))
         #expect(player.contains("await LibriVoxCoverLoader.hiresCover(forItemId: item.id)"))
-        let lock = try read("Sources/ViewModels/PlayerViewModel+NowPlaying.swift")
-        #expect(lock.contains("let cover = await self.libriVoxCover(id)"))
-        // Two calls, one per path, and the declaration.
-        #expect(lock.components(separatedBy: "loadArtwork(coverURL:").count - 1 == 3,
-                "the lock screen loads one cover per path, never two under one key")
         let model = try read("Sources/ViewModels/PlayerViewModel.swift")
         #expect(model.contains("var feedCover: (String) async -> URL? = { await LibriVoxCoverLoader.hiresCover(forItemId: $0) }"))
     }
@@ -210,13 +209,31 @@ struct CatalogCoverAddressTests {
         #expect(Artwork.accepted(data: try Self.waveformStrip(), response: answer(200, service), url: service) == nil)
     }
 
-    @Test("the cover cache takes no answer past the rule", .needsTheSources)
-    func theCacheAsksTheRule() throws {
-        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/ImageCache.swift"))
-        let fetches = text.components(separatedBy: "Artwork.bytes(from:").count - 1
-        let asked = text.components(separatedBy: "Artwork.accepted(").count - 1
-        #expect(fetches == 3, "the three ways of the cache: \(fetches)")
-        #expect(asked == fetches, "a way of the cache keeps an answer the rule never saw")
+    /// The three ways of the cache to the network: the radio's picture with
+    /// its size, a download's kept cover, the cover fetched ahead.
+    @Test("no way of the cover cache keeps a picture that came with an error status")
+    func theCacheAsksTheRule() async throws {
+        let picture = Self.png(pixels: 12)
+        let server = try await LoopbackServer.start { request in
+            .answer(LoopbackServer.Answer(status: request.path.hasPrefix("/there") ? 200 : 404, body: picture))
+        }
+        defer { server.stop() }
+        try await ArtworkVerdictTests.withOwnCache { cache in
+            let ways: [(name: String, go: (URL) async -> Void)] = [
+                ("loaded", { _ = await cache.loadedImage(for: $0) }),
+                ("kept", { await cache.makePersistent(coverURL: $0) }),
+                ("ahead", { await cache.preload($0) }),
+            ]
+            for way in ways {
+                let there = server.url("/there-\(way.name).png"), gone = server.url("/gone-\(way.name).png")
+                await way.go(there)
+                await way.go(gone)
+                await cache.settleDisk()
+                #expect(await cache.image(for: there) != nil, "\(way.name): the precondition, a picture that is there is kept")
+                #expect(await cache.image(for: gone) == nil, "\(way.name): the picture of an error page is kept")
+            }
+            #expect(server.requests.count == 6, "a way asked no server: \(server.requests.map(\.path))")
+        }
     }
 
     @Test("an original is never remembered as a placeholder, the same strip from the service is")
@@ -230,10 +247,13 @@ struct CatalogCoverAddressTests {
     }
 
     @Test("a cover under the small address stays readable offline")
-    func theEarlierNameIsAReadCandidate() throws {
+    func theEarlierNameIsAReadCandidate() async throws {
         let medium = try #require(FreeCatalog.gutenbergCoverURL(number: "1342"))
         let scan = try #require(CoverAddressHistory.large(medium))
-        #expect(ImageCache.shared.formerNames(for: scan).first == ImageCache.shared.testKey(for: medium))
+        try await ArtworkVerdictTests.withOwnCache { cache in
+            #expect(cache.testPlacePersistent(Self.png(pixels: 12), for: medium))
+            #expect(await cache.image(for: scan)?.cgImage?.width == 12, "the kept cover of the small address is lost")
+        }
     }
 
     private static func png(pixels: Int) -> Data {
@@ -248,52 +268,42 @@ struct CatalogCoverAddressTests {
 
     @Test("if the large address names no image, the earlier one comes and is stored under the large one")
     func anAbsentScanFallsBackToTheEarlierAddress() async throws {
-        let missing = try await BulkImportTests.Stand.start(.answer(status: 404, body: Data()))
-        defer { missing.stop() }
-        let earlier = try await BulkImportTests.Stand.start(.answer(status: 200, body: Self.png(pixels: 12)))
-        defer { earlier.stop() }
-        let scan = URL(string: "http://127.0.0.1:\(missing.port)/scan-\(UUID().uuidString).jpg")!
-        let medium = URL(string: "http://127.0.0.1:\(earlier.port)/medium-\(UUID().uuidString).jpg")!
-        Artwork.testFormerAddress = { $0 == scan ? medium : nil }
-        defer {
-            Artwork.testFormerAddress = nil
-            ImageCache.shared.testRemovePersistent(named: ImageCache.shared.testKey(for: scan))
+        let picture = Self.png(pixels: 12)
+        let server = try await LoopbackServer.start { request in
+            .answer(LoopbackServer.Answer(status: request.path == "/medium.jpg" ? 200 : 404, body: picture))
         }
-        guard case .picture = await Artwork.verdict(for: scan) else {
-            Issue.record("the absent scan left no picture")
-            return
-        }
-        #expect(await earlier.settledCount(expected: 1) == 1, "the earlier address was not asked")
-        #expect(await ImageCache.shared.image(for: scan) != nil, "the picture is not kept under the scan's name")
+        defer { server.stop() }
+        let scan = server.url("/scan.jpg"), medium = server.url("/medium.jpg")
+        try await ArtworkVerdictTests.withOwnCache { cache in
+            await Artwork.$testFormerAddress.withValue({ $0 == scan ? medium : nil }) {
+                if case .picture = await Artwork.verdict(for: scan) {} else { Issue.record("the absent scan left no picture") }
+                #expect(server.requests.filter { $0.path == "/medium.jpg" }.count == 1, "the earlier address is asked once")
+                await cache.settleDisk()
+                #expect(cache.testPersistentBytes(scan) != nil || cache.testCacheBytes(scan) != nil, "the picture is not kept under the scan's name")
 
-        // Without an earlier address an absence stays an absence.
-        let alone = URL(string: "http://127.0.0.1:\(missing.port)/alone-\(UUID().uuidString).jpg")!
-        guard case .absent = await Artwork.verdict(for: alone) else {
-            Issue.record("an address without an earlier one is no absence")
-            return
+                // Without an earlier address an absence stays an absence.
+                if case .absent = await Artwork.verdict(for: server.url("/alone.jpg")) {} else {
+                    Issue.record("an address without an earlier one is no absence")
+                }
+            }
         }
     }
 
-    /// A source whose LibriVox book has a large and a grid address, as the
-    /// catalogue builds them; the host does not exist.
-    private final class LibriVoxCoverSource: AudioProvider {
-        let large: URL
+    /// A source that names the cover of its grid and has no large form of
+    /// its own.
+    private final class CoverSource: AudioProvider {
         let grid: URL
-        init(tag: String) {
-            large = URL(string: "https://covers.invalid/download/\(tag)/front.jpg")!
-            grid = URL(string: "https://covers.invalid/services/img/\(tag)")!
-        }
-        var providerId: String { "librivox-cover" }
+        init(grid: URL) { self.grid = grid }
+        var providerId: String { "cover-source" }
         var keepsMarksOnDevice: Bool { true }
         var capabilities: ProviderCapabilities { [] }
         var streamAuthHeaders: [String: String] { [:] }
         func fetchLibraries() async throws -> [ABSLibrary] { [] }
         func fetchLibraryItems(libraryId: String) async throws -> [Maer.LibraryItem] { [] }
         func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
-            throw NSError(domain: "librivox-cover", code: 404)
+            throw NSError(domain: "cover-source", code: 404)
         }
         func coverURL(forItemId itemId: String) -> URL? { grid }
-        func largeCoverURL(forItemId itemId: String) -> URL? { large }
         func streamURL(forContentPath contentPath: String) -> URL? { nil }
         func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
         func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
@@ -315,44 +325,47 @@ struct CatalogCoverAddressTests {
 
     @Test("Lock screen for LibriVox: the image in the cache is there at once, the feed cover comes after, never the other way round")
     func theLockScreenShowsTheKeptPictureBeforeTheFeed() async throws {
-        let tag = "lock-\(UUID().uuidString)"
-        let source = LibriVoxCoverSource(tag: tag)
-        let feed = try #require(URL(string: "https://covers.invalid/feed/\(tag).jpg"))
-        let cache = ImageCache.shared
-        #expect(cache.testPlacePersistent(Self.jpeg(300), for: source.large))
-        #expect(cache.testPlacePersistent(Self.jpeg(600), for: feed))
-        defer {
-            for url in [source.large, feed] { _ = cache.testRemovePersistent(named: cache.testKey(for: url)) }
+        let grid = try #require(FreeCatalog.gutenbergCoverURL(number: "1342"))
+        let large = try #require(CoverAddressHistory.large(grid))
+        let feed = try #require(URL(string: "https://covers.invalid/feed.jpg"))
+        try await ArtworkVerdictTests.withOwnCache { cache in
+            #expect(cache.testPlacePersistent(Self.jpeg(300), for: large))
+            #expect(cache.testPlacePersistent(Self.jpeg(600), for: feed))
+            let model = PlayerViewModel(provider: CoverSource(grid: grid), stats: OwnStats.make())
+            @MainActor func width() -> Int { model.artworkImage?.cgImage?.width ?? 0 }
+            // The kept picture stands before the feed is asked, in the same
+            // task, so it can never land after the feed's.
+            var shownWhenAsked: Int?
+            model.feedCover = { _ in shownWhenAsked = width(); return feed }
+            model.item = Self.detail(FreeCatalog.librivoxPrefix + "lock")
+            model.loadNowPlayingArtwork()
+            await eventually("the feed's cover follows") { width() == 600 }
+            #expect(shownWhenAsked == 300, "the kept picture does not stand while the feed is asked")
         }
-        let model = PlayerViewModel(provider: source, stats: OwnStats.make())
-        // The feed answers only when the witness lets it.
-        final class Gate { var open = false }
-        let gate = Gate()
-        model.feedCover = { _ in
-            while !gate.open { try? await Task.sleep(for: .milliseconds(10)) }
-            return feed
-        }
-        model.item = LibraryItemDetail(id: FreeCatalog.librivoxPrefix + tag, media: LibraryItemMedia(
-            metadata: LibraryItemMetadata(title: "Lock", authorName: nil, narratorName: nil, seriesName: nil,
-                                          genres: nil, publishedYear: nil, description: nil),
-            duration: 60, chapters: nil, tracks: nil), userMediaProgress: nil)
-        func width() -> Int { model.artworkImage?.cgImage?.width ?? 0 }
-        func wait(for side: Int) async {
-            for _ in 0..<300 where width() != side { try? await Task.sleep(for: .milliseconds(10)) }
-        }
+    }
 
-        model.loadNowPlayingArtwork()
-        await wait(for: 300)
-        #expect(width() == 300, "the kept picture stands while the feed is still asked")
-        gate.open = true
-        await wait(for: 600)
-        #expect(width() == 600, "the feed's cover follows")
-        // A negative window with its reason (F? of row 35): the artwork
-        // loads in two tasks the player does not hand back
-        // (`loadNowPlayingArtwork`, then `loadArtwork`), so nothing marks
-        // that no step is left that could replace the cover.
-        try? await Task.sleep(for: .milliseconds(200))
-        #expect(width() == 600, "nothing replaces the feed's cover afterwards")
+    /// Two loads for one title let a slower small picture replace the
+    /// feed's, on the lock screen and in the widget.
+    @Test("Lock screen for LibriVox: with a feed cover the network is asked for that one picture alone")
+    func theLockScreenLoadsOneCover() async throws {
+        let grid = try #require(FreeCatalog.gutenbergCoverURL(number: "1342"))
+        let feed = try #require(URL(string: "https://covers.invalid/feed.jpg"))
+        let picture = Self.jpeg(600)
+        let asked = Mutex<[URL]>([])
+        try await ArtworkVerdictTests.withOwnCache { _ in
+            await Artwork.$testAnswer.withValue({ url in
+                asked.withLock { $0.append(url) }
+                guard let image = UIImage(data: picture) else { return Artwork.Fetched.absent }
+                return Artwork.Fetched.picture(image)
+            }) {
+                let model = PlayerViewModel(provider: CoverSource(grid: grid), stats: OwnStats.make())
+                model.feedCover = { _ in feed }
+                model.item = Self.detail(FreeCatalog.librivoxPrefix + "lock")
+                model.loadNowPlayingArtwork()
+                await eventually("the feed's cover stands") { model.artworkImage != nil }
+            }
+        }
+        #expect(asked.withLock { $0 } == [feed])
     }
 }
 #endif

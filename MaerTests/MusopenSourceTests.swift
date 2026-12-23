@@ -89,6 +89,8 @@ struct MusopenSourceTests {
 
     @Test("The loader fills the Musopen row when its switch is on, says why when the answer fails, and asks nothing when it is off")
     func loaderRow() async throws {
+        let own = OwnDefaults()
+        defer { own.remove() }
         let recording = Self.recording
         var clients = CatalogLoaderWitness.failing()
         let asks = GutenbergWitness.Asks()
@@ -99,20 +101,20 @@ struct MusopenSourceTests {
         var gates = CatalogGates(librivox: false, archiveBooks: false, gutenberg: false, jamendo: false,
                                  freeAudiobooksArea: false, freeClassical: false, netlabels: false, languages: [])
         gates.musopen = true
-        let rows = await FreeCatalogLoader.load(using: clients, gates: gates, dayStore: try #require(UserDefaults(suiteName: "musopen-\(UUID().uuidString)")))
+        let rows = await FreeCatalogLoader.load(using: clients, gates: gates, dayStore: own.defaults)
         #expect(rows.musopen.map(\.id) == ["mso:99430846"])
         #expect(rows.problems[.musopen] == nil)
         #expect(asks.count == 1)
 
         clients.musopen = MusopenSeam(row: { _, _ in throw URLError(.notConnectedToInternet) })
-        let failed = await FreeCatalogLoader.load(using: clients, gates: gates, dayStore: try #require(UserDefaults(suiteName: "musopen-\(UUID().uuidString)")))
+        let failed = await FreeCatalogLoader.load(using: clients, gates: gates, dayStore: own.defaults)
         #expect(failed.musopen.isEmpty)
         #expect(failed.problems[.musopen] != nil, "a failed row says nothing")
 
         gates.musopen = false
         let offAsks = GutenbergWitness.Asks()
         clients.musopen = MusopenSeam(row: { _, _ in offAsks.add(); return MusopenCatalog.Page() })
-        let off = await FreeCatalogLoader.load(using: clients, gates: gates, dayStore: try #require(UserDefaults(suiteName: "musopen-\(UUID().uuidString)")))
+        let off = await FreeCatalogLoader.load(using: clients, gates: gates, dayStore: own.defaults)
         #expect(off.musopen.isEmpty && offAsks.count == 0, "the row asked with its switch off")
     }
 
@@ -145,31 +147,22 @@ struct MusopenSourceTests {
                 "the menu entry would stay away for a recording")
     }
 
-    @Test("The Musopen tile and the page of a recording carry the download entry of music", .needsTheSources)
-    func downloadIsOffered() throws {
-        let tile = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.path.hasSuffix("/Sources/Views/Music/MusopenViews.swift") })
-        let tileText = try SourceTree.text(tile)
-        let menu = try #require(tileText.range(of: ".contextMenu {"), "the tile has no menu")
-        #expect(tileText[menu.upperBound...].prefix(300).contains("MusicDownloadMenuItems(itemId: item.id)"),
-                "the Musopen tile offers no download")
-        let page = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.path.hasSuffix("/Sources/Views/CatalogSourcePage.swift") })
-        let pageText = try SourceTree.text(page)
-        let actions = try #require(pageText.range(of: ".pageActions(\"album-actions\") {"), "the page has no menu")
-        #expect(pageText[actions.upperBound...].prefix(500).contains("MusicDownloadMenuItems(itemId: itemId)"),
-                "the page of a recording offers no download")
+    @Test("The Musopen tile and the page of a recording carry the download entry of music")
+    func downloadIsOffered() {
+        #expect(ViewParts.holds(MusopenItemTile.self, MusicDownloadMenuItems.self), "the Musopen tile offers no download")
+        #expect(ViewParts.holds(ArchiveSeriesPage.self, MusicDownloadMenuItems.self), "the page of a recording offers no download")
+        #expect(ArchiveSeriesPage.offersMusicDownload("mso:99430846", isAlbum: false), "a recording is not offered for download")
+        #expect(!ArchiveSeriesPage.offersMusicDownload("lv:1", isAlbum: false))
     }
 
-    @Test("The Classical page carries the Musopen row, and the row opens the Musopen page", .needsTheSources)
+    @Test("The Classical page carries the Musopen row, and the row opens the Musopen page", .ownStores)
     func classicalPageFence() throws {
-        let page = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.path.hasSuffix("/Sources/Views/Music/ArchiveMusicPages.swift") })
-        let text = try SourceTree.text(page)
-        #expect(text.contains("MusopenRow("), "the Classical page has no Musopen row")
-        let row = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.path.hasSuffix("/Sources/Views/Music/MusopenViews.swift") })
-        #expect(try SourceTree.text(row).contains("MusicRoute.musopen"), "the Musopen row leads nowhere")
+        #expect(ViewParts.holds(ArchiveMusicPage.self, MusopenRow.self), "the Classical page has no Musopen row")
+        try #require(AppStorageKeys.musopenActive, "the precondition: the source is on, as it is by default")
+        let row = MusopenRow(playerCoordinator: CoordinatorRig.make(provider: MockProvider()), showsRights: true,
+                             store: FreeCatalogStore(online: { false }))
+        #expect(ViewParts.parts(of: RowHeading<MusicRoute>.self, in: row.body).map(\.destination) == [.musopen], "the Musopen row leads nowhere")
+        #expect(ViewParts.parts(of: String.self, in: row.body).contains(MusopenCatalog.rightsNotice))
     }
 }
 #endif

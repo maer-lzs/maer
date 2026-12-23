@@ -191,18 +191,6 @@ struct IndexBarWithoutServiceTests {
         #expect(none.count == 0)
     }
 
-    @Test("the return to the app runs the index once the access reads; the run reads all three answers", .needsTheSources)
-    func theReturnRunsTheIndexOnceTheAccessReads() throws {
-        let housekeeping = try FetchAnswerTests.squeezedSource("Sources/ViewModels/AppHousekeeping.swift")
-        #expect(housekeeping.contains(
-            "if AccessFollowers.followOnceTheAccessReads(by: \"scene active\") { Task { await FreeCatalogStore.shared.indexOnceTheAccessReads() } }"),
-            "the return does not run the index once the access reads")
-        #expect(housekeeping.components(separatedBy: "indexOnceTheAccessReads()").count == 2)
-        let catalog = try FetchAnswerTests.squeezedSource("Sources/Networking/MaerSyncCatalog.swift")
-        #expect(!catalog.contains("MaerSyncAccess.stored()"), "the run folds the unknown access into none")
-        #expect(catalog.contains("MaerSyncAccess.read()"))
-    }
-
     @Test("an answer before the listener is attached reaches the provider")
     func anAnswerBeforeTheListenerReachesTheProvider() async throws {
         // A run without rows answers; no run at all would not, unknown is no "no bars".
@@ -252,14 +240,23 @@ struct IndexBarWithoutServiceTests {
         #expect(told.isEmpty, "\(told)")
     }
 
-    @Test("putting the address back deletes through the seam", .needsTheSources)
-    func putBackDeletesThroughTheSeam() throws {
-        let text = SyncContractFenceTests.stripped(try SourceTree.text(
-            SourceTree.root.appendingPathComponent("Sources/ViewModels/AuthViewModel.swift")))
-        let start = try #require(text.range(of: "private func putBackAddress("))
-        let body = text[start.upperBound...].prefix(300)
-        #expect(!body.contains("KeychainStore.delete("), "putBackAddress deletes past the seam")
-        #expect(body.contains("deleteKey(KeychainKey.serverURL)"))
+    @Test("putting the address back deletes through the seam: with no address before, the new one goes there and nowhere else", .ownStores)
+    func putBackDeletesThroughTheSeam() async throws {
+        let server = try await ABSLoopback.start(login: .accept("token-of-b"), libraries: .accept)
+        defer { server.stop() }
+        var asked: [String] = []
+        // The token before stays in the keychain, so the sign-in is not
+        // taken and the address goes back to none.
+        let auth = AuthViewModel(read: { _ in .missing },
+                                 saveAddress: { KeychainStore.save($0, forKey: KeychainKey.serverURL) },
+                                 storeToken: { _ in .old }, deleteKey: { asked.append($0) })
+        auth.serverURLString = server.address
+        auth.loginMode = .password
+        auth.username = "listener"
+        auth.password = "a-password"
+        await auth.connect()
+        #expect(asked == [KeychainKey.serverURL], "\(asked)")
+        #expect(KeychainStore.load(forKey: KeychainKey.serverURL) != nil, "the address was deleted past the seam")
     }
 }
 #endif

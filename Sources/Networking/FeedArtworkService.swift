@@ -79,7 +79,7 @@ actor FeedArtworkService {
         if let cached = cache[memo] { return cached }
         // Source gate for NEW lookups only. Anything already resolved keeps
         // showing (the effect line promises exactly that).
-        guard ExternalSources.isAllowed(ExternalSources.feedArtwork) else { return nil }
+        guard ExternalSources.isAllowed(ExternalSources.feedArtwork, defaults: defaults) else { return nil }
         guard let url = PodcastFeedAddress.requestURL(feedURL),
               await Reachability.isConnected() else { return nil }
         // A tile stays a moment before the network is asked (`TileDwell`);

@@ -11,6 +11,7 @@ import Foundation
 /// The standby follows the fresh truth WITHOUT an app restart. The
 /// transitions, not the end states (the start path was already proven).
 @MainActor
+@Suite(.ownStores)
 struct StandbyLiveRefreshTests {
 
     private func item(_ id: String) -> LibraryItem {
@@ -58,11 +59,7 @@ struct StandbyLiveRefreshTests {
     @Test("A held pointer that turned finished clears the standby live")
     func heldFinishedClearsLive() async {
         let id = "rss:standby-test:\(UUID().uuidString)"
-        let defaults = UserDefaults.standard
-        defer {
-            ListeningStore.clearBackup(id, in: defaults)
-            defaults.removeObject(forKey: AppStorageKeys.lastPlayedItemId)
-        }
+        let defaults = AppStorageKeys.store
         let coord = CoordinatorRig.make(provider: MockProvider())
         coord._seedActivePlayerForUITest(item: item(id), detail: detail(id),
                                          chapters: [], currentChapterIndex: 0, isFallback: false)
@@ -117,13 +114,11 @@ struct StandbyLiveRefreshTests {
     func coordinatorKeepsOwnOpenAgainstOlderForeignPointer() async {
         let own = "rss:standby-test:\(UUID().uuidString)"
         let foreign = "lv:standby-foreign-\(UUID().uuidString)"
-        let defaults = UserDefaults.standard
+        let defaults = AppStorageKeys.store
         let choices = UserChoiceCloudSync.shared
         let stampsBefore = choices.localStamps() ?? [:]
-        defer {
-            defaults.removeObject(forKey: AppStorageKeys.lastPlayedItemId)
-            choices._seedStampsForWitness(stampsBefore)
-        }
+        // The stamps of the choices are the one runner's, put back.
+        defer { choices._seedStampsForWitness(stampsBefore) }
         let coord = CoordinatorRig.make(provider: MockProvider())
         coord._seedActivePlayerForUITest(item: item(own), detail: detail(own),
                                          chapters: [], currentChapterIndex: 0, isFallback: false)
@@ -133,6 +128,8 @@ struct StandbyLiveRefreshTests {
         var stamps = choices.localStamps() ?? [:]
         stamps[AppStorageKeys.lastPlayedItemId] = (coord.ownOpenedAtMs ?? 0) - 5_000
         choices._seedStampsForWitness(stamps)
+        // The foreign title resolves: only the rule keeps it out.
+        coord._testStandbyAnswer = { TitleHost.item($0) }
 
         await coord.refreshStandbyFromTruth()
 
@@ -145,13 +142,11 @@ struct StandbyLiveRefreshTests {
     @Test("mirror swap and restore do not note; only the gesture does")
     func onlyAGestureNotes() {
         let foreign = "rss:standby-test:\(UUID().uuidString)"
-        let defaults = UserDefaults.standard
+        let defaults = AppStorageKeys.store
         let choices = UserChoiceCloudSync.shared
         let stampsBefore = choices.localStamps() ?? [:]
-        defer {
-            defaults.removeObject(forKey: AppStorageKeys.lastPlayedItemId)
-            choices._seedStampsForWitness(stampsBefore)
-        }
+        // The stamps of the choices are the one runner's, put back.
+        defer { choices._seedStampsForWitness(stampsBefore) }
         defaults.set(foreign, forKey: AppStorageKeys.lastPlayedItemId)
         let stampsSeen = choices.localStamps()
         let coord = CoordinatorRig.make(provider: MockProvider())
@@ -170,11 +165,7 @@ struct StandbyLiveRefreshTests {
     @Test("A PLAYING session is never torn down — it claims instead")
     func playingSessionIsProtected() async {
         let id = "rss:standby-test:\(UUID().uuidString)"
-        let defaults = UserDefaults.standard
-        defer {
-            ListeningStore.clearBackup(id, in: defaults)
-            defaults.removeObject(forKey: AppStorageKeys.lastPlayedItemId)
-        }
+        let defaults = AppStorageKeys.store
         let coord = CoordinatorRig.make(provider: MockProvider())
         coord._seedActivePlayerForUITest(item: item(id), detail: detail(id),
                                          chapters: [], currentChapterIndex: 0, isFallback: false)
@@ -191,11 +182,7 @@ struct StandbyLiveRefreshTests {
     @Test("MIRROR: a touched but PAUSED session follows the fresher truth (finish clears)")
     func touchedPausedSessionFollowsTheMirror() async {
         let id = "rss:standby-test:\(UUID().uuidString)"
-        let defaults = UserDefaults.standard
-        defer {
-            ListeningStore.clearBackup(id, in: defaults)
-            defaults.removeObject(forKey: AppStorageKeys.lastPlayedItemId)
-        }
+        let defaults = AppStorageKeys.store
         let coord = CoordinatorRig.make(provider: MockProvider())
         coord._seedActivePlayerForUITest(item: item(id), detail: detail(id),
                                          chapters: [], currentChapterIndex: 0, isFallback: false)
@@ -214,8 +201,7 @@ struct StandbyLiveRefreshTests {
     @Test("A foreign standby tombstone clears the paused standby live")
     func foreignTombstoneClearsLive() async {
         let id = "rss:standby-test:\(UUID().uuidString)"
-        let defaults = UserDefaults.standard
-        defer { defaults.removeObject(forKey: AppStorageKeys.lastPlayedItemId) }
+        let defaults = AppStorageKeys.store
         let coord = CoordinatorRig.make(provider: MockProvider())
         coord._seedActivePlayerForUITest(item: item(id), detail: detail(id),
                                          chapters: [], currentChapterIndex: 0, isFallback: false)
@@ -228,20 +214,22 @@ struct StandbyLiveRefreshTests {
     }
 
     @Test("A finished FOREIGN pointer is never adopted live (guard parity)")
-    func finishedForeignPointerIsNotAdopted() async {
+    func finishedForeignPointerIsNotAdopted() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
         let id = "rss:standby-test:\(UUID().uuidString)"
-        let defaults = UserDefaults.standard
-        defer {
-            ListeningStore.clearBackup(id, in: defaults)
-            defaults.removeObject(forKey: AppStorageKeys.lastPlayedItemId)
-        }
-        let coord = CoordinatorRig.make(provider: MockProvider())
+        let defaults = AppStorageKeys.store
+        // The foreign title resolves and opens: only the rule keeps it out.
+        let coord = host.coordinator()
+        defer { coord.viewModel?.stop() }
+        coord._testStandbyAnswer = { TitleHost.item($0) }
         defaults.set(id, forKey: AppStorageKeys.lastPlayedItemId)
         ListeningStore.store(id, entry: [100.0, 1000.0, 100.0], in: defaults)
 
-        await coord.refreshStandbyFromTruth()
+        await Reachability.$assumed.withValue(true) { await coord.refreshStandbyFromTruth() }
 
-        #expect(coord.activeItem == nil)   // nothing appeared
+        #expect(coord.activeItem == nil, "a finished title appeared on standby")
+        #expect(host.asked.isEmpty, "a finished title was fetched")
     }
 
     @Test("an open that fails takes back the sent standby pointer")
@@ -251,29 +239,25 @@ struct StandbyLiveRefreshTests {
         // not when the bytes are there. If the open fails, the
         // standby of all devices would afterwards point at a title that never played.
         let before = "abspod:the-one-that-really-played"
-        let restore = AppStorageKeys.lastPlayedItemIdValue
         AppStorageKeys.lastPlayedItemIdValue = before
-        defer { AppStorageKeys.lastPlayedItemIdValue = restore }
 
         let coord = CoordinatorRig.make(provider: MockProvider())
         // MockProvider throws on the detail fetch, so the failure path is the
         // real path of this run and not a replica.
         await coord.open(item: item("abspod:never-opens"), autoplay: false)
 
-        #expect(coord.activeItem == nil, "der gescheiterte Titel steht nicht als aktiv")
+        #expect(coord.activeItem == nil, "the failed title stands as the active one")
         #expect(AppStorageKeys.lastPlayedItemIdValue == before,
-                "der Zeiger sagt wieder, was er vorher sagte")
+                "the pointer does not say again what it said before")
     }
 
-    @Test("an overtaking gesture does not make the overtaken title the 'was vorher stand'")
+    @Test("an overtaking gesture does not make the overtaken title the one to go back to")
     func anOvertakingGestureDoesNotBecomeTheFallback() {
         // A really played. A gesture on B moves the pointer, a
         // gesture on C overtakes B, C fails. Back must go to A, not B:
         // B never played, it was only tapped.
         let played = "abspod:A-really-played"
-        let restore = AppStorageKeys.lastPlayedItemIdValue
         AppStorageKeys.lastPlayedItemIdValue = played
-        defer { AppStorageKeys.lastPlayedItemIdValue = restore }
 
         let coord = CoordinatorRig.make(provider: MockProvider())
         coord.beginOwnSession(item("abspod:B-tapped"), origin: .gesture)
@@ -281,33 +265,32 @@ struct StandbyLiveRefreshTests {
         coord.withdrawOwnSession()
 
         #expect(AppStorageKeys.lastPlayedItemIdValue == played,
-                "zurueck kommt der Titel, der wirklich lief")
+                "what comes back is not the title that really played")
     }
 
-    @Test("the successful path really calls the confirmation", .needsTheSources)
-    func theSuccessfulPathCallsTheConfirmation() throws {
-        // The case below drives confirmOwnSession() itself and so proves
-        // the METHOD, not its wiring: a red probe that removes
-        // the call from the success path stayed green. The success path
-        // cannot be driven here, it builds a player. So at the
-        // source text, and so it is at least noticed when it disappears.
-        let file = try #require(ProjectFileIntegrityTests.sourceFiles()
-            .first { $0.lastPathComponent == "PlayerCoordinator.swift" })
-        let calls = try SourceTree.text(file)
-            .split(separator: "\n", omittingEmptySubsequences: false)
-            .filter { line in
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                return !trimmed.hasPrefix("//") && trimmed == "confirmOwnSession()"
-            }
-        #expect(calls.count == 1, "genau ein Aufruf im Erfolgsweg, gezaehlt: \(calls.count)")
+    /// The open that stands confirms its session: what the pointer said
+    /// before it is forgotten, so a later open that fails goes back to this
+    /// title and not behind it.
+    @Test("after a title opened and the next one fails, the pointer names the one that opened")
+    func theSuccessfulPathCallsTheConfirmation() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let opened = "opened-\(UUID().uuidString)", failing = "failing-\(UUID().uuidString)"
+        host.refuses = [failing]
+        let coord = host.coordinator()
+        await Reachability.$assumed.withValue(true) {
+            await coord.open(item: TitleHost.item(opened), autoplay: false)
+            #expect(coord.viewModel != nil, "the precondition: the first title stands")
+            await coord.open(item: TitleHost.item(failing), autoplay: false)
+        }
+        #expect(coord.activeItem == nil, "the precondition: the second title failed")
+        #expect(AppStorageKeys.lastPlayedItemIdValue == opened, "the pointer names a title from before the one that opened")
     }
 
     @Test("after a successful open there is nothing left to take back")
     func a_successful_open_leaves_nothing_to_withdraw() {
         let played = "abspod:A-really-played"
-        let restore = AppStorageKeys.lastPlayedItemIdValue
         AppStorageKeys.lastPlayedItemIdValue = played
-        defer { AppStorageKeys.lastPlayedItemIdValue = restore }
 
         let coord = CoordinatorRig.make(provider: MockProvider())
         coord.beginOwnSession(item("abspod:B-opens"), origin: .gesture)
@@ -315,7 +298,7 @@ struct StandbyLiveRefreshTests {
         coord.withdrawOwnSession()
 
         #expect(AppStorageKeys.lastPlayedItemIdValue == "abspod:B-opens",
-                "der gelungene Titel bleibt stehen, die Ruecknahme greift ins Leere")
+                "the title that opened lost the pointer")
     }
 }
 #endif

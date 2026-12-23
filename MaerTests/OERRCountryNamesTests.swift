@@ -24,17 +24,5 @@ struct OERRCountryNamesTests {
         }
         #expect(Set(OERRCuration.Country.allCases.map(\.code)).count == OERRCuration.Country.allCases.count, "two countries share a code")
     }
-
-    @Test("the country names are no texts of the catalog any more", .needsTheSources)
-    func noCountryNameInTheCatalog() throws {
-        let curation = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Models/OERRCuration.swift"))
-        #expect(!curation.contains("String(localized:"), "the curation writes a country name as a text")
-        let url = SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings")
-        let strings = (try JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])?["strings"] as? [String: Any] ?? [:]
-        let names = ["Germany", "Austria", "Switzerland", "United Kingdom", "Australia", "Canada", "New Zealand", "France",
-                     "Belgium", "Italy", "Spain", "Netherlands", "Sweden", "Norway", "Denmark", "Finland", "Portugal",
-                     "Japan", "Korea"]
-        #expect(names.filter { strings[$0] != nil }.isEmpty, "still in the catalog: \(names.filter { strings[$0] != nil })")
-    }
 }
 #endif

@@ -73,22 +73,6 @@ struct HarnessSeedFenceTests {
             cloudKey: UserChoiceCatalog.hiddenPrefix + "sub:album:my-seed-book"))
     }
 
-    /// A new family prefix that the seed question does not strip lets seeds
-    /// of that family in; the list is held to every prefix of the catalog.
-    @Test("every family prefix of the catalog is in the list that the seed question strips", .needsTheSources)
-    func everyFamilyPrefixIsStripped() throws {
-        let code = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/UserChoiceSync.swift"),
-                              encoding: .utf8)
-        let declared = code.split(separator: "\n").compactMap { line -> String? in
-            guard let range = line.range(of: #"static let [A-Za-z]+Prefix = ""#, options: .regularExpression) else { return nil }
-            let rest = line[range.upperBound...]
-            return rest.firstIndex(of: "\"").map { String(rest[..<$0]) }
-        }
-        #expect(declared.count >= 10, "the fence read the prefixes: \(declared)")
-        let missing = declared.filter { !UserChoiceCatalog.familyPrefixes.contains($0) }
-        #expect(missing.isEmpty, "family prefixes the seed question does not strip: \(missing)")
-    }
-
     @Test("A seeded station does not travel out, a real one does") @MainActor
     func seedStationsDoNotTravel() {
         let suiteName = "harness-seed-\(UUID().uuidString)"
@@ -101,10 +85,14 @@ struct HarnessSeedFenceTests {
         RadioStore.addManual(seed, defaults: defaults)
         RadioStore.addManual(real, defaults: defaults)
         #expect(RadioStore.manualStations(defaults: defaults).count == 2)
-        // The one question the reconcile asks on both directions.
-        let travelling = RadioStore.manualStations(defaults: defaults)
-            .filter { !UserChoiceCatalog.isHarnessSeed(id: $0.id) }
-        #expect(travelling.map(\.id) == ["radio:manual:swr3"])
+        let cloud = InMemoryCloudStore()
+        UserChoiceCloudSync(defaults: defaults, cloud: cloud, syncEnabled: { true },
+                            now: { 1_000 }, idFormSettled: { true }).reconcile()
+        let blob = cloud.dictionary(forKey: UserChoiceCloudSync.blobKey) ?? [:]
+        let entry = blob[UserChoiceCatalog.manualStationPrefix + real.id] as? [String: Any]
+        #expect(entry?["v"] != nil, "the real station did not travel")
+        #expect(blob.keys.filter { UserChoiceCatalog.isHarnessSeed(cloudKey: $0) } == [], "a seed travelled")
+        #expect(blob[UserChoiceCatalog.manualStationPrefix + seed.id] == nil)
     }
 
     @Test("a seed dropped in a round leaves its tombstone in the document, also when the round writes other things") @MainActor
@@ -149,20 +137,19 @@ struct HarnessSeedFenceTests {
         #expect(after != nil && after?["v"] == nil, "a removal is a tombstone, not an absence")
     }
 
-    /// The harness never reaches a real server: it sets its own book server,
-    /// a host that never resolves, and names no production host. On
-    /// 23.10.2026 it kept whatever address the simulator held and sent its
-    /// made-up token to a production server.
-    @Test("the test mode sets its own book server and names no production host", .needsTheSources)
+    /// The test mode sets a host that never resolves, whatever address the
+    /// simulator holds from a real sign-in: its made-up token goes nowhere.
+    @Test("the test mode replaces a held server by its own, which never resolves", .ownStores) @MainActor
     func theHarnessNeverReachesARealServer() throws {
         #expect(UITestSeed.bookServer.host?.hasSuffix(".invalid") == true)
-        let seed = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/UITestSeed.swift"), encoding: .utf8))
-        #expect(seed.contains("session.apiClient.updateBaseURL(Self.bookServer)"),
-                "the seed no longer sets its own book server")
-        let production = seed.components(separatedBy: "maer.fm").count - 1
-            - (seed.components(separatedBy: "demo.maer.fm").count - 1)
-        #expect(production == 0, "the test data names a production host")
+        let held = try #require(URL(string: "https://books.example.org"))
+        let auth = AuthViewModel()
+        auth.serverURLString = held.absoluteString
+        let client = APIClient(baseURL: held)
+        UITestSeed.setOwnServer(auth: auth, client: client)
+        #expect(auth.serverURLString == UITestSeed.bookServer.absoluteString)
+        #expect(client.baseURL == UITestSeed.bookServer)
+        #expect(client.token != nil, "the audiobooks are hidden without a token")
     }
 }
 #endif

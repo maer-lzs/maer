@@ -16,7 +16,7 @@ import Testing
 /// sign-out while it runs keeps nothing it brings.
 extension SignOutSuites {
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .ownStores)
 struct TokenRenewalTests {
     /// A door in memory, in place of the keychain. Unchecked because one
     /// lock guards what it holds.
@@ -83,22 +83,20 @@ struct TokenRenewalTests {
 
     @Test("a password sign-in answered only with expiring tokens keeps the access and the renewal token")
     func aPasswordSignInKeepsBoth() async throws {
-        let stand = SignOutSuites.ABSSignInSwitchTests.Stand()
-        defer { stand.restore() }
         let server = try await ABSLoopback.start(login: .acceptExpiring(access: "a1", renewal: "r1"), libraries: .accept)
         defer { server.stop() }
-        let door = MemoryDoor()
-        let stored = OSAllocatedUnfairLock<Secret?>(initialState: nil)
-        let auth = AuthViewModel(read: { _ in .missing }, saveAddress: { _ in true },
-                                 storeToken: { token in stored.withLock { $0 = token }; return .new },
-                                 deleteKey: { _ in }, renewalDoor: door.door)
+        let auth = AuthViewModel()
         auth.serverURLString = server.address
         auth.loginMode = .password
         auth.username = "hoerer"
         auth.password = "geheim"
         await auth.connect()
-        #expect(stored.withLock { $0 } == "a1" && door.renewal == "r1",
-                "access \(String(describing: stored.withLock { $0 })) renewal \(String(describing: door.renewal)) \(auth.errorMessage ?? "-")")
+        #expect(auth.isLoggedIn, "\(auth.errorMessage ?? "-")")
+        #expect(KeychainStore.read(forKey: KeychainKey.apiToken) == .value("a1"))
+        #expect(KeychainStore.read(forKey: KeychainKey.apiRefreshToken) == .value("r1"))
+        // The next start holds both.
+        let next = AuthViewModel()
+        #expect(next.isLoggedIn && next.apiClient.token == "a1" && next.apiClient.renewal == "r1")
     }
 
     @Test("a single sign-on answered only with expiring tokens signs in with both")
@@ -163,13 +161,6 @@ struct TokenRenewalTests {
         #expect(TokenRenewal.kept(old: nil, answered: nil) == nil)
     }
 
-    @Test("the client keeps the renewal token through the rule of the renewal", .needsTheSources)
-    func theClientKeepsThroughTheRule() throws {
-        let client = try FetchAnswerTests.squeezedSource("Sources/Networking/APIClient.swift")
-        #expect(client.contains("let kept = TokenRenewal.kept(old: self.renewal, answered: tokens.renewal)"),
-                "the client decides itself what stays of the renewal token")
-    }
-
     @Test("two requests refused at once share one renewal")
     func twoRefusalsShareOneRenewal() async throws {
         let server = try await RenewalLoopback.start(.rotate)
@@ -201,7 +192,7 @@ struct TokenRenewalTests {
         defer { server.stop() }
         let client = try client(server, door: MemoryDoor(), renewal: nil)
         _ = try? await client.fetchLibraries()
-        #expect(!server.requests.contains { $0.path == "/auth/refresh" })
+        #expect(server.requests.map(\.path) == ["/api/libraries", "/api/libraries"], "asked, asked once more, and refused")
     }
 
     /// A keychain before the first unlock reads as unknown, not as no
@@ -210,17 +201,11 @@ struct TokenRenewalTests {
     func anUnreadRenewalIsReadAgain() async throws {
         let server = try await RenewalLoopback.start(.rotate)
         defer { server.stop() }
-        let stand = SignOutSuites.ABSSignInSwitchTests.Stand()
-        defer { stand.restore() }
         let door = MemoryDoor(renewal: "r1", unreadableReads: 1)
-        let address = server.address
-        let auth = AuthViewModel(read: { key in
-            switch key {
-            case KeychainKey.serverURL: return .value(Secret(address))
-            case KeychainKey.apiToken: return .value("old")
-            default: return .missing
-            }
-        }, deleteKey: { _ in }, renewalDoor: door.door)
+        KeychainStore.save(server.address, forKey: KeychainKey.serverURL)
+        KeychainStore.save("old", forKey: KeychainKey.apiToken)
+        let auth = AuthViewModel(renewalDoor: door.door)
+        try #require(auth.apiClient.renewal == nil, "the precondition: the start read no renewal token")
         _ = try? await auth.apiClient.fetchLibraries()
         let renewals = server.requests.filter { $0.path == "/auth/refresh" }
         #expect(renewals.count == 1 && renewals.first?.renewal == "r1", "\(server.requests)")
@@ -244,18 +229,16 @@ struct TokenRenewalTests {
 
     @Test("the sign-out deletes the renewal token")
     func theSignOutDeletesTheRenewal() {
+        // The stand keeps the sign-out away from the search of the device.
         let stand = SignOutSuites.ABSSignInSwitchTests.Stand()
         defer { stand.restore() }
-        let door = MemoryDoor(renewal: "r1")
-        let auth = AuthViewModel(read: { key in
-            switch key {
-            case KeychainKey.serverURL: return .value("https://abs.a.example")
-            case KeychainKey.apiToken: return .value("token-of-a")
-            default: return .missing
-            }
-        }, deleteKey: { _ in }, renewalDoor: door.door)
+        KeychainStore.save("https://abs.a.example", forKey: KeychainKey.serverURL)
+        KeychainStore.save("token-of-a", forKey: KeychainKey.apiToken)
+        KeychainStore.save("r1", forKey: KeychainKey.apiRefreshToken)
+        let auth = AuthViewModel()
         auth.logout()
-        #expect(door.renewal == nil)
+        #expect(KeychainStore.read(forKey: KeychainKey.apiRefreshToken) == .missing)
+        #expect(KeychainStore.read(forKey: KeychainKey.apiToken) == .missing)
     }
 
     @Test("a renewal sent away to another host is not followed: the renewal token reaches only the server of the sign-in")
@@ -277,10 +260,7 @@ struct TokenRenewalTests {
         let door = MemoryDoor(renewal: "r1")
         let client = try client(server, door: door)
         let request = Task { try await client.fetchLibraries() }
-        for _ in 0..<500 where !server.requests.contains(where: { $0.path == "/auth/refresh" }) {
-            try await Task.sleep(for: .milliseconds(10))
-        }
-        try #require(server.requests.contains { $0.path == "/auth/refresh" }, "the renewal never ran: \(server.requests)")
+        await eventually("the renewal is asked") { server.requests.contains { $0.path == "/auth/refresh" } }
         client.clearToken()
         server.release()
         let outcome = await request.result
@@ -289,23 +269,13 @@ struct TokenRenewalTests {
                 "asked \(asked) access \(String(describing: door.access)) renewal \(String(describing: door.renewal))")
     }
 
-    @Test("Fence: the renewal token is read and written only by its door", .needsTheSources)
-    func theRenewalHasOneDoor() throws {
-        var users: Set<String> = []
-        for file in SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources")) where file.pathExtension == "swift" {
-            if try SourceTree.text(file).contains("apiRefreshToken") { users.insert(file.lastPathComponent) }
-        }
-        let keys = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/KeychainStore.swift"))
-        #expect(users == ["KeychainStore.swift", "TokenRenewal.swift"] && keys.contains("static let apiRefreshToken"),
-                "\(users.sorted())")
-    }
-
-    @Test("Fence: the renewal writes its outcome in a line and never a token", .needsTheSources)
-    func theRenewalLogsNoToken() throws {
-        let text = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Networking/TokenRenewal.swift"))
-        let lines = text.components(separatedBy: "\n").filter { $0.contains("Logger.") }
-        #expect(text.contains("AUTH renewal") && !lines.contains { $0.contains("reveal(") },
-                "\(lines.filter { $0.contains("reveal(") })")
+    @Test("the word a renewal writes into the log says its outcome and never a token")
+    func theRenewalLogsNoToken() {
+        let both = SignInTokens(access: "a-secret", renewal: "r-secret"), alone = SignInTokens(access: "a-secret", renewal: nil)
+        #expect(TokenRenewal.Outcome.renewed(both).word == "renewed")
+        #expect(TokenRenewal.Outcome.renewed(alone).word == "renewed without renewal token")
+        #expect(TokenRenewal.Outcome.refused.word == "refused")
+        #expect(TokenRenewal.Outcome.failed.word == "failed")
     }
 }
 }
@@ -346,6 +316,7 @@ nonisolated final class RenewalLoopback: @unchecked Sendable {
     }
 
     private let listener: NWListener
+    private let taken = OpenConnections()
     private let lock = NSLock()
     private var seen: [Seen] = []
     private var waiting: [NWConnection] = []
@@ -367,6 +338,7 @@ nonisolated final class RenewalLoopback: @unchecked Sendable {
     static func start(_ mode: Mode, version: String? = nil) async throws -> RenewalLoopback {
         let server = try RenewalLoopback(mode: mode, version: version)
         server.listener.newConnectionHandler = { [server] connection in
+            server.taken.hold(connection)
             connection.start(queue: .global())
             server.receiveHead(connection, buffer: Data())
         }
@@ -387,7 +359,10 @@ nonisolated final class RenewalLoopback: @unchecked Sendable {
         return server
     }
 
-    func stop() { listener.cancel() }
+    func stop() {
+        listener.cancel()
+        taken.end()
+    }
 
     /// Answers the held renewal.
     func release() {

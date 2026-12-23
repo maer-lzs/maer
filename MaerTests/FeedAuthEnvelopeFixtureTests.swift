@@ -38,14 +38,6 @@ struct FeedAuthEnvelopeFixtureTests {
         }
     }
 
-    /// The file is a record, never regenerated: no witness of this file
-    /// seals. Read from the source so the rule cannot drift with a refactor.
-    @Test("the file is a record: no witness of this file seals anew", .needsTheTests)
-    func theFileIsARecordNotARegeneration() throws {
-        let text = try String(contentsOf: URL(fileURLWithPath: #filePath), encoding: .utf8)
-        #expect(!text.contains("FeedAuthCrypto.seal" + "("), "this witness seals; the file would then measure itself")
-    }
-
     /// Hex text to bytes, nil on an odd or foreign character.
     private static func bytes(_ hex: String) -> Data? {
         guard hex.count % 2 == 0 else { return nil }

@@ -85,21 +85,5 @@ struct AudiobookPreloadTests {
         let plan = AudiobookPreload.plan(wanted: [], held: held, budgetBytes: 5 * Self.gb, freeBytes: 50 * Self.gb, nowMs: now)
         #expect(plan.remove == ["done"])
     }
-
-    @Test("Fence: the settings carry the section in its words, the switch of the series starts, the runner asks the rule and records its own downloads", .needsTheSources)
-    func surfaces() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let settings = try code("Sources/Views/SettingsView.swift")
-        for words in ["\"Download Automatically\"", "\"Download While You Listen\"", "\"Space for It\"",
-                      "\"Download Next Book in Series Automatically\"", "\"Start Next Book in Series Automatically\""] {
-            #expect(settings.contains(words), "the settings miss \(words)")
-        }
-        let all = ProjectFileIntegrityTests.sourceTexts(in: ["Sources"]).map { SyncContractFenceTests.stripped($0.1) }.joined(separator: "\n")
-        #expect(all.contains("AudiobookPreload.plan("), "no runner asks the rule")
-        #expect(all.contains("AudiobookPreload.mayLoad("), "no runner asks the gate")
-        #expect(all.contains("AppStorageKeys.audiobookAutoDownloadedIds"), "the automatic downloads are not recorded")
-    }
 }
 #endif

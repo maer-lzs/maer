@@ -15,7 +15,11 @@ import OSLog
 @MainActor
 final class RadioProvider: AudioProvider {
     static let shared = RadioProvider()
-    private init() {}
+    /// Where the stations the person keeps lie: the settings a witness
+    /// handed in, else the app's, asked at every read.
+    private let given: UserDefaults?
+    private var defaults: UserDefaults { given ?? AppStorageKeys.store }
+    init(defaults: UserDefaults? = nil) { given = defaults }
 
     var providerId: String { "radio" }
     var mediaTypes: Set<MediaType> { [.radio] }
@@ -33,7 +37,7 @@ final class RadioProvider: AudioProvider {
 
     /// "Library" = favorites + manual stations (the catalog is search-only).
     func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] {
-        (RadioStore.favorites() + RadioStore.manualStations()).map(Self.libraryItem(for:))
+        (RadioStore.favorites(defaults: defaults) + RadioStore.manualStations(defaults: defaults)).map(Self.libraryItem(for:))
     }
 
     /// The last-heard ring and the play-frequency count ("Most Played").
@@ -43,18 +47,18 @@ final class RadioProvider: AudioProvider {
     /// sync refresh and the restore after an app start. A station kept as the
     /// last item scored a play on every launch, with nothing playing.
     func notePlaybackStarted(itemId: String) {
-        guard let station = RadioStore.station(forId: itemId) ?? sessionStations[itemId] else { return }
-        RadioStore.recordRecentNoting(station)
-        RadioStore.recordPlay(station)
+        guard let station = RadioStore.station(forId: itemId, defaults: defaults) ?? sessionStations[itemId] else { return }
+        RadioStore.recordRecentNoting(station, defaults: defaults)
+        RadioStore.recordPlay(station, defaults: defaults)
     }
 
     func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
-        guard let station = RadioStore.station(forId: itemId) ?? sessionStations[itemId] else {
+        guard let station = RadioStore.station(forId: itemId, defaults: defaults) ?? sessionStations[itemId] else {
             throw URLError(.resourceUnavailable)
         }
         // Honor the user's per-station variant choice (else the best).
         let streamURL = RadioMapping.effectiveStreamURL(
-            for: station, selectedURL: RadioStore.selectedVariantURL(for: station))
+            for: station, selectedURL: RadioStore.selectedVariantURL(for: station, defaults: defaults))
         // What actually plays (vs the tap line above), and the icy-name check
         // against the tile name (log only), which catches app-side swaps AND
         // hijacked catalog entries. The check is one more request per play,
@@ -86,7 +90,7 @@ final class RadioProvider: AudioProvider {
     }
 
     func coverURL(forItemId itemId: String) -> URL? {
-        guard let station = RadioStore.station(forId: itemId) ?? sessionStations[itemId],
+        guard let station = RadioStore.station(forId: itemId, defaults: defaults) ?? sessionStations[itemId],
               let favicon = station.faviconURL else { return nil }
         return URL(string: favicon)
     }
@@ -115,7 +119,7 @@ final class RadioProvider: AudioProvider {
     }
 
     func station(forId id: String) -> RadioStation? {
-        RadioStore.station(forId: id) ?? sessionStations[id]
+        RadioStore.station(forId: id, defaults: defaults) ?? sessionStations[id]
     }
 
     func libraryItem(forId id: String) -> LibraryItem? {
@@ -143,7 +147,7 @@ final class RadioProvider: AudioProvider {
     /// local hits it is logged and the local hits stand.
     func searchStations(query: String, scope: RadioSearchRule.Scope) async throws -> [RadioStation] {
         guard scope != .off else { return [] }
-        let local = (RadioStore.favorites() + RadioStore.manualStations())
+        let local = (RadioStore.favorites(defaults: defaults) + RadioStore.manualStations(defaults: defaults))
             .filter { $0.name.localizedCaseInsensitiveContains(query) }
         guard scope == .withCatalog, await Reachability.isConnected() else { return local }
         let answer = await FetchAnswer.of("radio search", logger: .library) {

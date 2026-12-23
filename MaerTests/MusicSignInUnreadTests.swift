@@ -141,21 +141,29 @@ struct MusicSignInUnreadTests {
         #expect(told.counts.held == 2, "two clients, two holds: \(told.counts.held)")
     }
 
-    @Test("Jellyfin: the stored client tells its provider the hold and its end", .needsTheSources)
-    func theStoredClientTellsTheProvider() throws {
-        let source = try text("Sources/Providers/JellyfinProvider.swift")
-        let built = try body("    static func storedClient(", in: source, length: 2_400)
-        #expect(built.contains("client.onAccessUnknown = "), "the client's hold reaches nobody")
-        #expect(built.contains("noteAccess(unknown: true)"), "the provider does not learn the hold")
-        #expect(built.contains("noteAccess(unknown: false)"), "a sign-in does not end the hold")
-    }
-
-    @Test("Jellyfin: the stored client knows whether its password could not be read, and reads it again", .needsTheSources)
-    func theStoredClientKnowsTheUnknownPassword() throws {
-        let source = try text("Sources/Providers/JellyfinProvider.swift")
-        let built = try body("    static func storedClient(", in: source, length: 1_400)
-        #expect(built.contains("passwordUnknown: KeychainStore.read(forKey: KeychainKey.jellyfinPassword) == .unreadable"))
-        #expect(built.contains("rereadPassword: { KeychainStore.read(forKey: KeychainKey.jellyfinPassword) }"))
+    /// The client built from the stored settings while the keychain is
+    /// locked: it holds instead of signing in without a password, the
+    /// provider and the session learn it, and after the unlock the password
+    /// read again signs in.
+    @Test("Jellyfin: the stored client built before the unlock holds, tells it, and signs in with the stored password after it", .ownStores)
+    @MainActor func theStoredClientHoldsUntilTheUnlock() async throws {
+        let server = try await JellyfinLoopback.start()
+        defer { server.stop() }
+        defer { Self.sourcesReadTheAppAgain() }
+        let own = try #require(OwnStores.current)
+        AppStorageKeys.jellyfinServerURLValue = server.address
+        AppStorageKeys.jellyfinUsernameValue = "hoerer"
+        AppStorageKeys.setJellyfinPassword(JellyfinLoopback.password)
+        #expect(AppStorageKeys.jellyfinDeviceIdValue != nil, "the precondition: the device has its name")
+        own.keychain.lock()
+        let client = try #require(JellyfinProvider.storedClient())
+        #expect(await client.testConnection() == APIError.accessUnknown.errorDescription)
+        #expect(!server.requests.contains { $0.path.contains("AuthenticateByName") }, "a sign-in was sent without the password")
+        #expect(JellyfinProvider.shared.accessUnknown && AppSession.shared.musicAccessUnknown, "the client's hold reaches nobody")
+        own.keychain.lock(false)
+        #expect(await client.testConnection() == nil, "the stored password is not read again: \(server.requests.map(\.path))")
+        #expect(!JellyfinProvider.shared.accessUnknown, "a sign-in does not end the hold")
+        #expect(AppStorageKeys.jellyfinStoredToken == Secret(JellyfinLoopback.token))
     }
 
     @Test("the map shows the music area as unread while a music sign-in cannot be read")
@@ -169,42 +177,77 @@ struct MusicSignInUnreadTests {
         #expect(facts.state(of: .music) == .connected(host: "music.example.com"))
     }
 
-    private func text(_ path: String) throws -> String {
-        try SourceTree.text(SourceTree.root.appendingPathComponent(path))
-    }
-
-    private func body(_ start: String, in text: String, length: Int = 1_500) throws -> Substring {
-        let at = try #require(text.range(of: start), "no \(start)")
-        return text[at.lowerBound...].prefix(length)
-    }
-
-    @Test("each music provider asks the rule before it builds its client, and the rule reads the keychain", .needsTheSources)
-    func theProvidersAskTheRule() throws {
-        for (path, keys) in [("Sources/Providers/SubsonicProvider.swift", ["KeychainKey.subsonicPassword"]),
-                             ("Sources/Providers/JellyfinProvider.swift", ["KeychainKey.jellyfinToken", "KeychainKey.jellyfinPassword"])] {
-            let source = try text(path)
-            let rule = try body("    static func holdsSignIn(", in: source, length: 600)
-            for key in keys { #expect(rule.contains("read(\(key))"), "\(path): the rule does not read \(key)") }
-            let reload = try body("    func reloadConfig() {", in: source)
-            let asks = try #require(reload.range(of: "Self.holdsSignIn()"), "\(path): reloadConfig does not ask the rule")
-            let builds = try #require(reload.range(of: "Self.storedClient()"))
-            #expect(asks.lowerBound < builds.lowerBound, "\(path): the client is built before the rule is asked")
-            #expect(source.contains("var accessUnknown: Bool"), "\(path): the provider does not tell the unknown")
+    /// One music server set up in the case's settings, at an address where
+    /// nothing answers.
+    @MainActor private func setUp(_ server: MusicSourceRule.Server, enabled: Bool = true) {
+        let nobody = "http://127.0.0.1:9"
+        switch server {
+        case .subsonic:
+            AppStorageKeys.subsonicServerURLValue = nobody
+            AppStorageKeys.subsonicUsernameValue = "hoerer"
+            AppStorageKeys.setSubsonicPassword("geheim-42")
+            AppStorageKeys.subsonicEnabledValue = enabled
+        case .jellyfin:
+            AppStorageKeys.jellyfinServerURLValue = nobody
+            AppStorageKeys.jellyfinUsernameValue = "hoerer"
+            AppStorageKeys.setJellyfinPassword("geheim-42")
+            AppStorageKeys.jellyfinEnabledValue = enabled
+            _ = AppStorageKeys.jellyfinDeviceIdValue
         }
     }
 
-    /// Through the door of the session: a general surface names no concrete
-    /// music server (`MusicProviderDoorFenceTests`).
-    @Test("the map reads the music sign-in, and every return of the scene reads it again", .needsTheSources)
-    func theMapAndTheReturnRead() throws {
-        let session = try text("Sources/AppSession.swift")
-        #expect(session.contains("var musicAccessUnknown: Bool { subsonicProvider.accessUnknown || jellyfinProvider.accessUnknown }"))
-        let reread = try body("    func rereadUnknownMusicAccess() {", in: session, length: 200)
-        #expect(reread.contains("subsonicProvider.rereadIfUnknown()") && reread.contains("jellyfinProvider.rereadIfUnknown()"))
-        let card = try text("Sources/Views/SourceMapCard.swift")
-        #expect(card.contains("facts.musicAccessUnread = session.musicAccessUnknown"))
-        let housekeeping = try text("Sources/ViewModels/AppHousekeeping.swift")
-        #expect(housekeeping.contains("session.rereadUnknownMusicAccess()"))
+    @MainActor private func shared(_ server: MusicSourceRule.Server) -> (reload: () -> Void, unknown: () -> Bool, available: () -> Bool) {
+        switch server {
+        case .subsonic:
+            let provider = SubsonicProvider.shared
+            return ({ provider.reloadConfig() }, { provider.accessUnknown }, { provider.isAvailable })
+        case .jellyfin:
+            let provider = JellyfinProvider.shared
+            return ({ provider.reloadConfig() }, { provider.accessUnknown }, { provider.isAvailable })
+        }
+    }
+
+    /// The app's two sources are no own stores: a case that lets one read
+    /// its settings lets it read the app's again at its end.
+    @MainActor static func sourcesReadTheAppAgain() {
+        OwnSettings.$store.withValue(nil) {
+            KeychainCalls.$own.withValue(nil) {
+                SubsonicProvider.shared.reloadConfig()
+                JellyfinProvider.shared.reloadConfig()
+            }
+        }
+    }
+
+    /// One step without a wait inside, so no other case sees the shared
+    /// provider in between.
+    @Test("a music server whose sign-in cannot be read has no client, the session says so, and the return of the scene builds it",
+          .ownStores, arguments: [MusicSourceRule.Server.subsonic, .jellyfin])
+    @MainActor func theProviderHoldsUntilTheReturn(_ server: MusicSourceRule.Server) throws {
+        let own = try #require(OwnStores.current)
+        let provider = shared(server)
+        setUp(server)
+        defer { Self.sourcesReadTheAppAgain() }
+        own.keychain.lock()
+        provider.reload()
+        #expect(provider.unknown() && !provider.available(), "a client was built without its sign-in")
+        #expect(AppSession.shared.musicAccessUnknown, "the session does not tell the unknown")
+        AppSession.shared.rereadUnknownMusicAccess()
+        #expect(provider.unknown(), "still locked, still unknown")
+        own.keychain.lock(false)
+        AppSession.shared.rereadUnknownMusicAccess()
+        #expect(!provider.unknown() && provider.available(), "the return of the scene does not read the sign-in again")
+        #expect(!AppSession.shared.musicAccessUnknown)
+    }
+
+    @Test("a music server that is switched off is not unknown, whatever the keychain says",
+          .ownStores, arguments: [MusicSourceRule.Server.subsonic, .jellyfin])
+    @MainActor func aServerSwitchedOffIsNotUnknown(_ server: MusicSourceRule.Server) throws {
+        setUp(server, enabled: false)
+        defer { Self.sourcesReadTheAppAgain() }
+        try #require(OwnStores.current).keychain.lock()
+        let provider = shared(server)
+        provider.reload()
+        #expect(!provider.unknown() && !provider.available())
     }
 }
 #endif

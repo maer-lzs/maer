@@ -72,7 +72,7 @@ struct SyncHistoryView: View {
             HStack {
                 // The source a run reached where the service alone does not
                 // say it (the progress queue serves several servers).
-                Label(entry.source ?? serviceLabel(entry.service), systemImage: serviceIcon(entry.service))
+                Label(SyncHistory.heading(of: entry, service: serviceLabel(entry.service)), systemImage: serviceIcon(entry.service))
                     .font(.subheadline.weight(.medium))
                 Spacer()
                 Text(entry.startedAt.formatted(.relative(presentation: .named)))
@@ -80,7 +80,7 @@ struct SyncHistoryView: View {
                     .foregroundStyle(.secondary)
             }
             if !entry.counters.isEmpty {
-                Text(summary(entry.counters))
+                Text(Self.summary(entry.counters))
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -140,7 +140,7 @@ struct SyncHistoryView: View {
     /// "2 subscriptions sent, 1,299 positions received". Counters in
     /// display order; sent and received, never up and down, which read as
     /// moving a row in a list.
-    private func summary(_ counters: [SyncHistoryEntry.Counter]) -> String {
+    static func summary(_ counters: [SyncHistoryEntry.Counter]) -> String {
         counters.map { counter in
             switch counter.key {
             case .subscriptionsUp:

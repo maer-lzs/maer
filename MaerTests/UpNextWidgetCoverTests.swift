@@ -49,25 +49,5 @@ struct UpNextWidgetCoverTests {
         #expect(snapshot.items.first?.title == "Folge")
         #expect(snapshot.items.first?.cover == nil && snapshot.items.first?.placeholder == nil)
     }
-
-    @Test("the queue stores the covers of the first entries, the widget shows them only at medium size", .needsTheSources)
-    func theQueueLeavesTheCovers() throws {
-        func flat(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(
-                contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-                .components(separatedBy: .whitespacesAndNewlines).joined()
-        }
-        let queue = try flat("Sources/Providers/PlayQueue.swift")
-        #expect(queue.contains("ifcovered.count<PodcastQueueSnapshot.coveredCount{"))
-        #expect(queue.contains("letname=WidgetCoverStore.upNext.name(for:id)"))
-        #expect(queue.contains("awaitWidgetCoverWriter.write(covered,into:.upNext){"))
-        let writer = try flat("Sources/Providers/WidgetCoverWriter.swift")
-        #expect(writer.contains("PlayerViewModel.downscaled(image,maxPixel:store.pixel)"))
-        #expect(writer.contains("store.stale(in:present,keeping:named())"))
-        let widget = try flat("LiveActivityWidget/PodcastUpNextWidget.swift")
-        #expect(widget.contains("iffamily==.systemMedium{"))
-        #expect(widget.contains("cover(it)"))
-        #expect(widget.contains("WidgetCovers.images(.upNext,named:"))
-    }
 }
 #endif

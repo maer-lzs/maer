@@ -18,100 +18,80 @@ struct CategoryDeckTests {
         return try String(contentsOf: root.appendingPathComponent(relative), encoding: .utf8)
     }
 
-    @Test("a single tile in the last row takes the full width, and the grid asks the rule", .needsTheSources)
-    func aLoneLastTileSpansTheRow() throws {
+    @Test("a single tile in the last row takes the full width")
+    func aLoneLastTileSpansTheRow() {
         #expect(DeckRows.lastSpansAll(count: 3, columns: 2), "the books tab deck: series, authors, local files")
         #expect(!DeckRows.lastSpansAll(count: 4, columns: 2), "a full last row spans nothing")
         #expect(!DeckRows.lastSpansAll(count: 3, columns: 1), "one column needs no span")
         #expect(DeckRows.lastSpansAll(count: 1, columns: 2), "a deck of one tile takes the row")
         #expect(!DeckRows.lastSpansAll(count: 0, columns: 2))
         #expect(!DeckRows.lastSpansAll(count: 5, columns: 3), "two in a row of three are no single tile")
-        let grid = FetchAnswerTests.squeezed(try sourceText("Sources/Views/CategoryTile.swift"))
-        #expect(grid.contains("let spans = DeckRows.lastSpansAll(count: entries.count, columns: columns.count)")
-                    && grid.contains("if spans, let last = entries.last { tile(last) }"),
-                "the deck lays its last tile out without the rule")
     }
 
-    @Test("search page and music tab render the same tile list with the same entries", .needsTheSources)
-    func bothHostsRenderTheOneDeck() throws {
-        let search = try sourceText("Sources/Views/SearchScreen.swift")
-        let music = try sourceText("Sources/Views/Music/MusicView.swift")
-        #expect(search.contains("CategoryDeckGrid(entries:"))
-        #expect(music.contains("CategoryDeckGrid(entries:"))
-        #expect(!music.contains("browseRow("), "the tab grew a row list of its own again")
-        // The search side names its entries no longer in the view but in the
-        // rule, so the comparison asks the RULE for its titles instead of
-        // grepping the file. The tab still writes them out.
-        let searchTitles = Set(SearchDeckTiles.tiles(scope: .music, counts: SearchDeckCounts()).map(\.title))
-        // SIX on both surfaces: if „Geladen“ stands only on the tab, the
-        // fence checks five and claims six.
-        #expect(searchTitles.count == 6, "das Such-Deck traegt nicht sechs Eintraege")
-        for title in ["Artists", "Albums", "Songs", "Playlists", "Genres", "Downloads list"] {
-            #expect(searchTitles.contains(String(localized: String.LocalizationValue(title))),
-                    "entry \(title) missing on the search deck")
-            #expect(music.contains("\"\(title)\""), "entry \(title) missing on the music tab")
-        }
-    }
-
-    /// The radio genres were a hand-built copy of the tile. They render the
-    /// one deck now and keep their journey handles.
-    @Test("The radio genres render the same tile grid, not one of their own", .needsTheSources)
-    func theRadioGenresRenderTheOneDeck() throws {
-        let radio = try sourceText("Sources/Views/Radio/RadioView.swift")
-        #expect(radio.contains("CategoryDeckGrid(entries: RadioCatalog.genres"), "the radio genres left the deck")
-        #expect(!radio.contains("LazyVGrid"), "the radio tab grew a tile grid of its own again")
-        #expect(radio.contains("accessibilityId: \"radio-genre-\\(genre.tag)\""), "the journey handle of a genre tile changed")
-    }
-
-    /// At AX3 on a 393 pt phone two columns cut even a short title
-    /// ("Nac…", "Mu…", measured in the picture). Every grid of category
-    /// tiles takes its columns from the one rule.
-    @Test("tile grid: two columns, one in the accessibility sizes, and every grid asks the same rule", .needsTheSources)
+    /// The deck itself, laid out at the largest size with two columns. A
+    /// title of two words needs a second line in half the width and none in
+    /// the whole one, so the height tells where the last tile stands.
     @MainActor
-    func everyTileGridTakesTheOneColumnRule() throws {
-        #expect(CategoryDeckGrid.columns(for: .large).count == 2)
-        #expect(CategoryDeckGrid.columns(for: .xxxLarge).count == 2)
-        #expect(CategoryDeckGrid.columns(for: .accessibility1).count == 1)
-        #expect(CategoryDeckGrid.columns(for: .accessibility3).count == 1)
-        // Every file that builds a tile, found rather than named: a fourth
-        // file with a grid of its own would stand outside a named list.
-        let tileFiles = try ProjectFileIntegrityTests.sourceFiles()
-            .filter { try SourceTree.text($0).contains("CategoryTile(") }
-            .map { $0.path.components(separatedBy: "/Sources/").last.map { "Sources/" + $0 } ?? $0.path }
-            .sorted()
-        #expect(tileFiles == ["Sources/Views/CategoryTile.swift", "Sources/Views/Music/MusicLibraryPages.swift",
-                              "Sources/Views/SearchScreen.swift"], "a file with tiles the fence did not know: \(tileFiles)")
-        for path in tileFiles {
-            let text = try sourceText(path)
-            let grids = text.components(separatedBy: "LazyVGrid(columns:").count - 1
-            let ruled = text.components(separatedBy: "columns(for: typeSize)").count - 1
-            #expect(grids >= 1 && grids == ruled, "\(path): \(grids) tile grids, \(ruled) ask the rule")
+    @Test("the deck gives a lone last tile the whole row, and only a lone one")
+    func theDeckGivesALoneLastTileTheRow() {
+        func height(_ titles: [String]) -> CGFloat {
+            let entries = titles.enumerated().map { index, title in
+                CategoryDeckEntry(id: "\(index)", title: title, systemImage: "music.note", count: 7) {}
+            }
+            let deck = CategoryDeckGrid(entries: entries).environment(\.dynamicTypeSize, .xxxLarge)
+            return UIHostingController(rootView: deck).sizeThatFits(in: CGSize(width: 390, height: 4_000)).height
         }
+        #expect(height(["A", "B", "C", "Listening History"]) > height(["A", "B", "C", "D"]),
+                "the precondition: in half the width the long title takes a second line")
+        #expect(height(["A", "B", "Listening History"]) == height(["A", "B", "C"]), "the lone last tile stands in half the row")
+        #expect(height(["Listening History"]) == height(["A"]), "a deck of one tile leaves half the row empty")
+        #expect(height([]) == 0, "an empty deck takes room")
     }
 
-    /// The identifiers a journey names literally are COMPOSED: the grid puts
-    /// `deck-tier-` in front of the tile's identifier.
+    /// That both hosts draw the one deck from these two rules is a fence
+    /// over the tree.
+    @MainActor
+    @Test("search page and music tab show the same six entries, in the same order and with the same glyphs")
+    func bothHostsRenderTheOneDeck() {
+        let search = SearchDeckTiles.tiles(scope: .music, counts: SearchDeckCounts())
+        let tab = MusicLibraryEntry.all(artists: [], albumCount: 0, playlists: [], playlistCount: 0, downloaded: 0)
+        let titles = [String(localized: "Artists"), String(localized: "Albums"), String(localized: "Songs"),
+                      String(localized: "Playlists"), String(localized: "Genres"), String(localized: "Downloads list")]
+        #expect(search.map(\.title) == titles, "the search deck")
+        #expect(tab.map(\.title) == titles, "the music tab")
+        #expect(tab.map(\.systemImage) == search.map(\.systemImage))
+    }
+
+    /// An entry of the tab leads to its own page and names a number only
+    /// where one is known.
+    @MainActor
+    @Test("each library entry of the music tab leads to its page and counts what is loaded")
+    func theTabsEntriesLeadAndCount() {
+        let artist = MusicArtist(id: "1", itemId: "sub:1", name: "A", albumCount: nil)
+        let list = MusicPlaylist(id: "2", itemId: "sub:2", name: "B", songCount: nil, duration: nil, changedAt: nil)
+        let known = MusicLibraryEntry.all(artists: [artist, artist], albumCount: 3, playlists: [list], playlistCount: 5, downloaded: 6)
+        #expect(known.map(\.route) == [.artists([artist, artist]), .albums, .songs, .playlists([list]), .genres, .downloaded])
+        #expect(known.map(\.count) == [2, 3, nil, 5, nil, 6])
+        let empty = MusicLibraryEntry.all(artists: [], albumCount: 0, playlists: [], playlistCount: 0, downloaded: 0)
+        #expect(empty.map(\.count) == [nil, nil, nil, 0, nil, 0], "an artist or album count before the library answered")
+    }
+
+    /// The identifiers a journey names literally are COMPOSED: the entry
+    /// puts `deck-tier-` in front of the tile's identifier.
     /// A text search in the sources therefore does not find them, and a
     /// checker that counts strings takes them for dead. They are not, and
-    /// this case holds both halves so that the promise
-    /// stands even when no journey runs.
-    @Test("The composed tile identifiers really come into being", .needsTheSources)
-    func theComposedTileIdentifiersExist() throws {
-        // First half, at the behaviour: the tile carries the identifier the
-        // journey builds its own from.
-        // The witness hangs on a tile that still exists: the
-        // free classical tile is gone on both surfaces, the promise
-        // about the composed identifier holds unchanged.
-        let ids = Set(SearchDeckTiles.tiles(scope: .music, counts: SearchDeckCounts()).map(\.id))
-        #expect(ids.contains("music-downloaded"))
-        #expect(!ids.contains("music-free-classical"), "die freie Kachel ist zurueck")
-        // Second half, at the source text: the grid puts exactly this
-        // prefix in front when the tile brings no identifier of its own.
-        let grid = try sourceText("Sources/Views/CategoryTile.swift")
-            .split(separator: "\n", omittingEmptySubsequences: false)
-            .filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-            .joined(separator: "\n")
-        #expect(grid.contains("entry.accessibilityId ?? \"deck-tier-\\(entry.id)\""))
+    /// this case holds the promise even when no journey runs. That the deck
+    /// hands the handle to its tile is a fence over the tree.
+    @MainActor
+    @Test("The composed tile identifiers really come into being")
+    func theComposedTileIdentifiersExist() {
+        let handles = SearchDeckTiles.tiles(scope: .music, counts: SearchDeckCounts()).map { tile in
+            CategoryDeckEntry(id: tile.id, title: tile.title, systemImage: tile.systemImage, count: tile.count) {}.handle
+        }
+        #expect(handles.contains("deck-tier-music-downloaded"), "\(handles)")
+        #expect(!handles.contains("deck-tier-music-free-classical"), "the free tile is back")
+        let own = CategoryDeckEntry(id: "a", title: "A", systemImage: "guitars", count: nil, accessibilityId: "radio-genre-jazz") {}
+        #expect(own.handle == "radio-genre-jazz", "a tile lost the handle it brings")
     }
 
     @Test("A number is shown only where it is known")
@@ -127,39 +107,6 @@ struct CategoryDeckTests {
         let search = try sourceText("Sources/Views/SearchScreen.swift")
         #expect(search.contains("CategoryTile(title: String(localized: \"Audiobooks\")"))
         #expect(search.contains(".accessibilityLabel(Text(\"Audiobooks and Radio Plays\"))"))
-    }
-
-    /// Every list of downloaded titles is called "Downloads" in English, the
-    /// state on a cover stays "Downloaded"; German says "Geladen" for both.
-    /// At XXXL the count stands under the title in every tile of a deck.
-    @Test("every list of downloaded titles is called Downloads in English, the state on the cover Downloaded; at XXXL the count sits under the title in every tile", .needsTheSources)
-    func downloadListsAreCalledDownloads() throws {
-        let data = try Data(contentsOf: SourceTree.root.appendingPathComponent("Sources/Localizable.xcstrings"))
-        let json = try #require(try JSONSerialization.jsonObject(with: data) as? [String: Any])
-        let strings = try #require(json["strings"] as? [String: [String: Any]])
-        func value(_ key: String, _ language: String) -> String? {
-            ((strings[key]?["localizations"] as? [String: Any])?[language] as? [String: Any])
-                .flatMap { $0["stringUnit"] as? [String: Any] }?["value"] as? String
-        }
-        #expect(value("Downloads list", "en") == "Downloads")
-        #expect(value("Downloads list", "de") == "Geladen")
-        #expect(value("Downloaded", "de") == "Geladen")
-        let lists = ["Sources/CarPlay/CarPlaySceneDelegate.swift",
-                     "Sources/Models/SearchDeckTiles.swift", "Sources/Models/AppRows.swift", "Sources/Views/PodcastsView.swift",
-                     "Sources/Views/LibraryView.swift", "Sources/Views/Music/MusicView.swift", "Sources/Views/Music/MusicLibraryPages.swift"]
-        for path in lists {
-            let code = SyncContractFenceTests.stripped(try sourceText(path))
-            #expect(!code.contains("\"Downloaded\""), "\(path) still titles a list Downloaded")
-            #expect(code.contains("\"Downloads list\""), "\(path) lost its list title")
-        }
-        for path in ["Sources/Views/CoverBadge.swift", "Sources/Views/DetailHeader.swift"] {
-            #expect(try sourceText(path).contains("Text(\"Downloaded\")"), "\(path) no longer says the cover state")
-        }
-        // The filter of the books tab names a state, like Finished.
-        #expect(try sourceText("Sources/ViewModels/LibraryViewModel.swift").contains("case .heruntergeladen: return String(localized: \"Downloaded\")"),
-                "the filter is called like a list")
-        #expect(CategoryTile.countBelowInEveryTile(.xxxLarge))
-        #expect(!CategoryTile.countBelowInEveryTile(.xxLarge) && !CategoryTile.countBelowInEveryTile(.accessibility3))
     }
 
     /// Every tile of a deck in the same size: a long title takes a second

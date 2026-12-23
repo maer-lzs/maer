@@ -8,14 +8,12 @@ import Testing
 import Foundation
 import Network
 import os
-import OSLog
 @testable import Maer
 
 /// A host that stops answering ends its downloads instead of holding them
 /// for days, while a host that answers slowly keeps all of its downloads,
 /// also the ones the session queues behind its six connections.
 @MainActor
-@Suite(.serialized)
 struct DownloadSilenceTests {
     // MARK: - The rule
 
@@ -91,6 +89,7 @@ struct DownloadSilenceTests {
             case withTail(head: String, body: Data, tail: Int, gap: Double)
         }
         private let listener: NWListener
+        private let open = OpenConnections()
         private let reply: @Sendable (String) -> Reply
         let ranges = OSAllocatedUnfairLock<[String]>(initialState: [])
         /// When each request arrived, seconds after start.
@@ -102,7 +101,8 @@ struct DownloadSilenceTests {
             listener = try LoopbackListener.make()
         }
         func start() async throws {
-            listener.newConnectionHandler = { [reply, ranges, arrivals, started] connection in
+            listener.newConnectionHandler = { [reply, ranges, arrivals, started, open] connection in
+                open.hold(connection)
                 connection.start(queue: .global())
                 connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { data, _, _, _ in
                     let head = String(decoding: data ?? Data(), as: UTF8.self)
@@ -156,88 +156,80 @@ struct DownloadSilenceTests {
                 listener.start(queue: .global())
             }
         }
-        func stop() { listener.cancel() }
+        func stop() {
+            listener.cancel()
+            open.end()
+        }
         func url(_ path: String) -> URL { URL(string: "http://127.0.0.1:\(port)/\(path)")! }
     }
 
-    /// A short limit for the witness, and the app's limit back after it.
-    private static func shortSilence() { FileDownloader.shared.testSetSilence(limit: 2, tick: 0.25) }
-    private static func appSilence() { FileDownloader.shared.testSetSilence(limit: 120, tick: 15) }
+    /// A downloader of the case's own: its own session, watch and settings,
+    /// so no case ends, counts or waits for the downloads of another.
+    private struct Own {
+        let settings: OwnDefaults
+        let downloader: FileDownloader
 
-    private static func download(_ url: URL) async -> Error? {
-        let destination = FileManager.default.temporaryDirectory.appendingPathComponent("silence-\(UUID().uuidString).mp3")
-        defer { try? FileManager.default.removeItem(at: destination) }
-        do {
-            try await FileDownloader.shared.download(request: URLRequest(url: url), to: destination, onProgress: { _ in })
-            return nil
-        } catch {
+        init() {
+            let settings = OwnDefaults()
+            self.settings = settings
+            downloader = FileDownloader(identifier: "own-\(UUID().uuidString)", defaults: settings.defaults)
+        }
+
+        func remove() {
+            downloader.testEndSession()
+            settings.remove()
+        }
+
+        func download(_ url: URL) async -> Error? {
+            let destination = FileManager.default.temporaryDirectory.appendingPathComponent("silence-\(UUID().uuidString).mp3")
+            defer { try? FileManager.default.removeItem(at: destination) }
+            do {
+                try await downloader.download(request: URLRequest(url: url), to: destination, onProgress: { _ in })
+                return nil
+            } catch {
+                return error
+            }
+        }
+
+        /// The download on a clock that moves fifteen seconds after each
+        /// look of the watch, as the app's watch looks every fifteen. A
+        /// watch that never ends it is ended with its session.
+        func download(_ url: URL, on clock: HandClock) async -> Error? {
+            let watched = downloader
+            let cap = Task { try await Task.sleep(for: .seconds(20)); watched.testEndSession() }
+            let mover = Task {
+                var seen = watched.testPasses
+                while !Task.isCancelled {
+                    let now = watched.testPasses
+                    if now > seen { clock.advance(15); seen = now }
+                    try await Task.sleep(for: .milliseconds(5))
+                }
+            }
+            let error = await download(url)
+            cap.cancel(); mover.cancel()
             return error
         }
     }
 
-    /// A clock of the witness: the watch reads it, the witness moves it.
-    final class Clock: Sendable {
-        private let now = OSAllocatedUnfairLock(initialState: Date(timeIntervalSince1970: 1_000_000))
-        var read: @Sendable () -> Date { { [now] in now.withLock { $0 } } }
-        func advance(_ seconds: TimeInterval) { now.withLock { $0 += seconds } }
-        var date: Date { now.withLock { $0 } }
-    }
-
-    /// The download of a silent host on the clock of the witness: the clock
-    /// moves fifteen seconds after each look of the watch, as the app's
-    /// watch looks every fifteen. Ends the download after five real seconds
-    /// at the latest.
-    private static func downloadOnTheClock(_ url: URL, _ clock: Clock) async -> (error: Error?, real: TimeInterval) {
-        let began = Date()
-        let download = Task { await Self.download(url) }
-        let cap = Task { try await Task.sleep(for: .seconds(5)); download.cancel() }
-        let mover = Task {
-            var seen = FileDownloader.shared.testPasses
-            while !Task.isCancelled {
-                let now = FileDownloader.shared.testPasses
-                if now > seen { clock.advance(15); seen = now }
-                try await Task.sleep(for: .milliseconds(5))
-            }
-        }
-        let error = await download.value
-        cap.cancel(); mover.cancel()
-        return (error, Date().timeIntervalSince(began))
-    }
-
-    @Test("on the clock of the witness the app's limit of two minutes ends a silent host's download in a moment of real time")
-    func theAppsLimitEndsASilentHostOnTheClock() async throws {
-        let clock = Clock()
-        FileDownloader.shared.testSetClock(clock.read, tick: 0.02)
-        defer { FileDownloader.shared.testSetClock(nil) }
-        let host = try Host { _ in .silent }
+    /// One host after the other: both write the same line, and at the same
+    /// time the line of one would stand for the other's.
+    @Test("a host that closes or stays silent ends its downloads after the app's limit of two minutes, with one line",
+          .serialized, arguments: [true, false])
+    func aDeadHostEndsItsDownloads(closes: Bool) async throws {
+        let own = Own()
+        defer { own.remove() }
+        let clock = HandClock()
+        own.downloader.testSetClock(clock.date, tick: 0.02)
+        let host = try Host { _ in closes ? .close : .silent }
         try await host.start()
         defer { host.stop() }
-        let start = clock.date
-        let (error, real) = await Self.downloadOnTheClock(host.url("uhr.mp3"), clock)
-        #expect(error is SilentHostError, "the download did not end as a silent host: \(String(describing: error))")
-        #expect(clock.date.timeIntervalSince(start) >= 120, "it ended before the limit on the clock: \(clock.date.timeIntervalSince(start)) s")
-        #expect(real < 3, "it took \(real) s of real time")
-    }
-
-    @Test("a host that closes or stays silent ends its downloads after the limit with one line")
-    func aDeadHostEndsItsDownloads() async throws {
-        Self.shortSilence()
-        defer { Self.appSilence() }
-        for (name, reply) in [("schliesst", Host.Reply.close), ("schweigt", .silent)] {
-            let host = try Host { _ in reply }
-            try await host.start()
-            defer { host.stop() }
-            let since = Date()
-            let error = await Self.download(host.url("\(name).mp3"))
-            let waited = Date().timeIntervalSince(since)
-            #expect(error is SilentHostError, "\(name): ends as a silent host: \(String(describing: error))")
-            #expect(waited >= 2 && waited < 15, "\(name): ended after \(waited) s")
-            let logStore = try OSLogStore(scope: .currentProcessIdentifier)
-            let entries = try logStore.getEntries(at: logStore.position(date: since)).compactMap { $0 as? OSLogEntryLog }
-            let lines: [String] = entries.filter { $0.subsystem == AppLogSubsystem.value && $0.category == "library" }
-                .map(\.composedMessage).filter { $0.hasPrefix("DOWNLOAD silent") }
-            #expect(lines.contains { $0.contains("host=127.0.0.1") && $0.contains("seconds=2") }, "\(name): the line: \(lines)")
-        }
+        let since = Date()
+        let start = clock.now
+        let error = await own.download(host.url("dead.mp3"), on: clock)
+        #expect(error is SilentHostError, "it did not end as a silent host: \(String(describing: error))")
+        #expect(clock.now.timeIntervalSince(start) >= 120, "it ended before the limit: \(clock.now.timeIntervalSince(start)) s")
+        let lines = try AppLogLines.library(since: since, prefix: "DOWNLOAD silent")
+        #expect(lines.contains { $0.contains("host=127.0.0.1") && $0.contains("seconds=120") }, "the line: \(lines)")
     }
 
     /// The watch may end a host between a download's entry and its count;
@@ -248,14 +240,15 @@ struct DownloadSilenceTests {
         let host = try Host { _ in .silent }
         try await host.start()
         defer { host.stop() }
-        Self.shortSilence()
-        defer { Self.appSilence() }
-        #expect(!FileDownloader.shared.testWatchesAny, "the precondition: no download counted")
-        FileDownloader.shared.testEndAfterEntry(true)
-        let error = await Self.download(host.url("eintrag.mp3"))
-        FileDownloader.shared.testEndAfterEntry(false)
+        let own = Own()
+        defer { own.remove() }
+        #expect(!own.downloader.testWatchesAny, "the precondition: no download counted")
+        // Limits of its own: its line in the log never stands for that of the dead host.
+        own.downloader.testSetSilence(limit: 2, tick: 0.25)
+        own.downloader.testEndAfterEntry(true)
+        let error = await own.download(host.url("entry.mp3"))
         #expect(error is SilentHostError, "the download did not end at its entry: \(String(describing: error))")
-        #expect(!FileDownloader.shared.testWatchesAny, "the watch counts a download that does not run")
+        #expect(!own.downloader.testWatchesAny, "the watch counts a download that does not run")
     }
 
     @Test("eight downloads to a slow, answering host: none aborts, not even the waiting ones")
@@ -273,11 +266,13 @@ struct DownloadSilenceTests {
         }
         try await host.start()
         defer { host.stop() }
-        Self.shortSilence()
-        defer { Self.appSilence() }
+        let own = Own()
+        defer { own.remove() }
+        // Real time: the pieces come through the system's own session.
+        own.downloader.testSetSilence(limit: 2, tick: 0.25)
         let downloads = (0..<8).map { index in
             let url = host.url("\(index).mp3")
-            return Task { await Self.download(url) }
+            return Task { await own.download(url) }
         }
         var errors: [Error?] = []
         for download in downloads { errors.append(await download.value) }
@@ -304,14 +299,17 @@ struct DownloadSilenceTests {
             .appendingPathComponent("silence-resume-\(UUID().uuidString)", isDirectory: true)
         defer { try? FileManager.default.removeItem(at: directory) }
         let itemId = "silence-\(UUID().uuidString)"
+        let own = Own()
+        defer { own.remove() }
+        // Real time: the first half has to arrive before the host counts as silent.
+        own.downloader.testSetSilence(limit: 2, tick: 0.25)
         let manager = DownloadManager(documents: directory,
-                                      database: MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path))
+                                      database: MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path),
+                                      downloader: own.downloader)
         await manager.ensureScanned()
         let book = TrackFileSizeTests.book(itemId, path: host.url("track.mp3").absoluteString, size: 100_000)
         let provider = TrackFileSizeTests.SizedProvider(original: true)
 
-        Self.shortSilence()
-        defer { Self.appSilence() }
         await manager.download(item: book, provider: provider, kind: nil)
         let failed = if case .failed = manager.phase[itemId] { true } else { false }
         try #require(failed, "the silent host did not end as a failed download: \(String(describing: manager.phase[itemId]))")

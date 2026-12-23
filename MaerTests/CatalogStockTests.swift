@@ -5,6 +5,7 @@
 
 import Testing
 import Foundation
+import Synchronization
 @testable import Maer
 
 /// The permanently held catalog stock: the rules about it are pure,
@@ -161,21 +162,20 @@ struct CatalogStockTests {
     /// The gate of the browse shelf and the gate of a copy are one
     /// question: is a licence declared. A title the page labels "Rights
     /// not stated" never passes either.
-    @Test("the gate of Browse asks the rule of the download; without a declared license never a yes", .needsTheSources)
-    func browseAsksTheCopyRule() throws {
-        for licence in [nil, "", "   "] as [String?] {
+    @Test("the gate of Browse asks the rule of the download; without a declared license never a yes")
+    func browseAsksTheCopyRule() {
+        for licence in [nil, "", "   ", "https://creativecommons.org/licenses/by/4.0/", "http://example.org/terms"] as [String?] {
             let entry = CatalogStockEntry(id: "iar:x", title: "T", creator: nil, subjects: [],
                                           downloads: 1, licenseurl: licence, year: nil)
-            #expect(!CatalogStockRules.browseEligible(entry, source: .archiveBooks), "\(String(describing: licence))")
             #expect(CatalogStockRules.browseEligible(entry, source: .archiveBooks)
-                    == FreeCatalog.mayDownload(licenceURL: licence))
+                    == FreeCatalog.mayDownload(licenceURL: licence), "\(String(describing: licence))")
+        }
+        for licence in [nil, "", "   "] as [String?] {
+            #expect(!CatalogStockRules.browseEligible(eintrag("x", lizenz: licence), source: .archiveBooks), "\(String(describing: licence))")
         }
         for licence in [nil, ""] as [String?] {
             #expect(FreeCatalog.licenceLabel(licence) == FreeCatalog.unstatedRights)
         }
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/CatalogStock.swift"), encoding: .utf8))
-        #expect(code.contains("FreeCatalog.mayDownload(licenceURL: entry.licenseurl)"), "the browse gate decides past the copy rule")
     }
 
     /// A failure while reloading must NEVER destroy the stock, and
@@ -234,9 +234,12 @@ struct CatalogStockTests {
     /// keys and leave the largest part on the device.
     @Test("the stock is derived and is cleared by the lever")
     func theStockIsDerivedAndTheLeverClearsIt() throws {
-        let store = CatalogStockStore.shared
-        let name = "pruef-\(UUID().uuidString)"
-        defer { try? FileManager.default.removeItem(at: CatalogStockStore.fileURL(surface: name)) }
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let settings = OwnDefaults()
+        defer { settings.remove() }
+        let store = CatalogStockStore(folder: own.url)
+        let name = "netlabels"
 
         #expect(store.load(surface: name) == nil, "der Bestand war schon da")
         let bestand = CatalogStock(surface: name, takenAt: 1_756_000_000,
@@ -246,7 +249,12 @@ struct CatalogStockTests {
         #expect(gelesen.entries.map(\.id) == ["1"])
         #expect(gelesen.watermark == "2026-08-29",
                 "die Marke fuer das Nachladen ueberlebt den Schreibweg nicht")
-        #expect(store.keptSurfaces().contains(name))
+        #expect(store.keptSurfaces() == [name])
+
+        #expect(DerivedStores.clear(defaults: settings.defaults, stocks: store) == [DerivedStores.stockLabel],
+                "the lever does not say that it emptied the stocks")
+        #expect(store.load(surface: name) == nil && store.keptSurfaces().isEmpty, "the lever leaves the stock on the device")
+        #expect(DerivedStores.clear(defaults: settings.defaults, stocks: store).isEmpty, "an empty device was cleared")
 
         // The name of the lever entry stands in ONE place, so that report
         // and fence say the same thing.
@@ -354,34 +362,22 @@ struct CatalogStockTests {
     /// That is exactly what had happened: the Popular full page carried the complete
     /// NSError including the scoop address with the pointer token, because the state
     /// took whatever the error yielded when stringified.
-    @Test("the failed state can no longer carry raw text", .needsTheSources)
-    func theFailedStateCannotCarryRawText() throws {
-        // The state is an enumeration WITHOUT an associated value. If it were
-        // not, any text could be put in here.
-        let zustand = CatalogStockService.State.failed
-        #expect(zustand == .failed)
-        #expect(zustand != .idle)
-
-        // Red test on the source text: the state must not get a string.
-        let text = try String(
-            contentsOf: URL(fileURLWithPath: #filePath)
-                .deletingLastPathComponent().deletingLastPathComponent()
-                .appendingPathComponent("Sources/ViewModels/CatalogStockService.swift"),
-            encoding: .utf8)
-        #expect(!text.contains("case failed(String)"),
-                "der Fehlzustand traegt wieder Text von aussen")
-
-        // And the REPORTING POINT passes no raw error to the surface.
-        // Limited to the function, not to the file: in a LOG line
-        // the raw error is right, and a fence across the whole file
-        // forbids the right thing too. That is exactly where it failed
-        // on the first run.
-        let rumpf = try #require(functionBody(
-            of: "private func report(_ error: Error, surface: String) async {", in: text))
-        #expect(rumpf.contains("guard !error.isCancellation"),
-                "ein Abbruch wird wieder als Fehler der Flaeche gemeldet")
-        #expect(!rumpf.contains("states[surface] = .failed(") ,
-                "der Fehlzustand bekommt wieder einen Text gereicht")
+    @Test("the failed state can no longer carry raw text", arguments: [
+        NSError(domain: NSURLErrorDomain, code: -1005, userInfo: [
+            NSLocalizedDescriptionKey: "lost", NSURLErrorFailingURLStringErrorKey: "https://archive.org/scrape?cursor=secret"]),
+        NSError(domain: "x", code: 1),
+    ])
+    func theFailedStateCannotCarryRawText(error: NSError) async throws {
+        var answers = StockWire.Answers()
+        answers.slice = { _, _ in throw error }
+        let own = try OwnStockService(answers)
+        defer { own.remove() }
+        await own.service.ensureStock(surface: "s", archiveQuery: "q")
+        // The state is an enumeration WITHOUT an associated value: with one
+        // this line does not compile.
+        let failed = CatalogStockService.State.failed
+        #expect(own.service.state("s") == failed)
+        #expect(Mirror(reflecting: own.service.state("s")).children.isEmpty, "the failed state carries text from outside")
     }
 
     /// The first retrieval SURVIVES. An app switch costs the last slice,
@@ -389,9 +385,10 @@ struct CatalogStockTests {
     /// at which it stood.
     @Test("an interrupted first retrieval carries its pointer and does not count as today")
     func anInterruptedFirstFetchKeepsItsCursor() throws {
-        let store = CatalogStockStore.shared
-        let name = "teil-\(UUID().uuidString)"
-        defer { try? FileManager.default.removeItem(at: CatalogStockStore.fileURL(surface: name)) }
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let store = CatalogStockStore(folder: own.url)
+        let name = "netlabels"
 
         var teil = CatalogStock(surface: name, takenAt: 0, watermark: nil,
                                 entries: [eintrag("1")])
@@ -461,14 +458,68 @@ struct CatalogStockTests {
         #expect(CatalogStockRules.deduplicated(old) == old)
     }
 
-    @Test("the full refetch does not seed from a whole stock and writes no part over it", .needsTheSources)
-    func theRefetchLeavesTheWholeStockStanding() throws {
-        let service = try FetchAnswerTests.squeezedSource("Sources/ViewModels/CatalogStockService.swift")
-        #expect(service.contains("let replacesWhole = stored != nil && stored?.fetchCursor == nil let angefangen = replacesWhole ? nil : stored"),
-                "the refetch seeds from the whole stock again")
-        #expect(service.contains("if cursor != nil, !replacesWhole { await keepPartial("), "a partial is written over the whole stock")
-        #expect(service.contains("stock.entries = CatalogStockRules.deduplicated(entries)"))
-        let store = try FetchAnswerTests.squeezedSource("Sources/Networking/CatalogStockStore.swift")
-        #expect(store.contains("let once = CatalogStockRules.deduplicated(stock.entries)"), "a doubled stock is not healed at its read")
+    private nonisolated final class Switch: Sendable {
+        private let on = Mutex(true)
+        var isOn: Bool { on.withLock { $0 } }
+        func turnOff() { on.withLock { $0 = false } }
+    }
+
+    /// A collection of two slices, the second of which may fail.
+    private func twoSlices(secondFails: Switch) -> StockWire.Answers {
+        var answers = StockWire.Answers()
+        answers.slice = { _, cursor in
+            if cursor == nil { return .init(entries: [OwnStockService.entry("a"), OwnStockService.entry("b")], cursor: "c1", total: 3) }
+            if secondFails.isOn { throw URLError(.networkConnectionLost) }
+            return .init(entries: [OwnStockService.entry("b", downloads: 9), OwnStockService.entry("c")], cursor: nil, total: 3)
+        }
+        return answers
+    }
+
+    @Test("the full refetch leaves the whole stock standing until the new one is whole, then replaces it")
+    func theRefetchLeavesTheWholeStockStanding() async throws {
+        let fails = Switch()
+        let own = try OwnStockService(twoSlices(secondFails: fails))
+        defer { own.remove() }
+        #expect(own.store.save(OwnStockService.stock("s", ["old", "a"], takenAt: 1)))
+        await own.service.ensureStock(surface: "s", archiveQuery: "q")
+        #expect(own.wire.questions == ["slice q -", "slice q c1"], "the precondition: the refetch broke off in its second slice")
+        let standing = try #require(own.store.load(surface: "s"))
+        #expect(standing.entries.map(\.id) == ["old", "a"] && standing.takenAt == 1 && standing.fetchCursor == nil,
+                "a partial is written over the whole stock")
+        #expect(own.service.state("s") == .ready(2))
+
+        fails.turnOff()
+        own.clock.advance(900)
+        await own.service.ensureStock(surface: "s", archiveQuery: "q")
+        #expect(own.wire.questions.suffix(2) == ["slice q -", "slice q c1"], "the refetch goes on from a part it never wrote")
+        let fresh = try #require(own.store.load(surface: "s"))
+        #expect(fresh.entries.map(\.id) == ["a", "b", "c"], "the refetch seeds from the whole stock again")
+        #expect(fresh.entries.first { $0.id == "b" }?.downloads == 9)
+        #expect(!CatalogStockRules.needsFullRefetch(fresh) && fresh.fetchCursor == nil)
+    }
+
+    @Test("a first fetch that breaks off keeps its slice and goes on from there")
+    func aBrokenFirstFetchGoesOn() async throws {
+        let fails = Switch()
+        let own = try OwnStockService(twoSlices(secondFails: fails))
+        defer { own.remove() }
+        await own.service.ensureStock(surface: "s", archiveQuery: "q")
+        let part = try #require(own.store.load(surface: "s"))
+        #expect(part.entries.map(\.id) == ["a", "b"] && part.fetchCursor == "c1" && part.takenAt == 0)
+        fails.turnOff()
+        own.clock.advance(900)
+        await own.service.ensureStock(surface: "s", archiveQuery: "q")
+        #expect(own.wire.questions == ["slice q -", "slice q c1", "slice q c1"], "the first slice was fetched again")
+        let whole = try #require(own.store.load(surface: "s"))
+        #expect(whole.entries.map(\.id) == ["a", "b", "c"] && whole.fetchCursor == nil)
+    }
+
+    @Test("a stock that holds an id twice is healed at its read")
+    func aDoubledStockIsHealedAtItsRead() throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let store = CatalogStockStore(folder: own.url)
+        #expect(store.save(OwnStockService.stock("s", ["a", "b", "a"])))
+        #expect(store.load(surface: "s")?.entries.map(\.id) == ["a", "b"])
     }
 }

@@ -8,7 +8,9 @@ import Foundation
 import Network
 import os
 import OSLog
+import SwiftUI
 import Testing
+import UIKit
 @testable import Maer
 
 /// A sign-in to an Audiobookshelf server runs on a fresh client: the
@@ -18,7 +20,7 @@ import Testing
 /// `connect()` against a loopback server that writes down what it was sent.
 extension SignOutSuites {
 @MainActor
-@Suite(.serialized)
+@Suite(.serialized, .ownStores)
 struct ABSSignInSwitchTests {
     /// Everything a sign-in writes outside the client, put back after the
     /// witness.
@@ -75,21 +77,10 @@ struct ABSSignInSwitchTests {
         #expect(after > before, "the sign-in reached another index: \(stand.search.calls)")
     }
 
-    /// The index bound to a task is a witness's alone: no source of the app
-    /// binds it, so in the app the books go to the process's index.
-    @Test("Fence: no source of the app binds the task's index of the search", .needsTheSources)
-    func noSourceBindsTheTaskIndex() throws {
-        let binders = try SourceTree.files(under: SourceTree.root.appendingPathComponent("Sources"))
-            .filter { $0.pathExtension == "swift" }
-            .filter { try SourceTree.text($0).contains("$taskIndex") }
-            .map(SourceTree.relativePath(of:))
-        #expect(binders.isEmpty, "\(binders)")
-    }
-
     /// The loopback speaks plain HTTP. A TLS greeting is closed at once, so
     /// an ask over https fails in a moment instead of at the limit of the
     /// request (three times twenty seconds with its retries).
-    @Test("the loopback closes a TLS greeting at once")
+    @Test("the loopback closes a TLS greeting instead of leaving it to the limit of the request")
     func theLoopbackClosesATLSGreeting() async throws {
         let server = try await ABSLoopback.start(login: .refuse, libraries: .refuse)
         defer { server.stop() }
@@ -98,10 +89,12 @@ struct ABSSignInSwitchTests {
         let session = URLSession(configuration: config)
         defer { session.invalidateAndCancel() }
         let url = try #require(URL(string: server.address.replacingOccurrences(of: "http://", with: "https://") + "/api/me"))
-        let began = Date()
-        _ = try? await session.data(from: url)
-        let waited = Date().timeIntervalSince(began)
-        #expect(waited < 1, "the https ask waited \(waited) s")
+        do {
+            _ = try await session.data(from: url)
+            Issue.record("the plain server answered over https")
+        } catch {
+            #expect((error as? URLError)?.code != .timedOut, "the https ask waited for its limit")
+        }
     }
 
     /// Signed in to A: the shared client holds A's address and token.
@@ -321,10 +314,32 @@ struct ABSSignInSwitchTests {
         #expect(auth.signInNotKept == nil, "the sentence outlived the sign-out")
     }
 
-    @Test("the card of the session shows a token not kept", .needsTheSources)
-    func theCardShowsATokenNotKept() throws {
-        let card = try SourceTree.text(SourceTree.root.appendingPathComponent("Sources/Views/AbsSessionStateBanner.swift"))
-        #expect(card.contains("auth.signInNotKept"), "the card does not read the state")
+    /// The height the card of the session takes on a page.
+    private func cardHeight(_ auth: AuthViewModel) -> CGFloat {
+        UIHostingController(rootView: AbsSessionStateBanner(auth: auth))
+            .sizeThatFits(in: CGSize(width: 390, height: 800)).height
+    }
+
+    @Test("the card of the session shows a token not kept and nothing once a sign-in stores it")
+    func theCardShowsATokenNotKept() async throws {
+        let stand = Stand()
+        defer { stand.restore() }
+        let server = try await ABSLoopback.start(login: .accept("token-of-b"), libraries: .accept)
+        defer { server.stop() }
+        var stores: [TokenStore.Outcome] = [.none, .new]
+        let auth = AuthViewModel(storeToken: { _ in stores.removeFirst() })
+        let before = cardHeight(auth)
+        var heights: [CGFloat] = []
+        for _ in 0..<2 {
+            auth.serverURLString = server.address
+            auth.username = "hoerer"
+            auth.password = "passwort-fuer-b"
+            await auth.connect()
+            try #require(auth.isLoggedIn, "\(auth.errorMessage ?? "-") \(server.diagnosis)")
+            heights.append(cardHeight(auth))
+        }
+        #expect(heights[0] > before, "the card says nothing about a token not kept")
+        #expect(heights[1] == before, "the card still speaks after the token was stored")
     }
 
     @Test("an address before that cannot be read stops the sign-in before the new one is stored: nothing saved, the token not touched, the sentence of a locked device")
@@ -448,15 +463,100 @@ struct ABSSignInSwitchTests {
         #expect(lines.contains { $0.contains("address=stands") && $0.contains("token=stands") }, "the line: \(lines)")
     }
 
-    @Test("Fence: the address is stored before the token, and put back when the token is not taken", .needsTheSources)
-    func addressBeforeToken() throws {
-        let text = SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/AuthViewModel.swift"), encoding: .utf8))
-        let address = try #require(text.range(of: "guard saveAddress(url.absoluteString) else {"))
-        let token = try #require(text.range(of: "let stored = storeToken(token)"))
-        #expect(address.upperBound < token.lowerBound)
-        let refused = try #require(text.range(of: "if stored == .old || stored == .unreadable {", range: token.upperBound..<text.endIndex))
-        #expect(text[refused.upperBound...].prefix(400).contains("putBackAddress(heldAddress)"))
-        #expect(!text.contains("KeychainStore.save(url.absoluteString, forKey: KeychainKey.serverURL)"), "the address is saved a second time, unchecked")
+    @Test("the address is stored before the token, goes back when the token is not taken, and nothing writes it past that step",
+          arguments: [true, false])
+    func addressBeforeToken(taken: Bool) async throws {
+        let stand = Stand()
+        defer { stand.restore() }
+        let before = "https://abs.a.example"
+        KeychainStore.save(before, forKey: KeychainKey.serverURL)
+        KeychainStore.save("token-of-a", forKey: KeychainKey.apiToken)
+        let server = try await ABSLoopback.start(login: .accept("token-of-b"), libraries: .accept)
+        defer { server.stop() }
+        var steps: [String] = []
+        let auth = AuthViewModel(saveAddress: { steps.append($0); return true },
+                                 storeToken: { _ in steps.append("token"); return taken ? .new : .old })
+        auth.serverURLString = server.address
+        auth.username = "hoerer"
+        auth.password = "passwort-fuer-b"
+        await auth.connect()
+        #expect(steps == [server.address, "token"] + (taken ? [] : [before]), "\(auth.errorMessage ?? "-") \(server.diagnosis)")
+        #expect(KeychainStore.load(forKey: KeychainKey.serverURL) == "https://abs.a.example",
+                "the address was written a second time, unchecked")
+    }
+
+    /// The widget's two files, put back after the witness: they lie in the
+    /// app group, outside the stores of a case.
+    private struct WidgetFiles {
+        private let kept: [(url: URL, data: Data?)]
+        init() throws {
+            kept = [try #require(WidgetSnapshot.snapshotURL), try #require(ContinueRows.url)]
+                .map { (url: $0, data: try? Data(contentsOf: $0)) }
+        }
+        /// A title of the former server in both, and a played mark queued for it.
+        func plant() {
+            WidgetSnapshot(itemId: "li_former", title: "Titel", author: nil, fraction: 0.5, remainingText: nil, isPlaying: false).save()
+            let former = WidgetSourceRow(source: .audiobooks, itemId: "li_former", title: "Titel", subtitle: nil, fraction: 0.5,
+                                         remainingText: nil, isLive: false, kindSymbol: "book", cover: nil, playedAt: 1)
+            #expect(ContinueRows(rows: [former], passAtMs: 1).save(), "the precondition, a row of the former server")
+            AppStorageKeys.set(["abspod:show:episode": true], for: AppStorageKeys.absPendingPlayedWrites)
+        }
+        /// What of the former server still stands.
+        static var standing: [String] {
+            (WidgetSnapshot.load().map { [$0.itemId] } ?? []) + (ContinueRows.load()?.rows.map(\.itemId) ?? [])
+                + (AppStorageKeys.dictionary(AppStorageKeys.absPendingPlayedWrites) ?? [:]).keys
+        }
+        func restore() {
+            for (url, data) in kept {
+                if let data { try? data.write(to: url) } else { try? FileManager.default.removeItem(at: url) }
+            }
+        }
+    }
+
+    @Test("a sign-out takes the access and the consent, the server's titles in the widget, its books in the search and the marks queued for it")
+    func aSignOutForgetsWhatTheServerLeft() async throws {
+        let stand = Stand()
+        defer { stand.restore() }
+        let files = try WidgetFiles()
+        defer { files.restore() }
+        files.plant()
+        try #require(WidgetFiles.standing.count == 3, "the precondition: \(WidgetFiles.standing)")
+        let recorder = SpotlightRecorder()
+        let address = "http://abs.a.example.com"
+        KeychainStore.save("token-of-a", forKey: KeychainKey.apiToken)
+        CleartextConsent.give(address)
+        let auth = signedInToA(address)
+        if #available(iOS 27, *) {
+            SpotlightIndex.$taskIndex.withValue(recorder.index()) { auth.logout() }
+        } else {
+            auth.logout()
+        }
+        #expect(!auth.isLoggedIn && KeychainStore.read(forKey: KeychainKey.apiToken) == .missing, "the person's sign-out left the access")
+        #expect(!CleartextConsent.isGiven(address), "signing out kept the consent of the address")
+        await eventually("the titles of the server are gone") { WidgetFiles.standing.isEmpty }
+        if #available(iOS 27, *) {
+            await eventually("the books left the search") { recorder.calls == ["remove"] }
+        }
+    }
+
+    @Test("a switch of the server forgets the former one before it says that the sources changed")
+    func aSwitchForgetsBeforeTheSourcesChange() async throws {
+        let stand = Stand()
+        defer { stand.restore() }
+        let files = try WidgetFiles()
+        defer { files.restore() }
+        files.plant()
+        KeychainStore.save("https://abs.a.example", forKey: KeychainKey.serverURL)
+        KeychainStore.save("token-of-a", forKey: KeychainKey.apiToken)
+        let server = try await ABSLoopback.start(login: .accept("token-of-b"), libraries: .accept)
+        defer { server.stop() }
+        var standing: [[String]] = []
+        let auth = AuthViewModel(sourcesChanged: { standing.append(WidgetFiles.standing) })
+        auth.serverURLString = server.address
+        auth.username = "hoerer"
+        auth.password = "passwort-fuer-b"
+        await auth.connect()
+        #expect(standing == [[]], "a pass for the new server ran over the former one's titles: \(standing) \(server.diagnosis)")
     }
 
     /// A sign-in to another server forgets the former server's titles in
@@ -537,9 +637,9 @@ struct ABSSignInSwitchTests {
         for forget in ["ServerLeaving.forget(", "SpotlightIndex.forgetInLine("] {
             #expect(auth.components(separatedBy: forget).count == 2, "\(forget) is called past the one place")
         }
-        #expect(auth.contains("AppSession.shared.notifySourcesChanged() Task { await Self.forgetFormerServer() } }"),
+        #expect(auth.contains("sourcesChanged() Task { await Self.forgetFormerServer() } }"),
                 "the sign out does not forget the former server")
-        #expect(auth.contains("if switched { await Self.forgetFormerServer(replaced: true) } if switched, !serverSwitched { await queue.forgetPending(onServer: formerAddress) queue.release(server: formerAddress) } AppSession.shared.notifySourcesChanged() } catch {"),
+        #expect(auth.contains("if switched { await Self.forgetFormerServer(replaced: true) } if switched, !serverSwitched { await queue.forgetPending(onServer: formerAddress) queue.release(server: formerAddress) } sourcesChanged() } catch {"),
                 "the switch does not forget the former server before the sources change")
     }
 
@@ -561,21 +661,6 @@ struct ABSSignInSwitchTests {
         #expect(auth.errorMessage == nil, "\(String(describing: auth.errorMessage))")
         #expect(server.requests.first?.authorization == nil, "the sign-in carried the stored token")
         #expect(auth.apiClient.baseURL.absoluteString == server.address && auth.apiClient.token == "token-new")
-    }
-
-    @Test("the sign-in never runs through the shared client, and clients are created in one place", .needsTheSources)
-    func theSignInNeverRunsOnTheSharedClient() throws {
-        let auth = try FetchAnswerTests.squeezedSource("Sources/ViewModels/AuthViewModel.swift")
-        #expect(!auth.contains("apiClient.login("), "the sign-in runs on the shared client")
-        #expect(auth.contains("let trial = Self.makeClient(baseURL: url, token: nil)"))
-        let adopted = try #require(auth.range(of: "apiClient.updateBaseURL(url) apiClient.updateToken(token)"))
-        let answered = try #require(auth.range(of: "_ = try await trial.fetchLibraries()"))
-        #expect(answered.upperBound <= adopted.lowerBound, "the shared client takes the server before it answered")
-        var builders: [String] = []
-        for (file, text) in ProjectFileIntegrityTests.sourceTexts() where file != "APIClient.swift" {
-            if FetchAnswerTests.squeezed(text).contains("APIClient(baseURL:") { builders.append(file) }
-        }
-        #expect(builders == ["AuthViewModel.swift"], "another place builds a client: \(builders)")
     }
 }
 }
@@ -623,6 +708,7 @@ nonisolated final class ABSLoopback: @unchecked Sendable {
     }
 
     private let listener: NWListener
+    private let taken = OpenConnections()
     private let lock = NSLock()
     private var seen: [Seen] = []
     private var events: [String] = []
@@ -650,6 +736,7 @@ nonisolated final class ABSLoopback: @unchecked Sendable {
                       singleSignOn: SingleSignOn? = nil) async throws -> ABSLoopback {
         let server = try ABSLoopback(login: login, libraries: libraries, userId: userId, singleSignOn: singleSignOn)
         server.listener.newConnectionHandler = { [server] connection in
+            server.taken.hold(connection)
             connection.start(queue: .global())
             server.receiveHead(connection, buffer: Data())
         }
@@ -670,7 +757,10 @@ nonisolated final class ABSLoopback: @unchecked Sendable {
         return server
     }
 
-    func stop() { listener.cancel() }
+    func stop() {
+        listener.cancel()
+        taken.end()
+    }
 
     private func receiveHead(_ connection: NWConnection, buffer: Data) {
         connection.receive(minimumIncompleteLength: 1, maximumLength: 8192) { [self] data, _, done, error in

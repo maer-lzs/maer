@@ -65,7 +65,7 @@ nonisolated struct ExternalSource: Identifiable, Sendable {
     /// the fact itself: that reader went through the keychain, and it was
     /// the one thing tying this file of data to `Security`. The page hands
     /// the fact in (`SourcesSettingsView`); the fence in
-    /// `ExternalSourcesWitnessFenceTests` holds the file free of it.
+    /// `ExternalSourceFenceTests` holds the file free of it.
     func isSwitchable(podcastIndexConfigured: Bool) -> Bool {
         key != "podcastIndex" || podcastIndexConfigured
     }
@@ -208,7 +208,7 @@ nonisolated enum ExternalSources {
         all.filter { $0.isSwitchable(podcastIndexConfigured: podcastIndexConfigured) }
     }
 
-    static func disableAll(defaults: UserDefaults = .standard, podcastIndexConfigured: Bool) {
+    static func disableAll(defaults: UserDefaults = AppStorageKeys.store, podcastIndexConfigured: Bool) {
         for source in switchable(podcastIndexConfigured: podcastIndexConfigured) {
             defaults.set(false, forKey: source.storageKey)
         }
@@ -218,7 +218,7 @@ nonisolated enum ExternalSources {
     /// third, overriding level (the master) is what produced switches that
     /// said "on" and did nothing.
     static func isAllowed(_ source: ExternalSource,
-                          defaults: UserDefaults = .standard) -> Bool {
+                          defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         // Through the ONE default-reading place. A literal fallback here is
         // exactly the scattered-defaults class its fence guards against,
         // and the fence caught this line on its first run.

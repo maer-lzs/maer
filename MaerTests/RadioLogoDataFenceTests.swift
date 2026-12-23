@@ -74,15 +74,9 @@ struct RadioLogoDataFenceTests {
     /// A key of a regional table names a region, not a station; searched as a
     /// name it booked a football club for "Bayern" and party logos for two
     /// states.
-    @Test("no key of a region table appears as a station in the logo table", .needsTheSources)
-    func noRegionKeyStandsInTheTable() throws {
-        let cores = try String(contentsOf: SourceTree.root.appendingPathComponent("Sources/Models/RadioListenerCores.swift"),
-                               encoding: .utf8)
-        let regions = cores.split(separator: "\n").compactMap { line -> String? in
-            let trimmed = line.trimmingCharacters(in: .whitespaces)
-            guard trimmed.hasPrefix("\""), trimmed.hasSuffix("\": [") else { return nil }
-            return String(trimmed.dropFirst().dropLast(4))
-        }
+    @Test("no key of a region table appears as a station in the logo table")
+    func noRegionKeyStandsInTheTable() {
+        let regions = Array(RadioListenerCores.germanyRegional.keys) + RadioListenerCores.austriaRegional.keys
         #expect(regions.contains("Bayern") && regions.count >= 20, "the fence read the regional keys: \(regions.count)")
         let booked = regions.filter { RadioLogoData.commonsFiles[$0] != nil }
         #expect(booked.isEmpty, "regions booked as stations: \(booked)")

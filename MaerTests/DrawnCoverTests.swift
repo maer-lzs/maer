@@ -103,12 +103,17 @@ struct DrawnCoverTests {
     func theFormerPictureGoes() async throws {
         let url = DrawnCover.url(title: "Ballade No. 1", composer: "Frédéric Chopin")
         let old = try former(url, version: "3")
-        let cache = ImageCache.shared
-        let oldName = cache.testKey(for: old)
-        #expect(cache.testPlaceInCache(Data(repeating: 1, count: 1_000), for: old), "the precondition: a former picture lies there")
-        #expect(cache.testIsInCache(named: oldName))
-        _ = try await Artwork.bytes(from: url)
-        #expect(!cache.testIsInCache(named: oldName), "the former picture lies beside the new one")
+        let neighbour = try former(DrawnCover.url(title: "Ballade No. 2", composer: "Frédéric Chopin"), version: "3")
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let cache = ImageCache(root: own.url)
+        for address in [old, neighbour] {
+            #expect(cache.testPlaceInCache(Data(repeating: 1, count: 1_000), for: address), "the precondition: a former picture lies there")
+            #expect(cache.testIsInCache(named: cache.testKey(for: address)))
+        }
+        _ = try await Artwork.$testTiers.withValue(cache) { try await Artwork.bytes(from: url) }
+        #expect(!cache.testIsInCache(named: cache.testKey(for: old)), "the former picture lies beside the new one")
+        #expect(cache.testIsInCache(named: cache.testKey(for: neighbour)), "the picture of another title went too")
     }
 }
 #endif

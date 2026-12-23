@@ -15,7 +15,6 @@ import Testing
 /// direction, the oldest own over the count deleted, an own attempt that
 /// failed tried again.
 @MainActor
-@Suite(.serialized)
 struct AutoDownloadByHandTests {
     /// The downloads as the run sees them, held in memory.
     @MainActor
@@ -26,6 +25,8 @@ struct AutoDownloadByHandTests {
         /// The disk was read: the run's sweep may tell gone from not yet seen.
         var hasScanned = true
         var asked: [String] = []
+        /// What the run asked for while a download by hand held it.
+        var askedWhileHeld: [String] = []
         var deleted: [String] = []
         /// What a download asked by the run does: whether it begins, and
         /// whether its bytes land. A download that is running already
@@ -40,6 +41,7 @@ struct AutoDownloadByHandTests {
         func loadCachedDetail(forItemId itemId: String) -> LibraryItemDetail? { nil }
         func download(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool {
             asked.append(item.id)
+            if phases[item.id] != nil { askedWhileHeld.append(item.id) }
             onAsk(item.id)
             if case .downloading = phases[item.id] { return false }
             guard begins(item.id) else { return false }
@@ -116,6 +118,39 @@ struct AutoDownloadByHandTests {
         func deleteBookmark(itemId: String, time: Double) async throws {}
     }
 
+    /// A source that answers the details without a wait and lets a download
+    /// by hand of one episode begin at the first wait after them.
+    final class NextTurn: AudioProvider {
+        let disk: Disk
+        let byHand: String
+        init(disk: Disk, byHand: String) {
+            self.disk = disk
+            self.byHand = byHand
+        }
+        var providerId: String { "auto-hand-next-turn" }
+        var keepsMarksOnDevice: Bool { true }
+        var capabilities: ProviderCapabilities { [] }
+        var streamAuthHeaders: [String: String] { [:] }
+        func fetchLibraries() async throws -> [ABSLibrary] { [] }
+        func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] { [] }
+        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
+            if itemId == byHand {
+                let disk = disk
+                Task { @MainActor in disk.phases[itemId] = .downloading(0.1) }
+            }
+            return AutoDownloadByHandTests.detail(itemId, tracks: [
+                ABSAudioTrack(index: 0, startOffset: 0, duration: 60, contentUrl: "/nowhere/0.mp3", metadata: nil),
+            ])
+        }
+        func coverURL(forItemId itemId: String) -> URL? { nil }
+        func streamURL(forContentPath contentPath: String) -> URL? { nil }
+        func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
+        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
+        func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
+        func createBookmark(itemId: String, time: Double, title: String) async throws {}
+        func deleteBookmark(itemId: String, time: Double) async throws {}
+    }
+
     /// A source whose answers a case chooses: whether it may keep a title,
     /// and whether the sign-in of its tracks can be read now.
     final class Refusing: AudioProvider {
@@ -154,13 +189,18 @@ struct AutoDownloadByHandTests {
     }
 
     /// One show switched on with its own count and direction, five episodes,
-    /// `e[0]` the newest. Its keys and the note of the own downloads are
-    /// put back afterwards.
+    /// `e[0]` the newest, in settings of its own.
     @MainActor
-    private struct Show {
+    struct Show {
+        /// The lines the runs said.
+        @MainActor
+        final class Lines { var said: [String] = [] }
+
         let show: PodcastShow
+        let settings = OwnDefaults()
+        let lines = Lines()
+        let place: PodcastAutoDownload.Place
         var e: [String] { show.episodes.map(\.guid) }
-        let ownedBefore: Set<String>
 
         init(keep: Int, direction: PodcastAutoDownload.Direction = .newest) {
             let tag = UUID().uuidString
@@ -172,34 +212,26 @@ struct AutoDownloadByHandTests {
             }
             show = PodcastShow(id: id, title: "Show", author: nil, artworkURL: nil, description: nil,
                                feedURL: "https://feed.example/\(tag).xml", episodes: episodes)
-            ownedBefore = PodcastAutoDownload.ownedByAutomation
-            let defaults = UserDefaults.standard
-            defaults.set(true, forKey: PodcastAutoDownload.flagKey(id))
-            defaults.set(keep, forKey: PodcastAutoDownload.keepKey(id))
-            defaults.set(direction.rawValue, forKey: PodcastAutoDownload.directionKey(id))
+            place = PodcastAutoDownload.Place(defaults: settings.defaults, note: { [lines] in lines.said.append($0) })
+            settings.defaults.set(true, forKey: PodcastAutoDownload.flagKey(id))
+            settings.defaults.set(keep, forKey: PodcastAutoDownload.keepKey(id))
+            settings.defaults.set(direction.rawValue, forKey: PodcastAutoDownload.directionKey(id))
         }
 
-        func own(_ ids: Set<String>) {
-            PodcastAutoDownload.ownedByAutomation = ownedBefore.union(ids)
-        }
+        func own(_ ids: Set<String>) { place.ownedByAutomation = ids }
 
-        var owned: Set<String> { PodcastAutoDownload.ownedByAutomation.intersection(Set(e)) }
+        var owned: Set<String> { place.ownedByAutomation }
 
         func run(_ disk: Disk, wifi: Bool = true,
-                 source: @escaping @MainActor @Sendable () -> any AudioProvider = { Source() }) async {
+                 source: @escaping @MainActor @Sendable () -> any AudioProvider = { Source() },
+                 state: ((LibraryItem) -> EpisodePlayState)? = { _ in .unplayed }) async {
             var router = ItemRouter.empty
             router.provider = { _ in source() }
-            await PodcastAutoDownload.run(shows: [show], router: router, disk: disk, wifi: { wifi })
+            await PodcastAutoDownload.run(shows: [show], router: router, disk: disk, wifi: { wifi },
+                                          place: place, playState: state)
         }
 
-        func end() {
-            let defaults = UserDefaults.standard
-            for key in [PodcastAutoDownload.flagKey(show.id), PodcastAutoDownload.keepKey(show.id),
-                        PodcastAutoDownload.directionKey(show.id), PodcastAutoDownload.errorKey(show.id)] {
-                defaults.removeObject(forKey: key)
-            }
-            PodcastAutoDownload.ownedByAutomation = ownedBefore
-        }
+        func end() { settings.remove() }
     }
 
     // MARK: - What the run does not take
@@ -315,18 +347,16 @@ struct AutoDownloadByHandTests {
         #expect(!s.owned.contains(hand), "the next run owns the download by hand the user paused")
     }
 
-    @Test("between the details and the download the run asks the rule again, before its note of the session, with no wait after it", .needsTheSources)
-    func theRuleIsAskedAgainAfterTheDetails() throws {
-        let helpers = try #require(ProjectFileIntegrityTests.sourceTexts(in: ["Sources"])
-            .first { $0.name == "PodcastHelpers.swift" }?.text, "the source of the run")
-        let details = try #require(helpers.range(of: "try await provider.fetchItemDetail(itemId: item.id)"), "the details of the run")
-        let load = try #require(helpers.range(of: "let began = await dm.download(item:", range: details.upperBound..<helpers.endIndex),
-                                "the download of the run")
-        let between = helpers[details.upperBound..<load.lowerBound]
-        let ask = try #require(between.range(of: "PodcastAutoDownloadRules.takes("), "the run does not ask the rule after the details")
-        let note = try #require(between.range(of: "begunThisSession.insert("), "the note of the session")
-        #expect(ask.lowerBound < note.lowerBound, "the note of the session stands before the second question")
-        #expect(!between.contains("await "), "a wait stands between the second question and the download")
+    @Test("between its question after the details and the download the run does not wait: a download by hand that begins there never meets it")
+    func theRuleIsAskedAgainAfterTheDetails() async {
+        let s = Show(keep: 3)
+        defer { s.end() }
+        let disk = Disk()
+        let hand = s.e[0]
+        await s.run(disk, source: { NextTurn(disk: disk, byHand: hand) })
+        await eventually("the download by hand began") { disk.phases[hand] != nil || disk.downloaded.contains(hand) }
+        #expect(disk.asked.contains(s.e[1]), "the precondition: the run loaded the next episode")
+        #expect(disk.askedWhileHeld.isEmpty, "a wait between the question and the download let one by hand in: \(disk.askedWhileHeld)")
     }
 
     @Test("an episode nobody touches while the run waits for its details is loaded and owned")
@@ -341,12 +371,10 @@ struct AutoDownloadByHandTests {
 
     // MARK: - The answer of a download
 
-    private func manager() throws -> (DownloadManager, URL) {
-        let directory = FileManager.default.temporaryDirectory
-            .appendingPathComponent("auto-hand-\(UUID().uuidString)", isDirectory: true)
-        try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
-        let database = MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path)
-        return (DownloadManager(documents: directory, database: database), directory)
+    private func manager(in own: OwnFolder) async -> DownloadManager {
+        let manager = DownloadManager(documents: own.url, database: own.database())
+        await manager.ensureScanned()
+        return manager
     }
 
     private static let track = ABSAudioTrack(index: 0, startOffset: 0, duration: 60,
@@ -354,9 +382,9 @@ struct AutoDownloadByHandTests {
 
     @Test("a download says it began nothing: the source may not keep the title, no track, the sign-in cannot be read")
     func aDownloadSaysWhenItBeganNothing() async throws {
-        let (dm, directory) = try manager()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        await dm.ensureScanned()
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let dm = await manager(in: own)
         let notKept = await dm.download(item: Self.detail("auto-hand-kept", tracks: [Self.track]),
                                         provider: Refusing(keeps: false), kind: .podcasts)
         #expect(!notKept, "the source may not keep the title, and the download says it began")
@@ -370,30 +398,55 @@ struct AutoDownloadByHandTests {
 
     @Test("a download that set its phase says it began")
     func aDownloadThatBeganSaysSo() async throws {
-        let (dm, directory) = try manager()
-        defer { try? FileManager.default.removeItem(at: directory) }
-        await dm.ensureScanned()
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let dm = await manager(in: own)
         let began = await dm.download(item: Self.detail("auto-hand-began", tracks: [Self.track]),
                                       provider: Refusing(), kind: .podcasts)
         #expect(began)
     }
 
-    @Test("every return of a download before its phase is set says false, and the one after says true", .needsTheSources)
-    func everyEarlyReturnSaysFalse() throws {
-        let text = try #require(ProjectFileIntegrityTests.sourceTexts(in: ["Sources"])
-            .first { $0.name == "DownloadManager.swift" }?.text, "the source of the downloads")
-        let start = try #require(text.range(of: "func download(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool"),
-                                 "the download that answers")
-        let rest = text[start.upperBound...]
-        let begin = try #require(rest.range(of: "phase[itemId] = .downloading(0)"), "the line where the download begins")
-        let before = rest[..<begin.lowerBound]
-        let returns = before.components(separatedBy: "return").dropFirst()
-            .map { $0.prefix { !$0.isNewline && $0 != "}" }.trimmingCharacters(in: .whitespaces) }
-        #expect(returns.count >= 8, "the precondition: the early returns were read, \(returns.count)")
-        #expect(returns.allSatisfy { $0 == "false" }, "an early return does not say false: \(returns)")
-        let end = try #require(rest.range(of: "\n    }\n"), "the end of the download")
-        let after = rest[begin.upperBound..<end.lowerBound]
-        #expect(after.contains("return true"), "the download does not say it began")
+    /// The ways a download begins nothing beside the three above, each with
+    /// what it leaves to see.
+    nonisolated enum Hindrance: CaseIterable, Sendable {
+        case running, complete, noRoom, folderCannotCarryTheId, cancelledBeforeItsStart
+    }
+
+    @Test("a download that is running, complete, without room, without a folder for its id or cancelled before its start says it began nothing",
+          arguments: Hindrance.allCases)
+    func everyEarlyReturnSaysFalse(_ hindrance: Hindrance) async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        var item = Self.detail("auto-hand-\(UUID().uuidString)", tracks: [Self.track])
+        if hindrance == .complete { try await PlantedStores.plant([(item.id, [Self.track.contentUrl])], in: own.url) }
+        let dm = await manager(in: own)
+        switch hindrance {
+        case .running: dm._testHoldAsDownloading(item, provider: nil)
+        case .complete: #expect(dm.isDownloaded(itemId: item.id), "the precondition: the download lies here")
+        case .noRoom:
+            item = Self.detail(item.id, tracks: [
+                ABSAudioTrack(index: 0, startOffset: 0, duration: 60, contentUrl: "/nowhere/0.mp3",
+                              metadata: ABSFileMetadata(size: Int64.max / 2)),
+            ])
+        case .folderCannotCarryTheId:
+            item = Self.detail(String(repeating: "x", count: DownloadManager.idFileLimit + 1), tracks: [Self.track])
+        case .cancelledBeforeItsStart:
+            dm._testHoldAsResuming(item)
+            dm.cancelDownload(itemId: item.id)
+        }
+        let before = dm.downloadPhase(itemId: item.id)
+        let began = await dm.download(item: item, provider: Refusing(), kind: nil)
+        #expect(!began, "\(hindrance): the download began nothing and says it did")
+        let after = dm.downloadPhase(itemId: item.id)
+        switch hindrance {
+        case .running: #expect(after == before, "the running download was touched")
+        case .complete, .cancelledBeforeItsStart: #expect(after == nil, "nothing failed, and it shows \(String(describing: after))")
+        case .noRoom, .folderCannotCarryTheId:
+            guard case .failed = after else {
+                Issue.record("\(hindrance): the title does not say that it failed: \(String(describing: after))")
+                return
+            }
+        }
     }
 
     // MARK: - The rule and its one place
@@ -409,15 +462,36 @@ struct AutoDownloadByHandTests {
         #expect(PodcastAutoDownloadRules.takes(hasPhase: false, partial: true, begunByRun: true, pausedByHand: false, failedByHand: false), "an own partial folder")
     }
 
-    @Test("the run reads the answer of its download, and writes its entry in one place", .needsTheSources)
-    func theRunReadsTheAnswer() throws {
-        let sources = ProjectFileIntegrityTests.sourceTexts(in: ["Sources"])
-        #expect(!sources.isEmpty, "the precondition: the sources were read")
-        let inserts = sources.reduce(0) { $0 + $1.text.components(separatedBy: "ownedByAutomation.insert(").count - 1 }
-        #expect(inserts == 1, "the entry is written in \(inserts) places")
-        let helpers = try #require(sources.first { $0.name == "PodcastHelpers.swift" }?.text)
-        #expect(helpers.contains("let began = await dm.download(item:"), "the run does not read whether its download began")
-        #expect(helpers.contains("PodcastAutoDownloadRules.takes("), "the run does not ask the rule")
+    @Test("a pause by hand that outlived a start holds the episode, also over the run's own partial folder")
+    func aRecordedPauseHolds() async {
+        let s = Show(keep: 1)
+        defer { s.end() }
+        let disk = Disk()
+        disk.partials = [s.e[0]]
+        s.own([s.e[0]])
+        s.settings.defaults.set([s.e[0]], forKey: DownloadManager.pausedByHandKey)
+        await s.run(disk)
+        #expect(disk.asked.isEmpty, "the run took an episode paused by hand: \(disk.asked)")
+        s.settings.defaults.removeObject(forKey: DownloadManager.pausedByHandKey)
+        await s.run(disk)
+        #expect(disk.asked == [s.e[0]], "without the pause it is the run's own again: \(disk.asked)")
+    }
+
+    @Test("two runs do not overlap: one started while another waits returns and does nothing")
+    func twoRunsDoNotOverlap() async {
+        let s = Show(keep: 1)
+        defer { s.end() }
+        let first = Disk(), second = Disk()
+        var router = ItemRouter.empty
+        router.provider = { _ in Source() }
+        await PodcastAutoDownload.run(shows: [s.show], router: router, disk: first, wifi: {
+            await s.run(second)
+            return true
+        }, place: s.place, playState: { _ in .unplayed })
+        #expect(second.asked.isEmpty, "the second run went beside the first: \(second.asked)")
+        #expect(first.asked == [s.e[0]])
+        await s.run(second)
+        #expect(second.asked == [s.e[0]], "after the first ended a run goes again")
     }
 
     // MARK: - What must keep working
@@ -520,11 +594,10 @@ struct AutoDownloadByHandTests {
     // MARK: - A download by hand that failed
 
     /// The mark of a download by hand that failed, put back afterwards.
-    private func withMark(_ ids: Set<String>, _ body: () async -> Void) async {
-        let kept = DownloadManager.failedByHand
-        DownloadManager.failedByHand = kept.union(ids)
+    private func withMark(_ ids: Set<String>, of show: Show, _ body: () async -> Void) async {
+        show.settings.defaults.set(Array(ids), forKey: DownloadManager.failedByHandKey)
         await body()
-        DownloadManager.failedByHand = kept
+        show.settings.defaults.removeObject(forKey: DownloadManager.failedByHandKey)
     }
 
     @Test("the rule: a download by hand that failed is the run's to take, also over its partial folder; a pause by hand goes first")
@@ -543,7 +616,7 @@ struct AutoDownloadByHandTests {
         let disk = Disk()
         disk.phases[s.e[0]] = .failed("offline")
         disk.partials = [s.e[0]]
-        await withMark([s.e[0]]) { await s.run(disk) }
+        await withMark([s.e[0]], of: s) { await s.run(disk) }
         #expect(disk.asked == [s.e[0]], "the run left a download by hand that failed: \(disk.asked)")
         #expect(s.owned == [s.e[0]])
     }
@@ -554,7 +627,7 @@ struct AutoDownloadByHandTests {
         defer { s.end() }
         let disk = Disk()
         disk.partials = [s.e[0]]
-        await withMark([s.e[0]]) { await s.run(disk) }
+        await withMark([s.e[0]], of: s) { await s.run(disk) }
         #expect(disk.asked == [s.e[0]], "the run left the partial folder of a failure by hand: \(disk.asked)")
     }
 
@@ -562,10 +635,10 @@ struct AutoDownloadByHandTests {
     func theMarkLiftsOnlyTheClaimByHand() async {
         let off = Show(keep: 1)
         defer { off.end() }
-        UserDefaults.standard.set(false, forKey: PodcastAutoDownload.flagKey(off.show.id))
+        off.settings.defaults.set(false, forKey: PodcastAutoDownload.flagKey(off.show.id))
         let offDisk = Disk()
         offDisk.partials = [off.e[0]]
-        await withMark([off.e[0]]) { await off.run(offDisk) }
+        await withMark([off.e[0]], of: off) { await off.run(offDisk) }
         #expect(offDisk.asked.isEmpty, "a show without automatic download took a marked episode")
 
         let beyond = Show(keep: 1)
@@ -573,14 +646,14 @@ struct AutoDownloadByHandTests {
         let beyondDisk = Disk()
         beyondDisk.downloaded = [beyond.e[0]]
         beyondDisk.partials = [beyond.e[3]]
-        await withMark([beyond.e[3]]) { await beyond.run(beyondDisk) }
+        await withMark([beyond.e[3]], of: beyond) { await beyond.run(beyondDisk) }
         #expect(!beyondDisk.asked.contains(beyond.e[3]), "a marked episode beyond the count was loaded")
 
         let cellular = Show(keep: 1)
         defer { cellular.end() }
         let cellularDisk = Disk()
         cellularDisk.partials = [cellular.e[0]]
-        await withMark([cellular.e[0]]) { await cellular.run(cellularDisk, wifi: false) }
+        await withMark([cellular.e[0]], of: cellular) { await cellular.run(cellularDisk, wifi: false) }
         #expect(cellularDisk.asked.isEmpty, "a marked episode was loaded without Wi-Fi")
     }
 
@@ -592,7 +665,7 @@ struct AutoDownloadByHandTests {
         disk.phases[s.e[0]] = .failed("offline")
         disk.partials = [s.e[0]]
         disk.begins = { id in disk.phases[id] = .failed("no room"); return false }
-        await withMark([s.e[0]]) {
+        await withMark([s.e[0]], of: s) {
             await s.run(disk, wifi: false)
             await s.run(disk, wifi: false)
             #expect(disk.asked.isEmpty, "a run without Wi-Fi tried the episode")

@@ -50,9 +50,14 @@ final class GlobalSearchModel: ObservableObject {
     /// superseded run to end instead of a time.
     private(set) var runTask: Task<Void, Never>?
 
+    /// Where a committed search is noted; a witness hands in its own.
+    private let note: @MainActor (String) -> Void
+
     init(providers: @escaping @MainActor () -> [any SearchableProvider],
-         catalog: @escaping @MainActor @Sendable (String, MediaType) async throws -> [SearchResult]) {
+         catalog: @escaping @MainActor @Sendable (String, MediaType) async throws -> [SearchResult],
+         note: @escaping @MainActor (String) -> Void = { RecentSearches.record($0) }) {
         self.providers = providers
+        self.note = note
         self.catalog = catalog
     }
 
@@ -169,12 +174,7 @@ final class GlobalSearchModel: ObservableObject {
                 answers.append(.value(books.map { provider.remember(book: $0) }
                     .map { Self.bookResult($0, source: "LibriVox") }))
             case .gutenberg(let books):
-                // A music work stays findable; its source says where it stands.
-                answers.append(.value(books.compactMap { provider.remember(gutenberg: $0, includingMusic: true) }
-                    .map { item in
-                        Self.bookResult(item, source: GutenbergMusic.known.contains(item.id)
-                            ? "Project Gutenberg · " + String(localized: "Classical") : "Project Gutenberg")
-                    }))
+                answers.append(.value(Self.gutenbergResults(books, provider: provider)))
             case .archive(let docs):
                 answers.append(.value(docs.filter { FreeCatalog.isCuratedArchiveDoc($0) }
                     .compactMap { provider.remember(popular: $0) }
@@ -187,6 +187,16 @@ final class GlobalSearchModel: ObservableObject {
             }
         }
         return try FetchAnswer.joined(answers).get()
+    }
+
+    /// Gutenberg's hits as results. A music work stays findable; its source
+    /// says where it stands.
+    static func gutenbergResults(_ books: [GutenbergClient.Book], provider: FreeCatalogProvider) -> [SearchResult] {
+        books.compactMap { provider.remember(gutenberg: $0, includingMusic: true) }
+            .map { item in
+                Self.bookResult(item, source: GutenbergMusic.known.contains(item.id)
+                    ? "Project Gutenberg · " + String(localized: "Classical") : "Project Gutenberg")
+            }
     }
 
     /// `readingVersion` answers from the catalogue's register by default; a
@@ -241,7 +251,7 @@ final class GlobalSearchModel: ObservableObject {
     func commitQuery() {
         let trimmed = query.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !trimmed.isEmpty else { return }
-        RecentSearches.record(trimmed)
+        note(trimmed)
     }
 
     private func run(query: String, activeTab: MediaType) async {

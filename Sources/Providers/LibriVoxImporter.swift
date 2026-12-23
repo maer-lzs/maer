@@ -45,7 +45,11 @@ final class LibriVoxImporter: ObservableObject {
     }
 
     static let shared = LibriVoxImporter()
-    private init() {}
+    /// The titles of the target library, asked before anything is loaded.
+    private let listing: (String) async throws -> [LibraryItem]
+    init(listing: @escaping (String) async throws -> [LibraryItem] = { try await AppSession.shared.provider.fetchLibraryItems(libraryId: $0) }) {
+        self.listing = listing
+    }
 
     enum Phase: Equatable {
         case idle
@@ -226,7 +230,7 @@ final class LibriVoxImporter: ObservableObject {
         // put the book on the server twice after a short outage.
         let existing: [LibraryItem]
         do {
-            existing = try await AppSession.shared.provider.fetchLibraryItems(libraryId: libraryId)
+            existing = try await listing(libraryId)
         } catch {
             Logger.library.notice("LIBRIVOX duplicate check failed, nothing imported: \(FailureReason.of(error), privacy: .public)")
             phase = .failed(String(localized: "The library could not be reached. Check the server and try again."))

@@ -16,103 +16,16 @@ import SwiftUI
 /// inventories the places that still ask the guard themselves; the
 /// stock is the count, in both directions.
 struct OnlineValueFenceTests {
-    private static func source(_ name: String) throws -> String {
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-        return try String(contentsOf: root.appendingPathComponent(name), encoding: .utf8)
-    }
-
-    /// Non-comment lines of a file that name the access.
-    static func reaches(in text: String) -> Int {
-        text.split(separator: "\n", omittingEmptySubsequences: false)
-            .filter { line in
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                return !trimmed.hasPrefix("//") && trimmed.contains("NetworkMonitor.shared")
-            }.count
-    }
-
-    /// The stock per file, equal to the count; every entry carries
-    /// its reason NEXT TO IT.
-    ///
-    /// The music context menu once stood here with the reason
-    /// „Helfer ohne eigenes `self`" and wrongly so: its two accesses sat in a
-    /// `ViewModifier` with its own `body`. Healed instead of re-justified. Exactly
-    /// this case is why the reason now stands in the entry
-    /// and not in a paragraph above it: there it could drift away from its
-    /// entry without anyone noticing.
-    nonisolated static let stock: [String: (count: Int, reason: String)] = [
-        "RootView.swift":
-            (1, "die EINE Stelle, die die Wache beobachtet und den Wert reicht"),
-        "PodcastHelpers.swift":
-            (2, "die Griffe sitzen in extension-View-Helfern ohne eigenes self; sie bekommen "
-                + "den Wert in einer spaeteren Scheibe als Parameter vom Rufer"),
-        "Lyrics.swift":
-            (1, "ein Dienst, der nur unter Sources/Views wohnt, keine Ansicht"),
-        "PodcastAutoContinue.swift":
-            (1, "eine Regel, die nur unter Sources/Views wohnt, keine Ansicht"),
-        "RadioArtwork.swift":
-            (2, "fragt in zwei ASYNCHRONEN Seiteneffekten, ob das Netz stand, als ein Bild "
-                + "nicht kam; das ist keine Zeichen-Frage, und ein Umgebungswert waere dort "
-                + "der Stand vom Aufgabenbeginn"),
-    ]
-
-    @Test("The guard is asked in the views only within the stock", .needsTheSources)
-    func viewsAskTheMonitorOnlyWhereTheStockSaysSo() throws {
-        var counts: [String: Int] = [:]
-        for file in ProjectFileIntegrityTests.sourceFiles() where file.path.contains("/Sources/Views/") {
-            counts[file.lastPathComponent, default: 0] += Self.reaches(in: try SourceTree.text(file))
-        }
-        // Per file both ways, so the total is the stock's total as well.
-        let drift = StockDrift.findings(counts: counts, stock: Self.stock.mapValues(\.count))
-        #expect(drift.isEmpty, "the monitor is back in a view, or a stock above the count: \(drift)")
-        // Red probe in both directions: the checker sees the access…
-        #expect(Self.reaches(in: "guard NetworkMonitor.shared.isConnected else { return }") == 1)
-        // …and a comment about the access it does NOT see.
-        #expect(Self.reaches(in: "// used to ask NetworkMonitor.shared") == 0)
-    }
-
-    @Test("The value is handed over at exactly ONE place", .needsTheSources)
-    func exactlyOnePlaceHandsTheValueDown() throws {
-        var setters: [String] = []
-        for file in ProjectFileIntegrityTests.sourceFiles() {
-            let text = try SourceTree.text(file)
-            let count = text.split(separator: "\n", omittingEmptySubsequences: false)
-                .filter { line in
-                    let trimmed = line.trimmingCharacters(in: .whitespaces)
-                    return !trimmed.hasPrefix("//") && trimmed.contains(".environment(\\.isOnline")
-                }.count
-            if count > 0 { setters.append("\(file.lastPathComponent): \(count)") }
-        }
-        // A second setter would be no error one can see: the default value
-        // is „online", so a wrongly handed-over place would stay silent.
-        #expect(setters == ["RootView.swift: 1"], "gesetzt wird an: \(setters)")
-    }
-
-    @Test("The guard publishes EXACTLY one answer, otherwise the root observer costs", .needsTheSources)
-    func theMonitorPublishesExactlyOneAnswer() throws {
-        // The condition on which the exception hangs. `@ObservedObject` hangs
-        // on the OBJECT, not on the field: a second `@Published` on this guard
-        // (connection kind, expensive network, a counter) would re-evaluate the root on every
-        // change of it, that is the whole tree, although
-        // the online answer stands still. That would be the stutter construction
-        // at the worst possible place. Whoever wants to add a field here
-        // must first take the observer out of the root.
-        let root = URL(fileURLWithPath: #filePath)
-            .deletingLastPathComponent().deletingLastPathComponent()
-        let text = try String(contentsOf: root.appendingPathComponent("Sources/Networking/NetworkMonitor.swift"),
-                              encoding: .utf8)
-        let published = text.split(separator: "\n", omittingEmptySubsequences: false)
-            .filter { line in
-                let trimmed = line.trimmingCharacters(in: .whitespaces)
-                return !trimmed.hasPrefix("//") && trimmed.contains("@Published")
-            }
-        #expect(published.count == 1,
-                """
-                die Wache traegt \(published.count) veroeffentlichte Felder; \
-                die Wurzel beobachtet sie und wuerde bei jeder Aenderung \
-                jedes Feldes den ganzen Baum neu auswerten
-                """)
-        #expect(published.first?.contains("isConnected") == true)
+    /// The root observes the monitor, and an observer hangs on the OBJECT,
+    /// not on the field: a second published field (the kind of connection, a
+    /// counter) would evaluate the whole tree again on each of its changes,
+    /// although the online answer stands still. Whoever needs one takes the
+    /// observer out of the root first.
+    @Test("the monitor publishes exactly one answer, or its observer at the root costs the whole tree")
+    func theMonitorPublishesExactlyOneAnswer() {
+        let published = Mirror(reflecting: NetworkMonitor.shared).children
+            .filter { String(describing: type(of: $0.value)).hasPrefix("Published<") }.compactMap(\.label)
+        #expect(published == ["_isConnected"], "the monitor publishes \(published)")
     }
 
     @Test("The default value is ONLINE, because the gates only dim")

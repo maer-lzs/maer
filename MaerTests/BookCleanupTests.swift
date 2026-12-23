@@ -10,7 +10,7 @@ import Foundation
 
 /// The cleanup after a fully loaded audiobook library removes the keys of
 /// audiobooks that are gone, and nothing of any other source.
-@Suite(.serialized)
+@Suite(.serialized, .ownStores, .ownWidgetFiles)
 struct BookCleanupTests {
     @Test("the cleanup removes only raw audiobook identifiers, position and speed alike")
     @MainActor
@@ -64,24 +64,6 @@ struct BookCleanupTests {
         #expect(!AppStorageKeys.listJudgesEveryBook(bookLibraries: 0))
     }
 
-    @Test("the book keys go only into cleanUpPerBook and only behind the rule", .needsTheSources)
-    func theLoadCleansOnlyBehindTheRule() throws {
-        let code = SyncContractFenceTests.stripped(try String(
-            contentsOf: SourceTree.root.appendingPathComponent("Sources/ViewModels/LibraryViewModel.swift"), encoding: .utf8))
-        let body = try #require(code.components(separatedBy: "private func cleanUpPerBook(").dropFirst().first)
-        let guardAt = try #require(body.range(of: "AppStorageKeys.listJudgesEveryBook(bookLibraries:"))
-        let rowsAt = try #require(body.range(of: "CarrierRowStores.cleanupPerBookRows("))
-        #expect(guardAt.lowerBound < rowsAt.lowerBound, "the rows go before the rule asks")
-        for call in ["cleanupPerBookRows(", "cleanupPerBookKeys("] {
-            #expect(code.components(separatedBy: call).count - 1 == 1, "\(call) stands outside the one cleanup")
-        }
-        // Both load paths end in finishLoad, which calls the one cleanup.
-        #expect(code.components(separatedBy: "finishLoad(full:").count - 1 == 3,
-                "both load paths end in finishLoad")
-        #expect(code.components(separatedBy: "cleanUpPerBook(full:").count - 1 == 1,
-                "both load paths hand their full list to the one cleanup")
-    }
-
     /// A server with the given book libraries; each holds its own books.
     @MainActor
     final class Libraries: AudioProvider {
@@ -114,13 +96,12 @@ struct BookCleanupTests {
         func deleteBookmark(itemId: String, time: Double) async throws {}
     }
 
-    @Test("through the load path: the second book library leaves state and speed of the first in place, a single one cleans up")
+    /// Both ways of a load end in the one cleanup: over the stored library,
+    /// and, without one, over the first the server names.
+    @Test("through both load paths: the second book library leaves state and speed of the first in place, a single one cleans up",
+          arguments: [true, false])
     @MainActor
-    func theLoadOfASecondLibraryKeepsTheFirst() async throws {
-        let keys = [AppStorageKeys.selectedLibraryId, AppStorageKeys.absSignedInServer, AppStorageKeys.absLastFullLoadServer,
-                    AppStorageKeys.absMoreThanOneServer]
-        let saved = keys.map { ($0, AppStorageKeys.object($0)) }
-        defer { for (key, value) in saved { AppStorageKeys.set(value, for: key) } }
+    func theLoadOfASecondLibraryKeepsTheFirst(stored: Bool) async throws {
         let ownersFile = ItemOwnerShelf.app?.file
         let savedOwners = ownersFile.flatMap { try? Data(contentsOf: $0) }
         defer {
@@ -131,14 +112,9 @@ struct BookCleanupTests {
         // One server, loaded fully before: the cleanup asks only the libraries.
         AppStorageKeys.set("https://one.example", for: AppStorageKeys.absSignedInServer)
         AppStorageKeys.set("https://one.example", for: AppStorageKeys.absLastFullLoadServer)
-        AppStorageKeys.set(nil, for: AppStorageKeys.absMoreThanOneServer)
-        let d = UserDefaults.standard
+        let d = AppStorageKeys.store
         let bookA = "lib2-a-\(UUID().uuidString)"
         let bookB = "lib2-b-\(UUID().uuidString)"
-        defer {
-            ListeningStore.forgetBackups(where: { $0 == bookA })
-            d.removeObject(forKey: AppStorageKeys.playbackRate(bookA))
-        }
         func plant() {
             ListeningStore.store(bookA, entry: [321, Date().timeIntervalSince1970 * 1000])
             d.set(1.5, forKey: AppStorageKeys.playbackRate(bookA))
@@ -148,7 +124,7 @@ struct BookCleanupTests {
         let database = OwnDatabase.make()
         @discardableResult
         func load(_ provider: Libraries, database: MaerDatabase) async -> Bool {
-            AppStorageKeys.set("lib-b", for: AppStorageKeys.selectedLibraryId)
+            AppStorageKeys.set(stored ? "lib-b" : nil, for: AppStorageKeys.selectedLibraryId)
             let model = LibraryViewModel(provider: provider, database: database)
             await model.loadLibrary()
             // The key sweep runs detached after the load: its end, not a clock.
@@ -158,7 +134,7 @@ struct BookCleanupTests {
         }
 
         plant()
-        #expect(await !load(Libraries(["lib-a": [bookA], "lib-b": [bookB]]), database: database),
+        #expect(await !load(Libraries(["lib-b": [bookB], "lib-z": [bookA]]), database: database),
                 "the second library set off a sweep of keys")
         #expect(ListeningStore.backup(bookA)?.first == 321, "the second library cleaned the first one's stand")
         #expect(d.object(forKey: AppStorageKeys.playbackRate(bookA)) as? Double == 1.5, "the second library cleaned the speed")
@@ -174,10 +150,6 @@ struct BookCleanupTests {
     @Test("through the load path: an answer of total 0 after five books keeps the grid, the rows on disk, the stand and the speed, and the two start rows; a list of four still cleans the one that left")
     @MainActor
     func anEmptyAnswerAfterBooksKeepsEverything() async throws {
-        let keys = [AppStorageKeys.selectedLibraryId, AppStorageKeys.absSignedInServer, AppStorageKeys.absLastFullLoadServer,
-                    AppStorageKeys.absMoreThanOneServer]
-        let saved = keys.map { ($0, AppStorageKeys.object($0)) }
-        defer { for (key, value) in saved { AppStorageKeys.set(value, for: key) } }
         let ownersFile = ItemOwnerShelf.app?.file
         let savedOwners = ownersFile.flatMap { try? Data(contentsOf: $0) }
         defer {
@@ -188,7 +160,6 @@ struct BookCleanupTests {
         // One server with one library, loaded fully before: the cleanup would run.
         AppStorageKeys.set("https://one.example", for: AppStorageKeys.absSignedInServer)
         AppStorageKeys.set("https://one.example", for: AppStorageKeys.absLastFullLoadServer)
-        AppStorageKeys.set(nil, for: AppStorageKeys.absMoreThanOneServer)
         AppStorageKeys.set("mock-lib", for: AppStorageKeys.selectedLibraryId)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("maer-empty-answer-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -199,13 +170,7 @@ struct BookCleanupTests {
         let started = ids[0]
         // A started book that only the server's start rows name, on no page.
         let seedOnly = "empty-seed-\(UUID().uuidString)"
-        let d = UserDefaults.standard
-        defer {
-            for id in ids {
-                ListeningStore.forgetBackups(where: { $0 == id })
-                d.removeObject(forKey: AppStorageKeys.playbackRate(id))
-            }
-        }
+        let d = AppStorageKeys.store
         func book(_ id: String, added: Double) -> Maer.LibraryItem {
             Maer.LibraryItem(id: id, media: LibraryItemMedia(
                 metadata: LibraryItemMetadata(title: id, authorName: nil, narratorName: nil,
@@ -271,13 +236,8 @@ struct BookCleanupTests {
     @Test("a switch to a library that is really empty shows it empty, as the answer of another library is not held; with two libraries nothing is cleaned, as before")
     @MainActor
     func aSwitchToAnEmptyLibraryShowsItEmpty() async throws {
-        let keys = [AppStorageKeys.selectedLibraryId, AppStorageKeys.absSignedInServer, AppStorageKeys.absLastFullLoadServer,
-                    AppStorageKeys.absMoreThanOneServer]
-        let saved = keys.map { ($0, AppStorageKeys.object($0)) }
-        defer { for (key, value) in saved { AppStorageKeys.set(value, for: key) } }
         AppStorageKeys.set("https://one.example", for: AppStorageKeys.absSignedInServer)
         AppStorageKeys.set("https://one.example", for: AppStorageKeys.absLastFullLoadServer)
-        AppStorageKeys.set(nil, for: AppStorageKeys.absMoreThanOneServer)
         AppStorageKeys.set("lib-a", for: AppStorageKeys.selectedLibraryId)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("maer-switch-\(UUID().uuidString)")
         try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -285,7 +245,6 @@ struct BookCleanupTests {
         let database = MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path)
         let ids = (0..<5).map { "switch-\($0)-\(UUID().uuidString)" }
         let started = ids[0]
-        defer { ListeningStore.forgetBackups(where: { ids.contains($0) }) }
         let model = LibraryViewModel(provider: Libraries(["lib-a": ids, "lib-b": []]), database: database)
         await model.showCachedLibraryIfAvailable()
         await model.loadLibrary()
