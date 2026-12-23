@@ -334,6 +334,56 @@ struct StreamAccessTests {
         model.stop()
     }
 
+    /// A jump into another file builds a queue whose files are all refused at
+    /// once. Measured at Audiobookshelf 3.0.0: playback stopped, and the
+    /// place went to the start of a file far behind the target.
+    @Test("a jump into another file after the expiry plays at its target, and no other place is shown", .needsAudio,
+          arguments: [310.0, 130.0])
+    func aJumpAcrossFiles(target: Double) async throws {
+        let host = try ExpiringHost(seconds: 60, bytesPerSecond: 64_000)
+        try await host.start()
+        defer { host.stop() }
+        let (model, source) = try await playing(host, parts: 8)
+        // Every file is planned before the expiry, as after a long listening.
+        for index in 0..<8 { model._testPlanWindow(from: index) }
+        await model._testPlansSettled()
+        await model.seek(to: 200)
+        await waitFor { model.currentTime > 200.5 }
+        host.expire(to: "a2")
+        await model.seek(to: target)
+        var shown: ClosedRange<Double> = model.currentTime...model.currentTime
+        let deadline = Date().addingTimeInterval(10)
+        while Date() < deadline {
+            shown = min(shown.lowerBound, model.currentTime)...max(shown.upperBound, model.currentTime)
+            try await Task.sleep(for: .milliseconds(10))
+        }
+        #expect(host.requests.contains { $0.status == 401 }, "not measured: nothing was refused")
+        #expect(model.isPlaying && model.currentTime > target + 1, "stands at \(model.currentTime)")
+        #expect(shown.lowerBound >= target - 1 && shown.upperBound < target + 15, "shown \(shown)")
+        // One ask per queue: the answer for a later file must not decide where
+        // playback goes on.
+        #expect(source.confirmed == 1, "asked \(source.confirmed) times")
+        model.stop()
+    }
+
+    @Test("a jump into another file with an access nobody renews stops at its target", .needsAudio)
+    func aJumpAcrossFilesWithoutARenewal() async throws {
+        let host = try ExpiringHost(seconds: 60, bytesPerSecond: 64_000)
+        try await host.start()
+        defer { host.stop() }
+        let (model, source) = try await playing(host, parts: 8)
+        for index in 0..<8 { model._testPlanWindow(from: index) }
+        await model._testPlansSettled()
+        source.renews = false
+        host.expire(to: "a2")
+        await model.seek(to: 130)
+        await waitFor { !model.isPlaying }
+        try await Task.sleep(for: .seconds(3))
+        #expect(!model.isPlaying, "still said to play")
+        #expect(abs(model.currentTime - 130) < 1.5, "stands at \(model.currentTime)")
+        model.stop()
+    }
+
     @Test("a later file refused ahead of its turn joins the queue again with the renewed access", .needsAudio)
     func aLaterFileRefusedAhead() async throws {
         let host = try ExpiringHost(seconds: 12, bytesPerSecond: 64_000)
