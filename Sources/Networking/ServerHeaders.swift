@@ -54,6 +54,10 @@ nonisolated enum ServerHeaders {
     @TaskLocal static var witness: Keys?
     #endif
 
+    /// The sign-in the requests of this task belong to, with the headers on
+    /// the screen (`Attempt`).
+    @TaskLocal static var attempt: Attempt?
+
     static let device = Keys(
         list: { KeychainStore.values(withPrefix: accountPrefix) },
         write: { account, value in
@@ -145,9 +149,10 @@ nonisolated enum ServerHeaders {
 
     /// The entries the ways out lay on a request: the table without the
     /// servers at a public plain http address the person did not agree to
-    /// (`ServerHeaderRule.consented`). The form reads the whole table.
+    /// (`ServerHeaderRule.consented`), and with the rows of the sign-in this
+    /// task belongs to. The form reads the whole table.
     static func outgoing(now: Date = Date()) -> [ServerHeaderRule.Entry]? {
-        entries(now: now).map { ServerHeaderRule.consented($0) { CleartextConsent.mayReach($0) } }
+        entries(now: now).map { ServerHeaderRule.consented(attempt?.laid(over: $0) ?? $0) { CleartextConsent.mayReach($0) } }
     }
 
     /// Reads the table, after lifting items kept under another spelling of

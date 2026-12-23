@@ -339,6 +339,16 @@ struct SubsonicClient {
         requestURL(endpoint, params)
     }
 
+    /// Whether a failure is the server's word that the thing asked for is
+    /// not there: HTTP 404 or 410, or Subsonic's code 70.
+    nonisolated static func saysNotThere(_ error: Error) -> Bool {
+        switch error as? SubsonicError {
+        case .http(let code): return code == 404 || code == 410
+        case .api(let code, _): return code == 70
+        default: return false
+        }
+    }
+
     /// Whether a failed question is the server's answer about what was
     /// asked: the thing is not there (HTTP 404 or 410, Subsonic's code 70)
     /// or the body nothing reads. A busy or failing server (429, 5xx), any
@@ -346,13 +356,8 @@ struct SubsonicClient {
     /// not carry the question, or a request this device does not send says
     /// nothing about it, so it is asked again later.
     nonisolated static func isServersAnswer(_ error: Error) -> Bool {
-        guard !error.isCancellation, let failure = error as? SubsonicError else { return false }
-        switch failure {
-        case .http(let code): return code == 404 || code == 410
-        case .api(let code, _): return code == 70
-        case .decoding: return true
-        case .badURL, .network, .blockedHere, .keySignInNeedsEncryption, .keySignInOffered: return false
-        }
+        if case .decoding = error as? SubsonicError { return true }
+        return saysNotThere(error)
     }
 
     /// A failure for a log line: the case and its number, never the

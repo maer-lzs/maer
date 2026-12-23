@@ -11,14 +11,24 @@ from the car, the widget, with Siri and from Up Next.
 
 **Your place stays.** A jump back without a network is kept, also after you
 quit the app, and reaches the server later. With a poor network, playback no
-longer jumps back a few seconds after a restart of the app. An episode you
-finished of a podcast you no longer follow does not return to an older place
-on your other devices.
+longer jumps back a few seconds after a restart of the app. A book you leave
+while it still loads no longer shows 0 % in your library, and one you start
+over right after its end no longer counts as finished without a network. An
+episode you finished of a podcast you no longer follow does not return to an
+older place on your other devices. While Mär moves to a newer place from
+another device, it no longer sends the older place from here.
+
+**A finished download played again leaves another device its place.** When
+you play a downloaded book or episode again that this device knows as
+finished, Mär starts at the beginning and asks the server before it writes
+that. If you went on listening on another device meanwhile, playback
+continues there; before, that place was lost.
 
 **A book no longer leaves out a part.** When one file of a book could not be
 loaded and the message came late, playback could go on with the next file
 without a word. Mär now goes back to that file, and stops with a hint if it
-still cannot play it.
+still cannot play it. And when two files in a row cannot be loaded, your
+place stays where it was instead of moving to the next file.
 
 **A title that could not be loaded starts again.** After such a failure a
 second tap did nothing; now it loads the title again. A failed download you
@@ -33,22 +43,50 @@ screen or with your headphones now add up. The speed menu marks 0.8× and
 1.1×. In the car, a page that loads late no longer covers the one you
 opened.
 
-**Nothing of one account reaches another.** Progress that waits to be sent
-no longer goes to another user's account when the server did not say who
-signed in: it waits and is counted under Pending Updates. Bookmarks made
-offline go only to the account they were made with, also after you were
-signed in at another server in between. When you switch the user
-or server of Subsonic or Jellyfin, the position of the title still playing
-no longer goes to the new account. After a change of the iCloud account,
-changes that were waiting stay out of the other account. Signing out and in
-again as the same user keeps the played marks that were not sent yet.
+**Nothing of one account reaches another.** When another user signs in at the
+same Audiobookshelf, Subsonic or Jellyfin server, a title begins at their own
+place, no longer where the user before stopped; that place stays on this
+device and is there again when they sign in. The same holds for the title that
+waits in the mini player and the one it names as heard last, and also when
+the other user signs in under another address. What this device kept or had
+not sent yet before this update belongs to the user signed in when you first
+open it, and is sent to their account; only where another user signed in at
+that server in between does the server have to know it first. If nobody was
+signed in then and Mär cannot tell who was before, the places stay usable on
+this device, and nothing from before is sent by itself. A list of songs
+that arrives after you changed the Subsonic server no longer gives the new server's
+songs the covers of the old one, and starred albums and songs on their way
+into a playlist stay with the account they belong to. The same holds for the
+songs of a Subsonic or Jellyfin playlist or album that load while you change
+the account. When you switch the user or server of Subsonic or Jellyfin, the
+position of the title still playing no longer goes to the new account. A
+download of an account you leave ends, and never counts for the next one.
+
+**What was not sent yet waits for its person.** Progress and played marks of
+the user before that were not sent yet are no longer deleted; they wait on
+this device until that user is back. The same holds for a played mark and a
+bookmark that were still on their way when the user changed. Progress that
+waits to be sent no longer goes to another user's account when the server did
+not say who signed in: it waits and is counted under Pending Updates. The
+place in a Subsonic playlist that was deleted no longer waits there forever.
+Bookmarks made offline go only to the account they were made with, also after
+you were signed in at another server in between. When your Audiobookshelf
+server gets a new address and you sign in there as the same user, what was not
+sent yet is sent there; a newer place on that server wins. When your Jellyfin
+server gets a new address and you sign in there as the same user, your places
+in albums and playlists stay. After a change of
+the iCloud account, changes that were waiting stay out of the other account.
 
 **A change of the Mär Sync account keeps its order.** A paused title, and
 one you open right after the change, stay in the player, and a title that
-fails to open no longer changes the last title of the new account. What you
+fails to open no longer changes the last title of the new account. The mini
+player no longer names the title the person before heard last. What you
 listen to right after the change is no longer lost when the app ends at that
-moment. Subscriptions still being taken over and recent searches no longer
-land with the other account.
+moment. Subscriptions still being taken over, sign-ins of private podcasts and
+recent searches no longer land with the other account. The same holds for a
+title you marked as finished or heard to its end right before the change, also
+in the player, and for the place in an album of the free catalogs that was
+still loading.
 
 **Mär Sync recovers by itself.** A service that was set up anew gets your
 playlists, subscriptions and settings back, and what you deleted stays
@@ -58,7 +96,8 @@ document at the service is replaced by the last readable one, never by a
 smaller state. The Mär Sync page shows the account you are signed in with
 and says at once when syncing stops. When your iCloud storage is full, the
 sync history says so. Deleted search terms no longer come back in another
-spelling.
+spelling. When you hide a show you do not follow on two devices, both stay
+hidden, and the row leaves it out at once.
 
 **gpodder keeps your podcasts.** Mär no longer removes podcasts from your
 gpodder server because of an unsubscribe from long ago, and a feed you
@@ -68,7 +107,10 @@ first sync after this update removes no podcast anywhere; one you
 unsubscribed shortly before may come back once. With the switch for premium
 feeds off, an episode whose audio address carries a key is no longer
 reported to the server; the show itself still syncs. Nothing of an account
-you left is written afterwards, and a Mac signs in as Mac.
+you left is written afterwards, and a Mac signs in as Mac. When you change
+your Mär Sync account while gpodder syncs, no podcast of one account reaches
+the other, and unsubscribing in one account removes nothing from the gpodder
+server of the other.
 
 **Sign-ins stay where they belong.** Passwords go only to the server they
 were entered for, also when it redirects. Passwords that earlier versions
@@ -77,8 +119,12 @@ Subsonic, Jellyfin or gpodder stops and says so when the keychain does not
 release the old sign-in or does not take the new one. A changed sign-in of a
 paid feed reaches your other devices right away. Uploading an audiobook goes
 on when the sign-in expires on the way. A custom header you are entering no
-longer disappears while you scroll or add another one. A server that does
-not answer is no longer reported as a missing internet connection.
+longer disappears while you scroll or add another one. When a server moves
+to a new address, signing in there sends exactly the custom headers on the
+screen, and they are saved once the sign-in worked. A server that already has
+headers of its own keeps them, and a sign-in that is refused leaves none
+behind. A server that does not answer is no longer reported as a missing
+internet connection.
 
 **The log no longer holds the address of a private episode.** Some private
 podcasts name an episode or themselves by their address, and it can contain
@@ -91,6 +137,13 @@ feed either.
 search did not answer, the books of a server you had signed out of could
 stay in it. Mär now goes on after two minutes without an answer and removes
 the books later, also after a restart of the app. This concerns iOS 27.
+
+**An episode saved to the server while you listen stays with its account.**
+After another person signs in at the same Audiobookshelf, nothing more goes
+to that episode by itself; what you heard stays on the device. Subscribing,
+syncing your subscriptions to the server, an import and a refresh end with
+the account they began for, too. An import, a mark or a subscription that
+stops because the account changed now says so.
 
 ## v3.11.5 (Build 77)
 

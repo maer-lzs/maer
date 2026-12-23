@@ -91,8 +91,11 @@ enum CoListenedShows {
         Logger.rss.notice("COLISTENED refresh shows=\(shows.count) fetched=\(fetched) ms=\(Int(Date().timeIntervalSince(started) * 1000))")
     }
 
-    /// The user's "don't show": hidden on this device, rows recompute.
+    /// The user's "don't show": hidden for the person, rows recompute. A
+    /// hand-over still owed is settled first (`UserChoiceCloudSync.settles`),
+    /// so the show goes into the list of the person signed in.
     static func hide(feedKey: String, defaults: UserDefaults = AppStorageKeys.store, sync: UserChoiceCloudSync = .shared) {
+        guard sync.settles() else { return }
         let hidden = CoListenedHiddenStore.feedKeys(defaults: defaults)
         if CoListenedHiddenStore.set(hidden.union([feedKey]), defaults: defaults) { sync.noteHiddenShow(feedKey) }
         NotificationCenter.default.post(name: .coListenedChanged, object: nil)

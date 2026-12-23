@@ -237,6 +237,8 @@ enum PinchflatSync {
     /// The visible GESTURE calls this from the context menu on the
     /// group tile / grid cell.
     static func hide(feedURL: String, title: String? = nil) {
+        let subs = PodcastSubscriptions.shared
+        guard subs.takesActs() else { return }
         var set = hiddenFeeds(); set.insert(feedURL)
         AppStorageKeys.set(Array(set).sorted(), for: hiddenKey)
         if let title {
@@ -245,7 +247,7 @@ enum PinchflatSync {
             hiddenTitles = titles
         }
         // The person's act: it may empty the list, the pass may not.
-        PodcastSubscriptions.shared.hideMirrored(feedURL: feedURL)
+        subs.hideMirrored(feedURL: feedURL)
     }
 
     /// Un-hide re-admits the channel; the next mirror pass re-subscribes it

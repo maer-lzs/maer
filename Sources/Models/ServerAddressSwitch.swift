@@ -100,8 +100,19 @@ nonisolated enum ServerAddressSwitch {
     }
 
     /// Whether an id Audiobookshelf names is one it made by chance, so two
-    /// servers that name the same one hold the same user.
-    static func isRandomId(_ id: String) -> Bool { false }
+    /// servers that name the same one hold the same user. Two forms count: a
+    /// UUID of version 4, and the older `usr_` with 15 to 20 small letters
+    /// and digits. Every other id says nothing: a name, a number, the
+    /// `root` each server of the older kind has.
+    static func isRandomId(_ id: String) -> Bool {
+        if id.utf8.count == 36, let uuid = UUID(uuidString: id)?.uuid {
+            return uuid.6 >> 4 == 4 && uuid.8 >> 6 == 2
+        }
+        let made = id.utf8.dropFirst(4)
+        let (digits, letters) = (UInt8(ascii: "0")...UInt8(ascii: "9"), UInt8(ascii: "a")...UInt8(ascii: "z"))
+        return id.hasPrefix("usr_") && (15...20).contains(made.count)
+            && made.allSatisfy { digits.contains($0) || letters.contains($0) } && made.contains(where: digits.contains)
+    }
 
     /// What two sign-ins at one server say about each other. `unknown` is
     /// neither: nothing of the one before goes out, and nothing is forgotten.

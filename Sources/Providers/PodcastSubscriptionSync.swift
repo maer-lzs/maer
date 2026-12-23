@@ -45,6 +45,8 @@ enum PodcastSubscriptionSync {
         var keptHome = 0
         /// Local shows not created because the refresh missed a show.
         var heldBack = 0
+        /// Whether the pass ended early, with the account it began for.
+        var accountChanged = false
         /// Private feeds not transferred because the switch of this server is off.
         var keptPrivate = 0
         /// Feeds with a login not transferred, the switch on or off:
@@ -67,6 +69,7 @@ enum PodcastSubscriptionSync {
             if keptLogin > 0 {
                 lines.append(String(localized: "\(keptLogin) feeds with a login not transferred: Audiobookshelf cannot sign in to them"))
             }
+            if accountChanged { lines.append(ErrorSentence.of(SignInLeft())) }
             if lines.isEmpty { lines.append(String(localized: "Nothing to sync.")) }
             return lines.joined(separator: "\n")
         }
@@ -123,10 +126,21 @@ enum PodcastSubscriptionSync {
         let abs = server
         // Without a server podcast library there is no target to mirror to.
         guard abs.hasPodcasts else { return report }
+        // The accounts this pass writes for, and the switch of the server,
+        // before the first wait. After a change the pass ends: the next
+        // account has shows and a switch of its own.
+        let round = AccountRound(.audiobookshelf)
+        func isLeft() -> Bool {
+            guard !round.holds else { return false }
+            Logger.library.notice("SUBSYNC ends: the account changed while it ran")
+            report.accountChanged = true
+            return true
+        }
+        let includePrivate = AppStorageKeys.absPrivateFeeds(server: AppStorageKeys.string(AppStorageKeys.absSignedInServer) ?? "")
+
         // Load the real server state first, otherwise we might create duplicates.
         await abs.refresh()
-        // The switch of the server this pass writes to.
-        let includePrivate = AppStorageKeys.absPrivateFeeds(server: AppStorageKeys.string(AppStorageKeys.absSignedInServer) ?? "")
+        guard !isLeft() else { return report }
 
         // Index server feeds (active + archived) normalized.
         var serverByURL: [String: PodcastShow] = [:]
@@ -139,6 +153,7 @@ enum PodcastSubscriptionSync {
         for show in localShows() where !show.feedURL.isEmpty {
             let norm = PodcastIdentity.normalizeFeedURL(show.feedURL)
             guard seen.insert(norm).inserted else { continue }
+            guard !isLeft() else { return report }
 
             if let existing = serverByURL[norm] {
                 if abs.archivedShowIds.contains(existing.id) {
@@ -172,6 +187,7 @@ enum PodcastSubscriptionSync {
             }
         }
 
+        guard !isLeft() else { return report }
         // Lift local listening history onto the matching server episodes (only
         // where local is newer; applies to episodes that exist on the server).
         await abs.pushLocalHistoryToServer()

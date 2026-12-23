@@ -133,8 +133,13 @@ final class PlaylistPresenter: ObservableObject {
 
     /// The server states which songs an item contributes. An album expands
     /// there exactly as it does here.
+    /// `account` is the one the playlist belongs to, nil for the one signed
+    /// in now. Its id names nothing, or another list, at the next account,
+    /// so it is asked right before the write.
     /// `server` is the server a test hands in for the playlist's own.
-    func addToServer(_ ids: [String], playlistItemId: String, on server: (any MusicProvider)? = nil) async -> Bool {
+    func addToServer(_ ids: [String], playlistItemId: String, of account: MusicAccountSwitch.Account? = nil,
+                     on server: (any MusicProvider)? = nil) async -> Bool {
+        let account = account ?? MusicAccountSwitch.stored(for: playlistItemId)
         // The TARGET decides, not the device: the songs are written into
         // THIS playlist's server, and expanding an album against another
         // one would answer with nothing.
@@ -148,6 +153,11 @@ final class PlaylistPresenter: ObservableObject {
         // silence: nothing is added, and the sheet says so, as for a failed add.
         guard unloaded == 0 else {
             Logger.library.error("PLAYLIST server add held: \(unloaded) of \(ids.count) titles gave no songs")
+            message = String(localized: "Could not add to the playlist.")
+            return false
+        }
+        guard !MusicAccountSwitch.isLeft(account, now: MusicAccountSwitch.stored(for: playlistItemId)) else {
+            Logger.library.notice("PLAYLIST server add held: the account changed on the way")
             message = String(localized: "Could not add to the playlist.")
             return false
         }
@@ -194,6 +204,7 @@ final class PlaylistPresenter: ObservableObject {
                 return false
             }
             let music = answering ?? AppSession.shared.musicProvider(serving: .one(server))
+            let account = MusicAccountSwitch.stored(at: server)
             guard let playlistItemId = try? await music.createPlaylist(name: name) else {
                 message = String(localized: "Could not create the playlist.")
                 return false
@@ -202,7 +213,7 @@ final class PlaylistPresenter: ObservableObject {
             // only after the next sync.
             music.librarySynced.send()
             guard !ids.isEmpty else { return true }
-            let added = await addToServer(ids, playlistItemId: playlistItemId, on: answering)
+            let added = await addToServer(ids, playlistItemId: playlistItemId, of: account, on: answering)
             let after = Self.afterCreate(added: added)
             // The add's own sentence gives way to the one that says the
             // playlist stands.

@@ -97,6 +97,13 @@ final class PodcastCloudSync {
         return true
     }
 
+    /// Whether the stands here are still another account's than the one
+    /// signed in now (`ShelfFollower.awaits`).
+    func awaitsHandOver() throws -> Bool {
+        guard let follower, let scope = identity() else { return false }
+        return try follower.awaits(scope)
+    }
+
     /// The feed keys of the subscribed shows, nil while the subscriptions
     /// are not loaded (an empty store at cold start would read every show
     /// as unsubscribed).
@@ -259,7 +266,10 @@ final class PodcastCloudSync {
         // stand stays, because "unsubscribed here" is not "unsubscribed
         // anywhere".
         let subscribed = carrier.hasRoomLimit ? subscribedShowKeys() : nil
-        let outcome = Self.exchange(local: local, cloud: cloud, isSubscribedShow: subscribed.map { keys in { keys.contains($0) } })
+        var outcome = Self.exchange(local: local, cloud: cloud, isSubscribedShow: subscribed.map { keys in { keys.contains($0) } })
+        // The pot still has the places of a user who left; they wait here
+        // for them and begin nothing for the next one.
+        outcome.toLocal = HeldStands(defaults: defaults).withoutHeld(outcome.toLocal)
         let toCloud = outcome.toCloud
         let droppedCount = outcome.removed.count
         // Tombstones in mass clear their import marks together, one write
@@ -465,6 +475,7 @@ final class PodcastCloudSync {
         let cloudArr = carrier.stands()[id]
         switch Self.mergeSingle(local: localArr, cloud: cloudArr) {
         case .adoptCloud(let value):
+            guard !HeldStands(defaults: defaults).withoutHeld([id: value]).isEmpty else { break }
             ListeningStore.store(id, entry: value, epoch: nil, in: defaults)
             Self.noteAdoption(id, before: localArr, after: value, by: caller)
             reloadProgress()
@@ -487,6 +498,8 @@ final class PodcastCloudSync {
             // this device holds no stand for yet would otherwise wipe the
             // other device's stand with a zero.
             guard pushing else { break }
+            // Gone here because its user left, not because it was unmarked.
+            if let cloudArr, HeldStands(defaults: defaults).withoutHeld([id: cloudArr]).isEmpty { break }
             carrier.write(upserts: [id: [0.0, Date().timeIntervalSince1970 * 1000]], removing: [], by: caller)
         case .none:
             break

@@ -113,7 +113,8 @@ nonisolated enum ErrorSentence {
             return String(localized: "This server is reached without encryption. Please confirm it briefly in the settings.")
         }
         if let own = (error as? LocalizedError)?.errorDescription, !own.isEmpty { return own }
-        if error is CancellationError || error is SignInLeft { return String(localized: "The action was cancelled.") }
+        if error is SignInLeft { return String(localized: "The account was changed meanwhile, so the action was cancelled.") }
+        if error is CancellationError { return String(localized: "The action was cancelled.") }
         if error is DecodingError { return String(localized: "The server response could not be read.") }
         let ns = error as NSError
         if ns.domain == NSURLErrorDomain {

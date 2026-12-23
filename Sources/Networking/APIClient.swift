@@ -489,6 +489,18 @@ final class APIClient {
         return map
     }
 
+    /// When the server last changed the progress of one episode (ms, its own
+    /// clock); nil when it holds none, which it says with a 404.
+    func fetchEpisodeProgressMoment(libraryItemId: String, episodeId: String) async throws -> Double? {
+        do {
+            let data = try await get(path: "api/me/progress/\(libraryItemId)/\(episodeId)")
+            return try await decode(MediaProgressEntry.self, from: data).lastUpdate
+        } catch APIError.http(404, _) {
+            // bearable, because a server without progress for the episode answers with a 404
+            return nil
+        }
+    }
+
     /// Write episode progress (PATCH to the episode endpoint).
     func updateEpisodeProgress(libraryItemId: String, episodeId: String,
                                currentTime: Double, duration: Double, isFinished: Bool) async throws {

@@ -76,11 +76,13 @@ final class ScrobbleBook {
         }
         last[itemId] = due
         reached[itemId] = offset
+        let counting = account
         do {
             try await send(due)
             return nil
         } catch {
-            last[itemId] = nil
+            // The booking of an account that took the place meanwhile stays.
+            if account == counting { last[itemId] = nil }
             return (due, error)
         }
     }

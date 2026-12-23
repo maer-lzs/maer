@@ -105,12 +105,12 @@ extension SubscribeTap {
         // the server sets: read first, or a cold start subscribes here what
         // the person wants on the server.
         // The tap is the account's that is signed in at the tap.
-        let turn = PodcastSubscriptions.shared.stockTurn
+        let round = AccountRound(.audiobookshelf)
         await read()
+        guard round.holds else { return (.local(.accountChanged), false) }
         if server.hasPodcasts, goesToServer(feedURL) {
             return (.server(failure: await server.subscribeOnServer(feedURL: feedURL, coverURL: nil, autoDownload: true)), true)
         }
-        guard turn == PodcastSubscriptions.shared.stockTurn else { return (.local(.accountChanged), false) }
         return (.local(await here(feedURL)), false)
     }
 }

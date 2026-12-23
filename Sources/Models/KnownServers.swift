@@ -228,14 +228,22 @@ nonisolated enum KnownServers {
     /// was written. One without a scheme reads its name as the scheme, so
     /// it is read with one and given back without. Cut in the text, up to
     /// the last `@` before the path: a `#` or `?` in the password ends the
-    /// host for a parser, which then finds no login. A text that is no
+    /// host for a parser, which then finds no login. Without a `:` before
+    /// that `@` no password stands there, and the host ends at a `?` or `#`
+    /// as it does at a `/`: `https://host?mail=a@b` has no login. A port
+    /// before a query reads like a name with a password; there the login
+    /// goes, for one kept by mistake would travel. A text that is no
     /// address (a `/` in the password) loses all before its last `@`.
     static func withoutSignIn(_ text: String) -> String {
         guard text.contains("@") else { return text }
         let scheme = text.contains("://") ? "" : "https://"
         let full = scheme + text
         guard let start = full.range(of: "://")?.upperBound else { return text }
-        let inHost = full[start...].prefix { $0 != "/" }.lastIndex(of: "@")
+        let beforePath = full[start...].prefix { $0 != "/" }
+        var inHost = beforePath.lastIndex(of: "@")
+        if let at = inHost, !beforePath[..<at].contains(":") {
+            inHost = beforePath.prefix { $0 != "?" && $0 != "#" }.lastIndex(of: "@")
+        }
         guard let at = inHost ?? (URLComponents(string: full) == nil ? full.lastIndex(of: "@") : nil) else { return text }
         return String((full[..<start] + full[full.index(after: at)...]).dropFirst(scheme.count))
     }

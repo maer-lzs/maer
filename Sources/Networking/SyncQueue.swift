@@ -135,7 +135,8 @@ final class SyncQueue {
         /// Jellyfin or Subsonic for their titles. Optional: older entries and
         /// titles without a server of their own carry none.
         var server: String? = nil
-        /// The account the stand was made under.
+        /// The account the stand was queued under. Optional: one from before
+        /// stands named it is told apart by its moment (`LeftAccounts`).
         var account: AccountStamp? = nil
     }
 
@@ -304,8 +305,20 @@ final class SyncQueue {
 
     /// Whether a stand may not go out now.
     private func isHeldOrOwed(_ itemId: String, _ update: PendingUpdate) -> Bool {
-        guard let name = owner(of: itemId, update) else { return false }
-        return holds[name] != nil || owedForgets.contains(name) || whose(itemId, update) != .same
+        whose(itemId, update) != .same || isHeld(itemId, update) || waitsForAName(itemId, update)
+            || HeldStands(defaults: defaults).awaitsProof(itemId, atMs: update.queuedAt)
+    }
+
+    private func isHeld(_ itemId: String, _ update: PendingUpdate) -> Bool {
+        owner(of: itemId, update).map { holds[$0] != nil || owedForgets.contains($0) } ?? false
+    }
+
+    /// An entry from before entries named their account goes out once it is
+    /// known who is signed in, or that the server names nobody (`nameOwn`).
+    private func waitsForAName(_ itemId: String, _ update: PendingUpdate) -> Bool {
+        guard update.account == nil, AccountStamp.service(of: itemId) == .audiobookshelf,
+              let since = (defaults.object(forKey: AppStorageKeys.heldStandsSince) as? NSNumber)?.doubleValue else { return false }
+        return (update.queuedAt ?? 0) <= since && AccountStamp.now(.audiobookshelf, in: defaults)?.user == nil
     }
 
     // MARK: A sign-in that may be another person's
@@ -313,23 +326,162 @@ final class SyncQueue {
     /// Whose what waits is, where a sign-in took the place of an account.
     var leftAccounts: LeftAccounts { LeftAccounts(defaults: defaults) }
 
-    /// Whether a stand is of the person signed in now (`LeftAccounts`).
+    /// The moment of the latest stand that waits for `server`. It can lie
+    /// ahead of the device's clock, where the server's runs ahead; the note
+    /// of a person who leaves covers it (`LeftAccounts.note`).
+    func latestStand(at server: String) -> Double {
+        let name = ABSServerScope.identity(of: server)
+        return loadAll().filter { owner(of: $0.key, $0.value) == name }.compactMap(\.value.queuedAt).max() ?? 0
+    }
+
+    /// Whether a stand is of the person signed in now: by the account it
+    /// names, one from before stands named it by its moment.
     private func whose(_ itemId: String, _ update: PendingUpdate) -> ServerAddressSwitch.Verdict {
-        let left = leftAccounts
-        guard !left.isEmpty, let name = owner(of: itemId, update) else { return .same }
-        return left.verdict(ofStandAt: update.queuedAt, server: name)
+        if HeldStands(defaults: defaults).refuses(itemId, atMs: update.queuedAt) { return .unknown }
+        if let account = update.account { return account.verdict(in: defaults) }
+        // A library id whose server nobody noted is one of the server signed
+        // in, and so is an episode of the server, whose row names none.
+        let signedIn = AccountStamp.service(of: itemId) == .audiobookshelf ? AccountStamp.now(.audiobookshelf, in: defaults)?.server : nil
+        guard let name = owner(of: itemId, update) ?? signedIn ?? ABSServerScope.server(of: itemId, in: queueServers()) else { return .same }
+        return leftAccounts.verdict(ofStandAt: update.queuedAt, server: name)
+    }
+
+    /// The moment up to which another person is noted at `server`, as an
+    /// update can find it: a sign-in of another user that was marked and not
+    /// ended, a forget still owed, or a note of who left. A change of the
+    /// address, scheme or port is none. Nil where nothing tells of one.
+    func changeOfPerson(at server: String) -> Double? {
+        let marked = holds.filter(\.value.switched).map(\.key) + owedForgets
+        guard !marked.contains(where: { HeldStands.isSame($0, server) }) else { return .infinity }
+        return leftAccounts.otherPersonUntil(at: server)
+    }
+
+    /// Whether the person signed in now may see a stand. Not one of another
+    /// person, nor one at this server nobody can place; a stand that waits
+    /// for another server is of a title that is not here.
+    private func isTheirs(_ itemId: String, _ update: PendingUpdate) -> Bool {
+        switch whose(itemId, update) {
+        case .same: true
+        case .another: false
+        case .unknown: owner(of: itemId, update) != ABSServerScope.server(of: itemId, in: queueServers())
+        }
+    }
+
+    /// Every stand of the one signed in now that names nobody takes their
+    /// name and keeps it: at the first start, once it is known who that is,
+    /// before every pass, and before somebody else signs in or they go on
+    /// under another address. `account` names one without an id, after the
+    /// server was asked or for the one who leaves. What is held or waits for
+    /// a proof stays without a name.
+    func nameOwn(as account: AccountStamp? = nil) {
+        guard !storage.startReadFailed, let name = account ?? AccountStamp.now(.audiobookshelf, in: defaults),
+              account != nil || name.user != nil else { return }
+        let old = HeldStands(defaults: defaults)
+        func isUnnamed(_ stamp: AccountStamp?) -> Bool { stamp.map { $0.user == nil && name.user != nil } ?? true }
+        let before = loadAll()
+        var pending = before
+        for (itemId, update) in before where isUnnamed(update.account) && AccountStamp.service(of: itemId) == .audiobookshelf
+            && whose(itemId, update) == .same && !isHeld(itemId, update) && !old.awaitsProof(itemId, atMs: update.queuedAt) {
+            // may be nil: the row of an episode names no server
+            let server = owner(of: itemId, update)
+            guard server.map({ HeldStands.isSame($0, name.server) }) ?? true else { continue }
+            pending[itemId]?.account = name
+            pending[itemId]?.server = server.map { _ in name.server }
+        }
+        if pending != before { save(pending) }
+    }
+
+    // MARK: The same user under a new address
+
+    /// Whether a stand waited already when its user came to this address.
+    private func isFromBeforeMove(_ itemId: String, _ update: PendingUpdate) -> Bool {
+        guard let service = AccountStamp.service(of: itemId), let arrived = AddressMoves(defaults: defaults).arrived(at: service) else { return false }
+        return (update.queuedAt ?? 0) <= arrived
+    }
+
+    // MARK: The stands of a person who left
+
+    /// The account a stand of somebody who left waits for: the one it names,
+    /// `leaving` where the caller knows who left, or whoever is noted for its
+    /// moment. Without any of them nobody can tell, and it waits unsent.
+    private func account(of itemId: String, _ update: PendingUpdate, leaving: AccountStamp?) -> AccountStamp {
+        // may be nil: titles of no server never wait for another account
+        let server = owner(of: itemId, update) ?? defaults.string(forKey: AppStorageKeys.absSignedInServer) ?? ""
+        if HeldStands(defaults: defaults).refuses(itemId, atMs: update.queuedAt) {
+            return AccountStamp(service: .audiobookshelf, server: server, user: nil)
+        }
+        if let account = update.account { return account }
+        let service = AccountStamp.service(of: itemId) ?? .audiobookshelf
+        if let leaving, leaving.service == service { return leaving }
+        let noted = leftAccounts.account(ofStandAt: update.queuedAt, server: server)
+        return AccountStamp(service: service, server: server, user: noted?.person.id, change: noted?.change, name: noted?.person.name)
+    }
+
+    /// Takes the stands of `ids` out of `pending`; they wait for their
+    /// person beside the kept positions (`HeldStands`). What could not be
+    /// laid down there stays here under its own name, and goes to nobody else.
+    private func moveOut(_ ids: [String], from pending: inout [String: PendingUpdate], leaving: AccountStamp? = nil) {
+        let moving = ids.compactMap { id in pending[id].map { (itemId: id, update: $0, account: account(of: id, $0, leaving: leaving)) } }
+        let kept = HeldStands(defaults: defaults).keep(moving)
+        for stand in moving {
+            if kept { pending[stand.itemId] = nil } else { pending[stand.itemId]?.account = stand.account }
+        }
+    }
+
+    /// The stands that waited for the person signed in now wait here again;
+    /// per title the later one stays.
+    private func takeBack() async {
+        let held = HeldStands(defaults: defaults)
+        let back = held.returning()
+        guard !back.isEmpty, storage.readAgainNow(), !storage.startReadFailed else { return }
+        var pending = loadAll()
+        for (itemId, update) in back.flatMap(\.waiting) {
+            if let before = pending[itemId] {
+                if whose(itemId, before) != .same {
+                    moveOut([itemId], from: &pending)
+                } else if (before.queuedAt ?? 0) >= (update.queuedAt ?? 0) {
+                    continue
+                }
+            }
+            pending[itemId] = update
+        }
+        save(pending)
+        await storage.awaitPendingWrites()
+        held.returned(back)
+        Logger.library.notice("SYNCQUEUE the stands of an account that is back wait again")
+    }
+
+    /// A stand found to be nobody's (`HeldStands.refuses`) says so from here
+    /// on. Without it the note of the next person who leaves would cover its
+    /// moment, and it would go out as theirs.
+    private func nameUnplaced() {
+        guard !storage.startReadFailed else { return }
+        var pending = loadAll()
+        for (itemId, update) in pending where update.account == nil && HeldStands(defaults: defaults).refuses(itemId, atMs: update.queuedAt) {
+            pending[itemId]?.account = account(of: itemId, update, leaving: nil)
+        }
+        if pending != loadAll() { save(pending) }
+    }
+
+    /// Whether a stand leaves with the account before, at the forget a
+    /// sign-in of another user makes. One queued since does not, nor one
+    /// the server is still to be asked about.
+    private func leaves(_ itemId: String, _ update: PendingUpdate) -> Bool {
+        update.account?.isCurrent(in: defaults) != true && !HeldStands(defaults: defaults).awaitsProof(itemId, atMs: update.queuedAt)
     }
 
     /// Once the user is known, the stands of another person at the same
-    /// server go, as at a switch, and a note nothing needs goes with them.
+    /// server leave the queue, as at a switch, and a note nothing needs goes.
     private func settleLeftAccounts() async {
-        guard !leftAccounts.isEmpty, storage.readAgainNow(), !storage.startReadFailed else { return }
+        guard !leftAccounts.isEmpty || loadAll().contains(where: { $0.value.account != nil }),
+              storage.readAgainNow(), !storage.startReadFailed else { return }
         let pending = loadAll()
-        let kept = pending.filter { whose($0.key, $0.value) != .another }
-        if kept.count != pending.count {
+        var kept = pending
+        moveOut(pending.filter { whose($0.key, $0.value) == .another }.map(\.key), from: &kept)
+        if kept != pending {
             save(kept)
             await storage.awaitPendingWrites()
-            Logger.library.notice("SYNCQUEUE the user is another one: \(pending.count - kept.count) stands of the account before removed")
+            Logger.library.notice("SYNCQUEUE the user is another one: \(pending.count - kept.count) stands of the account before held for it")
         }
         var moments: [String: [Double]] = [:]
         for (itemId, update) in loadAll() {
@@ -364,13 +516,15 @@ final class SyncQueue {
         guard !owed.isEmpty else { return true }
         guard storage.readAgainNow(), !storage.startReadFailed else { return false }
         let pending = loadAll()
-        let kept = pending.filter { entry in !owed.contains(owner(of: entry.key, entry.value) ?? "") }
-        if kept.count != pending.count {
+        var kept = pending
+        moveOut(pending.filter { owed.contains(owner(of: $0.key, $0.value) ?? "") && leaves($0.key, $0.value) }.map(\.key), from: &kept)
+        if kept != pending {
             save(kept)
             await storage.awaitPendingWrites()
         }
-        owedForgets = []
-        Logger.library.notice("SYNCQUEUE account switch: an owed forget made after a late read, \(pending.count - kept.count) stands removed")
+        // Not one that came to be owed meanwhile.
+        owedForgets.subtract(owed)
+        Logger.library.notice("SYNCQUEUE account switch: an owed forget made after a late read, \(pending.count - kept.count) stands held for their account")
         return true
     }
 
@@ -382,38 +536,50 @@ final class SyncQueue {
         adoptOlderHoldForm()
     }
 
-    /// Returns when the entry has landed on disk. `atMs` is the moment of a
-    /// stand restored from the device, which keeps its own; every other one
-    /// is of now.
-    func enqueue(itemId: String, currentTime: Double, duration: Double, isFinished: Bool, account: AccountStamp?, atMs: Double? = nil) async {
-        var pending = loadAll()
-        pending[itemId] = PendingUpdate(
+    /// The account a stand of `itemId` is of now: taken before the write or
+    /// the wait that may end in the queue, and handed to `enqueue`.
+    func stamp(of itemId: String) -> AccountStamp? { AccountStamp.now(of: itemId, in: defaults) }
+
+    /// Returns when the entry has landed on disk; says whether it waits for
+    /// the account signed in now. `account` is whose stand it is, from before
+    /// the first wait: the queue never asks for it itself, the answer may be
+    /// the next person by then. A stand of an account that was replaced waits
+    /// for that one (`HeldStands`). `atMs` is the moment of a stand restored
+    /// from the device, which keeps its own; every other one is of now.
+    @discardableResult
+    func enqueue(itemId: String, currentTime: Double, duration: Double, isFinished: Bool, account: AccountStamp?,
+                 atMs: Double? = nil) async -> Bool {
+        await enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: isFinished, account: account,
+                      after: nil, atMs: atMs)
+    }
+
+    /// The same for a stand whose write failed with `error`. After the end
+    /// of a sign-in (`SignInLeft`) it waits for its account, also while the
+    /// next one is not noted yet.
+    func enqueue(itemId: String, currentTime: Double, duration: Double, isFinished: Bool, account: AccountStamp?, after error: Error?,
+                 atMs: Double? = nil) async -> Bool {
+        let update = PendingUpdate(
             currentTime: currentTime,
             duration: duration,
             isFinished: isFinished,
             queuedAt: atMs ?? Date().timeIntervalSince1970 * 1000,
-            server: ABSServerScope.server(of: itemId, in: queueServers())
+            server: ABSServerScope.server(of: itemId, in: queueServers()).map { account?.server ?? $0 },
+            account: account
         )
-        save(pending)
-        await storage.awaitPendingWrites()
-    }
-
-    /// Queues a stand whose write failed with `error`; says whether it
-    /// waits. One of a sign-in that was replaced does not: queued now, it
-    /// would carry the name of the next one and go out with its access. The
-    /// device keeps the stand as before.
-    func enqueue(itemId: String, currentTime: Double, duration: Double, isFinished: Bool, after error: Error,
-                 atMs: Double? = nil) async -> Bool {
-        guard !(error is SignInLeft) else {
-            Logger.library.notice("SYNCQUEUE not queued: the stand belongs to a sign-in that was replaced item=\(itemId, privacy: .private(mask: .hash))")
+        if error is SignInLeft || account?.isCurrent(in: defaults) == false {
+            // may be nil: a title of no server has no account to wait for
+            let held = account.map { HeldStands(defaults: defaults).keep([(itemId: itemId, update: update, account: $0)]) } ?? false
+            Logger.library.notice("SYNCQUEUE not queued: the stand belongs to a sign-in that was replaced held=\(held, privacy: .public) item=\(itemId, privacy: .private(mask: .hash))")
             return false
         }
-        await enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: isFinished, account: nil, atMs: atMs)
+        var pending = loadAll()
+        // One place per title: the stand of another person waits elsewhere.
+        if let before = pending[itemId], whose(itemId, before) != .same { moveOut([itemId], from: &pending) }
+        pending[itemId] = update
+        save(pending)
+        await storage.awaitPendingWrites()
         return true
     }
-
-    /// The account a stand of `itemId` is of now.
-    func stamp(of itemId: String) -> AccountStamp? { AccountStamp.now(of: itemId, in: defaults) }
 
     /// The servers a stand is queued under now: the signed-in
     /// Audiobookshelf server and the stored Jellyfin and Subsonic addresses,
@@ -470,12 +636,13 @@ final class SyncQueue {
 
     /// The stands queued under a server leave with its account when another
     /// user signs in at the same address: they were heard by the account
-    /// before and must not be written into the new one. Another server is
-    /// no such case (its stands wait under their own server). Returns how
-    /// many went, after the write landed; nothing while the start could not
-    /// read the entries.
+    /// before and must not be written into the new one. They wait for that
+    /// account (`HeldStands`); `leaving` is it, for stands that name none.
+    /// Another server is no such case (its stands wait under their own
+    /// server). Returns how many went, after the write landed; nothing while
+    /// the start could not read the entries.
     @discardableResult
-    func forgetPending(onServer address: String) async -> Int {
+    func forgetPending(onServer address: String, leaving: AccountStamp? = nil) async -> Int {
         guard storage.readAgainNow(), !storage.startReadFailed else {
             // Owed: made when the queue reads, nothing of it goes out before.
             owedForgets.insert(ABSServerScope.identity(of: address))
@@ -484,19 +651,19 @@ final class SyncQueue {
         }
         let pending = loadAll()
         let name = ABSServerScope.identity(of: address)
-        let kept = pending.filter { owner(of: $0.key, $0.value) != name }
-        guard kept.count != pending.count else { return 0 }
+        var kept = pending
+        moveOut(pending.filter { owner(of: $0.key, $0.value) == name && leaves($0.key, $0.value) }.map(\.key), from: &kept, leaving: leaving)
+        guard kept != pending else { return 0 }
         save(kept)
         await storage.awaitPendingWrites()
-        Logger.library.notice("SYNCQUEUE account switch: \(pending.count - kept.count) stands of the account before removed")
+        Logger.library.notice("SYNCQUEUE account switch: \(pending.count - kept.count) stands of the account before held for it")
         return pending.count - kept.count
     }
 
-
-    /// All pending updates. For the library, so it can show the locally newest
-    /// (not-yet-sent) state.
+    /// The pending updates of the person signed in now. For the library, so
+    /// it can show the locally newest (not-yet-sent) state.
     func allPending() -> [String: PendingUpdate] {
-        loadAll()
+        loadAll().filter { isTheirs($0.key, $0.value) }
     }
 
     /// Whether the start missed entries (named by the move, not waited for).
@@ -535,12 +702,23 @@ final class SyncQueue {
     @discardableResult
     func normalizeServers() async -> Int {
         if storage.startReadFailed { return 0 }
+        // Before a sign-in notes whoever leaves.
+        nameUnplaced()
         var pending = loadAll()
         var changed = 0
         let signedIn = defaults.string(forKey: AppStorageKeys.absSignedInServer).map(ABSServerScope.identity(of:))
         // The notes first: a stand under the name before waits meanwhile.
         if let signedIn { leftAccounts.follow(signedIn) }
+        let moves = AddressMoves(defaults: defaults)
         for (itemId, update) in pending {
+            // Its user went on under a new address; the row of an episode
+            // names no server.
+            if !isHeld(itemId, update), let now = update.account.flatMap(moves.next) {
+                pending[itemId]?.account = now
+                pending[itemId]?.server = update.server.map { _ in now.server }
+                changed += 1
+                continue
+            }
             guard let server = update.server else { continue }
             var name = ABSServerScope.identity(of: server)
             if let signedIn, ItemNamespace.serverFamily(of: itemId) == .library, holds[name] == nil, !owedForgets.contains(name),
@@ -575,13 +753,14 @@ final class SyncQueue {
     /// True if an update for this book is still queued. So the player can check
     /// after a flush whether its own state was sent.
     func hasPendingUpdate(itemId: String) -> Bool {
-        loadAll()[itemId] != nil
+        pendingUpdate(itemId: itemId) != nil
     }
 
     /// The queued update itself, so the reconcile can tell a server that
-    /// is behind our own queued write from a foreign device.
+    /// is behind our own queued write from a foreign device. Nil for one of
+    /// another person: it begins no book of the one signed in now.
     func pendingUpdate(itemId: String) -> PendingUpdate? {
-        loadAll()[itemId]
+        loadAll()[itemId].flatMap { isTheirs(itemId, $0) ? $0 : nil }
     }
 
     /// True while a flush is running. App start and reconnect could otherwise
@@ -599,9 +778,11 @@ final class SyncQueue {
         flushInFlight = true
         defer { flushInFlight = false }
 
+        await takeBack()
         await normalizeServers()
         await settleStrandedHolds()
         await settleOwedForgets()
+        nameOwn()
         await settleLeftAccounts()
         let pending = loadAll()
         guard !pending.isEmpty else { return }
@@ -648,6 +829,8 @@ final class SyncQueue {
             let serverKnown = await apiClient.progressKnown(itemId: itemId)
             // Nothing below waits until the entry is dropped or sent, so
             // what is asked from here on holds for both.
+            // An old stand goes out only with a proof in this answer.
+            if serverKnown { HeldStands(defaults: defaults).judgeOld(where: { $0 == itemId }) { serverProgress[$0]?.currentTime } }
             // A sign-in of another user may have held the server while this
             // flush waited for it.
             guard !isHeldOrOwed(itemId, update) else {
@@ -682,6 +865,7 @@ final class SyncQueue {
                 serverKnown: serverKnown,
                 queuedAtMs: update.queuedAt,
                 sent: SyncRules.DeviceStand(ListeningStore.flushed(itemId, in: defaults)),
+                beforeMove: isFromBeforeMove(itemId, update),
                 tolerance: reconcileThreshold
             ) {
             case .drop:
@@ -693,6 +877,7 @@ final class SyncQueue {
             case .send:
                 break
             }
+            let account = AccountStamp.now(of: itemId, in: defaults)
             do {
                 try await apiClient.updateProgress(
                     itemId: itemId,
@@ -700,7 +885,8 @@ final class SyncQueue {
                     duration: update.duration,
                     isFinished: update.isFinished
                 )
-                noteSent(itemId, update, by: apiClient, epoch: epoch)
+                // Landed after another sign-in it is no stand of the next user.
+                if account?.isCurrent(in: defaults) ?? true { noteSent(itemId, update, by: apiClient, epoch: epoch) }
                 await remove(itemId: itemId, ifStill: update)
                 sentPerTarget[target.key, default: 0] += 1
             } catch {
@@ -761,10 +947,13 @@ final class SyncQueue {
 
     /// The HTTP status a progress write failed with, from any of the three
     /// server clients; nil for every other failure (offline, decoding).
+    /// Subsonic says "not there" in the body, with a number of its own and
+    /// the status 200: that is the absence of a 404 (`saysNotThere`).
     nonisolated static func httpStatus(of error: Error) -> Int? {
         if let api = error as? APIError, case .http(let code, _) = api { return code }
         if let jellyfin = error as? JellyfinClient.JellyfinError, case .http(let code) = jellyfin { return code }
         if let subsonic = error as? SubsonicClient.SubsonicError, case .http(let code) = subsonic { return code }
+        if SubsonicClient.saysNotThere(error) { return 404 }
         return nil
     }
 

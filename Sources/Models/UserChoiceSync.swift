@@ -80,6 +80,7 @@ nonisolated enum UserChoiceCatalog {
         // Repeat in music belongs to this device, like shuffle.
         "musicRepeatMode": .device,
         // What this device heard to its end, for its own idle mini player.
+        // It rests with its person at a change of the sync account.
         "heardLastItemId": .device,
         // The rating prompt: its mark and the date of its last showing
         // belong to the device it was shown on.
@@ -257,6 +258,7 @@ nonisolated enum UserChoiceCatalog {
         "pinchflatServerURL": .machine,
         "jellyfinUserId": .machine,
         "jellyfinDeviceId": .machine,
+        "jellyfinLeftUsers": .machine,
         "jamendoClientId": .machine,
         "maerSyncURL": .machine,
         "maerSyncOwner": .machine,
@@ -302,10 +304,18 @@ nonisolated enum UserChoiceCatalog {
         "absSignedInServer": .machine,
         "absSignedInUser": .machine,
         "absUserByServer": .machine,
+        "absAddressMoves": .machine,
+        "absMovedMarks": .machine,
         "absAccountChanges": .machine,
         "absSignedInName": .machine,
         "absUserUnanswered": .machine,
         "syncQueueLeftAccounts": .machine,
+        "heldStands": .machine,
+        "heldStandsReviewed": .machine,
+        "heldStandsSince": .machine,
+        "oldStands": .machine,
+        "oldStandsUntil": .machine,
+        "unnamedStands": .machine,
         "absLastFullLoadServer": .machine,
         "absServerSwitchedAt": .machine,
         "absMoreThanOneServer": .machine,
@@ -500,7 +510,9 @@ nonisolated enum UserChoiceCatalog {
     static let hiddenPrefix = "continueHidden."
     static let premiumMarkPrefix = "premiumMark."
     static let feedBlockPrefix = "feedBlock."
-    /// `hiddenShow.<feed key>` ⇒ a co-listened show the person hid.
+    /// `hiddenShow.<feed key>` ⇒ a co-listened show the person hid. The
+    /// whole list travels beside them as the scalar `coListenedHidden`, for
+    /// builds that know only that (`UserChoiceMerge.decideRepeated`).
     static let hiddenShowPrefix = "hiddenShow."
     /// `knownServer.<service>|<url>` ⇒ the date it last worked.
     static let knownServerPrefix = "knownServer."
@@ -554,7 +566,7 @@ nonisolated enum UserChoiceCatalog {
     /// person's own. A fence holds every prefix of this type in the list.
     static let familyPrefixes = [subscriptionPrefix, favoritePrefix, recentStationPrefix,
                                  manualStationPrefix, variantPrefix, searchPrefix, hiddenPrefix,
-                                 premiumMarkPrefix, feedBlockPrefix, knownServerPrefix,
+                                 premiumMarkPrefix, feedBlockPrefix, hiddenShowPrefix, knownServerPrefix,
                                  playlistPlayPrefix]
 
     /// Whether a key of the document travels: a travelling scalar, a
@@ -754,6 +766,28 @@ nonisolated enum UserChoiceMerge {
             }
         }
         return count
+    }
+
+    /// The whole list of the hidden shows. Their statements decide which are
+    /// hidden, and the list only repeats them for builds without statements:
+    /// it is never adopted over the one here, and where the document's
+    /// differs the one here is written over it, a moment newer than it.
+    static func decideRepeated(local: UserChoiceEntry?, cloud: UserChoiceEntry?) -> Decision {
+        if let local, let cloud, local.value != nil, !cloud.unknownKind,
+           local.value != cloud.value, cloud.t >= local.t {
+            return .push(cloud.t + 1)
+        }
+        let decision = decide(local: local, cloud: cloud)
+        return decision == .adopt ? .none : decision
+    }
+
+    /// The hidden shows of this device joined with the ones a whole list
+    /// names, except those whose own statement was taken back.
+    static func hiddenShows(here: Set<String>, listed: [String], statement: (String) -> UserChoiceEntry?) -> Set<String> {
+        here.union(listed.filter { show in
+            guard let entry = statement(show) else { return true }
+            return entry.value != nil || entry.unknownKind
+        })
     }
 
     /// `local` is nil when the key was NEVER set locally (no value, no stamp).

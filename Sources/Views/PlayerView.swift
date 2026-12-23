@@ -1122,7 +1122,8 @@ struct PlayerView: View {
                 }
                 let wasFinished = viewModel.isFinished
                 await viewModel.toggleFinished()
-                if !wasFinished, let id = viewModel.item?.id {
+                // A refused mark ends nothing.
+                if !wasFinished, viewModel.isFinished, let id = viewModel.item?.id {
                     coordinator.markPlayedAndAdvance(itemId: id)
                 }
             }

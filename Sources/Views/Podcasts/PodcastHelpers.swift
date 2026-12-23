@@ -14,11 +14,12 @@ import OSLog
 /// come back as "another source".
 @MainActor
 func podcastUnsubscribe(_ show: PodcastShow) {
+    let subs = PodcastSubscriptions.shared
     let norm = PodcastIdentity.normalizeFeedURL(show.feedURL)
-    for s in PodcastSubscriptions.shared.shows
-        where PodcastIdentity.normalizeFeedURL(s.feedURL) == norm {
-        PodcastSubscriptions.shared.unsubscribe(id: s.id)
-    }
+    let followed = subs.shows.filter { PodcastIdentity.normalizeFeedURL($0.feedURL) == norm }
+    // A show that is only on Audiobookshelf waits for no hand-over.
+    guard followed.isEmpty || subs.takesActs() else { return }
+    for s in followed { subs.unsubscribe(id: s.id) }
     for s in ABSPodcastProvider.shared.shows
         where PodcastIdentity.normalizeFeedURL(s.feedURL) == norm {
         ABSPodcastProvider.shared.setArchived(s.id, true)
@@ -441,6 +442,9 @@ enum PodcastAutoDownload {
         }
         place.isRunning = true
         defer { place.isRunning = false }
+        // The shows were handed in for the accounts of now; each download
+        // takes its time, and nothing of theirs loads for the next one.
+        let accounts = DownloadManager.Accounts()
         let onWiFi = await wifi()
         if !onWiFi {
             Logger.library.notice("AUTODOWNLOAD no Wi-Fi: tidying only, nothing fetched (cellular is never used unattended)")
@@ -494,6 +498,7 @@ enum PodcastAutoDownload {
             place.note("AUTODOWNLOAD show=\(LogId.of(show.id)) direction=\(direction.rawValue) keep=\(keep) since=\(WholeNumber.logged(cutoff)) own=\(own.count) fetch=\(onWiFi ? plan.fetch.count : 0) drop=\(plan.drop.count) oldest=\(WholeNumber.logged(fetchDates.min() ?? 0)) newest=\(WholeNumber.logged(fetchDates.max() ?? 0))")
             guard onWiFi else { continue }
             var failure: String?
+            var left = false
             for item in plan.fetch.compactMap({ byId[$0]?.item }) where !dm.isDownloaded(itemId: item.id) {
                 let begunByRun = place.ownedByAutomation.contains(item.id) || place.begunThisSession.contains(item.id)
                 guard PodcastAutoDownloadRules.takes(hasPhase: dm.downloadPhase(itemId: item.id) != nil,
@@ -505,8 +510,17 @@ enum PodcastAutoDownload {
                     continue
                 }
                 let provider = router.provider(item.id)
+                guard accounts.hold(for: item.id) else {
+                    Logger.library.notice("AUTODOWNLOAD ends for show=\(LogId.of(show.id), privacy: .public), its account was left")
+                    left = true
+                    break
+                }
                 do {
                     let detail = try await provider.fetchItemDetail(itemId: item.id)
+                    guard accounts.hold(for: item.id) else {
+                        left = true
+                        break
+                    }
                     // The wait for the details is a window: a download by
                     // hand that began in it is left alone. Asked again with
                     // the phase of now, and nothing waits between this
@@ -528,6 +542,10 @@ enum PodcastAutoDownload {
                     if !began && !wasOwn { place.ownedByAutomation.remove(item.id) }
                     letGo()
                 } catch {
+                    guard accounts.hold(for: item.id) else {
+                        left = true
+                        break
+                    }
                     // An episode that cannot be fetched used to fall
                     // out of the run silently. It says so now, and says why.
                     let title = item.media?.metadata?.title ?? item.id
@@ -535,7 +553,8 @@ enum PodcastAutoDownload {
                     Logger.library.error("AUTODOWNLOAD failed for \(LogId.of(item.id), privacy: .public): \(FailureReason.of(error), privacy: .public)")
                 }
             }
-            defaults.set(failure, forKey: errorKey(show.id))
+            // A run cut off by the next account says nothing about the show.
+            if !left { defaults.set(failure, forKey: errorKey(show.id)) }
         }
         sweep(disk: disk, place: place)
     }

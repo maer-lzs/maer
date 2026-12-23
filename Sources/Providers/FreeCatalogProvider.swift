@@ -794,13 +794,17 @@ final class FreeCatalogProvider: AudioProvider {
     /// A release counts as done once its outcome is known: no position to carry,
     /// or the detail answered. A failed detail marks nothing, so the next
     /// open asks again; marked on a failure, one network error kept the
-    /// song from ever getting its position. `fetch`: the detail, a witness
+    /// song from ever getting its position. The position belongs to the
+    /// account whose stock it was read from: when the stock changes hands
+    /// while the detail loads, nothing is written and nothing is marked, so
+    /// that account's next open asks again. `fetch`: the detail, a witness
     /// hands in its own.
     static func migrateAlbumPositionToSong(
         albumId: String,
         fetch: ((String) async throws -> LibraryItemDetail)? = nil
     ) async {
         guard !(AppStorageKeys.stringArray(migratedKey) ?? []).contains(albumId) else { return }
+        let epoch = ListeningStore.ownerEpoch()
         guard let stored = ListeningStore.backup(albumId),
               stored.count >= 2, stored[0] > 0 else {
             markMigrated(albumId)
@@ -813,6 +817,10 @@ final class FreeCatalogProvider: AudioProvider {
             Logger.library.error("CATALOG album position not carried yet, detail failed for \(LogId.of(albumId), privacy: .public): \(FailureReason.of(error), privacy: .public)")
             return
         }
+        guard ListeningStore.ownerEpoch() == epoch else {
+            Logger.library.notice("CATALOG album position not carried, the stock changed hands meanwhile for \(LogId.of(albumId), privacy: .public)")
+            return
+        }
         defer { markMigrated(albumId) }
         guard let tracks = detail.media.tracks else { return }
         // The decision itself is pure and tested. Including against an
@@ -823,7 +831,7 @@ final class FreeCatalogProvider: AudioProvider {
             songAlreadyHasEntry: FreeCatalog.trackIndex(at: stored[0], tracks: tracks)
                 .map { ListeningStore.hasStand(songIdFor($0)) } ?? false)
         else { return }
-        ListeningStore.store(songIdFor(carried.index), entry: carried.entry, epoch: nil)
+        ListeningStore.store(songIdFor(carried.index), entry: carried.entry, epoch: epoch)
         Logger.library.notice("CATALOG carried album position to song index \(carried.index) of \(LogId.of(albumId), privacy: .public)")
     }
 

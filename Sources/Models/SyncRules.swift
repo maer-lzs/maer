@@ -142,10 +142,16 @@ nonisolated enum SyncRules {
     /// without one. A server entry without a moment decides nothing here.
     /// `entryIsOurs`: the entry is what this device sent before that stand.
     /// `entrySeen`: the start knew the entry already.
+    /// `serverAtItsEnd`: the entry is finished or stands at the end. For a
+    /// start over the player concluded that is no place to go on to, however
+    /// late the server dates it: this device's own end arrives there after
+    /// the mark it set here.
     static func openStart(standMs: Double?, serverUpdateMs: Double, playedOn: Bool, entryIsOurs: Bool = false,
                           kind: OpenStandKind = .restored, entrySeen: Bool = false,
                           ownTime: Double = 0, serverTime: Double = 0, serverAtItsEnd: Bool = false) -> OpenStart {
-        guard let standMs, serverUpdateMs > 0 else { return .usual }
+        guard let standMs else { return .usual }
+        if kind == .concluded, serverAtItsEnd { return .own }
+        guard serverUpdateMs > 0 else { return .usual }
         if entryIsOurs { return .own }
         let goesOver = switch kind {
         case .chosen, .concluded: true
@@ -245,6 +251,10 @@ nonisolated enum SyncRules {
     /// that still holds it was not moved on by anyone else, so a stand
     /// queued after it goes out also when it lies behind: the person jumped
     /// back without network.
+    ///
+    /// `beforeMove`: queued before its user went on under this address
+    /// (`AddressMoves`). It may be another server, set up from a backup, so
+    /// whatever is younger there wins, over a finished update too.
     static func queuedFate(
         queuedTime: Double,
         queuedIsFinished: Bool,
@@ -253,8 +263,13 @@ nonisolated enum SyncRules {
         serverKnown: Bool = true,
         queuedAtMs: Double? = nil,
         sent: DeviceStand? = nil,
+        beforeMove: Bool = false,
         tolerance: Double = 5
     ) -> QueuedFate {
+        if beforeMove {
+            guard serverKnown else { return .hold }
+            if let server, server.lastUpdate > queuedAtMs ?? 0 { return .drop }
+        }
         if queuedIsFinished { return .send }
         guard serverKnown else { return .hold }
         guard let server else { return .send }

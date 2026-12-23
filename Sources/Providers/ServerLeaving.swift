@@ -10,7 +10,8 @@ import Foundation
 /// purgeable covers of its kind go (`Artwork.forgetServerCovers`), since the
 /// next server of the kind may name another picture alike, and its held
 /// downloads end; a player on one of its titles ends, with the mini bar (the
-/// standby pointer stays), so it writes no snapshot of that title again;
+/// standby pointer stays at a sign out and rests with its user where another
+/// one signs in, `HeldStands.takeLastTitles`), so it writes no snapshot of that title again;
 /// last, its titles leave the widget's rows, and the player's snapshot goes
 /// with its cover when it is one of them. Only the widget's files wait.
 /// `owns` is the family's namespace, `covers`

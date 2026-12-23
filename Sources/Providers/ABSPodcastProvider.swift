@@ -186,18 +186,31 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         return try await Self.fetchEpisodeDetail(itemId: itemId, showId: showId, episodeId: episodeId, client: client)
     }
 
+    func serverMoment(itemId: String) async throws -> Double? {
+        let (showId, episodeId) = Self.split(itemId)
+        guard let episodeId else { throw ItemNotHere.episodeNotOnServer }
+        return try await client.fetchEpisodeProgressMoment(libraryItemId: showId, episodeId: episodeId)
+    }
+
     /// The episode with the stand its server holds. The show's answer names
-    /// none for its episodes, so the progress is read beside it; when that
-    /// read fails the whole answer fails, since a detail without a stand says
-    /// the server knows none.
+    /// none for its episodes, so the progress is read beside it. When that
+    /// read fails the episode still starts, and the detail says that its
+    /// progress is not known (`progressIsUnread`), not that there is none.
     static func fetchEpisodeDetail(itemId: String, showId: String, episodeId: String,
                                    client: APIClient) async throws -> LibraryItemDetail {
         let detail = try await client.fetchItemDetail(itemId: showId)
         guard let episode = detail.media.episodes?.first(where: { $0.id == episodeId }) else {
             throw ItemNotHere.episodeNotOnServer
         }
-        let progress = try await client.fetchPodcastEpisodeProgress()[itemId]
-        return episodeDetail(itemId: itemId, show: detail, episode: episode, progress: progress)
+        do {
+            let progress = try await client.fetchPodcastEpisodeProgress()[itemId]
+            return episodeDetail(itemId: itemId, show: detail, episode: episode, progress: progress)
+        } catch where !error.isCancellation {
+            Logger.library.notice("ABSPOD detail without its progress, that did not read item=\(LogId.of(itemId), privacy: .public): \(FailureReason.of(error), privacy: .public)")
+            var unread = episodeDetail(itemId: itemId, show: detail, episode: episode, progress: nil)
+            unread.progressIsUnread = true
+            return unread
+        }
     }
 
     func coverURL(forItemId itemId: String) -> URL? {
@@ -599,12 +612,26 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         var settled: Set<String> = []
         // All of them are of the one Audiobookshelf account.
         let account = pending.keys.first.flatMap { MusicAccountSwitch.stored(for: $0) }
+        let stamp = AccountStamp.now(.audiobookshelf)
         let turn = serverTurn
+        // Marks that came along to this address: a younger place there wins
+        // (`LeftAccounts.movedMarks`). The place of a mark may be kept under
+        // the id of the feed's episode; without one any place there is younger.
+        func markedAt(_ itemId: String) -> Double {
+            [itemId, absToRSS[itemId]].compactMap { $0.flatMap { ProgressMark.timestamp(ListeningStore.backup($0)) } }.max() ?? 0
+        }
+        let left = LeftAccounts(defaults: AppStorageKeys.store)
+        let fromBefore = left.movedMarks.intersection(pending.keys)
+        let known = fromBefore.isEmpty ? [:] : await freshEpisodeProgress()
         for (itemId, played) in pending {
             // The marks of a server that left go to no other one.
             guard turn == serverTurn else { return }
             // Nor to a sign-in nobody can place yet: it noted them, they wait.
             guard !MusicAccountSwitch.isLeft(account, now: MusicAccountSwitch.stored(for: itemId)) else { return }
+            if fromBefore.contains(itemId) {
+                guard let known else { continue }
+                if let there = known[itemId], there.lastUpdate > markedAt(itemId) { settled.insert(itemId); continue }
+            }
             let (showId, episodeId) = Self.split(itemId)
             guard let episodeId else { settled.insert(itemId); continue }
             let duration = libraryItem(forEpisodeId: itemId)?.media?.duration ?? 0
@@ -623,8 +650,11 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
                 Logger.library.error("ABSPOD played write failed item=\(LogId.of(itemId), privacy: .public) kept=\(ABSPlayedWriteRetry.keeps(status: Self.refusalStatus(error)), privacy: .public): \(FailureReason.of(error), privacy: .public)")
             }
         }
+        // The last request waited too: the queue may be the next person's.
+        guard stamp?.isCurrent() != false else { return }
         pendingPlayedWrites = ABSPlayedWriteRetry.remaining(sent: pending, settled: settled,
                                                             current: pendingPlayedWrites)
+        left.movedMarks.subtract(settled)
         if !settled.isEmpty { await refreshProgress() }
     }
 
@@ -639,6 +669,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     ///   the smaller RSS `<image>` on import.
     func subscribeOnServer(feedURL: String, coverURL: String? = nil,
                            autoDownload: Bool = true) async -> String? {
+        let round = AccountRound(.audiobookshelf)
         do {
             guard let library = try await client.fetchPodcastLibraries().first else {
                 Logger.library.error("ABSPOD new show step=libraries: no podcast library on the server")
@@ -667,6 +698,11 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
 
             let title = Self.sanitizePathComponent(metadata.title ?? "Podcast")
             let path = (folderPath as NSString).appendingPathComponent(title)
+            // The library and its folder are of the account that was asked.
+            guard round.holds else {
+                Logger.library.notice("ABSPOD new show not created: the account was replaced while the feed was read")
+                return ErrorSentence.of(SignInLeft())
+            }
             do {
                 try await client.createPodcast(libraryId: library.id, folderId: folder.id,
                                                path: path, metadata: metadata, autoDownload: autoDownload)
@@ -676,6 +712,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             }
 
             await refresh()
+            guard round.holds else { return nil }
             // Push the high-resolution feed cover (prefer our itunes:image;
             // otherwise the one from the server feed response).
             await pushHighResCover(feedURL: feedURL, cover: coverURL ?? metadata.image)
@@ -818,13 +855,31 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         return cleaned.isEmpty ? "Podcast" : cleaned
     }
 
+    /// A mark that waits for the server, nil once it landed, where its person
+    /// is: in the queue while they are signed in, else with those who left
+    /// (`LeftAccounts.keep`). Signed out the queue is emptied for the next one.
+    /// Without a noted sign-in the turn of the server decides.
+    private func keepMark(_ mark: Bool?, of itemId: String, for account: AccountStamp?, turn: Int) {
+        guard let account else {
+            if turn == serverTurn { pendingPlayedWrites[itemId] = mark }
+            return
+        }
+        // An access that cannot be read now is no sign-out.
+        if account.isCurrent(), client.holdsAccess || client.accessUnknown {
+            pendingPlayedWrites[itemId] = mark
+        } else {
+            LeftAccounts(defaults: AppStorageKeys.store).keep(mark, of: itemId, for: account)
+        }
+    }
+
     /// Mark an episode (un)played on the server and re-pull progress.
     func setPlayed(_ item: LibraryItem, _ played: Bool) async {
         let (showId, episodeId) = Self.split(item.id)
         guard let episodeId else { return }
         LeftAccounts(defaults: AppStorageKeys.store).dropMarks(of: item.id)
         let duration = item.media?.duration ?? 0
-        let turn = serverTurn
+        // Whose mark it is, before the request.
+        let (account, turn) = (AccountStamp.now(.audiobookshelf), serverTurn)
         // The place that waited when the mark was set; one heard while it is
         // on its way is newer and stays. Asked before, not by the moments:
         // a stand's can follow a server's clock that runs ahead.
@@ -836,19 +891,20 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
                 libraryItemId: showId, episodeId: episodeId,
                 currentTime: played ? duration : 0, duration: duration, isFinished: played
             )
-            pendingPlayedWrites[item.id] = nil
+            keepMark(nil, of: item.id, for: account, turn: turn)
             await dropOlderPlace()
         } catch {
-            // A mark that is kept waits in its own queue; the older place
-            // would reach the server before it and look like the later word.
-            if turn == serverTurn, ABSPlayedWriteRetry.keeps(status: Self.refusalStatus(error)) {
+            // Offline or server down: the intent is queued and retried on the
+            // next refresh, and one whose person left waits for them; a
+            // refusal for good is said and not queued. The mark itself stands
+            // on this device either way.
+            let keeps = ABSPlayedWriteRetry.keeps(status: Self.refusalStatus(error))
+            if keeps {
+                keepMark(played, of: item.id, for: account, turn: turn)
+                // The older place would reach the server before the mark that
+                // waits and look like the later word.
                 await dropOlderPlace()
             }
-            // Offline or server down: the intent is queued and retried on the
-            // next refresh; a refusal for good is said and not queued. The
-            // mark itself stands on this device either way.
-            let keeps = ABSPlayedWriteRetry.keeps(status: Self.refusalStatus(error))
-            if keeps, turn == serverTurn { pendingPlayedWrites[item.id] = played }
             Logger.library.error("ABSPOD mark played failed item=\(LogId.of(item.id), privacy: .public) queued=\(keeps, privacy: .public): \(FailureReason.of(error), privacy: .public)")
         }
         await refreshProgress()

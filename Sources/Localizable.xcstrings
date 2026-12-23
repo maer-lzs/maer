@@ -23031,19 +23031,19 @@
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "No se han podido descargar todos los capítulos de este audiolibro. No se ha importado nada."
+            "value" : "No se han podido descargar todos los capítulos de este libro. No se ha importado nada."
           }
         },
         "fr" : {
           "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Les chapitres de ce livre audio n’ont pas tous pu être téléchargés. Rien n’a été importé."
+            "state" : "translated",
+            "value" : "Les chapitres de ce livre n’ont pas tous pu être téléchargés. Rien n’a été importé."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Non è stato possibile scaricare tutti i capitoli di questo audiolibro. Non è stato importato nulla."
+            "value" : "Non è stato possibile scaricare tutti i capitoli di questo libro. Non è stato importato nulla."
           }
         }
       }
@@ -36386,6 +36386,34 @@
         }
       }
     },
+    "The account was changed meanwhile, so the action was cancelled." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Konto wurde inzwischen gewechselt, deshalb wurde der Vorgang abgebrochen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Entretanto se ha cambiado de cuenta, por lo que la acción se ha cancelado."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le compte a changé entre-temps, l’action a donc été annulée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nel frattempo l'account è cambiato, quindi l'operazione è stata annullata."
+          }
+        }
+      }
+    },
     "The action was cancelled." : {
       "localizations" : {
         "de" : {
@@ -39033,7 +39061,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Die Anmeldung konnte nicht aus dem Schlüsselbund entfernt werden."
+            "value" : "Die Zugangsdaten konnten nicht aus dem Schlüsselbund entfernt werden."
           }
         },
         "es" : {

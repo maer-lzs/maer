@@ -221,8 +221,9 @@ final class PlayerCoordinator: ObservableObject {
     /// The standby as it stood before the running open attempt, the
     /// pointer and the title heard last as one pair, kept only until that
     /// attempt is decided; nil while nothing is pending. `owner` counts
-    /// whose choices they were (`UserChoiceCloudSync.ownerTurn`).
-    private var standbyBeforeOpen: (pointer: String?, heardLast: String?, owner: Int)?
+    /// whose choices they were (`UserChoiceCloudSync.ownerTurn`); each title
+    /// names the user of its server.
+    private var standbyBeforeOpen: (pointer: HeldStands.UsersTitle?, heardLast: HeldStands.UsersTitle?, owner: Int)?
     /// The reading of the Musopen catalog begun with a movement.
     private let musopenPrefetch = MusopenPrefetch()
 
@@ -357,6 +358,8 @@ final class PlayerCoordinator: ObservableObject {
         let adopted = note.userInfo?["keys"] as? [String] ?? []
         guard !adopted.isEmpty else { return }
         Task { @MainActor in
+            // The idle bar reads both titles and shows what the player tells.
+            if adopted.contains(AppStorageKeys.heardLastItemId) { self.objectWillChange.send() }
             guard adopted.contains(AppStorageKeys.lastPlayedItemId) else { return }
             await self.refreshStandbyFromTruth()
         }
@@ -730,15 +733,19 @@ final class PlayerCoordinator: ObservableObject {
             // position opens as immediately as before.
             var detail = cached
             var detailIsKept = true
+            // may be nil: a file of this device belongs to no account
+            let account = AccountStamp.now(of: item.id)
             if cached.userMediaProgress == nil,
                itemProvider.capabilities.contains(.progressSync),
                let fresh = await Self.boundedDetail(provider: itemProvider, itemId: item.id) {
                 detail = fresh
                 detailIsKept = false
-                await downloads.updateCachedProgress(
-                    itemId: item.id, progress: fresh.userMediaProgress ?? MediaProgress(
-                        currentTime: 0, duration: nil, progress: nil,
-                        isFinished: nil, lastUpdate: nil))
+                if account?.isCurrent() ?? true {
+                    await downloads.updateCachedProgress(
+                        itemId: item.id, progress: fresh.userMediaProgress ?? MediaProgress(
+                            currentTime: 0, duration: nil, progress: nil,
+                            isFinished: nil, lastUpdate: nil))
+                }
             }
             guard generation == openGeneration else { return }
             await start(detail: detail, item: item, provider: itemProvider,
@@ -795,12 +802,14 @@ final class PlayerCoordinator: ObservableObject {
 
     /// The server answer with a deadline. Same 1.5 s as `playWithServerCheck`,
     /// same reason: an unreachable server must not hold the player hostage.
-    /// nil means "did not answer in time", never "there is no progress".
+    /// nil means "did not answer in time" or "its progress did not read",
+    /// never "there is no progress".
     static func boundedDetail(provider: any AudioProvider, itemId: String, limit: Double = 1.5) async -> LibraryItemDetail? {
         // Not a task group: it would wait for the request it cancelled.
         await SourceBudget.value(default: nil, label: "the detail of a downloaded title", budget: limit) {
             do {
-                return try await provider.fetchItemDetail(itemId: itemId)
+                let detail = try await provider.fetchItemDetail(itemId: itemId)
+                return detail.progressIsUnread ? nil : detail
             } catch {
                 Logger.player.notice("OPEN the server gave no detail, the kept one stands: \(FailureReason.of(error), privacy: .public)")
                 return nil
@@ -820,6 +829,11 @@ final class PlayerCoordinator: ObservableObject {
                        autoplay: Bool, restart: Bool,
                        carriedSleep: TimeInterval?, preservesContext: Bool, generation: Int) async {
         let newViewModel = PlayerViewModel(provider: provider)
+        // The server gave this detail: an old place it does not prove
+        // begins nothing.
+        if !detailIsKept {
+            HeldStands(defaults: AppStorageKeys.store).judgeOld(where: { $0 == item.id }) { _ in detail.userMediaProgress?.currentTime }
+        }
         // A finished title has nothing left to resume. Its saved
         // position is the end. A deliberate play (autoplay) therefore restarts
         // from the beginning via the existing restart mechanic; a silent
@@ -833,7 +847,7 @@ final class PlayerCoordinator: ObservableObject {
                 duration: detail.media.duration ?? 0))
         loadingModel = newViewModel
         await newViewModel.load(item: detail, isOfflineFallback: offlineFallback, detailIsKept: detailIsKept,
-                                restart: effectiveRestart)
+                                restart: effectiveRestart, restartIsConcluded: !restart)
         if loadingModel === newViewModel { loadingModel = nil }
         guard generation == openGeneration else { newViewModel.stop(); return }
         // The one point where the open stands: only here are the lists
@@ -1761,16 +1775,17 @@ final class PlayerCoordinator: ObservableObject {
     /// The standby pointer, kept and sent in one move: a value kept here and
     /// not sent leaves the other devices on the old title, a value sent and
     /// not kept leaves this one. Sent first: the note may hand the choices
-    /// over to a new sync account, which replaces the pointer kept here.
-    /// Answers what the pointer said in between, the one of the account the
-    /// note went to.
+    /// over to a new sync account, which replaces the pointer kept here and
+    /// lays the title heard last to rest with its person.
+    /// Answers what both said in between, those of the account the note went
+    /// to.
     @discardableResult
-    private func setStandbyPointer(_ id: String?) -> String? {
+    private func setStandbyPointer(_ id: String?) -> (pointer: String?, heardLast: String?) {
+        choices().noteScalar(key: lastItemKey, value: id)
+        let before = (pointer: AppStorageKeys.lastPlayedItemIdValue, heardLast: AppStorageKeys.heardLastItemIdValue)
         // A start chooses anew: what ended before is no longer the one
         // heard last.
         AppStorageKeys.heardLastItemIdValue = nil
-        choices().noteScalar(key: lastItemKey, value: id)
-        let before = AppStorageKeys.lastPlayedItemIdValue
         AppStorageKeys.lastPlayedItemIdValue = id
         return before
     }
@@ -1811,10 +1826,11 @@ final class PlayerCoordinator: ObservableObject {
         // the standby of every device would name B.
         // The title heard last goes with it: the start below forgets it,
         // and a failed attempt has to give it back.
-        let heardLast = standbyBeforeOpen?.heardLast ?? AppStorageKeys.heardLastItemIdValue
-        let pointer = setStandbyPointer(item.id)
+        let before = setStandbyPointer(item.id)
         let owner = choices().ownerTurn
-        if standbyBeforeOpen?.owner != owner { standbyBeforeOpen = (pointer, heardLast, owner) }
+        if standbyBeforeOpen?.owner != owner {
+            standbyBeforeOpen = (before.pointer.map(HeldStands.UsersTitle.init), before.heardLast.map(HeldStands.UsersTitle.init), owner)
+        }
     }
 
     /// The open stands: the withdrawal has nothing left to take back.
@@ -1827,16 +1843,33 @@ final class PlayerCoordinator: ObservableObject {
     /// is still the honest standby, it was played. Noted again so the other
     /// devices hear the correction, on the same channel that carried the
     /// claim out. Once another sync account owns the choices, the claim
-    /// left with the account before and nothing of it is noted here.
+    /// left with the account before and nothing of it is noted here, nor is
+    /// the title that person heard last named to the next.
     func withdrawOwnSession() {
         guard let before = standbyBeforeOpen else { return }
         standbyBeforeOpen = nil
         if choices().settledOwnerTurn() == before.owner {
-            setStandbyPointer(before.pointer)
+            // The gesture forgot it: what stands here now came since, with
+            // another user of a server.
+            let since = AppStorageKeys.heardLastItemIdValue
+            setStandbyPointer(before.pointer?.id)
+            // Somebody else may be signed in at the server of a title since:
+            // the other devices hear which one waits, here it waits for its
+            // user.
+            let places = HeldStands(defaults: AppStorageKeys.store)
+            if let title = before.pointer, let user = title.user, title.isHeld {
+                places.keepLastTitles(waiting: title.id, heardLast: nil, for: user)
+                AppStorageKeys.lastPlayedItemIdValue = nil
+            }
+            if let title = before.heardLast, let user = title.user, title.isHeld {
+                places.keepLastTitles(waiting: nil, heardLast: title.id, for: user)
+                AppStorageKeys.heardLastItemIdValue = since
+            } else {
+                AppStorageKeys.heardLastItemIdValue = since ?? before.heardLast?.id
+            }
         } else {
             Logger.player.notice("STANDBY pointer not taken back: another sync account owns the choices")
         }
-        AppStorageKeys.heardLastItemIdValue = before.heardLast
     }
 
     /// A title heard to its end leaves the standby (nothing finished is
@@ -1874,7 +1907,9 @@ final class PlayerCoordinator: ObservableObject {
     /// A server signed out or another one took its place: a player on one
     /// of its titles ends with the mini bar, as when the library view goes,
     /// so it writes no snapshot of that title again. The standby pointer
-    /// stays: a sign out chooses nothing to hear, so nothing travels.
+    /// stays at a sign out, which chooses nothing to hear, so nothing travels;
+    /// where another user signs in it rests with the one who left
+    /// (`HeldStands.takeLastTitles`).
     /// An open of one of its titles still on its way is withdrawn: after
     /// its next await it finds itself overtaken and builds nothing.
     /// `replaced`: another account holds the source now, so the title's stand
@@ -1882,7 +1917,12 @@ final class PlayerCoordinator: ObservableObject {
     func endPlayback(ownedBy owns: (String) -> Bool, replaced: Bool = false) {
         if let opening = openGate.openingItemId, owns(opening) {
             openGate.withdraw()
-            if replaced { loadingModel?.accountReplaced = true }
+            if replaced {
+                loadingModel?.accountReplaced = true
+                // The title never played. What waited before it stands again
+                // and rests with the user who leaves, where it is theirs.
+                withdrawOwnSession()
+            }
             stopOvertakenLoad()
             isLoading = false
             saysWithdrawn(opening)

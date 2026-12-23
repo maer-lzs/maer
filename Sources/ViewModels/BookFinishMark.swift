@@ -11,6 +11,27 @@ import OSLog
 /// `step` (pure); `apply` carries it out and owes the queue and the player
 /// their consequence.
 enum BookFinishMark {
+    /// Whose mark it is: the account signed in at the person's tap. What
+    /// waits after it may outlast that account, and neither the stand on
+    /// this device nor the line of the history lands with the next one.
+    struct Owner {
+        let epoch: Int
+        private let listener: String?
+
+        init(history: ListenHistory = .shared) {
+            epoch = ListeningStore.ownerEpoch()
+            listener = history.identity()
+        }
+
+        /// Whether the stock went to another account since. The first
+        /// sign-in and a sign-out leave it where it is.
+        func isLeft(_ history: ListenHistory) -> Bool {
+            if epoch != ListeningStore.ownerEpoch() { return true }
+            guard let listener, let now = history.identity() else { return false }
+            return now != listener
+        }
+    }
+
     /// What the provider said about the title before the mark is written.
     enum Fetch: Equatable, Sendable {
         case fresh(duration: Double, currentTime: Double)
@@ -88,7 +109,8 @@ enum BookFinishMark {
                       provider: any AudioProvider, coordinator: PlayerCoordinator,
                       libraryViewModel: LibraryViewModel?,
                       history: ListenHistory = .shared, sync: SyncQueue = .shared,
-                      upNext: PlayQueue = .shared) async -> Outcome {
+                      upNext: PlayQueue = .shared, owner tapped: Owner? = nil) async -> Outcome {
+        let owner = tapped ?? Owner(history: history)
         let isCatalog = FreeCatalog.isCatalogId(entry.id)
         // The source says whether it writes a stand at all: a local file's
         // does not, and a mark sent there was gone at the next start.
@@ -108,6 +130,18 @@ enum BookFinishMark {
             }
         }
         let account = MusicAccountSwitch.stored(for: entry.id)
+        // For the queue, which outlives this run.
+        let stamp = sync.stamp(of: entry.id)
+        /// Whether another account took the place of the one at the server.
+        func serverIsLeft() -> Bool {
+            MusicAccountSwitch.isLeft(account, now: MusicAccountSwitch.stored(for: entry.id))
+        }
+        /// The list learns the mark; one that landed after the change is no
+        /// word in the next list.
+        func noteInTheList(_ currentTime: Double, _ duration: Double) {
+            guard !serverIsLeft() else { return }
+            libraryViewModel?.noteLocalProgress(itemId: entry.id, currentTime: currentTime, duration: duration, isFinished: target)
+        }
         var fetch = Fetch.failed
         var reason: String?
         if !keptHere {
@@ -126,7 +160,7 @@ enum BookFinishMark {
         }
         // Another account signed in while the title was asked for: the mark
         // is neither written with its access nor queued under its name.
-        guard !MusicAccountSwitch.isLeft(account, now: MusicAccountSwitch.stored(for: entry.id)) else {
+        guard !serverIsLeft() else {
             Logger.library.notice("BOOK finish mark not written, the account of the title was replaced")
             return Outcome(step: .refuse, reason: ErrorSentence.of(SignInLeft()))
         }
@@ -135,8 +169,13 @@ enum BookFinishMark {
                         knownDuration: duration, knownFraction: progress?.fraction ?? 0)
         switch step {
         case .local(let position, let duration):
+            // The stock would drop it in silence; the person hears it.
+            guard !owner.isLeft(history) else {
+                Logger.library.notice("BOOK finish mark not written, another account is signed in since")
+                return Outcome(step: .refuse, reason: ErrorSentence.of(SignInLeft()))
+            }
             ListeningStore.store(entry.id, entry: ProgressMark.entry(
-                position: position, duration: duration, nowMs: Date().timeIntervalSince1970 * 1000), epoch: nil)
+                position: position, duration: duration, nowMs: Date().timeIntervalSince1970 * 1000), epoch: owner.epoch)
         case .send(let currentTime, let duration):
             // What waited before this mark is what the mark supersedes.
             let queuedBefore = sync.pendingUpdate(itemId: entry.id)
@@ -152,26 +191,29 @@ enum BookFinishMark {
                     return Outcome(step: .refuse, reason: ErrorSentence.of(error))
                 }
                 guard await sync.enqueue(itemId: entry.id, currentTime: currentTime,
-                                         duration: duration, isFinished: target, after: error) else {
+                                         duration: duration, isFinished: target, account: stamp, after: error) else {
                     return Outcome(step: .refuse, reason: ErrorSentence.of(error))
                 }
             }
-            libraryViewModel?.noteLocalProgress(itemId: entry.id, currentTime: currentTime,
-                                                duration: duration, isFinished: target)
+            noteInTheList(currentTime, duration)
         case .queue(let currentTime, let duration):
             await sync.enqueue(itemId: entry.id, currentTime: currentTime,
-                               duration: duration, isFinished: target, account: nil)
-            libraryViewModel?.noteLocalProgress(itemId: entry.id, currentTime: currentTime,
-                                                duration: duration, isFinished: target)
+                               duration: duration, isFinished: target, account: stamp)
+            noteInTheList(currentTime, duration)
         case .refuse:
             return Outcome(step: step, reason: reason)
         }
-        // Out of Up Next only once the mark is written or queued.
-        if target { upNext.markedPlayed(entry.id) }
+        // Out of Up Next only once the mark is written or queued, and not
+        // for a person who signed in meanwhile.
+        if target, !serverIsLeft() { upNext.markedPlayed(entry.id) }
         // The listening history the same way: finished comes in, taken
         // back leaves the page until a newer hearing.
-        history.noteFinished(target, id: entry.id, title: entry.item.media?.metadata?.title ?? "",
-                             subtitle: entry.item.media?.metadata?.authorName ?? "")
+        if owner.isLeft(history) {
+            Logger.library.notice("BOOK finish mark not in the history: another account is signed in since")
+        } else {
+            history.noteFinished(target, id: entry.id, title: entry.item.media?.metadata?.title ?? "",
+                                 subtitle: entry.item.media?.metadata?.authorName ?? "")
+        }
         // The list shows the mark at once, from what it already holds and
         // without the network: a catalogue mark is read from the device, a
         // server mark was just noted. The server's own answer follows when

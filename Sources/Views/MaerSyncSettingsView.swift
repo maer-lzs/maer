@@ -69,6 +69,7 @@ struct MaerSyncSettingsView: View {
     /// sign-in.
     @State private var heldKey: ServiceKeyPin.PinRead = .none
     @State private var keyChange: KeyChange?
+    @State private var headers = CustomHeadersDraft()
 
     /// The event belongs to the address it came from: typing another
     /// address must not leave one service's key change standing under
@@ -125,7 +126,7 @@ struct MaerSyncSettingsView: View {
                 Text("Example: https://sync.example.com. Signing in trades the password for a token this device keeps in the keychain; the password itself is not kept.")
             }
 
-            CustomHeadersSection(address: serverURL, saved: { AppStorageKeys.maerSyncURLValue }, idPrefix: "maer-sync")
+            CustomHeadersSection(address: serverURL, saved: { AppStorageKeys.maerSyncURLValue }, idPrefix: "maer-sync", draft: $headers)
 
             Section {
                 if signedIn {
@@ -224,14 +225,14 @@ struct MaerSyncSettingsView: View {
                 }
 
                 Button {
-                    test()
+                    headers.trying(at: serverURL) { test() }
                 } label: {
                     Label("Test connection", systemImage: "bolt.horizontal")
                 }
                 .disabled(isWorking || SourcePageWrite.typed(serverURL).isEmpty)
 
                 Button {
-                    signIn()
+                    headers.trying(at: serverURL) { signIn() }
                 } label: {
                     Label("Sign in", systemImage: "person.badge.key")
                 }
@@ -345,7 +346,7 @@ struct MaerSyncSettingsView: View {
             CredentialField.secret("New password", text: $newPassword, id: "maer-sync-new-password", new: true)
             CredentialField.secret("Repeat new password", text: $repeatedPassword, id: "maer-sync-repeat-password", new: true)
             Button {
-                changePassword()
+                headers.trying(at: serverURL) { changePassword() }
             } label: {
                 Label("Set new password", systemImage: "key.horizontal.fill")
             }
@@ -424,7 +425,7 @@ struct MaerSyncSettingsView: View {
                 .accessibilityIdentifier("maer-sync-key-accept")
             } else {
                 Button {
-                    signIn(acceptingKey: change.offered)
+                    headers.trying(at: serverURL) { signIn(acceptingKey: change.offered) }
                 } label: {
                     Label("Accept the new key and sign in", systemImage: "key.viewfinder")
                 }
@@ -446,7 +447,8 @@ struct MaerSyncSettingsView: View {
     private func test() {
         isWorking = true
         Task {
-            defer { isWorking = false }
+            // A test signs nobody in: its headers are kept by the sign-in.
+            defer { isWorking = false; ServerHeaders.finishAttempt(signedIn: false) }
             // A press gets the answer of now, even during the rest after a
             // refused connection.
             switch await LookupOccasion.deliberate({ await MaerSyncSignIn.test(address: serverURL) }) {
@@ -476,7 +478,7 @@ struct MaerSyncSettingsView: View {
         isWorking = true
         let asked = serverURL
         Task {
-            defer { isWorking = false }
+            defer { isWorking = false; ServerHeaders.finishAttempt(signedIn: false) }
             show(await LookupOccasion.deliberate {
                 await MaerSyncSignIn.perform(address: asked, owner: owner, password: secret,
                                              acceptingKey: acceptingKey)
@@ -491,7 +493,7 @@ struct MaerSyncSettingsView: View {
         isWorking = true
         let asked = serverURL
         Task {
-            defer { isWorking = false }
+            defer { isWorking = false; ServerHeaders.finishAttempt(signedIn: false) }
             // A press gets the answer of now, like the test and the sign-in,
             // even during the rest after a refused connection.
             show(await LookupOccasion.deliberate {
@@ -517,6 +519,7 @@ struct MaerSyncSettingsView: View {
                 setStatus(MaerSyncSignIn.notStoredSentence ?? ErrorSentence.notStored(status: nil), isError: true)
                 return
             }
+            ServerHeaders.finishAttempt(signedIn: true)
             serverURL = access.baseURL.absoluteString
             owner = account
             secret = ""

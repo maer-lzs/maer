@@ -27,7 +27,7 @@ extension PlayerViewModel {
     /// itself (`WidgetSnapshot.steps`); the tick renews them after
     /// `widgetMinutesAhead` less the margin of `needsRenewal`.
     func updateWidgetSnapshot() {
-        guard let item else { return }
+        guard let item, !awaitsPlace else { return }
         let now = Date().timeIntervalSince1970
         // A live station's duration grows with its position, so it is
         // written as live and never by its length.

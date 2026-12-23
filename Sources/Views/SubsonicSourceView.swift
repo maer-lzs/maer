@@ -51,6 +51,7 @@ struct SubsonicSourceView: View {
     /// action it holds until „Sign In Anyway“.
     @State private var askingCleartext = false
     @State private var cleartextSignIn: (() -> Void)?
+    @State private var headers = CustomHeadersDraft()
 
     private func signInAsking(_ action: @escaping () -> Void) {
         guard CleartextAddress.asksBeforeSignIn(serverURL) else { return action() }
@@ -119,7 +120,7 @@ struct SubsonicSourceView: View {
                 }
             }
 
-            CustomHeadersSection(address: serverURL, saved: { AppStorageKeys.subsonicServerURLValue }, idPrefix: "subsonic")
+            CustomHeadersSection(address: serverURL, saved: { AppStorageKeys.subsonicServerURLValue }, idPrefix: "subsonic", draft: $headers)
 
             Section {
                 // What can do several things may do them AT ONCE. One server,
@@ -184,7 +185,7 @@ struct SubsonicSourceView: View {
             // Settings (provider-wide, not source access). See musicSection.
             Section {
                 Button {
-                    signInAsking { testConnection() }
+                    signInAsking { headers.trying(at: serverURL) { testConnection() } }
                 } label: {
                     Label(LocalizedStringKey(SourcePageWrite.buttonTitle(draft: hasDraft)), systemImage: "bolt.horizontal")
                 }

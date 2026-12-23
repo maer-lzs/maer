@@ -30,6 +30,7 @@ struct JellyfinSourceView: View {
     /// action it holds until „Sign In Anyway“.
     @State private var askingCleartext = false
     @State private var cleartextSignIn: (() -> Void)?
+    @State private var headers = CustomHeadersDraft()
 
     private func signInAsking(_ action: @escaping () -> Void) {
         guard CleartextAddress.asksBeforeSignIn(serverURL) else { return action() }
@@ -77,7 +78,7 @@ struct JellyfinSourceView: View {
                         Button("Cancel", role: .cancel) { quickConnectTask?.cancel() }
                     } else {
                         Button {
-                            signInAsking { startQuickConnect() }
+                            signInAsking { headers.trying(at: serverURL) { startQuickConnect() } }
                         } label: {
                             Label("Sign in with Quick Connect", systemImage: "qrcode")
                         }
@@ -89,7 +90,7 @@ struct JellyfinSourceView: View {
                 }
             }
 
-            CustomHeadersSection(address: serverURL, saved: { AppStorageKeys.jellyfinServerURLValue }, idPrefix: "jellyfin")
+            CustomHeadersSection(address: serverURL, saved: { AppStorageKeys.jellyfinServerURLValue }, idPrefix: "jellyfin", draft: $headers)
 
             Section {
                 AppSwitch("Use as music source", isOn: $enabled)
@@ -102,7 +103,7 @@ struct JellyfinSourceView: View {
 
             Section {
                 Button {
-                    signInAsking { testConnection() }
+                    signInAsking { headers.trying(at: serverURL) { testConnection() } }
                 } label: {
                     Label(LocalizedStringKey(SourcePageWrite.buttonTitle(draft: hasDraft)), systemImage: "bolt.horizontal")
                 }
@@ -288,7 +289,12 @@ struct JellyfinSourceView: View {
         guard let client = JellyfinProvider.quickConnectClient(address: address) else { return }
         statusMessage = nil
         quickConnectTask = Task {
-            defer { quickConnectCode = nil; quickConnectTask = nil }
+            defer {
+                quickConnectCode = nil
+                quickConnectTask = nil
+                // Refused or cancelled, nothing of its headers stays.
+                ServerHeaders.finishAttempt(signedIn: false)
+            }
             let start: (secret: Secret, code: String)
             do {
                 start = try await client.quickConnectStart()
@@ -306,6 +312,7 @@ struct JellyfinSourceView: View {
                 },
                 wait: { try await JellyfinQuickConnect.waitBetweenLooks() })
             if outcome == .signedIn {
+                ServerHeaders.finishAttempt(signedIn: true)
                 // Signed in at the typed address: no draft is left.
                 SourceDraft.clear(service: Self.draftService)
                 username = AppStorageKeys.jellyfinUsernameValue

@@ -462,6 +462,7 @@ struct PodcastSourceView: View {
     /// action it holds until „Sign In Anyway“.
     @State private var askingCleartext = false
     @State private var cleartextSignIn: (() -> Void)?
+    @State private var headers = CustomHeadersDraft()
 
     private func signInAsking(_ action: @escaping () -> Void) {
         guard CleartextAddress.asksBeforeSignIn(pinchflatURL) else { return action() }
@@ -528,7 +529,7 @@ struct PodcastSourceView: View {
                     .foregroundStyle(.secondary)
                 }
                 Button {
-                    signInAsking { Task { await connectPinchflat() } }
+                    signInAsking { headers.trying(at: pinchflatURL) { Task { await connectPinchflat() } } }
                 } label: {
                     if pinchflatBusy { ProgressView() } else { Text("Connect") }
                 }
@@ -579,7 +580,7 @@ struct PodcastSourceView: View {
             originAnswer = nil
         }
         if showPinchflat {
-            CustomHeadersSection(address: pinchflatURL, saved: { PinchflatClient.serverURL?.absoluteString ?? "" }, idPrefix: "pinchflat")
+            CustomHeadersSection(address: pinchflatURL, saved: { PinchflatClient.serverURL?.absoluteString ?? "" }, idPrefix: "pinchflat", draft: $headers)
         }
     }
 
@@ -626,7 +627,11 @@ struct PodcastSourceView: View {
 
     private func connectPinchflat(reconnect: Bool = false) async {
         pinchflatBusy = true
-        defer { pinchflatBusy = false }
+        defer {
+            pinchflatBusy = false
+            // Refused, nothing of its headers stays.
+            ServerHeaders.finishAttempt(signedIn: false)
+        }
         pinchflatStatus = nil
         if !reconnect {
             // Normalize (scheme-less input is the common case) and show
@@ -655,6 +660,7 @@ struct PodcastSourceView: View {
                     ?? ErrorSentence.notStored(status: nil)
                 return
             }
+            ServerHeaders.finishAttempt(signedIn: true)
             pinchflatToken = ""
             pinchflatPassword = ""
         }

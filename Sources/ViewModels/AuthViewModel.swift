@@ -446,12 +446,12 @@ final class AuthViewModel: ObservableObject {
             case .unreadable, .undecodable: formerAccess = true
             case .missing: formerAccess = false
             }
-            let answer = await Self.userId(of: trial, side: "new", token: token)
+            let (answer, byServer) = await Self.userId(of: trial, side: "new", token: token)
             var former = ServerAddressSwitch.Person(id: AppStorageKeys.string(AppStorageKeys.absSignedInUser) ?? "",
                                                     name: AppStorageKeys.string(AppStorageKeys.absSignedInName) ?? "")
             if former.id.isEmpty, formerAccess, !serverSwitched,
                // An access that has ended still says to whom it was given.
-               case .id(let stored) = await Self.userId(of: apiClient, side: "stored", token: formerToken) {
+               case .id(let stored) = await Self.userId(of: apiClient, side: "stored", token: formerToken).answer {
                 former.id = stored
             }
             // Before another server nothing is asked there any more: the
@@ -484,14 +484,36 @@ final class AuthViewModel: ObservableObject {
             let another = switched || (open && queue.leftAccounts.persons(at: formerAddress).contains {
                 ServerAddressSwitch.verdict(former: $0, answer: answer, name: name) == .another
             })
+            // The same user under a new address: both servers named the same
+            // id after their sign-in, and it is one made by chance. For
+            // everything here it is another server, only what waits goes on.
+            // The note of an older build may be left over from a sign-in
+            // before; an access that names somebody else says so.
+            let accessNames = formerToken.map { SignInTokens.person(in: $0).id } ?? ""
+            let leftAddress: String? = if !open, byServer, let userId, let formerServer, former.id == userId,
+                accessNames.isEmpty || accessNames == userId,
+                AppStorageKeys.string(AppStorageKeys.absUserByServer) == userId, ServerAddressSwitch.isRandomId(userId),
+                ServerAddressSwitch.isSwitch(from: formerServer, to: url.absoluteString) { formerServer } else { nil }
             // Whose the waiting stands are is noted in the same step where a
             // later answer decides, or a later sign-in back at that server;
             // taken back when this sign-in does not hold. Also a person nobody
             // can name: without a note theirs would go to the next one there.
-            let noted = verdict == .unknown || serverSwitched ? formerServer : nil
+            // And one who is known: what waits of theirs waits for them.
+            let noted = verdict == .same ? nil : formerServer
             func noteOpen(_ open: Bool) { AppStorageKeys.set(open ? true : nil, for: AppStorageKeys.absUserUnanswered) }
+            let leftServer = formerServer ?? formerAddress
+            let leaving = AccountStamp(service: .audiobookshelf, server: leftServer, user: former.id,
+                                       change: AppStorageKeys.absAccountChanges(at: leftServer), name: former.name)
+            if verdict != .same {
+                // What an older build left without a name is still theirs,
+                // before the next one's name could come over it.
+                queue.nameOwn(as: leaving)
+                BookmarkQueue.shared.nameOwn()
+            }
             if let noted {
-                queue.leftAccounts.note(former, server: noted, change: AppStorageKeys.absAccountChanges(at: noted), takesMarks: !serverSwitched)
+                queue.leftAccounts.note(former, server: noted, change: AppStorageKeys.absAccountChanges(at: noted),
+                                        takesMarks: true, latest: queue.latestStand(at: noted),
+                                        answered: switched && !serverSwitched)
             }
             if answer == .notRead, verdict != .same { noteOpen(true) }
             var holds = false
@@ -582,11 +604,31 @@ final class AuthViewModel: ObservableObject {
             // Another server's answer says nothing about them.
             if serverSwitched { openTurns = [] }
             joinTurns(answer: answer, name: name)
+            // The positions kept on the device name no account: at every
+            // change of the server, and while it is not known that the same
+            // person signed in, those of the one before wait for them
+            // (`HeldStands`). Another address may be the same server, whose
+            // books carry the same ids. A player of another person ends
+            // first, so the place of its stop goes along; one that plays on
+            // is noted. The same user under a new address gets them back
+            // below.
+            let places = HeldStands(defaults: AppStorageKeys.store)
+            if another { ServerLeaving.endPlayer(ItemNamespace.isAudiobookshelf, replaced: true, player: nil) }
+            if verdict != .same {
+                let player = AppSession.shared.playerCoordinator
+                // may be nil: nothing is in the player
+                let playing = player.activeItem?.id ?? player.viewModel?.item?.id
+                if serverSwitched { places.layOldOfOtherServers(than: leftServer, owner: HeldStands.ownerOfBooks()) }
+                places.takeLastTitles(from: leaving, playing: playing)
+                places.take(from: leaving, playing: playing)
+            }
             // Kept across starts too: a bookmark queued at a server that
             // names no user knows its account by this count. An arrival from
             // another server counts as well: who was here before is unknown.
             if verdict != .same { AppStorageKeys.noteABSAccountChange(at: url.absoluteString) }
-            // The shared client takes the server only now that it answered.
+            // The shared client takes the server only now that it answered,
+            // and its headers of this sign-in are laid down before it asks.
+            ServerHeaders.finishAttempt(signedIn: true)
             apiClient.updateBaseURL(url)
             apiClient.updateToken(token)
             // The renewal token comes with an expiring access and replaces
@@ -598,10 +640,21 @@ final class AuthViewModel: ObservableObject {
             // A WORKING address goes into the known-server register.
             // Only on success, never credentials, never logged.
             KnownServers.remember(url.absoluteString, service: .audiobookshelf)
-            AppStorageKeys.noteABSSignIn(url.absoluteString, nowMs: Date().timeIntervalSince1970 * 1000)
-            noteUser(userId, name: signedName, former: former, verdict: verdict)
+            let nowMs = Date().timeIntervalSince1970 * 1000
+            if let leftAddress, let userId {
+                queue.leftAccounts.queuedMarksMove()
+                AddressMoves(defaults: AppStorageKeys.store).note(from: leftAddress, to: url.absoluteString, user: userId,
+                                                                  atMs: max(nowMs, queue.latestStand(at: leftAddress)))
+                Logger.library.notice("AUTH the same user under a new address: what waits goes on there")
+            }
+            AppStorageKeys.noteABSSignIn(url.absoluteString, nowMs: nowMs)
+            noteUser(userId, byServer: byServer, name: signedName, former: former, verdict: verdict)
+            // Before one made here from now on, or the older one came later.
+            if leftAddress != nil { queue.leftAccounts.settleMarks() }
             // Only what waits for the answer needs the question again.
             noteOpen(answer == .notRead && (open || verdict != .same))
+            places.settleLastTitles()
+            places.settle()
             apiToken = ""
             password = ""
             isLoggedIn = true
@@ -620,15 +673,24 @@ final class AuthViewModel: ObservableObject {
             // so a pass for the new server writes after them; a sign-in
             // again to the same server keeps them, and so does one where
             // nobody can tell the two apart: only another person's go.
-            if another { await leaveFormerAccount(keepsMarks: !switched) }
+            if another { await leaveFormerAccount(keepsMarks: !switched || leftAddress != nil) }
             // The stands the user before queued at this server stay theirs;
             // another server keeps its own waiting under its name.
             if switched, !serverSwitched {
                 await queue.forgetPending(onServer: formerAddress)
                 queue.release(server: formerAddress)
             }
-            // The same server under its other scheme: its stands follow.
-            if !serverSwitched { await queue.normalizeServers() }
+            // The places the server named with a download are of the person
+            // before too; an offline start would begin at them.
+            // The copies of the server's bookmarks are asked for anew. The
+            // same user under a new address keeps both.
+            if verdict != .same, leftAddress == nil {
+                BookmarkQueue.shared.forgetLists(of: ItemNamespace.isAudiobookshelf)
+                await DownloadManager.shared.forgetPlaces(of: ItemNamespace.isAudiobookshelf)
+            }
+            // The same server under its other scheme, or the same user under
+            // a new address: their stands follow.
+            if !serverSwitched || leftAddress != nil { await queue.normalizeServers() }
             // The book tab appears live once the source exists.
             sourcesChanged()
         } catch {
@@ -639,13 +701,21 @@ final class AuthViewModel: ObservableObject {
 
     /// Notes who is signed in now. Without an id the one from before stays
     /// for the same person only, and so does the name.
-    private func noteUser(_ id: String?, name: String, former: ServerAddressSwitch.Person, verdict: ServerAddressSwitch.Verdict) {
+    /// `byServer`: the server named the id, it was not read out of the access.
+    private func noteUser(_ id: String?, byServer: Bool, name: String, former: ServerAddressSwitch.Person, verdict: ServerAddressSwitch.Verdict) {
         func kept(_ now: String?, _ before: String) -> String? {
             if let now, !now.isEmpty { return now }
             return verdict == .same && !before.isEmpty ? before : nil
         }
-        AppStorageKeys.set(kept(id, former.id), for: AppStorageKeys.absSignedInUser)
+        let noted = kept(id, former.id)
+        AppStorageKeys.set(noted, for: AppStorageKeys.absSignedInUser)
         AppStorageKeys.set(kept(name, former.name), for: AppStorageKeys.absSignedInName)
+        // The same person keeps an id the server named before. Never left
+        // missing beside an id: the next start would take that for the
+        // server's word (`HeldStands.reviewOld`).
+        if byServer || verdict != .same || AppStorageKeys.string(AppStorageKeys.absUserByServer) != noted {
+            AppStorageKeys.set(byServer ? id : "", for: AppStorageKeys.absUserByServer)
+        }
     }
 
     /// Another account holds the server now. `keepsMarks` where the marks
@@ -672,27 +742,41 @@ final class AuthViewModel: ObservableObject {
     /// another one the switch is made up for. No answer changes nothing.
     func learnUser() async {
         func isOpen() -> Bool { AppStorageKeys.bool(AppStorageKeys.absUserUnanswered) }
-        let missing = !userLearned && (AppStorageKeys.string(AppStorageKeys.absSignedInUser) ?? "").isEmpty
+        let noted = AppStorageKeys.string(AppStorageKeys.absSignedInUser) ?? ""
+        // One made by chance counts under a new address only once the server
+        // itself named it, so a sign-in from before that note asks once too.
+        let missing = !userLearned && (noted.isEmpty
+            || (ServerAddressSwitch.isRandomId(noted) && AppStorageKeys.string(AppStorageKeys.absUserByServer) != noted))
         guard isOpen() || missing, let token = apiClient.token, !token.isEmpty, !asksForUser else { return }
         asksForUser = true
         defer { asksForUser = false }
         let asked = signIns
-        let answer = await Self.userId(of: apiClient, side: "signed in", token: token)
+        let (answer, byServer) = await Self.userId(of: apiClient, side: "signed in", token: token)
         guard answer != .notRead, asked == signIns else { return }
         userLearned = true
         let userId: String? = if case .id(let id) = answer { id } else { nil }
         guard isOpen() else {
-            if let userId { AppStorageKeys.set(userId, for: AppStorageKeys.absSignedInUser) }
+            if let userId, noted.isEmpty { AppStorageKeys.set(userId, for: AppStorageKeys.absSignedInUser) }
+            AppStorageKeys.set(byServer ? userId : "", for: AppStorageKeys.absUserByServer)
+            // Also where the server names nobody: that is an answer.
+            if noted.isEmpty { syncQueue.nameOwn(as: AccountStamp.now(.audiobookshelf)) }
+            HeldStands(defaults: AppStorageKeys.store).settleLastTitles()
+            HeldStands(defaults: AppStorageKeys.store).settle()
             return
         }
         let name = AppStorageKeys.string(AppStorageKeys.absSignedInName) ?? ""
         let left = syncQueue.leftAccounts.persons(at: serverAddress)
         let verdicts = left.map { ServerAddressSwitch.verdict(former: $0, answer: answer, name: name) }
-        noteUser(userId, name: name, former: left.last ?? .init(), verdict: verdicts.last ?? .same)
+        noteUser(userId, byServer: byServer, name: name, former: left.last ?? .init(), verdict: verdicts.last ?? .same)
         AppStorageKeys.set(nil, for: AppStorageKeys.absUserUnanswered)
         joinTurns(answer: answer, name: name)
         let another = verdicts.contains(.another)
         Logger.library.notice("AUTH the question who signed in is answered switched=\(another, privacy: .public)")
+        // The player of another person ends before its title leaves the
+        // stock, or it would write its place into it again.
+        if another { ServerLeaving.endPlayer(ItemNamespace.isAudiobookshelf, replaced: true, player: nil) }
+        HeldStands(defaults: AppStorageKeys.store).settleLastTitles()
+        HeldStands(defaults: AppStorageKeys.store).settle()
         // What nobody can tell apart stays and waits, only another person's goes.
         guard another else { return }
         syncQueue.leftAccounts.settleMarks()
@@ -797,7 +881,8 @@ final class AuthViewModel: ObservableObject {
         let person = ServerAddressSwitch.Person(id: AppStorageKeys.string(AppStorageKeys.absSignedInUser) ?? "",
                                                 name: AppStorageKeys.string(AppStorageKeys.absSignedInName) ?? "")
         if person.isKnown, let server = AppStorageKeys.string(AppStorageKeys.absSignedInServer) {
-            syncQueue.leftAccounts.note(person, server: server, change: AppStorageKeys.absAccountChanges(at: server), takesMarks: true)
+            syncQueue.leftAccounts.note(person, server: server, change: AppStorageKeys.absAccountChanges(at: server), takesMarks: true,
+                                        latest: syncQueue.latestStand(at: server))
         }
         signOut()
     }
@@ -836,17 +921,19 @@ final class AuthViewModel: ObservableObject {
     /// The user's id as the server names it (`api/me`): an answer without
     /// one and an ask that failed are two answers, each with a log line.
     /// Where the ask fails, the access itself may name it (`token`).
-    static func userId(of client: APIClient, side: String, token: Secret?) async -> ServerAddressSwitch.UserAnswer {
+    /// `byServer` tells which of the two named an id.
+    static func userId(of client: APIClient, side: String,
+                       token: Secret?) async -> (answer: ServerAddressSwitch.UserAnswer, byServer: Bool) {
         do {
             guard let id = try await client.fetchUserId(), !id.isEmpty else {
                 Logger.library.notice("AUTH user id unknown side=\(side, privacy: .public): the answer carries none")
-                return .carriesNone
+                return (.carriesNone, false)
             }
-            return .id(id)
+            return (.id(id), true)
         } catch {
             Logger.library.error("AUTH user id not read side=\(side, privacy: .public) reason=\(FailureReason.of(error), privacy: .public): the access is read for it")
             let id = token.map { SignInTokens.person(in: $0).id } ?? ""
-            return id.isEmpty ? .notRead : .id(id)
+            return (id.isEmpty ? .notRead : .id(id), false)
         }
     }
 

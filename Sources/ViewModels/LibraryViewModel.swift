@@ -903,12 +903,16 @@ final class LibraryViewModel: ObservableObject {
                 // Don't race the startup download scan. Playability/dimming of
                 // the offline view depends on a complete downloaded set.
                 await DownloadManager.shared.ensureScanned()
+                // The server may have left during the waits: its books are
+                // not the ones of whoever is here now.
+                guard turn == serverTurn else { return isLoadingMore = false }
                 isShowingOfflineCache = true
                 // Offline shows the WHOLE library (last
                 // cached state) + banner; titles that aren't downloaded are
                 // dimmed reactively in the cells instead of being filtered out.
                 await rebuild(items: cache.items, progress: cache.progress)
             } else if let cache = await loadDiskCache() {
+                guard turn == serverTurn else { return isLoadingMore = false }
                 // Another error, but a cache exists: keep showing the last known
                 // state silently, without a misleading offline hint. Including
                 // clearing a leftover hint from an earlier offline load.
@@ -1588,6 +1592,7 @@ final class LibraryViewModel: ObservableObject {
     /// starts moves with the server's answers alone, never with a rebuild
     /// from the cache, from known progress or without a source.
     func noteServerAnswer(_ progress: [String: BookProgress]) {
+        HeldStands(defaults: AppStorageKeys.store).judgeOld(answer: progress)
         let finished = heldUnfinished?.adopt(before: answeredProgress, after: progress)
             ?? HeardElsewhere.newlyFinished(before: answeredProgress, after: progress)
         answeredProgress = progress

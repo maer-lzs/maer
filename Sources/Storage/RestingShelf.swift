@@ -195,6 +195,14 @@ nonisolated struct RestingShelf: Sendable {
         return own == holder
     }
 
+    /// Whether another account holds `other` than the one `family` follows,
+    /// as `follows` asks it, but naming nobody: a family that follows no one
+    /// yet stays free to.
+    func isLeft(_ family: String, byHolderOf other: String) throws -> Bool {
+        guard let holder = try holding(of: other)?.owner, let own = try holding(of: family)?.owner else { return false }
+        return own != holder
+    }
+
     /// `family` follows the holder of `other` from now on: the person chose
     /// to go on with the account that holds it. No holder of `other` leaves
     /// `family` as it is.

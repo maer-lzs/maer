@@ -85,15 +85,13 @@ final class GPodderSync {
         StoredReport.forget()
     }
 
-    /// Counts the changes of the account this device runs gpodder for. A
-    /// round that started before one writes nothing after it: the state of
-    /// the rounds is the next account's then.
-    private(set) static var accountTurn = 0
-
-    /// Throws once the account a round runs for was left.
-    private static func holds(_ turn: Int) throws {
-        guard turn == accountTurn else { throw SignInLeft() }
-    }
+    /// Counts the changes of the account this device runs gpodder for, and
+    /// of the account whose subscriptions stand here: the sign-in at gpodder
+    /// is the device's and stays, the subscriptions are the next account's.
+    /// A round takes it once, at its start, and asks it before each feed; a
+    /// round that started before a change writes nothing after it.
+    static var accountTurn: Int { signInTurn + PodcastSubscriptions.shared.stockTurn }
+    private static var signInTurn = 0
 
     /// The server of a stored gpodder address, or nil when none can be read:
     /// the one reading of the forms, without a scheme as https.
@@ -158,6 +156,9 @@ final class GPodderSync {
         /// The feeds the server holds and this device holds back: out of
         /// the comparison, their place in the synced state kept.
         var unseenOnServer: Set<String> = []
+        /// The accounts the page compares: a decision made on it is theirs,
+        /// also when the page stands open across a change.
+        var round = AccountRound(.gpodder)
     }
 
     /// The addresses to take from the server for these feeds: each in every
@@ -173,13 +174,15 @@ final class GPodderSync {
     /// (server without a devices endpoint) never blocks the sync. Logged,
     /// not silent; success is remembered per deviceId so existing
     /// users keep their id (never re-rolled) and the call stays one-shot.
-    static func ensureDeviceRegistered(_ client: GPodderClient, config: GPodderConfig) async {
+    /// `round`: the accounts `client` signed in for; once they were left,
+    /// nothing is registered or remembered.
+    static func ensureDeviceRegistered(_ client: GPodderClient, config: GPodderConfig, round: AccountRound) async {
         let key = AppStorageKeys.gpodderDeviceRegisteredFor
         guard AppStorageKeys.string(key) != config.deviceId else { return }
-        let turn = accountTurn
         do {
+            try round.check()
             try await client.registerDevice(caption: Self.deviceCaption())
-            try holds(turn)
+            try round.check()
             AppStorageKeys.set(config.deviceId, for: key)
             Logger.gpodder.notice("gpodder device registered (id kept)")
         } catch {
@@ -218,12 +221,13 @@ final class GPodderSync {
     /// with the cause when it cannot.
     func conflictLoad() async -> ConflictLoad {
         guard let config else { return .notConfigured }
-        let turn = Self.accountTurn
+        let turn = Self.accountTurn, round = AccountRound(.gpodder)
         defer { Self.forgetLateCookies(of: config, begunIn: turn) }
         let client = GPodderClient(config: config)
         do {
             try await client.login()
             let serverURLs = try await client.subscriptions()
+            try round.check()
             let visible = GPodderVisibleSubscriptions.current()
             let localRaw = visible.byNorm
             return .ready(Self.conflictSnapshot(serverURLs: serverURLs, localRaw: localRaw, local: visible,
@@ -305,15 +309,15 @@ final class GPodderSync {
                                  rest: GPodderRest = GPodderSync.rest(on: MaerDatabase.restingShelf),
                                  upload: (_ add: [String], _ remove: [String]) async throws -> Void) async -> String? {
         if let sentence = rest.sentence { return sentence }
+        do { try snapshot.round.check() } catch { return ErrorSentence.of(error) }
         let subs = PodcastSubscriptions.shared
         // Server side (one request): push kept local-only, remove dropped server-only.
         let add = actions.addToServer.compactMap { snapshot.localRaw[$0] }
         let remove = Self.spellings(of: actions.removeFromServer, in: snapshot.serverSpellings, known: snapshot.serverRaw)
-        let turn = Self.accountTurn
         if !add.isEmpty || !remove.isEmpty {
             do {
                 try await upload(add, remove)
-                try Self.holds(turn)
+                try snapshot.round.check()
             } catch { return ErrorSentence.of(error) }
         }
         // Sent: kept, an unsubscribe from before would take the feed once
@@ -343,7 +347,7 @@ final class GPodderSync {
             }
             // Another account took the place meanwhile: the rest of the
             // feeds is not its own, and its state is not this one's.
-            do { try Self.holds(turn) } catch { return ErrorSentence.of(error) }
+            do { try snapshot.round.check() } catch { return ErrorSentence.of(error) }
         }
         // Audiobookshelf could not be read: those shows were not added here,
         // and the person hears it through the one notice the badge uses.
@@ -427,7 +431,10 @@ final class GPodderSync {
     /// would take the feeds of the account before from its server into the
     /// new account's subscriptions, so it rests while another account holds
     /// them than the one it ran for (`RestingShelf.follows`), until the
-    /// person goes on with this account or disconnects gpodder. A shelf that
+    /// person goes on with this account or disconnects gpodder. It rests as
+    /// well while a hand-over is held, of the subscriptions or of the
+    /// stands: the round would carry the stock of one account to the other's
+    /// server. `account` is the one signed in now. A shelf that
     /// cannot be read rests it too. The player asks on every tick, so the
     /// line of an unreadable shelf comes once per state (`GPodderRestLog`),
     /// not once per question.
@@ -438,7 +445,8 @@ final class GPodderSync {
             return .runs
         }
         do {
-            guard try shelf.follows(shelfFamily, holderOf: PodcastSubscriptions.shelfFamily) else {
+            guard try !awaitsHandOver(account: account, stands: stands),
+                  try shelf.follows(shelfFamily, holderOf: PodcastSubscriptions.shelfFamily) else {
                 if !quietly {
                     Logger.gpodder.notice("GPODDER rests: the subscriptions belong to another account than the one it ran for")
                 }
@@ -455,9 +463,34 @@ final class GPodderSync {
         }
     }
 
-    /// Tries a held hand-over again; true when none is held any more.
+    /// Whether the subscriptions or the stands here still wait to be handed
+    /// to the account signed in now. The two change hands apart.
+    private static func awaitsHandOver(account: String?, stands: PodcastCloudSync?) throws -> Bool {
+        if try PodcastSubscriptions.shared.awaitsHandOver(to: account) { return true }
+        guard account != nil else { return false }
+        return try (stands ?? .shared).awaitsHandOver()
+    }
+
+    /// Tries a held hand-over again, before a round and before the person
+    /// goes on with this account: with the sync switch off nobody else asks
+    /// for it. True when one was held and none is any more.
     @discardableResult
-    static func takeUpHandOver(account: String? = AccessFollowers.identity, stands: PodcastCloudSync? = nil) -> Bool { false }
+    static func takeUpHandOver(account: String? = AccessFollowers.identity, stands: PodcastCloudSync? = nil) -> Bool {
+        guard let account else { return false }
+        let subs = PodcastSubscriptions.shared, stands = stands ?? .shared
+        do {
+            let (heldSubs, heldStands) = (try subs.awaitsHandOver(to: account), try stands.awaitsHandOver())
+            guard heldSubs || heldStands else { return false }
+            if heldSubs { subs.takeUpHandOver(to: account) }
+            if heldStands { stands.followOwner(previous: nil) }
+            let held = try awaitsHandOver(account: account, stands: stands)
+            Logger.gpodder.notice("GPODDER hand-over tried again subscriptions=\(heldSubs) stands=\(heldStands) stillHeld=\(held)")
+            return !held
+        } catch {
+            Logger.gpodder.error("GPODDER hand-over not tried again, a holder does not read reason=\(FailureReason.of(error), privacy: .public)")
+            return false
+        }
+    }
 
     /// What `rest(on:quietly:)` last answered, for the one line of an
     /// unreadable shelf.
@@ -485,12 +518,15 @@ final class GPodderSync {
         guard let config else {
             return Self.notReadySentence(address: AppStorageKeys.gpodderServerURLValue, username: AppStorageKeys.gpodderUsernameValue)
         }
-        let turn = Self.accountTurn
+        // The account gpodder follows may be back with that: nothing is left
+        // to go on with then.
+        if Self.takeUpHandOver(), Self.rest(on: MaerDatabase.restingShelf, quietly: true) == .runs { return nil }
+        let round = AccountRound(.gpodder)
         let client = GPodderClient(config: config)
         do {
             try await client.login()
             let serverURLs = try await client.subscriptions()
-            try Self.holds(turn)
+            try round.check()
             return continueWithThisAccount(serverURLs: serverURLs, shelf: MaerDatabase.restingShelf)
         } catch {
             return ErrorSentence.of(error)
@@ -500,6 +536,14 @@ final class GPodderSync {
     /// The same, with the server's list handed in.
     func continueWithThisAccount(serverURLs: [String], shelf: RestingShelf?,
                                  account: String? = AccessFollowers.identity, stands: PodcastCloudSync? = nil) -> String? {
+        // Over a stock that still waits for its account gpodder would follow
+        // the wrong one.
+        do {
+            guard try !Self.awaitsHandOver(account: account, stands: stands) else { return GPodderRest.ownerUnreadable.sentence }
+        } catch {
+            Logger.gpodder.error("GPODDER continue: holder not read reason=\(FailureReason.of(error), privacy: .public)")
+            return GPodderRest.ownerUnreadable.sentence
+        }
         let server = Set(serverURLs.map(GPodderVisibleSubscriptions.form))
         let local = Set(GPodderVisibleSubscriptions.current().byNorm.keys)
         let left = GPodderVisibleSubscriptions.leftOnServer(server: server, local: local)
@@ -512,14 +556,14 @@ final class GPodderSync {
             Logger.gpodder.error("GPODDER continue: holder not written reason=\(String(describing: error), privacy: .public)")
             return ErrorSentence.of(error)
         }
-        Self.accountTurn += 1
+        Self.signInTurn += 1
         forgetReport()
         AppStorageKeys.set(Array(left), for: AppStorageKeys.gpodderLeftOnServer)
         AppStorageKeys.set(Array(local.intersection(server)), for: AppStorageKeys.gpodderLastSyncedFeeds)
         AppStorageKeys.remove(AppStorageKeys.gpodderPendingRemoveLocal)
         AppStorageKeys.remove(AppStorageKeys.gpodderPendingRemoveServer)
         // So are the unsubscribes from before: they were another account's.
-        AppStorageKeys.remove(AppStorageKeys.gpodderUserRemovedFeeds)
+        AppStorageKeys.remove(AppStorageKeys.gpodderUnsubscribes)
         // The stock is another account's now: its stands before the push
         // marker would never go out, and the pull asks the history again.
         for key in Self.historyPointerKeys { AppStorageKeys.remove(key) }
@@ -574,7 +618,10 @@ final class GPodderSync {
     /// wrote an open and a private address of one feed alike and never spent
     /// an unsubscribe it had not sent, so neither list says what this device
     /// held: only the entries that show their access themselves stay, and of
-    /// the unsubscribes those the state still names. The first round is then
+    /// the unsubscribes those the state still names and that say which
+    /// account they were made for, which an earlier build's do not. The
+    /// feeds may come back once: sent on a guess, such an unsubscribe would
+    /// take a feed from every device. The first round is then
     /// a union that removes nothing and writes the state anew. A feed left
     /// on the server is left under both addresses.
     private static func settleEarlierState() {
@@ -582,14 +629,15 @@ final class GPodderSync {
         let before = Set(AppStorageKeys.stringArray(AppStorageKeys.gpodderLastSyncedFeeds) ?? [])
         let synced = GPodderVisibleSubscriptions.knownForms(before)
         if synced != before { AppStorageKeys.set(Array(synced), for: AppStorageKeys.gpodderLastSyncedFeeds) }
+        let nameless = AppStorageKeys.stringArray(AppStorageKeys.gpodderUserRemovedFeeds)?.count ?? 0
         let earlier = PodcastSubscriptions.userRemovedFeeds().subtracting(synced)
         PodcastSubscriptions.consumeUserRemovedFeeds(earlier)
         if let left = AppStorageKeys.stringArray(AppStorageKeys.gpodderLeftOnServer), !left.isEmpty {
             AppStorageKeys.set(Array(Set(left).union(left.compactMap(GPodderVisibleSubscriptions.otherForm))), for: AppStorageKeys.gpodderLeftOnServer)
         }
         AppStorageKeys.set(true, for: AppStorageKeys.gpodderUnsubscribesSpent)
-        if synced != before || !earlier.isEmpty {
-            Logger.gpodder.notice("GPODDER state of an earlier build: unknown entries=\(before.count - synced.count) unsubscribes not sent=\(earlier.count)")
+        if synced != before || !earlier.isEmpty || nameless > 0 {
+            Logger.gpodder.notice("GPODDER state of an earlier build: unknown entries=\(before.count - synced.count) unsubscribes not sent=\(earlier.count + nameless)")
         }
     }
 
@@ -623,7 +671,7 @@ final class GPodderSync {
     /// under way writes nothing more, the last report goes, and so does the
     /// cookie the server set for the account.
     private static func leaveAccount(at address: String) {
-        accountTurn += 1
+        signInTurn += 1
         shared.forgetReport()
         if let server = baseURL(from: address) { GPodderClient.forgetCookies(of: server) }
     }
@@ -682,6 +730,7 @@ final class GPodderSync {
     @discardableResult
     func reconcile() async -> Report {
         var report = Report()
+        if AppStorageKeys.gpodderEnabledValue { Self.takeUpHandOver() }
         guard AppStorageKeys.gpodderEnabledValue, let config else { return report }
         guard Self.followsTheSubscriptions(on: MaerDatabase.restingShelf) else { return report }
         guard roundGate.begin() else {
@@ -698,31 +747,34 @@ final class GPodderSync {
             }
         }
         let syncStarted = Date()
-        let turn = Self.accountTurn
+        let turn = Self.accountTurn, round = AccountRound(.gpodder)
         defer { Self.forgetLateCookies(of: config, begunIn: turn) }
 
         let client = GPodderClient(config: config)
         do {
             try await client.login()
-            await Self.ensureDeviceRegistered(client, config: config)
+            try round.check()
+            await Self.ensureDeviceRegistered(client, config: config, round: round)
             do {
-                report = try await syncSubscriptions(client, turn: turn)
+                report = try await syncSubscriptions(client, round: round)
             } catch where Self.mayBeUnknownDevice(error) {
                 // A device-scoped endpoint rejecting the id (strict server,
                 // registration lost): register once and retry. Never report
                 // the sync as broken for a recoverable device state.
-                try Self.holds(turn)
+                try round.check()
                 Logger.gpodder.notice("gpodder sync retry after device (re)registration")
                 AppStorageKeys.remove(AppStorageKeys.gpodderDeviceRegisteredFor)
-                await Self.ensureDeviceRegistered(client, config: config)
-                report = try await syncSubscriptions(client, turn: turn)
+                await Self.ensureDeviceRegistered(client, config: config, round: round)
+                report = try await syncSubscriptions(client, round: round)
             }
-            let hist = try await syncEpisodeActions(client, turn: turn)
+            let hist = try await syncEpisodeActions(client, round: round)
+            // Its last waits ask only where something is sent.
+            try round.check()
             report.historyPulled = hist.pulled
             report.historyPushed = hist.pushed
         } catch {
             // The report of an account that was left is nobody's.
-            guard turn == Self.accountTurn else {
+            guard round.holds else {
                 Logger.gpodder.notice("GPODDER round ended: the account it ran for was left")
                 return Report()
             }
@@ -775,16 +827,16 @@ final class GPodderSync {
     /// 3-way merge server ↔ local ↔ last-synced state: add new feeds on both
     /// sides AND propagate unsubscribes. The last-synced state (normalised URLs)
     /// distinguishes "newly subscribed" from "unsubscribed". First run (empty
-    /// prior state) = non-destructive union. `turn`: the account the round
-    /// runs for (`accountTurn`), the one of now without it; once it is left,
+    /// prior state) = non-destructive union. `round`: the accounts the round
+    /// runs for (`AccountRound`), the one of now without it; once it is left,
     /// the round throws and writes nothing more.
-    func syncSubscriptions(_ client: any GPodderSubscriptionTransport, turn: Int? = nil) async throws -> Report {
-        let turn = turn ?? Self.accountTurn
+    func syncSubscriptions(_ client: any GPodderSubscriptionTransport, round: AccountRound? = nil) async throws -> Report {
+        let round = round ?? AccountRound(.gpodder)
         var report = Report()
         let subs = PodcastSubscriptions.shared
 
         let serverURLs = try await client.subscriptions()
-        try Self.holds(turn)
+        try round.check()
         Self.settleEarlierState()
         let premiumOptIn = AppStorageKeys.gpodderSyncsPremiumFeedsEnabled
         let serverSpellings = Dictionary(grouping: serverURLs, by: GPodderVisibleSubscriptions.form)
@@ -855,7 +907,7 @@ final class GPodderSync {
                 add: merge.addToServer.compactMap { localByNorm[$0] },
                 remove: Self.spellings(of: merge.removeFromServer, in: serverSpellings, known: visibleServerByNorm)
             )
-            try Self.holds(turn)
+            try round.check()
             report.pushedToServer = merge.addToServer.count
             for norm in merge.removeFromServer {
                 let raw = visibleServerByNorm[norm] ?? norm
@@ -891,7 +943,7 @@ final class GPodderSync {
                 report.addedLocally += 1
                 addedLocallyNorms.insert(norm)
             }
-            try Self.holds(turn)
+            try round.check()
         }
         for norm in merge.removeLocally {
             if let show = subs.shows.first(where: { GPodderVisibleSubscriptions.form($0.feedURL) == norm }) {
@@ -959,10 +1011,15 @@ final class GPodderSync {
         }
         guard realtimeThrottle.shouldPush(rssId, position: posInt, nowMs: nowMs) else { return }
         realtimeThrottle.noteAttempt(rssId, position: posInt, nowMs: nowMs)
-        Task { await pushSingle(rssItemId: rssId, position: position, duration: duration, attemptedAtMs: nowMs) }
+        let round = AccountRound(.gpodder)
+        Task { await pushSingle(rssItemId: rssId, position: position, duration: duration, attemptedAtMs: nowMs, round: round) }
     }
 
-    private func pushSingle(rssItemId: String, position: Double, duration: Double, attemptedAtMs: Double) async {
+    private func pushSingle(rssItemId: String, position: Double, duration: Double, attemptedAtMs: Double, round: AccountRound) async {
+        guard round.holds else {
+            Logger.library.notice("GPODDER action not sent: the account it was heard under was left")
+            return
+        }
         guard let config,
               let found = PodcastSubscriptions.shared.episode(guid: rssItemId) else { return }
         guard GPodderVisibleSubscriptions.mayCarryActions(feedURL: found.show.feedURL,
@@ -1022,9 +1079,9 @@ final class GPodderSync {
     /// Adopt server play actions into `localPosition` (newer timestamp wins) and
     /// conversely upload positions changed since the last push as play actions.
     /// Matching runs via the (normalised) enclosure URL.
-    /// `turn` as in `syncSubscriptions`.
-    private func syncEpisodeActions(_ client: GPodderClient, turn: Int) async throws -> (pulled: Int, pushed: Int) {
-        try Self.holds(turn)
+    /// `round` as in `syncSubscriptions`.
+    private func syncEpisodeActions(_ client: GPodderClient, round: AccountRound) async throws -> (pulled: Int, pushed: Int) {
+        try round.check()
         let subs = PodcastSubscriptions.shared
 
         // Enclosure URL → (rss id, feed URL, duration) across all subscribed episodes.
@@ -1035,13 +1092,14 @@ final class GPodderSync {
         }
 
         // --- Pull: server → local ---
-        // The account this round writes for, taken before the network: a
-        // change of account while the actions load or merge leaves this
-        // round writing nothing into the new account's stock.
+        // The stands this round writes for, just asked (`round.check`), for
+        // the merge off the main actor: a change of account while the
+        // actions load or merge leaves this round writing nothing into the
+        // new account's stock.
         let epoch = ListeningStore.ownerEpoch()
         let since = AppStorageKeys.int(AppStorageKeys.gpodderEpisodeSince) ?? 0
         let (fetched, newSince) = try await client.episodeActions(since: since)
-        try Self.holds(turn)
+        try round.check()
         // The actions parked by earlier rounds come again with the fetched
         // ones: an episode unknown then may be known now.
         let followed = Set(subs.shows.map { PodcastIdentity.feedKey($0.feedURL) })
@@ -1068,6 +1126,8 @@ final class GPodderSync {
         // watchdog found the app after ten seconds. ListeningStore and
         // ProgressMark are nonisolated by design; the stores' UI
         // notifications hop back afterwards, once.
+        // A detached task keeps no store of the task that began it.
+        let settings = AppStorageKeys.storeOfThisTask
         // detached because the merge is CPU work off the MainActor
         let outcome = await Task.detached(priority: .userInitiated) {
             () -> (pulledGuids: [String], before: [String: [Double]], supplemented: Int, accountChanged: Bool) in
@@ -1078,12 +1138,12 @@ final class GPodderSync {
             var adopted: Set<String> = []
             var supplemented = 0
             for play in plays {
-                if ListeningStore.ownerEpoch() != epoch { return (pulledGuids, before, supplemented, true) }
+                if ListeningStore.ownerEpoch(in: settings()) != epoch { return (pulledGuids, before, supplemented, true) }
                 // Read and write as one under the stock's lock: a position
                 // the player writes meanwhile is the entry the rule decides on.
                 var path: GPodderMergePath?
                 var held: [Double]?
-                ListeningStore.merge(play.guid, epoch: epoch) { localArr in
+                ListeningStore.merge(play.guid, epoch: epoch, in: settings()) { localArr in
                     held = localArr
                     path = GPodderMergePath.of(local: localArr, serverTsMs: play.tsMs, serverTotal: play.total)
                     switch path {
@@ -1118,13 +1178,13 @@ final class GPodderSync {
                 case nil: break
                 }
             }
-            return (pulledGuids, before, supplemented, ListeningStore.ownerEpoch() != epoch)
+            return (pulledGuids, before, supplemented, ListeningStore.ownerEpoch(in: settings()) != epoch)
         }.value
         if outcome.accountChanged {
             Logger.rss.notice("GPODDER round stopped writing: the account changed while it ran, applied=\(outcome.pulledGuids.count + outcome.supplemented) of=\(plays.count)")
-            return (0, 0)
+            throw SignInLeft()
         }
-        try Self.holds(turn)
+        try round.check()
         let pulled = outcome.pulledGuids.count
         // The marker moves on only with what it passed parked: a play of a
         // followed feed whose episode is not known yet waits for a round
@@ -1143,7 +1203,7 @@ final class GPodderSync {
             // The person's log: gpodder-applied transitions feed it,
             // gathered ONCE and chunked so the main actor breathes between
             // chunks instead of standing for the whole history.
-            await PodcastListenLog.shared.noteReconciled(batched: outcome.pulledGuids, before: outcome.before)
+            await PodcastListenLog.shared.noteReconciled(batched: outcome.pulledGuids, before: outcome.before) { round.holds }
         }
 
         // --- Push: local → server (only changed since the last push) ---
@@ -1170,7 +1230,6 @@ final class GPodderSync {
                 .flatMap { show in
                     show.episodes.map { (feed: show.feedURL, audioURL: $0.audioURL, guid: $0.guid, duration: $0.duration) }
                 }
-        let settings = AppStorageKeys.storeOfThisTask
         // detached because the match is CPU work off the MainActor
         let changed = await Task.detached(priority: .userInitiated) {
             () -> [(feed: String, audioURL: String, pos: Double, tsMs: Double, duration: Double)] in
@@ -1198,9 +1257,9 @@ final class GPodderSync {
         }
         if !out.isEmpty {
             // Another account may hold the device since the pull.
-            try Self.holds(turn)
+            try round.check()
             _ = try await client.uploadEpisodeActions(out)
-            try Self.holds(turn)
+            try round.check()
             AppStorageKeys.set(GPodderPushRules.cursorAfterPush(gatheredAtSeconds: gatheredAt),
                                for: AppStorageKeys.gpodderLastEpisodePush)
         }

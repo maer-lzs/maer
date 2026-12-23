@@ -120,6 +120,8 @@ struct BookmarksSheet: View {
         await BookmarkQueue.shared.flush(provider: viewModel.provider)
         do {
             let fresh = try await viewModel.provider.fetchBookmarks(itemId: itemId)
+            // The answer may be the one of a user who left meanwhile.
+            guard !viewModel.isOfAnotherAccount else { throw SignInLeft() }
             BookmarkQueue.shared.cache(fresh, forItemId: itemId)
             isOfflineView = false
             answered = true
@@ -139,13 +141,16 @@ struct BookmarksSheet: View {
         guard let itemId = viewModel.item?.id else { return }
         let raw = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
         let title = raw.isEmpty ? formatted(pendingTime) : raw
+        let queue = BookmarkQueue.shared
+        // Whose it is, before the request: another person may sign in then.
+        let made = queue.named(.create(itemId: itemId, time: pendingTime, title: title))
         do {
             try await viewModel.provider.createBookmark(itemId: itemId, time: pendingTime, title: title)
             await reload()
         } catch {
             // Offline/server error: queue it and show it optimistically.
-            BookmarkQueue.shared.enqueue(.create(itemId: itemId, time: pendingTime, title: title), after: error)
-            bookmarks = BookmarkQueue.shared.effectiveBookmarks(forItemId: itemId)
+            queue.enqueue(made, after: error)
+            bookmarks = queue.effectiveBookmarks(forItemId: itemId)
             isOfflineView = BookmarkSheetState.offline(status: (error as? ReportedStatus)?.reportedStatus)
         }
     }
@@ -159,13 +164,14 @@ struct BookmarksSheet: View {
             // A bookmark the server refused lives on this device only: it
             // goes here, and the server, which never held it, is not asked.
             if queue.forgetRefused(itemId: itemId, time: bookmark.time) { continue }
+            let gone = queue.named(.delete(itemId: itemId, time: bookmark.time))
             do {
                 try await viewModel.provider.deleteBookmark(itemId: itemId, time: bookmark.time)
                 // The server took it: the sheet is online, and the list comes
                 // from the server, not from an old cache that still holds it.
                 isOfflineView = BookmarkSheetState.offlineAfterDelete(succeeded: true, wasOffline: isOfflineView)
             } catch {
-                queue.enqueue(.delete(itemId: itemId, time: bookmark.time), after: error)
+                queue.enqueue(gone, after: error)
                 isOfflineView = BookmarkSheetState.offline(status: (error as? ReportedStatus)?.reportedStatus)
             }
         }

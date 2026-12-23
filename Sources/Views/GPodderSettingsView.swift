@@ -34,6 +34,7 @@ struct GPodderSettingsView: View {
     /// action it holds until „Sign In Anyway“.
     @State private var askingCleartext = false
     @State private var cleartextSignIn: (() -> Void)?
+    @State private var headers = CustomHeadersDraft()
 
     private func signInAsking(_ action: @escaping () -> Void) {
         guard CleartextAddress.asksBeforeSignIn(serverURL) else { return action() }
@@ -82,7 +83,7 @@ struct GPodderSettingsView: View {
                 }
             }
 
-            CustomHeadersSection(address: serverURL, saved: { AppStorageKeys.gpodderServerURLValue }, idPrefix: "gpodder")
+            CustomHeadersSection(address: serverURL, saved: { AppStorageKeys.gpodderServerURLValue }, idPrefix: "gpodder", draft: $headers)
 
             Section {
                 AppSwitch("Sync podcasts via gpodder", isOn: $enabled)
@@ -104,7 +105,7 @@ struct GPodderSettingsView: View {
 
             Section {
                 Button {
-                    signInAsking { testConnection() }
+                    signInAsking { headers.trying(at: serverURL) { testConnection() } }
                 } label: {
                     Label(LocalizedStringKey(SourcePageWrite.buttonTitle(draft: hasDraft)), systemImage: "bolt.horizontal")
                 }

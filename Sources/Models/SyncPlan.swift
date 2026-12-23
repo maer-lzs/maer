@@ -31,7 +31,11 @@ nonisolated struct SyncState: Equatable, Sendable {
     /// The source's access is another account's now: this title was heard
     /// by the one before.
     var accountReplaced: Bool = false
-    /// The title stands at a place of a person nobody ever named.
+    /// The player goes to another device's place, and the one here lost. A
+    /// title at its end is not meant: finished is a word of its own.
+    var isOnTheWay: Bool = false
+    /// The title stands at a place of a person nobody ever named, and
+    /// nothing was heard since it was loaded.
     var placeIsUnnamed: Bool = false
 }
 
@@ -43,7 +47,9 @@ nonisolated struct SyncPlan: Equatable, Sendable {
         /// Another account holds the source: nothing of this title goes to
         /// the server or into the queue, the device keeps its stand.
         case accountReplaced
-        /// A place of a person nobody ever named.
+        /// A place of a person nobody ever named, not heard on yet: it is
+        /// usable here and goes into nobody's account by itself, also not
+        /// by the timer or into the queue.
         case unnamedPlace
         /// Durations before the place are estimated: no stand is written
         /// from them, not even a deliberate one.
@@ -54,6 +60,9 @@ nonisolated struct SyncPlan: Equatable, Sendable {
         /// goes into the queue, not to the server. The queue's flush asks
         /// the server first (`SyncRules.queuedFate`).
         case queueOnly
+        /// The player is on its way to another device's place. Queued, the
+        /// one here would go out over an earlier place.
+        case onTheWay
         /// A tick, less than five seconds from the last written position.
         case belowThreshold
         /// A backward jump the user did not ask for is never written
@@ -110,6 +119,18 @@ nonisolated struct SyncPlan: Equatable, Sendable {
 }
 
 nonisolated extension SyncRules {
+    /// How the person jumps: to a place they chose (the scrubber, a chapter,
+    /// a bookmark), or a few seconds on or back with a key.
+    enum PersonsJump: Equatable, Sendable { case chosen, skip }
+
+    /// Whether a jump the person makes while the player is on its way to
+    /// another device's place wins over that place.
+    static func winsOnTheWay(_ jump: PersonsJump) -> Bool {
+        switch jump {
+        case .chosen, .skip: true
+        }
+    }
+
     /// The wait before the next try of a start's reconcile that did not
     /// answer, by the number of tries already made.
     /// 2, 4, 8 and 16 seconds, then every 30: soon after a dead spot, and
@@ -133,6 +154,8 @@ nonisolated extension SyncRules {
         // other unanswered start writes nothing, as before.
         if state.accountReplaced {
             gate = .accountReplaced
+        } else if state.placeIsUnnamed {
+            gate = .unnamedPlace
         } else if !answered, !(origin.queuesUntilAnswered && state.progressSync) {
             gate = .unresolvedStart
         } else if state.durationsEstimated {
@@ -152,7 +175,7 @@ nonisolated extension SyncRules {
         } else {
             gate = .write
         }
-        if !answered, gate == .write { gate = .queueOnly }
+        if !answered, gate == .write { gate = state.isOnTheWay ? .onTheWay : .queueOnly }
         return SyncPlan(gate: gate,
                         logWrite: deliberate,
                         noteServerWrite: state.progressSync,

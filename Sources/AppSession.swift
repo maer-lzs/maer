@@ -30,6 +30,9 @@ final class AppSession: ObservableObject {
         // reloadConfig → here. Publishing during a view update is illegal.
         // Defer the bump out of the update cycle.
         Task { @MainActor in
+            // Whoever is signed in at a server now finds their places again.
+            HeldStands(defaults: AppStorageKeys.store).settleLastTitles()
+            HeldStands(defaults: AppStorageKeys.store).settle()
             self.sourcesVersion += 1
         }
     }

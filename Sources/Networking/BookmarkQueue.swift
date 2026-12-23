@@ -66,15 +66,36 @@ final class BookmarkQueue {
     }
     private nonisolated static let userMark = " user="
     private nonisolated static let accountMark = " account="
+    /// The name of no server: no account takes it as its own (`claims`).
+    private nonisolated static let nobody = ""
+
+    /// The server a stamp names, and its account with the mark; no account
+    /// in a stamp from before operations named theirs.
+    private static func parts(_ stamp: String) -> (server: String, account: String?) {
+        guard let mark = stamp.range(of: userMark) ?? stamp.range(of: accountMark) else { return (stamp, nil) }
+        return (String(stamp[..<mark.lowerBound]), String(stamp[mark.lowerBound...]))
+    }
+
+    /// Whether another person was noted at the server before operations
+    /// named their account (`HeldStands.reviewOld`).
+    private static var hasOldOfNobody: Bool { AppStorageKeys.store.object(forKey: AppStorageKeys.oldStandsUntil) != nil }
 
     /// Whether `owner` takes an operation stamped `stamp` as its own: one
     /// stored before operations named their server, one that names this
     /// server and no account, or one made before the user of the account
-    /// signed in now was known.
+    /// signed in now was known. Under its other scheme it is the same
+    /// server. One without an account goes to the first who reads it, which
+    /// the first start does for the person signed in then (`nameOwn`); not
+    /// where another person was noted there before, for a bookmark has no
+    /// moment and nothing proves it: then it waits.
     private static func claims(_ stamp: String?, by owner: String) -> Bool {
-        guard let stamp else { return true }
         guard stamp != owner else { return false }
-        return owner.hasPrefix(stamp + userMark) || owner.hasPrefix(stamp + accountMark) || stamp == signedInOwner(user: nil)
+        guard let stamp else { return !hasOldOfNobody }
+        let (made, now) = (parts(stamp), parts(owner))
+        // An empty name is nobody's, not the server of now.
+        guard !made.server.isEmpty, !ServerAddressSwitch.isSwitch(from: made.server, to: now.server) else { return false }
+        guard let account = made.account else { return !hasOldOfNobody }
+        return account == now.account || account == signedInOwner(user: nil).flatMap { parts($0).account }
     }
 
     /// The person of these counts (`LeftAccounts.changes`) is the one signed
@@ -82,20 +103,62 @@ final class BookmarkQueue {
     func rejoin(changes: [Int]) {
         guard !changes.isEmpty, let owner = currentServer() else { return }
         let stamps = Self.stamps(of: changes)
-        let ops = pendingOps()
-        guard ops.contains(where: { $0.server.map(stamps.contains) == true }) else { return }
-        save(ops.map { $0.server.map(stamps.contains) == true ? $0.under(owner) : $0 })
+        func rejoined(_ ops: [Operation]) -> [Operation] {
+            ops.map { $0.server.map(stamps.contains) == true ? $0.under(owner) : $0 }
+        }
+        let (ops, refused) = (pendingOps(), refusedOps())
+        for stamp in stamps where stamp != owner { renamed[stamp] = owner }
+        if rejoined(ops) != ops { save(rejoined(ops)) }
+        if rejoined(refused) != refused { _ = saveRefused(rejoined(refused)) }
+    }
+
+    /// Every operation of the one signed in now takes their name, before
+    /// they go on under another address.
+    func nameOwn() { _ = (pendingOps(), refusedOps()) }
+
+    /// The names an account got instead of an earlier one while a flush
+    /// waits on the network: what it sent carries the earlier one.
+    private var renamed: [String: String] = [:]
+
+    /// `ops` with those `owner` takes (`claims`) under its name.
+    private func claimed(_ ops: [Operation]) -> [Operation] {
+        guard let owner = currentServer() else { return ops }
+        // The same user under an address they left.
+        let left = Set(AddressMoves(defaults: AppStorageKeys.store).left.compactMap { Self.owner(server: $0.server, user: $0.user) })
+        return ops.map { op in
+            guard Self.claims(op.server, by: owner) || op.server.map(left.contains) == true else { return op }
+            if let stamp = op.server {
+                renamed[stamp] = owner
+                // The way back to an address left before makes no ring of names.
+                renamed[owner] = nil
+            }
+            return op.under(owner)
+        }
+    }
+
+    /// `ops` as the queue names them now. Only an account that was named
+    /// itself is followed, never one that merely queued the same bookmark.
+    private func present(_ ops: [Operation]) -> [Operation] {
+        claimed(ops.map { op in
+            var stamp = op.server
+            while let now = stamp, let next = renamed[now] { stamp = next }
+            return op.under(stamp)
+        })
     }
 
     /// The operations that wait at the server signed in now because nobody
     /// knows whose they are: those of `changes`, and while the question who
-    /// signed in is open all that are not of this sign-in.
+    /// signed in is open all that are not of this sign-in. Also the old ones
+    /// without an account that go to nobody (`claims`).
     func unplacedCount(changes: [Int], open: Bool) -> Int {
-        guard open || !changes.isEmpty, let server = AppStorageKeys.string(AppStorageKeys.absSignedInServer) else { return 0 }
+        guard open || !changes.isEmpty || Self.hasOldOfNobody, let server = AppStorageKeys.string(AppStorageKeys.absSignedInServer) else { return 0 }
         let (stamps, name) = (Self.stamps(of: changes), ABSServerScope.identity(of: server))
         return pendingOps().count { op in
-            guard let stamp = op.server, !isOwn(op) else { return false }
-            return stamps.contains(stamp) || (open && (stamp.hasPrefix(name + Self.userMark) || stamp.hasPrefix(name + Self.accountMark)))
+            guard !isOwn(op) else { return false }
+            guard let stamp = op.server else { return true }
+            let made = Self.parts(stamp)
+            return stamps.contains(stamp) || ((open || made.account == nil) && !made.server.isEmpty
+                && !ServerAddressSwitch.isSwitch(from: made.server, to: name))
         }
     }
 
@@ -115,9 +178,25 @@ final class BookmarkQueue {
     /// The operations the server refused for good, kept on this device.
     /// Read by the rule of unreadable stores: an unreadable list is kept
     /// aside, never read as empty and written over.
+    /// They take the name of their account as the queued ones do.
     func refusedOps() -> [Operation] {
-        CorruptStore.load([Operation].self, defaultsKey: AppStorageKeys.refusedBookmarkOps,
-                          defaults: store, label: "refused bookmarks").value ?? []
+        let kept = CorruptStore.load([Operation].self, defaultsKey: AppStorageKeys.refusedBookmarkOps,
+                                     defaults: store, label: "refused bookmarks").value ?? []
+        let named = claimed(kept)
+        if named != kept { _ = saveRefused(named) }
+        return named
+    }
+
+    /// A list that does not encode is not written: the write of nothing
+    /// would forget every refused bookmark.
+    private func saveRefused(_ ops: [Operation]) -> Bool {
+        do {
+            AppStorageKeys.set(try JSONEncoder().encode(ops), for: AppStorageKeys.refusedBookmarkOps, in: store)
+            return true
+        } catch {
+            Logger.library.error("bookmark refused list NOT saved: it does not encode")
+            return false
+        }
     }
     /// The offline copy of the server's list, one entry per title in rows;
     /// it leaves with its book (`CarrierRowStores.cleanupPerBookRows`).
@@ -137,16 +216,14 @@ final class BookmarkQueue {
         return x == y
     }
 
-    /// Names what waits for the account signed in now.
-    func nameOwn() {}
-
     /// `op` named for the account signed in now, taken before its request
-    /// goes out.
-    func named(_ op: Operation) -> Operation { op }
+    /// goes out: when that ends another one may be signed in.
+    func named(_ op: Operation) -> Operation { op.under(currentServer()) }
 
     func enqueue(_ op: Operation) {
-        // An operation goes only to the server it was made under.
-        let op = op.server == nil ? op.under(currentServer()) : op
+        // An operation goes only to the server it was made under. An account
+        // that got its name meanwhile is still the same one.
+        let op = op.server == nil ? op.under(currentServer()) : claimed([op])[0]
         var ops = pendingOps()
         // A bookmark created offline and deleted again offline cancels out,
         // under the same account.
@@ -166,17 +243,14 @@ final class BookmarkQueue {
         save(ops)
     }
 
-    /// Queues an operation whose request failed with `error`; says whether
-    /// it waits. One of a sign-in that was replaced does not, as a stand
-    /// (`SyncQueue`).
-    @discardableResult
-    func enqueue(_ op: Operation, after error: Error) -> Bool {
-        guard !(error is SignInLeft) else {
-            Logger.library.notice("bookmark op not queued: it belongs to a sign-in that was replaced")
-            return false
-        }
-        enqueue(op)
-        return true
+    /// Queues an operation whose request failed with `error`, under the
+    /// account it was `named` for: after the end of a sign-in it waits for
+    /// that one, as a stand does (`SyncQueue`). One nobody was noted for is
+    /// then nobody's, and stays here unsent and unshown.
+    func enqueue(_ op: Operation, after error: Error) {
+        guard error is SignInLeft else { return enqueue(op) }
+        Logger.library.notice("bookmark op waits for a sign-in that was replaced named=\(op.server != nil, privacy: .public)")
+        enqueue(op.server == nil ? op.under(Self.nobody) : op)
     }
 
     /// Unread is not empty. These are bookmarks the user made and
@@ -220,8 +294,9 @@ final class BookmarkQueue {
         }
         // An operation stored before operations named their server or its
         // account belongs to the one it is first read under.
-        if let owner = currentServer(), ops.contains(where: { Self.claims($0.server, by: owner) }) {
-            ops = ops.map { Self.claims($0.server, by: owner) ? $0.under(owner) : $0 }
+        let named = claimed(ops)
+        if named != ops {
+            ops = named
             changed = true
         }
         if changed || still.count != remnants.count { save(ops) }
@@ -294,6 +369,7 @@ final class BookmarkQueue {
 
         let ops = pendingOps()
         guard !ops.isEmpty else { return }
+        renamed = [:]
         var failedItemIds: Set<String> = []
         var sent: [Operation] = []
         var refused: [Operation] = []
@@ -344,11 +420,15 @@ final class BookmarkQueue {
                 failedItemIds.insert(op.itemId)
             }
         }
+        // The account may have got its name while the requests waited; the
+        // queue read below carries it.
+        (sent, refused) = (present(sent), present(refused))
+        let leaving = present(stillQueued)
         // First keep the refused, then write the queue without them: written
         // the other way round, a keep that failed lost them for good. A keep
         // that fails leaves them queued; they are refused again next time.
         let kept = refused.isEmpty || keepRefused(refused)
-        let queued = pendingOps().filter { !stillQueued.contains($0) }
+        let queued = pendingOps().filter { !leaving.contains($0) }
         save(Self.pendingAfterFlush(current: queued, sent: sent, refused: refused, refusedKept: kept))
         guard !refused.isEmpty, kept else { return }
         history.append(SyncHistory.entry(
@@ -389,15 +469,7 @@ final class BookmarkQueue {
     /// server never held it, so nothing is sent. False when none stands there.
     func forgetRefused(itemId: String, time: Double) -> Bool {
         guard let rest = Self.withoutRefused(refusedOps(), itemId: itemId, time: time, isOwn: isOwn) else { return false }
-        // A list that does not encode is not written: the write of nothing
-        // would forget every refused bookmark, not only this one.
-        do {
-            AppStorageKeys.set(try JSONEncoder().encode(rest), for: AppStorageKeys.refusedBookmarkOps, in: store)
-        } catch {
-            Logger.library.error("bookmark refused list NOT saved: it does not encode")
-            return false
-        }
-        return true
+        return saveRefused(rest)
     }
 
     /// The rescue of an unreadable queue: the stored field read as a JSON
@@ -513,6 +585,12 @@ final class BookmarkQueue {
 
     func cache(_ bookmarks: [ABSBookmark], forItemId itemId: String) {
         cacheRows.setEntry(CarrierRowsSpec.entryOwner, itemId, bookmarks)
+    }
+
+    /// The copies of the books `owns` names are of a user who left; the
+    /// server still has them for that one.
+    func forgetLists(of owns: (String) -> Bool) {
+        cacheRows.removeEntries(CarrierRowsSpec.entryOwner, where: owns)
     }
 
     func cachedBookmarks(forItemId itemId: String) -> [ABSBookmark] {

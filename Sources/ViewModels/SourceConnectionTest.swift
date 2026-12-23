@@ -19,10 +19,14 @@ enum SourceConnectionTest {
         var err = await LookupOccasion.deliberate { await test() }
         // A witness hands in its own store; the app remembers where the register lives.
         if err == nil {
+            // The headers it signed in with hold from here on.
+            ServerHeaders.finishAttempt(signedIn: true)
             if let defaults { KnownServers.remember(storedAddress, service: service, defaults: defaults) }
             else { KnownServers.remember(storedAddress, service: service) }
         }
         if let failure = err { err = await AccessGuard.sentence(after: failure, address: fieldAddress) }
+        // Refused, nothing of it stays; after a success this does nothing.
+        ServerHeaders.finishAttempt(signedIn: false)
         return (err ?? String(localized: "Connected."), err != nil)
     }
 }

@@ -35,7 +35,9 @@ nonisolated enum ListeningClasses {
 /// another sync account owns the device, the part of the stock that travels
 /// with the account rests on the shelf, read back, and the new account's
 /// part replaces it (`replaceForNewOwner`). It removes nothing that is not
-/// resting, and the way back brings it back.
+/// resting, and the way back brings it back. A third beside them: the books
+/// of an account that left its Audiobookshelf server are held for it
+/// (`takeAway`, `HeldStands`), and return with it (`giveBack`).
 ///
 /// Every entry keeps the `[Double]` shape it had under the defaults keys,
 /// `[position, tsMs, duration?, form?]`, so the merge rules and the carriers
@@ -728,6 +730,37 @@ nonisolated enum ListeningStore {
         for id in gone { announce(id, nil, in: defaults) }
     }
 
+    /// The titles of `held` leave the stock, after the caller laid them where
+    /// they wait for their account. The epoch stays: what plays from other
+    /// sources goes on writing.
+    static func takeAway(_ held: Resting, in defaults: UserDefaults = AppStorageKeys.store) {
+        let titles = Array(Set(held.backups.keys).union(held.flushed.keys))
+        guard !titles.isEmpty else { return }
+        keepWhileUnread(defaults, .init(kind: .other, titles: titles)) { takeAway(held, in: $0) }
+        withStock(defaults) { stock in
+            for id in held.backups.keys { stock.backups[id] = nil }
+            for id in held.flushed.keys { stock.flushed[id] = nil }
+        }
+        for id in held.backups.keys { announce(id, nil, in: defaults) }
+        for id in held.flushed.keys { announceFlushed(id, nil, in: defaults) }
+    }
+
+    /// The way back: per title the newer of the two entries stays.
+    static func giveBack(_ held: Resting, in defaults: UserDefaults = AppStorageKeys.store) {
+        let titles = Array(Set(held.backups.keys).union(held.flushed.keys))
+        guard !titles.isEmpty else { return }
+        keepWhileUnread(defaults, .init(kind: .other, titles: titles)) { giveBack(held, in: $0) }
+        let back = withStock(defaults) { stock -> Resting in
+            let back = Resting(backups: held.backups.filter { newer($0.value, stock.backups[$0.key]) != stock.backups[$0.key] },
+                               flushed: held.flushed.filter { newer($0.value, stock.flushed[$0.key]) != stock.flushed[$0.key] })
+            stock.backups.merge(back.backups) { $1 }
+            stock.flushed.merge(back.flushed) { $1 }
+            return back
+        }
+        for (id, entry) in back.backups { announce(id, entry, in: defaults) }
+        for (id, entry) in back.flushed { announceFlushed(id, entry, in: defaults) }
+    }
+
     // MARK: - The owner of the stock
 
     /// The travelling part of a stock as it rests for an account.
@@ -821,6 +854,12 @@ nonisolated enum ListeningStore {
         for held in kept { held.write(defaults) }
         Logger.library.notice("STAND read again after a failed read, replayed=\(kept.count)")
         return true
+    }
+
+    /// Runs `work` on the stock the table gives once it reads, in the order
+    /// of the writes kept meanwhile. Nothing while the table reads.
+    static func onceRead(in defaults: UserDefaults, _ work: @escaping @Sendable (UserDefaults) -> Void) {
+        keepWhileUnread(defaults, .init(kind: .other, titles: []), work)
     }
 
     /// How many writes wait for a read of the table that succeeds.

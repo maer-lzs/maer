@@ -407,9 +407,23 @@ final class UserChoiceCloudSync {
         note(cloudKey: UserChoiceCatalog.feedBlockPrefix + feedKey, value: .bool(true))
     }
 
-    /// The person hid a co-listened show, already in the list here.
+    /// The person hid a co-listened show, already in the list here: a
+    /// statement of its own, and the whole list for builds without the
+    /// statements, joined first with what such a build wrote there.
     func noteHiddenShow(_ feedKey: String) {
+        note(cloudKey: UserChoiceCatalog.hiddenShowPrefix + feedKey, value: .bool(true))
+        if !sharedMustStaySilent, syncEnabled(), followsTheAccount() { joinHiddenShows(listedIn: cloudBlob()) }
         noteScalar(key: AppStorageKeys.coListenedHidden, value: CoListenedHiddenStore.feedKeys(defaults: defaults).sorted())
+    }
+
+    /// Takes over the shows the document's whole list names: a build without
+    /// the statements hid them. True when the list here grew.
+    @discardableResult
+    private func joinHiddenShows(listedIn blob: [String: Any]) -> Bool {
+        guard case .stringList(let listed)? = UserChoiceEntry.from(plist: blob[AppStorageKeys.coListenedHidden])?.value else { return false }
+        let joined = UserChoiceMerge.hiddenShows(here: CoListenedHiddenStore.feedKeys(defaults: defaults), listed: listed,
+                                                 statement: { UserChoiceEntry.from(plist: blob[UserChoiceCatalog.hiddenShowPrefix + $0]) })
+        return CoListenedHiddenStore.set(joined, defaults: defaults)
     }
 
     /// The feed's block mark went (`FeedBlockMark.clear`): its removal
@@ -506,13 +520,14 @@ final class UserChoiceCloudSync {
 
     /// Every key the family keeps on this device: the travelling scalars,
     /// the keys of the travelling families, the element-wise stores and the
-    /// bookkeeping. The subscriptions are rows and follow on their own.
+    /// bookkeeping; and the title heard last, which stays on this device but
+    /// is one person's. The subscriptions are rows and follow on their own.
     func restingKeys() -> [String] {
         let stores = [RadioStore.favoritesKey, RadioStore.manualKey, RadioStore.recentsKey,
                       RadioStore.recentTimesKey, RadioStore.variantSelectionKey, RecentSearches.storageKey,
                       AppStorageKeys.continueHiddenMarkers, AppStorageKeys.premiumMarkedFeeds,
                       AppStorageKeys.blockedFeedKeys, KnownServers.storeKey,
-                      AppStorageKeys.playlistPlays, Self.removalRecordKey]
+                      AppStorageKeys.playlistPlays, AppStorageKeys.heardLastItemId, Self.removalRecordKey]
         let families = defaults.dictionaryRepresentation().keys.filter { key in
             UserChoiceCatalog.travelingPrefixes.contains { key.hasPrefix($0) }
         }
@@ -627,6 +642,7 @@ final class UserChoiceCloudSync {
         NotificationCenter.default.post(name: PlayedTail.didChange, object: nil)
         NotificationCenter.default.post(name: .continueHiddenChanged, object: nil)
         NotificationCenter.default.post(name: .userChoicesAdopted, object: nil, userInfo: ["keys": keys])
+        if keys.contains(AppStorageKeys.coListenedHidden) { NotificationCenter.default.post(name: .coListenedChanged, object: self) }
         if UserChoiceCatalog.touchesSources(keys) { sourcesAdopted() }
         // The lists of stations were written here, not through
         // `RadioStore.save`: the car and Start hear it all the same.
@@ -671,7 +687,7 @@ final class UserChoiceCloudSync {
     /// adopted from another device count like every other list. Pure.
     nonisolated static func adoptedKeys(scalar: [String], favorites: Bool, searches: Bool, manualStations: Bool,
                                         recents: Bool, plays: Bool, hidden: Bool, premium: Bool,
-                                        blocked: Bool = false) -> [String] {
+                                        blocked: Bool = false, hiddenShows: Bool = false) -> [String] {
         var keys = scalar
         if favorites { keys.append("radioFavorites") }
         if searches { keys.append("recentSearches") }
@@ -681,6 +697,7 @@ final class UserChoiceCloudSync {
         if hidden { keys.append("continueHiddenMarkers") }
         if premium { keys.append("premiumClassification") }
         if blocked { keys.append(AppStorageKeys.blockedFeedKeys) }
+        if hiddenShows { keys.append(AppStorageKeys.coListenedHidden) }
         return keys
     }
 
@@ -727,6 +744,8 @@ final class UserChoiceCloudSync {
         guard var stamps = localStamps() else { return }
         // Stations held here that do not encode: they say nothing.
         var notEncoded: Set<String> = []
+        // Before the local entries are read, so that they go up as statements.
+        var hiddenShowsTouched = joinHiddenShows(listedIn: blob)
         let localEntries = collectLocalEntries(stamps: stamps, domain: domain, notEncoded: &notEncoded)
         // Counted as found, before the merge: whether a subscription is in
         // the document at all, whether this device follows it, and what the
@@ -784,6 +803,8 @@ final class UserChoiceCloudSync {
                 passedOver += 1
                 continue
             }
+            // Settled below, once the statements are taken.
+            if key == AppStorageKeys.coListenedHidden { continue }
             let cloudEntry = cloud[key]
             // Only a statement newer than the station's own moment takes it.
             if notEncoded.contains(key), let cloudEntry, cloudEntry.t <= stamps[key] ?? 0 { continue }
@@ -828,7 +849,8 @@ final class UserChoiceCloudSync {
                          recentsTouched: &recentsTouched,
                          hiddenTouched: &hiddenTouched,
                          premiumTouched: &premiumTouched,
-                         blockedTouched: &blockedTouched) {
+                         blockedTouched: &blockedTouched,
+                         hiddenShowsTouched: &hiddenShowsTouched) {
                     stamps[key] = cloudEntry.t
                     // A statement the document carries only under an older
                     // item id (folded above) gets its entry under this one.
@@ -838,6 +860,21 @@ final class UserChoiceCloudSync {
                     }
                 }
             }
+        }
+
+        // The whole list of the hidden shows repeats what the statements left.
+        let hiddenList = AppStorageKeys.coListenedHidden
+        let listHere = UserChoiceMerge.localEntry(value: UserChoiceValue.from(plist: defaults.object(forKey: hiddenList)),
+                                                  stamp: stamps[hiddenList])
+        switch UserChoiceMerge.decideRepeated(local: listHere, cloud: cloud[hiddenList]) {
+        case .push(let t):
+            blob[hiddenList] = UserChoiceEntry(value: listHere?.value, t: t).plist
+            stamps[hiddenList] = t
+            blobChanged = true
+        case .adoptStampOnly:
+            stamps[hiddenList] = cloud[hiddenList]?.t
+        case .adopt, .none:
+            break
         }
 
         // Apply the collected family effects in one pass each.
@@ -913,7 +950,7 @@ final class UserChoiceCloudSync {
                                     favorites: !adoptedFavorites.isEmpty || !removedFavoriteIds.isEmpty,
                                     searches: searchesTouched, manualStations: manualStationsTouched,
                                     recents: recentsTouched, plays: playsTouched, hidden: hiddenTouched,
-                                    premium: premiumTouched, blocked: blockedTouched)
+                                    premium: premiumTouched, blocked: blockedTouched, hiddenShows: hiddenShowsTouched)
         if !keys.isEmpty {
             if keys.contains(where: { $0 == PlayedTail.generalKey || $0.hasPrefix(PlayedTail.prefix) }) {
                 NotificationCenter.default.post(name: PlayedTail.didChange, object: nil)
@@ -926,6 +963,7 @@ final class UserChoiceCloudSync {
             if hiddenTouched || recentsTouched || playsTouched {
                 NotificationCenter.default.post(name: .continueHiddenChanged, object: self)
             }
+            if hiddenShowsTouched { NotificationCenter.default.post(name: .coListenedChanged, object: self) }
             NotificationCenter.default.post(name: .userChoicesAdopted, object: nil,
                                             userInfo: ["keys": keys])
             if UserChoiceCatalog.touchesSources(keys) { sourcesAdopted() }
@@ -948,7 +986,8 @@ final class UserChoiceCloudSync {
                        recentsTouched: inout Bool,
                        hiddenTouched: inout Bool,
                        premiumTouched: inout Bool,
-                       blockedTouched: inout Bool) -> Bool {
+                       blockedTouched: inout Bool,
+                       hiddenShowsTouched: inout Bool) -> Bool {
         // A leftover of the test harness never comes here: the round drops
         // it and writes its tombstone into its own document first.
         if key.hasPrefix(UserChoiceCatalog.recentStationPrefix) {
@@ -1022,6 +1061,13 @@ final class UserChoiceCloudSync {
             adoptMembership(feed, present: entry.value != nil,
                             listKey: AppStorageKeys.blockedFeedKeys)
             blockedTouched = true
+            return true
+        }
+        if key.hasPrefix(UserChoiceCatalog.hiddenShowPrefix) {
+            let feed = String(key.dropFirst(UserChoiceCatalog.hiddenShowPrefix.count))
+            var hidden = CoListenedHiddenStore.feedKeys(defaults: defaults)
+            if entry.value != nil { hidden.insert(feed) } else { hidden.remove(feed) }
+            if CoListenedHiddenStore.set(hidden, defaults: defaults) { hiddenShowsTouched = true }
             return true
         }
         if key.hasPrefix(UserChoiceCatalog.subscriptionPrefix) {
@@ -1224,6 +1270,9 @@ final class UserChoiceCloudSync {
         }
         for feed in AppStorageKeys.stringArray(AppStorageKeys.blockedFeedKeys, defaults: defaults) ?? [] {
             add(UserChoiceCatalog.feedBlockPrefix + feed, .bool(true))
+        }
+        for feed in CoListenedHiddenStore.feedKeys(defaults: defaults) {
+            add(UserChoiceCatalog.hiddenShowPrefix + feed, .bool(true))
         }
         for server in KnownServers.all(defaults: defaults) {
             add(UserChoiceCatalog.knownServerPrefix + server.id, .double(server.lastSuccessAt))
@@ -1517,6 +1566,11 @@ extension UserChoiceCloudSync: AccessFollower {
     /// The stock follows a change of account at the moment of the change,
     /// with the sync switch off as well (`AccessFollower.followOwner`).
     func followOwner(previous: String?) {
+        // Back at the account the choices were handed to last, the
+        // subscriptions may still wait for the one in between.
+        if let scope = identity(), scope == follower?.handedTo {
+            guard subscriptionsFollow(scope, previous) else { return }
+        }
         _ = followsTheAccount(previous: previous)
     }
 

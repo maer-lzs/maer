@@ -59,6 +59,15 @@ final class ShelfFollower {
         self.label = label
     }
 
+    /// Whether the family's stock still waits to be handed to `scope`: it is
+    /// another account's, or a replacement begun for `scope` did not land as
+    /// far as this run knows. Only asked, nothing moves. A holding that names
+    /// nobody waits for nobody; one that does not read throws.
+    func awaits(_ scope: String) throws -> Bool {
+        guard scope != handedTo, let holding = try shelf.holding(of: family) else { return false }
+        return holding.owner != scope || holding.replacing
+    }
+
     /// Whether the family's stock belongs to `scope`, handing it over first.
     /// Nil while it cannot (unread, a rest not laid, the shelf not
     /// writable); the family then holds what would carry one account's

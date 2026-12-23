@@ -116,6 +116,7 @@ struct ABSLoginForm: View {
     /// The question before a sign-in at a public http address, per way.
     @State private var askingConnect = false
     @State private var askingSSO = false
+    @State private var headers = CustomHeadersDraft()
 
     /// The server's offer of single sign-on, for the address in the field.
     private var ssoOffer: ABSSignInMethods? {
@@ -165,7 +166,7 @@ struct ABSLoginForm: View {
                 }
             }
 
-            CustomHeadersSection(address: viewModel.serverURLString, saved: { viewModel.savedAddress }, idPrefix: "setup")
+            CustomHeadersSection(address: viewModel.serverURLString, saved: { viewModel.savedAddress }, idPrefix: "setup", draft: $headers)
 
             if let error = viewModel.errorMessage {
                 Section {
@@ -222,14 +223,24 @@ struct ABSLoginForm: View {
     }
 
     /// A press gets the answer of now, even during the rest after a refused
-    /// connection.
+    /// connection, and signs in with the headers on the screen.
     private func connect() {
-        Task { await LookupOccasion.deliberate { await viewModel.connect() } }
+        headers.trying(at: viewModel.serverURLString) {
+            Task {
+                await LookupOccasion.deliberate { await viewModel.connect() }
+                ServerHeaders.finishAttempt(signedIn: false)
+            }
+        }
     }
 
     private func connectWithSSO() {
         let window = SystemSignInWindow(session: webAuthenticationSession)
-        Task { await LookupOccasion.deliberate { await viewModel.connectWithSSO(window: window) } }
+        headers.trying(at: viewModel.serverURLString) {
+            Task {
+                await LookupOccasion.deliberate { await viewModel.connectWithSSO(window: window) }
+                ServerHeaders.finishAttempt(signedIn: false)
+            }
+        }
     }
 
     /// The one shape of an action row of the form: its label centred

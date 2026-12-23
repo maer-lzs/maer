@@ -324,6 +324,7 @@ final class PodcastSubscriptions: ObservableObject {
     /// was heard and downloaded goes over, the paid feed leaves the account,
     /// and its address stays on this device for a way back.
     func switchToFreeTwin(showId: String, notesCloud: Bool = true) async -> Bool {
+        guard takesActs() else { return false }
         let turn = stockTurn
         await ensureLoaded()
         guard let paid = shows.first(where: { $0.id == showId }), let offer = freeTwinOffer(paid) else { return false }
@@ -823,8 +824,12 @@ final class PodcastSubscriptions: ObservableObject {
     /// The feed's block mark as the fetch found it (`FeedBlockMark`): noted,
     /// cleared (the feed was read whole with its access and carries no
     /// tag), or kept as it stands.
-    nonisolated static func noteFeedBlocked(_ feedURL: String, _ mark: FeedBlockMark = .note,
-                                            defaults: UserDefaults = AppStorageKeys.store) {
+    static func noteFeedBlocked(_ feedURL: String, _ mark: FeedBlockMark = .note,
+                                defaults: UserDefaults = AppStorageKeys.store, sync: UserChoiceCloudSync = .shared) {
+        // Written and said in one step, after a hand-over still owed: what a
+        // fetch found under the account before is no word of the next one.
+        let turn = sync.ownerTurn
+        guard sync.settles(), sync.ownerTurn == turn else { return }
         var keys = blockedFeedKeys(defaults: defaults)
         let key = PodcastIdentity.feedKey(feedURL)
         switch mark {
@@ -836,10 +841,7 @@ final class PodcastSubscriptions: ObservableObject {
         Logger.rss.notice("PREMIUM feed-blocked signal \(mark == .note ? "noted" : "cleared", privacy: .public): \(LogAddress.of(feedURL), privacy: .public)")
         // A block signal is a statement about the FEED, not about
         // this device. It travels with the choice family, its removal too.
-        Task { @MainActor in
-            let cloud = UserChoiceCloudSync.shared
-            if mark == .note { cloud.noteFeedBlock(key) } else { cloud.noteFeedUnblock(key) }
-        }
+        if mark == .note { sync.noteFeedBlock(key) } else { sync.noteFeedUnblock(key) }
     }
 
     nonisolated static func isFeedBlocked(_ feedURL: String,
@@ -965,23 +967,23 @@ final class PodcastSubscriptions: ObservableObject {
         manualPremiumFeedKeys(defaults: defaults).contains(PodcastIdentity.feedKey(feedURL))
     }
 
-    nonisolated static func setManualPremium(_ marked: Bool, feedURL: String,
-                                             defaults: UserDefaults = AppStorageKeys.store) {
+    static func setManualPremium(_ marked: Bool, feedURL: String,
+                                 defaults: UserDefaults = AppStorageKeys.store, sync: UserChoiceCloudSync = .shared) {
+        // Settled before the write, and an un-marking only of a mark the
+        // person saw.
+        let turn = sync.ownerTurn
+        guard sync.settles(), marked || sync.ownerTurn == turn else { return }
         var keys = manualPremiumFeedKeys(defaults: defaults)
         let key = PodcastIdentity.feedKey(feedURL)
         if marked { keys.insert(key) } else { keys.remove(key) }
         defaults.set(Array(keys).sorted(), forKey: AppStorageKeys.premiumMarkedFeeds)
         // The statement travels. An un-marking as its own tombstone,
-        // so the other device cannot resurrect it.
-        Task { @MainActor in
-            UserChoiceCloudSync.shared.notePremiumMark(key, marked: marked)
-            shared.objectWillChange.send()
-            // And the surfaces re-read. This used to be the CALLER's duty,
-            // and all four remembered it, which is luck and not a promise: a
-            // fifth would change the mark and leave every row showing the old
-            // one, with nothing to say so. The obligation belongs to the
-            // change, not to whoever makes it.
-        }
+        // so the other device cannot resurrect it. Said in the step of the
+        // write: a switch in between would say it for the next account.
+        sync.notePremiumMark(key, marked: marked)
+        // And the surfaces re-read: the obligation belongs to the change,
+        // not to whoever makes it.
+        shared.objectWillChange.send()
     }
 
     /// Bring persisted shows to stable ids/guids and merge duplicate shows (same
@@ -1020,6 +1022,7 @@ final class PodcastSubscriptions: ObservableObject {
     /// Withdraws the statement of each address that left and states the one
     /// that stays, for the account that held them.
     func stateRetired(_ twins: [(loser: String, survivor: String)], turn: Int) {
+        guard stillHolds(turn, "retired address") else { return }
         for twin in twins {
             notesSubscription(twin.loser, false)
             notesSubscription(twin.survivor, true)
@@ -1242,6 +1245,7 @@ final class PodcastSubscriptions: ObservableObject {
     func replaceFreeWithPremium(_ offer: PremiumReplacementOffer,
                                 notesCloud: Bool = true) -> (progressMoved: Int, downloadsAdopted: Int) {
         defer { pendingPremiumReplacement = nil }
+        guard takesActs() else { return (0, 0) }
         guard let free = shows.first(where: { $0.id == offer.freeShowId }),
               let premium = shows.first(where: { $0.id == offer.premiumShowId }) else { return (0, 0) }
         let carried = carryOver(from: free, to: premium)
@@ -1289,6 +1293,7 @@ final class PodcastSubscriptions: ObservableObject {
     /// merges into it, the same move as for a new one, and says so
     /// (`merged`); before, it reported followed while nothing moved.
     func replaceShowLink(showId: String, newURL: String, notesCloud: Bool = true) async -> NewLink {
+        guard takesActs() else { return .failed }
         let turn = stockTurn
         await ensureLoaded()
         guard let old = shows.first(where: { $0.id == showId }) else { return .failed }
@@ -1365,6 +1370,7 @@ final class PodcastSubscriptions: ObservableObject {
     /// so this one write may empty the list. The mirror pass removes through
     /// `removeMirrored` and stays refused.
     func hideMirrored(feedURL: String) {
+        guard takesActs() else { return }
         shows.removeAll { $0.feedURL == feedURL }
         save(emptying: .allowed)
     }
@@ -1374,13 +1380,14 @@ final class PodcastSubscriptions: ObservableObject {
     /// only, and a tombstone written by mechanics would bury the feed on
     /// every device of the account.
     func unsubscribe(id: String, notesCloud: Bool = true) {
+        guard takesActs() else { return }
         // A user unsubscribe may legitimately empty the
         // store; the normalized URL joins the user-intent set so the gpodder
         // sync may propagate THIS single remove immediately (derived removes
         // wait for the two-sync confirmation instead).
         var removedFeedURL: String?
         if let show = shows.first(where: { $0.id == id }) {
-            Self.recordUserRemovedFeed(GPodderVisibleSubscriptions.form(show.feedURL), defaults: defaults)
+            noteForGPodder(show.feedURL)
             removedFeedURL = show.feedURL
             PodcastAutoDownload.forgetLocal(show.id, defaults: defaults)
         }
@@ -1512,7 +1519,7 @@ final class PodcastSubscriptions: ObservableObject {
                 // may empty the list like `unsubscribe` does; refused,
                 // every write would take the same empty list and the
                 // shows came back at the next start.
-                Self.recordUserRemovedFeed(GPodderVisibleSubscriptions.form(show.feedURL), defaults: defaults)
+                noteForGPodder(show.feedURL)
                 PodcastAutoDownload.forgetLocal(show.id, defaults: defaults)
                 shows.removeAll { $0.id == show.id }
                 save(emptying: .allowed)
@@ -1545,6 +1552,7 @@ final class PodcastSubscriptions: ObservableObject {
     /// a witness waits for it instead of a time; the app does not.
     @discardableResult
     func retryAdoption(feedKey: String) -> Task<Void, Never>? {
+        guard takesActs() else { return nil }
         guard let entry = feedsNotFollowed[feedKey] else { return nil }
         let turn = stockTurn
         return Task { [weak self] in
@@ -1596,6 +1604,7 @@ final class PodcastSubscriptions: ObservableObject {
     /// followed and stated, the old statement withdrawn. A new link that
     /// fails too marks the old one again, so nothing silently disappears.
     func replaceAdoption(feedKey: String, newURL: String) {
+        guard takesActs() else { return }
         guard let entry = feedsNotFollowed[feedKey] else { return }
         FeedAdoptionPending.clear(feedKey: feedKey, defaults: defaults)
         feedsNotFollowed = FeedAdoptionPending.pending(defaults: defaults)
@@ -1630,8 +1639,14 @@ final class PodcastSubscriptions: ObservableObject {
     }
 
     /// Access may have arrived: every feed waiting for a sign-in gets its
-    /// one fresh attempt (a second failure marks it again).
+    /// one fresh attempt (a second failure marks it again). While a
+    /// hand-over is held the feeds that wait are the account's before: it is
+    /// tried first, and none is asked while it stays held.
     func retryAfterAccess(by occasion: String) {
+        guard settlesHold() else {
+            Logger.rss.notice("SUBSCRIBE no retry after access by=\(occasion, privacy: .public): the hand-over is held")
+            return
+        }
         let keys = FeedAdoptionPending.retryOnNewAccess(feedsNotFollowed)
         Logger.rss.notice("SUBSCRIBE retry after access by=\(occasion, privacy: .public) feeds=\(keys.count)")
         for key in keys { retryAdoption(feedKey: key) }
@@ -1644,6 +1659,7 @@ final class PodcastSubscriptions: ObservableObject {
     /// that holds it); this device stops offering the feed until the
     /// account brings a newer statement than the one dismissed.
     func removeNotFollowed(feedKey: String) {
+        guard takesActs() else { return }
         guard let entry = feedsNotFollowed[feedKey] else { return }
         FeedAdoptionPending.mark(feedKey: feedKey, feedURL: entry.feedURL, reason: .dismissed,
                                  statementT: entry.statementT, defaults: defaults)
@@ -1689,6 +1705,10 @@ final class PodcastSubscriptions: ObservableObject {
         /// Rows of the account this build could not decode, as stored. They
         /// rest with the account and come back to its rows unread.
         var unread: PodcastRowStore.RawRows? = nil
+        /// The feeds of the account followed without having read
+        /// Audiobookshelf (`uncheckedFeedKeys`): the same feed followed by
+        /// the next account is not theirs to settle.
+        var unchecked: [String]? = nil
     }
 
     /// The guids a resting stock of this family expects back; empty without
@@ -1793,13 +1813,17 @@ final class PodcastSubscriptions: ObservableObject {
                 let unread = read?.standing(under: Set(shows.map(\.id)))
                 let gone = (read?.episodes.count ?? 0) - (unread?.episodes.count ?? 0)
                 Logger.rss.notice("SUBSTORE owner rest taken at=\(Date().timeIntervalSince1970, privacy: .public) shows=\(self.shows.count) unreadShows=\(unread?.shows.count ?? 0) unreadEpisodes=\(unread?.episodes.count ?? 0) gone=\(gone)")
-                return Resting(shows: shows, waiting: try waitingFeeds(), unread: unread)
+                let unchecked = uncheckedFeedKeys().sorted()
+                return Resting(shows: shows, waiting: try waitingFeeds(), unread: unread, unchecked: unchecked.isEmpty ? nil : unchecked)
             },
             replace: { rest, owner, _ in try replace(with: rest, for: owner) }) else {
             noteHeld(for: scope, previous: previous)
             return false
         }
-        if step != .unread { heldFor = nil }
+        if step != .unread {
+            // A hold for another account ends without its hand-over.
+            if heldFor?.scope == scope { heldFor = nil } else { endHold() }
+        }
         switch step {
         case .kept: return true
         case .first: Logger.rss.notice("SUBSTORE owner first shows=\(rested)")
@@ -1818,8 +1842,6 @@ final class PodcastSubscriptions: ObservableObject {
     /// The account a held hand-over waits for and the one before it: the
     /// stock is still that one's, which is not signed in any more.
     private var heldFor: (scope: String, previous: String?)?
-    /// Whether a hand-over is held.
-    var awaitsHandOver: Bool { heldFor != nil }
 
     /// Every pass of the account before ends, and none of its fetches keeps
     /// this account from asking the same feed.
@@ -1843,14 +1865,36 @@ final class PodcastSubscriptions: ObservableObject {
         } catch {
             Logger.rss.notice("SUBSTORE holder not read while held reason=\(FailureReason.of(error), privacy: .public)")
         }
-        guard let before, before != scope else { return }
+        guard let before else { return }
+        // The holder is back: the stock is its own and waits for nobody.
+        guard before != scope else { return endHold() }
         heldFor = (scope, previous)
+        leaveStock()
+    }
+
+    /// A hold ends without its hand-over: the stock stays the holder's, and
+    /// what the account in between began under the hold ends with it.
+    private func endHold() {
+        guard heldFor != nil else { return }
+        heldFor = nil
         leaveStock()
     }
 
     /// Nobody is signed in: the stock stays with this device, and no
     /// hand-over is waited for. The next sign-in asks anew.
-    func signedOut() { heldFor = nil }
+    func signedOut() { endHold() }
+
+    /// Whether an act of the person on a show or on a feed that waits may
+    /// go on. While a hand-over is held the pages show the account before:
+    /// the act tries the hand-over again and ends, also when it succeeds now.
+    /// What it meant is not of the account signed in, whose own of the same
+    /// feed stays.
+    func takesActs() -> Bool {
+        guard heldFor != nil else { return true }
+        let settled = settlesHold()
+        Logger.rss.notice("SUBSTORE act not done, the hand-over was held handedOverNow=\(settled)")
+        return false
+    }
 
     /// Whether the stock is still the one `turn` was taken for; a line when
     /// it is not.
@@ -1863,9 +1907,31 @@ final class PodcastSubscriptions: ObservableObject {
     /// Whether a feed decided at `turn` may come into the stock now. A held
     /// hand-over is tried again first: with the sync switch off no round
     /// asks for it.
-    private func mayLand(_ turn: Int) -> Bool {
+    private func mayLand(_ turn: Int) -> Bool { settlesHold() && stillHolds(turn, "follow") }
+
+    /// Tries a held hand-over again; true when none is held any more. A pass
+    /// over the whole stock begins with it: the hold counted the change
+    /// already, so one that began under it would not see the hand-over.
+    private func settlesHold() -> Bool {
         if let held = heldFor { _ = follow(owner: held.scope, previous: held.previous) }
-        return heldFor == nil && stillHolds(turn, "follow")
+        return heldFor == nil
+    }
+
+    /// Whether a hand-over is held: the stock is still the one of an account
+    /// that is not signed in any more.
+    var awaitsHandOver: Bool { heldFor != nil }
+
+    /// The same for the account signed in now, also after a start that no
+    /// longer remembers the hold (`ShelfFollower.awaits`).
+    func awaitsHandOver(to account: String?) throws -> Bool {
+        if awaitsHandOver { return true }
+        guard let account, let follower else { return false }
+        return try follower.awaits(account)
+    }
+
+    /// Tries that hand-over again.
+    func takeUpHandOver(to account: String) {
+        _ = follow(owner: account, previous: heldFor?.previous)
     }
 
     /// The feeds waiting for a sign-in, as stored.
@@ -1889,6 +1955,7 @@ final class PodcastSubscriptions: ObservableObject {
         if heldFor?.scope != owner { leaveStock() }
         defaults.set(waiting, forKey: AppStorageKeys.podcastFeedsNeedingSignIn)
         feedsNotFollowed = FeedAdoptionPending.pending(defaults: defaults)
+        defaults.set(incoming?.unchecked, forKey: AppStorageKeys.podcastServerUncheckedFeeds)
         shows = incoming?.shows ?? []
         // The owner changed, and the shows before rest on the shelf, the
         // rows this build cannot read with them. In the same transaction as
@@ -1905,22 +1972,41 @@ final class PodcastSubscriptions: ObservableObject {
         if !(incoming?.unread?.isEmpty ?? true) { rowChain.noteRowsNotRead() }
     }
 
-    /// The feeds the USER unsubscribed, in gpodder's form
-    /// (`GPodderVisibleSubscriptions.form`). The only removes the
-    /// gpodder sync may push to the server without the two-sync confirmation.
+    /// The person's unsubscribe for gpodder's next round. Its list is of the
+    /// account gpodder follows, so nothing is noted while another one holds
+    /// the subscriptions, or while nobody can say whose they are: the round
+    /// of the account before would take the feed from its server.
+    private func noteForGPodder(_ feedURL: String) {
+        do {
+            guard try !awaitsHandOver(to: AccessFollowers.identity),
+                  try follower?.shelf.isLeft(GPodderSync.shelfFamily, byHolderOf: Self.shelfFamily) != true else { return }
+        } catch {
+            Logger.gpodder.error("GPODDER unsubscribe not noted, the account it follows does not read reason=\(FailureReason.of(error), privacy: .public)")
+            return
+        }
+        Self.recordUserRemovedFeed(GPodderVisibleSubscriptions.form(feedURL), defaults: defaults)
+    }
+
+    /// The feeds the USER unsubscribed under the gpodder account signed in
+    /// now, in gpodder's form (`GPodderVisibleSubscriptions.form`). The only
+    /// removes the gpodder sync may push to the server without the two-sync
+    /// confirmation.
     nonisolated static func userRemovedFeeds(defaults: UserDefaults = AppStorageKeys.store) -> Set<String> {
-        Set(AppStorageKeys.stringArray(AppStorageKeys.gpodderUserRemovedFeeds, defaults: defaults) ?? [])
+        Set(GPodderUnsubscribe.waiting(in: defaults).filter { $0.goesOut(in: defaults) }.map(\.feed))
     }
 
     nonisolated static func recordUserRemovedFeed(_ norm: String, defaults: UserDefaults = AppStorageKeys.store) {
-        var set = userRemovedFeeds(defaults: defaults)
-        set.insert(norm)
-        defaults.set(Array(set).sorted(), forKey: AppStorageKeys.gpodderUserRemovedFeeds)
+        let others = GPodderUnsubscribe.waiting(in: defaults).filter { !($0.feed == norm && $0.goesOut(in: defaults)) }
+        GPodderUnsubscribe.keep(others + [.init(feed: norm, account: AccountStamp.now(.gpodder, in: defaults))], in: defaults)
     }
 
+    /// Takes the sent ones out, and those made with no gpodder set up once
+    /// one is: they never go to it. One of another gpodder account waits
+    /// until that one is back.
     nonisolated static func consumeUserRemovedFeeds(_ applied: Set<String>, defaults: UserDefaults = AppStorageKeys.store) {
-        let rest = userRemovedFeeds(defaults: defaults).subtracting(applied)
-        defaults.set(Array(rest).sorted(), forKey: AppStorageKeys.gpodderUserRemovedFeeds)
+        GPodderUnsubscribe.keep(GPodderUnsubscribe.waiting(in: defaults).filter {
+            $0.goesOut(in: defaults) ? !applied.contains($0.feed) : $0.account != nil
+        }, in: defaults)
     }
 
     /// A fresh parse under a held show's key that is not that show
@@ -2430,7 +2516,13 @@ final class PodcastSubscriptions: ObservableObject {
     /// goes like a mechanism removes one: no tombstone for the cloud, no
     /// gpodder intent, the local states stay. A state without an episode
     /// there keeps the local subscription, so nothing heard is lost.
+    ///
+    /// Once another account signed in, here or at the server, it ends: the
+    /// rest stays with its note, and a later read settles it.
     func settleUnchecked() async {
+        // Whose shows these are: each hand-over awaits the server.
+        guard settlesHold() else { return }
+        let round = AccountRound(.audiobookshelf, stock: self)
         for key in uncheckedFeedKeys().sorted() {
             // Asked per show: the hand-over of a show before awaits the server.
             let stock: ServerHolding.StockRead = !isLoaded || rowChain.startReadFailed ? .unread
@@ -2440,7 +2532,13 @@ final class PodcastSubscriptions: ObservableObject {
             var bridged = true
             if stock == .whole, let show, case .held = holding,
                let serverShow = serverShows().first(where: { PodcastIdentity.feedKey($0.feedURL) == key }) {
-                bridged = await handOverStates(of: show, to: serverShow)
+                bridged = await handOverStates(of: show, to: serverShow, round: round)
+                // The show and its note are looked up by the feed: under the
+                // next account they are its own.
+                guard round.holds else {
+                    Logger.rss.notice("SETTLE ends, the account changed")
+                    return
+                }
             }
             switch ServerHolding.settle(holding, everyStateBridged: bridged, stock: stock, showHere: show != nil) {
             case .noteGoes:
@@ -2470,7 +2568,7 @@ final class PodcastSubscriptions: ObservableObject {
     /// The local states of `show` handed to the server's episodes of
     /// `serverShow` through the import's bridge. True when every state found
     /// its episode and was decided there (written or kept as newer).
-    private func handOverStates(of show: PodcastShow, to serverShow: PodcastShow) async -> Bool {
+    private func handOverStates(of show: PodcastShow, to serverShow: PodcastShow, round: AccountRound) async -> Bool {
         let states: [ForeignListeningState] = show.episodes.compactMap { episode in
             guard let entry = ListeningStore.backup(episode.guid, in: defaults) else { return nil }
             let duration = episode.duration > 0 ? episode.duration : nil
@@ -2486,7 +2584,7 @@ final class PodcastSubscriptions: ObservableObject {
         var result = ImportResult()
         let plan = await applyToServer(ForeignLibrary(feedURLs: [show.feedURL], states: states),
                                        onServer: [PodcastIdentity.feedKey(show.feedURL): serverShow],
-                                       run: ForeignRun(), into: &result)
+                                       round: round, run: ForeignRun(), into: &result)
         return plan.unmatched.isEmpty && result.notSent.isEmpty
     }
 
@@ -2550,6 +2648,8 @@ final class PodcastSubscriptions: ObservableObject {
             return result
         }
         progress(ImportProgress(done: 0, total: feeds.count))
+        // Whose shows these are: following the feeds can take minutes.
+        let round = AccountRound(.audiobookshelf, stock: self)
         let onServer = serverOnlyShows()
         let outcomes = await followAll(feeds, onServer: onServer, turn: turn,
                                        shouldStop: { run.stopped || turn != self.stockTurn }) { [self] index, outcome in
@@ -2630,7 +2730,7 @@ final class PodcastSubscriptions: ObservableObject {
         } else {
             guard !library.states.isEmpty else { return result }
             progress(ImportProgress(done: feeds.count, total: feeds.count, matching: true))
-            let serverPlan = await applyToServer(library, onServer: onServer, run: run, into: &result)
+            let serverPlan = await applyToServer(library, onServer: onServer, round: round, run: run, into: &result)
             guard stillHolds(turn, "import") else {
                 result.accountChanged = true
                 return result
@@ -2654,8 +2754,10 @@ final class PodcastSubscriptions: ObservableObject {
     /// every rung); judged by the one conflict rule against the progress
     /// read now; written where the import wins. Every one of these states
     /// is decided here; the returned plan names what found no episode.
+    /// `round` began when `onServer` was read: once an account of it was
+    /// left, the rest is not written and counts as not sent.
     private func applyToServer(_ library: ForeignLibrary, onServer: [String: PodcastShow],
-                               run: ForeignRun, into result: inout ImportResult) async -> ForeignStateMatcher.Plan {
+                               round: AccountRound, run: ForeignRun, into result: inout ImportResult) async -> ForeignStateMatcher.Plan {
         let indices = library.states.indices.filter { index in
             guard !run.decided.contains(index), let feed = library.states[index].feedURL else { return false }
             return onServer[PodcastIdentity.feedKey(feed)] != nil
@@ -2695,6 +2797,10 @@ final class PodcastSubscriptions: ObservableObject {
         var durations: [String: Double] = [:]
         for show in onServer.values { for episode in show.episodes { durations[episode.guid] = episode.duration } }
         for match in plan.matches {
+            guard round.holds else {
+                missed(match.state)
+                continue
+            }
             let held = durations[match.targetID] ?? 0
             let duration = held > 0 ? held : (match.state.duration ?? 0)
             let local = progress[match.targetID].map { ForeignServerProgress.entry($0, duration: duration) }
@@ -2714,6 +2820,7 @@ final class PodcastSubscriptions: ObservableObject {
                 }
             }
         }
+        if !round.holds { Logger.rss.notice("FOREIGN server states held back, the account changed") }
         if result.sentToServer > 0 { _ = await server.freshEpisodeProgress() }
         let (sent, finished, kept) = (result.sentToServer, result.sentFinished, result.keptOnServer)
         Logger.rss.notice("FOREIGN server sent=\(sent) finished=\(finished) kept=\(kept) notSent=\(notSent.values.reduce(0, +)) unmatched=\(plan.unmatched.count)")
@@ -2981,6 +3088,10 @@ final class PodcastSubscriptions: ObservableObject {
         // THE one gate for the bulk RSS refresh; deliberate user actions
         // (subscribe/preview) stay ungated.
         guard AppStorageKeys.rssActive else { return }
+        // The feeds asked are this account's: the next one's are not judged
+        // by their answers.
+        guard settlesHold() else { return }
+        let turn = stockTurn
         // What each feed answered, by show id; merged into the stock as it
         // stands after the last answer, not into this copy.
         var fetched: [String: PodcastShow] = [:]
@@ -2991,6 +3102,7 @@ final class PodcastSubscriptions: ObservableObject {
             var status: Int?
             let url = PodcastFeedAddress.requestURL(show.feedURL)
             let outcome: FeedFetchOutcome? = if let url { await fetchForRefresh(url) } else { nil }
+            guard stillHolds(turn, "refresh") else { return }
             if let outcome { noteRefusal(show, outcome) }
             if case .status(let code)? = outcome { status = code }
             if case .show(let fresh)? = outcome {
@@ -3030,6 +3142,7 @@ final class PodcastSubscriptions: ObservableObject {
         // once; the notice asks the person only when one is known.
         for show in shows where isAccessRefused(show) {
             await lookForFreeTwin(show)
+            guard stillHolds(turn, "refresh") else { return }
         }
         // The co-listened feeds ride in the same refresh, after the
         // subscriptions, under the same gate; never persisted like one.
@@ -3095,7 +3208,9 @@ final class PodcastSubscriptions: ObservableObject {
         await ensureLoaded()
         guard let show = shows.first(where: { $0.id == showId }),
               let url = PodcastFeedAddress.requestURL(show.feedURL) else { return }
+        let turn = stockTurn
         let outcome = await fetchForRefresh(url)
+        guard stillHolds(turn, "recheck") else { return }
         noteRefusal(show, outcome)
         if case .show(let fresh) = outcome, let index = shows.firstIndex(where: { $0.id == showId }) {
             let stored = shows[index]
@@ -3233,6 +3348,9 @@ final class PodcastSubscriptions: ObservableObject {
         let loginMayGo = PodcastFeedAuth.loginMayGo(access, to: feedURL)
         if !loginMayGo { return .awaitsConsent }
         guard var request = feedRequest(feedURL, sendsAccess: sendsAccess, loginMayGo: loginMayGo) else { return .accessUnknown }
+        // The block mark is a choice and travels: asked under one account,
+        // it is not said for the next.
+        let epoch = ListeningStore.ownerEpoch(in: AppStorageKeys.store)
         // A bulk run waits a short silence, once. The value on the request
         // beats the session's 20 s.
         if let silence = patience.silenceLimit { request.timeoutInterval = silence }
@@ -3257,8 +3375,11 @@ final class PodcastSubscriptions: ObservableObject {
         let head = String(decoding: data.prefix(FeedArtworkLookup.headByteCount), as: UTF8.self)
         let parser = RSSFeedParser(feedURL: feedURL.absoluteString)
         let show = parser.parse(data)
-        noteFeedBlocked(feedURL.absoluteString, FeedBlockMark.after(blocked: PodcastFeedBlock.isBlocked(feedHead: head),
-                                                                    withAccess: sendsAccess, read: show != nil))
+        await MainActor.run {
+            guard epoch == ListeningStore.ownerEpoch(in: AppStorageKeys.store) else { return }
+            noteFeedBlocked(feedURL.absoluteString, FeedBlockMark.after(blocked: PodcastFeedBlock.isBlocked(feedHead: head),
+                                                                        withAccess: sendsAccess, read: show != nil))
+        }
         guard let show else { return .failed(.unreadable) }
         return .show(show)
     }

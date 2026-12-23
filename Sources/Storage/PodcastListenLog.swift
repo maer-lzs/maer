@@ -245,11 +245,17 @@ final class PodcastListenLog {
     /// a measured watchdog kill on the settings surface.
     /// `before`: each guid's entry as it was before the adoption (a missing
     /// key had none). Up Next is written once for the whole history.
+    /// `holds` is asked before each part: once it says no, the history is of
+    /// an account that was left, and neither the log nor Up Next takes more.
     func noteReconciled(batched guids: [String], before: [String: [Double]],
                         while holds: () -> Bool = { true }) async {
         var heard: [String] = []
         var index = 0
         while index < guids.count {
+            guard holds() else {
+                Logger.rss.notice("LISTENLOG history ended: the account it came for was left, noted=\(index) of=\(guids.count)")
+                return
+            }
             let end = min(index + 200, guids.count)
             heard += noteChunk(guids[index..<end], before: before)
             index = end

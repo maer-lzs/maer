@@ -108,14 +108,18 @@ enum MusicAccountSwitch {
     /// server or Audiobookshelf; nil for a title of none. Each server for
     /// itself: a new account at one leaves what plays from another alone.
     static func stored(for itemId: String) -> Account? {
-        switch MusicSourceRule.owner(itemId) {
+        if let server = MusicSourceRule.owner(itemId) { return stored(at: server) }
+        guard ItemNamespace.isAudiobookshelf(itemId) else { return nil }
+        return Account(turn: audiobookshelfTurns[ObjectIdentifier(AppStorageKeys.store)] ?? 0)
+    }
+
+    /// The account that holds now at a music server.
+    static func stored(at server: MusicSourceRule.Server) -> Account {
+        switch server {
         case .subsonic:
-            return Account(address: AppStorageKeys.subsonicServerURLValue, user: AppStorageKeys.subsonicUsernameValue)
+            Account(address: AppStorageKeys.subsonicServerURLValue, user: AppStorageKeys.subsonicUsernameValue)
         case .jellyfin:
-            return Account(address: AppStorageKeys.jellyfinServerURLValue, user: AppStorageKeys.jellyfinUsernameValue)
-        case nil:
-            guard ItemNamespace.isAudiobookshelf(itemId) else { return nil }
-            return Account(turn: audiobookshelfTurns[ObjectIdentifier(AppStorageKeys.store)] ?? 0)
+            Account(address: AppStorageKeys.jellyfinServerURLValue, user: AppStorageKeys.jellyfinUsernameValue)
         }
     }
 

@@ -194,8 +194,9 @@ final class LibriVoxImporter: ObservableObject {
         phase = .checking
         runs += 1
         let run = runs
+        let account = AccountStamp.now(.audiobookshelf)
         task = Task { [weak self] in
-            await self?.run(book: book, libraryId: libraryId, folderId: folderId)
+            await self?.run(book: book, libraryId: libraryId, folderId: folderId, for: account)
             if self?.runs == run { self?.task = nil }
         }
     }
@@ -211,6 +212,7 @@ final class LibriVoxImporter: ObservableObject {
         phase = .checking
         runs += 1
         let run = runs
+        let account = AccountStamp.now(.audiobookshelf)
         task = Task { [weak self] in
             let answer = await ImportFolder.resolve(listed: library.folders) {
                 try await AppSession.shared.apiClient.fetchLibraryFolders(libraryId: library.id)
@@ -218,9 +220,10 @@ final class LibriVoxImporter: ObservableObject {
             guard let self, !Task.isCancelled else { return }
             switch answer {
             case .folder(let folderId):
+                guard self.holds(account) else { return }
                 AppStorageKeys.set(library.id, for: AppStorageKeys.librivoxImportLibraryId)
                 AppStorageKeys.set(folderId, for: AppStorageKeys.librivoxImportFolderId)
-                await self.run(book: book, libraryId: library.id, folderId: folderId)
+                await self.run(book: book, libraryId: library.id, folderId: folderId, for: account)
             case .none:
                 Logger.library.notice("LIBRIVOX target library has no folder")
                 self.phase = .failed(String(localized: "This library has no folder to import into."))
@@ -260,7 +263,17 @@ final class LibriVoxImporter: ObservableObject {
         }
     }
 
-    private func run(book: LibriVoxBook, libraryId: String, folderId: String) async {
+    /// Whether the account the import began for is still signed in. The
+    /// library is that account's: once another one is here, the import ends
+    /// and says so, and nothing goes out with the access of the next.
+    private func holds(_ account: AccountStamp?) -> Bool {
+        if account?.isCurrent() ?? (AccountStamp.now(.audiobookshelf) == nil) { return true }
+        Logger.library.notice("LIBRIVOX import ended: another account signed in at the server")
+        phase = .failed(ErrorSentence.of(SignInLeft()))
+        return false
+    }
+
+    private func run(book: LibriVoxBook, libraryId: String, folderId: String, for account: AccountStamp?) async {
         let client = AppSession.shared.apiClient
         let title = book.title ?? "LibriVox \(book.id)"
         // The sections come BEFORE the server is asked: a book without
@@ -283,6 +296,8 @@ final class LibriVoxImporter: ObservableObject {
             phase = .failed(String(localized: "The library could not be reached. Check the server and try again."))
             return
         }
+        if Task.isCancelled { return }
+        guard holds(account) else { return }
         if let hit = existing.first(where: {
             $0.title.compare(title, options: [.caseInsensitive, .diacriticInsensitive]) == .orderedSame
         }) {
@@ -334,6 +349,7 @@ final class LibriVoxImporter: ObservableObject {
         }
 
         if Task.isCancelled { return }
+        guard holds(account) else { return }
         phase = .uploading
         do {
             let pd = String(localized: "Public-domain recording from LibriVox.")

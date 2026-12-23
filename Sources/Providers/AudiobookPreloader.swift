@@ -41,12 +41,14 @@ enum AudiobookPreloader {
                     library: LibraryViewModel = AppSession.shared.libraryViewModel,
                     router: ItemRouter = .live, downloads: DownloadManager = .shared,
                     onWiFi: @escaping () async -> Bool = { await NetworkStatus.isOnWiFi() }) async {
+        // Before the wait for the run before: the title heard is of now.
+        let accounts = DownloadManager.Accounts()
         await chained {
-            await once(started: started, finished: finished, library: library, router: router, dm: downloads, onWiFi: onWiFi)
+            await once(started: started, finished: finished, accounts: accounts, library: library, router: router, dm: downloads, onWiFi: onWiFi)
         }
     }
 
-    private static func once(started: String?, finished: String?,
+    private static func once(started: String?, finished: String?, accounts: DownloadManager.Accounts,
                              library: LibraryViewModel, router: ItemRouter,
                              dm: DownloadManager, onWiFi isOnWiFi: () async -> Bool) async {
         let enabled = AppStorageKeys.bool(AppStorageKeys.audiobookPreloadEnabled, default: false)
@@ -65,6 +67,8 @@ enum AudiobookPreloader {
             for id in ids where MediaFamily.of(id) == .book && !dm.isDownloaded(itemId: id) && !dm.isDownloading(itemId: id) {
                 // A source that cannot keep the book offline is not asked.
                 let provider = router.provider(id)
+                // Another account's server is not asked for this one's books.
+                guard accounts.hold(for: id) else { continue }
                 guard MediaDownloadOffer.isPossible(provider.capabilities, mayKeep: provider.mayKeep(itemId: id)) else { continue }
                 do {
                     let detail = try await provider.fetchItemDetail(itemId: id)
@@ -95,6 +99,12 @@ enum AudiobookPreloader {
         owned = mine
         for id in plan.download {
             guard let detail = details[id] else { continue }
+            // The books before took their time: another account may be
+            // signed in, whose shelf this run did not read.
+            guard accounts.hold(for: id) else {
+                Logger.library.notice("PRELOAD book=\(LogId.of(id), privacy: .public) left out: its account was left")
+                continue
+            }
             await dm.download(item: detail, provider: router.provider(id), kind: .audiobooks)
             if dm.isDeletableDownload(itemId: id) { owned.insert(id) }
         }

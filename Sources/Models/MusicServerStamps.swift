@@ -124,6 +124,12 @@ nonisolated enum MusicServerStampBook {
         return withBook(defaults) { $0.isElsewhere(itemId, kind: kind, current: server) }
     }
 
+    /// The same asked for the server at `address`, whichever is stored now.
+    static func isElsewhere(_ itemId: String, kind: MusicRowKind, than address: String, in defaults: UserDefaults) -> Bool {
+        guard MusicServerStamps.isStamped(itemId), let server = MusicServerStamps.key(of: address) else { return false }
+        return withBook(defaults) { $0.isElsewhere(itemId, kind: kind, current: server) }
+    }
+
     static func shown(_ ids: [String], kind: MusicRowKind, in defaults: UserDefaults = AppStorageKeys.store) -> [String] {
         guard ids.contains(where: MusicServerStamps.isStamped), let server = current(defaults) else { return ids }
         return withBook(defaults) { $0.shown(ids, kind: kind, current: server) }

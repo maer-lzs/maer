@@ -38,6 +38,9 @@ nonisolated enum SyncOrigin: String, CaseIterable, Sendable {
     /// A chapter entry of Up Next positioned its book at the chapter. The
     /// queue started it, not the person, so a backward jump meets the guard.
     case chapterEntry
+    /// The player reached another device's place while an older write of this
+    /// one was on its way: the server gets that place back. Nothing was heard.
+    case arrival
 
     /// A deliberate occasion forces the write: past the five-second
     /// threshold, and as a follow-up round when a write is in flight.

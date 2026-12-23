@@ -293,6 +293,9 @@ nonisolated enum AppStorageKeys {
     static let jellyfinEnabled = "jellyfinEnabled"
     static let jellyfinUserId = "jellyfinUserId"
     static let jellyfinDeviceId = "jellyfinDeviceId"
+    /// The users who left a Jellyfin address, each with the id its server
+    /// named, until one of them signs in at another one (`AddressMoves`).
+    static let jellyfinLeftUsers = "jellyfinLeftUsers"
     /// The books library the server reported, empty when it has none. A
     /// remembered server FACT, not a choice: the activation gate is a
     /// synchronous question and cannot ask the server.
@@ -496,11 +499,13 @@ nonisolated enum AppStorageKeys {
     nonisolated static var radioLogoChainEnabledValue: Bool {
         store.object(forKey: radioLogoChainEnabled) as? Bool ?? true
     }
-    /// Normalized feed URLs the USER unsubscribed. Only these
+    /// The feeds the USER unsubscribed, each with the gpodder account it was
+    /// made for (`GPodderUnsubscribe`). Only these
     /// may propagate to the gpodder server without the two-sync confirmation.
-    static let gpodderUserRemovedFeeds = "gpodderUserRemovedFeeds"
-    /// The same feeds, each with the gpodder account it was made for.
     static let gpodderUnsubscribes = "gpodderUnsubscribes"
+    /// The same list as earlier builds wrote it, without an account: it
+    /// stays where it lies and is never sent.
+    static let gpodderUserRemovedFeeds = "gpodderUserRemovedFeeds"
     /// Feed keys the user MARKED as premium manually (the escape
     /// hatch for unknown URL patterns). Feeds the ONE premium truth.
     static let premiumMarkedFeeds = "premiumMarkedFeeds"
@@ -959,10 +964,14 @@ nonisolated enum AppStorageKeys {
         return stamp > 0 ? Date(timeIntervalSince1970: stamp) : nil
     }
 
+    /// The title that waits, the standby pointer. It travels, and rests with
+    /// the user of its server when another one signs in there (`HeldStands`).
     static let lastPlayedItemId = "lastPlayedItemId"
     /// The title this device heard to its end last, after the standby let
     /// it go (`PlayerCoordinator.clearStandbyAsHeard`); the idle mini
-    /// player names it. This device's own, it does not travel.
+    /// player names it. This device's own, it does not travel; it rests with
+    /// its person at a change of the sync account, and with the user of its
+    /// server when another one signs in there (`HeldStands`).
     static let heardLastItemId = "heardLastItemId"
     /// The rating prompt (`ReviewPromptRules`): whether a book or an episode
     /// heard to its end marked it as due, and when it was last shown
@@ -1005,8 +1014,16 @@ nonisolated enum AppStorageKeys {
     /// The id of the Audiobookshelf user signed in now (`api/me`): another
     /// user at the same address is another account.
     static let absSignedInUser = "absSignedInUser"
-    /// The same id, only where the server itself named it.
+    /// The same id, only where the server itself named it after a sign-in:
+    /// one read out of an access proves nothing (`AddressMoves`), and then it
+    /// is empty. Missing only until the first start of a build that knows it
+    /// (`HeldStands.reviewOld`).
     static let absUserByServer = "absUserByServer"
+    /// The addresses one user left for another one, of Jellyfin too
+    /// (`AddressMoves`).
+    static let absAddressMoves = "absAddressMoves"
+    /// The played marks that came along with such a move and still wait.
+    static let absMovedMarks = "absMovedMarks"
     /// The name typed at that sign-in, for a server that names no user; none
     /// after a token or a single sign-on.
     static let absSignedInName = "absSignedInName"
@@ -1145,6 +1162,23 @@ nonisolated enum AppStorageKeys {
     static let syncQueueOwedForgets = "syncQueueOwedForgets"
     /// Who signed in at a server before, and until when (`SyncQueue`).
     static let syncQueueLeftAccounts = "syncQueueLeftAccounts"
+    /// The positions of the books of people who left a server (`HeldStands`).
+    static let heldStands = "heldStands"
+    /// The old places that need a proof were noted once on this device.
+    static let heldStandsReviewed = "heldStandsReviewed"
+    /// The moment (ms) of the first start that names accounts, with a server
+    /// signed in.
+    static let heldStandsSince = "heldStandsSince"
+    /// The moment (ms) up to which that start found another person noted at
+    /// the server; none where it found nobody.
+    static let oldStandsUntil = "oldStandsUntil"
+    /// The entries from before that wait for a proof whose they are, or were
+    /// answered (`HeldStands.reviewOld`).
+    static let oldStands = "oldStands"
+    /// By title, the moments of the places left by a person nobody ever
+    /// named: usable, and not sent before the title is heard on
+    /// (`HeldStands.isUnnamed`).
+    static let unnamedStands = "unnamedStands"
     /// The hint to suggest folders was put away on this device.
     static let smartFoldersHintDismissed = "smartFoldersHintDismissed"
     static let podcastSortOption = "podcastSortOption"

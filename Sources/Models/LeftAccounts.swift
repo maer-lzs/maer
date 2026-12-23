@@ -22,6 +22,12 @@ nonisolated struct LeftAccounts {
         var person: ServerAddressSwitch.Person
         var marks: [String: Bool] = [:]
         var change: Int?
+        /// The bookmarks under `change` stand under their person's name; the
+        /// count stays, other entries are told by it (`AccountStamp`).
+        var taken = false
+        /// The person is known to be another one than the next: the note only
+        /// keeps what waits for them, and no longer asks who signed in.
+        var answered = false
     }
 
     let defaults: UserDefaults
@@ -36,7 +42,8 @@ nonisolated struct LeftAccounts {
                 return list.map { fields in
                     Account(until: fields["until"] as? Double ?? .infinity,
                             person: .init(id: fields["user"] as? String ?? "", name: fields["name"] as? String ?? ""),
-                            marks: fields["marks"] as? [String: Bool] ?? [:], change: fields["change"] as? Int)
+                            marks: fields["marks"] as? [String: Bool] ?? [:], change: fields["change"] as? Int,
+                            taken: fields["taken"] as? Bool ?? false, answered: fields["answered"] as? Bool ?? false)
                 }
             }
         }
@@ -46,6 +53,8 @@ nonisolated struct LeftAccounts {
                     var fields: [String: Any] = ["until": account.until, "user": account.person.id, "name": account.person.name,
                                                  "marks": account.marks]
                     if let change = account.change { fields["change"] = change }
+                    if account.taken { fields["taken"] = true }
+                    if account.answered { fields["answered"] = true }
                     return fields
                 }
             }
@@ -69,12 +78,17 @@ nonisolated struct LeftAccounts {
 
     /// Notes whose what waits at `server` until now is, before the next
     /// access holds. `takesMarks` takes the queued marks along: they name no
-    /// server, so only where the server stays the same.
-    func note(_ person: ServerAddressSwitch.Person, server: String, change: Int?, takesMarks: Bool, answered: Bool = false) {
+    /// server, and are of the one that is left. `latest` is the
+    /// moment of the latest stand that waits there: a stand dated ahead of
+    /// this device's clock is covered too. `answered` where the one who signs
+    /// in is known to be another person.
+    func note(_ person: ServerAddressSwitch.Person, server: String, change: Int?, takesMarks: Bool, latest: Double = 0,
+              answered: Bool = false) {
         let marks = takesMarks ? queuedMarks : [:]
         if !marks.isEmpty { queuedMarks = [:] }
         byServer[ABSServerScope.identity(of: server), default: []]
-            .append(Account(until: Date().timeIntervalSince1970 * 1000, person: person, marks: marks, change: change))
+            .append(Account(until: max(Date().timeIntervalSince1970 * 1000, latest), person: person, marks: marks, change: change,
+                            answered: answered))
         Logger.library.notice("SYNCQUEUE what waited before the sign-in waits until the user is known")
     }
 
@@ -90,52 +104,139 @@ nonisolated struct LeftAccounts {
         queuedMarks = marks.merging(queuedMarks) { _, since in since }
     }
 
-    /// Who was signed in at `server` before, the last one at the end.
+    /// Who was signed in at `server` before and may be the one signed in
+    /// now, the last one at the end.
     func persons(at server: String) -> [ServerAddressSwitch.Person] {
-        (byServer[ABSServerScope.identity(of: server)] ?? []).map(\.person)
+        (byServer[ABSServerScope.identity(of: server)] ?? []).filter { !$0.answered }.map(\.person)
+    }
+
+    /// Who left `server`, under either scheme, with the count `change`, or
+    /// by the id where no count is known.
+    func person(change: Int?, id: String?, at server: String) -> ServerAddressSwitch.Person? {
+        let notes = byServer.filter { !ServerAddressSwitch.isSwitch(from: $0.key, to: server) }.values.joined()
+        if let change { return notes.first { $0.change == change }?.person }
+        guard let id else { return nil }
+        return notes.first { $0.person.id == id }?.person
     }
 
     /// Whether `person` is the one signed in at `server` (its identity) now.
     /// Unknown while the question who signed in has no answer, or while
     /// another server is signed in.
-    private func verdict(_ person: ServerAddressSwitch.Person, at server: String) -> ServerAddressSwitch.Verdict {
+    func verdict(_ person: ServerAddressSwitch.Person, at server: String) -> ServerAddressSwitch.Verdict {
         guard !defaults.bool(forKey: AppStorageKeys.absUserUnanswered),
               defaults.string(forKey: AppStorageKeys.absSignedInServer).map(ABSServerScope.identity(of:)) == server else { return .unknown }
+        return verdictByName(person)
+    }
+
+    /// Whether the one signed in now uses the places of `stamp`, a person
+    /// nobody ever named, although nobody can tell who that was: they have a
+    /// name themselves, and nothing tells of another person here. Only the
+    /// places kept on the device. What waits to be sent stays `unknown` and
+    /// goes into nobody's account by itself.
+    func usesPlaces(of stamp: AccountStamp) -> Bool {
+        guard stamp.service == .audiobookshelf, stamp.user == nil, stamp.name == nil, stamp.change != nil,
+              !defaults.bool(forKey: AppStorageKeys.absUserUnanswered),
+              let now = AccountStamp.now(.audiobookshelf, in: defaults), now.user != nil,
+              !ServerAddressSwitch.isSwitch(from: stamp.server, to: now.server) else { return false }
+        return person(change: stamp.change, id: nil, at: now.server)?.isKnown != true && otherPersonUntil(at: now.server) == nil
+    }
+
+    private func verdictByName(_ person: ServerAddressSwitch.Person) -> ServerAddressSwitch.Verdict {
         let id = defaults.string(forKey: AppStorageKeys.absSignedInUser) ?? ""
         return ServerAddressSwitch.verdict(former: person, answer: id.isEmpty ? .carriesNone : .id(id),
                                            name: defaults.string(forKey: AppStorageKeys.absSignedInName) ?? "")
     }
 
-    /// Whether a stand queued for `server` (its identity) at `ms` is of the
-    /// person signed in now: always, unless a sign-in came after it.
-    func verdict(ofStandAt ms: Double?, server: String) -> ServerAddressSwitch.Verdict {
-        guard let account = byServer[server]?.first(where: { (ms ?? 0) <= $0.until }) else { return .same }
-        return verdict(account.person, at: server)
+    /// The moment (ms) up to which somebody was signed in at `server` who is
+    /// not known to be the person of now; nil where no note names one. A note
+    /// in a foreign form names nobody and covers everything.
+    func otherPersonUntil(at server: String) -> Double? {
+        byServer.filter { !ServerAddressSwitch.isSwitch(from: $0.key, to: server) }.values.joined()
+            .filter { ($0.person.isKnown || $0.until == .infinity) && verdictByName($0.person) != .same }.map(\.until).max()
     }
 
-    /// The marks whose person is known now go back into their queue, or go
-    /// for good with another one.
+    /// Whether a stand queued for `server` (its identity) at `ms` is of the
+    /// person signed in now: always, unless a sign-in came after it. The one
+    /// place that says whose something is that names no account.
+    func verdict(ofStandAt ms: Double?, server: String) -> ServerAddressSwitch.Verdict {
+        account(ofStandAt: ms, server: server).map { verdict($0.person, at: server) } ?? .same
+    }
+
+    /// The note of whoever was signed in at `server` (its identity) at `ms`.
+    func account(ofStandAt ms: Double?, server: String) -> Account? {
+        byServer[server]?.first { (ms ?? 0) <= $0.until }
+    }
+
+    /// The queued marks that came along to a new address (`AddressMoves`):
+    /// it may be another server, so a younger place there wins over them.
+    /// One made since is not among them.
+    var movedMarks: Set<String> {
+        get { Set(AppStorageKeys.stringArray(AppStorageKeys.absMovedMarks, defaults: defaults) ?? []) }
+        nonmutating set {
+            guard newValue != movedMarks else { return }
+            AppStorageKeys.set(newValue.isEmpty ? nil : Array(newValue).sorted(), for: AppStorageKeys.absMovedMarks, in: defaults)
+        }
+    }
+
+    /// Those no note took along, where the address before was gone from
+    /// the sign-in already.
+    func queuedMarksMove() { movedMarks.formUnion(queuedMarks.keys) }
+
+    /// The marks whose person is known to be the one signed in now go back
+    /// into their queue; those of another one wait here for them.
     func settleMarks() {
         var servers = byServer
         guard servers.values.joined().contains(where: { !$0.marks.isEmpty }) else { return }
+        let moves = AddressMoves(defaults: defaults)
         for (server, list) in servers {
             for (index, account) in list.enumerated() where !account.marks.isEmpty {
-                let whose = verdict(account.person, at: server)
-                if whose == .unknown { continue }
-                if whose == .same { queue(account.marks) }
-                servers[server]?[index].marks = [:]
+                // The same user under a new address: theirs go on there.
+                let wentOn = moves.next(AccountStamp(service: .audiobookshelf, server: server, user: account.person.id)) != nil
+                switch wentOn ? .same : verdict(account.person, at: server) {
+                case .same:
+                    if wentOn { movedMarks.formUnion(Set(account.marks.keys).subtracting(queuedMarks.keys)) }
+                    queue(account.marks)
+                    servers[server]?[index].marks = [:]
+                case .another: servers[server]?[index].answered = true
+                case .unknown: break
+                }
             }
         }
         byServer = servers
     }
 
+    /// A mark whose request ended after the account of `stamp` left lies with
+    /// its person, over an older one of theirs; nil once it landed. Where no
+    /// note names them any more it gets one that covers no stand and stands
+    /// before the others, so it is never the last who left.
+    func keep(_ mark: Bool?, of itemId: String, for stamp: AccountStamp) {
+        var servers = byServer
+        let server = servers.keys.first { !ServerAddressSwitch.isSwitch(from: $0, to: stamp.server) } ?? stamp.server
+        var list = servers[server] ?? []
+        let own = list.indices.filter { index in
+            guard let user = stamp.user, !list[index].person.id.isEmpty else { return list[index].change != nil && list[index].change == stamp.change }
+            return list[index].person.id == user
+        }
+        for index in own { list[index].marks[itemId] = nil }
+        if let mark, let last = own.last {
+            list[last].marks[itemId] = mark
+        } else if let mark {
+            list.insert(Account(until: -1, person: .init(id: stamp.user ?? "", name: stamp.name ?? ""), marks: [itemId: mark],
+                                answered: stamp.verdict(in: defaults) == .another), at: 0)
+        }
+        servers[server] = list
+        if servers != byServer { byServer = servers }
+    }
+
     /// The episode is marked or unmarked again at the server signed in now:
     /// a mark noted for it is older and must not come back over this one.
     func dropMarks(of itemId: String) {
+        movedMarks.remove(itemId)
         guard let server = defaults.string(forKey: AppStorageKeys.absSignedInServer) else { return }
         let name = ABSServerScope.identity(of: server)
         guard var list = byServer[name], list.contains(where: { $0.marks[itemId] != nil }) else { return }
-        for index in list.indices { list[index].marks[itemId] = nil }
+        // Those of another person wait for them.
+        for index in list.indices where verdict(list[index].person, at: name) != .another { list[index].marks[itemId] = nil }
         byServer[name] = list
     }
 
@@ -153,22 +254,24 @@ nonisolated struct LeftAccounts {
     func changes(_ wanted: ServerAddressSwitch.Verdict) -> [Int] {
         guard let server = defaults.string(forKey: AppStorageKeys.absSignedInServer) else { return [] }
         let name = ABSServerScope.identity(of: server)
-        return (byServer[name] ?? []).filter { verdict($0.person, at: name) == wanted }.compactMap(\.change)
+        return (byServer[name] ?? []).filter { !$0.taken && verdict($0.person, at: name) == wanted }.compactMap(\.change)
     }
 
     /// Drops the notes nothing needs any more; `moments` are those of the
     /// stands that wait, by server. The last note names the person before
     /// until the question is answered, so none goes before that; one whose
-    /// person nobody knows stays, its bookmarks are counted by it, and one
-    /// of the person signed in now until its bookmarks are taken over
+    /// person nobody knows stays, its bookmarks are counted by it, and so
+    /// does every other beside it, which tells of another person; one of the
+    /// person signed in now until its bookmarks are taken over
     /// (`changesTaken`).
     func prune(moments: [String: [Double]]) {
         guard !isEmpty, !defaults.bool(forKey: AppStorageKeys.absUserUnanswered) else { return }
         var servers = byServer
         for (server, list) in servers {
+            let someoneUnknown = list.contains { verdict($0.person, at: server) == .unknown }
             servers[server] = list.filter { account in
                 let whose = verdict(account.person, at: server)
-                return !account.marks.isEmpty || whose == .unknown || (whose == .same && account.change != nil)
+                return !account.marks.isEmpty || someoneUnknown || (whose == .same && account.change != nil && !account.taken)
                     || (moments[server] ?? []).contains { $0 <= account.until }
             }
         }
@@ -176,12 +279,12 @@ nonisolated struct LeftAccounts {
     }
 
     /// The bookmarks of the person signed in now stand under their own name
-    /// again (`BookmarkQueue.rejoin`): their notes hold no count any more.
+    /// again (`BookmarkQueue.rejoin`): their notes wait for them no more.
     func changesTaken() {
         guard let server = defaults.string(forKey: AppStorageKeys.absSignedInServer) else { return }
         let name = ABSServerScope.identity(of: server)
-        guard var list = byServer[name], list.contains(where: { $0.change != nil }) else { return }
-        for (index, account) in list.enumerated() where verdict(account.person, at: name) == .same { list[index].change = nil }
+        guard var list = byServer[name], list.contains(where: { $0.change != nil && !$0.taken }) else { return }
+        for (index, account) in list.enumerated() where verdict(account.person, at: name) == .same { list[index].taken = true }
         byServer[name] = list
     }
 

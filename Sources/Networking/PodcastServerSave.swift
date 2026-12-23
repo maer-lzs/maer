@@ -34,11 +34,16 @@ final class PodcastServerSave {
     /// The Audiobookshelf podcast source the saves go to, reached once.
     private var abs: ABSPodcastProvider { ABSPodcastProvider.shared }
 
-    private struct Pending { let showId: String; let feed: FeedEpisode }
+    /// `account` is the one that held when the show was on the page: the
+    /// show's id names nothing under another one.
+    private struct Pending { let showId: String; let feed: FeedEpisode; let account: AccountStamp? }
     private var pending: [String: Pending] = [:]   // rss-Item-ID → Info
     private var triggered: Set<String> = []
-    /// The server episode of each feed episode handed over in this run.
-    private var handedOver: [String: String] = [:]
+    /// The server episode of each feed episode handed over in this run, and
+    /// the account it is of. After a sign-in of another one nothing is
+    /// written to it any more, and nothing while nobody knows who signed
+    /// in; what is heard stays on the device under the feed's id.
+    private var handedOver: [String: (serverId: String, account: AccountStamp?)] = [:]
     /// The last stand on its way to a server episode, after all before it.
     private(set) var following: Task<Void, Never>?
     /// Takes a write in place of the server (position, duration, finished),
@@ -47,7 +52,7 @@ final class PodcastServerSave {
 
     /// Register on tapping a feed-only episode (rss item, ABS show).
     func register(rssItemId: String, showId: String, feed: FeedEpisode) {
-        pending[rssItemId] = Pending(showId: showId, feed: feed)
+        pending[rssItemId] = Pending(showId: showId, feed: feed, account: AccountStamp.now(of: showId))
     }
 
     /// Called by the player on each tick. Triggers the server download once the
@@ -55,8 +60,30 @@ final class PodcastServerSave {
     func playbackTick(itemId: String?, currentTime: Double) {
         guard autoSave, let itemId, currentTime >= 30,
               !triggered.contains(itemId), let info = pending[itemId] else { return }
+        switch Self.whose(info.account, of: info.showId) {
+        case .same: break
+        case .unknown: return
+        case .another:
+            pending[itemId] = nil
+            return
+        }
         triggered.insert(itemId)
         Task { await saveToServer(rssItemId: itemId, info: info) }
+    }
+
+    /// Whether the account signed in at the server of `id` is still
+    /// `account`; nil was nobody, and stays so only while nobody signs in.
+    private static func whose(_ account: AccountStamp?, of id: String) -> ServerAddressSwitch.Verdict {
+        account?.verdict() ?? (AccountStamp.now(of: id) == nil ? .same : .unknown)
+    }
+
+    /// Whether nothing may be written for `account` now: another one signed
+    /// in, or nobody can tell yet; said in the log.
+    private static func isLeft(_ account: AccountStamp?, of id: String) -> Bool {
+        let now = whose(account, of: id)
+        guard now != .same else { return false }
+        Logger.library.notice("SERVERSAVE not written, the account signed in is \(String(describing: now), privacy: .public)")
+        return true
     }
 
     private func saveToServer(rssItemId: String, info: Pending) async {
@@ -68,11 +95,13 @@ final class PodcastServerSave {
         // Server downloads asynchronously. Poll until the episode appears, then handoff.
         let appeared = await Self.awaitedEpisode {
             await abs.refresh()
+            // Any answer ends the asking; the account is asked again below.
+            guard !Self.isLeft(info.account, of: info.showId) else { return info.showId }
             return ABSPodcastProvider.serverEpisodeId(in: abs.episodes(ofShow: info.showId), title: info.feed.title,
                                                       publishedAt: info.feed.publishedAt, before: before)
         }
-        guard let serverId = appeared else { return }
-        await migrateProgress(from: rssItemId, to: serverId, duration: info.feed.duration)
+        guard let serverId = appeared, !Self.isLeft(info.account, of: info.showId) else { return }
+        await migrateProgress(from: rssItemId, to: serverId, duration: info.feed.duration, account: info.account)
         pending[rssItemId] = nil
     }
 
@@ -84,22 +113,27 @@ final class PodcastServerSave {
             await pause()
             if let serverId = await lookUp() { return serverId }
         }
-        Logger.library.notice("PODCAST server save: the episode did not appear on the server after twelve tries, the handover waits for the next pass")
+        Logger.library.notice("PODCAST server save: the episode did not appear on the server after twelve tries, its stand stays with the feed's episode")
         return nil
     }
 
     /// Move the local/iCloud progress of the rss episode onto the server episode
-    /// and write it to the ABS server.
-    func migrateProgress(from old: String, to new: String, duration: Double, account: AccountStamp? = nil) async {
+    /// and write it to the ABS server. `account` is the one the server
+    /// episode is of, nil for the one that holds now; once it was replaced
+    /// nothing moves.
+    func migrateProgress(from old: String, to new: String, duration: Double,
+                         account: AccountStamp? = nil) async {
+        let account = account ?? AccountStamp.now(of: new)
+        guard !Self.isLeft(account, of: new) else { return }
         // The player goes on under the feed's id: what it writes from here
         // on goes to the server episode too (`standWritten`).
-        handedOver[old] = new
+        handedOver[old] = (new, account)
         guard let arr = ListeningStore.backup(old), arr.count >= 2 else { return }
         let toPush = Self.moveStand(from: old, to: new)
         PodcastCloudSync.shared.reconcile()
 
         if let toPush {
-            await send(toPush[0], duration: duration, to: new)
+            await send(toPush[0], duration: duration, to: new, account: account)
         } else {
             Logger.library.notice("SERVERSAVE the server episode holds a newer stand, nothing pushed for \(LogId.of(new), privacy: .public)")
         }
@@ -113,18 +147,25 @@ final class PodcastServerSave {
     /// interrupted; its server episode takes each later stand, one after the
     /// other in the order they were written.
     func standWritten(itemId: String, duration: Double) {
-        guard let serverId = handedOver[itemId], let stand = ListeningStore.backup(itemId), stand.count >= 2 else { return }
+        guard let (serverId, account) = handedOver[itemId], let stand = ListeningStore.backup(itemId), stand.count >= 2 else { return }
+        guard !Self.isLeft(account, of: serverId) else {
+            // Until it is known who signed in, the hand over stands.
+            if Self.whose(account, of: serverId) == .another { handedOver[itemId] = nil }
+            return
+        }
         let before = following
         following = Task { [weak self] in
             await before?.value // may be nil: the first stand waits for none
-            await self?.follow(stand, duration: duration, to: serverId)
+            await self?.follow(stand, duration: duration, to: serverId, account: account)
         }
     }
 
     /// The server episode takes the stand unless it holds a newer one, on the
     /// device first and then on its server. The feed's id keeps its own: the
     /// player that runs, and a restart of the app, resume there.
-    private func follow(_ stand: [Double], duration: Double, to new: String) async {
+    private func follow(_ stand: [Double], duration: Double, to new: String, account: AccountStamp?) async {
+        // The stands before this one waited for the server.
+        guard !Self.isLeft(account, of: new) else { return }
         let held = ListeningStore.backup(new)
         guard ListeningStore.newer(stand, held) == stand else {
             Logger.library.notice("SERVERSAVE the server episode holds a newer stand, nothing pushed for \(LogId.of(new), privacy: .public)")
@@ -132,12 +173,14 @@ final class PodcastServerSave {
         }
         guard stand != held else { return }
         ListeningStore.record(new, position: stand[0], duration: duration, atMs: stand[1])
-        await send(stand[0], duration: duration, to: new)
+        await send(stand[0], duration: duration, to: new, account: account)
     }
 
     /// Writes one stand to the server; one it did not take waits in the
-    /// queue, which asks the server before it sends.
-    private func send(_ position: Double, duration: Double, to new: String) async {
+    /// queue, which asks the server before it sends. The callers ask the
+    /// account, and nothing waits between their question and the request;
+    /// one that failed while another signed in waits for its own person.
+    private func send(_ position: Double, duration: Double, to new: String, account: AccountStamp?) async {
         let dur = duration > 0 ? duration : 0
         let finished = ProgressMark.reachedEnd(position: position, duration: dur)
         do {
@@ -148,7 +191,7 @@ final class PodcastServerSave {
             }
         } catch {
             Logger.library.error("SERVERSAVE progress push failed for \(LogId.of(new), privacy: .public): \(FailureReason.of(error), privacy: .public)")
-            _ = await SyncQueue.shared.enqueue(itemId: new, currentTime: position, duration: dur, isFinished: finished, after: error)
+            _ = await SyncQueue.shared.enqueue(itemId: new, currentTime: position, duration: dur, isFinished: finished, account: account, after: error)
         }
     }
 

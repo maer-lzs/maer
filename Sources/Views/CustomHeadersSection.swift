@@ -11,8 +11,9 @@ import SwiftUI
 /// hidden), "Add Header", swipe to delete. The rows are kept for the address
 /// in the sheet's field when a row is committed, deleted, or the sheet
 /// closes (`CustomHeadersDraft`). The headers a server has stay with it
-/// while an address is typed; they move (`ServerHeaders.move`) once the
-/// sheet's server is saved under another address, unless that names a
+/// while an address is typed; a sign-in there carries the rows on the
+/// screen (`trying`), and they move once it worked or the sheet's server is
+/// saved under another address (`ServerHeaders.move`), unless that names a
 /// server with headers of its own, whose headers the section then shows. A
 /// row the rule refuses says why and is not kept.
 struct CustomHeadersSection: View {
@@ -22,14 +23,14 @@ struct CustomHeadersSection: View {
     /// is set up.
     let saved: () -> String
     var idPrefix: String
+    /// The rows, held by the sheet: its button signs in with them.
+    @Binding var draft: CustomHeadersDraft
 
     struct Row: Identifiable, Equatable {
         let id = UUID()
         var name = ""
         var value = ""
     }
-
-    @State private var draft = CustomHeadersDraft()
 
     var body: some View {
         Section {
@@ -131,6 +132,8 @@ struct CustomHeadersDraft {
     /// A server not set up, without headers before, that this sheet laid the
     /// person's rows down for: a corrected address takes them along.
     private var laidFor: URL?
+    /// The last press of the sheet's button; it knows how it ended.
+    private var lastTry: ServerHeaders.Attempt?
     private var opened = false
 
     /// The section appears: with the sheet, and again whenever it scrolls
@@ -145,7 +148,9 @@ struct CustomHeadersDraft {
             guard let base = ServerHeaderRule.base(typed: address) else { return }
             return read(base)
         }
-        if !unreadable, let shownFor, rows.map(Self.header) == shown,
+        // Rows laid down here stay on the screen after a refused sign-in took
+        // them from the host.
+        if !unreadable, let shownFor, !Self.same(laidFor, shownFor), rows.map(Self.header) == shown,
            let now = ServerHeaders.stored(for: shownFor), now != shown {
             show(now, of: shownFor)
         }
@@ -169,11 +174,34 @@ struct CustomHeadersDraft {
         show([], of: base)
     }
 
-    /// Runs the button of a sign-in at the address in the field.
-    mutating func trying(at address: String, _ button: () -> Void) { button() }
+    /// Runs the button of a sign-in at the address in the field: its
+    /// requests, and only they, carry exactly the rows on the screen. The
+    /// sign-in ends the attempt (`ServerHeaders.finishAttempt`). A server
+    /// with headers of its own keeps them: they are the rows from here on,
+    /// also where others were entered.
+    mutating func trying(at address: String, _ button: () -> Void) {
+        // Set up by the press before: what was laid for it is its own.
+        if let lastTry, lastTry.worked {
+            savedFor = lastTry.base
+            if Self.same(laidFor, savedFor) { laidFor = nil }
+        }
+        if opened, !unreadable, let base = ServerHeaderRule.base(typed: address), !Self.same(base, shownFor),
+           let own = ServerHeaders.stored(for: base), !own.isEmpty {
+            show(own, of: base)
+        }
+        // may be nil: the section was not shown, or the keychain does not read
+        lastTry = attempt(typed: address)
+        ServerHeaders.$attempt.withValue(lastTry, operation: button)
+    }
 
-    /// The rows on the screen, for a sign-in at the address in the field.
-    func attempt(typed address: String) -> ServerHeaders.Attempt? { nil }
+    /// The complete rows on the screen for the address in the field; nil
+    /// while the section was not shown or the keychain cannot be read, and
+    /// then the kept headers go as with any request.
+    func attempt(typed address: String) -> ServerHeaders.Attempt? {
+        guard opened, !unreadable, let base = ServerHeaderRule.base(typed: address) else { return nil }
+        let moves = Self.same(shownFor, savedFor) && !Self.same(savedFor, base)
+        return ServerHeaders.Attempt(base: base, headers: headers, from: moves ? savedFor : nil, laidBefore: Self.same(laidFor, base))
+    }
 
     /// Keeps the complete rows the rule takes under the sheet's address. An
     /// address that names a server with headers of its own takes nothing:
@@ -200,7 +228,12 @@ struct CustomHeadersDraft {
         let entered = headers
         // Only a row still open (half filled, refused) differs.
         guard entered != shown else { return }
-        guard Self.same(base, shownFor) else { return keepElsewhere(entered, for: base) }
+        guard Self.same(base, shownFor) else {
+            // The sheet's own server on its way to another address: its rows
+            // stay together on the screen, and go there with the sign-in.
+            if Self.same(shownFor, savedFor) { return }
+            return keepElsewhere(entered, for: base)
+        }
         lay(entered, for: base)
     }
 

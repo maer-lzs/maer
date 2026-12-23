@@ -722,9 +722,9 @@ r8_order() {
 # `@Suite(.serialized) final class`), a modifier before the kind (`@Suite
 # nonisolated struct`); tests in an extension belong to the suite it extends.
 # A private type is no suite; a helper beside the suites names its other
-# types too, which run nothing. A name without a file, and a file whose tests
-# lead to no suite, end with 1 and say so: a list cut short looked whole, and
-# green was noted for what never ran.
+# types too, which run nothing. A name without a file, and a file with a test
+# that leads to no suite, beside other suites too, end with 1 and say so: a
+# list cut short looked whole, and green was noted for what never ran.
 types_of_files() {
     python3 -c "
 import os, re, sys
@@ -738,6 +738,9 @@ for name in sys.stdin.read().split():
     suites = re.findall(kind, text, re.M) + [of for of, body in re.findall(added, text, re.M | re.S) if '@Test' in body]
     if not suites and re.search(r'^[ \t]*(?:@\w+(?:\(.*?\))?[ \t]+)*@Test\b', text, re.M):
         sys.exit('lauf: die Tests in ' + name + ' gehoeren zu keiner Suite')
+    # A test outside every type begins at the margin; a mark in a text is none.
+    if re.search(r'^(?:@\w+(?:\(.*\))?[ \t]*\n?)*@Test\b', re.sub(chr(34) * 3 + r'.*?' + chr(34) * 3, '', text, flags=re.S), re.M):
+        sys.exit('lauf: Tests in ' + name + ' gehoeren zu keiner Suite')
     for t in dict.fromkeys(suites):
         print('-only-testing:MaerTests/' + t)" "$ROOT"
 }

@@ -339,12 +339,13 @@ final class FeedAuthSync: ObservableObject {
         // writes nothing.
         roundNumber += 1
         let number = roundNumber
+        let account = identity()
         let bodies = session.feedAuthBodies
         let offMain = keys.listsOffMain
         let listedNow = offMain ? nil : keys.mine()
         roundTask = Task { [weak self] in
             let mine = offMain ? await Self.listedOffMain() : listedNow
-            await self?.finishRound(number: number, mine: mine, bodies: bodies, code: code, feed: feed, caller: caller)
+            await self?.finishRound(number: number, account: account, mine: mine, bodies: bodies, code: code, feed: feed, caller: caller)
         }
     }
 
@@ -361,9 +362,22 @@ final class FeedAuthSync: ObservableObject {
         }
     }
 
-    private func finishRound(number: Int, mine: [String: FeedAuthBlock.Entry]?, bodies: [String: Data],
+    /// Whether a round still counts after a wait: no newer one overtook it,
+    /// and the account it began for is signed in. The number alone does not
+    /// say the second: the round of the next account can end before it takes
+    /// one, its hand-over held or without a key.
+    private func stillCounts(_ number: Int, for account: String?, by caller: String) -> Bool {
+        guard number == roundNumber else { return false }
+        guard account == identity() else {
+            Logger.library.notice("FEEDAUTH the account changed during the round, nothing written by=\(caller, privacy: .public)")
+            return false
+        }
+        return true
+    }
+
+    private func finishRound(number: Int, account: String?, mine: [String: FeedAuthBlock.Entry]?, bodies: [String: Data],
                              code: String?, feed: Data?, caller: String) async {
-        guard number == roundNumber, let session else { return }
+        guard stillCounts(number, for: account, by: caller), let session else { return }
         // A keychain that could not be listed is NOT an empty keychain. The
         // difference decides whether this device may contribute at all: an
         // empty reading would put up a block that says "no credentials" and
@@ -379,7 +393,7 @@ final class FeedAuthSync: ObservableObject {
             return
         }
         let (openings, theirs, theirHeaders) = await Self.openedBodies(bodies, except: own, code: code, feed: feed)
-        guard number == roundNumber else { return }
+        guard stillCounts(number, for: account, by: caller) else { return }
         // The switch is asked again where the round ends: it ends off the
         // main thread, and a round begun while the switch was on would
         // otherwise write after the person turned it off.

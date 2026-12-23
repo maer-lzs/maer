@@ -110,7 +110,8 @@ nonisolated enum CoListened {
 }
 
 /// The user's "don't show this show again" list: feed keys. A choice of the
-/// person, so it travels to the other devices with its moment.
+/// person, so it travels to the other devices, a statement per show
+/// (`UserChoiceCloudSync.noteHiddenShow`).
 nonisolated enum CoListenedHiddenStore {
     private static let key = AppStorageKeys.coListenedHidden
 

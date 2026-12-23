@@ -61,6 +61,13 @@ final class DownloadManager {
         /// index).
         var inFlightTrackIndex: Int?
         var resumeTrackIndex: Int?
+        /// Whose title it is: the accounts signed in when it began.
+        let accounts = Accounts()
+
+        init(detail: LibraryItemDetail, provider: (any AudioProvider)? = nil) {
+            self.detail = detail
+            self.provider = provider
+        }
     }
 
     /// The two notifiers. The manager itself is observed by nobody: a
@@ -333,6 +340,60 @@ final class DownloadManager {
         trackCount > 0 && Set(0..<trackCount).isSubset(of: present)
     }
 
+    /// The accounts signed in when a download, a tap for one or an automatic
+    /// run began, taken before its first wait and asked after each. It is
+    /// the stamp of every server (`AccountStamp`) with the count of how often
+    /// the server was left: a sign out leaves the stamp as it is.
+    struct Accounts {
+        private let stamps: [AccountStamp.Service: AccountStamp]
+        private let leavings: [AccountStamp.Service: Int]
+
+        init() {
+            stamps = Dictionary(uniqueKeysWithValues: Self.titles.keys.compactMap { service in AccountStamp.now(service).map { (service, $0) } })
+            leavings = Self.counted
+        }
+
+        /// Whether the account of this title is still the one signed in;
+        /// nobody signed in stays nobody, and a title of no server belongs
+        /// to the device. An unknown account does not go on: its loaded
+        /// tracks lie here for a new start.
+        func hold(for itemId: String) -> Bool {
+            guard let service = AccountStamp.service(of: itemId) else { return true }
+            guard leavings[service] == Self.counted[service] else { return false }
+            return stamps[service]?.isCurrent() ?? (AccountStamp.now(service) == nil)
+        }
+
+        /// The servers with titles, each with one to ask a namespace by.
+        private static let titles: [AccountStamp.Service: String] = [
+            .audiobookshelf: "li_",
+            .jellyfin: ItemNamespace.serverSongId(namespace: ItemNamespace.jellyfinNamespace, rawId: ""),
+            .subsonic: ItemNamespace.serverSongId(namespace: ItemNamespace.subsonicNamespace, rawId: ""),
+        ]
+        /// By the settings the accounts stand in.
+        private static var counts: [ObjectIdentifier: [AccountStamp.Service: Int]] = [:]
+        private static var counted: [AccountStamp.Service: Int] { counts[ObjectIdentifier(AppStorageKeys.store)] ?? [:] }
+
+        /// A server was left; `owns` is the namespace of its titles.
+        static func left(_ owns: (String) -> Bool) {
+            for (service, title) in titles where owns(title) {
+                counts[ObjectIdentifier(AppStorageKeys.store), default: [:]][service, default: 0] += 1
+            }
+        }
+    }
+
+    /// Whether the running download ends: it was cancelled, or its account
+    /// was left, which cancels it. A change of the account is stored before
+    /// its cancel reaches the downloads (`ServerLeaving`), so the account is
+    /// asked itself.
+    private func endsNow(_ itemId: String) -> Bool {
+        guard let control = controls[itemId] else { return false }
+        if !control.pendingCancel, !control.accounts.hold(for: itemId) {
+            Logger.library.notice("DOWNLOAD ends, its account was left: \(LogId.of(itemId), privacy: .public)")
+            controls[itemId]?.pendingCancel = true
+        }
+        return controls[itemId]?.pendingCancel == true
+    }
+
     /// The held downloads (paused or running) of a server that is left.
     nonisolated static func heldOfLeaving(_ held: [String], owns: (String) -> Bool) -> [String] {
         held.filter(owns)
@@ -341,7 +402,20 @@ final class DownloadManager {
     /// A server is left: its held downloads end, as a cancel ends them
     /// (finished tracks stay on disk). Resumed, they asked the shared
     /// source, which speaks to the new server by then, for the old paths.
+    /// The pauses and failures by hand of its titles were the person's who
+    /// left, and a transfer from before a restart, which nothing here holds,
+    /// would land with their access: both end too.
     func forgetHeld(ownedBy owns: (String) -> Bool) {
+        Accounts.left(owns)
+        Self.pausedByHand = Self.pausedByHand.filter { !owns($0) }
+        Self.failedByHand = Self.failedByHand.filter { !owns($0) }
+        // The app's downloader is not made for this when nothing waits in it.
+        if let downloader = ownDownloader ?? (FileDownloader.hasDestinations() ? .shared : nil) {
+            let known = Self.knownFolders(of: details.keys)
+            downloader.endUnheld(downloader.unheldDestinations().filter { _, file in
+                Self.itemId(ofFolder: file.deletingLastPathComponent(), known: known).map(owns) ?? false
+            }.map(\.key))
+        }
         let leaving = Self.heldOfLeaving(Array(Set(controls.keys).union(phase.keys)), owns: owns)
         guard !leaving.isEmpty else { return }
         Logger.library.notice("DOWNLOADS held of a left server end: \(leaving.count, privacy: .public)")
@@ -791,6 +865,13 @@ final class DownloadManager {
         phase[itemId] = nil
         // The kind recorded at the start carries over; resuming names none.
         return Task {
+            // Another account by now: its server would be asked for the
+            // title of the one before. The loaded tracks stay.
+            guard control.accounts.hold(for: itemId) else {
+                Logger.library.notice("DOWNLOAD not resumed, its account was left: \(LogId.of(itemId), privacy: .public)")
+                controls[itemId] = nil
+                return
+            }
             let ran = await download(item: control.detail, provider: provider, kind: kinds[itemId])
             noteOutcomeByHand(itemId)
             // A resume that sent nothing (the sign-in cannot be read now)
@@ -811,14 +892,17 @@ final class DownloadManager {
             phase[itemId] = nil
             return
         }
-        control.pendingCancel = true
-        controls[itemId] = control
-        if case .paused = phase[itemId] {
-            // Nothing in flight. Clear state directly.
+        switch phase[itemId] {
+        case .failed where control.currentTask != nil, .downloading, nil:
+            // Also a transfer that runs behind a failure: it answers the cancel.
+            control.pendingCancel = true
+            controls[itemId] = control
+            control.currentTask?.cancel()
+        case .paused, .failed:
+            // Nothing in flight that would answer the cancel. Clear state
+            // directly, or the next start only clears it and loads nothing.
             controls[itemId] = nil
             phase[itemId] = nil
-        } else {
-            control.currentTask?.cancel()
         }
     }
 
@@ -1019,8 +1103,18 @@ final class DownloadManager {
     }
 
     /// The places the server named for the downloaded books `owns` names are
-    /// of a user who left.
-    func forgetPlaces(of owns: (String) -> Bool) async {}
+    /// of a user who left. The next answer of the server names those of the
+    /// one signed in; until then the stock alone begins such a book.
+    func forgetPlaces(of owns: (String) -> Bool) async {
+        await ensureScanned()
+        let theirs = details.filter { owns($0.key) && $0.value.userMediaProgress != nil }
+        guard !theirs.isEmpty else { return }
+        for (id, detail) in theirs {
+            details[id] = LibraryItemDetail(id: detail.id, media: detail.media, userMediaProgress: nil)
+        }
+        keeper.write(emptying: .refused) { [weak self] in self?.details }
+        await keeper.awaitPendingWrites()
+    }
 
     /// The row is the mark of a complete download and the offline start
     /// source; the memory answers at once, the keeper writes the diff and
@@ -1063,10 +1157,17 @@ final class DownloadManager {
     func startDownload(itemId: String, kind: DownloadKind, provider: (any AudioProvider)? = nil) async {
         let provider = provider ?? source(of: itemId)
         endPauseByHand(itemId)
+        let accounts = Accounts()
         do {
             let detail = try await provider.fetchItemDetail(itemId: itemId)
+            guard accounts.hold(for: itemId) else {
+                Logger.library.notice("DOWNLOAD not begun, its account was left: \(LogId.of(itemId), privacy: .public)")
+                return
+            }
             await downloadByHand(item: detail, provider: provider, kind: kind)
         } catch {
+            // The tap was the former account's: the next one sees no failure of it.
+            guard accounts.hold(for: itemId) else { return }
             phase[itemId] = .failed(Self.failureSentence(for: error))
             noteOutcomeByHand(itemId)
             Logger.library.error("DOWNLOAD detail fetch failed for \(LogId.of(itemId), privacy: .public): \(FailureReason.of(error), privacy: .public)")
@@ -1190,6 +1291,9 @@ final class DownloadManager {
             }
         }
 
+        // What an account before left held here is not this start's: its
+        // resume data goes on with its access.
+        if let held = controls[itemId], !held.pendingCancel, !held.accounts.hold(for: itemId) { controls[itemId] = nil }
         // Carry mid-file resume data over from a pause. Used once, and ONLY
         // for the exact track it was captured from (see resumeTrackIndex).
         var carriedResumeData = controls[itemId]?.resumeData
@@ -1203,7 +1307,7 @@ final class DownloadManager {
             phase[itemId] = nil
             return false
         }
-        controls[itemId] = DownloadControl(detail: item, provider: provider, resumeData: nil)
+        controls[itemId] = DownloadControl(detail: item, provider: provider)
         phase[itemId] = .downloading(0)
         // A new start: an earlier failure by hand is over.
         Self.failedByHand.remove(itemId)
@@ -1219,7 +1323,7 @@ final class DownloadManager {
                 // Pause/cancel can be requested before the current task handle
                 // is known or exactly between two tracks. Honor it here, not
                 // only via the in-flight task cancellation.
-                if controls[itemId]?.pendingCancel == true || controls[itemId]?.pendingPause == true {
+                if endsNow(itemId) || controls[itemId]?.pendingPause == true {
                     throw DownloadCancelledError(resumeData: nil)
                 }
                 guard let remoteURL = provider.streamURL(forContentPath: track.contentUrl) else { continue }
@@ -1315,6 +1419,7 @@ final class DownloadManager {
 
             // Kept for offline only with real durations (`detailToKeep`).
             let item = try await Self.detailToKeep(item, provider: provider)
+            if endsNow(itemId) { throw DownloadCancelledError(resumeData: nil) }
             // Save book details (chapters, duration, tracks) for real offline
             // opening. Without it even a downloaded book would still need a
             // server request on open. The row lands before anything below
@@ -1342,8 +1447,19 @@ final class DownloadManager {
             for url in Self.keptCoverURLs(grid: grid, large: large) {
                 await Artwork.persist(url)
             }
+            // A cancel, a delete or a change of the account that came after
+            // the last track, while the details and the covers were stored:
+            // the mark goes again.
+            if endsNow(itemId) {
+                if !downloadedItemIds.contains(itemId), details.removeValue(forKey: itemId) != nil {
+                    keeper.write(emptying: .allowed) { [weak self] in self?.details }
+                }
+                throw DownloadCancelledError(resumeData: nil)
+            }
             noteSessionCovers(of: itemId, grid: grid, large: large)
 
+            // Nothing waits since the question above: the server of now is
+            // the one the files came from.
             MusicServerStampBook.stamp(itemId, kind: .download)
             downloadedItemIds.insert(itemId)
             // A finished download is no pause any more, and no failure.
@@ -1375,7 +1491,7 @@ final class DownloadManager {
             // A cancel that met another failure of the transfer clears as a
             // cancel does: it showed failed, and its control with the cancel
             // stood, so the next tap on download did nothing once.
-            if Self.failureClears(pendingCancel: controls[itemId]?.pendingCancel) {
+            if Self.failureClears(pendingCancel: endsNow(itemId)) {
                 phase[itemId] = nil
                 controls[itemId] = nil
                 lastPublishedFraction[itemId] = nil
