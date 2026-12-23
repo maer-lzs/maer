@@ -335,6 +335,51 @@ struct StreamAccessTests {
         model.stop()
     }
 
+    /// The next file is ready before its turn, and its stream breaks off.
+    /// Measured on iOS 18.6 and 27: at its turn the player still says it
+    /// plays, the item has no error, and the time stands.
+    private func readyAndBroken(renewed access: String) async throws -> (ExpiringHost, PlayerViewModel, ExpiringSource) {
+        let host = try ExpiringHost(seconds: 8, bytesPerSecond: 32_000, cutsAtExpiry: true)
+        try await host.start()
+        let (model, source) = try await playing(host, parts: 2)
+        func next() -> AVPlayerItem? { (model.player as? AVQueuePlayer)?.items().dropFirst().first }
+        await waitFor { next()?.status == .readyToPlay }
+        let loaded = next()?.loadedTimeRanges.map(\.timeRangeValue.end.seconds).max() ?? 0
+        try #require(next()?.status == .readyToPlay && loaded < 8 && model.currentTime < 8,
+                     "the precondition: the next file is ready before its turn, and not whole: \(loaded) s")
+        host.expire(to: access)
+        return (host, model, source)
+    }
+
+    @Test("a ready file whose stream breaks off with the expiry plays from its start at its turn", .needsAudio)
+    func aReadyFileRefusedAfter() async throws {
+        let (host, model, source) = try await readyAndBroken(renewed: "a2")
+        defer { host.stop() }
+        await waitFor { model.currentTime >= 8 }
+        // Read closely: the first place shown in the next file is its start.
+        let first = model.currentTime
+        await waitFor { model.currentTime > 10 }
+        #expect(first < 9.1, "the start of the file was passed over: \(first)")
+        #expect(model.isPlaying && model.currentTime > 10, "stands at \(model.currentTime)")
+        #expect(host.served("a2", "/part-1.wav") > 0, "\(host.requests.suffix(4))")
+        #expect(source.confirmed == 1, "asked \(source.confirmed) times, while it played as well")
+        #expect(!model.waitsOnTheStream, "still said to wait")
+        model.stop()
+    }
+
+    @Test("a stand that no expiry caused is shown as a wait and builds nothing; a pause ends it", .needsAudio)
+    func aStandWithTheSameAccess() async throws {
+        let (host, model, source) = try await readyAndBroken(renewed: "a1")
+        defer { host.stop() }
+        await waitFor { model.waitsOnTheStream && source.confirmed > 0 }
+        #expect(model.waitsOnTheStream && source.confirmed > 0, "the player says it plays, and nobody asked: at \(model.currentTime)")
+        #expect(model._testQueuedTracks() == [1], "\(model._testQueuedTracks())")
+        model.pause()
+        await waitFor({ !model.waitsOnTheStream }, seconds: 3)
+        #expect(!model.waitsOnTheStream && abs(model.currentTime - 8) < 0.5, "at \(model.currentTime)")
+        model.stop()
+    }
+
     /// A jump into another file builds a queue whose files are all refused at
     /// once. Measured at Audiobookshelf 3.0.0: playback stopped, and the
     /// place went to the start of a file far behind the target.
