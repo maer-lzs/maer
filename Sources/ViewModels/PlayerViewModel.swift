@@ -193,7 +193,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
     private(set) var resumeAfterInterruption = false
     // unsafe because main actor and deinit are the only places that touch them.
     nonisolated(unsafe) private var trackAdvanceObserver: NSObjectProtocol?
-    nonisolated(unsafe) private var trackFailureObserver: NSObjectProtocol?
+    /// The failures and the ends of the queue's tracks.
+    nonisolated(unsafe) private var trackObservers: [NSObjectProtocol] = []
+    /// The last track of this queue that played to its end, as the player
+    /// told it. Cleared by every new queue.
+    private var endedTrack: Int?
     /// Some durations of this title are estimated (a Gutenberg work started
     /// before all were read): no stand from them, no total on the screen.
     @Published private(set) var durationsEstimated = false
@@ -663,7 +667,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if let trackAdvanceObserver {
             NotificationCenter.default.removeObserver(trackAdvanceObserver)
         }
-        for observer in [interruptionObserver, routeChangeObserver, mediaResetObserver, trackFailureObserver] {
+        for observer in [interruptionObserver, routeChangeObserver, mediaResetObserver] + (trackObservers as [NSObjectProtocol?]) {
             if let observer { NotificationCenter.default.removeObserver(observer) }
         }
     }
@@ -1213,6 +1217,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         }
         trackAdvanceObserver = nil
         heldAhead = nil
+        endedTrack = nil
         for observer in itemStatusObservers { observer.invalidate() }
         itemStatusObservers.removeAll()
         askedForAccess.removeAll()
@@ -1533,14 +1538,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// the access that holds now. A queue that ran out meanwhile goes on
     /// when the first of them lands.
     private func queueAgain(from index: Int) {
-        guard let player else { return }
+        guard player != nil else { return }
         // The track before may have ended while the source was asked, and
         // the queue taken the track again with the access before.
         cutQueue(from: index)
         queueAppendIndex = min(queueAppendIndex, index)
         dropPlansOfChangedAccess()
-        let last = player.items().last
-        if FailedLoad.endHasPassed(position: last?.currentTime().seconds, duration: last?.duration.seconds) {
+        if queueHasEnded(before: index) {
             waitsForPlannedTrack = true
             awaitPlanOfDryQueue(at: index)
         } else {
@@ -2422,8 +2426,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// a track that CANNOT play any further would otherwise be silent.
     /// Player stalls, no error surfaces anywhere.
     private func observeTrackFailures() {
-        guard trackFailureObserver == nil else { return }
-        trackFailureObserver = NotificationCenter.default.addObserver(
+        guard trackObservers.isEmpty else { return }
+        let failures = NotificationCenter.default.addObserver(
             forName: .AVPlayerItemFailedToPlayToEndTime,
             object: nil,
             queue: .main
@@ -2434,6 +2438,43 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 self.handleTrackFailure(item)
             }
         }
+        trackObservers = [failures, trackEnds()]
+    }
+
+    /// Every track of the queue that plays to its end is noted: only that
+    /// says why a queue is empty. An empty queue alone is no end, the queue
+    /// drops a failed item too.
+    private func trackEnds() -> NSObjectProtocol {
+        NotificationCenter.default.addObserver(
+            forName: .AVPlayerItemDidPlayToEndTime,
+            object: nil,
+            queue: .main
+        ) { [weak self] notification in
+            let item = notification.object as? AVPlayerItem
+            Task { @MainActor [weak self] in
+                guard let self, let item, let index = self.itemTrackIndex[ObjectIdentifier(item)] else { return }
+                self.endedTrack = index
+                // The failure of the track behind was told before this end.
+                // Only when no last item is watched (`observeBookEnd`): else
+                // that watch holds here, and a hold already gone on from
+                // would read as the end of the book.
+                if self.trackAdvanceObserver == nil, let held = self.heldAhead, self.player?.items().isEmpty == true,
+                   self.queueHasEnded(before: held.index) {
+                    self.stopAtHeldFailure(held)
+                }
+            }
+        }
+    }
+
+    /// Whether the queue cut before the track at `index` has played all it
+    /// held: its last item waits at its end, or no item is left and the last
+    /// track built before `index` played to its end. A queue left empty by
+    /// failed items has not ended; its place stays where it stood.
+    private func queueHasEnded(before index: Int) -> Bool {
+        let before = itemTrackIndex.values.filter { $0 < index }.max()
+        let last = player?.items().last
+        return FailedLoad.endHasPassed(position: last?.currentTime().seconds, duration: last?.duration.seconds,
+                                       lastTrackEnded: before == nil || before == endedTrack)
     }
 
     /// One automatic recovery per track: a broken LOCAL file is removed (the
@@ -2601,8 +2642,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         Logger.player.notice("LOADFAIL ahead track=\(index) queue ends before it, last=\(last.flatMap { self.itemTrackIndex[ObjectIdentifier($0)] } ?? -1)")
         // A late failure finds the queue waiting at the end of the track
         // before, its end signal already gone: no end will come, hold now.
-        if FailedLoad.endHasPassed(position: last?.currentTime().seconds, duration: last?.duration.seconds),
-           let held = heldAhead {
+        if queueHasEnded(before: index), let held = heldAhead {
             Logger.player.notice("LOADFAIL ahead track=\(index) the track before has ended, holds now")
             stopAtHeldFailure(held)
         }
@@ -2675,7 +2715,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         handleItemLoadFailure(trackIndex: index, item: failed, errorDescription: nil, cause: .server)
     }
     /// For witnesses: the last track that played to its end.
-    var _testEndedTrack: Int? { nil }
+    var _testEndedTrack: Int? { endedTrack }
     /// For witnesses: the renewed access queues the tracks from `index` on.
     func _testQueueAgain(from index: Int) { queueAgain(from: index) }
     /// For witnesses: the queue ran out before the held track.
@@ -2858,13 +2898,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
             NotificationCenter.default.removeObserver(observer)
         }
         trackAdvanceObserver = nil
-        for observer in [interruptionObserver, routeChangeObserver, mediaResetObserver, trackFailureObserver] {
+        for observer in [interruptionObserver, routeChangeObserver, mediaResetObserver] + (trackObservers as [NSObjectProtocol?]) {
             if let observer { NotificationCenter.default.removeObserver(observer) }
         }
         interruptionObserver = nil
         routeChangeObserver = nil
         mediaResetObserver = nil
-        trackFailureObserver = nil
+        trackObservers = []
+        endedTrack = nil
         heldAhead = nil
         for observer in itemStatusObservers { observer.invalidate() }
         itemStatusObservers.removeAll()

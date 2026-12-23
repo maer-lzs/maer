@@ -233,6 +233,30 @@ struct PlannedQueueTests {
         model.stop()
     }
 
+    @Test("a downloaded track behind the running one cannot be read, and the running one ends: playback goes on from the server, the book is not finished")
+    func aHeldDownloadIsNoEndOfTheBook() async throws {
+        let (quick, slow, title) = try await sixTracks()
+        defer { quick.stop(); slow.stop() }
+        let file = FileManager.default.temporaryDirectory.appending(path: "held-download-\(UUID().uuidString).caf")
+        try HeaderRedirectMeasureTests.tone().write(to: file)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let model = model(host: "a-source-without-these-tracks", files: [1: file])
+        await model.load(item: title)
+        model.player?.volume = 0
+        model.play()
+        let ended = try #require(model.player?.currentItem)
+        // The queue ends before the failed track, its last item is watched.
+        model._testLoadFails(at: 1)
+        try #require(model._testQueuedTracks() == [0], "the precondition: the queue ends before the failed track")
+        model.player?.removeAllItems()
+        NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: ended)
+        await waitFor { model._testQueuedTracks().first == 1 }
+        #expect(model._testQueuedTracks().first == 1, "playback did not go on from the server")
+        for _ in 0..<20 { await Task.yield() }
+        #expect(model.isPlaying && model.currentTime < 5, "the end of one track ended the book: \(model.currentTime) s")
+        model.stop()
+    }
+
     @Test("two downloaded tracks in a row cannot be read, the second while the first is on its way from the server: playback goes on from the server where it stood")
     func aLaterFailureDuringTheRebuildMovesNothing() async throws {
         let (quick, slow, title) = try await sixTracks()
