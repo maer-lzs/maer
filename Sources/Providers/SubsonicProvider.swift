@@ -780,12 +780,16 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     func songPage(offset: Int, size: Int, sort: MusicSortOption) async throws -> MusicPage<MusicTopSong> {
         guard let client else { return [] }
         let catalog = try await songCatalog(client: client, opening: offset == 0)
+        // The kept orders are those of the kept list: a list of a former
+        // server is its caller's answer, and neither takes an order of the
+        // next server nor leaves one.
+        let isKept = songCatalogName == Self.songCatalogName(for: client) && songCatalogKept == catalog
         let sorted: [MusicTopSong]
-        if let known = sortedSongs[sort] {
+        if isKept, let known = sortedSongs[sort] {
             sorted = known
         } else {
             sorted = SongOrder.sorted(catalog.entries.map(Self.topSong(from:)), by: sort)
-            sortedSongs[sort] = sorted
+            if isKept { sortedSongs[sort] = sorted }
         }
         let page = Array(sorted.dropFirst(offset).prefix(size))
         // Only the page shown learns its covers: the memory stays capped

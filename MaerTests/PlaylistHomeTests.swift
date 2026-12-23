@@ -48,7 +48,7 @@ struct PlaylistHomeTests {
     func thePageTakesTheSectionsName() throws {
         let text = try FetchAnswerTests.squeezedSource("Sources/Views/Music/PlaylistNameList.swift")
         // The title sits on the whole content, so it stays when the last list goes.
-        #expect(text.contains("if limit == nil { content.navigationTitle(title) }"),
+        #expect(text.contains("if limit == nil { VStack(spacing: 0) { content } .navigationTitle(title)"),
                 "the page of all lists has a name of its own")
         #expect(!text.contains(".navigationTitle(\"Playlists\")"), "the page is always called Playlists")
     }

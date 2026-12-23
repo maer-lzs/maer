@@ -25,6 +25,8 @@ struct PlaylistHomeSection: View {
     /// How many rows stand before the way to all; nil draws every list.
     var limit: Int? = 5
     @ObservedObject private var maerPlaylists = MaerPlaylists.shared
+    /// The name while the last list stood here.
+    @State private var lastTitle: LocalizedStringKey?
 
     var body: some View {
         // The observed store redraws this on every change of the lists. A
@@ -32,13 +34,19 @@ struct PlaylistHomeSection: View {
         let lists = PodcastFolder.nameLists(SharedRows.playlists(at: home), itemIds: \.itemIds)
         // Start shows routines under their own name until a mixed list joins
         // them; the page of all lists carries the same name.
-        let title: LocalizedStringKey = lists.allSatisfy(\.isRoutine) ? "Routines" : "Playlists"
+        // No list at all is no routine.
+        let named: LocalizedStringKey = !lists.isEmpty && lists.allSatisfy(\.isRoutine) ? "Routines" : "Playlists"
+        let title = (lists.isEmpty ? lastTitle : nil) ?? named
         let content = Group {
             if !lists.isEmpty { section(lists, title: title) }
         }
         // The page keeps its name when its last list goes while it is open.
         if limit == nil {
-            content.navigationTitle(title)
+            // A group without content carries no title: the stack stands
+            // without a list too.
+            VStack(spacing: 0) { content }
+                .navigationTitle(title)
+                .onChange(of: title, initial: true) { if !lists.isEmpty { lastTitle = title } }
         } else {
             content
         }

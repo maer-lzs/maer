@@ -35,7 +35,7 @@ struct VisibleDecidedTests {
     @Test("Fence: the page of all lists keeps its name when its last list goes", .needsTheSources)
     func thePageKeepsItsName() throws {
         let page = try Self.code("Sources/Views/Music/PlaylistNameList.swift")
-        #expect(page.contains("content.navigationTitle(title)"), "the name hangs on a list that can go")
+        #expect(page.contains("VStack(spacing: 0) { content }"), "the name hangs on a list that can go")
     }
 
     @Test("an unread sign-in at the start is named as such, never with the placeholder host")
