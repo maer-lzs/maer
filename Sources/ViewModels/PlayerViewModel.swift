@@ -2669,6 +2669,15 @@ final class PlayerViewModel: NSObject, ObservableObject {
     func _testHoldAhead(at index: Int, then: FailedLoad.LocalFallback) {
         holdAhead(at: index, then: then, cause: .server)
     }
+    /// For witnesses: the item built for the track at `index` failed to load.
+    func _testLoadFails(at index: Int) {
+        guard let failed = itemTrackIndex.first(where: { $0.value == index })?.key else { return }
+        handleItemLoadFailure(trackIndex: index, item: failed, errorDescription: nil, cause: .server)
+    }
+    /// For witnesses: the last track that played to its end.
+    var _testEndedTrack: Int? { nil }
+    /// For witnesses: the renewed access queues the tracks from `index` on.
+    func _testQueueAgain(from index: Int) { queueAgain(from: index) }
     /// For witnesses: the queue ran out before the held track.
     func _testStopAtHeld() {
         if let held = heldAhead { stopAtHeldFailure(held) }

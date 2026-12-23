@@ -59,9 +59,9 @@ struct PlannedQueueTests {
         return host
     }
 
-    func model(elsewhere: [String: String]? = [:]) -> PlayerViewModel {
-        PlayerViewModel(provider: ServerHeadersWayTests.HostBoundProvider(host: "127.0.0.1", elsewhere: elsewhere),
-                        localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+    func model(host: String = "127.0.0.1", elsewhere: [String: String]? = [:], files: [Int: URL] = [:]) -> PlayerViewModel {
+        PlayerViewModel(provider: ServerHeadersWayTests.HostBoundProvider(host: host, elsewhere: elsewhere),
+                        localTracks: { _ in files }, isOnline: { true }, stats: OwnStats.make())
     }
 
     private func waitFor(_ condition: () -> Bool, seconds: Double = 10) async {
@@ -174,6 +174,104 @@ struct PlannedQueueTests {
         #expect(Self.asks(quick, "/track-0.") == 2, "the rebuild after the failure built from the plan of before")
         await waitFor { model._testQueuedTracks().first == 0 }
         #expect(model._testQueuedTracks().first == 0, "the rebuild built no queue at the failed track")
+        model.stop()
+    }
+
+    /// The model of six tracks standing at half a second of track 0 and
+    /// playing. Their source has no sign-in: a failure with one asks for a
+    /// renewed access first, and that way decides in the book's order.
+    private func playingTheFirstTrack(_ title: LibraryItemDetail) async throws -> PlayerViewModel {
+        let model = model(host: "a-source-without-these-tracks")
+        await model.load(item: title)
+        try #require(model._testQueuedTracks() == Array(0..<6), "the precondition: the start queued all tracks")
+        model.player?.volume = 0
+        model.play()
+        try #require(model.isPlaying, "the precondition: it plays")
+        model.currentTime = 0.5
+        return model
+    }
+
+    @Test("the running track and the next one cannot load, in either order: playback stops where it stood, that stand is written, and play builds anew there",
+          arguments: [[0, 1], [1, 0]])
+    func twoFailuresInARowMoveNothing(order: [Int]) async throws {
+        let (quick, slow, title) = try await sixTracks()
+        defer { quick.stop(); slow.stop() }
+        let model = try await playingTheFirstTrack(title)
+        // The queue has dropped the failed items before either failure is
+        // told.
+        model.player?.removeAllItems()
+        for track in order { model._testLoadFails(at: track) }
+        #expect(model.currentTime == 0.5, "the failure of the next track moved the place to \(model.currentTime) s")
+        #expect(!model.isPlaying && model.sourceHint?.kind == .loadFailed, "playback did not stop with its hint")
+        #expect(ListeningStore.position(title.id) == 0.5, "the stand written is \(ListeningStore.position(title.id) ?? -1) s")
+        model.play()
+        await waitFor { model._testQueuedTracks().first != nil }
+        #expect(model._testQueuedTracks().first == 0, "play built the queue from track \(model._testQueuedTracks().first ?? -1)")
+        model.stop()
+    }
+
+    @Test("the track before played to its end and left the queue, and the next one cannot load, whichever is told first: playback holds at the start of the next, with a hint",
+          arguments: [true, false])
+    func aFailureAfterTheRealEndHoldsAtTheNextTrack(endToldFirst: Bool) async throws {
+        let (quick, slow, title) = try await sixTracks()
+        defer { quick.stop(); slow.stop() }
+        let model = try await playingTheFirstTrack(title)
+        let ended = try #require(model.player?.currentItem)
+        model.player?.removeAllItems()
+        func tellTheEnd() { NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: ended) }
+        if endToldFirst {
+            tellTheEnd()
+            await waitFor { model._testEndedTrack == 0 }
+            model._testLoadFails(at: 1)
+        } else {
+            model._testLoadFails(at: 1)
+            tellTheEnd()
+        }
+        await waitFor { !model.isPlaying }
+        #expect(model.currentTime == 1, "playback stands at \(model.currentTime) s, not at the start of the failed track")
+        #expect(!model.isPlaying && model.sourceHint?.kind == .loadFailed, "playback stands still without a hint")
+        model.stop()
+    }
+
+    @Test("two downloaded tracks in a row cannot be read, the second while the first is on its way from the server: playback goes on from the server where it stood")
+    func aLaterFailureDuringTheRebuildMovesNothing() async throws {
+        let (quick, slow, title) = try await sixTracks()
+        defer { quick.stop(); slow.stop() }
+        let folder = FileManager.default.temporaryDirectory.appending(path: "two-downloads-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var files: [Int: URL] = [:]
+        for track in 0...1 {
+            files[track] = folder.appending(path: "\(track).caf")
+            try HeaderRedirectMeasureTests.tone().write(to: try #require(files[track]))
+        }
+        let model = model(files: files)
+        await model.load(item: title)
+        await model._testPlansSettled()
+        try #require(model._testQueuedTracks().starts(with: [0, 1]), "the precondition: the start queued the downloaded tracks")
+        model.currentTime = 0.5
+        // The rebuild asks the plan of the track at the server first; until
+        // it lands the queue stands without the failed file.
+        model._testLoadFails(at: 0)
+        model.player?.removeAllItems()
+        model._testLoadFails(at: 1)
+        #expect(model.currentTime == 0.5, "the failure of the next track moved the place to \(model.currentTime) s")
+        await waitFor { model._testQueuedTracks().first != nil }
+        #expect(model._testQueuedTracks().first == 0, "the rebuild began at track \(model._testQueuedTracks().first ?? -1)")
+        model.stop()
+    }
+
+    @Test("playback stopped at a failure, and then the access of a later track is renewed: the later track does not join and play")
+    func aRenewedAccessAfterTheStopQueuesNothing() async throws {
+        let (quick, slow, title) = try await sixTracks()
+        defer { quick.stop(); slow.stop() }
+        let model = try await playingTheFirstTrack(title)
+        model._testLoadFails(at: 0)
+        model._testQueueAgain(from: 1)
+        await model._testPlansSettled()
+        for _ in 0..<20 { await Task.yield() }
+        #expect(model._testQueuedTracks().isEmpty, "tracks joined behind the failure: \(model._testQueuedTracks())")
+        #expect(model.currentTime == 0.5, "the place moved to \(model.currentTime) s")
         model.stop()
     }
 
