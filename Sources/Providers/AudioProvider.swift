@@ -159,6 +159,12 @@ protocol AudioProvider: AnyObject, Sendable, ProgressSyncAPI {
     /// request asks: a sign-in bound to a host travels only there. Default
     /// = the answer for the item; RSS answers per address.
     func streamAuthHeaders(forItemId itemId: String, to url: URL) -> [String: String]?
+    /// Asks the source once whether its access still holds, and renews one
+    /// that expired; the headers above answer the renewed one afterwards.
+    /// The player asks it for a stream that stands still. A requirement, so
+    /// `any AudioProvider` asks the source. Default: an access that does
+    /// not expire, nothing is asked.
+    func confirmAccess() async
 
     // MARK: Bookmarks (only call with the `.bookmarks` capability)
     func fetchBookmarks(itemId: String) async throws -> [ABSBookmark]
@@ -179,6 +185,7 @@ extension AudioProvider {
     /// Most sources know every duration.
     func estimatesDurations(itemId: String, beforeTrack index: Int) -> Bool { false }
     func resolveDurations(itemId: String) async -> Bool { true }
+    func confirmAccess() async {}
 
     func largeCoverURL(forItemId itemId: String) -> URL? {
         CoverAddressHistory.large(coverURL(forItemId: itemId))

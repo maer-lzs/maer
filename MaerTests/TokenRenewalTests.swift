@@ -327,6 +327,14 @@ nonisolated final class RenewalLoopback: @unchecked Sendable {
         case held
         /// Takes `r1` and answers the access `new` without a renewal token.
         case keep
+        /// Answers a renewal with this status and body, never with tokens.
+        case broken(Int, String)
+        /// The first renewal is answered 502, every later one as `rotate`.
+        case brokenOnce
+        /// Closes the connection of a renewal without an answer.
+        case dropped
+        /// Answers as `rotate`, and refuses the renewed access as well.
+        case deaf
     }
     struct Seen: Sendable, CustomStringConvertible {
         let path: String
@@ -343,18 +351,21 @@ nonisolated final class RenewalLoopback: @unchecked Sendable {
     private var waiting: [NWConnection] = []
     private var released = false
     private let mode: Mode
+    /// The version `/status` names; nil answers it 502.
+    private let version: String?
     private(set) var port: UInt16 = 0
 
     var requests: [Seen] { lock.withLock { seen } }
     var address: String { "http://127.0.0.1:\(port)" }
 
-    private init(mode: Mode) throws {
+    private init(mode: Mode, version: String?) throws {
         self.mode = mode
+        self.version = version
         listener = try LoopbackListener.make()
     }
 
-    static func start(_ mode: Mode) async throws -> RenewalLoopback {
-        let server = try RenewalLoopback(mode: mode)
+    static func start(_ mode: Mode, version: String? = nil) async throws -> RenewalLoopback {
+        let server = try RenewalLoopback(mode: mode, version: version)
         server.listener.newConnectionHandler = { [server] connection in
             connection.start(queue: .global())
             server.receiveHead(connection, buffer: Data())
@@ -417,16 +428,35 @@ nonisolated final class RenewalLoopback: @unchecked Sendable {
                              bodyLength: Int(header("content-length") ?? "0") ?? 0))
         }
         switch bare {
-        case "/api/libraries":
-            if header("authorization") == "Bearer new" {
+        case "/status":
+            if let version {
+                send(connection, status: "200 OK", headers: ["Content-Type: application/json"],
+                     body: "{\"app\":\"audiobookshelf\",\"serverVersion\":\"\(version)\"}")
+            } else {
+                send(connection, status: "502 Bad Gateway", headers: [], body: "")
+            }
+        case "/api/libraries", "/api/me", "/api/me/progress/title":
+            if case .deaf = mode {
+                send(connection, status: "401 Unauthorized", headers: [], body: "Unauthorized")
+            } else if header("authorization") == "Bearer new" {
                 send(connection, status: "200 OK", headers: ["Content-Type: application/json"], body: #"{"libraries":[]}"#)
             } else {
                 send(connection, status: "401 Unauthorized", headers: [], body: "Unauthorized")
             }
         case "/auth/refresh":
             switch mode {
-            case .rotate:
+            case .rotate, .deaf:
                 rotate(connection, renewal: renewal)
+            case .broken(let status, let body):
+                send(connection, status: "\(status) Answer", headers: ["Content-Type: application/json"], body: body)
+            case .brokenOnce:
+                if lock.withLock({ seen.filter { $0.path == "/auth/refresh" }.count }) == 1 {
+                    send(connection, status: "502 Bad Gateway", headers: [], body: "")
+                } else {
+                    rotate(connection, renewal: renewal)
+                }
+            case .dropped:
+                connection.cancel()
             case .refuse:
                 send(connection, status: "401 Unauthorized", headers: [], body: "Unauthorized")
             case .redirect(let target):

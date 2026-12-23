@@ -44,6 +44,10 @@ final class AuthViewModel: ObservableObject {
     /// token really is invalid and re-signing in is offered (prefilled).
     /// Still without deleting anything behind the user's back.
     @Published private(set) var needsReauth = false
+    /// The rejection came with an update of the server to a release that
+    /// ended every access without an expiry (`ServerRelease`): the person
+    /// signs in once more, and the sentence says why.
+    @Published private(set) var serverWasUpdated = false
     /// The ways of signing in the typed server offers, with the address
     /// they were read for; nil while unread or after a failed read.
     @Published private(set) var signInMethods: (address: String, methods: ABSSignInMethods)?

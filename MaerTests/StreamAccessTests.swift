@@ -1,0 +1,438 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+#if canImport(Testing)
+import AVFoundation
+import Foundation
+import Network
+import os
+import Testing
+@testable import Maer
+
+/// A stream whose access expires while it plays: the title goes on at the
+/// same place with the renewed access, after a jump, a wait on the stream,
+/// a pause and a change of file, as often as the access expires.
+@MainActor
+@Suite(.serialized, .timeLimit(.minutes(5)))
+struct StreamAccessTests {
+    /// A server of long WAV files that takes only the access it holds now.
+    /// An answer under way when the access changes goes on, as measured at
+    /// Audiobookshelf 3.0, unless `cutsAtExpiry`. The files are made as they
+    /// are sent, so an hour of sound needs no memory, and they are sent at
+    /// `bytesPerSecond`, so a far place is not in the player's buffer.
+    /// Unchecked because one lock guards what changes.
+    nonisolated final class ExpiringHost: @unchecked Sendable {
+        struct Asked: Sendable { let path: String; let access: String; let from: Int; let status: Int }
+
+        static let rate = 8_000
+        let seconds: Int
+        private let bytesPerSecond: Int
+        private let cutsAtExpiry: Bool
+        private let listener: NWListener
+        private let lock = NSLock()
+        private var accepted = "a1"
+        private var silent = false
+        private var asked: [Asked] = []
+        private var open: [ObjectIdentifier: NWConnection] = [:]
+        private(set) var port: UInt16 = 0
+
+        init(seconds: Int, bytesPerSecond: Int, cutsAtExpiry: Bool = false) throws {
+            self.seconds = seconds
+            self.bytesPerSecond = bytesPerSecond
+            self.cutsAtExpiry = cutsAtExpiry
+            listener = try LoopbackListener.make()
+        }
+
+        var requests: [Asked] { lock.withLock { asked } }
+        /// The file requests answered with bytes for this access.
+        func served(_ access: String, _ path: String = "/book.wav") -> Int {
+            requests.filter { $0.access == access && $0.path == path && $0.status == 206 }.count
+        }
+        /// The access from now on; the one before is refused.
+        func expire(to access: String) {
+            let cut = lock.withLock { () -> [NWConnection] in
+                accepted = access
+                defer { if cutsAtExpiry { open = [:] } }
+                return cutsAtExpiry ? Array(open.values) : []
+            }
+            cut.forEach { $0.cancel() }
+        }
+        var holds: String { lock.withLock { accepted } }
+        /// From now on no request is answered, and what is under way ends.
+        func fallSilent() {
+            let cut = lock.withLock { () -> [NWConnection] in
+                silent = true
+                defer { open = [:] }
+                return Array(open.values)
+            }
+            cut.forEach { $0.cancel() }
+        }
+
+        func start() async throws {
+            listener.newConnectionHandler = { [weak self] connection in
+                connection.start(queue: .global())
+                self?.read(connection)
+            }
+            port = try await withCheckedThrowingContinuation { continuation in
+                let once = OSAllocatedUnfairLock(initialState: false)
+                listener.stateUpdateHandler = { [listener] state in
+                    let first = once.withLock { done in
+                        let was = done
+                        if case .ready = state { done = true } else if case .failed = state { done = true }
+                        return !was && done
+                    }
+                    if first, case .ready = state { continuation.resume(returning: listener.port?.rawValue ?? 0) }
+                    if first, case .failed(let error) = state { continuation.resume(throwing: error) }
+                }
+                listener.start(queue: .global())
+            }
+        }
+
+        func stop() {
+            listener.cancel()
+            lock.withLock { Array(open.values) }.forEach { $0.cancel() }
+        }
+
+        private var size: Int { 44 + seconds * Self.rate * 2 }
+
+        private var header: Data {
+            var data = Data()
+            func word(_ value: Int) { withUnsafeBytes(of: UInt32(value).littleEndian) { data.append(contentsOf: $0) } }
+            func half(_ value: Int) { withUnsafeBytes(of: UInt16(value).littleEndian) { data.append(contentsOf: $0) } }
+            data.append(contentsOf: Array("RIFF".utf8)); word(size - 8); data.append(contentsOf: Array("WAVEfmt ".utf8))
+            word(16); half(1); half(1); word(Self.rate); word(Self.rate * 2); half(2); half(16)
+            data.append(contentsOf: Array("data".utf8)); word(size - 44)
+            return data
+        }
+
+        private func bytes(_ range: Range<Int>) -> Data {
+            let head = header
+            var data = Data(count: range.count)
+            for place in range where place < 44 { data[place - range.lowerBound] = head[place] }
+            return data
+        }
+
+        private func read(_ connection: NWConnection) {
+            connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { [self] data, _, _, _ in
+                let head = String(decoding: data ?? Data(), as: UTF8.self)
+                let lines = head.components(separatedBy: "\r\n")
+                func value(_ name: String) -> String? {
+                    lines.first { $0.lowercased().hasPrefix(name + ":") }?.dropFirst(name.count + 1).trimmingCharacters(in: .whitespaces)
+                }
+                let path = lines.first?.split(separator: " ").dropFirst().first.map(String.init) ?? "/"
+                let access = (value("authorization") ?? "").replacingOccurrences(of: "Bearer ", with: "")
+                let bounds = (value("range") ?? "bytes=0-").replacingOccurrences(of: "bytes=", with: "")
+                    .split(separator: "-", omittingEmptySubsequences: false).map { Int($0) }
+                let from = bounds.first.flatMap { $0 } ?? 0
+                let to = min((bounds.count > 1 ? bounds[1] : nil) ?? size - 1, size - 1)
+                let (quiet, taken) = lock.withLock { () -> (Bool, Bool) in
+                    let taken = access == accepted
+                    asked.append(Asked(path: path, access: access, from: from, status: silent ? 0 : (taken ? 206 : 401)))
+                    if taken, !silent { open[ObjectIdentifier(connection)] = connection }
+                    return (silent, taken)
+                }
+                if quiet { return }
+                guard taken, from <= to else {
+                    let answer = "HTTP/1.1 401 Unauthorized\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"
+                    connection.send(content: Data(answer.utf8), completion: .contentProcessed { _ in connection.cancel() })
+                    return
+                }
+                let answer = "HTTP/1.1 206 Partial Content\r\nContent-Type: audio/wav\r\nAccept-Ranges: bytes\r\nContent-Range: bytes \(from)-\(to)/\(size)\r\nContent-Length: \(to - from + 1)\r\nConnection: close\r\n\r\n"
+                connection.send(content: Data(answer.utf8), completion: .contentProcessed { [self] error in
+                    if error == nil { send(connection, from: from, to: to) }
+                })
+            }
+        }
+
+        private func send(_ connection: NWConnection, from: Int, to: Int) {
+            guard from <= to else {
+                _ = lock.withLock { open.removeValue(forKey: ObjectIdentifier(connection)) }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.2) { connection.cancel() }
+                return
+            }
+            let end = min(to + 1, from + bytesPerSecond / 10)
+            connection.send(content: bytes(from..<end), completion: .contentProcessed { [self] error in
+                guard error == nil else { return }
+                DispatchQueue.global().asyncAfter(deadline: .now() + 0.1) { [self] in send(connection, from: end, to: to) }
+            })
+        }
+    }
+
+    /// A source at that host, holding an access as an Audiobookshelf client
+    /// does: asked to confirm it, it takes the one the host holds.
+    final class ExpiringSource: AudioProvider {
+        let host: ExpiringHost
+        var access = "a1"
+        var confirmed = 0
+        /// Whether a confirmation reaches the server and renews.
+        var renews = true
+        /// Holds a confirmation until it is false.
+        var held = false
+        init(_ host: ExpiringHost) { self.host = host }
+        var providerId: String { "expiring" }
+        var keepsMarksOnDevice: Bool { true }
+        var capabilities: ProviderCapabilities { [] }
+        var streamAuthHeaders: [String: String] { ["Authorization": "Bearer \(access)"] }
+        func confirmAccess() async {
+            confirmed += 1
+            while held { try? await Task.sleep(for: .milliseconds(20)) }
+            if renews { access = host.holds }
+        }
+        func fetchLibraries() async throws -> [ABSLibrary] { [] }
+        func fetchLibraryItems(libraryId: String) async throws -> [Maer.LibraryItem] { [] }
+        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail { throw NSError(domain: "expiring", code: 404) }
+        func coverURL(forItemId itemId: String) -> URL? { nil }
+        func streamURL(forContentPath contentPath: String) -> URL? { URL(string: "http://127.0.0.1:\(host.port)\(contentPath)") }
+        func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
+        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
+        func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
+        func createBookmark(itemId: String, time: Double, title: String) async throws {}
+        func deleteBookmark(itemId: String, time: Double) async throws {}
+    }
+
+    private func waitFor(_ condition: () -> Bool, seconds: Double = 20) async {
+        let deadline = Date().addingTimeInterval(seconds)
+        while !condition(), Date() < deadline { try? await Task.sleep(for: .milliseconds(50)) }
+    }
+
+    /// The title of `parts` files at the host, playing.
+    private func playing(_ host: ExpiringHost, parts: Int = 1) async throws -> (PlayerViewModel, ExpiringSource) {
+        let paths = parts == 1 ? ["/book.wav"] : (0..<parts).map { "/part-\($0).wav" }
+        let length = Double(host.seconds)
+        let detail = LibraryItemDetail(
+            id: "expiring-\(UUID().uuidString)",
+            media: LibraryItemMedia(metadata: nil, duration: length * Double(parts), chapters: nil,
+                                    tracks: paths.enumerated().map { index, path in
+                                        ABSAudioTrack(index: index, startOffset: Double(index) * length, duration: length,
+                                                      contentUrl: path, metadata: nil)
+                                    }),
+            userMediaProgress: nil)
+        let source = ExpiringSource(host)
+        let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: detail)
+        model.play()
+        await waitFor { (model.player?.currentTime().seconds ?? 0) > 0.5 }
+        try #require((model.player?.currentTime().seconds ?? 0) > 0.5, "not measured: playback never started")
+        return (model, source)
+    }
+
+    /// Whether the title runs on past `place`.
+    private func runsPast(_ model: PlayerViewModel, _ place: Double, seconds: Double = 20) async -> Bool {
+        await waitFor({ model.isPlaying && model.currentTime > place + 1 && model.currentTime < place + 60
+            && model.player?.timeControlStatus == .playing }, seconds: seconds)
+        return model.isPlaying && model.currentTime > place + 1 && model.currentTime < place + 60
+    }
+
+    private func longBook(cutsAtExpiry: Bool = false, bytesPerSecond: Int = 400_000) async throws -> ExpiringHost {
+        let host = try ExpiringHost(seconds: 3600, bytesPerSecond: bytesPerSecond, cutsAtExpiry: cutsAtExpiry)
+        try await host.start()
+        return host
+    }
+
+    // MARK: The rule
+
+    @Test("the rule: only a sign-in that changed since the stream was built builds it anew")
+    func theRule() {
+        let a = ["Authorization": "Bearer a"], b = ["Authorization": "Bearer b"]
+        #expect(StreamAccess.changed(built: a, now: b))
+        #expect(!StreamAccess.changed(built: a, now: a))
+        #expect(!StreamAccess.changed(built: nil, now: b), "a file, a station, a free source was built without a sign-in")
+        #expect(!StreamAccess.changed(built: [:], now: b))
+        #expect(!StreamAccess.changed(built: a, now: nil), "a sign-in that cannot be read now is unknown, not changed")
+        #expect(!StreamAccess.changed(built: a, now: [:]), "signed out: nothing to build it with")
+    }
+
+    // MARK: One long file
+
+    @Test("a jump after a renewal plays at its target with the renewed access", .needsAudio)
+    func aJumpAfterARenewal() async throws {
+        let host = try await longBook()
+        defer { host.stop() }
+        let (model, source) = try await playing(host)
+        host.expire(to: "a2")
+        source.access = "a2"
+        await model.seek(to: 2800)
+        #expect(await runsPast(model, 2800), "stands at \(model.currentTime)")
+        #expect(host.served("a2") > 0, "\(host.requests.suffix(4))")
+        model.stop()
+    }
+
+    @Test("a jump while the access has expired and nobody renewed it: the wait renews it, and it plays", .needsAudio)
+    func aJumpBeforeTheRenewal() async throws {
+        let host = try await longBook()
+        defer { host.stop() }
+        let (model, source) = try await playing(host)
+        host.expire(to: "a2")
+        await model.seek(to: 2800)
+        #expect(await runsPast(model, 2800), "stands at \(model.currentTime)")
+        #expect(source.confirmed > 0 && host.served("a2") > 0)
+        model.stop()
+    }
+
+    @Test("the same title goes on after three expiries, each met by a jump", .needsAudio)
+    func threeExpiries() async throws {
+        let host = try await longBook()
+        defer { host.stop() }
+        let (model, _) = try await playing(host)
+        for (round, place) in [2800.0, 600, 1900].enumerated() {
+            host.expire(to: "a\(round + 2)")
+            await model.seek(to: place)
+            #expect(await runsPast(model, place), "expiry \(round + 1): stands at \(model.currentTime)")
+        }
+        #expect(host.served("a4") > 0)
+        model.stop()
+    }
+
+    @Test("playing on, the stream asks its next range after the expiry: it goes on at the same place", .needsAudio)
+    func theNextRangeAfterTheExpiry() async throws {
+        let host = try await longBook(cutsAtExpiry: true, bytesPerSecond: 32_000)
+        defer { host.stop() }
+        let (model, _) = try await playing(host)
+        host.expire(to: "a2")
+        await waitFor { host.served("a2") > 0 }
+        #expect(host.served("a2") > 0, "nothing was asked with the renewed access: \(host.requests.suffix(4))")
+        let place = model.currentTime
+        #expect(await runsPast(model, place) && place < 60, "stands at \(model.currentTime)")
+        model.stop()
+    }
+
+    @Test("a play after a pause across the expiry builds the stream with the renewed access", .needsAudio)
+    func aPlayAfterAPause() async throws {
+        let host = try await longBook()
+        defer { host.stop() }
+        let (model, source) = try await playing(host)
+        model.pause()
+        let place = model.currentTime
+        host.expire(to: "a2")
+        source.access = "a2"
+        model.play()
+        await waitFor { host.served("a2") > 0 }
+        #expect(host.served("a2") > 0, "\(host.requests.suffix(4))")
+        #expect(await runsPast(model, place), "stands at \(model.currentTime)")
+        model.stop()
+    }
+
+    // MARK: Many files
+
+    @Test("a book of many files crosses into files built before the expiry, and ends its queue nowhere between", .needsAudio)
+    func manyFiles() async throws {
+        let host = try ExpiringHost(seconds: 8, bytesPerSecond: 32_000)
+        try await host.start()
+        defer { host.stop() }
+        let (model, _) = try await playing(host, parts: 3)
+        host.expire(to: "a2")
+        await waitFor({ model.currentTime > 9 }, seconds: 30)
+        #expect(model.isPlaying && model.currentTime > 9, "stands at \(model.currentTime)")
+        host.expire(to: "a3")
+        await waitFor({ model.currentTime > 17 }, seconds: 30)
+        #expect(model.isPlaying && model.currentTime > 17, "stands at \(model.currentTime)")
+        #expect(host.served("a1", "/part-0.wav") > 0 && host.served("a1", "/part-2.wav") == 0)
+        model.stop()
+    }
+
+    @Test("a later file refused ahead of its turn joins the queue again with the renewed access", .needsAudio)
+    func aLaterFileRefusedAhead() async throws {
+        let host = try ExpiringHost(seconds: 12, bytesPerSecond: 64_000)
+        try await host.start()
+        defer { host.stop() }
+        let (model, _) = try await playing(host, parts: 3)
+        host.expire(to: "a2")
+        await waitFor { host.requests.contains { $0.path == "/part-1.wav" && $0.access == "a2" } }
+        #expect(host.requests.contains { $0.path == "/part-1.wav" && $0.access == "a2" }, "\(host.requests.suffix(5))")
+        #expect(model.isPlaying && model.currentTime < 12 && model._testQueuedTracks() == [0, 1, 2], "\(model._testQueuedTracks())")
+        model.stop()
+    }
+
+    // MARK: What stays
+
+    @Test("a stream built anew keeps the speed, the sleep timer and the place", .needsAudio)
+    func whatStays() async throws {
+        let host = try await longBook()
+        defer { host.stop() }
+        let (model, source) = try await playing(host)
+        model.setPlaybackRate(1.5)
+        model.startSleepTimer(minutes: 30, remember: false)
+        host.expire(to: "a2")
+        source.access = "a2"
+        await model.seek(to: 2800)
+        #expect(model.currentTime >= 2799 && model.currentTime < 2830, "\(model.currentTime)")
+        #expect(model.player?.rate == 1.5 && model.playbackRate == 1.5)
+        #expect((model.sleepTimerRemaining ?? 0) > 1700)
+        model.stop()
+    }
+
+    @Test("a wait whose access still holds builds nothing anew and asks the source only now and then", .needsAudio)
+    func aWaitWithTheSameAccess() async throws {
+        let host = try await longBook()
+        defer { host.stop() }
+        let (model, source) = try await playing(host)
+        host.fallSilent()
+        let before = try #require(model.player?.currentItem)
+        await model.seek(to: 2800)
+        try await Task.sleep(for: .seconds(9))
+        #expect(model.player?.currentItem === before, "the stream was built anew with the same access")
+        #expect(source.confirmed <= 3, "asked \(source.confirmed) times in nine seconds")
+        #expect(model.waitsOnTheStream, "the wait is not shown")
+        model.stop()
+    }
+
+    @Test("a renewed access the server refuses as well stops with a hint, never a silent playing", .needsAudio)
+    func aRenewedAccessRefusedAsWell() async throws {
+        let host = try await longBook()
+        defer { host.stop() }
+        let (model, source) = try await playing(host)
+        host.expire(to: "never")
+        source.renews = false
+        source.access = "a2"
+        await model.seek(to: 2800)
+        await waitFor { !model.isPlaying }
+        #expect(!model.isPlaying && model.sourceHint != nil, "playing \(model.isPlaying) hint \(String(describing: model.sourceHint))")
+        let asked = host.requests.count
+        try await Task.sleep(for: .seconds(3))
+        #expect(host.requests.count <= asked + 2, "it asks on and on")
+        model.stop()
+    }
+
+    @Test("a pause, a stop or another place while the source is asked wins: nothing is built for it", .needsAudio)
+    func aPauseWhileTheSourceIsAsked() async throws {
+        let host = try await longBook()
+        defer { host.stop() }
+        let (model, source) = try await playing(host)
+        source.held = true
+        host.expire(to: "a2")
+        await model.seek(to: 2800)
+        await waitFor({ source.confirmed > 0 }, seconds: 5)
+        let before = model.player?.currentItem
+        model.pause()
+        source.held = false
+        try await Task.sleep(for: .seconds(1))
+        #expect(!model.isPlaying && model.player?.rate == 0)
+        #expect(model.player?.currentItem === before, "a paused title was built anew")
+        model.stop()
+    }
+
+    @Test("an access that does not change: a jump in the file moves the stream and builds nothing", .needsAudio)
+    func aLongLivedAccess() async throws {
+        let host = try await longBook()
+        defer { host.stop() }
+        let (model, source) = try await playing(host)
+        let before = try #require(model.player?.currentItem)
+        await model.seek(to: 2800)
+        #expect(await runsPast(model, 2800))
+        #expect(model.player?.currentItem === before && source.confirmed <= 1)
+        model.stop()
+    }
+
+    // MARK: The fence
+
+    @Test("Fence: the change of a stream's access is judged in one place, and a queue built for it asks its plans anew", .needsTheSources)
+    func oneJudge() throws {
+        let root = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
+        let player = try SourceTree.text(root.appendingPathComponent("Sources/ViewModels/PlayerViewModel.swift"))
+        #expect(player.components(separatedBy: "StreamAccess.changed(").count == 2, "one judge")
+        #expect(player.components(separatedBy: "dropPlansOfChangedAccess()").count >= 4, "a plan holds the access it was asked with: the jump, the rebuild and the later files drop it")
+    }
+}
+#endif
