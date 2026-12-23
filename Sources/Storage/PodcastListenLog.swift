@@ -245,7 +245,8 @@ final class PodcastListenLog {
     /// a measured watchdog kill on the settings surface.
     /// `before`: each guid's entry as it was before the adoption (a missing
     /// key had none). Up Next is written once for the whole history.
-    func noteReconciled(batched guids: [String], before: [String: [Double]]) async {
+    func noteReconciled(batched guids: [String], before: [String: [Double]],
+                        while holds: () -> Bool = { true }) async {
         var heard: [String] = []
         var index = 0
         while index < guids.count {

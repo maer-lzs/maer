@@ -304,12 +304,13 @@ extension SourceFences {
         /// The branches of `performSync` that read the outcome of the write
         /// and not the plan: the title is there, the read after the write
         /// answered, the queue took the stand, the status changed, the error
-        /// was an offline one.
+        /// was an offline one, the account was replaced meanwhile.
         static let outcomeBranches: Set<String> = [
             "guard let item else { return false }",
             "if raise {",
             "guard await queue.enqueue(",
-            "if let fresh = try? await provider.fetchItemDetail(itemId: item.id),",
+            "if let ms = try? await provider.serverMoment(itemId: item.id) {",
+            "guard !isOfAnotherAccount else { break }",
             "if syncStatus != .synced {",
             "if NetworkStatus.isOfflineError(error) {",
             "if syncStatus != .queued { showSourceHint(.queued) }",
@@ -417,7 +418,7 @@ extension SourceFences {
             // for nothing else: the jump's own write to the server runs beside.
             Caller(path: "Sources/Views/BookDetailScreen.swift", head: "private func play(_ chapter: ABSChapter) async {",
                    asks: ["await vm.readyForAJump()", "vm.jumpToChapter(chapter)", "vm.play()"], leaves: ["await vm.seek("]),
-            Caller(path: player, head: "func seek(to time: Double, userInitiated: Bool = true, settles: Bool = true) async {",
+            Caller(path: player, head: "func seek(to time: Double, userInitiated: Bool = true, settles: Bool = true, by kind: SyncRules.PersonsJump = .chosen) async {",
                    asks: ["dropPlansOfChangedAccess()", "buildQueue(startingAtTrackIndex: targetIndex"], leaves: []),
             Caller(path: player, head: "private func queueAgain(from index: Int) {", asks: ["dropPlansOfChangedAccess()", "planWindow(from: index)"], leaves: []),
             Caller(path: player, head: "private func rebuildAfterLoadFailure(from index: Int, seekWithin: Double, reason: String,",

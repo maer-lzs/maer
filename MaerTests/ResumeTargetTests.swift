@@ -162,6 +162,29 @@ struct ResumeTargetTests {
         }
     }
 
+    @Test("a title asked before the library is read waits, and is found once the cold start has read it", .ownStores)
+    func aRequestOutlivesTheColdStart() async {
+        let id = "li_cold-\(UUID().uuidString)"
+        let server = MockProvider()
+        server.items = [CatalogDatabaseTests.item(id, title: "Alpha")]
+        let library = LibraryViewModel(provider: server, database: OwnDatabase.make())
+        library.fullListLoaded = {}
+        let coordinator = CoordinatorRig.make(provider: server)
+        // Only the list of the library knows the title.
+        func ask() async -> ResumeTarget {
+            await coordinator.resume(namedItemId: id, by: .view, library: library, lastPlayedId: nil,
+                                     resolve: { named, entries, _ in entries.first { $0.id == named }?.item })
+        }
+        await Reachability.$assumed.withValue(true) {
+            library.isLoading = true
+            #expect(await ask() == .waitForLibrary, "a request that came before the library is dropped as not found")
+            #expect(coordinator.viewModel == nil)
+            library.isLoading = false
+            await coordinator.restoreAtColdStart(library: library)
+            #expect(await ask() == .item(id), "the title is not found after the start")
+        }
+    }
+
     @Test("a command without a title leaves no request: no order for the view, no player")
     func aCommandLeavesNoRequest() async {
         let before = (ResumeRequest.pending, ResumeRequest.pendingItemId)

@@ -69,12 +69,14 @@ struct ScrobbleTurnTests {
 
     @Test("both music providers ask the one rule and no longer count a song themselves", .needsTheSources)
     func bothProvidersAskTheOneRule() throws {
-        for name in ["SubsonicProvider.swift", "JellyfinProvider.swift"] {
+        // Where each keeps its book and the songs of a title.
+        for (name, book, songs) in [("SubsonicProvider.swift", "state.scrobbles", "state.lists.songs"),
+                                    ("JellyfinProvider.swift", "scrobbles", "songsByItemId")] {
             let code = SyncContractFenceTests.stripped(try String(
                 contentsOf: SourceTree.root.appendingPathComponent("Sources/Providers/\(name)"), encoding: .utf8))
-            #expect(code.contains("await scrobbles.count("), "\(name) no longer counts through the book")
-            #expect(code.contains("scrobbles.starts(itemId, songs: songsByItemId[itemId])"), "\(name) does not count a started item again")
-            #expect(code.contains("scrobbles.songs(of: itemId, learned: songsByItemId[itemId])"),
+            #expect(code.contains("await \(book).count("), "\(name) no longer counts through the book")
+            #expect(code.contains("\(book).starts(itemId, songs: \(songs)[itemId])"), "\(name) does not count a started item again")
+            #expect(code.contains("\(book).songs(of: itemId, learned: \(songs)[itemId])"),
                     "\(name) places what plays on the list its pages show")
             #expect(code.contains("takeAccount(server: AppStorageKeys."), "\(name) keeps the book of the account before")
             #expect(!code.contains("lastScrobbledSong"), "\(name) keeps a booking of its own again")

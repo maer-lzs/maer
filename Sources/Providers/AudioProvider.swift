@@ -131,6 +131,11 @@ protocol AudioProvider: AnyObject, Sendable, ProgressSyncAPI {
     /// derive these rows from their (small) full list.
     func fetchLibrarySeed(libraryId: String) async throws -> LibrarySeed
     func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail
+    /// When the server last changed the title's progress, by its own clock
+    /// (ms); nil when it holds none. The player asks it after every write,
+    /// so a source with a smaller question than its detail answers with that
+    /// one. A requirement, so `any AudioProvider` asks the source.
+    func serverMoment(itemId: String) async throws -> Double?
     /// Playback of this item has actually BEGUN. Not "someone asked for its
     /// details". A source that keeps play statistics books them here; the core
     /// stays ignorant of what any of them count. Called once per deliberate
@@ -186,6 +191,11 @@ extension AudioProvider {
     func estimatesDurations(itemId: String, beforeTrack index: Int) -> Bool { false }
     func resolveDurations(itemId: String) async -> Bool { true }
     func confirmAccess() async {}
+
+    /// Default: the detail names it.
+    func serverMoment(itemId: String) async throws -> Double? {
+        try await fetchItemDetail(itemId: itemId).userMediaProgress?.lastUpdate
+    }
 
     func largeCoverURL(forItemId itemId: String) -> URL? {
         CoverAddressHistory.large(coverURL(forItemId: itemId))

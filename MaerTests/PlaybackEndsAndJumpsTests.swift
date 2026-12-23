@@ -21,6 +21,8 @@ struct PlaybackEndsAndJumpsTests {
         var tracks: [(path: String, seconds: Double)]
         var chapters: [ABSChapter]?
         var port: UInt16 = 9
+        /// Whether it can name the address of a track now.
+        var namesAddresses = true
         private(set) var written: [Double] = []
         init(tracks: [(path: String, seconds: Double)], chapters: [ABSChapter]? = nil) {
             self.tracks = tracks
@@ -48,7 +50,8 @@ struct PlaybackEndsAndJumpsTests {
         }
         func coverURL(forItemId itemId: String) -> URL? { nil }
         func streamURL(forContentPath contentPath: String) -> URL? {
-            contentPath.hasPrefix("net/") ? URL(string: "http://127.0.0.1:\(port)/\(contentPath)") : URL(fileURLWithPath: contentPath)
+            guard namesAddresses else { return nil }
+            return contentPath.hasPrefix("net/") ? URL(string: "http://127.0.0.1:\(port)/\(contentPath)") : URL(fileURLWithPath: contentPath)
         }
         func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
         func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {

@@ -256,8 +256,8 @@ extension SourceFences {
                     "FeedBlockMark.after(blocked: PodcastFeedBlock.isBlocked(feedHead: head), withAccess: sendsAccess, read: show != nil)",
                 ]]),
             "how a lifted block travels": OneDecision(
-                "cloud.noteFeedUnblock(", in: "Sources/Networking/UserChoiceCloudSync.swift",
-                askedIn: ["Sources/Providers/PodcastSubscriptions.swift": ["cloud.noteFeedUnblock(key)"]]),
+                "sync.noteFeedUnblock(", in: "Sources/Networking/UserChoiceCloudSync.swift",
+                askedIn: ["Sources/Providers/PodcastSubscriptions.swift": ["sync.noteFeedUnblock(key)"]]),
             "the name of a chart genre": OneDecision(
                 "PodcastCategoryMapping.topicName(", in: "Sources/Models/PodcastCategoryMapping.swift",
                 askedIn: ["Sources/ViewModels/SimilarShowsLoader.swift": ["PodcastCategoryMapping.topicName(forGenreId: genreId)"]]),

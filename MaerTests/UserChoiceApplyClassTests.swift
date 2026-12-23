@@ -48,6 +48,7 @@ struct UserChoiceApplyClassTests {
         "playlistPlays": UserChoiceCatalog.playlistPlayPrefix,
         "premiumMarkedFeeds": UserChoiceCatalog.premiumMarkPrefix,
         "blockedFeedKeys": UserChoiceCatalog.feedBlockPrefix,
+        "coListenedHidden": UserChoiceCatalog.hiddenShowPrefix,
         "knownServers": UserChoiceCatalog.knownServerPrefix,
         "podcastSubscriptions": UserChoiceCatalog.subscriptionPrefix,
         "radioManualStations": UserChoiceCatalog.manualStationPrefix,

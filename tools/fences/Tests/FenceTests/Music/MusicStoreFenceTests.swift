@@ -13,9 +13,9 @@ extension SourceFences {
     @Suite struct MusicStoreFenceTests {
         static let namesTheOwners = ["Sources/ViewModels/LibraryViewModel.swift", "Sources/Networking/SyncQueue.swift",
                                      "Sources/Networking/OutwardServerTag.swift", "Sources/Models/ItemOwners.swift",
-                                     "Sources/Storage/ItemOwnerShelf.swift"]
+                                     "Sources/Storage/ItemOwnerShelf.swift", "Sources/Storage/HeldStands.swift"]
 
-        @Test("the register of the owners does not travel: only the load, the queue and the outward tag name it")
+        @Test("the register of the owners does not travel: only the load, the queue, the held stands and the outward tag name it")
         func theOwnerRegisterNeverTravels() throws {
             let carrier = TreeFile(path: "Sources/Networking/XCloudSync.swift", text: "cloud.set(ItemOwnerShelf.load())")
             let gone = TreeFile(path: "Sources/Networking/SyncQueue.swift", text: "final class SyncQueue {}")

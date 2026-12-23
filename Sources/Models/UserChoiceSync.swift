@@ -294,12 +294,14 @@ nonisolated enum UserChoiceCatalog {
         "gpodderDeviceRegisteredFor": .machine,
         "gpodderParkedActions": .machine,
         "gpodderUserRemovedFeeds": .machine,
+        "gpodderUnsubscribes": .machine,
         "cloudQuotaViolationAt": .machine,
         "pendingDownloadDestinations": .machine,
         "serverHeaderBases": .machine,
         "serverHeaderMoments": .machine,
         "absSignedInServer": .machine,
         "absSignedInUser": .machine,
+        "absUserByServer": .machine,
         "absAccountChanges": .machine,
         "absSignedInName": .machine,
         "absUserUnanswered": .machine,
@@ -498,6 +500,8 @@ nonisolated enum UserChoiceCatalog {
     static let hiddenPrefix = "continueHidden."
     static let premiumMarkPrefix = "premiumMark."
     static let feedBlockPrefix = "feedBlock."
+    /// `hiddenShow.<feed key>` ⇒ a co-listened show the person hid.
+    static let hiddenShowPrefix = "hiddenShow."
     /// `knownServer.<service>|<url>` ⇒ the date it last worked.
     static let knownServerPrefix = "knownServer."
 

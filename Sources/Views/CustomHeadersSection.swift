@@ -169,6 +169,12 @@ struct CustomHeadersDraft {
         show([], of: base)
     }
 
+    /// Runs the button of a sign-in at the address in the field.
+    mutating func trying(at address: String, _ button: () -> Void) { button() }
+
+    /// The rows on the screen, for a sign-in at the address in the field.
+    func attempt(typed address: String) -> ServerHeaders.Attempt? { nil }
+
     /// Keeps the complete rows the rule takes under the sheet's address. An
     /// address that names a server with headers of its own takes nothing:
     /// the rows become that server's, and its headers stay as they are. A

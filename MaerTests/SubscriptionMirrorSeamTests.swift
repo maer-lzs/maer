@@ -87,7 +87,14 @@ struct SubscriptionMirrorSeamTests {
         var covers: [String] = []
         var steps: [String] = []
         var autoDownloads: [Bool] = []
-        func refresh() async { steps.append("refresh") }
+        /// Runs while a create is under way.
+        var onCreate: () -> Void = {}
+        /// Runs while the shows are read.
+        var onRefresh: () -> Void = {}
+        func refresh() async {
+            steps.append("refresh")
+            onRefresh()
+        }
         func setArchived(_ showId: String, _ archived: Bool) {
             if archived { archivedShowIds.insert(showId) } else { archivedShowIds.remove(showId); reactivated.append(showId) }
         }
@@ -96,6 +103,7 @@ struct SubscriptionMirrorSeamTests {
             steps.append("create")
             created.append(feedURL)
             autoDownloads.append(autoDownload)
+            onCreate()
             return nil
         }
         func pushLocalHistoryToServer() async { steps.append("history") }
@@ -146,6 +154,32 @@ struct SubscriptionMirrorSeamTests {
                                                              reason: Self.free)
         #expect(server.created.isEmpty, "a show was created after a refresh that missed one")
         #expect(report.heldBack == 1)
+    }
+
+    @Test("a pass ends with the account it began for: nothing more is created at the next one, no history goes there, and the page says so",
+          arguments: [true, false], [true, false])
+    func aChangedAccountEndsThePass(anotherServer: Bool, duringTheRead: Bool) async {
+        AbsSignIn.hold()
+        let server = Server()
+        let change: () -> Void = { if anotherServer { AbsSignIn.hold("anna", at: "https://two.example") } else { AbsSignIn.replace() } }
+        if duringTheRead { server.onRefresh = change } else { server.onCreate = change }
+        let report = await PodcastSubscriptionSync.reconcile(server: server, localShows: {
+            [show("a", "https://feed.example/a.xml"), show("b", "https://feed.example/b.xml")]
+        }, reason: Self.free)
+        #expect(server.steps == (duringTheRead ? ["refresh"] : ["refresh", "create"]), "\(server.steps)")
+        #expect(report.pushed == (duringTheRead ? 0 : 1))
+        #expect(report.summary?.hasSuffix(ErrorSentence.of(SignInLeft())) == true, "the pass reads as one that came to its end: \(report.summary ?? "no sentence")")
+    }
+
+    @Test("the switch for private feeds is the one of the server the pass began at")
+    func thePrivateSwitchIsOfTheServerAsked() async {
+        AbsSignIn.hold()
+        AppStorageKeys.setAbsPrivateFeeds(true, server: "https://two.example")
+        let server = Server()
+        server.onRefresh = { AbsSignIn.hold("anna", at: "https://two.example") }
+        _ = await PodcastSubscriptionSync.reconcile(server: server, localShows: { [show("p", "https://feed.example/p.xml")] },
+                                                    reason: { _ in .premium })
+        #expect(server.created.isEmpty, "a private feed went by the switch of the next server")
     }
 }
 #endif

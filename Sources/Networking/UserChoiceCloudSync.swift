@@ -407,6 +407,11 @@ final class UserChoiceCloudSync {
         note(cloudKey: UserChoiceCatalog.feedBlockPrefix + feedKey, value: .bool(true))
     }
 
+    /// The person hid a co-listened show, already in the list here.
+    func noteHiddenShow(_ feedKey: String) {
+        noteScalar(key: AppStorageKeys.coListenedHidden, value: CoListenedHiddenStore.feedKeys(defaults: defaults).sorted())
+    }
+
     /// The feed's block mark went (`FeedBlockMark.clear`): its removal
     /// travels like the mark did.
     func noteFeedUnblock(_ feedKey: String) {

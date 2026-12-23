@@ -313,7 +313,7 @@ extension SourceFences {
             out += ["ListeningStore.store(", "ListeningStore.record("].filter { file.code.contains($0) }.map { "writes with \($0) past the merge" }
             let merges = file.code.components(separatedBy: "ListeningStore.merge(").dropFirst()
             if merges.isEmpty { out.append("the round merges nothing") }
-            return out + merges.filter { !$0.hasPrefix("play.guid, epoch: epoch)") }.map { _ in "merges without the epoch of the round" }
+            return out + merges.filter { !$0.hasPrefix("play.guid, epoch: epoch, in: settings())") }.map { _ in "merges without the epoch or the store of the round" }
         }
 
         @Test("a round with gpodder writes into the stock of the account it began under")
@@ -323,8 +323,9 @@ extension SourceFences {
             Fence.eachFile([file], offenders: [
                 file.replacing(taken, with: "").replacing("        let followed = Set(", with: taken + "        let followed = Set("),
                 file.replacing(taken, with: ""),
-                file.replacing("ListeningStore.merge(play.guid, epoch: epoch)", with: "ListeningStore.merge(play.guid)"),
-                file.replacing("ListeningStore.merge(play.guid, epoch: epoch)", with: "ListeningStore.store(play.guid, epoch: epoch)"),
+                file.replacing("ListeningStore.merge(play.guid, epoch: epoch, in: settings())", with: "ListeningStore.merge(play.guid, in: settings())"),
+                file.replacing("ListeningStore.merge(play.guid, epoch: epoch, in: settings())", with: "ListeningStore.store(play.guid, epoch: epoch, in: settings())"),
+                file.replacing("ListeningStore.merge(play.guid, epoch: epoch, in: settings())", with: "ListeningStore.merge(play.guid, epoch: epoch)"),
                 file.replacing("            for play in plays {\n", with: "            let epoch = ListeningStore.ownerEpoch()\n            for play in plays {\n"),
             ], rule: Self.roundWithoutItsEpoch)
         }
@@ -452,6 +453,32 @@ extension SourceFences {
                 let file = TreeFile(path: "Sources/Views/Stranger.swift", text: text)
                 let found = Self.findings([file]), without = Self.findings([])
                 #expect(found == without, "\(text) counts as a fallback")
+            }
+        }
+    }
+
+    /// The places of a user who left a server and their last titles, the one
+    /// that waits and the one heard last, change hands together: one door
+    /// without the other names a title to the next user, or never gives it
+    /// back.
+    @Suite struct LastTitlesHandsFenceTests {
+        private static let doors = [(places: #"\btake\(from:"#, title: "takeLastTitles(from:"),
+                                    (places: #"(HeldStands\(defaults: AppStorageKeys\.store\)|\bplaces)\.settle\(\)"#, title: ".settleLastTitles()")]
+
+        @Test("wherever the places of a user change hands, the last titles do right before")
+        func theTitlesGoWithThePlaces() throws {
+            let taken = TreeFile(path: "Sources/Providers/X.swift", text: "HeldStands(defaults: AppStorageKeys.store).take(from: leaving, playing: nil)")
+            let settled = TreeFile(path: "Sources/ViewModels/X.swift", text: "places.settle()")
+            // Where the functions themselves stand.
+            func isCall(_ line: Substring) -> Bool { !line.contains("func ") }
+            try Fence.eachFile(Tree.shared.sources(), offenders: [taken, settled]) { file in
+                let lines = file.codeLines.filter(isCall)
+                return Self.doors.flatMap { door -> [String] in
+                    lines.indices.filter { index -> Bool in
+                        guard lines[index].range(of: door.places, options: .regularExpression) != nil else { return false }
+                        return !lines[max(0, index - 4)..<index].contains { $0.contains(door.title) }
+                    }.map { "without \(door.title) before it: \(lines[$0])" }
+                }
             }
         }
     }

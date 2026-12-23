@@ -150,13 +150,13 @@ extension SourceFences {
             Wire(ask: "publishProgress(itemId: itemId, fraction: completedFraction, trackEnd: true)", places: ["DownloadManager.swift": 1]),
             // The place another device takes over at. The app's one claim is
             // silent under a test, so no running case can read it.
-            Wire(ask: "PlaybackClaimSync.shared.release( itemId: item.id, position: PlaybackClaimRules.releasePosition(wasPlaying: wasPlaying, currentTime: currentTime),",
+            Wire(ask: "PlaybackClaimSync.shared.release( itemId: item.id, position: PlaybackClaimRules.releasePosition(wasPlaying: wasPlaying && adoptionOnTheWay == nil, currentTime: currentTime),",
                  places: ["PlayerViewModel.swift": 1]),
             Wire(ask: ".description(\"The last thing you played, one tap away.\")", places: ["ContinueListeningWidget.swift": 1]),
             // Lines a report from a device is read by, and nothing else shows.
             Wire(ask: "Logger.player.notice(\"OPEN unresolved", places: ["PlayerCoordinator.swift": 1]),
             Wire(ask: "if !error.isCancellation { Logger.player.notice(\"RESOLVE detail failed", places: ["AppSession.swift": 1]),
-            Wire(ask: "noteHeld(origin, item.id, because: \"", places: ["PlayerViewModel+Sync.swift": 4]),
+            Wire(ask: "noteHeld(origin, item.id, because: \"", places: ["PlayerViewModel+Sync.swift": 6]),
             Wire(ask: "Logger.player.notice(\"SYNC held origin=\\(origin.rawValue, privacy: .public) item=\\(itemId, privacy: .private(mask: .hash)): \\(reason, privacy: .public)\")",
                  places: ["PlayerViewModel+Sync.swift": 1]),
             Wire(ask: "self.noteRemoteCommand(\"skipForward\")", places: ["PlayerViewModel+NowPlaying.swift": 1]),

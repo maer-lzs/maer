@@ -306,6 +306,12 @@ nonisolated struct LibraryItemDetail: Codable, Identifiable, Equatable, Sendable
     let id: String
     var media: LibraryItemMedia
     let userMediaProgress: MediaProgress?
+    /// The server gave the title, but its progress could not be read: no
+    /// progress here then does not mean that the server holds none. About
+    /// this one answer, so it is never kept with a download.
+    var progressIsUnread = false
+
+    private enum CodingKeys: String, CodingKey { case id, media, userMediaProgress }
 }
 
 nonisolated struct LibraryItemMedia: Codable, Equatable {

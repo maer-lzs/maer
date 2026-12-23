@@ -27,6 +27,11 @@ struct RestoreAsksFirstTests {
         var finished = false
         var offline = false
         var writes: [Double] = []
+        /// The title comes, its progress does not read.
+        var progressIsUnread = false
+        /// What the player asked: the whole detail, or only the moment.
+        private(set) var detailReads = 0
+        private(set) var momentReads = 0
         let id: String
         init(file: String, id: String, position: Double, minutesAgo: Double) {
             self.file = file
@@ -54,10 +59,20 @@ struct RestoreAsksFirstTests {
         var kept: LibraryItemDetail { detail(position: 2, lastUpdate: RestoreAsksFirstTests.ago(600)) }
         func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
             try reach()
-            return detail(position: position, lastUpdate: lastUpdate, finished: finished)
+            detailReads += 1
+            let known = detail(position: position, lastUpdate: lastUpdate, finished: finished)
+            guard progressIsUnread else { return known }
+            return LibraryItemDetail(id: id, media: known.media, userMediaProgress: nil, progressIsUnread: true)
+        }
+        func serverMoment(itemId: String) async throws -> Double? {
+            try reach()
+            momentReads += 1
+            return lastUpdate
         }
         func coverURL(forItemId itemId: String) -> URL? { nil }
-        func streamURL(forContentPath contentPath: String) -> URL? { URL(fileURLWithPath: contentPath) }
+        func streamURL(forContentPath contentPath: String) -> URL? {
+            contentPath.hasPrefix("http") ? URL(string: contentPath) : URL(fileURLWithPath: contentPath)
+        }
         func fetchAllProgress() async throws -> [String: BookProgress] {
             try reach()
             return [id: BookProgress(fraction: position / duration, isFinished: finished, lastUpdate: lastUpdate, currentTime: position)]
@@ -206,6 +221,80 @@ struct RestoreAsksFirstTests {
         }
     }
 
+    /// What the server holds while a finished title plays again unanswered.
+    nonisolated enum Held: CaseIterable, Sendable {
+        /// Another device went on since, to 45.
+        case anotherWentOn
+        /// An entry from before this device heard the title to its end.
+        case older
+        /// This device's own end, dated by its arrival a moment later.
+        case theEnd
+        var position: Double { self == .theEnd ? 60 : 45 }
+        var minutesAgo: Double {
+            switch self {
+            case .anotherWentOn: 1
+            case .older: 60
+            case .theEnd: 9.9
+            }
+        }
+    }
+
+    @Test("a finished title played again while its progress does not read writes nothing; the late answer decides whose place goes on",
+          .needsAudio, arguments: Held.allCases)
+    func aConcludedStartOverWaitsForTheAnswer(_ held: Held) async throws {
+        let file = try TickWorkTests().tone(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let id = "restore-concluded-\(UUID().uuidString)"
+        let server = Server(file: file.path, id: id, position: held.position, minutesAgo: held.minutesAgo)
+        server.finished = held == .theEnd
+        server.progressIsUnread = true
+        ListeningStore.record(id, position: 60, duration: 60, atMs: Self.ago(10))
+        let coordinator = CoordinatorRig.make(provider: server)
+        coordinator.route = { _ in server }
+        let item = LibraryItem(id: id, media: LibraryItemMedia(metadata: nil, duration: 60, chapters: nil, tracks: nil), addedAt: nil)
+        await Reachability.$assumed.withValue(true) { await coordinator.open(item: item, autoplay: true) }
+        let model = try #require(coordinator.viewModel, "nothing opened")
+        #expect(model.isPlaying && model.currentTime < 20, "the precondition: it starts over, it stands at \(model.currentTime)")
+        #expect(model.eventSinceLoad, "the precondition: it plays before the answer")
+        #expect(server.writes.isEmpty, "the beginning went over a stand nobody read: \(server.writes)")
+        server.progressIsUnread = false
+        await model.reconcileWithServer()
+        if held == .anotherWentOn {
+            #expect(model.currentTime >= 44, "the other device's place is not taken: \(model.currentTime)")
+            #expect(server.writes.allSatisfy { $0 >= 44 }, "the start over went over it: \(server.writes)")
+        } else {
+            #expect(model.currentTime < 20, "the old place took the start over back: \(model.currentTime)")
+            #expect(server.position < 20 && !server.finished, "the start over did not go out: \(server.position)")
+        }
+        model.stop()
+        await model.stopRound?.value // may be nil: a stop of a silent player keeps its round, nothing is asked of it here
+        await SyncQueue.shared.remove(itemId: id, ifStill: SyncQueue.shared.pendingUpdate(itemId: id))
+        ListeningStore.clearBackup(id)
+        ListeningStore.forgetUserDeleted(id)
+    }
+
+    @Test("a downloaded title the player starts over by itself asks the server before it writes", .needsAudio)
+    func aConcludedStartOverOfADownload() async throws {
+        try await Self.with(position: 45, minutesAgo: 1, backup: 60) { server, model in
+            await model.load(item: server.kept, isOfflineFallback: true, restart: true, restartIsConcluded: true)
+            #expect(model.currentTime == 0, "the precondition: it starts over, it stands at \(model.currentTime)")
+            #expect(server.writes.isEmpty, "the beginning went out before the server was asked: \(server.writes)")
+            #expect(SyncQueue.shared.pendingUpdate(itemId: server.id) == nil, "a beginning nobody asked for waits to go out")
+            await model.reconcileWithServer()
+            #expect(model.currentTime == 45, "the player stands at \(model.currentTime)")
+            #expect(server.position == 45 && server.writes.isEmpty, "the other device's place was written over: \(server.writes)")
+        }
+    }
+
+    @Test("a title the server calls finished now starts over at once", .needsAudio)
+    func aConcludedStartOverTheServerAnswered() async throws {
+        try await Self.with(position: 60, minutesAgo: 60, backup: nil) { server, model in
+            server.finished = true
+            await model.load(item: try await server.fetchItemDetail(itemId: server.id), restart: true, restartIsConcluded: true)
+            #expect(server.writes == [0] && !server.finished, "\(server.writes)")
+        }
+    }
+
     @Test("a start over without network stands against the server's older answer", .needsAudio)
     func aRestartWithoutNetwork() async throws {
         try await Self.with(position: 45, minutesAgo: 30, backup: 25) { server, model in
@@ -299,6 +388,14 @@ struct RestoreAsksFirstTests {
         #expect(SyncRules.openStart(standMs: 9, serverUpdateMs: 5, playedOn: true) == .own)
         #expect(SyncRules.openStart(standMs: 5, serverUpdateMs: 9, playedOn: false) == .server)
         #expect(SyncRules.openStart(standMs: 5, serverUpdateMs: 9, playedOn: true) == .usual)
+        for playedOn in [true, false] {
+            for moment in [0.0, 9] {
+                #expect(SyncRules.openStart(standMs: 5, serverUpdateMs: moment, playedOn: playedOn, kind: .concluded, serverAtItsEnd: true) == .own,
+                        "an end is a place to go on to")
+            }
+            #expect(SyncRules.openStart(standMs: 5, serverUpdateMs: 9, playedOn: playedOn, kind: .concluded) != .own, "another device is in the middle")
+            #expect(SyncRules.openStart(standMs: 5, serverUpdateMs: 9, playedOn: playedOn, serverAtItsEnd: true) != .own, "a kept stand meets a later end")
+        }
     }
 
     @Test("whether an opened title is finished is asked of the younger stand")
@@ -428,9 +525,79 @@ struct RestoreAsksFirstTests {
         #expect(none.userMediaProgress == nil && none.media.tracks?.count == 1)
     }
 
-    @Test("progress that did not read is no answer that there is none")
-    func anUnreadProgressIsNoAnswer() async {
-        await #expect(throws: (any Error).self) { try await Self.episode(nil) }
+    @Test("an episode whose progress did not read still comes with its sound, and says that its stand is not known")
+    func anUnreadProgressIsNoAnswer() async throws {
+        let unread = try await Self.episode(nil)
+        #expect(unread.media.tracks?.count == 1, "the episode cannot start")
+        #expect(unread.userMediaProgress == nil && unread.progressIsUnread, "it says the server holds none")
+        #expect(try await Self.episode(#"{"mediaProgress":[]}"#).progressIsUnread == false, "an answer without the episode is one")
+        let kept = try JSONDecoder().decode(LibraryItemDetail.self, from: JSONEncoder().encode(unread))
+        #expect(!kept.progressIsUnread, "what one answer did not say is kept with a download")
+    }
+
+    @Test("a title whose progress did not read starts from the device, writes nothing over the server and takes its stand once it reads",
+          .needsAudio, arguments: [25.0, nil] as [Double?])
+    func anUnknownStandIsNotWrittenOver(backup: Double?) async throws {
+        try await Self.with(position: 45, minutesAgo: 1, backup: backup) { server, model in
+            server.progressIsUnread = true
+            await model.load(item: try await server.fetchItemDetail(itemId: server.id))
+            #expect(model.currentTime == backup ?? 0, "the player stands at \(model.currentTime)")
+            await model.reconcileWithServer()
+            model.isPlaying = true
+            model.currentTime = 35
+            await model.syncProgress(.tick)
+            #expect(server.writes.isEmpty, "a stand went over one nobody knows: \(server.writes)")
+            model.isPlaying = false
+            server.progressIsUnread = false
+            await model.reconcileWithServer()
+            #expect(model.currentTime == 45, "the player stands at \(model.currentTime)")
+            #expect(server.position == 45 && server.writes.isEmpty, "the server's further stand was written over: \(server.writes)")
+        }
+    }
+
+    @Test("for a downloaded title an answer without its progress is none: the kept detail stands", arguments: [true, false])
+    func anUnreadAnswerDoesNotReplaceTheKeptOne(unread: Bool) async {
+        let server = Server(file: "/none.m4a", id: "restore-unread", position: 45, minutesAgo: 1)
+        server.progressIsUnread = unread
+        let answer = await PlayerCoordinator.boundedDetail(provider: server, itemId: server.id, limit: 60)
+        #expect((answer == nil) == unread)
+    }
+
+    @Test("after a write the player asks for the moment alone, not for the whole detail", .needsAudio)
+    func aWriteAsksForTheMoment() async throws {
+        try await Self.with(position: 25, minutesAgo: 60, backup: nil) { server, model in
+            await model.load(item: try await server.fetchItemDetail(itemId: server.id))
+            let reads = server.detailReads
+            model.isPlaying = true
+            model.currentTime = 40
+            await model.syncProgress(.pause)
+            model.isPlaying = false
+            #expect(server.writes == [40], "the precondition: a stand went out: \(server.writes)")
+            #expect(server.detailReads == reads, "the detail was read again")
+            #expect(server.momentReads > 0)
+        }
+    }
+
+    @Test("the moment of an episode is one question about this episode; without progress there it is none", .ownStores)
+    func theMomentOfOneEpisode() async throws {
+        let server = try await LoopbackServer.start { request in
+            switch request.path {
+            case "/api/me/progress/show/ep":
+                return .answer(.json(#"{"id":"x","libraryItemId":"show","episodeId":"ep","currentTime":45,"isFinished":false,"lastUpdate":7000}"#))
+            case "/api/me/progress/show/broken": return .answer(.status(500))
+            default: return .answer(.status(404))
+            }
+        }
+        defer { server.stop() }
+        let provider = ABSPodcastProvider(upNext: nil, known: ABSKnownEpisodes(database: nil),
+                                          heldUnfinished: HeldUnfinished(database: nil, kind: .absEpisodes),
+                                          server: APIClient(baseURL: server.url(), token: "token-1"))
+        #expect(try await provider.serverMoment(itemId: "abspod:show:ep") == 7_000)
+        #expect(server.requests.map(\.path) == ["/api/me/progress/show/ep"], "more than the one episode was asked: \(server.requests.map(\.path))")
+        #expect(try await provider.serverMoment(itemId: "abspod:show:new") == nil)
+        await #expect(throws: (any Error).self, "an answer that failed says there is none") {
+            _ = try await provider.serverMoment(itemId: "abspod:show:broken")
+        }
     }
 }
 #endif

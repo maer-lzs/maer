@@ -552,6 +552,38 @@ struct FailedLoadTests {
         #expect(abs(model.currentTime - 300) < 0.01, "the place is lost: \(model.currentTime)")
     }
 
+    @Test("the file behind ends just as playback went back to the first file of the queue: the place it was to begin at stays", .needsAudio)
+    func anEndBehindKeepsThePlaceGoneBackTo() async throws {
+        let second = try tone(seconds: 30)
+        defer { try? FileManager.default.removeItem(at: second) }
+        let model = PlayerViewModel(provider: MixedProvider(), localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        let words = HeldWords()
+        words.hold(on: model)
+        let tracks = detail([("dead.mp3", 600), (second.path, 30)])
+        await model.load(item: LibraryItemDetail(
+            id: tracks.id, media: tracks.media,
+            userMediaProgress: MediaProgress(currentTime: 300, duration: 630, progress: 0.5, isFinished: false, lastUpdate: nil)))
+        defer { model.stop() }
+        let queued = model.player?.items() ?? []
+        try #require(queued.count == 2 && model.currentTime == 300, "the precondition: the book begins inside its first file")
+        model.play()
+        await waitFor { !words.isEmpty }
+        // A queue that still stands at the failed file is moved on.
+        if model._testQueuedTracks().first == 0 { model.player?.advanceToNextItem() }
+        await eventually("the clock finds the queue in file 1", within: .seconds(15)) {
+            await model.clockCalled(at: .zero).value
+            return model.placeTrackIndex == 1
+        }
+        try #require(!words.isEmpty && model.placeTrackIndex == 1, "the precondition: the queue plays file 1")
+        words.release()
+        try #require(model.placeTrackIndex == 0 && abs(model.currentTime - 300) < 0.01, "the precondition: playback went back to file 0")
+        NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: queued[1])
+        await waitFor { model._testEndedTrack == 1 }
+        try #require(model._testEndedTrack == 1, "the precondition: the end of file 1 was told")
+        #expect(abs(model.currentTime - 300) < 0.01, "the end of the file behind moved the place to \(model.currentTime) s")
+        #expect(!model.isPlaying && model.sourceHint?.kind == .loadFailed, "\(String(describing: model.sourceHint))")
+    }
+
     @Test("the next file fails, and its word comes only when the file before has left the queue: the book holds at its start with a sentence",
           .needsAudio)
     func aFailureOverAnEmptyQueueHolds() async throws {

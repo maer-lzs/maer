@@ -19,9 +19,19 @@ import Foundation
 struct FeedAuthOwnerTests {
     typealias FakeTransport = MaerSyncCarrierTests.FakeTransport
 
+    @MainActor
     final class Box {
         var access: MaerSyncAccess?
         var identity: MaerSyncIdentity?
+        /// Runs once when the device id is asked: a round asks it after its
+        /// first check and before it opens the blocks.
+        var whenTheIdIsAsked: (@MainActor () -> Void)?
+        func deviceId() -> String {
+            let run = whenTheIdIsAsked
+            whenTheIdIsAsked = nil
+            run?()
+            return "dev-a"
+        }
     }
 
     /// One device's keychain in memory: every item with its place, written
@@ -124,7 +134,7 @@ struct FeedAuthOwnerTests {
         box.identity = Self.identityA
         let session = MaerSyncSession(transport: transport, announcer: MaerSyncCarrierTests.FakeAnnouncer(),
                                       access: { box.access }, identity: { box.identity },
-                                      deviceId: { "dev-a" }, defaults: defaults)
+                                      deviceId: { box.deviceId() }, defaults: defaults)
         let keychain = Keychain(defaults: defaults, feed: feed, code: code)
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("feed-owner-\(UUID().uuidString)")
         let runner = FeedAuthSync(syncEnabled: { true }, keys: keychain.keys,
@@ -217,6 +227,55 @@ struct FeedAuthOwnerTests {
         let plain = try #require(FeedAuthBlock.encode(entries))
         let sealed = try #require(FeedAuthCrypto.seal(plain, feed: FeedKeySealingTests.feedK))
         return .init(body: sealed, format: FeedAuthCrypto.format, version: 1)
+    }
+
+    /// Why the round of the next account ends before it starts one that would
+    /// overtake the round under way.
+    enum NoRoundOfTheNext: CaseIterable, Sendable { case hasNoKey, handOverHeld }
+    enum ChangeOfAccount: CaseIterable, Sendable { case beforeTheRoundRunsOn, whileItOpensTheBlocks }
+
+    @Test("a round begun for one account lays no sign-in down and puts no block up once another is signed in, also when that one starts no round",
+          arguments: NoRoundOfTheNext.allCases, ChangeOfAccount.allCases)
+    func aRoundEndsWithItsAccount(next: NoRoundOfTheNext, change: ChangeOfAccount) async throws {
+        let rig = rig(feed: FeedKeySealingTests.feedK, code: nil)
+        defer { rig.cleanup() }
+        let own = FakeTransport.key(MaerSyncSession.feedAuthKind, "dev-a")
+        let held = PodcastIdentity.feedKey("https://other.example/feed.xml")
+        rig.keychain.signIn(held, user: "anna", at: 1000)
+        rig.transport.documents[FakeTransport.key(MaerSyncSession.feedAuthKind, "dev-pad")] =
+            try otherDevice([Self.premium: FeedKeySealingTests.entry("anna", at: 1000)])
+        rig.runner.start(session: rig.session, by: "witness")
+        for _ in 0..<3 { await rig.session.refresh(by: "witness"); await rig.runner.settled() }
+        #expect(rig.keychain.live[Self.premium]?.credentials.user == "anna", "the precondition: it arrived from the other device")
+        #expect(rig.transport.documents[own] != nil, "the precondition: A's block goes up")
+
+        func changeTheAccount() {
+            switch next {
+            case .hasNoKey: rig.keychain.feed = nil
+            case .handOverHeld: rig.keychain.restReadsBackWrong = true
+            }
+            rig.transport.documents = [:]
+            rig.box.identity = Self.identityB
+            rig.session.reloadAccess()
+            // B's first listing came in while the round waited: from then on
+            // nothing else holds the block back.
+            rig.session.feedAuthFamily.listed = true
+            rig.runner.start(session: rig.session, by: "witness")
+        }
+        // The round under way would lay the sign-in down again.
+        rig.keychain.items["feedAuth.\(Self.premium)"] = nil
+        if change == .whileItOpensTheBlocks { rig.box.whenTheIdIsAsked = changeTheAccount }
+        rig.runner.start(session: rig.session, by: "witness")
+        if change == .beforeTheRoundRunsOn { changeTheAccount() }
+        await rig.runner.settled()
+        #expect(rig.box.identity == Self.identityB, "the precondition: the account changed during the round")
+        #expect(rig.keychain.live[Self.premium] == nil, "the round of A laid its sign-in down under B")
+        #expect(rig.session.feedAuthFamily.pending == nil, "A's block waits in B's session")
+        // Where the hand-over is held A's sign-in stays, or it would be lost.
+        #expect((rig.keychain.live[held] != nil) == (next == .handOverHeld))
+        for _ in 0..<2 { await rig.session.refresh(by: "witness"); await rig.runner.settled() }
+        #expect(rig.transport.documents[own] == nil, "A's block stands in B's pot")
+        withExtendedLifetime(rig.runner) {}
     }
 
     @Test("a sign-in removed here stays removed while another device holds it, also after another account; the other device keeps it, a newer one arrives")

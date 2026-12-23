@@ -25,6 +25,9 @@ struct DeviceSwitchTests {
         var position: Double
         var lastUpdate: Double
         var delay: Double = 0
+        /// The answers wait here until the case lets them go.
+        var holdsAnswers = false
+        private var waiting: [CheckedContinuation<Void, Never>] = []
         var offline = false
         var failReads = 0
         var writes: [Double] = []
@@ -58,6 +61,7 @@ struct DeviceSwitchTests {
             // The state of the moment the request arrived; the answer travels.
             let seen = (position, lastUpdate)
             if delay > 0 { try await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000)) }
+            if holdsAnswers { await withCheckedContinuation { waiting.append($0) } }
             return LibraryItemDetail(
                 id: itemId,
                 media: LibraryItemMedia(metadata: nil, duration: duration, chapters: nil, tracks: [
@@ -65,6 +69,12 @@ struct DeviceSwitchTests {
                 ]),
                 userMediaProgress: MediaProgress(currentTime: seen.0, duration: duration, progress: nil,
                                                  isFinished: false, lastUpdate: seen.1))
+        }
+        func letAnswersGo() {
+            holdsAnswers = false
+            let held = waiting
+            waiting = []
+            for answer in held { answer.resume() }
         }
         func coverURL(forItemId itemId: String) -> URL? { nil }
         func streamURL(forContentPath contentPath: String) -> URL? {
@@ -108,6 +118,8 @@ struct DeviceSwitchTests {
     /// How a case goes after the tablet presses play.
     struct Case {
         var delay: Double = 0
+        /// The answer comes after the tick, however long the way to it takes.
+        var answersAfterTheTick = false
         var offline = false
         var failReads = 0
         var otherDevice = true
@@ -142,11 +154,17 @@ struct DeviceSwitchTests {
         ListeningStore.noteFlushed(id, position: tablet.lastSyncedTime, atMs: Date().timeIntervalSince1970 * 1000)
         let before = server.writes.count
         server.delay = c.delay
+        server.holdsAnswers = c.answersAfterTheTick
+        defer { server.letAnswersGo() }
         server.offline = c.offline
         server.failReads = c.failReads
         await tablet.playWithServerCheck(caller: "device switch")
         if c.playsOn > 0 { await tablet.seek(to: 25 + c.playsOn, userInitiated: false) }
         if c.tick { await tablet.syncProgress(.tick) }
+        if c.answersAfterTheTick {
+            try #require(!tablet.startSourceResolved, "the precondition: the tick came before the answer")
+            server.letAnswersGo()
+        }
         if c.backOnline { server.offline = false }
         if c.answers {
             // The loop of tries ends once a reconcile answered the start;
@@ -178,7 +196,7 @@ struct DeviceSwitchTests {
 
     @Test("B: the answer comes late, a tick before it without moving", .needsAudio)
     func lateAnswerTickWithoutMoving() async throws {
-        let o = try await Self.run(Case(delay: 3, tick: true))
+        let o = try await Self.run(Case(answersAfterTheTick: true, tick: true))
         Self.nothingBelowTheOther(o, "B")
         #expect(o.tablet >= 45, "B: \(o.tablet)")
     }
@@ -206,7 +224,7 @@ struct DeviceSwitchTests {
 
     @Test("E: the answer comes late, the tablet played six seconds and ticked before it", .needsAudio)
     func lateAnswerAfterMovingTick() async throws {
-        let o = try await Self.run(Case(delay: 3, playsOn: 6, tick: true))
+        let o = try await Self.run(Case(answersAfterTheTick: true, playsOn: 6, tick: true))
         Self.nothingBelowTheOther(o, "E")
         #expect(o.tablet >= 45, "E: \(o.tablet)")
     }
@@ -217,6 +235,13 @@ struct DeviceSwitchTests {
         Self.nothingBelowTheOther(o, "echo")
         #expect(o.tablet >= 50, "echo: the tablet jumped back to \(o.tablet)")
         #expect(o.server >= 50, "echo: 50 did not go out, the server holds \(o.server)")
+    }
+
+    @Test("offline past the other device: from 25 to 60, the server holds an older 45; what was heard goes out", .needsAudio)
+    func offlinePastTheOtherDevice() async throws {
+        let o = try await Self.run(Case(offline: true, playsOn: 35, tick: true, backOnline: true, duration: 120))
+        Self.nothingBelowTheOther(o, "past")
+        #expect(o.server >= 60, "past: what was heard here is lost, the server holds \(o.server)")
     }
 
     @Test("the queue drains at the answer: alone from 25 to 40 unanswered, then the server has 40", .needsAudio)

@@ -59,5 +59,128 @@ struct MarkOverQueuedStandTests {
         await mark.value
         #expect(queue.pendingUpdate(itemId: id)?.currentTime == 300)
     }
+
+    // MARK: The account changes while the mark is on its way
+
+    private static let episode = "abspod:show:left"
+
+    /// A server with no shows whose answer to a write comes after a second.
+    private nonisolated static func answers(_ write: LoopbackServer.Answer) -> @Sendable (LoopbackServer.Request) -> LoopbackServer.Reply {
+        var late = write
+        late.delay = .seconds(1)
+        let answer = late
+        return { request in
+            if request.method == "PATCH" { return .answer(answer) }
+            return .answer(request.path == "/api/me" ? .json(#"{"mediaProgress":[]}"#) : .status(404))
+        }
+    }
+
+    /// A device where Anna is signed in, with the source of its podcasts.
+    @MainActor
+    private struct Device {
+        let server: LoopbackServer
+        let client: APIClient
+        let provider: ABSPodcastProvider
+        var address: String { server.url().absoluteString }
+        var queued: [String: Bool] { AppStorageKeys.dictionary(AppStorageKeys.absPendingPlayedWrites) as? [String: Bool] ?? [:] }
+
+        init(at server: LoopbackServer) {
+            self.server = server
+            client = APIClient(baseURL: server.url(), token: "token-anna")
+            provider = ABSPodcastProvider.witness(client: client)
+            let queue = SyncQueue(storage: RewindStartTests.Waiting(), defaults: AppStorageKeys.store)
+            provider.standQueue = { queue }
+            AppStorageKeys.set(ABSServerScope.identity(of: server.url().absoluteString), for: AppStorageKeys.absSignedInServer)
+            AppStorageKeys.set("anna", for: AppStorageKeys.absSignedInUser)
+        }
+
+        /// What a sign-out or the next sign-in notes of the one who leaves.
+        func noteAnna(answered: Bool) {
+            LeftAccounts(defaults: AppStorageKeys.store)
+                .note(.init(id: "anna"), server: address, change: AppStorageKeys.absAccountChanges(at: address), takesMarks: true, answered: answered)
+        }
+
+        /// Another sign-in holds; nil while nobody knows whose it is.
+        func signIn(_ user: String?) {
+            AppStorageKeys.set(user, for: AppStorageKeys.absSignedInUser)
+            AppStorageKeys.set(user == nil ? true : nil, for: AppStorageKeys.absUserUnanswered)
+            AppStorageKeys.noteABSAccountChange(at: address)
+            client.updateToken(Secret("token-\(user ?? "open")"))
+        }
+
+        func mark() async { await provider.setPlayed(LibraryItem(id: MarkOverQueuedStandTests.episode, media: nil, addedAt: nil), true) }
+
+        func sent(as user: String) -> Int {
+            server.requests.filter { $0.method == "PATCH" && $0.header("Authorization") == "Bearer token-\(user)" }.count
+        }
+    }
+
+    nonisolated enum Next: CaseIterable, Sendable { case another, anotherWithoutANote, notKnownYet, signedOut }
+
+    @Test("a mark whose request ends after its person left waits for them: not in the queue of the next one, not sent for them, and sent once they are back",
+          .timeLimit(.minutes(1)), arguments: Next.allCases)
+    func aMarkUnderWayWaitsForItsPerson(_ next: Next) async throws {
+        let server = try await LoopbackServer.start(Self.answers(.status(500)))
+        defer { server.stop() }
+        let device = Device(at: server)
+        let mark = Task { await device.mark() }
+        try #require(await eventually("the mark is on its way") { device.sent(as: "anna") > 0 })
+        if next != .anotherWithoutANote { device.noteAnna(answered: next == .another) }
+        switch next {
+        case .another, .anotherWithoutANote: device.signIn("ben")
+        case .notKnownYet: device.signIn(nil)
+        case .signedOut: device.client.clearToken()
+        }
+        if next != .notKnownYet { device.provider.forgetServerSets() }
+        await mark.value
+        #expect(device.queued.isEmpty, "the mark lies in the queue of the next one")
+        server.reply(Self.answers(.json("{}")))
+        if next == .notKnownYet || next == .signedOut { device.signIn("ben") }
+        await device.provider.flushPendingPlayedWrites()
+        #expect(device.sent(as: "ben") == 0, "the mark went to another person")
+        let before = device.sent(as: "anna")
+        device.signIn("anna")
+        await device.provider.flushPendingPlayedWrites()
+        #expect(device.sent(as: "anna") == before + 1, "the mark is lost for the one who made it")
+    }
+
+    @Test("the same person signs in again while their mark is on its way, a sign-out between or not: it waits in the queue and goes out",
+          .timeLimit(.minutes(1)), arguments: [true, false])
+    func aMarkOfTheSamePersonGoesOn(afterASignOut: Bool) async throws {
+        let server = try await LoopbackServer.start(Self.answers(.status(500)))
+        defer { server.stop() }
+        let device = Device(at: server)
+        let mark = Task { await device.mark() }
+        try #require(await eventually("the mark is on its way") { device.sent(as: "anna") > 0 })
+        if afterASignOut {
+            device.noteAnna(answered: false)
+            device.provider.forgetServerSets()
+        }
+        device.client.updateToken("token-again")
+        await mark.value
+        #expect(device.queued == [Self.episode: true])
+        server.reply(Self.answers(.json("{}")))
+        await device.provider.flushPendingPlayedWrites()
+        #expect(device.sent(as: "again") == 1)
+    }
+
+    @Test("a mark that lands after another person signed in leaves theirs in the queue, one set just now and one out of the queue",
+          .timeLimit(.minutes(1)), arguments: [true, false])
+    func aLateMarkLeavesTheNextOnes(outOfTheQueue: Bool) async throws {
+        let server = try await LoopbackServer.start(Self.answers(.json("{}")))
+        defer { server.stop() }
+        let device = Device(at: server)
+        if outOfTheQueue { AppStorageKeys.set([Self.episode: true], for: AppStorageKeys.absPendingPlayedWrites) }
+        let mark = Task {
+            if outOfTheQueue { await device.provider.flushPendingPlayedWrites() } else { await device.mark() }
+        }
+        try #require(await eventually("the mark is on its way") { device.sent(as: "anna") > 0 })
+        device.noteAnna(answered: true)
+        device.signIn("ben")
+        // The next one marks the same episode and gets no answer.
+        AppStorageKeys.set([Self.episode: true], for: AppStorageKeys.absPendingPlayedWrites)
+        await mark.value
+        #expect(device.queued == [Self.episode: true], "the mark of the next one is gone")
+    }
 }
 #endif

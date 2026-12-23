@@ -154,5 +154,18 @@ struct DownloadKindTests {
                                           genres: nil, publishedYear: nil, description: nil),
             duration: 60, chapters: nil, tracks: nil), addedAt: added)
     }
+
+    @Test("a downloads page orders episodes newest first, one without a date last, and every other kind by title whatever the case of its letters")
+    func theOrderOfADownloadsPage() {
+        let items = [Self.item("1", "beta", added: 10), Self.item("2", "Alpha", added: 30),
+                     Self.item("3", "Gamma", added: nil), Self.item("4", "Delta", added: 50)]
+        #expect(DownloadKind.podcasts.ordered(items).map(\.id) == ["4", "2", "1", "3"], "an episode without a date stands last")
+        for kind in [DownloadKind.music, .audiobooks] {
+            #expect(kind.ordered(items).map(\.id) == ["2", "1", "4", "3"], "\(kind): a title in lower case stands by its letter")
+        }
+        let rows = items.enumerated().map { (place: $0.offset, item: $0.element) }
+        #expect(DownloadKind.podcasts.ordered(rows, item: \.item).map(\.place) == [3, 1, 0, 2], "rows that carry an item stand in another order")
+        #expect(DownloadKind.music.ordered(rows, item: \.item).map(\.place) == [1, 0, 3, 2])
+    }
 }
 #endif

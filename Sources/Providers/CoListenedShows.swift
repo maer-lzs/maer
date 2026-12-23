@@ -92,8 +92,9 @@ enum CoListenedShows {
     }
 
     /// The user's "don't show": hidden on this device, rows recompute.
-    static func hide(feedKey: String) {
-        CoListenedHiddenStore.hide(feedKey: feedKey)
+    static func hide(feedKey: String, defaults: UserDefaults = AppStorageKeys.store, sync: UserChoiceCloudSync = .shared) {
+        let hidden = CoListenedHiddenStore.feedKeys(defaults: defaults)
+        if CoListenedHiddenStore.set(hidden.union([feedKey]), defaults: defaults) { sync.noteHiddenShow(feedKey) }
         NotificationCenter.default.post(name: .coListenedChanged, object: nil)
     }
 }

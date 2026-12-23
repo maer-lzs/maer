@@ -437,6 +437,40 @@ struct FreeCatalogTests {
                 "the failure names another cause: \(sentence)")
     }
 
+    @Test("another user signs in while an import runs: nothing is loaded for them, and the page says why", .ownStores)
+    @MainActor
+    func anImportEndsWithItsAccount() async throws {
+        AppStorageKeys.set("https://abs.example", for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set("anna", for: AppStorageKeys.absSignedInUser)
+        let importer = LibriVoxImporter(listing: { _ in
+            AppStorageKeys.set("ben", for: AppStorageKeys.absSignedInUser)
+            return []
+        })
+        let audio = try await BulkImportTests.Stand.start(.silent)
+        defer { audio.stop(); importer.cancel() }
+        let book = LibriVoxBook(id: "44", title: "Witness Book", language: nil,
+                                totaltimesecs: nil, url_iarchive: nil, url_librivox: nil, url_rss: nil,
+                                authors: nil,
+                                sections: [LibriVoxBook.Section(title: "1",
+                                                                listen_url: "http://127.0.0.1:\(audio.port)/1.mp3",
+                                                                playtime: nil)],
+                                genres: nil)
+        importer.start(book: book, itemId: "lv:44", libraryId: "L", folderId: "F")
+        await eventually("the import ends or asks for the audio") { !importer.busy || audio.requestCount > 0 }
+        #expect(audio.requestCount == 0, "the import goes on for the next user")
+        #expect(importer.phase == .failed(ErrorSentence.of(SignInLeft())))
+    }
+
+    @Test("Fence: the import asks whose it is before the upload and before it keeps a library, a load before it shows the kept books", .needsTheSources)
+    func whatWaitsAsksItsAccount() throws {
+        let importer = try FetchAnswerTests.squeezedSource("Sources/Providers/LibriVoxImporter.swift")
+        #expect(importer.contains("guard holds(account) else { return } phase = .uploading"))
+        #expect(importer.contains("guard self.holds(account) else { return } AppStorageKeys.set(library.id"))
+        let library = try FetchAnswerTests.squeezedSource("Sources/ViewModels/LibraryViewModel.swift")
+        #expect(library.contains("await DownloadManager.shared.ensureScanned() guard turn == serverTurn else { return isLoadingMore = false }"),
+                "the books of the server before are shown")
+    }
+
     /// The genre axis was DEAD WOOD: the API
     /// delivers genres, but LibriVoxBook did not decode them, the provider
     /// set nil in seven places, the filter bar never rendered. A field

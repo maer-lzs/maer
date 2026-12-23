@@ -499,6 +499,8 @@ nonisolated enum AppStorageKeys {
     /// Normalized feed URLs the USER unsubscribed. Only these
     /// may propagate to the gpodder server without the two-sync confirmation.
     static let gpodderUserRemovedFeeds = "gpodderUserRemovedFeeds"
+    /// The same feeds, each with the gpodder account it was made for.
+    static let gpodderUnsubscribes = "gpodderUnsubscribes"
     /// Feed keys the user MARKED as premium manually (the escape
     /// hatch for unknown URL patterns). Feeds the ONE premium truth.
     static let premiumMarkedFeeds = "premiumMarkedFeeds"
@@ -1003,6 +1005,8 @@ nonisolated enum AppStorageKeys {
     /// The id of the Audiobookshelf user signed in now (`api/me`): another
     /// user at the same address is another account.
     static let absSignedInUser = "absSignedInUser"
+    /// The same id, only where the server itself named it.
+    static let absUserByServer = "absUserByServer"
     /// The name typed at that sign-in, for a server that names no user; none
     /// after a token or a single sign-on.
     static let absSignedInName = "absSignedInName"

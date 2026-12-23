@@ -86,6 +86,7 @@ extension SourceFences {
             ]),
             // Another user at the same address is another account.
             OneDecision("ServerAddressSwitch.isAccountSwitch(", in: "Sources/Models/ServerAddressSwitch.swift", askedIn: [
+                "Sources/Models/AccountStamp.swift": ["ServerAddressSwitch.isAccountSwitch(fromAddress: server, fromUser: user, toAddress: server, toUser: present)"],
                 "Sources/Networking/GPodderSync.swift": ["ServerAddressSwitch.isAccountSwitch(fromAddress: AppStorageKeys.gpodderServerURLValue, fromUser: AppStorageKeys.gpodderUsernameValue, toAddress: newURL, toUser: newUser)"],
                 "Sources/Providers/JellyfinProvider.swift": [
                     "ServerAddressSwitch.isAccountSwitch(fromAddress: AppStorageKeys.jellyfinServerURLValue, fromUser: storedUser, toAddress: newURL, toUser: newUser ?? storedUser)",

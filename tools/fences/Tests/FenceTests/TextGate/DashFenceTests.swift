@@ -35,7 +35,7 @@ extension TextGate {
 
         /// The dashes of the documents that are not published, in lines per
         /// file. The hook refuses a new one; this stock only falls.
-        static let stock = ["app-keys.md": 4, "components.md": 328, "katalog-rechtelage.md": 10, "playlist-migration.md": 5]
+        static let stock = ["app-keys.md": 4, "components.md": 327, "katalog-rechtelage.md": 10, "playlist-migration.md": 5]
 
         @Test("the dashes in the other documents only fall")
         func theOtherDashesOnlyFall() throws {

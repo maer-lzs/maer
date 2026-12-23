@@ -252,7 +252,8 @@ extension SourceFences {
             // What this device knows about its sources.
             Passage("session.musicAccessUnknown", ["Sources/Views/SourceMapCard.swift": 1]),
             Passage("session.rereadUnknownMusicAccess()", [housekeeping: 2]),
-            Passage("heardLast: AppStorageKeys.heardLastItemIdValue", [library: 1]),
+            // The player keeps it for an open that may fail.
+            Passage("heardLast: AppStorageKeys.heardLastItemIdValue", [library: 1, "Sources/ViewModels/PlayerCoordinator.swift": 1]),
             Passage(".quickConnectOffered()", [jellyfinPage: 1]),
             Passage("if quickConnectOffered {", [jellyfinPage: 1]),
         ]

@@ -340,6 +340,51 @@ struct BookmarkQueueTests {
         #expect(rig.queue.pendingOps().count == 2, "a bookmark of the account before left the queue")
     }
 
+    @Test("a bookmark and a deletion whose request ends after another sign-in wait for the account they were made with: not shown to the next one, not sent for them")
+    func whatWasUnderWayWaitsForItsAccount() async {
+        let rig = OwnBookmarkQueue()
+        defer { rig.remove() }
+        let provider = HookProvider()
+        rig.queue.currentServer = { BookmarkQueue.owner(server: "server-a", user: "anna") }
+        let made = rig.queue.named(.create(itemId: itemId, time: 30, title: "a"))
+        let gone = rig.queue.named(.delete(itemId: itemId, time: 60))
+        rig.queue.currentServer = { BookmarkQueue.owner(server: "server-a", user: "ben") }
+        rig.queue.enqueue(made, after: SignInLeft())
+        rig.queue.enqueue(gone, after: SignInLeft())
+        #expect(rig.queue.effectiveBookmarks(forItemId: itemId).isEmpty, "another account's bookmark is shown")
+        await rig.queue.flush(provider: provider)
+        #expect(provider.created.isEmpty, "a bookmark went to another account")
+        #expect(rig.queue.pendingOps().count == 2, "waiting: \(rig.queue.pendingOps())")
+        rig.queue.currentServer = { BookmarkQueue.owner(server: "server-a", user: "anna") }
+        await rig.queue.flush(provider: provider)
+        #expect(provider.created == [30] && rig.queue.pendingOps().isEmpty, "back at its account it did not go")
+    }
+
+    @Test("a bookmark that failed otherwise while the account changed keeps the account it was made with")
+    func anOrdinaryFailureKeepsTheAccount() async {
+        let rig = OwnBookmarkQueue()
+        defer { rig.remove() }
+        let anna = BookmarkQueue.owner(server: "server-a", user: "anna")
+        rig.queue.currentServer = { anna }
+        let made = rig.queue.named(.create(itemId: itemId, time: 30, title: "a"))
+        rig.queue.currentServer = { BookmarkQueue.owner(server: "server-a", user: "ben") }
+        rig.queue.enqueue(made, after: URLError(.timedOut))
+        #expect(rig.queue.pendingOps().map(\.server) == [anna])
+    }
+
+    @Test("a bookmark made while nobody was noted stays unsent and unshown once somebody signed in meanwhile, and is not deleted")
+    func aBookmarkOfNobodyStays() async {
+        let rig = OwnBookmarkQueue()
+        defer { rig.remove() }
+        let made = rig.queue.named(.create(itemId: itemId, time: 30, title: "a"))
+        rig.queue.currentServer = { BookmarkQueue.owner(server: "server-a", user: "ben") }
+        rig.queue.enqueue(made, after: SignInLeft())
+        let provider = HookProvider()
+        await rig.queue.flush(provider: provider)
+        #expect(provider.created.isEmpty && rig.queue.effectiveBookmarks(forItemId: itemId).isEmpty, "it counts as the next one's")
+        #expect(rig.queue.pendingOps().count == 1, "it was thrown away")
+    }
+
     @Test("a deletion of one account neither takes another's waiting bookmark away nor is lost with it")
     func aDeletionStaysWithItsAccount() {
         let rig = OwnBookmarkQueue()
@@ -385,6 +430,53 @@ struct BookmarkQueueTests {
         await queue.flush(provider: provider)
         #expect(provider.created == [40], "the bookmark waits although nobody else signed in")
         #expect(queue.pendingOps().isEmpty)
+    }
+
+    /// How the account of a bookmark gets another name while it is sent.
+    nonisolated enum Naming: CaseIterable, Sendable { case theUserIsKnown, knownAgainAfterAnotherSignIn }
+
+    @Test("an account that gets its name while a bookmark is sent: what arrived or was refused leaves the queue, nothing is deleted at the server, and another person's equal bookmark waits on",
+          .ownStores, arguments: Naming.allCases, [false, true])
+    func anAccountNamedDuringTheFlush(_ naming: Naming, refused: Bool) async {
+        let server = "https://abs.example"
+        AppStorageKeys.set(server, for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInUser)
+        let queue = BookmarkQueue(store: AppStorageKeys.store)
+        queue.history = OwnBookmarkQueue.RecordingHistory()
+        let ofAnother = BookmarkQueue.Operation.create(itemId: itemId, time: 30, title: "a", server: BookmarkQueue.owner(server: server, user: "ben"))
+        queue.enqueue(ofAnother)
+        queue.enqueue(.create(itemId: itemId, time: 30, title: "a"))
+        let provider = HookProvider()
+        if refused { provider.createFails = APIError.http(400, "") }
+        provider.onCreate = { _ in
+            if naming == .knownAgainAfterAnotherSignIn {
+                AppStorageKeys.noteABSAccountChange(at: server)
+                queue.rejoin(changes: [0])
+            }
+            AppStorageKeys.set("anna", for: AppStorageKeys.absSignedInUser)
+        }
+        await queue.flush(provider: provider)
+        #expect(provider.created == (refused ? [] : [30]))
+        #expect(queue.pendingOps() == [ofAnother], "what was sent waits again, to be sent or deleted, or another person's went: \(queue.pendingOps())")
+        #expect(queue.refusedOps().count == (refused ? 1 : 0))
+        #expect(queue.effectiveBookmarks(forItemId: itemId).map(\.time) == (refused ? [30] : []), "the refused bookmark is not shown to its person")
+    }
+
+    @Test("a bookmark refused before its account had a name is not sent again under it", .ownStores)
+    func aRefusedBookmarkIsNotSentUnderItsNewName() async throws {
+        let server = "https://abs.example"
+        AppStorageKeys.set(server, for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInUser)
+        let made = BookmarkQueue.Operation.create(itemId: itemId, time: 30, title: "a", server: BookmarkQueue.owner(server: server, user: nil, account: 0))
+        // Kept as refused, and still queued: the queue could not be written.
+        AppStorageKeys.set(try JSONEncoder().encode([made]), for: AppStorageKeys.refusedBookmarkOps)
+        AppStorageKeys.set(try JSONEncoder().encode([made]), for: AppStorageKeys.pendingBookmarkOps)
+        AppStorageKeys.set("anna", for: AppStorageKeys.absSignedInUser)
+        let queue = BookmarkQueue(store: AppStorageKeys.store)
+        let provider = HookProvider()
+        await queue.flush(provider: provider)
+        #expect(provider.created.isEmpty, "a refused bookmark is sent again")
+        #expect(queue.pendingOps().isEmpty && queue.refusedOps().count == 1)
     }
 
     @Test("a bookmark stored before bookmarks named their account goes to the account it is first read under, at its server only")

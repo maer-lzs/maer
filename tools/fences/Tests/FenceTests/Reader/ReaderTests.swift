@@ -123,6 +123,7 @@ import TreeReader
         let pattern = Pattern(#"(a)|(b)c"#)
         #expect(pattern.matches(in: "a bc") == [["a", "a", ""], ["bc", "", "b"]])
         #expect(pattern.count(in: "a bc a") == 3)
+        #expect(pattern.places(in: "ä bc").map { [$0.start, $0.end] } == [[3, 5]], "a place is counted in bytes")
         #expect(pattern.isFound(in: "xbc") && !pattern.isFound(in: "b"))
     }
 

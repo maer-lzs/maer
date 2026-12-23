@@ -164,5 +164,33 @@ extension SourceFences {
                 Self.findings(wire, in: $0)
             }
         }
+
+        /// What the start of the app runs for the person who waits, the
+        /// closure of `AppHousekeeping.start(content:)`.
+        private static func startContent(_ code: String) -> String? {
+            guard let start = code.range(of: "AppHousekeeping.start(content: {") else { return nil }
+            let rest = Array(code[code.index(before: start.upperBound)...].utf8)
+            return SwiftBrackets.closing(rest, from: 0).map { String(decoding: rest[...$0], as: UTF8.self) }
+        }
+
+        /// A request made before the app ran finds no listener: nothing but
+        /// the start itself carries it out, and only once the library is read.
+        @Test("a continue asked by Siri, the quick action or the widget before the app ran is carried out in its start, after the library")
+        func theColdStartCarriesTheRequest() throws {
+            let library = try Tree.shared.files(["Sources/Views/LibraryView.swift"])
+            let steps = ["await playerCoordinator.restoreAtColdStart(library: viewModel)", "await handlePendingResumeRequest()",
+                         "await handlePendingPodcastRequest()"]
+            func start(_ steps: [String]) -> TreeFile {
+                .planted("AppHousekeeping.start(content: { \(steps.joined(separator: " ")) }, queues: { await handlePendingResumeRequest() })",
+                         at: "Sources/Views/LibraryView.swift")
+            }
+            Fence.eachFile(library, offenders: [start([steps[0], steps[2]]), start([steps[1], steps[0], steps[2]]), start([])]) { file in
+                guard let content = Self.startContent(file.squeezed) else { return ["no start of the app found"] }
+                let places = steps.map { content.ranges(of: $0).first?.lowerBound }
+                let missing = zip(steps, places).filter { $0.1 == nil }.map { "the start does not run \($0.0)" }
+                let known = places.compactMap { $0 }
+                return missing + (known == known.sorted() ? [] : ["the start runs a request before the library is read"])
+            }
+        }
     }
 }

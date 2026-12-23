@@ -278,6 +278,25 @@ struct HeardElsewhereTests {
         #expect(changes == 1, "the queue was written \(changes) times for one round")
     }
 
+    @Test("a change of the account between two parts of a history ends it: the rest is noted for nobody, and the queue stays", .ownStores)
+    func aHistoryEndsWithTheAccount() async throws {
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let ids = (0..<450).map { "rss:heard:\($0)" }
+        let queue = PlayQueue()
+        for id in ids { queue.playLast(id) }
+        let log = Self.log(in: folder.url, queue: queue)
+        let now = Date().timeIntervalSince1970 * 1000
+        for id in ids { ListeningStore.store(id, entry: [600, now, 600]) }
+        var asked = 0
+        await log.noteReconciled(batched: ids, before: [:]) {
+            asked += 1
+            return asked == 1
+        }
+        #expect(asked == 2, "asked \(asked) times")
+        #expect(queue.ids.count == ids.count, "A's history emptied B's queue")
+    }
+
     @Test("a played abspod episode takes its queued RSS twin along and the other way round")
     func aTwinLeavesWithIt() {
         let twins = ["abspod:s:e": "rss:k:g", "rss:k:g": "abspod:s:e",

@@ -59,5 +59,108 @@ struct PodcastServerSaveTests {
         #expect(PodcastServerSave.moveStand(from: "rss:save:none", to: "abspod:save:none", in: d) == nil,
                 "a feed episode without a stand pushed something")
     }
+
+    // MARK: Another account signs in while the feed's title plays on
+
+    /// A feed episode with a stand of a minute, and the writes of a save of
+    /// its own.
+    private final class Handed {
+        let save = PodcastServerSave.witness()
+        let feed = "rss:left:\(UUID().uuidString)", server = "abspod:left:\(UUID().uuidString)"
+        var pushed: [Double] = []
+        init() {
+            AbsSignIn.hold()
+            save.push = { [weak self] _, position, _, _ in self?.pushed.append(position) }
+            hear(60, at: 1_000)
+        }
+        func hear(_ position: Double, at ms: Double) {
+            ListeningStore.record(feed, position: position, duration: 1_800, atMs: ms)
+        }
+        func handOver(account: AccountStamp? = nil) async {
+            await save.migrateProgress(from: feed, to: server, duration: 1_800, account: account)
+        }
+        func follow() { save.standWritten(itemId: feed, duration: 1_800) }
+    }
+
+    @Test("what is heard after another account signed in goes to no server episode of the one before, and stays on the device", .ownStores)
+    func aStandAfterTheSwitchStays() async {
+        let handed = Handed()
+        await handed.handOver()
+        handed.hear(90, at: 2_000)
+        handed.follow()
+        await handed.save.following?.value // may be nil: the expectation below then fails
+        #expect(handed.pushed == [60, 90], "the precondition: the handover and a later stand went out")
+
+        AbsSignIn.replace()
+        handed.hear(120, at: 3_000)
+        handed.follow()
+        await handed.save.following?.value // may be nil: the expectation below then fails
+        #expect(handed.pushed == [60, 90], "a stand went out under the next account: \(handed.pushed)")
+        #expect(ListeningStore.position(handed.feed) == 120, "what was heard is gone from the device")
+    }
+
+    @Test("while nobody knows who signed in nothing goes out; the same person's later stands go on", .ownStores)
+    func anUnknownPersonWaits() async {
+        let handed = Handed()
+        await handed.handOver()
+        AbsSignIn.replaceUnnamed()
+        handed.hear(90, at: 2_000)
+        handed.follow()
+        await handed.save.following?.value // may be nil: nothing followed
+        #expect(handed.pushed == [60], "a stand went out while nobody knows whose the account is")
+        AppStorageKeys.set(nil, for: AppStorageKeys.absUserUnanswered)
+        AbsSignIn.hold("anna")
+        handed.hear(120, at: 3_000)
+        handed.follow()
+        await handed.save.following?.value // may be nil: the expectation below then fails
+        #expect(handed.pushed == [60, 120], "the open question ended the hand over: \(handed.pushed)")
+    }
+
+    @Test("a stand that waits for the one before is not sent once another account signed in", .ownStores, .timeLimit(.minutes(1)))
+    func aWaitingStandStays() async {
+        let handed = Handed()
+        await handed.handOver()
+        let (gate, opener) = AsyncStream<Void>.makeStream()
+        handed.save.push = { _, position, _, _ in
+            handed.pushed.append(position)
+            for await _ in gate {}
+        }
+        handed.hear(90, at: 2_000)
+        handed.follow()
+        handed.hear(120, at: 3_000)
+        handed.follow()
+        await eventually("the first stand is on its way") { handed.pushed == [60, 90] }
+        AbsSignIn.replace()
+        opener.finish()
+        await handed.save.following?.value // may be nil: the expectation below then fails
+        #expect(handed.pushed == [60, 90], "the waiting stand went out under the next account: \(handed.pushed)")
+        #expect(ListeningStore.position(handed.feed) == 120)
+        handed.save.push = nil
+    }
+
+    @Test("a stand whose write fails while another account signs in does not wait in the queue under its name", .ownStores)
+    func aFailedWriteIsNotQueued() async {
+        let handed = Handed()
+        handed.save.push = { _, _, _, _ in
+            AbsSignIn.replace()
+            throw URLError(.networkConnectionLost)
+        }
+        await handed.handOver()
+        let queued = SyncQueue.shared.pendingUpdate(itemId: handed.server)
+        #expect(queued == nil, "the next account gets the stand from the queue")
+        #expect(ListeningStore.position(handed.server) == 60, "the stand is gone from the device")
+        await SyncQueue.shared.remove(itemId: handed.server, ifStill: queued)
+    }
+
+    @Test("an episode that appears after another account signed in is not handed over", .ownStores)
+    func aLateEpisodeIsNotHandedOver() async {
+        let handed = Handed()
+        let account = AccountStamp.now(of: handed.server)
+        AbsSignIn.replace()
+        await handed.handOver(account: account)
+        #expect(handed.pushed.isEmpty)
+        #expect(ListeningStore.position(handed.feed) == 60 && ListeningStore.backup(handed.server) == nil,
+                "the stand moved to an episode of the account before")
+    }
 }
 #endif

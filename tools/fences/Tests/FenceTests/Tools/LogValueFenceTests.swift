@@ -50,6 +50,7 @@ extension SourceFences {
             "PodcastSubscriptions.swift: match.state.stampedAt": (1, "a moment"),
             "PodcastSubscriptions.swift: stock": (1, "whether the list was read whole, a word"),
             "PodcastSubscriptions.swift: verdict": (1, "how two feeds compare, a word"),
+            "PodcastServerSave.swift: now": (1, "whether it is another account or an unknown one, a word"),
             "RadioBrowserClient.swift: meaning": (1, "the meaning of a status"),
             "RowKeeper.swift: base.plan": (2, "the plan of a save, a word"),
             "SharedLinkOpener.swift: gap": (1, "one of two gaps"),

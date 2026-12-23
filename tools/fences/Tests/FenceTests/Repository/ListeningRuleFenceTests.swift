@@ -325,7 +325,7 @@ extension SourceFences {
         /// A new field of a stored type is a move of old data that can cost a
         /// history without an error, so a new type is noticed: it brings a
         /// decoder that reads a missing key and a witness on its old form.
-        static let storedTypeCount = 12
+        static let storedTypeCount = 13
 
         @Test("the stored types are counted, so a new one is a decision")
         func persistedTypesAreKnown() throws {

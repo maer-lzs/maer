@@ -20,6 +20,11 @@ final class PodcastServerSave {
     static let shared = PodcastServerSave()
     private init() {}
 
+    #if DEBUG
+    /// Test seam: a save of a witness's own, with nothing handed over.
+    static func witness() -> PodcastServerSave { PodcastServerSave() }
+    #endif
+
     /// Like the toggle in the settings (`AppStorageKeys.podcastAutoSaveOnPlay`),
     /// here directly from UserDefaults. Default on.
     private var autoSave: Bool {
@@ -85,7 +90,7 @@ final class PodcastServerSave {
 
     /// Move the local/iCloud progress of the rss episode onto the server episode
     /// and write it to the ABS server.
-    func migrateProgress(from old: String, to new: String, duration: Double) async {
+    func migrateProgress(from old: String, to new: String, duration: Double, account: AccountStamp? = nil) async {
         // The player goes on under the feed's id: what it writes from here
         // on goes to the server episode too (`standWritten`).
         handedOver[old] = new

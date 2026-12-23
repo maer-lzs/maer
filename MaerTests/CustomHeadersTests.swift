@@ -198,6 +198,78 @@ struct CustomHeadersTests {
         }
     }
 
+    @Test("Moving: one of two rows changed at a new address, nothing is laid down before the sign-in, and then both move")
+    @MainActor
+    func aChangedRowMovesWithTheOther() throws {
+        let old = "https://old.example", new = "https://new.example"
+        let oldURL = try #require(URL(string: old)), newURL = try #require(URL(string: new))
+        let second = ServerHeaderRule.Header(name: "X-Second", value: "b"), changed = ServerHeaderRule.Header(name: "X-Gate", value: "of-the-new-guard")
+        let keys = Keys()
+        ServerHeaders.$witness.withValue(keys.keys()) {
+            ServerHeaders.set([Self.gate, second], for: oldURL)
+            var draft = CustomHeadersDraft()
+            draft.open(typed: old, saved: old)
+            draft.addressTyped(new)
+            draft.rows[0].value = changed.value
+            draft.keep(typed: new, saved: old)
+            #expect(ServerHeaders.stored(for: newURL) == [], "a host nobody signed in to got a secret")
+            #expect(ServerHeaders.stored(for: oldURL) == [Self.gate, second])
+            #expect(draft.rows.map(\.name) == ["X-Gate", "X-Second"], "a row left the screen")
+            draft.keep(typed: new, saved: new)
+            #expect(ServerHeaders.stored(for: newURL) == [changed, second], "the new address got one of the two rows")
+            #expect(ServerHeaders.stored(for: oldURL) == [])
+        }
+    }
+
+    @Test("Signing in: the attempt carries exactly the rows on the screen, to the typed address only; they are laid down once it worked",
+          arguments: [true, false])
+    @MainActor
+    func theAttemptCarriesTheRows(signsIn: Bool) throws {
+        let old = "https://old.example", new = "https://new.example"
+        let oldURL = try #require(URL(string: old)), newURL = try #require(URL(string: new))
+        let second = ServerHeaderRule.Header(name: "X-Second", value: "b")
+        func sent(to url: URL) -> [String?] {
+            var request = URLRequest(url: url.appendingPathComponent("login"))
+            ServerHeaders.apply(to: &request)
+            return ["X-Gate", "X-Second"].map { request.value(forHTTPHeaderField: $0) }
+        }
+        let keys = Keys()
+        try ServerHeaders.$witness.withValue(keys.keys()) {
+            ServerHeaders.set([Self.gate, second], for: oldURL)
+            var draft = CustomHeadersDraft()
+            draft.open(typed: old, saved: old)
+            draft.addressTyped(new)
+            draft.rows[0].value = "of-the-new-guard"
+            #expect(sent(to: newURL) == [nil, nil], "typing alone sent a secret")
+            let attempt = try #require(draft.attempt(typed: new), "the sign-in goes out without the rows")
+            ServerHeaders.$attempt.withValue(attempt) {
+                #expect(sent(to: newURL) == ["of-the-new-guard", "b"])
+                #expect(sent(to: oldURL) == [Self.gate.value, "b"], "the attempt changed another server's headers")
+                #expect(sent(to: URL(filePath: "/dev/null")) == [nil, nil])
+                #expect(ServerHeaders.stored(for: newURL) == [], "laid down before the sign-in worked")
+                ServerHeaders.finishAttempt(signedIn: signsIn)
+                #expect(sent(to: newURL) == (signsIn ? ["of-the-new-guard", "b"] : [nil, nil]), "the attempt outlives the sign-in")
+            }
+            #expect(ServerHeaders.stored(for: newURL)?.map(\.value) == (signsIn ? ["of-the-new-guard", "b"] : []))
+            #expect(ServerHeaders.stored(for: oldURL) == (signsIn ? [] : [Self.gate, second]))
+            draft.keep(typed: new, saved: signsIn ? new : old)
+            #expect(draft.rows.map(\.value) == ["of-the-new-guard", "b"], "the sheet shows other rows than it signed in with")
+        }
+    }
+
+    @Test("Fence: every sheet with headers signs in with the rows on its screen, and every way of signing in ends the attempt", .needsTheSources)
+    func everySheetSignsInWithItsRows() throws {
+        for sheet in ["SetupView", "JellyfinSourceView", "SubsonicSourceView", "GPodderSettingsView", "PodcastSourceView", "MaerSyncSettingsView"] {
+            let code = try FetchAnswerTests.squeezedSource("Sources/Views/\(sheet).swift")
+            #expect(code.contains("draft: $headers)"), "\(sheet)")
+            #expect(code.contains("headers.trying(at: "), "\(sheet) signs in without its rows")
+        }
+        for file in ["ViewModels/SourceConnectionTest", "ViewModels/AuthViewModel", "Views/SetupView", "Views/JellyfinSourceView",
+                     "Views/PodcastSourceView", "Views/MaerSyncSettingsView"] {
+            #expect(try FetchAnswerTests.squeezedSource("Sources/\(file).swift").contains("ServerHeaders.finishAttempt(signedIn: "), "\(file)")
+        }
+    }
+
     @Test("Entering: rows for a server not set up are laid down before the sign-in, follow a corrected address, and never replace a server's own")
     @MainActor
     func enteredRowsBelongToTheTypedServer() throws {
@@ -221,6 +293,71 @@ struct CustomHeadersTests {
             draft.addressTyped(right)
             draft.keep(typed: right, saved: "")
             #expect(ServerHeaders.stored(for: rightURL) == [Self.gate], "a server's own headers were replaced")
+        }
+    }
+
+    @Test("Signing in at an address with headers of its own: they stay and are the ones sent, also after a row was changed; the sheet shows them")
+    @MainActor
+    func aServerKeepsItsOwnHeadersAtTheSignIn() throws {
+        let old = "https://old.example", new = "https://new.example"
+        let oldURL = try #require(URL(string: old)), newURL = try #require(URL(string: new))
+        let own = ServerHeaderRule.Header(name: "X-Gate", value: "of-the-new-guard")
+        let keys = Keys()
+        ServerHeaders.$witness.withValue(keys.keys()) {
+            ServerHeaders.set([Self.gate], for: oldURL)
+            ServerHeaders.set([own], for: newURL)
+            var draft = CustomHeadersDraft()
+            draft.open(typed: old, saved: old)
+            draft.rows[0].value = "changed"
+            draft.addressTyped(new)
+            draft.trying(at: new) { ServerHeaders.finishAttempt(signedIn: true) }
+            #expect(ServerHeaders.stored(for: newURL) == [own], "the server's own headers were written over")
+            #expect(ServerHeaders.stored(for: oldURL) == [Self.gate], "the other server lost its headers")
+            #expect(draft.rows.map(\.value) == [own.value], "the sheet shows other rows than it signs in with")
+        }
+    }
+
+    @Test("Setting up: a refused sign-in leaves none of the typed rows with the host; they stay on the screen and go with the next try, which keeps them")
+    @MainActor
+    func aRefusedFirstSignInKeepsNoSecret() throws {
+        let address = "https://first.example"
+        let url = try #require(URL(string: address))
+        let mine = ServerHeaderRule.Header(name: "X-Gate", value: "mine")
+        let keys = Keys()
+        ServerHeaders.$witness.withValue(keys.keys()) {
+            var draft = Self.sheet(opened: "", saved: "", types: [address], entering: [Self.row("X-Gate", "mine")])
+            draft.trying(at: address) { ServerHeaders.finishAttempt(signedIn: false) }
+            #expect(ServerHeaders.stored(for: url) == [], "a host that refused the sign-in keeps a secret")
+            draft.open(typed: address, saved: "")
+            draft.keep(typed: address, saved: "")
+            #expect(draft.rows.map(\.value) == ["mine"], "the typed rows left the screen")
+            #expect(ServerHeaders.stored(for: url) == [])
+            draft.trying(at: address) { ServerHeaders.finishAttempt(signedIn: true) }
+            #expect(ServerHeaders.stored(for: url) == [mine], "the sign-in that worked keeps no headers")
+            // Set up now, also while the sheet has kept nothing since.
+            draft.trying(at: address) { ServerHeaders.finishAttempt(signedIn: false) }
+            #expect(ServerHeaders.stored(for: url) == [mine], "a later refusal took the headers of a server that is set up")
+        }
+    }
+
+    /// The sheets of Subsonic, Jellyfin and gpodder save the address before
+    /// they ask the server.
+    @Test("Setting up: a check that fails takes no headers from a server whose address is saved by then", .ownStores,
+          arguments: [AppStorageKeys.subsonicServerURL, AppStorageKeys.jellyfinServerURL, AppStorageKeys.gpodderServerURL])
+    @MainActor
+    func aFailedCheckAtASavedAddressKeepsTheHeaders(key: String) throws {
+        let address = "https://first.example"
+        let url = try #require(URL(string: address))
+        let mine = ServerHeaderRule.Header(name: "X-Gate", value: "mine")
+        let keys = Keys()
+        ServerHeaders.$witness.withValue(keys.keys()) {
+            var draft = Self.sheet(opened: "", saved: "", types: [address], entering: [Self.row("X-Gate", "mine")])
+            draft.trying(at: address) {
+                AppStorageKeys.set(address + "/", for: key)
+                ServerHeaders.finishAttempt(signedIn: false)
+            }
+            draft.keep(typed: address, saved: address + "/")
+            #expect(ServerHeaders.stored(for: url) == [mine], "a server that is set up lost its headers")
         }
     }
 

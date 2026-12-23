@@ -31,6 +31,8 @@ nonisolated struct SyncState: Equatable, Sendable {
     /// The source's access is another account's now: this title was heard
     /// by the one before.
     var accountReplaced: Bool = false
+    /// The title stands at a place of a person nobody ever named.
+    var placeIsUnnamed: Bool = false
 }
 
 /// Everything a sync does, decided before it does it. The player only
@@ -41,6 +43,8 @@ nonisolated struct SyncPlan: Equatable, Sendable {
         /// Another account holds the source: nothing of this title goes to
         /// the server or into the queue, the device keeps its stand.
         case accountReplaced
+        /// A place of a person nobody ever named.
+        case unnamedPlace
         /// Durations before the place are estimated: no stand is written
         /// from them, not even a deliberate one.
         case estimatedDurations

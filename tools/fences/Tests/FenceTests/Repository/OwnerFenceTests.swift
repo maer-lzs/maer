@@ -338,7 +338,7 @@ extension SourceFences {
         /// write for the word; the reason stands here.
         static let emptyingStock: [String: (count: Int, reason: String)] = [
                 "SyncQueue.swift": (1, "a sent entry leaves the queue; one that stayed would be sent again"),
-                "DownloadManager.swift": (1, "the marks leave with the deleted downloads, the last one too"),
+                "DownloadManager.swift": (2, "the marks leave with the deleted downloads, the last one too; the mark of a download that ended after its last track goes again"),
                 "LocalLibrary.swift": (1, "the user deleted the item"),
                 "MaerPlaylists.swift": (3, "the user deleted the list; the merge carries the account's removal marks; another account owns the device and the lists before rest on the shelf, read back"),
                 "PodcastSubscriptions.swift": (6, "the person's own unsubscribe, the last one too, here or as a tombstone from another device, and its save held until the start has read the rows; a show handed over to Audiobookshelf leaves here, the only one too; another account owns the device and the shows before rest on the shelf, read back; the person hid a mirrored channel, the only one too"),
@@ -448,8 +448,8 @@ extension SourceFences {
         /// file of the door: when the first number fell and the second did
         /// not, it was a move and nothing was decoupled. Both are written
         /// back as counted.
-        static let sharedInViews = 385
-        static let sharedInSources = 803
+        static let sharedInViews = 383
+        static let sharedInSources = 814
 
         @Test("the lines that reach a singleton stand at their stock, in the views and in all sources")
         func singletonsStandAtTheirStock() throws {

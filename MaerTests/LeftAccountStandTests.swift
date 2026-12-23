@@ -114,6 +114,58 @@ struct LeftAccountStandTests {
         await Self.clean()
     }
 
+    @Test("a write that lands after the account was replaced notes no sent place and leaves the kept one", .needsAudio, .timeLimit(.minutes(1)))
+    func aLateWriteNotesNothing() async throws {
+        let file = try TickWorkTests().tone(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let hold = HaltStandTests.Server(file: file.path, position: 5)
+        hold.holdsNextWrite = true
+        let model = try await playing(through: hold.updateProgress, file: file.path)
+        let round = Task { await model.syncProgress(.seek) }
+        await hold.untilHolding()
+        MusicAccountSwitch.noteAudiobookshelfSwitch()
+        // The next account's own place.
+        ListeningStore.clearBackup(Self.id)
+        ListeningStore.record(Self.id, position: 3, duration: 60, atMs: RestoreAsksFirstTests.ago(5))
+        hold.release()
+        await round.value
+        #expect(hold.position == 20, "the precondition: the write landed")
+        #expect(ListeningStore.flushed(Self.id) == nil, "the sent place of the user before begins the next one's book")
+        #expect(ListeningStore.backup(Self.id)?.first == 3, "the next user's place is gone")
+        await Self.clean()
+    }
+
+    @Test("the place of a server's episode that lands after the account was replaced stays out of the next one's stock; without a change it is kept",
+          .heldTrack, .timeLimit(.minutes(1)), arguments: [true, false])
+    func aLateEpisodePlaceStaysOut(switches: Bool) async throws {
+        let id = "abspod:late:\(UUID().uuidString)"
+        let server = HaltStandTests.Server(file: try HeldTrack.address(), position: 5)
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer {
+            model.isPlaying = false
+            model.stop()
+        }
+        await model.load(item: try await server.fetchItemDetail(itemId: id))
+        // The place without its engine: nothing here ever plays.
+        model.player = nil
+        await model.reconcileWithServer()
+        model.isPlaying = true
+        model.eventSinceLoad = true
+        model.currentTime = 20
+        server.holdsNextWrite = true
+        let round = Task { await model.syncProgress(.seek) }
+        await server.untilHolding()
+        if switches { MusicAccountSwitch.noteAudiobookshelfSwitch() }
+        // What the stock of the one signed in now holds of the episode.
+        ListeningStore.store(id, entry: [3, RestoreAsksFirstTests.ago(5), 60], epoch: nil)
+        server.release()
+        await round.value
+        #expect(server.position == 20, "the precondition: the write landed")
+        #expect(ListeningStore.backup(id)?.first == (switches ? 3 : 20), "the stock holds \(ListeningStore.backup(id) ?? [])")
+        ListeningStore.clearBackup(id)
+        ListeningStore.forgetUserDeleted(id)
+    }
+
     @Test("a title that plays while nobody knows who signed in reports nothing, and reports again once it is the same person", .needsAudio,
           arguments: [true, false])
     func thePlayerGoesOnForTheSamePerson(same: Bool) async throws {
@@ -546,14 +598,15 @@ struct LeftAccountStandTests {
         await Self.clean()
     }
 
-    @Test("a bookmark refused after a switch waits in no queue, one that failed otherwise does")
-    func aBookmarkIsNotQueued() {
-        let queue = BookmarkQueue(store: AppStorageKeys.store)
-        let itemId = "left"
-        #expect(!queue.enqueue(.create(itemId: itemId, time: 10, title: "a"), after: SignInLeft()))
-        #expect(queue.pendingOps().isEmpty, "the bookmark waits for the next account")
-        #expect(queue.enqueue(.create(itemId: itemId, time: 20, title: "b"), after: URLError(.notConnectedToInternet)))
-        #expect(queue.pendingOps().map(\.itemId) == [itemId], "a bookmark that failed otherwise does not wait")
+    @Test("Fence: the sheet names a bookmark and a deletion for their account before the request goes out", .needsTheSources)
+    func theSheetNamesBeforeTheRequest() throws {
+        let sheet = try FetchAnswerTests.squeezedSource("Sources/Views/BookmarksSheet.swift")
+        for (name, request, kept) in [("queue.named(.create(", ".createBookmark(", "queue.enqueue(made, after: error)"),
+                                      ("queue.named(.delete(", ".deleteBookmark(", "queue.enqueue(gone, after: error)")] {
+            let named = try #require(sheet.range(of: name), "\(name) is asked nowhere")
+            let sent = try #require(sheet.range(of: request), "the precondition: the sheet sends it")
+            #expect(named.lowerBound < sent.lowerBound && sheet[sent.upperBound...].contains(kept), "the account is read after the wait: \(name)")
+        }
     }
 
     @Test("Fence: a row of deleted bookmarks ends when the account of its book is replaced", .needsTheSources)

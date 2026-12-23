@@ -269,6 +269,12 @@ struct DownloadManagerRowsTests {
             currentTime: 42, duration: nil, progress: nil, isFinished: nil, lastUpdate: nil))
         #expect(try home.rows()["fresh"]?.userMediaProgress?.currentTime == 42,
                 "landed before the call returned")
+        // The place of a user who left goes, the book stays whole.
+        await manager.forgetPlaces(of: { $0 == "another" })
+        #expect(try home.rows()["fresh"]?.userMediaProgress?.currentTime == 42, "the place of a book not asked for is gone")
+        await manager.forgetPlaces(of: { $0 == "fresh" })
+        #expect(try home.rows()["fresh"]?.userMediaProgress == nil, "an offline start begins at the place of the user before")
+        #expect(try home.rows()["fresh"]?.media.duration == 1234 && manager.isDownloaded(itemId: "fresh"))
     }
 
     /// The kind a download is started as stays with it: a fresh start reads

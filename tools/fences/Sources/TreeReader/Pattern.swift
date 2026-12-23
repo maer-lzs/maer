@@ -92,6 +92,29 @@ public struct Pattern: Sendable {
         return expression.stringByReplacingMatches(in: text, range: NSRange(text.startIndex..., in: text), withTemplate: template)
     }
 
+    /// Where a match stands, as distances in bytes, with its text and groups.
+    public struct Place: Sendable {
+        public let start: Int
+        public let end: Int
+        public let groups: [String]
+        public var text: String { groups[0] }
+    }
+
+    public func places(in text: String) -> [Place] {
+        guard mayStand(in: text) else { return [] }
+        let utf8 = text.utf8
+        var (read, at) = (text.startIndex, 0)
+        return expression.matches(in: text, range: NSRange(text.startIndex..., in: text)).compactMap { match in
+            guard let whole = Range(match.range, in: text) else { return nil }
+            at += utf8.distance(from: read, to: whole.lowerBound)
+            read = whole.lowerBound
+            let groups = (0..<match.numberOfRanges).map { group in
+                Range(match.range(at: group), in: text).map { String(text[$0]) } ?? ""
+            }
+            return Place(start: at, end: at + utf8.distance(from: whole.lowerBound, to: whole.upperBound), groups: groups)
+        }
+    }
+
     /// Every match with its groups: `[0]` is the whole match, a group that
     /// took no part is empty.
     public func matches(in text: String) -> [[String]] {

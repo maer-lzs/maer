@@ -170,22 +170,9 @@ struct CoListenedTests {
     @Test("The exclusion list belongs to the user and stays", .ownStores)
     func hiddenStoreKeeps() {
         #expect(CoListenedHiddenStore.feedKeys().isEmpty)
-        for key in ["a", "b", "a"] { CoListenedHiddenStore.hide(feedKey: key, note: { _, _ in }) }
+        #expect(CoListenedHiddenStore.set(["b", "a"]))
+        #expect(!CoListenedHiddenStore.set(["a", "b"]), "the same list counts as a change")
         #expect(CoListenedHiddenStore.feedKeys() == ["a", "b"])
-    }
-
-    /// Without its moment the list loses to the older one of another device.
-    @Test("a show hidden notes the list among the choices that travel, one hidden already notes nothing", .ownStores)
-    @MainActor
-    func hidingIsNoted() {
-        var noted: [[String]] = []
-        for key in ["b", "a", "a"] {
-            CoListenedHiddenStore.hide(feedKey: key) { value, choice in
-                #expect(choice == AppStorageKeys.coListenedHidden)
-                noted.append(value as? [String] ?? [])
-            }
-        }
-        #expect(noted == [["b"], ["a", "b"]])
     }
 
     /// No subscription through the back door: the session half knows a show,

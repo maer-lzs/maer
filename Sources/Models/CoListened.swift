@@ -114,25 +114,17 @@ nonisolated enum CoListened {
 nonisolated enum CoListenedHiddenStore {
     private static let key = AppStorageKeys.coListenedHidden
 
-    static func feedKeys() -> Set<String> {
-        Set(AppStorageKeys.stringArray(key) ?? [])
+    static func feedKeys(defaults: UserDefaults = AppStorageKeys.store) -> Set<String> {
+        Set(AppStorageKeys.stringArray(key, defaults: defaults) ?? [])
     }
 
-    /// `note` hands the list to the choices that travel; a witness hands in
-    /// its own.
-    @MainActor
-    static func hide(feedKey: String,
-                     note: @MainActor (Any?, String) -> Void = { AppStorageKeys.noteChoice($0, key: $1) }) {
-        var keys = feedKeys()
-        guard keys.insert(feedKey).inserted else { return }
-        let list = keys.sorted()
-        AppStorageKeys.set(list, for: key)
-        note(list, key)
+    /// The one writer. Hands back whether the list changed.
+    @discardableResult
+    static func set(_ feedKeys: Set<String>, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
+        guard feedKeys != self.feedKeys(defaults: defaults) else { return false }
+        AppStorageKeys.set(feedKeys.sorted(), for: key, in: defaults)
+        return true
     }
-
-    #if DEBUG
-    static func _resetForTest() { AppStorageKeys.remove(key) }
-    #endif
 }
 
 extension Notification.Name {

@@ -64,6 +64,8 @@ struct ServerHeldImportTests {
         var readFails = false
         var failing: Set<String> = []
         var writes: [(id: String, time: Double, finished: Bool)] = []
+        /// Runs after each write the server took.
+        var onWrite: () -> Void = {}
         private var clock = 9_000_000.0
         func freshEpisodeProgress() async -> [String: BookProgress]? { readFails ? nil : progress }
         func writeEpisodeProgress(_ itemId: String, time: Double, duration: Double, finished: Bool) async throws {
@@ -72,6 +74,7 @@ struct ServerHeldImportTests {
             clock += 1_000
             progress[itemId] = BookProgress(fraction: duration > 0 ? min(time / duration, 1) : 0,
                                             isFinished: finished, lastUpdate: clock, currentTime: time)
+            onWrite()
         }
     }
 
@@ -160,6 +163,19 @@ struct ServerHeldImportTests {
         let second = await rig.subs.importForeignLibrary(library)
         #expect(second.sentToServer == 1 && second.notSent.isEmpty)
         #expect(rig.server.writes.map(\.id) == [rig.id("e1"), rig.id("e3")], "e1 was written twice")
+    }
+
+    @Test("another account that signs in during the import gets none of the rest, which shows as not sent", .ownStores)
+    func theRestIsNotSentToTheNextAccount() async throws {
+        AbsSignIn.hold()
+        let rig = try await rig()
+        defer { rig.cleanup() }
+        rig.server.onWrite = { AbsSignIn.replace() }
+        let result = await rig.subs.importForeignLibrary(ForeignLibrary(feedURLs: [rig.feed], states: [
+            state(rig.feed, guid: "g1", position: 120), state(rig.feed, guid: "g2", position: 90),
+        ]))
+        #expect(rig.server.writes.count == 1 && result.sentToServer == 1, "\(rig.server.writes.map(\.id))")
+        #expect(result.notSent.map(\.count) == [1], "what was held back is not named")
     }
 
     @Test("without a read server position nothing is written, the positions show as not sent")

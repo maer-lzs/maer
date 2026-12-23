@@ -517,6 +517,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// The queue of the stands that wait for their server; a witness hands
     /// in its own.
     lazy var syncQueue = SyncQueue.shared
+    /// Whether the title on show has no place yet: no player was built for it.
+    var awaitsPlace: Bool { item != nil && player == nil }
+    /// The library that learns a written place; the app's own unless a
+    /// witness gives another.
+    lazy var bookLibrary = AppSession.shared.libraryViewModel
     /// The sync round of the last stop, kept so a witness can read the
     /// server after it; the app does not wait for it. A round already in
     /// flight at the stop only queues a follow-up, which this does not
@@ -788,7 +793,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
     ///   every source, not just feeds without server progress.
     /// - Parameter detailIsKept: whether `item` is the detail kept with a
     ///   download and no answer of now; nil takes `isOfflineFallback`.
-    func load(item: LibraryItemDetail, isOfflineFallback: Bool = false, detailIsKept: Bool? = nil, restart: Bool = false) async {
+    func load(item: LibraryItemDetail, isOfflineFallback: Bool = false, detailIsKept: Bool? = nil, restart: Bool = false,
+              restartIsConcluded: Bool = false) async {
         let detailIsKept = detailIsKept ?? isOfflineFallback
         // A fresh load starts with NO event. Restoring is loading,
         // not listening. A deliberate restart is the user acting, so it counts.
@@ -1794,7 +1800,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // listening entry; the rows follow them on the next frame. A book's
         // moment is held by the library model, so it learns it first.
         if let id = item?.id, !PodcastCloudSync.potCarries(id), !ItemNamespace.isRadio(id) {
-            AppSession.shared.libraryViewModel.noteLocalProgress(
+            bookLibrary.noteLocalProgress(
                 itemId: id, currentTime: currentTime, duration: duration, isFinished: false)
         }
         ListeningRevision.shared.bump("player \(what)")

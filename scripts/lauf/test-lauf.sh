@@ -3329,6 +3329,17 @@ said="$(bash scripts/lauf.sh auswahl --basis HEAD~1 2>&1)"; rc_loose=$?
 [ -z "$(git notes --ref=lauf show HEAD 2>/dev/null)" ] || wrong="$wrong auswahl-note"
 { sed -n '/^types_of_files() {/,/^}/p' "$REAL/scripts/lauf.sh"; echo 'ROOT="$PWD"; printf "FenceTests\nNoSuchTests\nZetaTests\n" | types_of_files'; } > "$WORK/types.sh"
 bash "$WORK/types.sh" >/dev/null 2>&1 && wrong="$wrong no-file-unread"
+# A loose test beside a suite: the suite would run, the test would not.
+{ sed -n '/^types_of_files() {/,/^}/p' "$REAL/scripts/lauf.sh"; echo 'ROOT="$PWD"; echo BesideTests | types_of_files'; } > "$WORK/types.sh"
+for head in '@Test func alone() { _ = Lonely.self }' '@MainActor @Test("x")\nfunc alone() { _ = Lonely.self }' '@MainActor\n@Test("x", arguments: [1])\nfunc alone(n: Int) { _ = Lonely.self }'; do
+    { printf 'struct BesideTests {\n    @Test func inside() { _ = Lonely.self }\n}\n\n'; printf "$head\n"; } > MaerTests/BesideTests.swift
+    said_beside="$(bash "$WORK/types.sh" 2>&1)" && wrong="$wrong beside-unread($head)"
+    echo "$said_beside" | grep -q "in BesideTests gehoeren zu keiner Suite" || wrong="$wrong beside-unsaid($head)"
+done
+# Tests of a type and of its extension, and a mark in a text, are no loose ones.
+printf 'struct BesideTests {\n    @Test\n    func inside() { _ = Lonely.self }\n    let text = """\n    @Test func a() {}\n    """\n}\nextension BesideTests {\n    @Test func more() { _ = Lonely.self }\n}\n' > MaerTests/BesideTests.swift
+bash "$WORK/types.sh" >/dev/null 2>&1 || wrong="$wrong beside-refused"
+rm -f MaerTests/BesideTests.swift
 if [ -z "$wrong" ]; then ok "217 a selection that does not read whole notes nothing"; else fail "217 a selection that does not read whole notes nothing" "$wrong $said"; fi
 fresh_branch auswahl-ende; clear_stub
 

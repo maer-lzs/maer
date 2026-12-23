@@ -235,6 +235,8 @@ struct GutenbergPlaceTests {
     /// Says estimated, and its real durations cannot be read.
     final class EstimatingProvider: AudioProvider {
         var resolves = false
+        /// What happens while the real durations are read.
+        var whileResolving: () -> Void = {}
         /// The real durations were read: the source estimates no longer,
         /// whatever the player still shows.
         private(set) var resolved = false
@@ -246,6 +248,7 @@ struct GutenbergPlaceTests {
         var streamAuthHeaders: [String: String] { [:] }
         func estimatesDurations(itemId: String, beforeTrack index: Int) -> Bool { !resolved }
         func resolveDurations(itemId: String) async -> Bool {
+            whileResolving()
             if resolves { resolved = true }
             return resolves
         }
@@ -299,6 +302,39 @@ struct GutenbergPlaceTests {
         #expect(model.duration == 12 && !model.durationsEstimated, "the player shows \(model.duration)")
         model.recordHaltStand()
         #expect(ListeningStore.mark("gut:1") != nil, "with the real durations no stand is written")
+    }
+
+    @Test("a mark in the player that waited for the real durations writes no stand for the next account and says so, by either door; without a switch it goes through",
+          .ownStores, arguments: [true, false], [true, false])
+    func aMarkThatWaitedWritesNothingForTheNext(byTheDoor: Bool, switches: Bool) async {
+        let id = "gut:1"
+        let track = ABSAudioTrack(index: 0, startOffset: 0, duration: 10, contentUrl: "/nowhere/0.mp3", metadata: nil)
+        let title = LibraryItemDetail(id: id, media: LibraryItemMedia(metadata: nil, duration: 10, chapters: nil, tracks: [track]),
+                                      userMediaProgress: nil)
+        let provider = EstimatingProvider()
+        let model = PlayerViewModel(provider: provider, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: title)
+        defer { model.stop() }
+        provider.resolves = true
+        provider.detail = title
+        var asked = false
+        provider.whileResolving = {
+            asked = true
+            if switches { ListeningStore.replaceForNewOwner(with: nil, where: { _ in true }) }
+        }
+        if byTheDoor {
+            let entry = LibraryItem(id: id, media: title.media, addedAt: nil)
+            let refusal = await model.markWithTheBookDoor(entry, coordinator: CoordinatorRig.make(provider: provider), libraryViewModel: nil)
+            #expect((refusal != nil) == switches, "the door says: \(refusal ?? "nothing")")
+        } else {
+            // The sentence of the load, which has no address here.
+            model.errorMessage = nil
+            await model.toggleFinished()
+            #expect((model.errorMessage != nil) == switches, "the player says: \(model.errorMessage ?? "nothing")")
+        }
+        #expect(asked, "the precondition: the mark waited")
+        #expect(model.isFinished != switches, "the button shows a mark that was not written")
+        #expect((ListeningStore.backup(id) == nil) == switches)
     }
 
     @Test("a download whose real durations cannot be read keeps no detail and fails with the sentence of Gutenberg")

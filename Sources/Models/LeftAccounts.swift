@@ -70,7 +70,7 @@ nonisolated struct LeftAccounts {
     /// Notes whose what waits at `server` until now is, before the next
     /// access holds. `takesMarks` takes the queued marks along: they name no
     /// server, so only where the server stays the same.
-    func note(_ person: ServerAddressSwitch.Person, server: String, change: Int?, takesMarks: Bool) {
+    func note(_ person: ServerAddressSwitch.Person, server: String, change: Int?, takesMarks: Bool, answered: Bool = false) {
         let marks = takesMarks ? queuedMarks : [:]
         if !marks.isEmpty { queuedMarks = [:] }
         byServer[ABSServerScope.identity(of: server), default: []]

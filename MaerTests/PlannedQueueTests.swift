@@ -291,6 +291,27 @@ struct PlannedQueueTests {
         model.stop()
     }
 
+    @Test("the end of a track was told, a jump goes back into it, and then it and the next one cannot load, in either order: the place stays",
+          arguments: [[0, 1], [1, 0]])
+    func aJumpBackTakesTheEndAway(order: [Int]) async throws {
+        let (quick, slow, title) = try await sixTracks()
+        defer { quick.stop(); slow.stop() }
+        // Nothing plays: the place moves by the jump and the failures alone.
+        let model = model(host: "a-source-without-these-tracks")
+        defer { model.stop() }
+        await model.load(item: title)
+        let queue = try #require(model.player, "the precondition: the start built a queue")
+        NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: queue.currentItem)
+        await waitFor { model._testEndedTrack == 0 }
+        try #require(model._testEndedTrack == 0, "the precondition: the end was told")
+        await model.seek(to: 0.5, userInitiated: false)
+        try #require(model.player === queue && model.currentTime == 0.5, "the precondition: the jump moved in the same queue")
+        queue.removeAllItems()
+        for track in order { model._testLoadFails(at: track) }
+        #expect(model.currentTime == 0.5, "the end from before the jump moved the place to \(model.currentTime) s")
+        #expect(model.sourceHint?.kind == .loadFailed, "playback did not stop with its hint")
+    }
+
     @Test("a downloaded track behind the running one cannot be read, and the running one ends: playback goes on from the server, the book is not finished")
     func aHeldDownloadIsNoEndOfTheBook() async throws {
         let (quick, slow, title) = try await sixTracks()

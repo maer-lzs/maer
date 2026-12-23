@@ -676,7 +676,7 @@ struct ABSSignInSwitchTests {
         #expect(auth.contains("sourcesChanged() Task { await Self.forgetFormerServer(keepsMarks: keepsMarks) } }"),
                 "the sign out does not forget the former server")
         #expect(auth.contains("func leaveFormerAccount(keepsMarks: Bool = false) async { await Self.forgetFormerServer(keepsMarks: keepsMarks, replaced: true) }"))
-        #expect(auth.contains("if another { await leaveFormerAccount(keepsMarks: !switched) } if switched, !serverSwitched { await queue.forgetPending(onServer: formerAddress) queue.release(server: formerAddress) } if !serverSwitched { await queue.normalizeServers() } sourcesChanged() } catch {"),
+        #expect(auth.contains("if another { await leaveFormerAccount(keepsMarks: !switched || leftAddress != nil) } if switched, !serverSwitched { await queue.forgetPending(onServer: formerAddress) queue.release(server: formerAddress) } if verdict != .same, leftAddress == nil { BookmarkQueue.shared.forgetLists(of: ItemNamespace.isAudiobookshelf) await DownloadManager.shared.forgetPlaces(of: ItemNamespace.isAudiobookshelf) } if !serverSwitched || leftAddress != nil { await queue.normalizeServers() } sourcesChanged() } catch {"),
                 "the switch does not forget the former server before the sources change")
     }
 

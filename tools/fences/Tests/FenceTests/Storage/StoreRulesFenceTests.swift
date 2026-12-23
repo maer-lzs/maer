@@ -163,7 +163,8 @@ extension SourceFences {
         /// The writes over a person's value that set an unreadable one aside.
         // STOCK WITHOUT SINGLE REASONS: each entry has the one reason of the line above.
         private static let guardedWriters: [String: Int] = [
-            "BookmarkQueue.swift": 1, "BrowsedEpisodes.swift": 1, "GPodderParking.swift": 1, "KnownServers.swift": 1,
+            "BookmarkQueue.swift": 1, "BrowsedEpisodes.swift": 1, "GPodderParking.swift": 1, "GPodderUnsubscribe.swift": 1,
+            "HeldStands.swift": 1, "KnownServers.swift": 1,
             "RadioModels.swift": 2,
         ]
 

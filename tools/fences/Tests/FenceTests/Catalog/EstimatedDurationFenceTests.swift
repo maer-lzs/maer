@@ -25,12 +25,28 @@ extension SourceFences {
 
         static let questions = ["StandWrite.allowed(", "resolveDurations(", "case .estimatedDurations:"]
 
+        /// Whether the first body in a text is still open at its end.
+        static func isOpen(_ text: Substring) -> Bool {
+            var depth = 0
+            for sign in text {
+                if sign == "{" { depth += 1 }
+                if sign == "}" { depth -= 1; if depth == 0 { return false } }
+            }
+            return depth > 0
+        }
+
         /// The writes of a stand whose function did not ask before.
         static func unasked(in code: String) -> [String] {
             code.matches(of: #/ListeningStore\.(?:record|store)\(/#).compactMap { hit in
                 let before = code[..<hit.range.lowerBound]
-                let start = before.range(of: "func ", options: .backwards)?.lowerBound ?? before.startIndex
-                let body = before[start...]
+                // The function around the write: one inside it that ended
+                // before the write has closed its braces again.
+                var start = before.endIndex
+                while let head = before[..<start].range(of: "func ", options: .backwards) {
+                    start = head.lowerBound
+                    if isOpen(before[start...]) { break }
+                }
+                let body = before[(start == before.endIndex ? before.startIndex : start)...]
                 return questions.contains(where: { body.contains($0) }) ? nil
                     : "writes a stand unasked in \(body.prefix(60).split(separator: "\n").first ?? "")"
             }

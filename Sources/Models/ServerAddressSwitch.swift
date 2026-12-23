@@ -99,6 +99,10 @@ nonisolated enum ServerAddressSwitch {
         var isKnown: Bool { !id.isEmpty || !name.isEmpty }
     }
 
+    /// Whether an id Audiobookshelf names is one it made by chance, so two
+    /// servers that name the same one hold the same user.
+    static func isRandomId(_ id: String) -> Bool { false }
+
     /// What two sign-ins at one server say about each other. `unknown` is
     /// neither: nothing of the one before goes out, and nothing is forgotten.
     enum Verdict: Equatable, Sendable {

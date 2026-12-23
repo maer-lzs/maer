@@ -130,8 +130,11 @@ struct BookFinishMarkTests {
         func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {
             writes += 1
             lastFinished = isFinished
+            duringWrite?()
             if let writeError { throw writeError }
         }
+        /// What happens while the mark is on its way.
+        var duringWrite: (() -> Void)?
         func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
         func createBookmark(itemId: String, time: Double, title: String) async throws {}
         func deleteBookmark(itemId: String, time: Double) async throws {}
@@ -244,6 +247,25 @@ struct BookFinishMarkTests {
         }
     }
 
+    @Test("a write that fails while another user signs in at the music server waits for the user of the tap and goes out with nobody else's access",
+          arguments: ["sub:album", "jf:book"])
+    func aFailedWriteWaitsForItsOwnUser(prefix: String) async {
+        Self.signIn(prefix, as: "anna")
+        let entry = book(prefix)
+        let door = Door()
+        let provider = AnsweringProvider(writeError: URLError(.networkConnectionLost))
+        provider.duringWrite = { Self.signIn(prefix, as: "ben") }
+        _ = await door.mark(entry, by: provider)
+        #expect(provider.writes == 1, "the precondition: the write was tried")
+        let api = SyncQueueSwitchTests.API()
+        await door.sync.flush { _ in ProgressTarget(key: "music", client: api) }
+        #expect(api.written.isEmpty, "the mark went into the next account")
+        #expect(door.sync.pendingUpdate(itemId: entry.id) == nil, "the next user sees the mark")
+        Self.signIn(prefix, as: "anna")
+        await door.sync.flush { _ in ProgressTarget(key: "music", client: api) }
+        #expect(api.written == [entry.id], "the mark of the first user is lost")
+    }
+
     @Test("a temporary error on the write queues the mark and takes the title out of Up Next")
     func aPassingFailureQueuesTheMark() async {
         let entry = book("passing")
@@ -294,5 +316,77 @@ struct BookFinishMarkTests {
         #expect(writing.writes == 1)
     }
 
+    /// The accounts at the tap and at the answer, and whether the line is
+    /// still the listener's.
+    @Test("a mark whose answer comes under another account stands in no history of that one; the first sign-in and a sign-out keep it",
+          arguments: [("account-a", "account-b", false), ("account-a", "account-a", true), (nil, "account-a", true), ("account-a", nil, true)] as [(String?, String?, Bool)])
+    func aMarkStaysOutOfTheNextHistory(tapped: String?, answered: String?, kept: Bool) async throws {
+        let id = "finish-switch-\(UUID().uuidString)"
+        var account = tapped
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let database = folder.database()
+        let history = ListenHistory(database: database, identity: { account })
+        let provider = MockProvider()
+        provider.details[id] = LibraryItemDetail(id: id, media: Self.media(id), userMediaProgress: nil)
+        provider.now = { account = answered; return 1_000 }
+        let entry = LibraryEntry(item: LibraryItem(id: id, media: Self.media(id), addedAt: nil), progress: nil)
+        let outcome = await BookFinishMark.apply(entry, target: true, progress: nil, provider: provider,
+                                                 coordinator: CoordinatorRig.make(provider: provider), libraryViewModel: nil,
+                                                 history: history, sync: SyncQueue(storage: SyncQueueRowStorage(database: database)),
+                                                 upNext: PlayQueue(isPlayable: { _ in true }))
+        #expect(outcome.reason == nil && provider.writes.count == 1, "the precondition: the server took the mark")
+        #expect(history.history(.book).map(\.id) == (kept ? [id] : []))
+        await history.awaitPendingWrites()
+    }
+
+    @Test("a mark that lands after another person signed in at the server changes neither their list nor their Up Next; without a change it does both",
+          arguments: [true, false])
+    func aLateMarkStaysOutOfTheNextList(switches: Bool) async throws {
+        let id = "finish-list-\(UUID().uuidString)"
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let database = folder.database()
+        let provider = MockProvider()
+        provider.details[id] = LibraryItemDetail(id: id, media: Self.media(id), userMediaProgress: nil)
+        provider.now = { if switches { MusicAccountSwitch.noteAudiobookshelfSwitch() }; return 1_000 }
+        // The list hears nothing of the server's own answer.
+        let silent = MockProvider()
+        silent.failProgress = true
+        let library = LibraryViewModel(provider: silent, database: database)
+        let entry = LibraryEntry(item: LibraryItem(id: id, media: Self.media(id), addedAt: nil), progress: nil)
+        library._seedForUITest([entry])
+        let upNext = PlayQueue(isPlayable: { _ in true })
+        upNext.playLast(id)
+        let outcome = await BookFinishMark.apply(entry, target: true, progress: nil, provider: provider,
+                                                 coordinator: CoordinatorRig.make(provider: provider), libraryViewModel: library,
+                                                 history: ListenHistory(database: database, identity: { nil }),
+                                                 sync: SyncQueue(storage: SyncQueueRowStorage(database: database)), upNext: upNext)
+        #expect(outcome.reason == nil && provider.writes.count == 1, "the precondition: the server took the mark")
+        #expect((library.knownStand(of: id) == nil) == switches, "the list shows \(String(describing: library.knownStand(of: id)))")
+        #expect(upNext.contains(id) == switches, "Up Next holds the title: \(upNext.contains(id))")
+    }
+
+    @Test("a mark kept on this device that waited for the real durations writes no stand for the next account, says so and leaves the title in Up Next; without a switch it goes through", arguments: [true, false])
+    func aWaitingMarkWritesNoStandForTheNext(switches: Bool) async throws {
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let database = folder.database(), id = FreeCatalog.gutenbergPrefix + "1"
+        let provider = GutenbergPlaceTests.EstimatingProvider()
+        provider.resolves = true
+        provider.detail = LibraryItemDetail(id: id, media: Self.media(id), userMediaProgress: nil)
+        provider.whileResolving = { if switches { ListeningStore.replaceForNewOwner(with: nil, where: { _ in true }) } }
+        let entry = LibraryEntry(item: LibraryItem(id: id, media: Self.media(id), addedAt: nil), progress: nil)
+        let upNext = PlayQueue(isPlayable: { _ in true })
+        upNext.playLast(id)
+        let outcome = await BookFinishMark.apply(entry, target: true, progress: nil, provider: provider,
+                                                 coordinator: CoordinatorRig.make(provider: provider), libraryViewModel: nil,
+                                                 history: ListenHistory(database: database, identity: { nil }),
+                                                 sync: SyncQueue(storage: SyncQueueRowStorage(database: database)),
+                                                 upNext: upNext)
+        #expect((outcome.reason != nil) == switches, "a mark that was not written says: \(outcome.reason ?? "nothing")")
+        #expect(upNext.contains(id) == switches, "Up Next holds the title: \(upNext.contains(id))")
+        #expect((ListeningStore.backup(id) == nil) == switches)
+    }
 }
 #endif

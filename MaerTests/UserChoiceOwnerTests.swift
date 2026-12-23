@@ -153,6 +153,39 @@ struct UserChoiceOwnerTests {
         #expect(!text(carrier.pots["account-a"]).contains("list-of-b"), "B's moment went into A's document")
     }
 
+    @Test("the title heard last rests with its person: the next one gets their own or none, it comes back, and it never travels")
+    func theTitleHeardLastRestsWithItsPerson() {
+        let rig = rig()
+        defer { rig.cleanup() }
+        let defaults = rig.defaults
+        let key = AppStorageKeys.heardLastItemId
+        var scope: String? = "account-a"
+        var clock = 1000.0
+        let carrier = AccountCarrier(scope: { scope })
+        let sync = UserChoiceCloudSync(defaults: defaults, carrier: carrier, syncEnabled: { true },
+                                       now: { clock += 1; return clock }, identity: { scope },
+                                       serviceAddress: { nil }, shelf: rig.shelf, idFormSettled: { true })
+        sync.sourcesAdopted = {}
+        defaults.set("heard-by-a", forKey: key)
+        sync.reconcile()
+
+        scope = "account-b"
+        sync.reconcile()
+        #expect(defaults.string(forKey: key) == nil, "B is told what A heard last")
+        defaults.set("heard-by-b", forKey: key)
+        sync.reconcile()
+
+        scope = "account-a"
+        sync.reconcile()
+        #expect(defaults.string(forKey: key) == "heard-by-a", "A's title did not come back")
+        scope = "account-b"
+        sync.reconcile()
+        #expect(defaults.string(forKey: key) == "heard-by-b", "B's title did not come back")
+        for (owner, pot) in carrier.pots {
+            #expect(!text(pot).contains("heard-by"), "the title of this device went into the document of \(owner)")
+        }
+    }
+
     /// The keys that travel and rest another way, each with its reason.
     private static let restElsewhere = [
         "podcastSubscriptions": "rows of their own store, which follow the account before the choices",
@@ -415,6 +448,22 @@ struct UserChoiceOwnerTests {
         scope = "account-b"
         if all { RecentSearches.clear(defaults: rig.defaults, sync: sync) } else { RecentSearches.remove("moorleiche", defaults: rig.defaults, sync: sync) }
         #expect(RecentSearches.list(defaults: rig.defaults) == ["moorleiche"], "B deleted A's search")
+    }
+
+    @Test("a show hidden while the hand-over is still owed stands with the account signed in, in its list and in its document")
+    func aHiddenShowGoesToOneAccount() throws {
+        let rig = rig()
+        defer { rig.cleanup() }
+        var scope: String? = "account-a"
+        let carrier = AccountCarrier(scope: { scope })
+        let sync = signedIn(rig, scope: { scope }, carrier)
+        CoListenedShows.hide(feedKey: "moor", defaults: rig.defaults, sync: sync)
+        scope = "account-b"
+        CoListenedShows.hide(feedKey: "hafen", defaults: rig.defaults, sync: sync)
+        #expect(CoListenedHiddenStore.feedKeys(defaults: rig.defaults) == ["hafen"], "B sees what A hid")
+        #expect(text(carrier.pots["account-b"]).contains("hafen"))
+        #expect(!text(carrier.pots["account-b"]).contains("moor"), "A's show was said for B")
+        #expect(!text(carrier.pots["account-a"]).contains("hafen"), "B's show was said for A")
     }
 }
 #endif

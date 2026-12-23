@@ -5,6 +5,8 @@
 
 #if canImport(Testing)
 import Foundation
+import Security
+import Synchronization
 import Testing
 @testable import Maer
 
@@ -31,6 +33,8 @@ struct SyncQueueSwitchTests {
         }
         var startReadFailed: Bool { unread }
         func readAgainNow() -> Bool { !unread }
+        /// A row that never decodes: every start names it.
+        var startIncomplete = false
     }
 
     final class API: ProgressSyncAPI {
@@ -108,6 +112,24 @@ struct SyncQueueSwitchTests {
             #expect(api.written == ["c"], "a stand of the user before went out after the late read")
             #expect(storage.dict["a"] == nil && storage.dict["b"] == nil)
             #expect(queue.owedForgets.isEmpty)
+        }
+    }
+
+    @Test("a forget that comes to be owed while the owed ones are made stays owed")
+    func owedMeanwhile() async throws {
+        try await withServer { defaults in
+            let (storage, other) = (Storage(), "https://other.example.com")
+            storage.unread = true
+            let queue = SyncQueue(storage: storage, defaults: defaults)
+            await queue.forgetPending(onServer: Self.server)
+            storage.dict = ["a": Self.entry(Self.server)]
+            storage.unread = false
+            storage.onAwait = {
+                defaults.set([Self.server, other], forKey: AppStorageKeys.syncQueueOwedForgets)
+            }
+            await flush(queue, API())
+            #expect(storage.dict["a"] == nil, "the precondition: the first one was made")
+            #expect(queue.owedForgets == [other], "a server's forget is lost, its stands go out with the next access")
         }
     }
 
@@ -444,7 +466,7 @@ struct SyncQueueSignInTests {
 
     /// A server that takes every sign-in and names `user` for it: nil
     /// answers without one, an empty one refuses the question.
-    nonisolated private static func answers(_ user: String?) -> @Sendable (LoopbackServer.Request) -> LoopbackServer.Reply {
+    nonisolated static func answers(_ user: String?) -> @Sendable (LoopbackServer.Request) -> LoopbackServer.Reply {
         { request in
             switch request.path {
             case "/login": .answer(.json(#"{"user":{"id":"u","token":"token-new"}}"#))
@@ -463,7 +485,7 @@ struct SyncQueueSignInTests {
         + "]}}"
 
     /// The same, but the access from before has ended.
-    nonisolated private static func answersTheNewAccess(_ user: String) -> @Sendable (LoopbackServer.Request) -> LoopbackServer.Reply {
+    nonisolated static func answersTheNewAccess(_ user: String) -> @Sendable (LoopbackServer.Request) -> LoopbackServer.Reply {
         let taken = answers(user)
         return { request in
             request.header("Authorization") == "Bearer token-of-before" || request.header("Authorization")?.contains(".") == true
@@ -472,11 +494,11 @@ struct SyncQueueSignInTests {
     }
 
     /// An access as the server signs one for a user.
-    nonisolated private static func access(of id: String, name: String) -> String {
+    nonisolated static func access(of id: String, name: String) -> String {
         "head.\(PKCE.base64URL(Data(#"{"userId":"\#(id)","username":"\#(name)","type":"access"}"#.utf8))).sign"
     }
-    nonisolated private static let anna = "11111111-1111-4111-8111-111111111111"
-    nonisolated private static let ben = "22222222-2222-4222-8222-222222222222"
+    nonisolated static let anna = "11111111-1111-4111-8111-111111111111"
+    nonisolated static let ben = "22222222-2222-4222-8222-222222222222"
 
     /// The marks that went to `server`, in the order of their ids.
     private func marksSent(to server: LoopbackServer) -> [String] {
@@ -495,13 +517,14 @@ struct SyncQueueSignInTests {
 
     /// A device where somebody is signed in at `server`, with one stand
     /// waiting there.
-    private struct Device {
+    struct Device {
         let storage = SyncQueueSwitchTests.Storage()
         let queue: SyncQueue
         let auth: AuthViewModel
         let api = SyncQueueSwitchTests.API()
 
-        init(at server: LoopbackServer, user: String?, name: String? = nil, access: String = "token-of-before") {
+        init(at server: LoopbackServer, user: String?, name: String? = nil, access: String = "token-of-before",
+             saveAddress: @escaping (String) -> Bool = { KeychainStore.save($0, forKey: KeychainKey.serverURL) }) {
             let address = server.url().absoluteString
             KeychainStore.save(address, forKey: KeychainKey.serverURL)
             KeychainStore.save(access, forKey: KeychainKey.apiToken)
@@ -510,7 +533,7 @@ struct SyncQueueSignInTests {
             AppStorageKeys.set(name, for: AppStorageKeys.absSignedInName)
             storage.dict = ["a": SyncQueueSwitchTests.entry(address)]
             queue = SyncQueue(storage: storage, defaults: AppStorageKeys.store)
-            auth = AuthViewModel(syncQueue: queue)
+            auth = AuthViewModel(saveAddress: saveAddress, syncQueue: queue)
         }
 
         /// With a password for `name`, or with a token.
@@ -673,6 +696,49 @@ struct SyncQueueSignInTests {
         #expect(device.queue.sendableCount { _ in true } == waiting)
     }
 
+    /// Names one user for the access from before and another for every other.
+    nonisolated private static func answers(before: String, now user: String) -> @Sendable (LoopbackServer.Request) -> LoopbackServer.Reply {
+        let (former, taken) = (answers(before), answers(user))
+        return { request in request.header("Authorization") == "Bearer token-of-before" ? former(request) : taken(request) }
+    }
+
+    @Test("nobody noted and the stored access cannot be read at the sign-in: it is still somebody's, so its user is asked for; what waits goes to them and to nobody else",
+          .ownWidgetFiles, arguments: [false, true], [true, false])
+    func anUnreadableAccessIsSomebodys(damaged: Bool, same: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(before: Self.anna, now: same ? Self.anna : Self.ben))
+        defer { server.stop() }
+        let keychain = try #require(OwnStores.current).keychain
+        // It reads at the start of the app, not when the next one signs in,
+        // and again once the sign-in stores its address.
+        let unread = Mutex(false)
+        let device = Device(at: server, user: nil, saveAddress: { address in
+            unread.withLock { $0 = false }
+            return KeychainStore.save(address, forKey: KeychainKey.serverURL)
+        })
+        var calls = keychain.calls
+        let copy = calls.copy
+        calls.copy = { query in
+            let refuses = unread.withLock { $0 }
+            if refuses, (query as NSDictionary)[kSecAttrAccount as String] as? String == KeychainKey.apiToken {
+                return (errSecInteractionNotAllowed, nil)
+            }
+            return copy(query)
+        }
+        if damaged { keychain.spoil(KeychainKey.apiToken) } else { unread.withLock { $0 = true } }
+        let found: KeychainRead = damaged ? .undecodable : .unreadable
+        try await KeychainCalls.$own.withValue(calls) {
+            try #require(KeychainStore.read(forKey: KeychainKey.apiToken) == found, "the precondition: the access cannot be read")
+            try await device.signIn(at: server)
+        }
+        #expect(await device.sent() == (same ? ["a"] : []), "an access that cannot be read counts as none: the user's own stand waits for good, or another one's went")
+
+        server.reply(Self.answers(Self.anna))
+        try await device.signIn(at: server)
+        #expect(await device.sent() == (same ? [] : ["a"]), "nobody knows any more whose the stand is")
+    }
+
     @Test("a sign-in that noted nobody is noted while its access is held, asked once per run; an access that has ended is read for it",
           arguments: [false, true])
     func theUserIsNotedWhileTheAccessHolds(ended: Bool) async throws {
@@ -690,30 +756,47 @@ struct SyncQueueSignInTests {
         #expect(server.requests.count == before, "a run asks more than once")
     }
 
-    @Test("nobody can tell who was signed in before: nothing is forgotten, what waits stays and is counted, and the new marks go out", .ownWidgetFiles)
-    func whatNobodyCanPlaceStaysAndIsCounted() async throws {
+    @Test("nobody was ever noted and the access from before ended: the places are usable for the one who signs in, unless another person is noted there; nothing that waits goes out by itself, it stays and is counted",
+          .ownWidgetFiles, arguments: [false, true])
+    func whatNobodyNamedIsUsableAndNotSent(anotherIsNoted: Bool) async throws {
         let search = ABSSignInSwitchTests.Stand()
         defer { search.restore() }
         let server = try await LoopbackServer.start(Self.answersTheNewAccess(Self.anna))
         defer { server.stop() }
         let device = Device(at: server, user: nil)
+        if anotherIsNoted {
+            let address = server.url().absoluteString
+            device.queue.leftAccounts.note(.init(id: Self.ben), server: address, change: AppStorageKeys.absAccountChanges(at: address),
+                                           takesMarks: false, answered: true)
+            AppStorageKeys.noteABSAccountChange(at: address)
+            device.storage.dict["a"]?.queuedAt = Date().timeIntervalSince1970 * 1000 + 1
+        }
         let bookmarks = BookmarkQueue(store: AppStorageKeys.store)
         bookmarks.enqueue(.create(itemId: "li_waiting", time: 30, title: "of nobody known"))
         queueMarks("before")
+        let book = keepABook()
+        AppStorageKeys.heardLastItemIdValue = book
         WidgetSnapshot(itemId: "li_former", title: "Title", author: nil, fraction: 0.5, remainingText: nil, isPlaying: false).save()
 
         try await device.signIn(at: server)
-        #expect(await device.sent().isEmpty && device.storage.dict["a"] != nil)
+        #expect(await device.sent().isEmpty, "a row nobody can tell whose it is went out")
+        #expect(device.storage.dict["a"] != nil, "a row nobody can tell whose it is is gone")
+        #expect(ListeningStore.position(book) == (anotherIsNoted ? nil : 31), "a place nobody can tell whose it is")
+        #expect((AppStorageKeys.heardLastItemIdValue == book) == !anotherIsNoted)
         #expect(WidgetSnapshot.load() != nil, "a sign-in nobody can place counted as another user's")
         queueMarks("since")
         await pass(of: server)
-        #expect(marksSent(to: server) == ["/api/me/progress/show/since"])
+        #expect(marksSent(to: server) == ["/api/me/progress/show/since"], "a mark nobody can tell whose it is went out")
         let source = BookmarkQueueTests.HookProvider()
+        bookmarks.rejoin(changes: device.queue.leftAccounts.changes(.same))
         await bookmarks.flush(provider: source)
-        #expect(source.created.isEmpty)
+        #expect(source.created.isEmpty, "a bookmark nobody can tell whose it is went out")
         let left = device.queue.leftAccounts
         #expect(device.queue.sendableCount { _ in true } == 1 && left.waitingMarks() == 1, "something waits unseen")
         #expect(bookmarks.unplacedCount(changes: left.changes(.unknown), open: false) == 1, "a bookmark waits unseen")
+        // Heard on by the one signed in now.
+        await device.queue.enqueue(itemId: "a", currentTime: 70, duration: 100, isFinished: false, account: AccountStamp.now(.audiobookshelf))
+        #expect(await device.sent() == ["a"], "what was heard since is held back")
     }
 
     @Test("a bookmark made while nobody was noted goes out once the late answer names the same person")
@@ -736,8 +819,8 @@ struct SyncQueueSignInTests {
         #expect(source.created == [30])
     }
 
-    @Test("over another server and back: what a person nobody can name left goes to nobody else and is counted, the same person sends it",
-          arguments: [("", "", Self.ben, nil, false), ("", "", nil, nil, false), ("anna", "", nil, "anna", true), ("", Self.anna, Self.anna, nil, true)]
+    @Test("over another server and back: what a person nobody ever named left goes to whoever signs in there by name, where no other person is noted; while nobody has a name it waits and is counted",
+          arguments: [("", "", Self.ben, nil, true), ("", "", nil, nil, false), ("anna", "", nil, "anna", true), ("", Self.anna, Self.anna, nil, true)]
               as [(String, String, String?, String?, Bool)])
     func aDetourHandsNothingOn(noted: String, given: String, back: String?, typed: String?, same: Bool) async throws {
         let search = ABSSignInSwitchTests.Stand()
@@ -758,6 +841,862 @@ struct SyncQueueSignInTests {
         #expect(source.created == (same ? [30] : []), "a bookmark went to another person, or the own one waits for good")
         #expect(device.queue.sendableCount { _ in true } == (same ? 0 : 1), "a stand waits unseen")
         #expect(bookmarks.unplacedCount(changes: device.queue.leftAccounts.changes(.unknown), open: false) == (same ? 0 : 1), "a bookmark waits unseen")
+    }
+
+    /// A server whose clock runs ahead dates the stands of this device ahead
+    /// of the device's own clock.
+    @Test("a stand dated ahead of this device's clock is still of the user who queued it, also one stored before stands named their account",
+          arguments: [(true, true), (true, false), (false, true), (false, false)] as [(Bool, Bool)])
+    func aStandDatedAheadIsOfItsUser(namesItsAccount: Bool, same: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let first = try await LoopbackServer.start(Self.answers(same ? Self.anna : Self.ben))
+        let second = try await LoopbackServer.start(Self.answers(Self.ben))
+        defer { first.stop(); second.stop() }
+        let device = Device(at: first, user: Self.anna)
+        let ahead = Date().timeIntervalSince1970 * 1000 + 600_000
+        if namesItsAccount {
+            device.storage.dict = [:]
+            await device.queue.enqueue(itemId: "li_ahead", currentTime: 20, duration: 100, isFinished: false, atMs: ahead)
+        } else {
+            device.storage.dict = ["li_ahead": .init(currentTime: 20, duration: 100, isFinished: false, queuedAt: ahead,
+                                                     server: ABSServerScope.identity(of: first.url().absoluteString))]
+        }
+        try await device.signIn(at: second)
+        try await device.signIn(at: first)
+        #expect(await device.sent() == (same ? ["li_ahead"] : []), "a stand went to another user, or the own one waits for good")
+        #expect(device.storage.dict["li_ahead"] == nil)
+    }
+
+    // MARK: The positions kept on the device
+
+    /// A book kept at 31 and sent at 30 on this device, ten minutes ago.
+    private func keepABook() -> String {
+        let id = "li_\(UUID().uuidString)"
+        ListeningStore.record(id, position: 31, duration: 60, atMs: RestoreAsksFirstTests.ago(10))
+        ListeningStore.noteFlushed(id, position: 30, atMs: RestoreAsksFirstTests.ago(11), epoch: nil)
+        return id
+    }
+
+    @Test("another user at the same server begins a book at their own place and nothing of the kept one is written; the first user finds it again",
+          .needsAudio, .ownWidgetFiles)
+    func aKeptPositionIsOfItsUser() async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(Self.ben))
+        defer { server.stop() }
+        let file = try TickWorkTests().tone(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let device = Device(at: server, user: Self.anna)
+        let id = keepABook()
+        try await device.signIn(at: server)
+
+        let books = RestoreAsksFirstTests.Server(file: file.path, id: id, position: 45, minutesAgo: 600)
+        let model = PlayerViewModel(provider: books, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: try await books.fetchItemDetail(itemId: id))
+        #expect(model.currentTime == 45, "the book begins where the user before stopped")
+        await model.reconcileWithServer()
+        #expect(books.writes.isEmpty, "the place of the user before was written for the next one: \(books.writes)")
+        model.stop()
+        await model.stopRound?.value // may be nil: a silent player's stop asks nothing here
+        #expect(ListeningStore.position(id) == nil && ListeningStore.flushed(id) == nil, "a place of the user before is shown")
+
+        server.reply(Self.answers(Self.anna))
+        try await device.signIn(at: server)
+        #expect(ListeningStore.position(id) == 31, "the place of the first user is lost")
+        #expect(ListeningStore.flushed(id)?.first == 30)
+    }
+
+    /// The first start found nobody signed in and nobody noted; then somebody
+    /// signs in.
+    private func signInAfterNobody(at server: LoopbackServer) async throws -> Device {
+        let device = Device(at: server, user: nil)
+        KeychainStore.delete(forKey: KeychainKey.apiToken)
+        device.storage.dict = [:]
+        HeldStands(defaults: AppStorageKeys.store).reviewOld(waiting: device.queue)
+        try await device.signIn(at: server)
+        return device
+    }
+
+    /// Nothing plays: the title is really loaded, its engine is not needed.
+    @Test("a place nobody named begins the book for the one signed in now, and opening it writes nothing to the server or into the queue; what is heard on goes out",
+          .heldTrack, .ownWidgetFiles, arguments: [true, false])
+    func aPlaceOfNobodyIsNotSentByOpening(answered: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(Self.anna))
+        defer { server.stop() }
+        let id = keepABook()
+        let device = try await signInAfterNobody(at: server)
+        try #require(ListeningStore.position(id) == 31, "the precondition: the place is usable")
+
+        let books = RestoreAsksFirstTests.Server(file: try HeldTrack.address(), id: id, position: 12, minutesAgo: 600)
+        let model = PlayerViewModel(provider: books, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { if !model.isStopped { model.stop() } }
+        model.syncQueue = device.queue
+        if answered {
+            await model.load(item: try await books.fetchItemDetail(itemId: id))
+        } else {
+            books.offline = true
+            await model.load(item: books.kept, isOfflineFallback: true, detailIsKept: true)
+        }
+        model.player = nil
+        #expect(model.currentTime == 31, "the place is not usable")
+        // The timer runs on while nothing plays.
+        await model.syncProgress(.tick)
+        #expect(device.queue.pendingUpdate(itemId: id) == nil, "opening the book put the place of nobody known into the queue")
+        books.offline = false
+        await model.reconcileWithServer()
+        await model.syncProgress(.tick)
+        #expect(books.writes.isEmpty, "opening the book sent the place of nobody known: \(books.writes)")
+        #expect(device.queue.pendingUpdate(itemId: id) == nil)
+        #expect(model.currentTime == 31 && ListeningStore.position(id) == 31, "the place is gone from the device")
+
+        // Heard on.
+        model.eventSinceLoad = true
+        model.isPlaying = true
+        model.currentTime = 37
+        await model.syncProgress(.tick)
+        #expect(books.writes == [37], "what was heard since is held back: \(books.writes)")
+        model.stop()
+        await model.stopRound?.value // may be nil: the stop above set it
+        // Opened again: from here on it is the listener's own place.
+        #expect((ListeningStore.position(id) ?? 0) >= 37)
+    }
+
+    @Test("the silent restore at a start opens the last title at the place of nobody known and sends nothing", .ownWidgetFiles)
+    func theRestoreSendsNoPlaceOfNobody() async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(Self.anna))
+        defer { server.stop() }
+        let host = try TitleHost()
+        defer { host.remove() }
+        let id = keepABook()
+        AppStorageKeys.lastPlayedItemIdValue = id
+        _ = try await signInAfterNobody(at: server)
+        try #require(AppStorageKeys.lastPlayedItemIdValue == id, "the precondition: the last title is usable")
+        let coordinator = host.coordinator()
+        coordinator._testStandbyAnswer = { TitleHost.item($0) }
+        await Reachability.$assumed.withValue(true) { await coordinator.restoreLastSession(from: []) }
+        let model = try #require(coordinator.viewModel, "the restore opened nothing")
+        #expect(model.currentTime == 31, "the last title begins elsewhere")
+        await model.syncProgress(.tick)
+        #expect(host.written.isEmpty, "the restore sent the place of nobody known: \(host.written)")
+        #expect(SyncQueue.shared.pendingUpdate(itemId: id) == nil)
+        model.stop()
+        await model.stopRound?.value // may be nil: a silent player's stop asks nothing here
+    }
+
+    /// The access names the id, `api/me` does not answer.
+    @Test("an id only the access named at the first sign-in ever is not taken for the server's at the next start, and the server is asked", .ownWidgetFiles)
+    func aFirstSignInNamedByTheAccess() async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(""))
+        defer { server.stop() }
+        let queue = Device(at: server, user: nil).queue
+        KeychainStore.delete(forKey: KeychainKey.apiToken)
+        KeychainStore.delete(forKey: KeychainKey.serverURL)
+        AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInServer)
+        let auth = AuthViewModel(syncQueue: queue)
+        auth.serverURLString = server.url().absoluteString
+        auth.loginMode = .token
+        auth.apiToken = Self.access(of: Self.anna, name: "anna")
+        await auth.connect()
+        try #require(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == Self.anna,
+                     "the precondition: the access names the id: \(auth.errorMessage ?? "-")")
+        // The next start.
+        HeldStands(defaults: AppStorageKeys.store).reviewOld(waiting: queue)
+        #expect(AppStorageKeys.string(AppStorageKeys.absUserByServer) != Self.anna, "an id read out of the access counts as named by the server")
+        server.reply(Self.answers(Self.anna))
+        await AuthViewModel(syncQueue: queue).learnUser()
+        #expect(AppStorageKeys.string(AppStorageKeys.absUserByServer) == Self.anna, "the server is not asked for the id")
+    }
+
+    @Test("while nobody knows who signed in no kept position begins a book; it returns for the same user and waits for them past another",
+          .ownWidgetFiles, arguments: [true, false])
+    func anOpenQuestionHoldsTheKeptPositions(same: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(""))
+        defer { server.stop() }
+        let device = Device(at: server, user: Self.anna)
+        let id = keepABook()
+        try await device.signIn(at: server)
+        #expect(ListeningStore.position(id) == nil, "a kept position begins a book of nobody known")
+        // Heard since by whoever signed in.
+        let since = "li_\(UUID().uuidString)"
+        ListeningStore.record(since, position: 7, duration: 60, atMs: RestoreAsksFirstTests.ago(0))
+
+        server.reply(Self.answers(same ? Self.anna : Self.ben))
+        await device.auth.learnUser()
+        #expect(ListeningStore.position(id) == (same ? 31 : nil))
+        #expect(ListeningStore.position(since) == 7, "what was heard since the sign-in is gone")
+        guard !same else { return }
+        server.reply(Self.answers(Self.anna))
+        try await device.signIn(at: server)
+        #expect(ListeningStore.position(id) == 31, "the place of the first user is lost")
+        #expect(ListeningStore.position(since) == nil, "the place of the second user is shown to the first")
+    }
+
+    @Test("a title that plays on while nobody knows who signed in stays the first user's, also what they heard since", .needsAudio, .ownWidgetFiles)
+    func aTitleThatPlaysOnIsOfItsUser() async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(""))
+        defer { server.stop() }
+        let file = try TickWorkTests().tone(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let device = Device(at: server, user: Self.anna)
+        let id = keepABook()
+        let books = RestoreAsksFirstTests.Server(file: file.path, id: id, position: 5, minutesAgo: 600)
+        let model = PlayerViewModel(provider: books, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: try await books.fetchItemDetail(itemId: id))
+        AppSession.shared.playerCoordinator._testAdopt(model)
+        defer { AppSession.shared.playerCoordinator.endPlayback(ownedBy: { $0 == id }, replaced: true) }
+
+        try await device.signIn(at: server)
+        // The clock of the player goes on writing.
+        ListeningStore.record(id, position: 40, duration: 60, atMs: Date().timeIntervalSince1970 * 1000)
+        server.reply(Self.answers(Self.ben))
+        await device.auth.learnUser()
+        #expect(ListeningStore.position(id) == nil, "the place of the first user is shown to the second")
+        server.reply(Self.answers(Self.anna))
+        try await device.signIn(at: server)
+        #expect(ListeningStore.position(id) == 40, "what the first user heard since is lost")
+    }
+
+    /// The second address may be the same server under another name: its
+    /// books then carry the same ids.
+    @Test("a person at another address begins no book at the place of the one before and is told none of their titles, also while nobody knows who that is; back at the first only their user finds them",
+          .ownWidgetFiles, arguments: [true, false], [Self.ben, ""])
+    func aDetourHoldsTheKeptPositions(same: Bool, there user: String) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let first = try await LoopbackServer.start(Self.answers(same ? Self.anna : Self.ben))
+        let second = try await LoopbackServer.start(Self.answers(user))
+        defer { first.stop(); second.stop() }
+        let device = Device(at: first, user: Self.anna)
+        let id = keepABook()
+        AppStorageKeys.heardLastItemIdValue = id
+        try await device.signIn(at: second)
+        #expect(ListeningStore.position(id) == nil && ListeningStore.flushed(id) == nil,
+                "the book of the next person begins where the one before stopped")
+        #expect(AppStorageKeys.heardLastItemIdValue == nil, "the next person is told what the one before heard last")
+        // Heard there, one of them the same book.
+        let there = "li_\(UUID().uuidString)"
+        for heard in [id, there] { ListeningStore.record(heard, position: 9, duration: 60, atMs: Date().timeIntervalSince1970 * 1000 + 1) }
+        try await device.signIn(at: first)
+        // Known by name at both addresses, the second user took their own along.
+        let own: Double? = !same && user == Self.ben ? 9 : nil
+        #expect(ListeningStore.position(id) == (same ? 31 : own), "the place of the first user is lost, or shown to the second")
+        #expect(ListeningStore.position(there) == own, "a place of somebody at the other address is shown at the first one")
+        guard !same else { return }
+        first.reply(Self.answers(Self.anna))
+        try await device.signIn(at: first)
+        #expect(ListeningStore.position(id) == 31, "the place of the first user is lost")
+    }
+
+    @Test("titles without this server keep their positions at a change of its user", .ownWidgetFiles)
+    func otherSourcesKeepTheirPositions() async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(Self.ben))
+        defer { server.stop() }
+        let device = Device(at: server, user: Self.anna)
+        let others = ["rss:episode", "local:book", "sub:album:7", "jf:book:7"]
+        for id in others { ListeningStore.record(id, position: 12, duration: 60, atMs: RestoreAsksFirstTests.ago(10)) }
+        try await device.signIn(at: server)
+        #expect(others.filter { ListeningStore.backup($0) == nil }.isEmpty)
+    }
+
+    @Test("an episode of the server is of its user like a book: the next one does not begin at its place, the first finds it again", .ownWidgetFiles)
+    func anEpisodeOfTheServerIsOfItsUser() async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(Self.ben))
+        defer { server.stop() }
+        let device = Device(at: server, user: Self.anna)
+        let id = "abspod:show-\(UUID().uuidString):one"
+        ListeningStore.record(id, position: 12, duration: 60, atMs: RestoreAsksFirstTests.ago(10))
+        try await device.signIn(at: server)
+        #expect(ListeningStore.position(id) == nil, "the episode begins where the user before stopped")
+        server.reply(Self.answers(Self.anna))
+        try await device.signIn(at: server)
+        #expect(ListeningStore.position(id) == 12, "the place of the first user is lost")
+    }
+
+    @Test("the pot of the devices does not bring back the place of an episode held for another user, nor lose it; a later one comes in",
+          arguments: [true, false])
+    func thePotBringsNoHeldPlace(whole: Bool) {
+        AppStorageKeys.set("https://abs.example", for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set(Self.anna, for: AppStorageKeys.absSignedInUser)
+        let id = "abspod:show-\(UUID().uuidString):one"
+        ListeningStore.record(id, position: 12, duration: 60, atMs: RestoreAsksFirstTests.ago(10))
+        let pot = StandCarrierTests.RecordingCarrier()
+        pot.held = [id: ListeningStore.backup(id) ?? []]
+        HeldStands(defaults: AppStorageKeys.store)
+            .take(from: .init(service: .audiobookshelf, server: "https://abs.example", user: Self.anna, change: 0), playing: nil)
+        AppStorageKeys.set(Self.ben, for: AppStorageKeys.absSignedInUser)
+        let sync = PodcastCloudSync(carrier: pot, defaults: AppStorageKeys.store, standsMarked: { _ in false })
+        func pass() { if whole { sync.reconcile() } else { sync.reconcile(changedId: id) } }
+        pass()
+        #expect(ListeningStore.position(id) == nil, "the pot brought the place of the user before back")
+        #expect(pot.held[id]?.first == 12, "the place left the pot, and every other device with it")
+        ListeningStore.record(id, position: 3, duration: 60, atMs: RestoreAsksFirstTests.ago(5))
+        pot.held[id] = [40, RestoreAsksFirstTests.ago(1), 60]
+        pass()
+        #expect(ListeningStore.position(id) == 40, "a place made since on another device does not come in")
+    }
+
+    /// Another person at `server` as an update can find them noted: their
+    /// sign-in was marked, and the app ended before it was through.
+    static func noteAChange(at server: String) {
+        AppStorageKeys.store.set([ABSServerScope.identity(of: server): ["switched": true]], forKey: AppStorageKeys.syncQueueHeldServers)
+    }
+
+    @Test("after a change of person a row of the queue that never reads does not put the look at the old places off; what is heard since the first start is not old")
+    func anUnreadRowDoesNotPutTheReviewOff() async {
+        let server = "https://abs.example"
+        AppStorageKeys.set(server, for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set(Self.anna, for: AppStorageKeys.absSignedInUser)
+        Self.noteAChange(at: server)
+        let (id, late, since) = (keepABook(), "li_\(UUID().uuidString)", "li_\(UUID().uuidString)")
+        let storage = SyncQueueSwitchTests.Storage()
+        storage.startIncomplete = true
+        let queue = SyncQueue(storage: storage, defaults: AppStorageKeys.store)
+        let held = HeldStands(defaults: AppStorageKeys.store)
+        held.reviewOld(waiting: queue)
+        ListeningStore.record(since, position: 5, duration: 60, atMs: Date().timeIntervalSince1970 * 1000 + 1000)
+        // The row reads at a later start.
+        storage.startIncomplete = false
+        storage.dict[late] = .init(currentTime: 31, duration: 60, isFinished: false, queuedAt: RestoreAsksFirstTests.ago(10), server: server)
+        held.reviewOld(waiting: queue)
+        held.judgeOld(where: { _ in true }) { _ in nil }
+        #expect(ListeningStore.position(id) == nil, "the old place was never looked at")
+        #expect(!queue.hasPendingUpdate(itemId: late), "a row read late goes out without a proof")
+        #expect(ListeningStore.position(since) == 5, "what was heard since the first start counts as old")
+        held.reviewOld(waiting: queue)
+        #expect(!queue.hasPendingUpdate(itemId: late), "the next start takes the verdict back")
+    }
+
+    /// A table that reads once it is told to.
+    final class LateTable: Sendable { let reads = Mutex(false) }
+
+    @Test("positions that did not read at the sign-in leave with their user once they read, what was heard since stays; is that user back by then, they stay",
+          arguments: [false, true])
+    func aTableThatReadsLate(isBack: Bool) {
+        let (defaults, table) = (AppStorageKeys.store, LateTable())
+        AppStorageKeys.set("https://abs.example", for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set(Self.ben, for: AppStorageKeys.absSignedInUser)
+        defaults.set(true, forKey: ListeningStore.movedKey)
+        let (id, since) = ("li_\(UUID().uuidString)", "li_\(UUID().uuidString)")
+        let row: [Double] = [31, RestoreAsksFirstTests.ago(10), 60]
+        ListeningStore.installTable(for: defaults) {
+            guard table.reads.withLock({ $0 }) else { throw URLError(.cannotOpenFile) }
+            return ListeningStore.Stock(backups: [id: row])
+        }
+        HeldStands(defaults: defaults).take(from: .init(service: .audiobookshelf, server: "https://abs.example", user: Self.anna, change: 0), playing: nil)
+        ListeningStore.record(since, position: 5, duration: 60, atMs: Date().timeIntervalSince1970 * 1000 + 1000)
+        if isBack {
+            AppStorageKeys.set(Self.anna, for: AppStorageKeys.absSignedInUser)
+            HeldStands(defaults: defaults).settle()
+        }
+        table.reads.withLock { $0 = true }
+        #expect(ListeningStore.readAgainAfterFailure(in: defaults))
+        #expect(ListeningStore.position(id) == (isBack ? 31 : nil), "a place is there for the next user, or gone for its own")
+        #expect(ListeningStore.position(since) == 5)
+        AppStorageKeys.set(Self.anna, for: AppStorageKeys.absSignedInUser)
+        HeldStands(defaults: defaults).settle()
+        #expect(ListeningStore.position(id) == 31, "the place of the first user is lost")
+    }
+
+    @Test("a title that plays on through a sign-in nobody can place stays its user's, also when the table reads only later")
+    func aTitlePlaysOnWhileTheTableDoesNotRead() {
+        let (defaults, table, server) = (AppStorageKeys.store, LateTable(), "https://abs.example")
+        AppStorageKeys.set(server, for: AppStorageKeys.absSignedInServer)
+        defaults.set(true, forKey: ListeningStore.movedKey)
+        let id = "li_\(UUID().uuidString)"
+        let row: [Double] = [31, RestoreAsksFirstTests.ago(10), 60]
+        ListeningStore.installTable(for: defaults) {
+            guard table.reads.withLock({ $0 }) else { throw URLError(.cannotOpenFile) }
+            return ListeningStore.Stock(backups: [id: row])
+        }
+        AppStorageKeys.set(id, for: AppStorageKeys.lastPlayedItemId)
+        let held = HeldStands(defaults: defaults)
+        held.take(from: .init(service: .audiobookshelf, server: server, user: Self.anna, change: 0), playing: id)
+        AppStorageKeys.noteABSAccountChange(at: server)
+        AppStorageKeys.set(true, for: AppStorageKeys.absUserUnanswered)
+        table.reads.withLock { $0 = true }
+        #expect(ListeningStore.readAgainAfterFailure(in: defaults))
+        // The player goes on, then the server names another user.
+        ListeningStore.record(id, position: 44, duration: 60, atMs: Date().timeIntervalSince1970 * 1000 + 1000)
+        AppStorageKeys.set(nil, for: AppStorageKeys.absUserUnanswered)
+        AppStorageKeys.set(Self.ben, for: AppStorageKeys.absSignedInUser)
+        held.settleLastTitles()
+        held.settle()
+        #expect(ListeningStore.position(id) == nil, "what the first user heard since is the next one's")
+        #expect(AppStorageKeys.string(AppStorageKeys.lastPlayedItemId) == nil, "their title waits for the next one")
+        AppStorageKeys.set(Self.anna, for: AppStorageKeys.absSignedInUser)
+        held.settleLastTitles()
+        held.settle()
+        #expect(ListeningStore.position(id) == 44 && AppStorageKeys.string(AppStorageKeys.lastPlayedItemId) == id, "they are lost for their user")
+    }
+
+    @Test("a write of the queue that lands after the account was replaced notes no sent position", .timeLimit(.minutes(1)))
+    func aLateWriteOfTheQueueNotesNothing() async {
+        let storage = SyncQueueSwitchTests.Storage()
+        let queue = SyncQueue(storage: storage, defaults: AppStorageKeys.store)
+        let id = "li_\(UUID().uuidString)"
+        await queue.enqueue(itemId: id, currentTime: 20, duration: 60, isFinished: false)
+        let books = HaltStandTests.Server(file: "", position: 5)
+        books.holdsNextWrite = true
+        let pass = Task { await queue.flush { _ in ProgressTarget(key: "main", client: books) } }
+        await books.untilHolding()
+        MusicAccountSwitch.noteAudiobookshelfSwitch()
+        books.release()
+        await pass.value
+        #expect(books.position == 20, "the precondition: the write landed")
+        #expect(ListeningStore.flushed(id) == nil, "the sent place of the user before begins the next one's book")
+    }
+
+    // MARK: Nothing is deleted at a change
+
+    @Test("what waits of a user who left waits for them: another user neither sends nor sees it, a stand and a mark go out once they are back",
+          .ownWidgetFiles)
+    func whatWaitsWaitsForItsUser() async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(Self.ben))
+        defer { server.stop() }
+        let device = Device(at: server, user: Self.anna)
+        queueMarks("before")
+        try await device.signIn(at: server)
+        #expect(await device.sent().isEmpty)
+        await pass(of: server)
+        #expect(marksSent(to: server).isEmpty)
+        #expect(device.queue.allPending().isEmpty && device.queue.pendingUpdate(itemId: "a") == nil, "the next user sees it")
+
+        server.reply(Self.answers(Self.anna))
+        try await device.signIn(at: server)
+        #expect(await device.sent() == ["a"], "a stand was deleted at the change")
+        await pass(of: server)
+        #expect(marksSent(to: server) == ["/api/me/progress/show/before"], "a mark was deleted at the change")
+    }
+
+    @Test("two users with a stand of the same book: neither takes the place of the other's", .ownWidgetFiles)
+    func twoStandsOfOneBook() async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(""))
+        defer { server.stop() }
+        let device = Device(at: server, user: Self.anna)
+        try await device.signIn(at: server)
+        #expect(device.queue.pendingUpdate(itemId: "a") == nil, "the place of the one before begins the book of nobody known")
+        await device.queue.enqueue(itemId: "a", currentTime: 70, duration: 100, isFinished: false)
+        #expect(device.queue.pendingUpdate(itemId: "a")?.currentTime == 70)
+        server.reply(Self.answers(Self.ben))
+        await device.auth.learnUser()
+        #expect(await device.sent() == ["a"], "the stand of the second user does not go out")
+        server.reply(Self.answers(Self.anna))
+        try await device.signIn(at: server)
+        #expect(await device.sent() == ["a"], "the stand of the first user is lost")
+    }
+
+    /// A server that knows one book at one place.
+    final class Knowing: ProgressSyncAPI {
+        let answer: [String: BookProgress]
+        var written: [String] = []
+        init(_ id: String, at place: Double?) {
+            answer = place.map { [id: BookProgress(fraction: 0, isFinished: false, lastUpdate: RestoreAsksFirstTests.ago(11), currentTime: $0)] } ?? [:]
+        }
+        /// Every one of `ids` at `place`, as old as the one above.
+        init(_ ids: [String], at place: Double) {
+            answer = Dictionary(uniqueKeysWithValues: ids.map {
+                ($0, BookProgress(fraction: 0, isFinished: false, lastUpdate: RestoreAsksFirstTests.ago(11), currentTime: place))
+            })
+        }
+        func fetchAllProgress() async throws -> [String: BookProgress] { answer }
+        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws { written.append(itemId) }
+    }
+
+    // MARK: The same user under a new address
+
+    @Test("only the ids Audiobookshelf makes by chance tell one user from every other; everything else says nothing",
+          arguments: [(Self.anna, true), ("9F1C2D3E-4B5A-4C6D-8E7F-0123456789AB", true), ("usr_a1b2c3d4e5f6g7h8i9", true),
+                      ("root", false), ("", false), ("anna", false), ("1", false), ("usr_", false), ("usr_anna", false), ("usr_a1b2c3d4-5f6g7h8i9", false),
+                      ("00000000-0000-0000-0000-000000000000", false), ("11111111-1111-1111-8111-111111111111", false),
+                      ("11111111-1111-4111-7111-111111111111", false), ("11111111-1111-4111-8111-11111111111g", false),
+                      (Self.anna + "\n", false)] as [(String, Bool)])
+    func theIdsMadeByChance(id: String, random: Bool) {
+        #expect(ServerAddressSwitch.isRandomId(id) == random)
+    }
+
+    /// `updated`: a build before noted the id, which it only took from the
+    /// server's answer, and the old address never answers again.
+    /// `onlyByTheAccess`: this build read the id out of the access.
+    /// `staleNote`: the note of a build before names another one than the
+    /// access that is stored.
+    enum NewAddress: CaseIterable { case sameUser, anotherUser, root, updated, onlyByTheAccess, staleNote, unanswered }
+
+    @Test("under a new address what waits goes on with the user whom both servers name by one id made by chance, and with nobody else",
+          .ownWidgetFiles, arguments: NewAddress.allCases)
+    func aNewAddressOfTheSameUser(_ way: NewAddress) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let user = way == .root ? "root" : Self.anna
+        let first = try await LoopbackServer.start(Self.answers(user))
+        let second = try await LoopbackServer.start(Self.answers(way == .anotherUser ? Self.ben : way == .unanswered ? "" : user))
+        defer { first.stop(); second.stop() }
+        let access: String = switch way {
+        case .staleNote: Self.access(of: Self.ben, name: "ben")
+        case .onlyByTheAccess: Self.access(of: user, name: "anna")
+        default: "token-of-before"
+        }
+        let device = Device(at: first, user: way == .onlyByTheAccess ? nil : user, access: access)
+        switch way {
+        case .updated, .staleNote: HeldStands(defaults: AppStorageKeys.store).reviewOld(waiting: device.queue)
+        case .onlyByTheAccess:
+            first.reply(Self.answersTheNewAccess(user))
+            await device.auth.learnUser()
+            try #require(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == user, "the precondition: the access names the id")
+            // The next start is no first one.
+            HeldStands(defaults: AppStorageKeys.store).reviewOld(waiting: device.queue)
+        default: try await device.signIn(at: first)
+        }
+        let former = try #require(AccountStamp.now(.audiobookshelf))
+        let marks = BookmarkQueue(store: AppStorageKeys.store)
+        marks.enqueue(.create(itemId: "li_waiting", time: 30, title: "waits"))
+        queueMarks("one")
+        #expect(HeldStands(defaults: AppStorageKeys.store).lay(.init(backups: ["li_held": [7, RestoreAsksFirstTests.ago(10), 60]]), for: former))
+        HeldStands(defaults: AppStorageKeys.store).keepLastTitles(waiting: "li_held", heardLast: nil, for: former)
+
+        try await device.signIn(at: second)
+        // A write of the address before that ends only now.
+        await device.queue.enqueue(itemId: "li_late", currentTime: 5, duration: 100, isFinished: false, account: former)
+        let goesOn = way == .sameUser || way == .updated
+        #expect(await device.sent().sorted() == (goesOn ? ["a", "li_late"] : []))
+        #expect(goesOn || device.storage.dict["a"] != nil, "what waits for the address before is gone")
+        let source = BookmarkQueueTests.HookProvider()
+        await marks.flush(provider: source)
+        #expect(source.created == (goesOn ? [30] : []))
+        await pass(of: second)
+        #expect(marksSent(to: second) == (goesOn ? ["/api/me/progress/show/one"] : []))
+        #expect(ListeningStore.position("li_held") == (goesOn ? 7 : nil))
+        #expect((AppStorageKeys.string(AppStorageKeys.lastPlayedItemId) == "li_held") == goesOn, "the title that waited does not go along with its places")
+        #expect(!second.requests.contains { $0.header("Authorization") == "Bearer token-of-before" }, "the access went along")
+        #expect(KeychainStore.read(forKey: KeychainKey.apiToken) == .value("token-new"))
+    }
+
+    /// What a pass sent leaves only the place noted as sent.
+    @Test("the same user under a new address opens a book without a network where they stopped, also where the last place was sent; it does not count as sent there",
+          .ownWidgetFiles, arguments: [false, true])
+    func aSentPlaceGoesAlong(isKeptToo: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let first = try await LoopbackServer.start(Self.answers(Self.anna))
+        let second = try await LoopbackServer.start(Self.answers(Self.anna))
+        defer { first.stop(); second.stop() }
+        let device = Device(at: first, user: Self.anna)
+        HeldStands(defaults: AppStorageKeys.store).reviewOld(waiting: device.queue)
+        let (id, sentAt) = ("li_\(UUID().uuidString)", RestoreAsksFirstTests.ago(10))
+        ListeningStore.noteFlushed(id, position: 40, atMs: sentAt, epoch: nil)
+        if isKeptToo { ListeningStore.record(id, position: 45, duration: 60, atMs: RestoreAsksFirstTests.ago(5)) }
+        try await device.signIn(at: second)
+        second.stop()
+        #expect(ListeningStore.position(id) == (isKeptToo ? 45 : 40), "a downloaded book begins elsewhere")
+        #expect(ListeningStore.flushed(id) == nil, "what the first address took counts as sent at the second")
+        #expect(isKeptToo || ListeningStore.backup(id)?.dropFirst().first == sentAt, "the place looks younger than it is")
+    }
+
+    @Test("a second server from a backup of the first: nothing older goes over something younger there, what is younger here goes",
+          .ownWidgetFiles)
+    func aSecondServerFromABackup() async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        func progress(_ episode: String, _ minutes: Double) -> String {
+            #"{"libraryItemId":"show","episodeId":"\#(episode)","currentTime":5,"progress":0.1,"isFinished":false,"lastUpdate":\#(Int(RestoreAsksFirstTests.ago(minutes)))}"#
+        }
+        let places = [progress("one", 1), progress("two", 20), progress("then", 20)].joined(separator: ",")
+        let known = #"{"id":"\#(Self.anna)","mediaProgress":[\#(places)]}"#
+        let answer = Self.answers(Self.anna)
+        let first = try await LoopbackServer.start(answer)
+        let second = try await LoopbackServer.start { request in
+            request.path == "/api/me" ? .answer(.json(known)) : answer(request)
+        }
+        defer { first.stop(); second.stop() }
+        let device = Device(at: first, user: Self.anna)
+        try await device.signIn(at: first)
+        let former = ABSServerScope.identity(of: first.url().absoluteString)
+        func waiting(_ minutes: Double, finished: Bool = false) -> SyncQueue.PendingUpdate {
+            .init(currentTime: 50, duration: 60, isFinished: finished, queuedAt: RestoreAsksFirstTests.ago(minutes), server: former)
+        }
+        device.storage.dict = ["old": waiting(30), "old-finished": waiting(30, finished: true), "young": waiting(5)]
+        let book = keepABook()
+        // Marked ten minutes ago: between the two places the second server holds.
+        for episode in ["one", "two"] {
+            ListeningStore.record("abspod:show:\(episode)", position: 600, duration: 600, atMs: RestoreAsksFirstTests.ago(10))
+        }
+        queueMarks("one", "two")
+
+        try await device.signIn(at: second)
+        #expect(ListeningStore.position(book) == 31)
+        #expect(ListeningStore.flushed(book) == nil, "what the first server took counts as this device's own at the second")
+        let api = Knowing(["old", "old-finished", "young"], at: 12)
+        await device.queue.flush { _ in ProgressTarget(key: "main", client: api) }
+        #expect(api.written == ["young"], "an older stand goes over a younger one")
+        #expect(device.storage.dict.isEmpty, "the younger place there does not win")
+        await pass(of: second)
+        #expect(marksSent(to: second) == ["/api/me/progress/show/two"], "an older mark goes over a younger place")
+        #expect(AppStorageKeys.dictionary(AppStorageKeys.absPendingPlayedWrites)?.isEmpty != false)
+        // Made after the move: no place is kept under the server's id, as for an episode of a feed.
+        queueMarks("then")
+        await pass(of: second)
+        #expect(marksSent(to: second) == ["then", "two"].map { "/api/me/progress/show/\($0)" }, "a mark made since gives way to an older place")
+    }
+
+    @Test("after a change of person an old unsent place is of nobody once somebody else signs in: the one before does not get it back unproven")
+    func anOldUnsentPlaceEndsWithTheSignIn() {
+        AppStorageKeys.set("https://abs.example", for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set(Self.anna, for: AppStorageKeys.absSignedInUser)
+        Self.noteAChange(at: "https://abs.example")
+        let id = keepABook()
+        let held = HeldStands(defaults: AppStorageKeys.store)
+        held.reviewOld(waiting: SyncQueue(storage: SyncQueueSwitchTests.Storage(), defaults: AppStorageKeys.store))
+        held.take(from: .init(service: .audiobookshelf, server: "https://abs.example", user: Self.anna, change: 0), playing: nil)
+        #expect(ListeningStore.position(id) == nil)
+        held.settle()
+        #expect(ListeningStore.position(id) == nil, "a place without a proof came back as this person's")
+    }
+
+    @Test("after a change of person a book that began at an old place without a network goes to the server's place once it answers, and the old one is not written",
+          .needsAudio)
+    func anOfflineStartAtAnOldPlace() async throws {
+        AppStorageKeys.set("https://abs.example", for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set(Self.anna, for: AppStorageKeys.absSignedInUser)
+        Self.noteAChange(at: "https://abs.example")
+        let file = try TickWorkTests().tone(seconds: 60)
+        defer { try? FileManager.default.removeItem(at: file) }
+        let id = keepABook()
+        HeldStands(defaults: AppStorageKeys.store)
+            .reviewOld(waiting: SyncQueue(storage: SyncQueueSwitchTests.Storage(), defaults: AppStorageKeys.store))
+        let books = RestoreAsksFirstTests.Server(file: file.path, id: id, position: 12, minutesAgo: 600)
+        books.offline = true
+        let model = PlayerViewModel(provider: books, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: books.kept, isOfflineFallback: true, detailIsKept: true)
+        #expect(model.currentTime == 31, "without a network the old place is not usable")
+        books.offline = false
+        await model.reconcileWithServer()
+        #expect(model.currentTime == 12, "an old place without a proof goes over the server's")
+        #expect(!books.writes.contains { $0 > 20 }, "the old place was written: \(books.writes)")
+        model.stop()
+        await model.stopRound?.value // may be nil: a silent player's stop asks nothing here
+    }
+
+    @Test("Fence: the first start names what an older build left, bookmarks too, and every answer of the server judges the old places", .needsTheSources)
+    func theOldPlacesAreAsked() throws {
+        #expect(try FetchAnswerTests.squeezedSource("Sources/MaerApp.swift")
+            .contains("reviewOld(waiting: SyncQueue.shared) BookmarkQueue.shared.nameOwn()"))
+        for file in ["Networking/SyncQueue", "ViewModels/PlayerCoordinator", "ViewModels/PlayerViewModel+Sync", "ViewModels/LibraryViewModel"] {
+            #expect(try FetchAnswerTests.squeezedSource("Sources/\(file).swift").contains(".judgeOld("), "\(file)")
+        }
+    }
+
+    // MARK: The title heard last
+
+    @Test("the title heard last at a server is of its user: the next one is told their own or none, the first finds it again", .ownWidgetFiles)
+    func theTitleHeardLastIsOfItsUser() async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(Self.ben))
+        defer { server.stop() }
+        let device = Device(at: server, user: Self.anna)
+        let (ofAnna, ofBen) = (keepABook(), "li_\(UUID().uuidString)")
+        AppStorageKeys.heardLastItemIdValue = ofAnna
+        try await device.signIn(at: server)
+        #expect(AppStorageKeys.heardLastItemIdValue == nil, "the next user is told what the one before heard last")
+
+        AppStorageKeys.heardLastItemIdValue = ofBen
+        server.reply(Self.answers(Self.anna))
+        try await device.signIn(at: server)
+        #expect(AppStorageKeys.heardLastItemIdValue == ofAnna, "the title of the first user is lost")
+        server.reply(Self.answers(Self.ben))
+        try await device.signIn(at: server)
+        #expect(AppStorageKeys.heardLastItemIdValue == ofBen, "the title of the second user is lost")
+
+        // What belongs to no server is the device's, and the later one stays.
+        let feed = "rss:\(UUID().uuidString)"
+        AppStorageKeys.heardLastItemIdValue = feed
+        server.reply(Self.answers(Self.anna))
+        try await device.signIn(at: server)
+        #expect(AppStorageKeys.heardLastItemIdValue == feed, "an episode of a feed left with a user of the server")
+    }
+
+    @Test("while nobody knows who signed in the title heard last is not named; it returns for the same user and waits for them past another",
+          .ownWidgetFiles, arguments: [true, false])
+    func anOpenQuestionHoldsTheTitleHeardLast(same: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(""))
+        defer { server.stop() }
+        let device = Device(at: server, user: Self.anna)
+        let id = keepABook()
+        AppStorageKeys.heardLastItemIdValue = id
+        try await device.signIn(at: server)
+        #expect(AppStorageKeys.heardLastItemIdValue == nil, "a title is named to nobody known")
+        server.reply(Self.answers(same ? Self.anna : Self.ben))
+        await device.auth.learnUser()
+        #expect(AppStorageKeys.heardLastItemIdValue == (same ? id : nil))
+        guard !same else { return }
+        server.reply(Self.answers(Self.anna))
+        try await device.signIn(at: server)
+        #expect(AppStorageKeys.heardLastItemIdValue == id, "the title of the first user is lost")
+    }
+
+    @Test("a title that played on past the sign-in and was heard to its end is the first user's", .ownWidgetFiles)
+    func aTitleHeardToItsEndPastTheSignIn() async {
+        let server = "https://abs-\(UUID().uuidString.lowercased()).example"
+        AppStorageKeys.set(server, for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set(Self.anna, for: AppStorageKeys.absSignedInUser)
+        let id = keepABook()
+        HeldStands(defaults: AppStorageKeys.store).take(from: .init(service: .audiobookshelf, server: server, user: Self.anna, change: 0), playing: id)
+        AppStorageKeys.set(Self.ben, for: AppStorageKeys.absSignedInUser)
+        AppStorageKeys.heardLastItemIdValue = id
+        AppSession.shared.notifySourcesChanged()
+        await eventually("the title leaves the next user") { AppStorageKeys.heardLastItemIdValue == nil }
+        AppStorageKeys.set(Self.anna, for: AppStorageKeys.absSignedInUser)
+        AppSession.shared.notifySourcesChanged()
+        await eventually("the first user finds the title again") { AppStorageKeys.heardLastItemIdValue == id }
+    }
+
+    @Test("the title heard last at a music server is of its user: the next one is not told it, the first finds it again",
+          .ownWidgetFiles, .timeLimit(.minutes(1)), arguments: ["subsonic", "jellyfin"])
+    func theTitleHeardLastAtAMusicServer(kind: String) async {
+        let url = "https://\(kind)-\(UUID().uuidString.lowercased()).example"
+        let id = (kind == "subsonic" ? "sub:album:" : "jf:book:") + UUID().uuidString
+        func signIn(_ user: String) {
+            if kind == "subsonic" {
+                SubsonicProvider.forgetAccessOnSwitch(to: url, user: user)
+                AppStorageKeys.set(url, for: AppStorageKeys.subsonicServerURL)
+                AppStorageKeys.set(user, for: AppStorageKeys.subsonicUsername)
+            } else {
+                JellyfinProvider.forgetAccessOnSwitch(to: url, user: user)
+                AppStorageKeys.set(url, for: AppStorageKeys.jellyfinServerURL)
+                AppStorageKeys.set(user, for: AppStorageKeys.jellyfinUsername)
+            }
+            AppSession.shared.notifySourcesChanged()
+        }
+        signIn("anna")
+        AppStorageKeys.heardLastItemIdValue = id
+        signIn("ben")
+        #expect(AppStorageKeys.heardLastItemIdValue == nil, "the next user is told what the one before heard last")
+        signIn("anna")
+        await eventually("the first user finds the title again") { AppStorageKeys.heardLastItemIdValue == id }
+    }
+
+    // MARK: The title that waits
+
+    @Test("the title that waits at a server is of its user: the next one is offered their own or none, the first finds it again", .ownWidgetFiles)
+    func theWaitingTitleIsOfItsUser() async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(Self.ben))
+        defer { server.stop() }
+        let device = Device(at: server, user: Self.anna)
+        let (ofAnna, ofBen) = (keepABook(), "li_\(UUID().uuidString)")
+        AppStorageKeys.lastPlayedItemIdValue = ofAnna
+        try await device.signIn(at: server)
+        #expect(AppStorageKeys.lastPlayedItemIdValue == nil, "the next user is offered the title of the one before")
+        AppStorageKeys.lastPlayedItemIdValue = ofBen
+        server.reply(Self.answers(Self.anna))
+        try await device.signIn(at: server)
+        #expect(AppStorageKeys.lastPlayedItemIdValue == ofAnna, "the title of the first user is lost")
+        server.reply(Self.answers(Self.ben))
+        try await device.signIn(at: server)
+        #expect(AppStorageKeys.lastPlayedItemIdValue == ofBen, "the title of the second user is lost")
+        let feed = "rss:\(UUID().uuidString)"
+        AppStorageKeys.lastPlayedItemIdValue = feed
+        server.reply(Self.answers(Self.anna))
+        try await device.signIn(at: server)
+        #expect(AppStorageKeys.lastPlayedItemIdValue == feed, "an episode of a feed left with a user of the server")
+    }
+
+    @Test("while nobody knows who signed in the waiting title is not offered; it returns for the same user and waits for them past another",
+          .ownWidgetFiles, arguments: [true, false])
+    func anOpenQuestionHoldsTheWaitingTitle(same: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(Self.answers(""))
+        defer { server.stop() }
+        let device = Device(at: server, user: Self.anna)
+        let id = keepABook()
+        AppStorageKeys.lastPlayedItemIdValue = id
+        try await device.signIn(at: server)
+        #expect(AppStorageKeys.lastPlayedItemIdValue == nil, "a title is offered to nobody known")
+        server.reply(Self.answers(same ? Self.anna : Self.ben))
+        await device.auth.learnUser()
+        #expect(AppStorageKeys.lastPlayedItemIdValue == (same ? id : nil))
+    }
+
+    /// A title in the player keeps its pointer while the question is open:
+    /// taken from under it, the player would end.
+    @Test("the title that plays on past the sign-in leaves the next user once it is known who they are", .ownWidgetFiles)
+    func aWaitingTitleThatPlayedOnPastTheSignIn() async {
+        let server = "https://abs-\(UUID().uuidString.lowercased()).example"
+        AppStorageKeys.set(server, for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set(Self.anna, for: AppStorageKeys.absSignedInUser)
+        let id = keepABook()
+        AppStorageKeys.lastPlayedItemIdValue = id
+        HeldStands(defaults: AppStorageKeys.store).take(from: .init(service: .audiobookshelf, server: server, user: Self.anna, change: 0), playing: id)
+        AppStorageKeys.set(Self.ben, for: AppStorageKeys.absSignedInUser)
+        AppSession.shared.notifySourcesChanged()
+        await eventually("the title leaves the next user") { AppStorageKeys.lastPlayedItemIdValue == nil }
+        AppStorageKeys.set(Self.anna, for: AppStorageKeys.absSignedInUser)
+        AppSession.shared.notifySourcesChanged()
+        await eventually("the first user finds the title again") { AppStorageKeys.lastPlayedItemIdValue == id }
+    }
+
+    @Test("another user at the same music server begins at their own place, the first user finds theirs again",
+          .ownWidgetFiles, .timeLimit(.minutes(1)), arguments: ["subsonic", "jellyfin"])
+    func aKeptPositionAtAMusicServer(kind: String) async {
+        let url = "https://\(kind)-\(UUID().uuidString.lowercased()).example"
+        let id = (kind == "subsonic" ? "sub:album:" : "jf:book:") + UUID().uuidString
+        func signIn(_ user: String) {
+            if kind == "subsonic" {
+                SubsonicProvider.forgetAccessOnSwitch(to: url, user: user)
+                AppStorageKeys.set(url, for: AppStorageKeys.subsonicServerURL)
+                AppStorageKeys.set(user, for: AppStorageKeys.subsonicUsername)
+            } else {
+                JellyfinProvider.forgetAccessOnSwitch(to: url, user: user)
+                AppStorageKeys.set(url, for: AppStorageKeys.jellyfinServerURL)
+                AppStorageKeys.set(user, for: AppStorageKeys.jellyfinUsername)
+            }
+            AppSession.shared.notifySourcesChanged()
+        }
+        signIn("anna")
+        ListeningStore.record(id, position: 31, duration: 60, atMs: RestoreAsksFirstTests.ago(10))
+        signIn("ben")
+        #expect(ListeningStore.position(id) == nil, "the title begins where the user before stopped")
+        signIn("anna")
+        await eventually("the first user finds the place again") { ListeningStore.position(id) == 31 }
+    }
+
+    @Test("Fence: a sign-in clears the places kept with the downloads", .needsTheSources)
+    func aSignInClearsThePlacesOfTheDownloads() throws {
+        let sheet = try FetchAnswerTests.squeezedSource("Sources/ViewModels/AuthViewModel.swift")
+        #expect(sheet.contains("await DownloadManager.shared.forgetPlaces(of:"), "an offline start begins at the place of the user before")
+        #expect(sheet.contains("BookmarkQueue.shared.forgetLists(of:"), "the bookmarks of the user before are shown to the next one")
+    }
+
+    @Test("Fence: an answer that lands after the account was replaced is not kept: a list of bookmarks, the place of a download", .needsTheSources)
+    func aLateAnswerIsNotKept() throws {
+        let sheet = try FetchAnswerTests.squeezedSource("Sources/Views/BookmarksSheet.swift")
+        #expect(sheet.contains("guard !viewModel.isOfAnotherAccount else { throw SignInLeft() } BookmarkQueue.shared.cache(fresh, forItemId: itemId)"),
+                "the list of the user before is kept for the next one")
+        let opener = try FetchAnswerTests.squeezedSource("Sources/ViewModels/PlayerCoordinator.swift")
+        #expect(opener.contains("detailIsKept = false if account?.isCurrent() ?? true { await downloads.updateCachedProgress("),
+                "the place of the user before is kept with the download again")
     }
 
     @Test("the accounts of a server are counted once for http and https; another server counts for itself")

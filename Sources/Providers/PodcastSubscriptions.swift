@@ -1011,15 +1011,20 @@ final class PodcastSubscriptions: ObservableObject {
         if !retiredTwins.isEmpty {
             // Said to the account after the load, not during it: the old
             // token's statement is withdrawn, the survivor's is stated.
-            Task { @MainActor in
-                for twin in retiredTwins {
-                    notesSubscription(twin.loser, false)
-                    notesSubscription(twin.survivor, true)
-                    Logger.rss.notice("PREMIUM token twin retired to the account: \(LogAddress.of(twin.loser), privacy: .public) -> \(LogAddress.of(twin.survivor), privacy: .public)")
-                }
-            }
+            let turn = stockTurn
+            Task { @MainActor in stateRetired(retiredTwins, turn: turn) }
         }
         return result
+    }
+
+    /// Withdraws the statement of each address that left and states the one
+    /// that stays, for the account that held them.
+    func stateRetired(_ twins: [(loser: String, survivor: String)], turn: Int) {
+        for twin in twins {
+            notesSubscription(twin.loser, false)
+            notesSubscription(twin.survivor, true)
+            Logger.rss.notice("PREMIUM token twin retired to the account: \(LogAddress.of(twin.loser), privacy: .public) -> \(LogAddress.of(twin.survivor), privacy: .public)")
+        }
     }
 
     // MARK: - Subscriptions
@@ -1813,6 +1818,8 @@ final class PodcastSubscriptions: ObservableObject {
     /// The account a held hand-over waits for and the one before it: the
     /// stock is still that one's, which is not signed in any more.
     private var heldFor: (scope: String, previous: String?)?
+    /// Whether a hand-over is held.
+    var awaitsHandOver: Bool { heldFor != nil }
 
     /// Every pass of the account before ends, and none of its fetches keeps
     /// this account from asking the same feed.

@@ -36,7 +36,7 @@ struct SubscriptionFamilyServerTests {
     }
 
     private static let mergeKeys = [AppStorageKeys.gpodderLastSyncedFeeds, AppStorageKeys.gpodderPendingRemoveLocal,
-                                    AppStorageKeys.gpodderPendingRemoveServer, AppStorageKeys.gpodderUserRemovedFeeds,
+                                    AppStorageKeys.gpodderPendingRemoveServer, AppStorageKeys.gpodderUnsubscribes,
                                     AppStorageKeys.gpodderUnsubscribesSpent]
 
     private func show(_ feedURL: String, guid: String) -> PodcastShow {

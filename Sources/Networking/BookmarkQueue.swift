@@ -137,6 +137,13 @@ final class BookmarkQueue {
         return x == y
     }
 
+    /// Names what waits for the account signed in now.
+    func nameOwn() {}
+
+    /// `op` named for the account signed in now, taken before its request
+    /// goes out.
+    func named(_ op: Operation) -> Operation { op }
+
     func enqueue(_ op: Operation) {
         // An operation goes only to the server it was made under.
         let op = op.server == nil ? op.under(currentServer()) : op

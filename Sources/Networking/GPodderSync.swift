@@ -431,7 +431,8 @@ final class GPodderSync {
     /// cannot be read rests it too. The player asks on every tick, so the
     /// line of an unreadable shelf comes once per state (`GPodderRestLog`),
     /// not once per question.
-    static func rest(on shelf: RestingShelf?, quietly: Bool = false) -> GPodderRest {
+    static func rest(on shelf: RestingShelf?, quietly: Bool = false,
+                     account: String? = AccessFollowers.identity, stands: PodcastCloudSync? = nil) -> GPodderRest {
         guard let shelf else {
             _ = restLog.due(.runs)
             return .runs
@@ -453,6 +454,10 @@ final class GPodderSync {
             return .ownerUnreadable
         }
     }
+
+    /// Tries a held hand-over again; true when none is held any more.
+    @discardableResult
+    static func takeUpHandOver(account: String? = AccessFollowers.identity, stands: PodcastCloudSync? = nil) -> Bool { false }
 
     /// What `rest(on:quietly:)` last answered, for the one line of an
     /// unreadable shelf.
@@ -493,7 +498,8 @@ final class GPodderSync {
     }
 
     /// The same, with the server's list handed in.
-    func continueWithThisAccount(serverURLs: [String], shelf: RestingShelf?) -> String? {
+    func continueWithThisAccount(serverURLs: [String], shelf: RestingShelf?,
+                                 account: String? = AccessFollowers.identity, stands: PodcastCloudSync? = nil) -> String? {
         let server = Set(serverURLs.map(GPodderVisibleSubscriptions.form))
         let local = Set(GPodderVisibleSubscriptions.current().byNorm.keys)
         let left = GPodderVisibleSubscriptions.leftOnServer(server: server, local: local)

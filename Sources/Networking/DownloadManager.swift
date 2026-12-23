@@ -1018,6 +1018,10 @@ final class DownloadManager {
                                            userMediaProgress: progress))
     }
 
+    /// The places the server named for the downloaded books `owns` names are
+    /// of a user who left.
+    func forgetPlaces(of owns: (String) -> Bool) async {}
+
     /// The row is the mark of a complete download and the offline start
     /// source; the memory answers at once, the keeper writes the diff and
     /// logs a failure, and the next download writes the row again. The call

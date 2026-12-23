@@ -411,5 +411,29 @@ struct ProviderStateTests {
         #expect(audio.requests.count == asked, "a section of a book with a hole was loaded")
         #expect(!FileManager.default.fileExists(atPath: folder.path), "the folder of a book with a hole stays behind")
     }
+
+    @Test("a show is not created in the library of another account that signed in while its feed was read", .timeLimit(.minutes(1)))
+    @MainActor
+    func noShowForTheNextAccount() async throws {
+        let server = try await LoopbackServer.start { request in
+            switch request.path {
+            case "/api/libraries":
+                return .answer(.json(#"{"libraries": [{"id": "l", "name": "L", "mediaType": "podcast", "folders": [{"id": "f", "fullPath": "/podcasts"}]}]}"#))
+            case "/api/podcasts/feed":
+                var feed = LoopbackServer.Answer.json(#"{"podcast": {"metadata": {"title": "New Show"}, "episodes": []}}"#)
+                feed.delay = .seconds(1)
+                return .answer(feed)
+            default: return .answer(.json("{}"))
+            }
+        }
+        defer { server.stop() }
+        AbsSignIn.hold()
+        let provider = ABSPodcastProvider.witness(client: APIClient(baseURL: server.url(), token: "token-1"))
+        let running = Task { await provider.subscribeOnServer(feedURL: "https://feeds.example/new.xml") }
+        await eventually("the feed is asked") { server.requests.contains { $0.path == "/api/podcasts/feed" } }
+        AbsSignIn.replace()
+        #expect(await running.value != nil, "the person is told that the show was added")
+        #expect(!server.requests.contains { $0.method == "POST" && $0.path == "/api/podcasts" }, "the show was created for the next account")
+    }
 }
 #endif

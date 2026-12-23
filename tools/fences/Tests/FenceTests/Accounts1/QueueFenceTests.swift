@@ -42,7 +42,7 @@ extension SourceFences {
             let handlers = files.flatMap { Self.blocks(after: #/\.enqueue\(/#, in: $0.squeezed, "(", ")") }.filter { $0.contains("after: error") }
             #expect(handlers.count >= 5, "the fence read too few places: \(handlers.count)")
             Fence.eachFile(files, offenders: [
-                try files.at("Sources/Views/BookmarksSheet.swift").replacing("), after: error)", with: "))"),
+                try files.at("Sources/Views/BookmarksSheet.swift").replacing(".enqueue(made, after: error)", with: ".enqueue(made)"),
                 try files.at("Sources/ViewModels/BookFinishMark.swift").replacing(", after: error)", with: ")"),
             ], rule: Self.queuedWithoutTheFailure)
         }

@@ -77,5 +77,18 @@ struct SubscribeWayTests {
         }
         #expect(callers == ["SubscribeTap.swift", "PodcastSubscriptionSync.swift"], "a way of its own: \(callers.sorted())")
     }
+
+    @Test("a tap whose account at Audiobookshelf changes while the server is read creates nothing at the next one and follows nothing here; without a change it goes",
+          .ownStores, arguments: [true, false])
+    func aTapStaysWithItsAccount(changes: Bool) async {
+        AbsSignIn.hold()
+        let server = Server()
+        var here: [String] = []
+        let done = await SubscribeTap.subscribe("https://free.example/feed.xml", server: server, read: { if changes { AbsSignIn.replace() } },
+                                                goesToServer: { _ in true }, here: { here.append($0); return .subscribed })
+        #expect(server.created.count == (changes ? 0 : 1), "the show was created for the next account")
+        #expect(here.isEmpty)
+        if changes { #expect(done.tap == .failed(sentence: ErrorSentence.of(SignInLeft()))) }
+    }
 }
 #endif

@@ -16,6 +16,12 @@ struct ErrorSentenceTests {
     struct Worded: LocalizedError { var errorDescription: String? { "A sentence of its own." } }
     struct Silent: LocalizedError { var errorDescription: String? { nil } }
 
+    @Test("an action that ended because the account changed says so, not only that it was cancelled")
+    func aChangeOfTheAccountIsNamed() {
+        #expect(ErrorSentence.of(SignInLeft()) == String(localized: "The account was changed meanwhile, so the action was cancelled."))
+        #expect(PodcastSubscriptions.accountChangedSentence != ErrorSentence.of(CancellationError()))
+    }
+
     @Test("an error with a sentence keeps it, a platform error its own, everything else is named by its kind")
     func eachErrorGetsASentence() throws {
         #expect(ErrorSentence.of(Worded()) == "A sentence of its own.")

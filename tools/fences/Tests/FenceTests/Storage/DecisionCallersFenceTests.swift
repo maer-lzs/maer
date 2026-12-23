@@ -96,7 +96,7 @@ extension SourceFences {
             // One model per title, the start tab of a harness.
             OneDecision(".load(item:", in: "Sources/ViewModels/PlayerViewModel.swift", askedIn: [
                 "Sources/ViewModels/PlayerCoordinator.swift": [
-                    ".load(item: detail, isOfflineFallback: offlineFallback, detailIsKept: detailIsKept, restart: effectiveRestart)",
+                    ".load(item: detail, isOfflineFallback: offlineFallback, detailIsKept: detailIsKept, restart: effectiveRestart, restartIsConcluded: !restart)",
                 ],
             ]),
             OneDecision("UITestSeed.restoresLastTab(", in: "Sources/UITestSeed.swift", askedIn: [

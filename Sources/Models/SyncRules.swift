@@ -144,7 +144,7 @@ nonisolated enum SyncRules {
     /// `entrySeen`: the start knew the entry already.
     static func openStart(standMs: Double?, serverUpdateMs: Double, playedOn: Bool, entryIsOurs: Bool = false,
                           kind: OpenStandKind = .restored, entrySeen: Bool = false,
-                          ownTime: Double = 0, serverTime: Double = 0) -> OpenStart {
+                          ownTime: Double = 0, serverTime: Double = 0, serverAtItsEnd: Bool = false) -> OpenStart {
         guard let standMs, serverUpdateMs > 0 else { return .usual }
         if entryIsOurs { return .own }
         let goesOver = switch kind {

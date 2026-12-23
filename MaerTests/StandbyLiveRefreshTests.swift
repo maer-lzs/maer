@@ -5,6 +5,7 @@
 
 #if canImport(Testing) && DEBUG
 import Testing
+import Combine
 import Foundation
 @testable import Maer
 
@@ -375,6 +376,178 @@ struct StandbyLiveRefreshTests {
         coord.withdrawOwnSession()
         #expect(AppStorageKeys.lastPlayedItemIdValue == nil, "a pointer of the account before, or of a title that never played, stands")
         #expect(UserChoiceEntry.from(plist: carrier.pots["account-b"]?[key])?.value == nil)
+    }
+
+    /// The change is handed over before the open (an ordinary change), by
+    /// the note of the open itself (it was owed), or after the open.
+    nonisolated enum HandOver: CaseIterable, Sendable { case before, byTheOpen, after }
+
+    @Test("an open that fails around a change of the sync account leaves each person the title they heard last",
+          arguments: HandOver.allCases)
+    func aFailedOpenKeepsEachPersonsHeardLast(_ handOver: HandOver) {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("standby-heard-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) } // bearable, because the system clears its temporary folder
+        var scope: String? = "account-a"
+        let carrier = AccountCarrier(scope: { scope })
+        let (sync, coord) = owned(carrier, in: directory)
+        sync.reconcile()
+        AppStorageKeys.heardLastItemIdValue = "heard-by-a"
+
+        if handOver == .after { coord.beginOwnSession(item("book-opened"), origin: .gesture) }
+        sync.subscriptionsFollow = { _, _ in handOver != .byTheOpen }
+        scope = "account-b"
+        sync.followOwner(previous: "account-a")
+        sync.subscriptionsFollow = { _, _ in true }
+        if handOver != .after { coord.beginOwnSession(item("book-opened"), origin: .gesture) }
+        coord.withdrawOwnSession()
+        #expect(AppStorageKeys.heardLastItemIdValue == nil, "the next person is told what the one before heard last")
+
+        // An open that began before the change forgot the title for its own
+        // person already; the other two leave it to rest.
+        guard handOver != .after else { return }
+        scope = "account-a"
+        sync.followOwner(previous: "account-b")
+        #expect(AppStorageKeys.heardLastItemIdValue == "heard-by-a", "the title did not come back to its person")
+    }
+
+    /// The open forgot the title before the sign-in, so nothing of it was
+    /// there to rest.
+    @Test("an open that fails after another user signed in at a server leaves the title heard there to the first user")
+    func aFailedOpenKeepsTheTitleOfTheServersUser() async {
+        AppStorageKeys.set("https://music-\(UUID().uuidString.lowercased()).example", for: AppStorageKeys.subsonicServerURL)
+        AppStorageKeys.set("anna", for: AppStorageKeys.subsonicUsername)
+        let id = "sub:album:\(UUID().uuidString)"
+        let coord = CoordinatorRig.make(provider: MockProvider())
+        AppStorageKeys.heardLastItemIdValue = id
+        coord.beginOwnSession(item("rss:feed:opened"), origin: .gesture)
+        AppStorageKeys.set("ben", for: AppStorageKeys.subsonicUsername)
+        coord.withdrawOwnSession()
+        #expect(AppStorageKeys.heardLastItemIdValue == nil, "the next user is told what the one before heard last")
+        AppStorageKeys.set("anna", for: AppStorageKeys.subsonicUsername)
+        AppSession.shared.notifySourcesChanged()
+        await eventually("the first user finds the title again") { AppStorageKeys.heardLastItemIdValue == id }
+    }
+
+    /// The first user's title is no less theirs on the other devices of the
+    /// same person, so the change says nothing about it.
+    @Test("the title that waits at a music server rests with its user, the other devices keep it, and no round brings it to the next user",
+          .ownWidgetFiles, arguments: ["subsonic", "jellyfin"])
+    func theWaitingTitleOfAMusicServerRests(kind: String) async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("standby-user-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) } // bearable, because the system clears its temporary folder
+        let carrier = AccountCarrier(scope: { "account-a" })
+        let (sync, coord) = owned(carrier, in: directory)
+        let key = AppStorageKeys.lastPlayedItemId
+        let url = "https://\(kind)-\(UUID().uuidString.lowercased()).example"
+        let id = (kind == "subsonic" ? "sub:album:" : "jf:book:") + UUID().uuidString
+        func signIn(_ user: String) {
+            if kind == "subsonic" {
+                SubsonicProvider.forgetAccessOnSwitch(to: url, user: user, player: coord)
+                AppStorageKeys.set(url, for: AppStorageKeys.subsonicServerURL)
+                AppStorageKeys.set(user, for: AppStorageKeys.subsonicUsername)
+            } else {
+                JellyfinProvider.forgetAccessOnSwitch(to: url, user: user, player: coord)
+                AppStorageKeys.set(url, for: AppStorageKeys.jellyfinServerURL)
+                AppStorageKeys.set(user, for: AppStorageKeys.jellyfinUsername)
+            }
+            AppSession.shared.notifySourcesChanged()
+        }
+        signIn("anna")
+        AppStorageKeys.set(id, for: key)
+        sync.noteScalar(key: key, value: id)
+        sync.reconcile()
+
+        signIn("ben")
+        #expect(AppStorageKeys.lastPlayedItemIdValue == nil, "the next user is offered the title of the one before")
+        sync.reconcile()
+        #expect(AppStorageKeys.lastPlayedItemIdValue == nil, "a round brought the title to the next user")
+        #expect(UserChoiceEntry.from(plist: carrier.pots["account-a"]?[key])?.value == .string(id), "the other devices lost the title")
+
+        signIn("anna")
+        await eventually("the first user finds the title again") { AppStorageKeys.lastPlayedItemIdValue == id }
+    }
+
+    @Test("an open that fails after another user signed in at a server offers them nothing of the first and leaves their own title heard last")
+    func aFailedOpenOffersTheNextUserNothing() async {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("standby-next-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) } // bearable, because the system clears its temporary folder
+        let carrier = AccountCarrier(scope: { "account-a" })
+        let (sync, coord) = owned(carrier, in: directory)
+        let key = AppStorageKeys.lastPlayedItemId
+        AppStorageKeys.set("https://music-\(UUID().uuidString.lowercased()).example", for: AppStorageKeys.subsonicServerURL)
+        AppStorageKeys.set("anna", for: AppStorageKeys.subsonicUsername)
+        let (waits, heard, ofBen) = ("sub:album:\(UUID().uuidString)", "sub:album:\(UUID().uuidString)", "sub:album:\(UUID().uuidString)")
+        AppStorageKeys.set(waits, for: key)
+        sync.noteScalar(key: key, value: waits)
+        AppStorageKeys.heardLastItemIdValue = heard
+        coord.beginOwnSession(item("rss:feed:opened"), origin: .gesture)
+        AppStorageKeys.set("ben", for: AppStorageKeys.subsonicUsername)
+        // Came back with its user while the open ran.
+        AppStorageKeys.heardLastItemIdValue = ofBen
+
+        coord.withdrawOwnSession()
+        #expect(AppStorageKeys.lastPlayedItemIdValue == nil, "the next user is offered the title of the one before")
+        #expect(AppStorageKeys.heardLastItemIdValue == ofBen, "the title of the next user is lost")
+        #expect(UserChoiceEntry.from(plist: carrier.pots["account-a"]?[key])?.value == .string(waits), "the other devices name a title that never played")
+
+        // Leaves with its user.
+        AppStorageKeys.heardLastItemIdValue = nil
+        AppStorageKeys.set("anna", for: AppStorageKeys.subsonicUsername)
+        AppSession.shared.notifySourcesChanged()
+        await eventually("the first user finds both again") {
+            AppStorageKeys.lastPlayedItemIdValue == waits && AppStorageKeys.heardLastItemIdValue == heard
+        }
+    }
+
+    /// The title being opened never played: neither the other devices nor
+    /// the user who leaves keep it as the one that waits.
+    @Test("an open that ends with another user's sign-in goes back to the title that waited before it",
+          .heldTrack, .ownWidgetFiles, .timeLimit(.minutes(1)), arguments: [true, false])
+    func anOpenEndedByTheSignInGivesBackWhatWaited(aFeedWaited: Bool) async throws {
+        let directory = FileManager.default.temporaryDirectory.appendingPathComponent("standby-ended-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) } // bearable, because the system clears its temporary folder
+        let carrier = AccountCarrier(scope: { "account-a" })
+        let (sync, coord) = owned(carrier, in: directory)
+        let key = AppStorageKeys.lastPlayedItemId
+        let url = "https://music-\(UUID().uuidString.lowercased()).example"
+        AppStorageKeys.set(url, for: AppStorageKeys.subsonicServerURL)
+        AppStorageKeys.set("anna", for: AppStorageKeys.subsonicUsername)
+        let waited = (aFeedWaited ? "rss:feed:" : "sub:album:") + UUID().uuidString
+        AppStorageKeys.set(waited, for: key)
+        sync.noteScalar(key: key, value: waited)
+        let provider = HeldDetailProvider(file: URL(string: try HeldTrack.address()))
+        coord.route = { _ in provider }
+        defer { coord.viewModel?.stop() }
+        let opened = item("sub:album:\(UUID().uuidString)")
+        let opening = Task { @MainActor in
+            await Reachability.$assumed.withValue(true) { await coord.open(item: opened, autoplay: false) }
+        }
+        try #require(try await provider.asked(), "the precondition: the open waits for its detail")
+        #expect(AppStorageKeys.lastPlayedItemIdValue == opened.id, "the precondition: the gesture took the pointer")
+
+        SubsonicProvider.forgetAccessOnSwitch(to: url, user: "ben", player: coord)
+        AppStorageKeys.set("ben", for: AppStorageKeys.subsonicUsername)
+        provider.release()
+        await opening.value
+        #expect(AppStorageKeys.lastPlayedItemIdValue == (aFeedWaited ? waited : nil))
+        #expect(UserChoiceEntry.from(plist: carrier.pots["account-a"]?[key])?.value == .string(waited), "the other devices keep a title that never played")
+
+        guard !aFeedWaited else { return }
+        AppStorageKeys.set("anna", for: AppStorageKeys.subsonicUsername)
+        AppSession.shared.notifySourcesChanged()
+        await eventually("the first user finds the title that waited") { AppStorageKeys.lastPlayedItemIdValue == waited }
+    }
+
+    @Test("the idle bar is told when a change of account brings another title heard last")
+    func theIdleBarHearsAnotherHeardLast() async {
+        let coord = CoordinatorRig.make(provider: MockProvider())
+        @MainActor final class Told { var count = 0 }
+        let told = Told()
+        let listening = coord.objectWillChange.sink { told.count += 1 }
+        defer { listening.cancel() }
+        NotificationCenter.default.post(name: .userChoicesAdopted, object: nil,
+                                        userInfo: ["keys": [AppStorageKeys.heardLastItemId]])
+        await eventually("the player tells its surfaces") { told.count > 0 }
     }
 
     @Test("an open that fails after another sync account came notes nothing of the account before",

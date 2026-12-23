@@ -134,6 +134,14 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
     /// Ends the session of a downloader that is not the app's: the session
     /// holds its delegate until then.
     func testEndSession() { session.invalidateAndCancel() }
+
+    /// Test seam: a transfer that runs is as a start after an end of the app
+    /// finds it, with its destination and nobody who waits. The tidying at
+    /// the init asked the session first and is through by then.
+    func testLeaveUnheld(_ id: Int) async {
+        _ = await session.allTasks
+        takeHandler(id)?.continuation.resume(throwing: CancellationError())
+    }
     #endif
 
     // An implicitly-unwrapped `var` only because the delegate-`self` pattern
@@ -321,6 +329,36 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
                 }
                 if !goOn { return }
             }
+        }
+    }
+
+    /// Whether the app's downloader wrote down where a transfer lands.
+    static func hasDestinations() -> Bool {
+        AppStorageKeys.dictionary(AppStorageKeys.pendingDownloadDestinations)?.isEmpty == false
+    }
+
+    /// Where the transfers land that nobody waits for: they began before
+    /// the app was ended and started again.
+    func unheldDestinations() -> [Int: URL] {
+        lock.withLock {
+            let map = defaults.dictionary(forKey: destinationsKey) as? [String: String] ?? [:]
+            return Dictionary(uniqueKeysWithValues: map.compactMap { key, path in
+                Int(key).flatMap { id in handlers[id] == nil ? (id, URL(fileURLWithPath: path)) : nil }
+            })
+        }
+    }
+
+    /// Ends transfers nobody waits for. Without its destination one that is
+    /// through already lands nowhere, so that goes first. The task is handed
+    /// back for a witness; the app does not wait for it.
+    @discardableResult
+    func endUnheld(_ ids: [Int]) -> Task<Void, Never>? {
+        let ended = Set(ids.filter { takeDestination($0) != nil })
+        guard !ended.isEmpty else { return nil }
+        Logger.library.notice("DOWNLOAD transfers from before a restart end, their server was left: \(ended.count, privacy: .public)")
+        return Task { [session] in
+            guard let session else { return }
+            for task in await session.allTasks where ended.contains(task.taskIdentifier) { task.cancel() }
         }
     }
 

@@ -99,4 +99,32 @@ struct CatalogPositionMigrationTests {
         await FreeCatalogProvider.migrateAlbumPositionToSong(albumId: empty) { _ in throw Down() }
         #expect(FreeCatalogProvider._isMigrated(empty), "a release without a position stays open for ever")
     }
+
+    /// The stock changes hands while the detail loads: the place belongs to
+    /// the account it was read from. It is not written into the stock of the
+    /// next one, and the release stays open, so the owner of the place gets
+    /// it carried over after coming back.
+    @Test("a place read before a change of account is not written into the next account's stock and is carried over once its owner is back", .ownStores)
+    @MainActor
+    func aChangeOfAccountDuringTheFetch() async {
+        let album = "lva:witness-\(UUID().uuidString.prefix(8))"
+        let song = CatalogSongID.make(album: album, index: 1)
+        let detail = LibraryItemDetail(id: album, media: LibraryItemMedia(metadata: nil, duration: 540, chapters: nil, tracks: tracks([180, 180, 180])),
+                                       userMediaProgress: nil)
+        ListeningStore.store(album, entry: [210, importStamp])
+        let ofTheFirst = ListeningStore.resting(where: { _ in true })
+        #expect(ofTheFirst.backups[album] == [210, importStamp], "the precondition: the first account's stock holds the place")
+
+        await FreeCatalogProvider.migrateAlbumPositionToSong(albumId: album) { _ in
+            ListeningStore.replaceForNewOwner(with: nil, where: { _ in true })
+            return detail
+        }
+        #expect(ListeningStore.backup(song) == nil, "a place of the account before was written into the stock of the next")
+        #expect(!FreeCatalogProvider._isMigrated(album), "the release counts as done although the place was not carried over")
+
+        ListeningStore.replaceForNewOwner(with: ofTheFirst, where: { _ in true })
+        await FreeCatalogProvider.migrateAlbumPositionToSong(albumId: album) { _ in detail }
+        #expect(ListeningStore.backup(song) == [30, importStamp, 180], "without a change during the fetch the place reaches its song")
+        #expect(FreeCatalogProvider._isMigrated(album), "a place that was carried over leaves the release open")
+    }
 }

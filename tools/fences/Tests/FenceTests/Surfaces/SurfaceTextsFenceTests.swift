@@ -27,6 +27,32 @@ extension TextGate {
             }
         }
 
+        /// The word for what the keychain holds, one per language in both
+        /// sentences, and the word for an audiobook, which is no book of a file.
+        static let refusals = ["The sign-in could not be stored in the keychain.", "The sign-in could not be removed from the keychain."]
+        static let access = ["de": "Zugangsdaten", "es": "datos de acceso", "fr": "identifiants", "it": "credenziali"]
+        static let missingChapters = "Not every chapter of this book could be downloaded. Nothing was imported."
+
+        @Test("both sentences of a keychain that refused name the sign-in with one word, and a book is called a book")
+        func oneWordForOneThing() throws {
+            let file = try Tree.shared.file(Self.catalog)
+            func text(_ key: String, _ language: String, _ value: String) -> TreeFile {
+                TreeFile(path: Self.catalog, text: "{\"strings\": {\"\(key)\": {\"localizations\": {\"\(language)\": {\"stringUnit\": {\"value\": \"\(value)\"}}}}}}")
+            }
+            try Fence.eachFile([file], offenders: [
+                text(Self.refusals[1], "de", "Die Anmeldung konnte nicht aus dem Schlüsselbund entfernt werden."),
+                text(Self.missingChapters, "fr", "Les chapitres de ce livre audio."), text(Self.missingChapters, "it", "Questo audiolibro."),
+            ]) { file in
+                try StringCatalog.values(of: file).compactMap { value in
+                    if Self.refusals.contains(value.key), let word = Self.access[value.language], !value.text.localizedCaseInsensitiveContains(word) {
+                        return "\(value.language) names the sign-in by another word than \(word): \(value.text)"
+                    }
+                    let audio = value.text.localizedCaseInsensitiveContains("audio") || value.text.contains("Hörbuch")
+                    return value.key == Self.missingChapters && audio ? "\(value.language) calls the book an audiobook" : nil
+                }
+            }
+        }
+
         /// The first cell of an inventory row, and the measures it names.
         static let rows: [(start: String, names: [String])] = [
             ("| `CardDownloadBadge` · `CardMarks`", ["`CardMetrics.cornerInset`", "`CardMarks.edgePadding`"]),

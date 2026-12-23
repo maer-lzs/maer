@@ -244,6 +244,41 @@ struct LocalSubscribeDoorTests {
         #expect(ListeningStore.backup(heard.guid, in: rig.defaults)?.first == 600, "the local state was dropped")
     }
 
+    /// Two shows wait for the server, each with one heard state, and another
+    /// account signs in with the write of the first. That write was whole,
+    /// and still the show stays: the account it went to no longer holds.
+    @Test("another account that signs in while the shows are settled gets no state, and no subscription here goes", .ownStores)
+    func theSettlingEndsWithTheAccount() async throws {
+        AbsSignIn.hold()
+        let (rig, state) = try await settling()
+        defer { rig.cleanup() }
+        let subs = rig.subs
+        var held: [PodcastShow] = []
+        for (number, feed) in [rig.feed, rig.feed.replacingOccurrences(of: "feed.xml", with: "second.xml")].enumerated() {
+            #expect(await subs.subscribeUnlessOnServer(urlString: feed) == .subscribedUnchecked)
+            let heard = try #require(subs.shows.first { $0.feedURL == feed }?.episodes.first)
+            ListeningStore.store(heard.guid, entry: [600, 5_000_000, 1800], in: rig.defaults)
+            let episode = state.hold(feed, guid: PodcastIdentity.originalGuid(heard.guid))
+            let there = try #require(state.heldThere.first)
+            let id = "\(episode)-\(number)"
+            rig.server.episodeHandles[id] = ServerEpisodeHandle(guid: PodcastIdentity.originalGuid(heard.guid), enclosure: nil)
+            held.append(PodcastShow(id: "\(there.id)-\(number)", title: there.title, author: nil, artworkURL: nil,
+                                    description: nil, feedURL: feed,
+                                    episodes: [PodcastEpisode(guid: id, title: "e0", audioURL: "/api/items/st/e0",
+                                                              pubDate: 1, duration: 1800)]))
+            state.read = false
+        }
+        state.heldThere = held
+        state.read = true
+        let noted = subs.uncheckedFeedKeys()
+        try #require(noted.count == 2 && subs.shows.count == 2, "the precondition: two shows wait for the server")
+        rig.server.onWrite = { AbsSignIn.replace() }
+        await subs.settleUnchecked()
+        #expect(rig.server.writes.count == 1, "a state went to the next account: \(rig.server.writes.map(\.id))")
+        #expect(subs.shows.count == 2, "a subscription here went although another account holds now")
+        #expect(subs.uncheckedFeedKeys() == noted, "a note went, so the next read settles nothing")
+    }
+
     /// The other way round: the server knows the episode later (900 s), so
     /// its state stays; the local subscription still goes, every state was
     /// decided there.

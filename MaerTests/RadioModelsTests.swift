@@ -482,27 +482,25 @@ struct RadioModelsTests {
         #expect(PlayQueue.canEnqueue("sub:album:1"))
         #expect(PlayQueue.canEnqueue("book-id"))
     }
-}
 
-@Test("mirror loop propagates cancellation instead of walking all mirrors")
-func radioBrowserCancellationPropagates() async {
-    let task = Task {
-        // Deterministic: cancel ourselves BEFORE the call. The loop's
-        // checkCancellation must throw on entry, no network is touched.
-        withUnsafeCurrentTask { $0?.cancel() }
-        return try await RadioBrowserClient.stations(.popular(limit: 1))
+    @Test("mirror loop propagates cancellation instead of walking all mirrors")
+    func radioBrowserCancellationPropagates() async {
+        let task = Task {
+            // Deterministic: cancel ourselves BEFORE the call. The loop's
+            // checkCancellation must throw on entry, no network is touched.
+            withUnsafeCurrentTask { $0?.cancel() }
+            return try await RadioBrowserClient.stations(.popular(limit: 1))
+        }
+        do {
+            _ = try await task.value
+            Issue.record("expected CancellationError")
+        } catch is CancellationError {
+            // expected: immediate propagation
+        } catch {
+            Issue.record("expected CancellationError, got \(error)")
+        }
     }
-    do {
-        _ = try await task.value
-        Issue.record("expected CancellationError")
-    } catch is CancellationError {
-        // expected: immediate propagation
-    } catch {
-        Issue.record("expected CancellationError, got \(error)")
-    }
 }
-
-
 
 /// A failed discovery run never replaces the rows that stand, nor the
 /// cache they came from, and does not count as loaded.

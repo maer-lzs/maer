@@ -257,6 +257,19 @@ struct AccountFaultTests {
         #expect(KnownServers.withoutSignIn("https://host.example/@name") == "https://host.example/@name")
     }
 
+    @Test("the name of a host ends at its query and its fragment too, so a sign behind them is no login",
+          arguments: ["https://host.example?mail=a@b.example", "https://host.example#a@b.example", "https://host.example:8443/sub?x=a@b.example",
+                      "host.example?mail=a@b.example"])
+    func aSignInTheQueryIsNoLogin(typed: String) {
+        #expect(KnownServers.withoutSignIn(typed) == typed)
+    }
+
+    @Test("a login with a sign in its name that ends the host goes with its password")
+    func aSignInTheNameHidesNoPassword() {
+        #expect(KnownServers.withoutSignIn("https://na?me:secret@host.example/sub") == "https://host.example/sub")
+        #expect(KnownServers.withoutSignIn("https://na#me:secret@host.example/sub") == "https://host.example/sub")
+    }
+
     @Test("a password without a name in the address of the mirror goes to the keychain")
     func aPasswordAloneIsSplitOff() throws {
         let (address, login) = PinchflatClient.split(try #require(URL(string: "https://:secret@tube.example")))

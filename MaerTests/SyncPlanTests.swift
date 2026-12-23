@@ -197,6 +197,19 @@ struct SyncPlanTests {
         }
     }
 
+    @Test("a place of a person nobody named writes nothing, on every occasion and in every state; an account that was replaced says so first")
+    func anUnnamedPlaceWritesNothing() {
+        for state in Self.allStates {
+            var unnamed = state
+            unnamed.placeIsUnnamed = true
+            for origin in SyncOrigin.allCases {
+                #expect(SyncRules.plan(origin: origin, state: unnamed).gate == .unnamedPlace, "\(origin)")
+            }
+            unnamed.accountReplaced = true
+            #expect(SyncRules.plan(origin: .tick, state: unnamed).gate == .accountReplaced)
+        }
+    }
+
     /// What an occasion meets at the real player, and how many writes reach
     /// the server for it.
     nonisolated struct Occasion: Sendable, CustomTestStringConvertible {

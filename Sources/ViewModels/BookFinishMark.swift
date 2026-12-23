@@ -160,7 +160,7 @@ enum BookFinishMark {
                                                 duration: duration, isFinished: target)
         case .queue(let currentTime, let duration):
             await sync.enqueue(itemId: entry.id, currentTime: currentTime,
-                               duration: duration, isFinished: target)
+                               duration: duration, isFinished: target, account: nil)
             libraryViewModel?.noteLocalProgress(itemId: entry.id, currentTime: currentTime,
                                                 duration: duration, isFinished: target)
         case .refuse:

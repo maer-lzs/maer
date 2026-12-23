@@ -165,7 +165,7 @@ extension PlayerViewModel {
         let plan = SyncRules.plan(origin: origin, state: syncState(for: item))
         let queue = syncQueue
         switch plan.gate {
-        case .accountReplaced:
+        case .accountReplaced, .unnamedPlace:
             noteHeld(origin, item.id, because: "its account was replaced")
             return false
         case .estimatedDurations:
@@ -265,7 +265,7 @@ extension PlayerViewModel {
             // rows; it learns the written position now (state only, the
             // rows rebuild on the next listening event, never per tick).
             if plan.noteLibrary {
-                AppSession.shared.libraryViewModel.noteLocalProgress(
+                bookLibrary.noteLocalProgress(
                     itemId: item.id, currentTime: written.position, duration: duration, isFinished: reportsFinishedNow)
             }
             // Podcasts (rss:/abspod:) keep `localPosition` as the iCloud
@@ -661,7 +661,7 @@ extension PlayerViewModel {
             return
         }
         await queue.enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: reportsFinishedNow,
-                            atMs: restoredAt ?? ownStampMs(itemId))
+                            account: nil, atMs: restoredAt ?? ownStampMs(itemId))
         Logger.player.notice("SYNC queued origin=\(origin.rawValue, privacy: .public) item=\(itemId, privacy: .private(mask: .hash)): the start has no answer yet")
     }
 

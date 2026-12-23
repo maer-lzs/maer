@@ -17,7 +17,7 @@ extension SourceFences {
         // MARK: Removals
 
         /// The invariant names two removals: the user's deletion, and the
-        /// change of account. A third way to remove a stand needs its reason
+        /// change of account. Another way to remove a stand needs its reason
         /// here first.
         static let removalStock: [String: String] = [
             "clearBackup": "the server took the stand over, its witness stays",
@@ -25,6 +25,7 @@ extension SourceFences {
             "forgetUserDeleted": "the user deleted the item",
             "forgetBackups": "the title no longer exists in its library",
             "replaceForNewOwner": "another account owns the device; the travelling part rests on the shelf, read back",
+            "takeAway": "another user signed in at the server; the books of the one before are held for them",
         ]
 
         /// The functions of the stock whose bodies set an entry to nil.
@@ -60,9 +61,7 @@ extension SourceFences {
         // MARK: The epoch
 
         /// The writes and claims of the player that may go without the epoch.
-        static let epochExceptions: [String: String] = [
-            "toggleFinishedMark": "the person marks the item played or unplayed by hand, under the account now",
-        ]
+        static let epochExceptions: [String: String] = [:]
         static let calls = ["ListeningStore.record(", "PlaybackClaimSync.shared.claimIfDue(",
                             "PlaybackClaimSync.shared.release(", "PlaybackClaimSync.shared.claim("]
 
@@ -85,7 +84,7 @@ extension SourceFences {
             return sites
         }
 
-        @Test("every stand and every claim of the player carries the epoch, a mark by hand is the named exception")
+        @Test("every stand and every claim of the player carries the epoch, a mark by hand the one of its tap")
         func everyPlayerWriteCarriesTheEpoch() throws {
             let files = try Tree.shared.files(in: ["Sources/ViewModels"]).filter { $0.name.hasPrefix("PlayerViewModel") }
             let bare = TreeFile(path: "Sources/ViewModels/PlayerViewModel+X.swift",

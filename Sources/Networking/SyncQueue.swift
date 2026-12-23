@@ -135,6 +135,8 @@ final class SyncQueue {
         /// Jellyfin or Subsonic for their titles. Optional: older entries and
         /// titles without a server of their own carry none.
         var server: String? = nil
+        /// The account the stand was made under.
+        var account: AccountStamp? = nil
     }
 
     private let storage: SyncQueueStorage
@@ -383,7 +385,7 @@ final class SyncQueue {
     /// Returns when the entry has landed on disk. `atMs` is the moment of a
     /// stand restored from the device, which keeps its own; every other one
     /// is of now.
-    func enqueue(itemId: String, currentTime: Double, duration: Double, isFinished: Bool, atMs: Double? = nil) async {
+    func enqueue(itemId: String, currentTime: Double, duration: Double, isFinished: Bool, account: AccountStamp?, atMs: Double? = nil) async {
         var pending = loadAll()
         pending[itemId] = PendingUpdate(
             currentTime: currentTime,
@@ -406,9 +408,12 @@ final class SyncQueue {
             Logger.library.notice("SYNCQUEUE not queued: the stand belongs to a sign-in that was replaced item=\(itemId, privacy: .private(mask: .hash))")
             return false
         }
-        await enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: isFinished, atMs: atMs)
+        await enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: isFinished, account: nil, atMs: atMs)
         return true
     }
+
+    /// The account a stand of `itemId` is of now.
+    func stamp(of itemId: String) -> AccountStamp? { AccountStamp.now(of: itemId, in: defaults) }
 
     /// The servers a stand is queued under now: the signed-in
     /// Audiobookshelf server and the stored Jellyfin and Subsonic addresses,
