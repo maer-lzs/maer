@@ -75,6 +75,10 @@ final class PodcastCloudSync {
             to: scope, previous: previous, unread: ListeningStore.readFailed(in: defaults), landing: .marked,
             landed: standsMarked,
             current: { ListeningStore.resting(where: Self.potCarries, in: defaults) },
+            keeping: { rest, left, begunAtMs in
+                (rest ?? .init()).keeping(writtenSince: begunAtMs, in: ListeningStore.resting(where: Self.potCarries, in: defaults),
+                                          left: left)
+            },
             replace: { [weak follower] rest, _, name in
                 let landed: @Sendable () -> Void = { Task { @MainActor in follower?.markLanded(name) } }
                 ListeningStore.replaceForNewOwner(
@@ -160,9 +164,8 @@ final class PodcastCloudSync {
     /// The EXISTING progress channel now also carries the
     /// classes that have no server behind them. Catalog works and local
     /// sideloads keep their position in the very same `localPosition` store,
-    /// and the user's goal for these rounds is "identical state on all
-    /// devices". A second channel for the same question would be exactly the
-    /// second version we are abolishing everywhere else.
+    /// so every device shows the same state. A second channel for the same
+    /// question would be a second version of it.
     ///
     /// Server-owned ids (ABS books) stay out: they travel with the server
     /// sync, which owns their truth.
@@ -280,7 +283,7 @@ final class PodcastCloudSync {
         if !outcome.toLocal.isEmpty {
             // Have the UI/sections and ABS provider display re-evaluate.
             reloadProgress()
-            // Personen-Ebene: reconciled transitions land in the listen log.
+            // What a person heard: reconciled transitions land in the listen log.
             PodcastListenLog.shared.noteReconciled(guids: outcome.toLocal.keys, before: local)
         }
         // Record only what MOVED: positions taken in, positions actually
@@ -334,16 +337,21 @@ final class PodcastCloudSync {
         return !ProgressMark.reachedEnd(stored: entry, currentDuration: 0)
     }
 
+    /// One round between this device and the pot: the merge, then the travel
+    /// rule. The merge sees the pot whole: a stand that leaves the pot may
+    /// be newer than the one here, and taken out first the older one here
+    /// would go up in its place. What leaves is still taken in by a device
+    /// that holds the title; one that never heard it stays without. What no
+    /// longer travels is not written up either, or the next merge would undo
+    /// the cleanup. `isSubscribedShow` is nil where nothing has to leave.
     nonisolated static func exchange(local: [String: [Double]], cloud: [String: [Double]], isSubscribedShow: ((String) -> Bool)?)
         -> (toLocal: [String: [Double]], toCloud: [String: [Double]], removed: Set<String>) {
-        guard let isSubscribedShow else {
-            let merged = merge(local: local, cloud: cloud)
-            return (merged.toLocal, merged.toCloud, [])
-        }
-        let kept = cleaned(cloud: cloud, isSubscribedShow: isSubscribedShow).kept
-        let merged = merge(local: local, cloud: kept)
+        let merged = merge(local: local, cloud: cloud)
+        guard let isSubscribedShow else { return (merged.toLocal, merged.toCloud, []) }
+        let leaving = Set(cloud.keys).subtracting(cleaned(cloud: cloud, isSubscribedShow: isSubscribedShow).kept.keys)
         let toCloud = merged.toCloud.filter { travels(id: $0.key, entry: $0.value, isSubscribedShow: isSubscribedShow) }
-        return (merged.toLocal, toCloud, Set(cloud.keys).subtracting(kept.keys))
+        return (merged.toLocal.filter { !leaving.contains($0.key) || local[$0.key] != nil }, toCloud,
+                leaving.subtracting(toCloud.keys))
     }
 
     /// The cleanup over the CLOUD blob only. Local positions and the
@@ -477,8 +485,7 @@ final class PodcastCloudSync {
             // don't have. Write an explicit zero so other devices follow.
             // A receive-only pass never writes: the play start of an item
             // this device holds no stand for yet would otherwise wipe the
-            // other device's stand with a zero (found by the carrier
-            // witness, 06.09.).
+            // other device's stand with a zero.
             guard pushing else { break }
             carrier.write(upserts: [id: [0.0, Date().timeIntervalSince1970 * 1000]], removing: [], by: caller)
         case .none:

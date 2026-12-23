@@ -176,14 +176,22 @@ nonisolated enum HTTP {
         }
     }
 
-    /// A file downloaded to a temporary location (the importer).
+    /// A file downloaded to a temporary location (the importer). An answer
+    /// outside 2xx is no file: its page is thrown away and the status is
+    /// the error.
     static func download(from url: URL, lane: Lane = .api) async throws -> (URL, URLResponse) {
         let prepared = prepare(URLRequest(url: url), lane: lane)
         do {
             try ServerHeaders.admit(prepared)
-            return try await courteously(prepared) {
+            let (file, response) = try await courteously(prepared) {
                 try await session(lane).download(for: prepared, delegate: RedirectGuard.following())
             }
+            if let http = response as? HTTPURLResponse, !(200..<300).contains(http.statusCode) {
+                // bearable, because the system empties the temporary folder itself
+                try? FileManager.default.removeItem(at: file)
+                throw DownloadStatusError(status: http.statusCode)
+            }
+            return (file, response)
         } catch {
             log(failure: error, request: prepared, lane: lane)
             throw error
@@ -210,8 +218,9 @@ nonisolated enum HTTP {
     /// server sets while signing in lives only as long as the flow (`close`)
     /// and never reaches the shared store. A request on it follows no
     /// redirect, so the single sign-on reads the provider's address from
-    /// `Location`, unless the flow is built to follow them as every other
-    /// request does; it gets the server's headers and the courtesy gate like
+    /// `Location`, unless the flow is built to follow them on the server's
+    /// own host (`RedirectGuard.sameHost`), since the password rides in the
+    /// body; it gets the server's headers and the courtesy gate like
     /// every request. `data(for:)` asks once, a single sign-on repeats as a
     /// whole; `retryingData(for:)` asks by the retry policy.
     nonisolated final class SignInFlow: Sendable {
@@ -231,7 +240,7 @@ nonisolated enum HTTP {
                 try ServerHeaders.admit(prepared)
                 let (data, response) = try await HTTP.courteously(prepared) {
                     try await session.data(for: prepared,
-                                           delegate: followsRedirects ? RedirectGuard.following() : RedirectGuard.followingNone())
+                                           delegate: followsRedirects ? RedirectGuard.sameHost(as: prepared.url) : RedirectGuard.followingNone())
                 }
                 guard let http = response as? HTTPURLResponse else { throw URLError(.badServerResponse) }
                 return (data, http)
@@ -250,7 +259,7 @@ nonisolated enum HTTP {
             do {
                 let (data, response) = try await RequestRetryPolicy.fetch(
                     prepared, session: session,
-                    redirects: followsRedirects ? RedirectGuard.following() : RedirectGuard.followingNone())
+                    redirects: followsRedirects ? RedirectGuard.sameHost(as: prepared.url) : RedirectGuard.followingNone())
                 guard let http = response else { throw URLError(.badServerResponse) }
                 return (data, http)
             } catch {

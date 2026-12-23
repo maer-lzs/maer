@@ -43,7 +43,15 @@ nonisolated enum MaerSyncDocumentRule {
     /// owed until the service has it, so it joins every document served,
     /// however often another device writes in between.
     static func step(_ served: Served, copyRead: Bool, version: String?, waits: Bool = false) -> Step {
-        served == .none ? .send : .take
+        switch served {
+        case .none: return .send
+        case .unreadable: return copyRead ? .send : .hold
+        case .readable(let now):
+            if waits { return .join }
+            guard copyRead else { return .take }
+            guard let version else { return .join }
+            return wentBack(from: version, to: now) ? .join : .take
+        }
     }
 
     /// Whether a document's version count began again: a service set up

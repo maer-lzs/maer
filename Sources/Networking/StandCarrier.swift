@@ -215,15 +215,21 @@ final class KeyValueStandCarrier: StandCarrier {
             pendingCaller = caller
             guard pendingWrite == nil else { return }
             pendingWrite = Task { [weak self] in
-                // bearable, because a cancelled sleep only runs the trailing write earlier
+                // bearable, because a cancelled wait is one whose write went already
                 try? await Task.sleep(nanoseconds: UInt64(wait * 1_000_000_000))
-                guard let self, !self.stopped, let queued = self.pendingBlob else { return }
+                guard let self, !Task.isCancelled, !self.stopped, let queued = self.pendingBlob else { return }
                 self.pendingWrite = nil
                 self.pendingBlob = nil
                 self.writeBlobNow(queued, by: self.pendingCaller + " (trailing)")
             }
             return
         }
+        // The spacing is over and the trailing write has not run yet (a busy
+        // main thread, a suspended app): `blob` was built on what it queued,
+        // and run later it would set the older pot over this one.
+        pendingWrite?.cancel()
+        pendingWrite = nil
+        pendingBlob = nil
         writeBlobNow(blob, by: caller)
     }
 

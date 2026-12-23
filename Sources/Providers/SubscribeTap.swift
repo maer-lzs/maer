@@ -44,6 +44,7 @@ enum SubscribeTap: Equatable {
         case .setOut: .setOut
         case .notSubscribed: .failed(sentence: String(localized: "The feed could not be loaded."))
         case .keptApart(let title): .alreadyHeld(sentence: PodcastSubscriptions.keptApartSentence(title))
+        case .accountChanged: .failed(sentence: PodcastSubscriptions.accountChangedSentence)
         }
     }
 
@@ -78,6 +79,9 @@ struct LocalFeedMark: Equatable {
         case .keptApart(let title):
             mark.subscribed = false
             mark.refusal = PodcastSubscriptions.keptApartSentence(title)
+        case .accountChanged:
+            mark.subscribed = false
+            mark.refusal = PodcastSubscriptions.accountChangedSentence
         }
         return mark
     }
@@ -100,10 +104,13 @@ extension SubscribeTap {
         // Server or here is chosen on `hasPodcasts`, which only a read of
         // the server sets: read first, or a cold start subscribes here what
         // the person wants on the server.
+        // The tap is the account's that is signed in at the tap.
+        let turn = PodcastSubscriptions.shared.stockTurn
         await read()
         if server.hasPodcasts, goesToServer(feedURL) {
             return (.server(failure: await server.subscribeOnServer(feedURL: feedURL, coverURL: nil, autoDownload: true)), true)
         }
+        guard turn == PodcastSubscriptions.shared.stockTurn else { return (.local(.accountChanged), false) }
         return (.local(await here(feedURL)), false)
     }
 }

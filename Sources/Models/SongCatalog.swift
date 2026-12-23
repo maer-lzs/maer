@@ -41,6 +41,8 @@ nonisolated struct SongCatalog: Codable, Equatable, Sendable {
     /// instead of taking the equal count for current. Nil in a list kept
     /// before it was marked.
     var shortOfCount: Bool? = nil
+    /// The music folders the list was read from, sorted; nil for the whole
+    /// server, and in a list kept before it was noted.
     var folders: [String]? = nil
 }
 
@@ -80,10 +82,15 @@ nonisolated enum SongCatalogRule {
         return short >= shortWholesTaken ? (true, 0) : (false, short)
     }
 
+    /// Whether a kept list was read from the folders asked now (sorted,
+    /// empty for the whole server). One read from others is no answer and
+    /// is loaded whole again.
+    static func fits(_ kept: SongCatalog, folders: [String]) -> Bool {
+        (kept.folders ?? []) == folders
+    }
+
     /// The short whole lists in a row after which the next one is taken.
     static let shortWholesTaken = 3
-
-    static func fits(_ kept: SongCatalog, folders: [String]) -> Bool { true }
 
     /// Whether a list fetched for the server named `fetchedFor` lands while
     /// the provider's server is named `current`: only under its own server.
@@ -134,7 +141,9 @@ nonisolated enum SongCatalogRule {
         next.serverLastScan = lastScan
         // The count is taken as the server says it; a list short of it is
         // marked, so the equal count does not stand for current next time.
-        if let count, next.entries.count < count { next.shortOfCount = true }
+        // The count is the whole server's and says nothing about a list of
+        // some of its folders.
+        if next.folders == nil, let count, next.entries.count < count { next.shortOfCount = true }
         return next
     }
 

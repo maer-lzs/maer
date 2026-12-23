@@ -589,7 +589,7 @@ struct SearchScreen: View {
                 Spacer()
                 Button {
                     RecentSearches.clear()
-                    recents = []
+                    recents = RecentSearches.list()
                 } label: {
                     Text("Clear")
                         .font(.subheadline)

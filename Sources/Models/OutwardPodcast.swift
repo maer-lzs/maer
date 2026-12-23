@@ -15,14 +15,23 @@ import Foundation
 nonisolated enum OutwardEpisodeId {
     static let hashed = "h:"
 
-    static func withoutAddress(_ guid: String) -> String { guid }
-
     static func of(_ guid: String) -> String {
+        hashed(guid) { PodcastFeedAddress.carriesAccess($0) }
+    }
+
+    /// The id for a text the person hands on: every address in it is
+    /// hashed, with access or without. The feed's key and a GUID that is no
+    /// address stay, so the episode can still be found by it.
+    static func withoutAddress(_ guid: String) -> String {
+        hashed(guid) { $0.contains("://") || PodcastFeedAddress.carriesAccess($0) }
+    }
+
+    private static func hashed(_ guid: String, when hides: (String) -> Bool) -> String {
         guard ItemNamespace.isRSS(guid), let space = ItemNamespace.of(guid) else { return guid }
         let rest = guid.dropFirst(space.count)
         guard let colon = rest.firstIndex(of: ":") else { return guid }
         let original = String(rest[rest.index(after: colon)...])
-        guard PodcastFeedAddress.carriesAccess(original) else { return guid }
+        guard hides(original) else { return guid }
         return "\(space)\(rest[..<colon]):\(hashed)\(PodcastIdentity.stableHash(original))"
     }
 
@@ -38,8 +47,25 @@ nonisolated enum OutwardShowTitle {
     static func of(title: String, feedURL: String) -> String {
         let address = feedURL.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !address.isEmpty, title.trimmingCharacters(in: .whitespacesAndNewlines) == address else { return title }
-        // The host of the address, without a user and password before it
-        // and without `www.`, the way the app names a feed's host.
+        return host(of: address)
+    }
+
+    /// A title for a text the person hands on: each address in it is named
+    /// by its host alone, whatever feed or episode it belongs to.
+    static func withoutAddress(_ title: String) -> String {
+        var out = title
+        while let range = out.range(of: #"[a-zA-Z][a-zA-Z0-9+.-]*://\S*"#, options: .regularExpression) {
+            // The host is cut before a fragment too, and names no scheme, so
+            // the search ends.
+            let named = host(of: String(out[range])).prefix { $0 != "#" }
+            out.replaceSubrange(range, with: named.replacingOccurrences(of: "://", with: ""))
+        }
+        return out
+    }
+
+    /// The host of the address, without a user and password before it
+    /// and without `www.`, the way the app names a feed's host.
+    private static func host(of address: String) -> String {
         let afterUser = address.replacingOccurrences(of: #"^([a-zA-Z][a-zA-Z0-9+.-]*://)?[^/?#]*@"#,
                                                      with: "$1", options: .regularExpression)
         return PodcastIdentity.feedHost(afterUser)

@@ -61,17 +61,18 @@ struct GPodderSettingsView: View {
                                           id: "gpodder-url",
                                           service: .gpodder,
                                           asksBeforeCleartext: true)
-                // Another address stays a draft until the person signs in.
-                if SourcePageWrite.isDraft(field: serverURL, stored: AppStorageKeys.gpodderServerURLValue) {
+                CredentialField.username("Username", text: $username,
+                                         id: "gpodder-username")
+                CredentialField.secret("Password", text: $password,
+                                       id: "gpodder-password")
+                // Another address, user or password stays a draft until the
+                // person signs in; below the fields, since it may be any.
+                if hasDraft {
                     Text("Not saved yet.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("gpodder-draft-note")
                 }
-                CredentialField.username("Username", text: $username,
-                                         id: "gpodder-username")
-                CredentialField.secret("Password", text: $password,
-                                       id: "gpodder-password")
             } header: {
                 Text("gpodder Server")
             } footer: {
@@ -81,7 +82,7 @@ struct GPodderSettingsView: View {
                 }
             }
 
-            CustomHeadersSection(address: serverURL, idPrefix: "gpodder")
+            CustomHeadersSection(address: serverURL, saved: { AppStorageKeys.gpodderServerURLValue }, idPrefix: "gpodder")
 
             Section {
                 AppSwitch("Sync podcasts via gpodder", isOn: $enabled)
@@ -134,7 +135,6 @@ struct GPodderSettingsView: View {
                         } label: {
                             Label("Resolve conflict…", systemImage: "arrow.triangle.merge")
                         }
-                        .onDisappear { storedReport = GPodderSync.shared.storedReport }
                     }
                     if let error = stored.report.error {
                         Label(error, systemImage: "xmark.octagon")
@@ -183,6 +183,9 @@ struct GPodderSettingsView: View {
             if serverURL.isEmpty { serverURL = AppStorageKeys.gpodderServerURLValue }
             if username.isEmpty { username = AppStorageKeys.gpodderUsernameValue }
             if password.isEmpty { password = Self.secret.field }
+            // A round of the background or the conflict page may have
+            // written another report since.
+            storedReport = GPodderSync.shared.storedReport
             sayNotStored()
         }
         .cleartextSignInQuestion(isPresented: $askingCleartext, address: serverURL) {
@@ -194,8 +197,9 @@ struct GPodderSettingsView: View {
     /// Signs in with a draft (stores it, and the switch of server goes with
     /// it); without one it only asks the server with what is stored.
     private func testConnection() {
+        var dropped = false
         if hasDraft {
-            save(committed: true)
+            dropped = save(committed: true)
             SourceDraft.clear(service: Self.draftService)
         }
         if sayNotStored() { return }
@@ -205,7 +209,7 @@ struct GPodderSettingsView: View {
                 service: .gpodder, storedAddress: AppStorageKeys.gpodderServerURLValue, fieldAddress: serverURL) {
                 await GPodderSync.shared.testConnection()
             }
-            setStatus(answer.message, isError: answer.isError)
+            setStatus(SourcePageWrite.afterSignIn(answer, dropped: dropped), isError: answer.isError)
             isTesting = false
         }
     }
@@ -263,11 +267,14 @@ struct GPodderSettingsView: View {
             .disabled(isSyncing)
             .confirmationDialog("Disconnect gpodder", isPresented: $confirmsDisconnect, titleVisibility: .visible) {
                 Button("Disconnect gpodder", role: .destructive) {
-                    GPodderSync.shared.disconnect()
-                    // Disconnected is off: the switch writes it (and gives
-                    // Audiobookshelf podcasts their place back), and leaving
+                    guard GPodderSync.shared.disconnect() else {
+                        sayNotStored()
+                        return
+                    }
+                    // Disconnected is off: the switch writes it, and leaving
                     // the page does not turn it on again.
                     enabled = false
+                    storedReport = nil
                     serverURL = ""
                     username = ""
                     password = ""
@@ -304,9 +311,11 @@ struct GPodderSettingsView: View {
     }
 
     /// `committed`: the fields are stored (signing in, or the stored
-    /// account); otherwise only the switch.
-    private func save(committed: Bool) {
-        if committed { saveFields() }
+    /// account); otherwise only the switch. Answers whether the stored
+    /// address lost its encryption.
+    @discardableResult
+    private func save(committed: Bool) -> Bool {
+        let dropped = committed && saveFields()
         // Only a switch moved on this page is written (it enforces
         // gpodder↔ABS exclusivity); one that came from the other device
         // meanwhile stays.
@@ -314,13 +323,18 @@ struct GPodderSettingsView: View {
             AppStorageKeys.setGpodderEnabled(write)
             enabledAtOpen = write
         }
+        return dropped
     }
 
-    private func saveFields() {
+    private func saveFields() -> Bool {
         let kept = Self.keep(serverURL: serverURL, username: username, password: password)
         password = kept.password
+        // The stored address stands without a login typed into it; the field
+        // follows, or it would read as a draft.
+        if !kept.refused, !SourcePageWrite.typed(serverURL).isEmpty { serverURL = AppStorageKeys.gpodderServerURLValue }
         if kept.refused { sayNotStored() }
         if kept.dropped { setStatus(ErrorSentence.encryptionDropped, isError: true) }
+        return kept.dropped
     }
 
     /// The one way an account is stored from the fields, as on the Jellyfin
@@ -342,7 +356,11 @@ struct GPodderSettingsView: View {
         // server counts too.
         let address = trimmedURL.isEmpty ? AppStorageKeys.gpodderServerURLValue : trimmedURL
         let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.gpodderServerURLValue, to: SourcePageWrite.typed(serverURL))
+        let storedUser = AppStorageKeys.gpodderUsernameValue
         password = GPodderSync.forgetAccessOnSwitch(to: address, user: newUser, typed: password)
+        guard !Self.secret.outlives(from: AppStorageKeys.gpodderServerURLValue, fromUser: storedUser, to: address, toUser: newUser) else {
+            return (password, true, false)
+        }
         if !trimmedURL.isEmpty { AppStorageKeys.gpodderServerURLValue = trimmedURL }
         let trimmedUser = SourcePageWrite.typed(username)
         if !trimmedUser.isEmpty {

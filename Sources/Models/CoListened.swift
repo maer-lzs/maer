@@ -76,14 +76,8 @@ nonisolated enum CoListened {
     }
 
     /// The co-listened shows: one observed play-through inside the window,
-    /// not subscribed, not hidden, newest first.
-    static func shows(listened: [Listened], subscribedFeedKeys: Set<String>,
-                      hiddenFeedKeys: Set<String>, now: Double) -> [Show] {
-        evaluate(listened: listened, subscribedFeedKeys: subscribedFeedKeys,
-                 hiddenFeedKeys: hiddenFeedKeys, now: now).shows
-    }
-
-    /// The same, with the tally of what fell out and why.
+    /// not subscribed, not hidden, newest first; with the tally of what fell
+    /// out and why.
     static func evaluate(listened: [Listened], subscribedFeedKeys: Set<String>,
                          hiddenFeedKeys: Set<String>, now: Double) -> (shows: [Show], tally: Tally) {
         let since = now - windowDays * 24 * 3600 * 1000
@@ -115,8 +109,8 @@ nonisolated enum CoListened {
     }
 }
 
-/// The user's "don't show this show again" list: feed keys, on this device.
-/// A user choice, kept like the other device-class choices.
+/// The user's "don't show this show again" list: feed keys. A choice of the
+/// person, so it travels to the other devices with its moment.
 nonisolated enum CoListenedHiddenStore {
     private static let key = AppStorageKeys.coListenedHidden
 
@@ -130,8 +124,10 @@ nonisolated enum CoListenedHiddenStore {
     static func hide(feedKey: String,
                      note: @MainActor (Any?, String) -> Void = { AppStorageKeys.noteChoice($0, key: $1) }) {
         var keys = feedKeys()
-        keys.insert(feedKey)
-        AppStorageKeys.set(Array(keys).sorted(), for: key)
+        guard keys.insert(feedKey).inserted else { return }
+        let list = keys.sorted()
+        AppStorageKeys.set(list, for: key)
+        note(list, key)
     }
 
     #if DEBUG

@@ -127,14 +127,16 @@ nonisolated enum ListeningStatsSync {
     /// nil = nothing to adopt, or a start that does not take it back
     /// (`takesOwnPotBack`). The pot is a part by construction (`publishable`:
     /// live items only, capped), so it is merged into what the device holds,
-    /// per key the larger value, never written as the whole stock.
+    /// per key the larger value, never written as the whole stock. Like a
+    /// foreign one it is held to what can be true (`plausible`).
     static func adoptedOwnPot(takesBack: Bool, own: ListeningStatsData,
                               pot: ListeningStatsData?) -> ListeningStatsData? {
         guard takesBack else { return nil }
         guard let pot, !pot.secondsPerDay.isEmpty || !pot.secondsPerItem.isEmpty else { return nil }
+        let checked = plausible(pot)
         let merged = ListeningStatsData(
-            secondsPerDay: own.secondsPerDay.merging(pot.secondsPerDay, uniquingKeysWith: max),
-            secondsPerItem: own.secondsPerItem.merging(pot.secondsPerItem, uniquingKeysWith: max))
+            secondsPerDay: own.secondsPerDay.merging(checked.secondsPerDay, uniquingKeysWith: max),
+            secondsPerItem: own.secondsPerItem.merging(checked.secondsPerItem, uniquingKeysWith: max))
         return merged == own ? nil : merged
     }
 
@@ -220,17 +222,9 @@ nonisolated enum ListeningStatsSync {
                                   secondsPerItem: rest(stock.secondsPerItem, held.secondsPerItem))
     }
 
-    /// The total across devices: this device's own numbers come from its LOCAL
-    /// file (always the freshest), every other device from its published pot.
-    ///
-    /// The own pot in the cloud is deliberately ignored. It is a mirror of the
-    /// local file, and adding both would count this device twice. That is the
-    /// double-counting the whole per-device design exists to prevent, and it
-    /// would be invisible: the number would just be too large.
     /// The diagnosis line's pot list. The pots dictionary holds ALL cloud
     /// pots INCLUDING the own mirror (the merge rule skips it). This list
-    /// must skip it too, or every device reports itself as a foreign pot
-    /// (measured on both devices: "fremde Töpfe: 2" with two devices).
+    /// must skip it too, or every device reports itself as a foreign pot.
     static func overview(pots: [String: ListeningStatsData], ownDeviceId: String)
         -> [(device: String, daySeconds: Int, radioSeconds: Int)] {
         pots.filter { $0.key != ownDeviceId }.map { entry in
@@ -243,6 +237,13 @@ nonisolated enum ListeningStatsSync {
         .sorted { $0.device < $1.device }
     }
 
+    /// The total across devices: this device's own numbers come from its LOCAL
+    /// file (always the freshest), every other device from its published pot.
+    ///
+    /// The own pot in the cloud is deliberately ignored. It is a mirror of the
+    /// local file, and adding both would count this device twice. That is the
+    /// double-counting the whole per-device design exists to prevent, and it
+    /// would be invisible: the number would just be too large.
     static func merged(local: ListeningStatsData,
                        ownDeviceId: String,
                        foreign: [String: ListeningStatsData]) -> ListeningStatsData {

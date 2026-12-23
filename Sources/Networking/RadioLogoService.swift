@@ -25,9 +25,9 @@ actor RadioLogoService {
     typealias Wire = @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse?)
     private let wire: Wire
     private let defaults: UserDefaults
-    private let switchOn: @Sendable () -> Bool
 
-    @MainActor static func mayLoad(_ url: URL, switchOn: Bool = AppStorageKeys.radioLogoChainEnabledValue) -> Bool { true }
+    /// The switch of Wikidata and Wikimedia, asked at every question.
+    private let switchOn: @Sendable () -> Bool
 
     init(wire: @escaping Wire = { try await HTTP.data(for: $0, lane: .stream) },
          suite: String? = nil,
@@ -97,6 +97,18 @@ actor RadioLogoService {
             if best == nil || key.count > best!.key.count { best = (key, file) }
         }
         return best?.file
+    }
+
+    /// Whether a station's picture at this address may be loaded. With the
+    /// switch of Wikidata and Wikimedia off their hosts are asked for
+    /// nothing: only a picture already on this device is shown. An address
+    /// elsewhere (the station's own site) is not theirs to hold.
+    @MainActor static func mayLoad(_ url: URL, switchOn: Bool = AppStorageKeys.radioLogoChainEnabledValue) -> Bool {
+        switchOn || !isWikimedia(url) || Artwork.holds(url)
+    }
+
+    nonisolated static func isWikimedia(_ url: URL) -> Bool {
+        url.host.map { ExternalSources.wikimedia.hosts.contains($0.lowercased()) } ?? false
     }
 
     /// What the chain has STORED per station. For the diagnosis surface, which
@@ -232,14 +244,14 @@ actor RadioLogoService {
         cache.removeValue(forKey: stationID)
         givenUpThisSession.remove(stationID)
         guard Self.discardStoredEntry(stationID: stationID) else { return }
-        Logger.library.notice("RADIO stored result discarded (\(reason, privacy: .public)): \(stationID, privacy: .public) — chain re-decides")
+        Logger.library.notice("RADIO stored result discarded (\(reason, privacy: .public)): \(LogId.of(stationID), privacy: .public) — chain re-decides")
     }
 
     func noteDisplayFailure(stationID: String) {
         if Self.registerDisplayFailure(stationID: stationID) {
             cache.removeValue(forKey: stationID)
             givenUpThisSession.remove(stationID)
-            Logger.library.notice("RADIO stored result discarded (did not load twice): \(stationID, privacy: .public) — chain re-decides")
+            Logger.library.notice("RADIO stored result discarded (did not load twice): \(LogId.of(stationID), privacy: .public) — chain re-decides")
         }
     }
 
@@ -388,16 +400,23 @@ actor RadioLogoService {
         // budget. Asking it FIRST costs nothing and makes every future table
         // update reach every surface immediately, with no migration and no
         // stored generation to invalidate.
+        //
+        // An address is handed out to be loaded, so both the table's and a
+        // stored one pass the switch first (`mayLoad`).
         if let file = Self.curatedFile(forName: name),
            let thumb = ArtistPortraitLookup.commonsThumbURL(fileName: file,
-                                                            width: Self.commonsWidth) {
+                                                            width: Self.commonsWidth),
+           await Self.mayLoad(thumb, switchOn: switchOn()) {
             if cache[stationID] != .some(thumb) {
                 Logger.library.notice("RADIO logo source=curated-table for \(name, privacy: .public)")
             }
             cache[stationID] = thumb
             return thumb
         }
-        if let cached = cache[stationID] { return cached }
+        if let cached = cache[stationID] {
+            guard let held = cached, await Self.mayLoad(held, switchOn: switchOn()) else { return nil }
+            return held
+        }
         if let running = inFlight[stationID] { return await running.value }
         guard switchOn() else { return nil }
         // Stations that failed twice this session are skipped. They would

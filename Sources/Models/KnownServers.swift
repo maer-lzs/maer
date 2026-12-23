@@ -186,6 +186,7 @@ nonisolated enum KnownServers {
     static func backfill(_ existing: [(url: String, service: KnownServer.Service)],
                          now: Double = Date().timeIntervalSince1970,
                          defaults: UserDefaults = AppStorageKeys.store) {
+        stripSignIns(defaults: defaults)
         guard defaults.object(forKey: storeKey) == nil else { return }
         var list: [KnownServer] = []
         for entry in existing {
@@ -197,8 +198,21 @@ nonisolated enum KnownServers {
         write(list, defaults: defaults)
     }
 
-    /// An address without the sign-in written into it.
-    static func withoutSignIn(_ text: String) -> String { text }
+    /// An entry an earlier build stored with a login in its address stands
+    /// under the bare address, with its date. The old id goes without a
+    /// removal: it holds the login, and a tombstone would keep it in the
+    /// cloud (`UserChoiceCatalog.carriesLogin`). The register only remembers
+    /// addresses: the source itself holds the login.
+    static func stripSignIns(defaults: UserDefaults = AppStorageKeys.store) {
+        for entry in all(defaults: defaults) {
+            let bare = normalized(entry.url)
+            guard bare != entry.url, withoutSignIn(entry.url) != entry.url else { continue }
+            write(all(defaults: defaults).filter { $0.id != entry.id }, defaults: defaults)
+            let known = all(defaults: defaults).first { sameServer($0.url, bare) && $0.service == entry.service }
+            remember(bare, service: entry.service, now: max(entry.lastSuccessAt, known?.lastSuccessAt ?? 0), defaults: defaults)
+            Logger.library.notice("KNOWN servers: a login taken out of an address service=\(entry.service.rawValue, privacy: .public)")
+        }
+    }
 
     /// Trimmed, without trailing slashes, and WITHOUT a user or password
     /// in the address: `https://name:secret@host` is a real self-hoster
@@ -207,13 +221,23 @@ nonisolated enum KnownServers {
     static func normalized(_ raw: String) -> String {
         var text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         while text.hasSuffix("/") { text.removeLast() }
-        if text.contains("@"), var components = URLComponents(string: text),
-           components.user != nil || components.password != nil {
-            components.user = nil
-            components.password = nil
-            if let stripped = components.string { text = stripped }
-        }
-        return text
+        return withoutSignIn(text)
+    }
+
+    /// An address without a user or password in it, everything else as it
+    /// was written. One without a scheme reads its name as the scheme, so
+    /// it is read with one and given back without. Cut in the text, up to
+    /// the last `@` before the path: a `#` or `?` in the password ends the
+    /// host for a parser, which then finds no login. A text that is no
+    /// address (a `/` in the password) loses all before its last `@`.
+    static func withoutSignIn(_ text: String) -> String {
+        guard text.contains("@") else { return text }
+        let scheme = text.contains("://") ? "" : "https://"
+        let full = scheme + text
+        guard let start = full.range(of: "://")?.upperBound else { return text }
+        let inHost = full[start...].prefix { $0 != "/" }.lastIndex(of: "@")
+        guard let at = inHost ?? (URLComponents(string: full) == nil ? full.lastIndex(of: "@") : nil) else { return text }
+        return String((full[..<start] + full[full.index(after: at)...]).dropFirst(scheme.count))
     }
 
     /// A list that does not decode even entry by entry (no list at all)

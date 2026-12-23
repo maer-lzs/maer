@@ -38,12 +38,19 @@ enum AppHousekeeping {
     /// The queues and the notices are the app's; a test hands in its own.
     static func flushQueues(provider: any AudioProvider, sync: SyncQueue? = nil, bookmarks: BookmarkQueue? = nil,
                             notices: PlaybackNotices? = nil, auth: AuthViewModel? = nil) async {
+        let (marks, session) = (bookmarks ?? BookmarkQueue.shared, AppSession.shared)
+        // What waits goes out only to the person it is of: a question at
+        // the sign-in that failed is asked again, once per pass.
+        await (auth ?? session.authViewModel).learnUser()
+        // Before the stands go: their pass drops the notes it no longer needs.
+        let left = LeftAccounts(defaults: AppStorageKeys.store)
+        marks.rejoin(changes: left.changes(.same))
+        left.changesTaken()
         // Per entry the provider that owns the id. For an id nobody owns
         // the router answers with a provider that REFUSES, and that one
         // stays out here: an entry without an owner is kept, never offered
         // to anyone.
         await (sync ?? SyncQueue.shared).flush(targetFor: AppSession.shared.progressTarget)
-        let (marks, session) = (bookmarks ?? BookmarkQueue.shared, AppSession.shared)
         // A bookmark the server refused for good is said under Notices too,
         // with its book where this device knows it; the sync history that
         // says it as well shows only in builds from Xcode.
@@ -172,6 +179,13 @@ enum AppHousekeeping {
     /// What a process started before the first unlock could not read, read
     /// again for the car, which has no return of its own.
     static func rereadAfterUnlock() {
+        SyncHistoryStore.rereadDeviceIdIfUnknown(by: "first unlock")
+        if AccessFollowers.followOnceTheAccessReads(by: "first unlock") {
+            Task { await FreeCatalogStore.shared.indexOnceTheAccessReads() }
+        }
+        let session = AppSession.shared
+        rereadUnknownAccess(auth: session.authViewModel) { await session.libraryViewModel.loadLibrary() }
+        session.rereadUnknownMusicAccess()
     }
 
     /// The carriers fetch on the way back. An older service is asked once

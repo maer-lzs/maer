@@ -1,5 +1,97 @@
 # Changelog
 
+## Unreleased
+
+**What you start is what plays.** When you open a title right as the app
+starts, the last one you heard no longer moves in front of it. A playlist,
+routine or shuffle that loads slowly no longer replaces what you started in
+the meantime, and one slow podcast feed no longer keeps a routine on old
+episodes. An episode you heard to the end starts from the beginning, also
+from the car, the widget, with Siri and from Up Next.
+
+**Your place stays.** A jump back without a network is kept, also after you
+quit the app, and reaches the server later. With a poor network, playback no
+longer jumps back a few seconds after a restart of the app. An episode you
+finished of a podcast you no longer follow does not return to an older place
+on your other devices.
+
+**A book no longer leaves out a part.** When one file of a book could not be
+loaded and the message came late, playback could go on with the next file
+without a word. Mär now goes back to that file, and stops with a hint if it
+still cannot play it.
+
+**A title that could not be loaded starts again.** After such a failure a
+second tap did nothing; now it loads the title again. A failed download you
+delete can be loaded again with one tap.
+
+**The sleep timer keeps counting.** Choosing the end of the chapter at a
+place without a chapter froze a running timer, and playback never stopped.
+The timer also keeps running when you quickly open another title.
+
+**Small things in the player and the car.** Two quick skips on the lock
+screen or with your headphones now add up. The speed menu marks 0.8× and
+1.1×. In the car, a page that loads late no longer covers the one you
+opened.
+
+**Nothing of one account reaches another.** Progress that waits to be sent
+no longer goes to another user's account when the server did not say who
+signed in: it waits and is counted under Pending Updates. Bookmarks made
+offline go only to the account they were made with, also after you were
+signed in at another server in between. When you switch the user
+or server of Subsonic or Jellyfin, the position of the title still playing
+no longer goes to the new account. After a change of the iCloud account,
+changes that were waiting stay out of the other account. Signing out and in
+again as the same user keeps the played marks that were not sent yet.
+
+**A change of the Mär Sync account keeps its order.** A paused title, and
+one you open right after the change, stay in the player, and a title that
+fails to open no longer changes the last title of the new account. What you
+listen to right after the change is no longer lost when the app ends at that
+moment. Subscriptions still being taken over and recent searches no longer
+land with the other account.
+
+**Mär Sync recovers by itself.** A service that was set up anew gets your
+playlists, subscriptions and settings back, and what you deleted stays
+deleted. When the service gets a new key, your listening history, playlists,
+subscriptions and settings stay on this device and go up again. A damaged
+document at the service is replaced by the last readable one, never by a
+smaller state. The Mär Sync page shows the account you are signed in with
+and says at once when syncing stops. When your iCloud storage is full, the
+sync history says so. Deleted search terms no longer come back in another
+spelling.
+
+**gpodder keeps your podcasts.** Mär no longer removes podcasts from your
+gpodder server because of an unsubscribe from long ago, and a feed you
+unsubscribe no longer comes back. Unsubscribing the private address of a
+podcast on one device no longer removes its open address on another. The
+first sync after this update removes no podcast anywhere; one you
+unsubscribed shortly before may come back once. With the switch for premium
+feeds off, an episode whose audio address carries a key is no longer
+reported to the server; the show itself still syncs. Nothing of an account
+you left is written afterwards, and a Mac signs in as Mac.
+
+**Sign-ins stay where they belong.** Passwords go only to the server they
+were entered for, also when it redirects. Passwords that earlier versions
+kept inside a server address move to the keychain. Changing the account of
+Subsonic, Jellyfin or gpodder stops and says so when the keychain does not
+release the old sign-in or does not take the new one. A changed sign-in of a
+paid feed reaches your other devices right away. Uploading an audiobook goes
+on when the sign-in expires on the way. A custom header you are entering no
+longer disappears while you scroll or add another one. A server that does
+not answer is no longer reported as a missing internet connection.
+
+**The log no longer holds the address of a private episode.** Some private
+podcasts name an episode or themselves by their address, and it can contain
+your access. Such an address could appear in the device's log; Mär now
+writes a short code or only the name of the server there instead.
+Notifications about new episodes no longer contain the address of a private
+feed either.
+
+**Books leave the device's search after you sign out.** When the system's
+search did not answer, the books of a server you had signed out of could
+stay in it. Mär now goes on after two minutes without an answer and removes
+the books later, also after a restart of the app. This concerns iOS 27.
+
 ## v3.11.5 (Build 77)
 
 **Books from Audiobookshelf 3.0 keep playing.** From 3.0 on, the server

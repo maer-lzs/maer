@@ -46,9 +46,9 @@ struct CatalogTrackCell: View {
             guard let reason = FreeCatalog.logReason(error) else { return }
             if FreeCatalog.isGone(error) {
                 DeadCatalogItems.note(.dead, for: itemId)
-                Logger.library.notice("FREECAT resolve \(itemId, privacy: .public) → weg: \(reason, privacy: .public)")
+                Logger.library.notice("FREECAT resolve \(LogId.of(itemId), privacy: .public) → weg: \(reason, privacy: .public)")
             } else {
-                Logger.library.error("FREECAT resolve \(itemId, privacy: .public) FAILED: \(reason, privacy: .public)")
+                Logger.library.error("FREECAT resolve \(LogId.of(itemId), privacy: .public) FAILED: \(reason, privacy: .public)")
             }
         }
     }

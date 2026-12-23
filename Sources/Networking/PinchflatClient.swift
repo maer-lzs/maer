@@ -52,13 +52,16 @@ enum PinchflatClient {
     @discardableResult
     static func setServer(url: URL, routeToken: String?, user: String?, password: String?) -> Bool {
         guard let host = url.host else { return true }
-        AppStorageKeys.set(url.absoluteString, for: serverDefaultsKey)
+        let (address, inAddress) = split(url)
+        let typed = (user ?? "").isEmpty ? inAddress : (user: user ?? "", password: password ?? "")
+        if let former = serverURL?.absoluteString { CleartextConsent.forgetLeft(former, for: address.absoluteString) }
+        AppStorageKeys.set(address.absoluteString, for: serverDefaultsKey)
         var kept = true
         if let routeToken, !routeToken.isEmpty {
             kept = KeychainStore.save(routeToken, forKey: tokenKey(host)) && kept
         }
-        if let user, let password, !user.isEmpty {
-            kept = KeychainStore.save(CredentialLine.line(user: user, password: password), forKey: loginKey(host)) && kept
+        if let typed {
+            kept = KeychainStore.save(CredentialLine.line(user: typed.user, password: typed.password), forKey: loginKey(host)) && kept
         }
         return kept
     }
@@ -66,12 +69,35 @@ enum PinchflatClient {
     /// An address without the login written into it
     /// (`https://name:secret@host`), and that login: the settings hold the
     /// address, the keychain the login.
-    static func takeLoginFromAddress() {}
-
     static func split(_ url: URL) -> (address: URL, login: (user: String, password: String)?) {
-        guard let user = url.user(percentEncoded: false), !user.isEmpty else { return (url, nil) }
+        let user = url.user(percentEncoded: false) ?? "", password = url.password(percentEncoded: false) ?? ""
+        guard !user.isEmpty || !password.isEmpty else { return (url, nil) }
         let bare = URL(string: KnownServers.withoutSignIn(url.absoluteString)) ?? url
-        return (bare, (user: user, password: url.password(percentEncoded: false) ?? ""))
+        return (bare, (user: user, password: password))
+    }
+
+    /// An address an earlier build stored with the login written into it
+    /// loses it at the start: into the keychain first, unless a login is
+    /// kept there already (that one rides in the requests), then out of the
+    /// address. A keychain that does not read or does not take it changes
+    /// nothing, and the next start tries again.
+    static func takeLoginFromAddress() {
+        guard let stored = serverURL, let host = stored.host else { return }
+        let (address, login) = split(stored)
+        guard let login else { return }
+        switch KeychainStore.read(forKey: loginKey(host)) {
+        case .value: break
+        case .missing, .undecodable:
+            guard KeychainStore.save(CredentialLine.line(user: login.user, password: login.password), forKey: loginKey(host)) else {
+                Logger.rss.error("PINCHFLAT the login stays in the address: the keychain did not take it")
+                return
+            }
+        case .unreadable:
+            Logger.rss.notice("PINCHFLAT the login stays in the address: the keychain does not read")
+            return
+        }
+        AppStorageKeys.set(address.absoluteString, for: serverDefaultsKey)
+        Logger.rss.notice("PINCHFLAT a login taken out of the stored address")
     }
 
     /// Asks with what was typed first, a field left empty with what this
@@ -83,9 +109,10 @@ enum PinchflatClient {
                        passwordToStore: () -> String) async throws -> Bool {
         let host = url.host ?? ""
         let token = typedToken.isEmpty ? routeToken(host: host) : typedToken
-        let login = typedUser.isEmpty ? credentials(host: host)
+        let (address, inAddress) = split(url)
+        let login = typedUser.isEmpty ? inAddress ?? credentials(host: host)
                                       : (user: typedUser, password: password)
-        _ = try await fetchFeedURLs(base: url, token: token, login: login)
+        _ = try await fetchFeedURLs(base: address, token: token, login: login)
         return setServer(url: url, routeToken: typedToken, user: typedUser, password: passwordToStore())
     }
 
@@ -286,15 +313,21 @@ enum PinchflatSync {
                     // A login the keychain did not take is no failure of the
                     // mirror: it is logged, and the next mirror writes again.
                     if !PodcastFeedAuth.set(feedKey: key, user: login.user, password: login.password) {
-                        Logger.rss.error("PINCHFLAT feed login not stored f=\(PodcastIdentity.shownFeedAddress(feedURL), privacy: .public)")
+                        Logger.rss.error("PINCHFLAT feed login not stored f=\(LogAddress.of(feedURL), privacy: .public)")
                     }
                 }
             }
         }
+        var joined = 0
         for feedURL in diff.toSubscribe {
             // A mirror is mechanics: it never notes a travelling choice.
             if await subs.subscribeUnlessOnServer(urlString: feedURL, notesCloud: false, isSingleUserAct: false) == .subscribed {
-                subs.setOrigin(tag, forFeedURL: feedURL)
+                // Under the address the show is held by, which may be the
+                // https one of the server's http address.
+                let key = PodcastIdentity.normalizeFeedURL(feedURL)
+                let held = subs.shows.first { PodcastIdentity.normalizeFeedURL($0.feedURL) == key }?.feedURL
+                subs.setOrigin(tag, forFeedURL: held ?? feedURL)
+                joined += 1
             }
         }
         for feedURL in diff.toUnsubscribe {
@@ -302,8 +335,8 @@ enum PinchflatSync {
             // so NOT the user-unsubscribe (gpodder user-intent stays clean).
             subs.removeMirrored(feedURL: feedURL)
         }
-        Logger.rss.notice("PINCHFLAT mirror host=\(host, privacy: .public) +\(diff.toSubscribe.count) -\(diff.toUnsubscribe.count)")
-        return mirrored.count + diff.toSubscribe.count - diff.toUnsubscribe.count
+        Logger.rss.notice("PINCHFLAT mirror host=\(host, privacy: .public) +\(joined) of \(diff.toSubscribe.count) -\(diff.toUnsubscribe.count)")
+        return mirrored.count + joined - diff.toUnsubscribe.count
     }
 
     /// App-start pass: once per session, SILENT on every failure.

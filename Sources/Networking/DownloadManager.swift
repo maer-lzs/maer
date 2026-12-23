@@ -781,7 +781,7 @@ final class DownloadManager {
         guard let provider = control.provider else {
             // The source this download began with is gone: the title says
             // so instead of staying paused without a way on.
-            Logger.library.notice("DOWNLOAD resume without its source: \(itemId, privacy: .public)")
+            Logger.library.notice("DOWNLOAD resume without its source: \(LogId.of(itemId), privacy: .public)")
             controls[itemId] = nil
             phase[itemId] = .failed(String(localized: "Not available on this device: the source is not set up here"))
             return nil
@@ -1065,7 +1065,7 @@ final class DownloadManager {
         } catch {
             phase[itemId] = .failed(Self.failureSentence(for: error))
             noteOutcomeByHand(itemId)
-            Logger.library.error("DOWNLOAD detail fetch failed for \(itemId, privacy: .public): \(FailureReason.of(error), privacy: .public)")
+            Logger.library.error("DOWNLOAD detail fetch failed for \(LogId.of(itemId), privacy: .public): \(FailureReason.of(error), privacy: .public)")
         }
     }
 
@@ -1118,7 +1118,7 @@ final class DownloadManager {
         // The offer asks the same question; a way past it (a self-heal, an
         // automatism) still takes no copy the source's rights do not allow.
         guard provider.mayKeep(itemId: item.id) else {
-            Logger.library.notice("DOWNLOAD not taken, the source may not keep this title: \(item.id, privacy: .public)")
+            Logger.library.notice("DOWNLOAD not taken, the source may not keep this title: \(LogId.of(item.id), privacy: .public)")
             return false
         }
         if let kind, kinds[item.id] != kind {
@@ -1150,7 +1150,7 @@ final class DownloadManager {
         // start asks again; the automatic run picks every episode it wants
         // that is not on the disk.
         guard provider.streamAuthHeaders(forItemId: itemId) != nil else {
-            Logger.library.notice("DOWNLOAD waits, the sign-in cannot be read now: \(itemId, privacy: .public)")
+            Logger.library.notice("DOWNLOAD waits, the sign-in cannot be read now: \(LogId.of(itemId), privacy: .public)")
             return false
         }
         // Fail fast when the disk clearly cannot hold the remaining tracks.
@@ -1194,7 +1194,7 @@ final class DownloadManager {
         // between a resume and this start) ends the download here; a fresh
         // control would drop it and ask the source of the left server.
         if controls[itemId]?.pendingCancel == true {
-            Logger.library.notice("DOWNLOAD cancelled before its start: \(itemId, privacy: .public)")
+            Logger.library.notice("DOWNLOAD cancelled before its start: \(LogId.of(itemId), privacy: .public)")
             controls[itemId] = nil
             phase[itemId] = nil
             return false
@@ -1255,7 +1255,7 @@ final class DownloadManager {
                 // between two tracks holds the download like a pause: the
                 // track is not requested without it.
                 guard let trackHeaders = provider.streamAuthHeaders(forItemId: itemId, to: remoteURL) else {
-                    Logger.library.notice("DOWNLOAD holds, the sign-in cannot be read now: \(itemId, privacy: .public) track=\(index)")
+                    Logger.library.notice("DOWNLOAD holds, the sign-in cannot be read now: \(LogId.of(itemId), privacy: .public) track=\(index)")
                     throw DownloadCancelledError(resumeData: nil)
                 }
                 for (field, value) in trackHeaders {

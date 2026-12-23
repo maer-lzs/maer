@@ -112,11 +112,17 @@ extension MaerSyncIdentity {
         }
     }
 
-    /// The identity of the stored access as the keychain reads it now.
+    /// The identity of the stored access as the keychain reads it now;
+    /// unknown also while the name of its stock cannot be told
+    /// (`StockService`), so nothing runs and no family hands over.
     static func readStored() -> ServiceKeyIdentityRead {
         let access = MaerSyncAccess.stored()
         let owner = AppStorageKeys.maerSyncOwnerValue.trimmingCharacters(in: .whitespacesAndNewlines)
-        return read(access: access, owner: owner, pin: access.map { ServiceKeyPin.read(for: $0.baseURL) } ?? .none)
+        let identity = read(access: access, owner: owner, pin: access.map { ServiceKeyPin.read(for: $0.baseURL) } ?? .none)
+        let defaults = AppStorageKeys.store
+        if case .known(let known) = identity,
+           StockService.name(of: known, in: defaults, shelf: AppStorageKeys.identityShelf(for: defaults)) == nil { return .unknown }
+        return identity
     }
 
     /// Whether this identity names its service by the address, as a device
@@ -939,10 +945,13 @@ nonisolated enum MaerSyncAnswer {
         case absent
     }
 
-    /// Only 404 means the service does not carry the addition; every other
-    /// refusal is the handshake's and is said like one at `/v1`.
+    /// 404 means the service does not carry the addition, and so do 401 and
+    /// 426: a service older than the path answers every way it does not know
+    /// with one of them. They say nothing about an access, because this
+    /// request carries none. Every other refusal is the handshake's and is
+    /// said like one at `/v1`.
     static func hybridSession(_ reply: MaerSyncReply) throws -> HybridSession {
-        if reply.status == 404 { return .absent }
+        if [404, 401, 426].contains(reply.status) { return .absent }
         let (body, name) = try session(reply)
         return .opened(reply: body, session: name)
     }

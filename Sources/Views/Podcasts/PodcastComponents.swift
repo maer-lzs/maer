@@ -682,17 +682,8 @@ struct PodcastSubscribeBadge: View {
     }
 
     static func subscribe(_ feedURL: String) async {
-        // Server or here is chosen on `hasPodcasts`, which only a read of
-        // the server sets: read first, or a cold start subscribes here what
-        // the person wants on the server.
-        await PodcastShowSources.readAbsShows()
-        let tap: SubscribeTap
-        if AppStorageKeys.absPodcastsEnabledValue, ABSPodcastProvider.shared.hasPodcasts {
-            tap = .server(failure: await ABSPodcastProvider.shared.subscribeOnServer(feedURL: feedURL))
-        } else {
-            tap = .local(await PodcastSubscriptions.shared.subscribeUnlessOnServer(urlString: feedURL))
-            await GPodderSync.shared.reconcile()   // push the new subscription to the server
-        }
+        let (tap, onServer) = await SubscribeTap.subscribe(feedURL)
+        if !onServer { await GPodderSync.shared.reconcile() }   // push the new subscription to the server
         settle(tap, feedURL: feedURL)
     }
 

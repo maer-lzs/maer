@@ -47,10 +47,22 @@ extension AccessFollower {
 /// the app's carrier by somebody else's sign-in. Entries are weak.
 @MainActor
 enum AccessFollowers {
-    /// The account signed in now (`MaerSyncIdentity.scope`), nil when none
-    /// is: the session's. Asked by the runners that must not know the
-    /// service.
-    static var identity: String? { MaerSyncCarriers.session.identity?.scope }
+    /// The account signed in now, nil when none is: the session's, by the
+    /// name its stock goes by (`StockService`), which a new key of the
+    /// service does not change. THE one answer for every family.
+    static var identity: String? { MaerSyncCarriers.session.identity.flatMap(stockName) }
+
+    /// The last name told: it is asked with every note, and what it is made
+    /// from lies in the settings and the keychain.
+    private static var told: (identity: MaerSyncIdentity, store: ObjectIdentifier, name: String)?
+
+    private static func stockName(of identity: MaerSyncIdentity) -> String? {
+        let defaults = AppStorageKeys.store
+        if let told, told.identity == identity, told.store == ObjectIdentifier(defaults) { return told.name }
+        let name = StockService.name(of: identity, in: defaults, shelf: AppStorageKeys.identityShelf(for: defaults))
+        told = name.map { (identity, ObjectIdentifier(defaults), $0) }
+        return name
+    }
 
     /// The app's register; the account it follows is the session's. A
     /// change of account holds what plays before the stock passes on.
@@ -87,7 +99,8 @@ enum AccessFollowers {
     /// An accepted key change names the same account: the runners keep
     /// their carriers, only the remembered identity moves along.
     static func carry(to identity: MaerSyncIdentity) {
-        register.carry(to: identity.scope)
+        guard let name = stockName(of: identity) else { return }
+        register.carry(to: name)
     }
 }
 

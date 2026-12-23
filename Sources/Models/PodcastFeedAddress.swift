@@ -174,6 +174,13 @@ nonisolated enum PodcastFeedAddress {
         }) {
             return true
         }
+        return carriesSignIn(text)
+    }
+
+    /// Whether a user or password stands before the host, also in an
+    /// address written without a scheme.
+    static func carriesSignIn(_ raw: String) -> Bool {
+        let text = raw.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = URL(string: text.contains("://") ? text : "https://" + text) else { return false }
         return url.user != nil || url.password != nil
     }

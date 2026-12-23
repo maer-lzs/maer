@@ -23,6 +23,17 @@ nonisolated struct FormSecret: Sendable {
     var field: String { stored()?.reveal() ?? "" }
     var notStoredSentence: String? { KeychainStore.notStoredSentence(forKeys: keys) }
 
+    /// Whether the stored sign-in still stands although it was to go before
+    /// another account, or the same server without encryption, is stored
+    /// (`from`, `fromUser`: as stored now). Then the new address is not
+    /// stored: the old secret would go there with the next request. The
+    /// form says why through `notStoredSentence`.
+    func outlives(from stored: String, fromUser: String, to new: String, toUser: String) -> Bool {
+        guard ServerAddressSwitch.isAccountSwitch(fromAddress: stored, fromUser: fromUser, toAddress: new, toUser: toUser)
+                || ServerAddressSwitch.dropsEncryption(from: stored, to: new) else { return false }
+        return keys.contains { KeychainStore.read(forKey: $0) != .missing }
+    }
+
     static let subsonic = FormSecret(keys: [KeychainKey.subsonicPassword, KeychainKey.subsonicApiKey],
                                      stored: { AppStorageKeys.subsonicStoredPassword })
     static let jellyfin = FormSecret(keys: [KeychainKey.jellyfinPassword, KeychainKey.jellyfinToken],

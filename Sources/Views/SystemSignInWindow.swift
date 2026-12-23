@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import AuthenticationServices
+import OSLog
 import SwiftUI
 
 /// The system's sign-in window, as the view hands it over from its
@@ -24,6 +25,7 @@ struct SystemSignInWindow: SignInWindow {
         } catch let error as ASWebAuthenticationSessionError {
             // The person closed the window: a cancellation, not a failure.
             if error.code == .canceledLogin { throw CancellationError() }
+            Logger.library.error("AUTH sign-in window did not open code=\(error.code.rawValue)")
             throw ABSSSO.Failure.windowUnavailable
         }
     }

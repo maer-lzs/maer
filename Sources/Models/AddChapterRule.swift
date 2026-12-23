@@ -14,6 +14,13 @@ nonisolated enum AddChapterRule {
     /// What is left of a chapter below this counts as heard.
     static let heardBelow: Double = 30
 
+    /// From here on a chapter counts as heard: its last `heardBelow`
+    /// seconds, of a chapter shorter than twice that its second half, so no
+    /// chapter counts as heard before it begins.
+    static func heardFrom(_ chapter: ABSChapter) -> Double {
+        chapter.end - min(heardBelow, max(chapter.end - chapter.start, 0) / 2)
+    }
+
     static func ordered(_ chapters: [ABSChapter]) -> [ABSChapter] {
         chapters.sorted { $0.start < $1.start }
     }
@@ -32,7 +39,8 @@ nonisolated enum AddChapterRule {
             return list.first { ChapterEntryRules.ms($0.start) > last }
         }
         if let here = list.first(where: { $0.start <= position && position < $0.end }) {
-            return here.end - position >= heardBelow ? here : list.first { $0.start > here.start }
+            // Exactly `heardBelow` left still plays.
+            return position <= heardFrom(here) ? here : list.first { $0.start > here.start }
         }
         return list.first { $0.start > position }
     }
@@ -63,11 +71,11 @@ nonisolated enum AddChapterRule {
     }
 
     /// Whether a single chapter waiting in Up Next is heard by now: the
-    /// book stands within `heardBelow` of its end or past it. It then falls
+    /// book stands in its last part (`heardFrom`) or past it. It then falls
     /// out of Up Next. A chain entry follows the stand by itself and never is.
     static func heard(entryId: String, chapters: [ABSChapter], bookPosition: Double) -> Bool {
         guard let entry = ItemNamespace.chapterEntry(entryId), !entry.continues,
               let chapter = ChapterEntryRules.chapter(startMs: entry.startMs, in: chapters) else { return false }
-        return bookPosition >= chapter.end - heardBelow
+        return bookPosition >= heardFrom(chapter)
     }
 }

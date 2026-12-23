@@ -46,6 +46,27 @@ nonisolated struct SignInTokens: Equatable, Sendable {
         let renewal = user.refreshToken.flatMap { $0.isEmpty ? nil : $0 }
         return SignInTokens(access: access, renewal: renewal)
     }
+
+    /// Whom an access was given to, where it says so: a token of a sign-in
+    /// is a JWT whose payload carries `userId` and `username`, an API key
+    /// names nobody. Read only to compare two sign-ins, never logged. An id
+    /// that is no UUID is left out: the server renamed its users once and
+    /// takes the older id still, so it proves nobody another one.
+    static func person(in access: Secret) -> ServerAddressSwitch.Person {
+        let parts = access.reveal().split(separator: ".", omittingEmptySubsequences: false)
+        guard parts.count == 3 else { return .init() }
+        let body = parts[1].replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
+        let padded = body + String(repeating: "=", count: (4 - body.count % 4) % 4)
+        // bearable, because an access that does not read names nobody, and then the person counts as unknown
+        guard let data = Data(base64Encoded: padded), let payload = try? JSONDecoder().decode(Payload.self, from: data) else { return .init() }
+        let id = payload.userId.flatMap { UUID(uuidString: $0) == nil ? nil : $0 } ?? ""
+        return .init(id: id, name: payload.username ?? "")
+    }
+
+    private nonisolated struct Payload: Decodable {
+        let userId: String?
+        let username: String?
+    }
 }
 
 /// Response of /api/me. Holds all of the user's progress entries.

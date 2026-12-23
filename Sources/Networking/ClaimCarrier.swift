@@ -8,9 +8,9 @@ import Foundation
 /// The transport behind the playback claim. A carrier stores and delivers
 /// claims, nothing more: who pauses, who shows the hint, which foreign
 /// claim counts, all of that stays the ONE rule in `PlaybackClaimRules`
-/// and its runner `PlaybackClaimSync`. The key-value store is the first
-/// carrier; the Mär sync service, an Audiobookshelf session or a direct
-/// connection hang in here later without touching the rule.
+/// and its runner `PlaybackClaimSync`. The key-value store and
+/// the Mär sync service are its carriers; another one needs no change to the
+/// rule.
 @MainActor
 protocol ClaimCarrier: AnyObject {
     /// A short name for the log line that says which carrier runs.

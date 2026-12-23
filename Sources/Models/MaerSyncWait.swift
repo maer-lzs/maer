@@ -10,6 +10,9 @@ nonisolated enum MaerSyncWait {
     /// `Retry-After` seconds as whole minutes, rounded up and at least one:
     /// "try again in 0 min." would invite a try the service still refuses.
     static func minutes(_ seconds: Int) -> Int {
-        max(1, (max(0, seconds) + 59) / 60)
+        // Divided first: the service names the number, and adding to one near
+        // the largest would stop the app.
+        let whole = max(0, seconds)
+        return max(1, whole / 60 + (whole % 60 > 0 ? 1 : 0))
     }
 }

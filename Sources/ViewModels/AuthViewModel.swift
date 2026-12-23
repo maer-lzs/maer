@@ -32,7 +32,7 @@ final class AuthViewModel: ObservableObject {
     nonisolated static func showsProgress(_ way: SignInWay, running: SignInWay?) -> Bool { running == way }
     var isLoading: Bool { running != nil }
     @Published var errorMessage: String?
-    /// 🔴 The session is DOUBTED, never dissolved. A homeserver coming
+    /// The session is DOUBTED, never dissolved. A homeserver coming
     /// back up answers 401 for minutes; the old path logged out and DELETED
     /// the keychain token, which no restart could heal (the user had to
     /// reinstall). The rule this state exists for: **credentials are deleted
@@ -71,6 +71,9 @@ final class AuthViewModel: ObservableObject {
 
     /// The keychain read, a seam for the witness.
     private let readKeychain: (String) -> KeychainRead
+    /// The address the server is set up under now; empty while none is, or
+    /// while the keychain cannot be read.
+    var savedAddress: String { readKeychain(KeychainKey.serverURL).secret?.reveal() ?? "" }
     /// Stores the server address in the keychain and says whether it held;
     /// a seam for the witness.
     private let saveAddress: (String) -> Bool
@@ -240,11 +243,18 @@ final class AuthViewModel: ObservableObject {
         APIClient(baseURL: baseURL, token: token)
     }
 
+    /// The address whose ways of signing in are being read.
+    private var askingMethodsAt: String?
+
     /// Reads the ways of signing in the typed server offers. A read that
     /// fails leaves none known and writes its reason to the log; the form
-    /// then offers what it offers without them.
+    /// then offers what it offers without them. One question at a time per
+    /// address: the form asks from each of its sections.
     func checkSignInMethods() async {
         let typed = serverURLString
+        guard askingMethodsAt != typed else { return }
+        askingMethodsAt = typed
+        defer { if askingMethodsAt == typed { askingMethodsAt = nil } }
         guard let url = Self.normalizedURL(from: typed) else {
             signInMethods = nil
             return
@@ -268,7 +278,10 @@ final class AuthViewModel: ObservableObject {
     /// did not hold is named in the log, never taken as done.
     private func signOutLeavingNoPair() {
         deleteKey(KeychainKey.serverURL)
-        logout()
+        // The marks stay in their queue: the sign-in that ends here takes
+        // back the last note, which must be its own, and nobody chose to
+        // leave. The next sign-in judges them.
+        signOut(keepsMarks: true)
         let address = KeychainStore.read(forKey: KeychainKey.serverURL) == .missing ? "gone" : "stands"
         let token = KeychainStore.read(forKey: KeychainKey.apiToken) == .missing ? "gone" : "stands"
         Logger.library.notice("AUTH sign-out read back address=\(address, privacy: .public) token=\(token, privacy: .public)")
@@ -306,9 +319,11 @@ final class AuthViewModel: ObservableObject {
         let trial = Self.makeClient(baseURL: url, token: nil)
 
         let tokens: SignInTokens
+        var name = ""
         switch loginMode {
         case .password:
             let user = SourcePageWrite.typed(username)
+            name = user
             guard !user.isEmpty, !password.isEmpty else {
                 errorMessage = String(localized: "Please enter username and password.")
                 return
@@ -331,7 +346,7 @@ final class AuthViewModel: ObservableObject {
             }
             tokens = SignInTokens(access: Secret(trimmedToken), renewal: nil)
         }
-        await adopt(tokens, at: url, trial: trial)
+        await adopt(tokens, at: url, trial: trial, name: name)
     }
 
     /// Signs in through the server's single sign-on (`ABSSSOFlow`) in the
@@ -399,8 +414,9 @@ final class AuthViewModel: ObservableObject {
 
     /// Hands a token a sign-in obtained to the shared client once the server
     /// answered with it. Every way of signing in ends here, so the rule of
-    /// an account switch holds for each of them.
-    private func adopt(_ tokens: SignInTokens, at url: URL, trial: APIClient) async {
+    /// an account switch holds for each of them. `name` is the one typed
+    /// with a password; the other ways know none.
+    private func adopt(_ tokens: SignInTokens, at url: URL, trial: APIClient, name: String = "") async {
         let token = tokens.access
         trial.updateToken(token)
         do {
@@ -408,31 +424,85 @@ final class AuthViewModel: ObservableObject {
             // Whether this is another server than the one signed in before,
             // by the one rule of a switch.
             // Another user at the same address is another account
-            // (`ServerAddressSwitch.signInSwitches`): the user's id is asked
-            // once. A stored sign-in whose user is not noted (a build before
-            // the note) asks the server with the stored token. An ask that
-            // fails is no switch and forgets nothing.
+            // (`ServerAddressSwitch.verdict`): the user's id is asked once. A
+            // stored sign-in whose user is not noted (a build before the
+            // note) asks the server with the stored token. An ask that fails
+            // says nothing: what waits stays until `learnUser` knows.
             let formerAddress = apiClient.baseURL.absoluteString
             let serverSwitched = ServerAddressSwitch.isSwitch(from: formerAddress, to: url.absoluteString)
             // An access there but not readable now is an access (unknown is
-            // never empty).
-            let formerAccess: Bool = switch KeychainStore.read(forKey: KeychainKey.apiToken) {
-            case .value(let value): !value.isEmpty
-            case .unreadable, .undecodable: true
-            case .missing: false
+            // never empty). The same access is the same person.
+            var sameAccess = false
+            let formerAccess: Bool
+            var formerToken: Secret?
+            // What was made under the other scheme of this server is under
+            // its name of now before it is held or forgotten.
+            await syncQueue.normalizeServers()
+            switch KeychainStore.read(forKey: KeychainKey.apiToken) {
+            case .value(let value):
+                formerAccess = !value.isEmpty
+                formerToken = value
+                sameAccess = value == token && !serverSwitched
+            case .unreadable, .undecodable: formerAccess = true
+            case .missing: formerAccess = false
             }
-            let answer = await Self.userId(of: trial, side: "new")
-            var formerUser = AppStorageKeys.string(AppStorageKeys.absSignedInUser) ?? ""
-            if formerUser.isEmpty, formerAccess, !serverSwitched,
-               case .id(let stored) = await Self.userId(of: apiClient, side: "stored") {
-                formerUser = stored
+            let answer = await Self.userId(of: trial, side: "new", token: token)
+            var former = ServerAddressSwitch.Person(id: AppStorageKeys.string(AppStorageKeys.absSignedInUser) ?? "",
+                                                    name: AppStorageKeys.string(AppStorageKeys.absSignedInName) ?? "")
+            if former.id.isEmpty, formerAccess, !serverSwitched,
+               // An access that has ended still says to whom it was given.
+               case .id(let stored) = await Self.userId(of: apiClient, side: "stored", token: formerToken) {
+                former.id = stored
             }
-            let switched = ServerAddressSwitch.signInSwitches(fromAddress: formerAddress, storedUser: formerUser,
-                                                              toAddress: url.absoluteString, answer: answer)
+            // Before another server nothing is asked there any more: the
+            // access alone says who leaves.
+            if former.id.isEmpty, serverSwitched, let formerToken { former.id = SignInTokens.person(in: formerToken).id }
+            // Without an id the names in the two accesses confirm the same
+            // person, also where none was typed (single sign-on, a token).
+            // Only confirm: the server may have renamed the user.
+            var signedName = name
+            if former.id.isEmpty, !serverSwitched {
+                let before = former.name.isEmpty ? formerToken.map { SignInTokens.person(in: $0).name } ?? "" : former.name
+                let now = name.isEmpty ? SignInTokens.person(in: token).name : name
+                if ServerAddressSwitch.verdict(former: .init(name: before), answer: .carriesNone, name: now) == .same {
+                    (former.name, signedName) = (before, now)
+                }
+            }
+            // The server a stand names; none before the first sign-in, and
+            // then nobody was there before.
+            let formerServer = AppStorageKeys.string(AppStorageKeys.absSignedInServer)
             let userId: String? = if case .id(let id) = answer { id } else { nil }
+            let verdict: ServerAddressSwitch.Verdict = if serverSwitched { .another }
+                else if sameAccess && (userId == nil || former.id.isEmpty) { .same }
+                else if formerServer == nil && !former.isKnown { .same }
+                else { ServerAddressSwitch.verdict(former: former, answer: answer, name: signedName) }
+            let switched = verdict == .another
+            let queue = syncQueue
+            // An open question about the sign-in before is answered with this
+            // one: the lists may still be of who was there before it.
+            let open = AppStorageKeys.bool(AppStorageKeys.absUserUnanswered)
+            let another = switched || (open && queue.leftAccounts.persons(at: formerAddress).contains {
+                ServerAddressSwitch.verdict(former: $0, answer: answer, name: name) == .another
+            })
+            // Whose the waiting stands are is noted in the same step where a
+            // later answer decides, or a later sign-in back at that server;
+            // taken back when this sign-in does not hold. Also a person nobody
+            // can name: without a note theirs would go to the next one there.
+            let noted = verdict == .unknown || serverSwitched ? formerServer : nil
+            func noteOpen(_ open: Bool) { AppStorageKeys.set(open ? true : nil, for: AppStorageKeys.absUserUnanswered) }
+            if let noted {
+                queue.leftAccounts.note(former, server: noted, change: AppStorageKeys.absAccountChanges(at: noted), takesMarks: !serverSwitched)
+            }
+            if answer == .notRead, verdict != .same { noteOpen(true) }
+            var holds = false
+            defer {
+                if !holds {
+                    if let noted { queue.leftAccounts.takeBack(server: noted) }
+                    noteOpen(open)
+                }
+            }
             // Another user at the same server: its queued stands are held
             // before the new token holds, in the same step, on the device.
-            let queue = syncQueue
             if switched, !serverSwitched { queue.holdForSwitch(server: formerAddress, toUser: userId) }
             // Marked before the token is stored: a start that finds the hold
             // forgets the user before rather than send them with another
@@ -499,6 +569,23 @@ final class AuthViewModel: ObservableObject {
             } else {
                 signInNotKept = nil
             }
+            holds = true
+            signIns += 1
+            userLearned = answer != .notRead
+            // Before the client takes the next access: what still waits of
+            // the account before must not go out with it, also while nobody
+            // knows whether it is another one.
+            if verdict != .same {
+                let turn = MusicAccountSwitch.noteAudiobookshelfSwitch()
+                if verdict == .unknown { openTurns.append((turn, former)) }
+            }
+            // Another server's answer says nothing about them.
+            if serverSwitched { openTurns = [] }
+            joinTurns(answer: answer, name: name)
+            // Kept across starts too: a bookmark queued at a server that
+            // names no user knows its account by this count. An arrival from
+            // another server counts as well: who was here before is unknown.
+            if verdict != .same { AppStorageKeys.noteABSAccountChange(at: url.absoluteString) }
             // The shared client takes the server only now that it answered.
             apiClient.updateBaseURL(url)
             apiClient.updateToken(token)
@@ -512,9 +599,9 @@ final class AuthViewModel: ObservableObject {
             // Only on success, never credentials, never logged.
             KnownServers.remember(url.absoluteString, service: .audiobookshelf)
             AppStorageKeys.noteABSSignIn(url.absoluteString, nowMs: Date().timeIntervalSince1970 * 1000)
-            // The noted user changes with a known id or a switch; an ask
-            // that failed keeps the note it found.
-            if userId != nil || switched { AppStorageKeys.set(userId, for: AppStorageKeys.absSignedInUser) }
+            noteUser(userId, name: signedName, former: former, verdict: verdict)
+            // Only what waits for the answer needs the question again.
+            noteOpen(answer == .notRead && (open || verdict != .same))
             apiToken = ""
             password = ""
             isLoggedIn = true
@@ -527,18 +614,21 @@ final class AuthViewModel: ObservableObject {
             serverWasUpdated = false
             accessUnknown = false
             apiClient.accessUnknown = false
-            Logger.library.notice("AUTH signed in host=\(url.host ?? "-", privacy: .public) switched=\(switched, privacy: .public)")
+            Logger.library.notice("AUTH signed in host=\(url.host ?? "-", privacy: .public) switched=\(switched, privacy: .public) unknown=\(verdict == .unknown, privacy: .public)")
             // The titles of the former server leave the widget and the
             // device's search, as at a sign out, before the sources change,
             // so a pass for the new server writes after them; a sign-in
-            // again to the same server keeps them.
-            if switched { await Self.forgetFormerServer(replaced: true) }
+            // again to the same server keeps them, and so does one where
+            // nobody can tell the two apart: only another person's go.
+            if another { await leaveFormerAccount(keepsMarks: !switched) }
             // The stands the user before queued at this server stay theirs;
             // another server keeps its own waiting under its name.
             if switched, !serverSwitched {
                 await queue.forgetPending(onServer: formerAddress)
                 queue.release(server: formerAddress)
             }
+            // The same server under its other scheme: its stands follow.
+            if !serverSwitched { await queue.normalizeServers() }
             // The book tab appears live once the source exists.
             sourcesChanged()
         } catch {
@@ -547,8 +637,86 @@ final class AuthViewModel: ObservableObject {
         }
     }
 
-    /// Asks once more who signed in.
-    func learnUser() async {}
+    /// Notes who is signed in now. Without an id the one from before stays
+    /// for the same person only, and so does the name.
+    private func noteUser(_ id: String?, name: String, former: ServerAddressSwitch.Person, verdict: ServerAddressSwitch.Verdict) {
+        func kept(_ now: String?, _ before: String) -> String? {
+            if let now, !now.isEmpty { return now }
+            return verdict == .same && !before.isEmpty ? before : nil
+        }
+        AppStorageKeys.set(kept(id, former.id), for: AppStorageKeys.absSignedInUser)
+        AppStorageKeys.set(kept(name, former.name), for: AppStorageKeys.absSignedInName)
+    }
+
+    /// Another account holds the server now. `keepsMarks` where the marks
+    /// queued now are of the person signed in, set since they signed in.
+    private func leaveFormerAccount(keepsMarks: Bool = false) async {
+        await Self.forgetFormerServer(keepsMarks: keepsMarks, replaced: true)
+    }
+
+    /// Counts the sign-ins and the sign-outs, so an answer about one that
+    /// has ended decides nothing.
+    private var signIns = 0
+    private var asksForUser = false
+    /// Whether this run knows that the server names nobody or noted whom.
+    private var userLearned = false
+    /// The accounts this run left without knowing whether the next one is
+    /// the same person's (`MusicAccountSwitch`).
+    private var openTurns: [(turn: Int, person: ServerAddressSwitch.Person)] = []
+
+    /// Asks who is signed in, before a pass sends what waits and never by
+    /// itself: where the question at the sign-in failed, and once per run
+    /// where nobody is noted (a sign-in of a build before the note), while
+    /// the access still holds. Nobody noted: the answer is kept, nothing
+    /// else. After an open question the same person sends what waits; for
+    /// another one the switch is made up for. No answer changes nothing.
+    func learnUser() async {
+        func isOpen() -> Bool { AppStorageKeys.bool(AppStorageKeys.absUserUnanswered) }
+        let missing = !userLearned && (AppStorageKeys.string(AppStorageKeys.absSignedInUser) ?? "").isEmpty
+        guard isOpen() || missing, let token = apiClient.token, !token.isEmpty, !asksForUser else { return }
+        asksForUser = true
+        defer { asksForUser = false }
+        let asked = signIns
+        let answer = await Self.userId(of: apiClient, side: "signed in", token: token)
+        guard answer != .notRead, asked == signIns else { return }
+        userLearned = true
+        let userId: String? = if case .id(let id) = answer { id } else { nil }
+        guard isOpen() else {
+            if let userId { AppStorageKeys.set(userId, for: AppStorageKeys.absSignedInUser) }
+            return
+        }
+        let name = AppStorageKeys.string(AppStorageKeys.absSignedInName) ?? ""
+        let left = syncQueue.leftAccounts.persons(at: serverAddress)
+        let verdicts = left.map { ServerAddressSwitch.verdict(former: $0, answer: answer, name: name) }
+        noteUser(userId, name: name, former: left.last ?? .init(), verdict: verdicts.last ?? .same)
+        AppStorageKeys.set(nil, for: AppStorageKeys.absUserUnanswered)
+        joinTurns(answer: answer, name: name)
+        let another = verdicts.contains(.another)
+        Logger.library.notice("AUTH the question who signed in is answered switched=\(another, privacy: .public)")
+        // What nobody can tell apart stays and waits, only another person's goes.
+        guard another else { return }
+        syncQueue.leftAccounts.settleMarks()
+        await leaveFormerAccount(keepsMarks: true)
+        sourcesChanged()
+    }
+
+    /// The titles opened under an account that turned out to be the same
+    /// person's go on reporting.
+    private func joinTurns(answer: ServerAddressSwitch.UserAnswer, name: String) {
+        guard answer != .notRead else { return }
+        for left in openTurns where ServerAddressSwitch.verdict(former: left.person, answer: answer, name: name) == .same {
+            MusicAccountSwitch.joinAudiobookshelfTurn(left.turn)
+        }
+        openTurns = []
+    }
+
+    /// What waits for this server beside the stands: the played marks, and
+    /// the bookmarks nobody can tell whose they are.
+    var waitingBesideStands: Int {
+        let left = syncQueue.leftAccounts
+        return left.waitingMarks() + BookmarkQueue.shared.unplacedCount(changes: left.changes(.unknown),
+                                                                        open: AppStorageKeys.bool(AppStorageKeys.absUserUnanswered))
+    }
 
     #if DEBUG
     /// Harness door: the two error states a sight check asks for by launch
@@ -622,8 +790,20 @@ final class AuthViewModel: ObservableObject {
         }
     }
 
-    /// The USER's sign-out. The only path that may drop the token.
+    /// The USER's sign-out. The played marks that wait are noted for the
+    /// person who leaves: they go out once the same one signs in again.
+    /// Where nobody is noted they go with the server.
     func logout() {
+        let person = ServerAddressSwitch.Person(id: AppStorageKeys.string(AppStorageKeys.absSignedInUser) ?? "",
+                                                name: AppStorageKeys.string(AppStorageKeys.absSignedInName) ?? "")
+        if person.isKnown, let server = AppStorageKeys.string(AppStorageKeys.absSignedInServer) {
+            syncQueue.leftAccounts.note(person, server: server, change: AppStorageKeys.absAccountChanges(at: server), takesMarks: true)
+        }
+        signOut()
+    }
+
+    /// The only path that may drop the token.
+    private func signOut(keepsMarks: Bool = false) {
         // Signing out forgets the consent to send to a plain public address.
         CleartextConsent.forget(serverAddress)
         deleteKey(KeychainKey.apiToken)
@@ -631,6 +811,7 @@ final class AuthViewModel: ObservableObject {
         // Empty the client too. `isAvailable` (tab visibility, search
         // fan-out) must flip with the logout, not only the root switch.
         apiClient.clearToken()
+        signIns += 1
         isLoggedIn = false
         sessionSuspect = false
         needsReauth = false
@@ -638,14 +819,24 @@ final class AuthViewModel: ObservableObject {
         accessUnknown = false
         apiClient.accessUnknown = false
         signInNotKept = nil
-        Logger.library.notice("ABS logout by USER — token removed from the keychain")
+        // A sentence about the session that has just ended.
+        errorMessage = nil
+        // A keychain that kept the access signs in with it at the next
+        // start: the form says so and a second sign-out can follow.
+        if let status = KeychainStore.failedStatus(forKey: KeychainKey.apiToken) ?? renewalDoor.keptStatus() {
+            errorMessage = ErrorSentence.notRemoved(status: status)
+            Logger.library.error("ABS logout by USER: the keychain keeps the access")
+        } else {
+            Logger.library.notice("ABS logout by USER — token removed from the keychain")
+        }
         sourcesChanged()
-        Task { await Self.forgetFormerServer() }
+        Task { await Self.forgetFormerServer(keepsMarks: keepsMarks) }
     }
 
     /// The user's id as the server names it (`api/me`): an answer without
     /// one and an ask that failed are two answers, each with a log line.
-    static func userId(of client: APIClient, side: String) async -> ServerAddressSwitch.UserAnswer {
+    /// Where the ask fails, the access itself may name it (`token`).
+    static func userId(of client: APIClient, side: String, token: Secret?) async -> ServerAddressSwitch.UserAnswer {
         do {
             guard let id = try await client.fetchUserId(), !id.isEmpty else {
                 Logger.library.notice("AUTH user id unknown side=\(side, privacy: .public): the answer carries none")
@@ -653,24 +844,32 @@ final class AuthViewModel: ObservableObject {
             }
             return .id(id)
         } catch {
-            Logger.library.error("AUTH user id not read side=\(side, privacy: .public) reason=\(FailureReason.of(error), privacy: .public): no switch, nothing forgotten")
-            return .notRead
+            Logger.library.error("AUTH user id not read side=\(side, privacy: .public) reason=\(FailureReason.of(error), privacy: .public): the access is read for it")
+            let id = token.map { SignInTokens.person(in: $0).id } ?? ""
+            return id.isEmpty ? .notRead : .id(id)
         }
     }
 
     /// What a server leaves on the device beside its token: a player on one
     /// of its titles and the widget's rows (`ServerLeaving`, every row, as
-    /// the welcome page follows), the books in the device's search, and the
-    /// sets the next first answer would compare with (the episodes of each
-    /// show, the books and episodes held unfinished). A sign out and a
+    /// the welcome page follows), the books in the device's search, the shows
+    /// and books shown and stored, and the sets the next first answer would
+    /// compare with (the episodes of each show, the books and episodes held
+    /// unfinished). A sign out and a
     /// sign-in to another server both forget it here.
-    static func forgetFormerServer(replaced: Bool = false, player: PlayerCoordinator? = nil) async {
-        await ServerLeaving.forget(ItemNamespace.isAudiobookshelf, covers: .audiobookshelf, allRows: true, replaced: replaced, player: player)
+    static func forgetFormerServer(keepsMarks: Bool = false, replaced: Bool = false, player: PlayerCoordinator? = nil) async {
         // In line, not waited for: the index takes seconds on iOS 27, and a
-        // pass for the new server asked after runs after it.
+        // pass for the new server asked after runs after it. Asked before
+        // the first wait below, or an end of the app in it loses the asking.
         if #available(iOS 27, *) { SpotlightIndex.forgetInLine() }
-        ABSPodcastProvider.shared.forgetServerSets()
-        AppSession.shared.libraryViewModel.forgetHeldUnfinished()
+        // What the next account would send or compare with goes before the
+        // first wait too: a read of its shows may begin in it.
+        ServerLeaving.endPlayer(ItemNamespace.isAudiobookshelf, replaced: replaced, player: player)
+        ABSPodcastProvider.shared.forgetServerSets(keepsMarks: keepsMarks)
+        let library = AppSession.shared.libraryViewModel
+        library.forgetHeldUnfinished()
+        await ServerLeaving.forget(ItemNamespace.isAudiobookshelf, covers: .audiobookshelf, allRows: true, replaced: replaced, player: player)
+        await library.forgetServer()
     }
 
     static func normalizedURL(from raw: String) -> URL? {

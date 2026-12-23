@@ -109,10 +109,12 @@ final class APIClient {
     /// ABS is a SOURCE like the others. Without a signed-in server it
     /// is simply unavailable (tab hidden, search fan-out skips it) instead of
     /// a forced empty library.
-    /// TF bib-toggles: also gated by the effective ABS-audiobooks activation
+    /// Also gated by the effective ABS-audiobooks activation
     /// (audiobooks tab ∧ ABS-audiobooks toggle). Off → tab hidden, library
     /// load and search fan-out skip it, so no audiobooks server calls fire.
-    var isAvailable: Bool { AppStorageKeys.absAudiobooksActive && token?.isEmpty == false }
+    var isAvailable: Bool { AppStorageKeys.absAudiobooksActive && holdsAccess }
+    /// Whether a server is signed in, whatever its sources are set to.
+    var holdsAccess: Bool { token?.isEmpty == false }
 
     /// Set by the sign-in state while the stored access could not be read
     /// (`AuthViewModel.accessUnknown`); the client then has no token.
@@ -274,8 +276,9 @@ final class APIClient {
     /// for its tokens in the answer (`x-return-tokens: true`). The request
     /// asks, and it runs in a session of its own (`HTTP.SignInFlow`), so a
     /// cookie the server sets anyway ends with it and never reaches the
-    /// store of the app's other requests. Redirects are followed, and a
-    /// failed answer is asked again, as on every other request
+    /// store of the app's other requests. Redirects are followed on the
+    /// server's own host only, never down to http: the body carries the
+    /// password and goes along with a 307 or 308. A failed answer is asked again, as on every other request
     /// (`HTTP.SignInFlow.retryingData`, `RequestRetryPolicy`): a server that
     /// restarts answers 502 or 503 for a moment, and the sign-in creates
     /// nothing on the server that a second try would double.
@@ -299,7 +302,10 @@ final class APIClient {
         }
         let response = try await decode(LoginResponse.self, from: data)
         guard let tokens = SignInTokens.of(response.user) else {
-            throw APIError.decoding("Login-Antwort enthält keinen Token")
+            // The answer reads as an Audiobookshelf sign-in, only without a
+            // token: not the sentence for an address with no such server.
+            Logger.library.error("AUTH the sign-in answer carries no token")
+            throw APIError.invalidResponse
         }
         return tokens
     }
@@ -397,7 +403,7 @@ final class APIClient {
         return map
     }
 
-    // MARK: Lesezeichen
+    // MARK: Bookmarks
 
     /// Bookmarks live on the user object. Filtered here per book.
     func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] {
@@ -549,8 +555,10 @@ final class APIClient {
         guard let obj = try JSONSerialization.jsonObject(with: data) as? [String: Any],
               let podcast = obj["podcast"] as? [String: Any],
               let episodes = podcast["episodes"] as? [[String: Any]] else {
-            Logger.rss.error("PODCAST feed episodes: the server answered another shape, no episodes")
-            return []
+            // Not an empty list: the caller would say that every episode is
+            // on the server.
+            Logger.rss.error("PODCAST feed episodes: the server answered another shape")
+            throw APIError.invalidResponse
         }
         return episodes
     }
@@ -654,10 +662,6 @@ final class APIClient {
         return baseURL.appendingPathComponent(cleanPath)
     }
 
-    /// Upload a complete audiobook (POST /api/upload, multipart).
-    /// The body is assembled ON DISK (books run 100–500 MB. Never in RAM)
-    /// and sent via uploadTask(fromFile:). Files are (filename, localURL)
-    /// pairs; metadata rides as form fields. Throws visibly on any non-2xx.
     /// One file of an upload, by name and place.
     nonisolated struct UploadFile: Sendable {
         let filename: String
@@ -705,11 +709,16 @@ final class APIClient {
         try handle.close()
     }
 
+    /// Uploads a complete audiobook (`POST /api/upload`, multipart). The body
+    /// is written to a file, never held in memory, and stays there for the
+    /// second try after a renewed access. The files are pairs of name and
+    /// place; the metadata rides as form fields. Throws on any answer that
+    /// is no 2xx.
     func uploadAudiobook(libraryId: String, folderId: String,
                          title: String, author: String?, description: String?,
                          files: [(filename: String, url: URL)]) async throws {
         // The access goes to a public plain address only with the person's
-        // consent, at this door too: the upload sends past `perform`.
+        // consent; asked before the body is written, not only in `perform`.
         guard CleartextConsent.mayReach(baseURL.absoluteString) else {
             throw CleartextRefusal(host: baseURL.host ?? "")
         }
@@ -724,7 +733,6 @@ final class APIClient {
         try await Self.writeUploadBody(to: bodyURL, boundary: boundary, fields: fields,
                                        files: files.map { UploadFile(filename: $0.filename, url: $0.url) })
 
-        guard !accessUnknown else { throw APIError.accessUnknown }
         var request = URLRequest(url: baseURL.appendingPathComponent("api/upload"))
         request.httpMethod = "POST"
         request.timeoutInterval = 3600
@@ -732,13 +740,12 @@ final class APIClient {
         if let authorization {
             request.setValue(authorization, forHTTPHeaderField: "Authorization")
         }
-        let (_, http) = try await HTTP.upload(for: request, fromFile: bodyURL)
-        guard let http, (200...299).contains(http.statusCode) else {
-            throw APIError.http(http?.statusCode ?? -1, "upload failed")
-        }
+        // The one path of every request, so an access that expired while the
+        // book was prepared is renewed and the file sent again.
+        _ = try await perform(request) { try await HTTP.upload(for: $0, fromFile: bodyURL) }
     }
 
-    // MARK: - Low-Level-Helfer
+    // MARK: - The requests
 
     private func get(path: String, query: [URLQueryItem] = []) async throws -> Data {
         guard var components = URLComponents(
@@ -755,7 +762,7 @@ final class APIClient {
         return try await perform(request)
     }
 
-    /// 🔴 The probe behind the SUSPECT session state. It separates
+    /// The probe behind the SUSPECT session state. It separates
     /// "server not there yet" (the homeserver restart window) from "server
     /// there and says no". Deliberately a plain, cheap authorized request
     /// WITHOUT the retry/`onUnauthorized` machinery: this is the question
@@ -820,7 +827,9 @@ final class APIClient {
     /// once more before the logout fires (outage gateways answer 401
     /// spuriously), transient failures (429/5xx/timeouts/connection drops)
     /// back off briefly instead of surfacing straight away.
-    private func perform(_ request: URLRequest, repeatable: Bool = true) async throws -> Data {
+    /// `sending` is the way out of the request; nil takes the lane of the
+    /// API, an upload brings its own.
+    private func perform(_ request: URLRequest, repeatable: Bool = true, sending: Sending? = nil) async throws -> Data {
         // While the access could not be read the request would leave
         // without a token, the server would answer 401, and the doubt and
         // its probe would end in a sign-in that nothing called for.
@@ -829,7 +838,7 @@ final class APIClient {
         // no wait between.
         let started = signIn
         do {
-            return try await answer(to: request, in: started, repeatable: repeatable)
+            return try await answer(to: request, in: started, repeatable: repeatable, sending: sending)
         } catch {
             // Whatever ended it: with another sign-in in its place the
             // caller must not keep for that one what this request carried.
@@ -840,8 +849,10 @@ final class APIClient {
         }
     }
 
+    private typealias Sending = (URLRequest) async throws -> (Data, HTTPURLResponse?)
+
     /// The answer to a request sent under the sign-in `started`.
-    private func answer(to request: URLRequest, in started: Int, repeatable: Bool) async throws -> Data {
+    private func answer(to request: URLRequest, in started: Int, repeatable: Bool, sending: Sending?) async throws -> Data {
         // Nothing goes to a public plain address without the consent: no
         // sign-in, no request in the background.
         guard CleartextConsent.mayReach(baseURL.absoluteString) else {
@@ -852,7 +863,8 @@ final class APIClient {
         // twice, transient URL errors likewise) and hands back the LAST
         // response; the logout hook stays here, at the one place that
         // knows what a confirmed 401 means for this client.
-        let (data, http) = try await HTTP.data(for: request, lane: .api, repeatable: repeatable)
+        let ask = sending ?? { try await HTTP.data(for: $0, lane: .api, repeatable: repeatable) }
+        let (data, http) = try await ask(request)
         guard let http else { throw APIError.invalidResponse }
         if (200...299).contains(http.statusCode) {
             noteTaken(request, in: started)
@@ -872,7 +884,7 @@ final class APIClient {
         case .renewed(let renewed):
             var again = request
             again.setValue(renewed, forHTTPHeaderField: "Authorization")
-            let (againData, againHTTP) = try await HTTP.data(for: again, lane: .api, repeatable: repeatable)
+            let (againData, againHTTP) = try await ask(again)
             guard let againHTTP else { throw APIError.invalidResponse }
             if (200...299).contains(againHTTP.statusCode) {
                 noteTaken(again, in: started)

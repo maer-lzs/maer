@@ -22,14 +22,26 @@ final class CloudZoneRound<Record: Equatable & Sendable> {
     /// The names under which the token and the push mark are kept.
     private let markName: String
     private let pushName: String
+    /// The name under which the account of the image and the queue is kept.
+    private var ownerName: String { markName + "Owner" }
     /// The carrier's name in the log lines (`PLAYLIST`, `STAND`).
     private let family: String
     /// What carries on without the account, in the log line.
     private let fallbackName: String
 
     private(set) var token: Data?
-    func noteToken() {}
-    private(set) var zoneReady = false
+    /// The token the carrier's rows belong to as it last handed them over;
+    /// it goes to the defaults once those rows landed (`keepToken`).
+    private var noted: Data?
+    /// Whether the zone was made, and under which count of account changes.
+    private var made = false
+    private var madeUnder = 0
+    /// The zone is there, for the account signed in now.
+    var zoneReady: Bool { made && madeUnder == accounts.changes }
+    private let accounts: CloudAccountWatch
+    /// What waits to be sent was not compared with the cloud: since the
+    /// start, or since a send failed.
+    private var waitsUnasked = true
     private var subscribed: Bool
     private var running = false
     private(set) var stopped = false
@@ -37,12 +49,22 @@ final class CloudZoneRound<Record: Equatable & Sendable> {
     private(set) var fellBack = false
     /// Runs when the account says no, after the round has fallen back.
     var onNoAccount: (@MainActor () -> Void)?
+    /// Runs when another account is signed in than the one the image and
+    /// the queue belong to: the carrier empties both and starts anew.
+    var onOtherAccount: (@MainActor () -> Void)?
+    /// Whether the carrier's rows are written as it holds them.
+    var rowsLanded: (@MainActor () async -> Bool)?
+    /// Hears every failure of a send the cloud named; whoever hears says
+    /// the refusals. A pull that fails refuses no write.
+    private let onRefusal: @MainActor (CloudStandFailure) -> Void
 
     init(database: any CloudZoneDatabase<Record>, defaults: UserDefaults,
          tokenKey: String, subscribedKey: String, family: String, fallbackName: String,
          accounts: CloudAccountWatch? = nil,
-         onRefusal: @escaping @MainActor (CloudStandFailure) -> Void = { _ in }) {
+         onRefusal: @escaping @MainActor (CloudStandFailure) -> Void = { CloudQuotaWatch.refused(by: $0) }) {
         self.database = database
+        self.accounts = accounts ?? .shared
+        self.onRefusal = onRefusal
         self.defaults = defaults
         markName = tokenKey
         pushName = subscribedKey
@@ -55,11 +77,46 @@ final class CloudZoneRound<Record: Equatable & Sendable> {
     /// The next pull starts from the beginning.
     func forgetToken() {
         token = nil
+        noted = nil
         defaults.removeObject(forKey: markName)
     }
 
-    func saveToken() {
-        if let token { defaults.set(token, forKey: markName) }
+    /// The carrier handed its image and its queue to its rows: the token
+    /// belongs to them.
+    func noteToken() { noted = token }
+
+    /// The token into the defaults, once the rows it belongs to landed. The
+    /// rows are written later than they are handed over; kept before them,
+    /// the token would skip every record a run ended in between had not
+    /// written yet.
+    private func keepToken() async {
+        guard !stopped, let mark = noted, defaults.data(forKey: markName) != mark else { return }
+        guard await rowsLanded?() ?? true else { return }
+        // The carrier can stop, or its zone go, while the rows are written.
+        guard !stopped, noted != nil else { return }
+        defaults.set(mark, forKey: markName)
+    }
+
+    /// Whether what waits may go out: a record is saved over whatever the
+    /// cloud holds, so one that waited is compared first. `pull` brings the
+    /// changes and drops from the queue what the cloud holds newer.
+    /// Unanswered, everything goes on waiting.
+    func compared(waits: Bool, pull: () async -> Bool) async -> Bool {
+        guard waitsUnasked, waits else { return true }
+        guard await pull() else { return false }
+        waitsUnasked = false
+        return true
+    }
+
+    /// A whole pull ran and nothing waits: whatever is written from here on
+    /// is new.
+    func nothingWaits() { waitsUnasked = false }
+
+    /// A send that failed: what it carried waits from now on.
+    func noteUnsent(_ error: Error, by caller: String, waiting: String) {
+        waitsUnasked = true
+        if let failure = error as? CloudStandFailure { onRefusal(failure) }
+        note(error, by: caller, waiting: waiting)
     }
 
     func stop() { stopped = true }
@@ -72,15 +129,23 @@ final class CloudZoneRound<Record: Equatable & Sendable> {
         guard !stopped, !fellBack, !running else { return }
         running = true
         defer { running = false }
-        guard case .available = await database.account() else {
+        let changes = accounts.changes
+        switch await database.account() {
+        case .none:
             fallBack(by: caller)
             return
+        case .unsure:
+            Logger.library.notice("\(self.family, privacy: .public) cloud account unsure by=\(caller, privacy: .public); the next round asks again")
+            return
+        case .available(let owner):
+            guard !stopped else { return }
+            follow(owner, by: caller)
         }
-        guard !stopped else { return }
         if !zoneReady {
             do {
                 try await database.ensureZone()
-                zoneReady = true
+                made = true
+                madeUnder = changes
             } catch {
                 note(error, by: caller, waiting: waiting())
                 return
@@ -101,6 +166,26 @@ final class CloudZoneRound<Record: Equatable & Sendable> {
             guard !stopped else { return }
             await step()
         }
+        await keepToken()
+    }
+
+    /// The account the image and the queue belong to. Under another one the
+    /// zone, the token and the push are not this account's, and what waits
+    /// was meant for the one before: everything starts anew. A device that
+    /// noted no account yet notes this one.
+    private func follow(_ owner: String, by caller: String) {
+        let before = defaults.string(forKey: ownerName)
+        guard before != owner else { return }
+        if before != nil {
+            Logger.library.notice("\(self.family, privacy: .public) cloud account changed by=\(caller, privacy: .public); image and queue start anew")
+            made = false
+            forgetToken()
+            subscribed = false
+            defaults.removeObject(forKey: pushName)
+            waitsUnasked = true
+            onOtherAccount?()
+        }
+        defaults.set(owner, forKey: ownerName)
     }
 
     /// How a pull ended: every page taken (and whether it ran from the
@@ -110,16 +195,21 @@ final class CloudZoneRound<Record: Equatable & Sendable> {
     /// The pages since the token. `restart` runs when an expired token
     /// sends the pull back to the start, so the carrier drops what it
     /// collected for a new image; `take` lays one page into the image.
+    /// A pull from the start is whole or none: its token stands only after
+    /// the last page, so one that broke off begins again and the image is
+    /// built from every record.
     func pull(by caller: String, waiting: @autoclosure () -> String,
               restart: () -> Void, take: (CloudZoneChanges<Record>) -> Void) async -> PullEnd {
         var fromStart = token == nil
+        var at = token
         var more = true
         while more {
             let page: CloudZoneChanges<Record>
             do {
-                page = try await database.changes(since: token)
+                page = try await database.changes(since: at)
             } catch let failure as CloudStandFailure where failure == .tokenExpired {
                 forgetToken()
+                at = nil
                 fromStart = true
                 restart()
                 Logger.library.notice("\(self.family, privacy: .public) cloud token expired, fetching from the start by=\(caller, privacy: .public)")
@@ -129,12 +219,15 @@ final class CloudZoneRound<Record: Equatable & Sendable> {
                 return .cut
             }
             // A carrier stopped while the page was asked takes no page,
-            // asks no further one and stores no token.
-            guard !stopped else { return .cut }
+            // asks no further one and stores no token. Nor does one whose
+            // account changed meanwhile: the page may be either account's.
+            guard !stopped, zoneReady else { return .cut }
             take(page)
-            token = page.token
+            at = page.token
+            if !fromStart { token = at }
             more = page.moreComing
         }
+        token = at
         return .whole(fromStart: fromStart)
     }
 
@@ -145,7 +238,8 @@ final class CloudZoneRound<Record: Equatable & Sendable> {
         // its subscription went with it. The next pass makes the zone again,
         // asks from the start and sends what waits.
         if let failure = error as? CloudStandFailure, failure == .zoneGone {
-            CloudZoneForgetting.forget(zoneReady: &zoneReady, token: &token, subscribed: &subscribed,
+            noted = nil
+            CloudZoneForgetting.forget(zoneReady: &made, token: &token, subscribed: &subscribed,
                                        defaults: defaults, tokenKey: markName, subscribedKey: pushName,
                                        family: family, by: caller)
             return
@@ -155,10 +249,6 @@ final class CloudZoneRound<Record: Equatable & Sendable> {
             return
         }
         Logger.library.error("\(self.family, privacy: .public) cloud failed reason=\(String(describing: error), privacy: .public) by=\(caller, privacy: .public); \(waiting, privacy: .public)")
-    }
-
-    func noteUnsent(_ error: Error, by caller: String, waiting: String) {
-        note(error, by: caller, waiting: waiting)
     }
 
     private func fallBack(by caller: String) {

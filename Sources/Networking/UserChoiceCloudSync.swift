@@ -24,7 +24,7 @@ extension Notification.Name {
 /// (`cloudKey → {v, t, d}`) behind the `ChoiceCarrier` seam; the key-value
 /// carrier keeps it under one key, clear of the store's 1024-key limit.
 ///
-/// Semantics (the invariants of the build order):
+/// Semantics:
 /// - Per key the last USER action wins, stamped with its EVENT time. Writes
 ///   caused by mechanics (restore, cleanup, seeding) never note and never
 ///   stamp, so old knowledge cannot be re-stamped as new (the reviver class).
@@ -38,7 +38,7 @@ extension Notification.Name {
 final class UserChoiceCloudSync {
     static let shared = AccessFollowers.enrolled(UserChoiceCloudSync(
         carrier: ChoiceCarriers.make(),
-        identity: { MaerSyncCarriers.session.identity?.scope },
+        identity: { AccessFollowers.identity },
         serviceAddress: { MaerSyncCarriers.session.access?.baseURL.absoluteString },
         shelf: MaerDatabase.restingShelf))
 
@@ -80,6 +80,9 @@ final class UserChoiceCloudSync {
     /// even after a run that died in the middle of a hand-over.
     private let stampRows: ChoiceStampRows
     private var stampOwner: String
+    /// Counts how often the choices of another account took the place of
+    /// the ones here (`replaceChoices`).
+    private(set) var ownerTurn = 0
     /// A round waits while the stamps could not be read: without them every
     /// choice here would date from nothing and the cloud would win over it.
     private var roundWaitsForStamps = false
@@ -87,6 +90,10 @@ final class UserChoiceCloudSync {
     /// (`SubsonicProvider.idFormSettled`).
     private let idFormSettled: () -> Bool
     private var didStart = false
+    /// The keys with a login in them that this run took out of the document.
+    /// A device on an earlier build puts its own back; each goes once per
+    /// run, or the two would answer each other without end.
+    private var loginKeysGone: Set<String> = []
     /// True while adoption results are being applied/announced. A note that
     /// fires as an echo of adoption must align stamps, never re-stamp "now".
     private(set) var isAdopting = false
@@ -234,18 +241,27 @@ final class UserChoiceCloudSync {
     /// travels as its own statement, a removed one as a tombstone.
     @objc private nonisolated func knownServersChanged(_ note: Notification) {
         let removed = note.userInfo?["removed"] as? String
-        Task { @MainActor in self.noteKnownServers(removed: removed) }
+        // Whose address was forgotten is known now, not when the task runs.
+        let turn = Thread.isMainThread ? MainActor.assumeIsolated { ownerTurn } : nil
+        Task { @MainActor in self.noteKnownServers(removed: removed, turn: turn) }
     }
 
     /// Every entry travels as a value. A tombstone comes ONLY from a forget
     /// on this device (`removed`): an entry that is absent here may simply
     /// not have been adopted yet, and reading absence as deletion once
     /// raced a fresh sign-in against an arriving address.
-    func noteKnownServers(removed: String? = nil) {
+    ///
+    /// The register is read after a hand-over still owed: the first note
+    /// would hand over, and the rest of the holder's addresses would be said
+    /// for the account now. `turn` is the one of the forgetting: an address
+    /// the account before forgot is no word of this one.
+    func noteKnownServers(removed: String? = nil, turn: Int? = nil) {
+        let turn = turn ?? ownerTurn
+        guard settles() else { return }
         for entry in KnownServers.all(defaults: defaults) {
             note(cloudKey: UserChoiceCatalog.knownServerPrefix + entry.id, value: .double(entry.lastSuccessAt))
         }
-        if let removed {
+        if let removed, turn == ownerTurn {
             note(cloudKey: UserChoiceCatalog.knownServerPrefix + removed, value: nil)
         }
     }
@@ -260,7 +276,7 @@ final class UserChoiceCloudSync {
         // A value of a kind the choices cannot carry is no clear: noted as
         // nil it would travel as a tombstone and clear the other devices.
         guard !read.unknown else {
-            Logger.library.error("CHOICE local value of an unknown kind not noted key=\(key, privacy: .public)")
+            Logger.library.error("CHOICE local value of an unknown kind not noted key=\(LogId.of(key), privacy: .public)")
             return
         }
         note(cloudKey: key, value: read.value)
@@ -334,8 +350,27 @@ final class UserChoiceCloudSync {
              value: removed ? nil : .bool(true))
     }
 
+    /// The person cleared the searches: every term said so far goes, not
+    /// only the listed ones. A term the cap pushed off the list still stands
+    /// in the document, and the next merge would list it again.
     func noteSearchesCleared(_ terms: [String]) {
-        for term in terms { noteSearch(term, removed: true) }
+        if sharedMustStaySilent { return }
+        let turn = ownerTurn
+        guard followsTheAccount() else { return }
+        guard turn == ownerTurn else {
+            // The list was the holder's: its terms are nobody else's to hear.
+            Logger.library.notice("CHOICE searches cleared for the account before, nothing said for this one")
+            return
+        }
+        var said = Array((localStamps() ?? stampsOfThisRun()).keys)
+        if syncEnabled() {
+            // The document as it stands now, another device's terms included.
+            blobCache = nil
+            said += cloudBlob().keys
+        }
+        let prefix = UserChoiceCatalog.searchPrefix
+        let older = said.filter { $0.hasPrefix(prefix) }.map { String($0.dropFirst(prefix.count)) }
+        for term in Set(terms + older).sorted() { noteSearch(term, removed: true) }
     }
 
     /// Hiding writes the marker VALUE (the progress stamp it was hidden at);
@@ -380,6 +415,7 @@ final class UserChoiceCloudSync {
 
     private func note(cloudKey: String, value: UserChoiceValue?) {
         if sharedMustStaySilent { return }
+        guard !UserChoiceCatalog.carriesLogin(cloudKey: cloudKey) else { return }
         // A note right after a switch (the known servers of the sign-in)
         // hands the choices over first, or it would stamp the holder's.
         guard followsTheAccount() else { return }
@@ -471,7 +507,7 @@ final class UserChoiceCloudSync {
                       RadioStore.recentTimesKey, RadioStore.variantSelectionKey, RecentSearches.storageKey,
                       AppStorageKeys.continueHiddenMarkers, AppStorageKeys.premiumMarkedFeeds,
                       AppStorageKeys.blockedFeedKeys, KnownServers.storeKey,
-                      Self.removalRecordKey]
+                      AppStorageKeys.playlistPlays, Self.removalRecordKey]
         let families = defaults.dictionaryRepresentation().keys.filter { key in
             UserChoiceCatalog.travelingPrefixes.contains { key.hasPrefix($0) }
         }
@@ -525,6 +561,32 @@ final class UserChoiceCloudSync {
         return true
     }
 
+    /// The turn after a hand-over still owed: whoever takes a statement
+    /// back asks here first, or the note would carry it to the new account.
+    func settledOwnerTurn() -> Int {
+        _ = settles()
+        return ownerTurn
+    }
+
+    /// Settles a hand-over still owed. False while it cannot happen and the
+    /// choices here are still those of another account. At a cold start the
+    /// round only waits for the subscriptions to be read: the choices are
+    /// the account's own then, and what the person does goes into them.
+    func settles() -> Bool { sharedMustStaySilent || followsTheAccount() || holdsItsOwn() }
+
+    /// Whether the choices here are the ones of the account signed in, or
+    /// nobody's yet. A holder that does not read says no.
+    private func holdsItsOwn() -> Bool {
+        guard let follower, let scope = identity() else { return true }
+        do {
+            guard let holding = try follower.shelf.holding(of: follower.family) else { return true }
+            return holding.owner == scope && !holding.replacing
+        } catch {
+            Logger.library.notice("CHOICE holder not read while held reason=\(FailureReason.of(error), privacy: .public)")
+            return false
+        }
+    }
+
     /// The choices of the new owner replace the ones here, without a note:
     /// every key of the family leaves, the rest of the owner is written (none:
     /// every choice at its default). The address of the sync service just
@@ -545,13 +607,17 @@ final class UserChoiceCloudSync {
         }
         // Every key that leaves is a change too: the announcement names the
         // keys before and after, or a surface of a key that left keeps it.
-        let before = restingKeys()
+        // A key without a value on either side did not change, and naming it
+        // told the sources and the stations at every switch.
+        func held() -> [String] { restingKeys().filter { defaults.object(forKey: $0) != nil } }
+        let before = held()
+        ownerTurn += 1
         for key in before { defaults.removeObject(forKey: key) }
         for (key, raw) in restored { defaults.set(raw, forKey: key) }
         if let service {
             KnownServers.remember(service, service: .maerSync, defaults: defaults)
         }
-        let keys = Array(Set(before).union(restingKeys())).sorted()
+        let keys = Array(Set(before).union(held())).sorted()
         isAdopting = true
         NotificationCenter.default.post(name: PlayedTail.didChange, object: nil)
         NotificationCenter.default.post(name: .continueHiddenChanged, object: nil)
@@ -589,7 +655,7 @@ final class UserChoiceCloudSync {
         let key = off == .gpodder ? AppStorageKeys.gpodderEnabled : AppStorageKeys.absPodcastsEnabled
         defaults.set(false, forKey: key)
         noteScalar(key: key, value: false)
-        Logger.library.notice("CHOICE podcast servers settled: \(key, privacy: .public) off, the other side was turned on later")
+        Logger.library.notice("CHOICE podcast servers settled: \(LogId.of(key), privacy: .public) off, the other side was turned on later")
         return true
     }
 
@@ -654,7 +720,9 @@ final class UserChoiceCloudSync {
         var blob = cloudBlob()
         // Read above; a round never runs over stamps nobody read.
         guard var stamps = localStamps() else { return }
-        let localEntries = collectLocalEntries(stamps: stamps, domain: domain)
+        // Stations held here that do not encode: they say nothing.
+        var notEncoded: Set<String> = []
+        let localEntries = collectLocalEntries(stamps: stamps, domain: domain, notEncoded: &notEncoded)
         // Counted as found, before the merge: whether a subscription is in
         // the document at all, whether this device follows it, and what the
         // merge decides for each one it does not follow.
@@ -671,7 +739,18 @@ final class UserChoiceCloudSync {
             blobChanged = true
             Logger.library.notice("CHOICE retired document=\(retired.count)")
         }
-        for key in stamps.keys where UserChoiceCatalog.isRetired(key) { stamps.removeValue(forKey: key) }
+        // So does a known server whose key holds a login, as a value or as a
+        // removal. An earlier build that holds the entry keeps it: it does
+        // not hear of a removal, and puts its key back until it updates.
+        let logins = blob.keys.filter { UserChoiceCatalog.carriesLogin(cloudKey: $0) && !loginKeysGone.contains($0) }
+        for key in logins { blob.removeValue(forKey: key) }
+        if !logins.isEmpty {
+            blobChanged = true
+            Logger.library.notice("CHOICE known servers with a login taken out of the document count=\(logins.count)")
+        }
+        for key in stamps.keys where UserChoiceCatalog.isRetired(key) || UserChoiceCatalog.carriesLogin(cloudKey: key) {
+            stamps.removeValue(forKey: key)
+        }
         var adoptedScalarKeys: [String] = []
         var adoptedFavorites: [(station: RadioStation, t: Double)] = []
         var removedFavoriteIds: [String] = []
@@ -701,6 +780,8 @@ final class UserChoiceCloudSync {
                 continue
             }
             let cloudEntry = cloud[key]
+            // Only a statement newer than the station's own moment takes it.
+            if notEncoded.contains(key), let cloudEntry, cloudEntry.t <= stamps[key] ?? 0 { continue }
             let decision = UserChoiceMerge.decide(local: localEntries[key], cloud: cloudEntry)
             switch decision {
             case .none:
@@ -773,6 +854,7 @@ final class UserChoiceCloudSync {
                       let entry = UserChoiceEntry.from(plist: raw) else { return nil }
                 return (String(key.dropFirst(UserChoiceCatalog.playlistPlayPrefix.count)), entry)
             }
+            CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: AppStorageKeys.playlistPlays, defaults: defaults, label: "PLAYLIST moments")
             defaults.set(PlaylistPlays.merged(elements: elements), forKey: AppStorageKeys.playlistPlays)
         }
         // Subscriptions offered in this pass: handed over once, the store
@@ -797,6 +879,12 @@ final class UserChoiceCloudSync {
         if blobChanged || blob.count != beforePrune {
             saveBlob(blob)
             carrier.flush()
+        }
+        if !logins.isEmpty {
+            // Gone only where the carrier took it: before its first whole
+            // fetch CloudKit removes nothing, and the next round asks again.
+            let held = carrier.loadBlob()
+            loginKeysGone.formUnion(logins.filter { held[$0] == nil })
         }
         saveStamps(stamps)
         // A recorded removal that the cloud now carries has been said. Kept
@@ -825,7 +913,7 @@ final class UserChoiceCloudSync {
             if keys.contains(where: { $0 == PlayedTail.generalKey || $0.hasPrefix(PlayedTail.prefix) }) {
                 NotificationCenter.default.post(name: PlayedTail.didChange, object: nil)
             }
-            Logger.library.notice("CHOICE sync adopted: \(keys.joined(separator: " "), privacy: .public)")
+            Logger.library.notice("CHOICE sync adopted: \(keys.map(LogId.of).joined(separator: " "), privacy: .public)")
             isAdopting = true
             // The listening rows recompute on this notification; an adopted
             // station, list moment or removal in "Listen Again" is the same
@@ -869,7 +957,7 @@ final class UserChoiceCloudSync {
             case .tombstone: removedFavoriteIds.append(id)
             case .unreadable:
                 // Unreadable is never empty: the favourite stays as it is here.
-                Logger.library.error("CHOICE favourite statement unreadable, kept key=\(key, privacy: .public)")
+                Logger.library.error("CHOICE favourite statement unreadable, kept key=\(LogId.of(key), privacy: .public)")
             }
             return true
         }
@@ -880,7 +968,7 @@ final class UserChoiceCloudSync {
             case .tombstone: RadioStore.removeManual(id, defaults: defaults)
             case .unreadable:
                 // Unreadable is never empty: the station stays as it is here.
-                Logger.library.error("CHOICE own station statement unreadable, kept key=\(key, privacy: .public)")
+                Logger.library.error("CHOICE own station statement unreadable, kept key=\(LogId.of(key), privacy: .public)")
                 return true
             }
             manualStationsTouched = true
@@ -894,7 +982,7 @@ final class UserChoiceCloudSync {
             case .tombstone: RadioStore.setSelectedVariantAdopted(key: variantKey, streamURL: nil, defaults: defaults)
             case .unreadable:
                 // Unreadable is never empty: the chosen stream stays as it is here.
-                Logger.library.error("CHOICE chosen stream statement unreadable, kept key=\(key, privacy: .public)")
+                Logger.library.error("CHOICE chosen stream statement unreadable, kept key=\(LogId.of(key), privacy: .public)")
             }
             return true
         }
@@ -910,10 +998,10 @@ final class UserChoiceCloudSync {
             case .tombstone: markers.removeValue(forKey: id)
             case .unreadable:
                 // Unreadable is never empty: the marker stays as it is here.
-                Logger.library.error("CHOICE hidden marker statement unreadable, kept key=\(key, privacy: .public)")
+                Logger.library.error("CHOICE hidden marker statement unreadable, kept key=\(LogId.of(key), privacy: .public)")
                 return true
             }
-            defaults.set(markers, forKey: AppStorageKeys.continueHiddenMarkers)
+            setMarkers(markers)
             hiddenTouched = true
             return true
         }
@@ -954,7 +1042,7 @@ final class UserChoiceCloudSync {
                 pendingSubscriptionsRemoved.append(feedKey)
             case .unreadable:
                 // Unreadable is never empty: the subscription stays as it is here.
-                Logger.library.error("CHOICE subscription statement unreadable, kept key=\(key, privacy: .public)")
+                Logger.library.error("CHOICE subscription statement unreadable, kept key=\(LogId.of(key), privacy: .public)")
             }
             return true
         }
@@ -1029,9 +1117,16 @@ final class UserChoiceCloudSync {
         Logger.library.notice("CHOICE seed entry dropped family=\(family, privacy: .public)")
     }
 
+    private func setMarkers(_ markers: [String: Double]) {
+        let key = AppStorageKeys.continueHiddenMarkers
+        CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: key, defaults: defaults, label: "CONTINUE hidden")
+        defaults.set(markers, forKey: key)
+    }
+
     private func adoptMembership(_ element: String, present: Bool, listKey: String) {
         var set = Set(AppStorageKeys.stringArray(listKey, defaults: defaults) ?? [])
         if present { set.insert(element) } else { set.remove(element) }
+        CorruptStore.setAsideUnlessTexts(defaultsKey: listKey, defaults: defaults, label: "CHOICE list \(listKey)")
         defaults.set(Array(set).sorted(), forKey: listKey)
     }
 
@@ -1046,7 +1141,8 @@ final class UserChoiceCloudSync {
 
     /// The local truth as cloud-shaped entries: travelling scalars, dynamic
     /// families and the element-wise groups.
-    private func collectLocalEntries(stamps: [String: Double], domain: [String: Any]) -> [String: UserChoiceEntry] {
+    private func collectLocalEntries(stamps: [String: Double], domain: [String: Any],
+                                     notEncoded: inout Set<String>) -> [String: UserChoiceEntry] {
         var out: [String: UserChoiceEntry] = [:]
         func add(_ key: String, _ value: UserChoiceValue?) {
             if let entry = UserChoiceMerge.localEntry(value: value, stamp: stamps[key]) {
@@ -1081,7 +1177,7 @@ final class UserChoiceCloudSync {
         for station in RadioStore.favorites(defaults: defaults)
         where !UserChoiceCatalog.isHarnessSeed(id: station.id) {
             let key = UserChoiceCatalog.favoritePrefix + station.id
-            if let entry = Self.stationEntry(station, stamp: stamps[key], encode: stationEncode) { out[key] = entry }
+            if let entry = Self.stationEntry(station, stamp: stamps[key], encode: stationEncode) { out[key] = entry } else { notEncoded.insert(key) }
         }
         // The chosen stream variant of a station, one statement per key.
         for (key, url) in RadioStore.allVariantSelections(defaults: defaults) {
@@ -1092,7 +1188,7 @@ final class UserChoiceCloudSync {
         for station in RadioStore.manualStations(defaults: defaults)
         where !UserChoiceCatalog.isHarnessSeed(id: station.id) {
             let key = UserChoiceCatalog.manualStationPrefix + station.id
-            if let entry = Self.stationEntry(station, stamp: stamps[key], encode: stationEncode) { out[key] = entry }
+            if let entry = Self.stationEntry(station, stamp: stamps[key], encode: stationEncode) { out[key] = entry } else { notEncoded.insert(key) }
         }
         // The last-heard stations, stamped with their play moment: the
         // stamp when the play noted, else the ring's own time for stock
@@ -1102,7 +1198,7 @@ final class UserChoiceCloudSync {
         where !UserChoiceCatalog.isHarnessSeed(id: station.id) {
             let key = UserChoiceCatalog.recentStationPrefix + station.id
             let stamp = stamps[key] ?? recentTimes[station.id].map { $0 * 1000 }
-            if let entry = Self.stationEntry(station, stamp: stamp, encode: stationEncode) { out[key] = entry }
+            if let entry = Self.stationEntry(station, stamp: stamp, encode: stationEncode) { out[key] = entry } else { notEncoded.insert(key) }
         }
         // When each list was last heard, stamped like the stations: the
         // note's stamp, else the moment itself.
@@ -1142,8 +1238,10 @@ final class UserChoiceCloudSync {
         // tombstone would bury the other device's subscription for the
         // whole account. A subscription tombstone comes from the person's
         // unsubscribe only (`noteSubscription(subscribed: false)`).
-        // A key that holds a value of an unknown kind is not cleared either.
-        for (key, _) in stamps where out[key] == nil && isTravelingCloudKey(key) && !unknownKinds.contains(key) {
+        // A key that holds a value of an unknown kind is not cleared either,
+        // nor is a station that does not encode.
+        let heldBack = unknownKinds.union(notEncoded)
+        for (key, _) in stamps where out[key] == nil && isTravelingCloudKey(key) && !heldBack.contains(key) {
             if key.hasPrefix(UserChoiceCatalog.subscriptionPrefix) { continue }
 
             out[key] = UserChoiceEntry(value: nil, t: stamps[key] ?? 0)
@@ -1177,6 +1275,7 @@ final class UserChoiceCloudSync {
         let merged = UserChoiceMerge.mergedSearches(
             elements: elements.map { (term: $0.0, entry: $0.1) },
             localOrder: localOrder, cap: RecentSearches.cap)
+        CorruptStore.setAsideUnlessTexts(defaultsKey: RecentSearches.storageKey, defaults: defaults, label: "SEARCH recent terms")
         defaults.set(merged, forKey: RecentSearches.storageKey)
     }
 
@@ -1193,7 +1292,7 @@ final class UserChoiceCloudSync {
         let read = UserChoiceMerge.recentElements(statements: statements, local: local,
                                                   localTimesMs: RadioStore.recentTimes(defaults: defaults).mapValues { $0 * 1000 })
         for key in read.unreadable.map({ prefix + $0 }) {
-            Logger.library.error("CHOICE recent station statement unreadable, kept key=\(key, privacy: .public)")
+            Logger.library.error("CHOICE recent station statement unreadable, kept key=\(LogId.of(key), privacy: .public)")
         }
         let merged = UserChoiceMerge.mergedRecents(elements: read.elements,
                                                    localOrder: local.map(\.id),
@@ -1260,7 +1359,7 @@ final class UserChoiceCloudSync {
             let read = UserChoiceValue.read(plist: raw)
             guard !read.unknown else {
                 unknownKinds.insert(key)
-                Logger.library.error("CHOICE item value of an unknown kind not moved key=\(key, privacy: .public)")
+                Logger.library.error("CHOICE item value of an unknown kind not moved key=\(LogId.of(key), privacy: .public)")
                 continue
             }
             held[key] = UserChoiceEntry(value: read.value, t: stamps[key] ?? 0)
@@ -1320,7 +1419,7 @@ final class UserChoiceCloudSync {
             write(key, entry.value)
             if entry.t > 0 { stamps[key] = entry.t } else { stamps.removeValue(forKey: key) }
         }
-        defaults.set(markers, forKey: AppStorageKeys.continueHiddenMarkers)
+        setMarkers(markers)
         saveStamps(stamps)
         return (changed + moved.count, total)
     }
@@ -1417,6 +1516,7 @@ extension UserChoiceCloudSync: AccessFollower {
     }
 
     func followAccess(signedIn: Bool, identityChanged: Bool, by caller: String) {
+        if !signedIn { subscriptionsSignedOut() }
         follow(ChoiceCarriers.make(), signedIn: signedIn, identityChanged: identityChanged, by: caller)
     }
 }

@@ -161,7 +161,7 @@ final class PlayQueue: ObservableObject {
     /// once, so "next" plays it again. The one door for that step; the rule
     /// decides which titles take it.
     func returnForNext(leaving left: String?) {
-        guard let left, RemoteCommandRule.returnsWithNext(leaving: left) else { return }
+        guard let left, RemoteCommandRule.returnsWithNext(leaving: left, markedForm: ListeningStore.startedForm(left)) else { return }
         playNext(left)
     }
 

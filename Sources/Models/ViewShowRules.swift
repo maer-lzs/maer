@@ -36,8 +36,9 @@ nonisolated enum BookmarkSheetState {
     /// What a list without a bookmark says: none stand there, or nobody
     /// knows.
     enum Empty { case none, unknown }
+    /// `kept`: this device holds the list of an earlier answer.
     static func empty(answered: Bool, kept: Bool) -> Empty {
-        .none
+        answered || kept ? .none : .unknown
     }
 }
 

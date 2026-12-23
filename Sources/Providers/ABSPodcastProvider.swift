@@ -52,9 +52,19 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// server or account, neither the sets kept across starts nor this
     /// run's progress. The played marks queued for it go too: their ids name
     /// no server, and the next one may hold the same id. The marks stay on
-    /// this device. Before, they went to the next server.
-    func forgetServerSets() {
-        pendingPlayedWrites = [:]
+    /// this device. The shows leave with them, or the next account would see
+    /// them, and an answer still under way for the former one is dropped.
+    /// `keepsMarks` where the marks queued now are of the one who stays.
+    func forgetServerSets(keepsMarks: Bool = false) {
+        if !keepsMarks { pendingPlayedWrites = [:] }
+        serverTurn += 1
+        awaitsServer = true
+        failedAt = nil
+        lastRefreshMissed = 0
+        hasPodcasts = false
+        // Before the shows go: the device's search asks whether they are read.
+        lastRefreshAt = nil
+        replaceShows([], absToRSS: [:], rssToABS: [:], handles: [:])
         known.forget()
         heldUnfinished.forget()
         episodeProgress = [:]
@@ -85,8 +95,20 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     }
     #endif
 
-    /// Seam: nothing asks the next server yet.
-    func loadIfServerChanged() async {}
+    /// Counts the servers and accounts that left (`forgetServerSets`). An
+    /// answer asked for before one left is dropped: it names what the
+    /// former account held.
+    private var serverTurn = 0
+    /// A server left and nothing was asked since: the next one's shows are
+    /// loaded when the sources change (`loadIfServerChanged`).
+    private var awaitsServer = false
+
+    /// The shows of the server that came after one left. Nothing to do
+    /// while none is signed in, or when something asked meanwhile.
+    func loadIfServerChanged() async {
+        guard awaitsServer, client.holdsAccess else { return }
+        await refresh()
+    }
 
     /// Loaded shows with their episodes (for the podcast UI). Filled by
     /// `refresh()`.
@@ -164,13 +186,18 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         return try await Self.fetchEpisodeDetail(itemId: itemId, showId: showId, episodeId: episodeId, client: client)
     }
 
+    /// The episode with the stand its server holds. The show's answer names
+    /// none for its episodes, so the progress is read beside it; when that
+    /// read fails the whole answer fails, since a detail without a stand says
+    /// the server knows none.
     static func fetchEpisodeDetail(itemId: String, showId: String, episodeId: String,
                                    client: APIClient) async throws -> LibraryItemDetail {
         let detail = try await client.fetchItemDetail(itemId: showId)
         guard let episode = detail.media.episodes?.first(where: { $0.id == episodeId }) else {
             throw ItemNotHere.episodeNotOnServer
         }
-        return episodeDetail(itemId: itemId, show: detail, episode: episode)
+        let progress = try await client.fetchPodcastEpisodeProgress()[itemId]
+        return episodeDetail(itemId: itemId, show: detail, episode: episode, progress: progress)
     }
 
     func coverURL(forItemId itemId: String) -> URL? {
@@ -218,12 +245,14 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         // hiccup) must not flip `hasPodcasts` to false. Otherwise the podcast
         // tab disappears or goes empty. The failure is logged.
         let libs: [ABSLibrary]
+        let turn = serverTurn
         do {
             libs = try await client.fetchPodcastLibraries()
         } catch {
             Logger.library.error("ABSPOD availability failed, kept: \(FailureReason.of(error), privacy: .public)")
             return
         }
+        guard turn == serverTurn else { return }
         hasPodcasts = !libs.isEmpty
     }
 
@@ -237,8 +266,9 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
 
     /// Whether the server's answer about its shows was adopted in this
     /// session. The shows are not stored, so before that an empty list
-    /// says nothing about the server (`ServerHolding.unread`).
-    var showsRead: Bool { lastRefreshAt != nil }
+    /// says nothing about the server (`ServerHolding.unread`). With nobody
+    /// signed in there is no server that could hold one.
+    var showsRead: Bool { lastRefreshAt != nil || (!client.holdsAccess && !client.accessUnknown) }
 
     /// How many shows the last refresh could not read. A show missing
     /// from the list for that reason is still on the server, and the
@@ -290,6 +320,8 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             }
             return
         }
+        let turn = serverTurn
+        awaitsServer = false
         // Retry queued played-writes first (failed offline). The refresh is
         // the natural reconnect point.
         await flushPendingPlayedWrites()
@@ -301,9 +333,11 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             libraries = try await client.fetchPodcastLibraries()
         } catch {
             Logger.library.error("ABSPOD libraries failed, shows kept: \(FailureReason.of(error), privacy: .public)")
+            guard stillAsked(turn) else { return }
             if FetchHoldback.starts(after: error) { failedAt = Date() }
             return
         }
+        guard stillAsked(turn) else { return }
         guard !libraries.isEmpty else {
             // The server really has no podcast library: an answer, adopted.
             hasPodcasts = false
@@ -316,7 +350,9 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         // Progress of all episodes in one go (for the played state); a
         // failure keeps the progress held and is logged.
         do {
-            adoptEpisodeProgress(try await client.fetchPodcastEpisodeProgress())
+            let progress = try await client.fetchPodcastEpisodeProgress()
+            guard stillAsked(turn) else { return }
+            adoptEpisodeProgress(progress)
         } catch {
             Logger.library.error("ABSPOD progress failed, kept: \(FailureReason.of(error), privacy: .public)")
         }
@@ -326,6 +362,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             libraryIds: libraries.map(\.id),
             items: { try await client.fetchLibraryItems(libraryId: $0).map(\.id) },
             detail: { try await client.fetchItemDetail(itemId: $0) })
+        guard stillAsked(turn) else { return }
         lastRefreshMissed = fetched.failures
         var loaded: [PodcastShow] = []
         var newAbsToRSS: [String: String] = [:]
@@ -370,6 +407,15 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         }
     }
 
+    /// Whether the server a refresh began with is still the one here.
+    private func stillAsked(_ turn: Int) -> Bool {
+        guard turn == serverTurn else {
+            Logger.library.notice("ABSPOD refresh dropped: the server left while it was asked")
+            return false
+        }
+        return true
+    }
+
     /// What one refresh fetched: the show details that came back, how many
     /// fetches (item lists and details) failed, how many answered that
     /// their library or show is gone, and whether one of the failures earns
@@ -402,7 +448,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             } catch {
                 if FreeCatalog.isGone(error) { gone += 1 } else { failures += 1 }
                 if FetchHoldback.starts(after: error) { holdsBack = true }
-                Logger.library.error("ABSPOD items failed library=\(libraryId, privacy: .public): \(FailureReason.of(error), privacy: .public)")
+                Logger.library.error("ABSPOD items failed library=\(LogId.of(libraryId), privacy: .public): \(FailureReason.of(error), privacy: .public)")
             }
         }
         var details: [LibraryItemDetail] = []
@@ -427,7 +473,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
                 case .failure(let error):
                     if FreeCatalog.isGone(error) { gone += 1 } else { failures += 1 }
                     if FetchHoldback.starts(after: error) { holdsBack = true }
-                    Logger.library.error("ABSPOD detail failed item=\(id, privacy: .public): \(FailureReason.of(error), privacy: .public)")
+                    Logger.library.error("ABSPOD detail failed item=\(LogId.of(id), privacy: .public): \(FailureReason.of(error), privacy: .public)")
                 }
             }
         }
@@ -462,10 +508,12 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         // The server's progress is read first: a local stand goes only over
         // one the server holds now, never over one held from before a
         // failed read (`ForeignServerProgress.mayPush`).
+        let turn = serverTurn
         let fresh = await freshEpisodeProgress() != nil
         if !fresh { Logger.library.notice("ABSPOD history push held: the server's progress did not read") }
         var didPush = false
         for (absId, rssId) in absToRSS {
+            guard turn == serverTurn else { return }
             guard let arr = ListeningStore.backup(rssId),
                   arr.count >= 2 else { continue }
             let localTs = arr[1]
@@ -486,7 +534,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
                 )
                 didPush = true
             } catch {
-                Logger.library.error("ABSPOD history push failed item=\(absId, privacy: .public): \(FailureReason.of(error), privacy: .public)")
+                Logger.library.error("ABSPOD history push failed item=\(LogId.of(absId), privacy: .public): \(FailureReason.of(error), privacy: .public)")
             }
         }
         if didPush { await refreshProgress() }
@@ -501,8 +549,11 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// request (offline!) KEEPS the cached server state and does not count
     /// the token: the surface would show the old state as a fresh one.
     func freshEpisodeProgress() async -> [String: BookProgress]? {
+        let turn = serverTurn
         do {
-            adoptEpisodeProgress(try await client.fetchPodcastEpisodeProgress())
+            let fresh = try await client.fetchPodcastEpisodeProgress()
+            guard stillAsked(turn) else { return nil }
+            adoptEpisodeProgress(fresh)
             changeToken += 1
             return episodeProgress
         } catch {
@@ -535,13 +586,25 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
 
     /// Retry queued played-writes; successful ones leave the queue.
     func flushPendingPlayedWrites() async {
+        // The marks from before a sign-in come back into the queue once its
+        // person is known to be the same (`LeftAccounts`).
+        if server == nil { await AppSession.shared.authViewModel.learnUser() }
+        // Signed out they stay noted for the one who left.
+        if client.holdsAccess { LeftAccounts(defaults: AppStorageKeys.store).settleMarks() }
         let pending = pendingPlayedWrites
         guard !pending.isEmpty else { return }
         // The ids that left the queue in this flush; the queue is written
         // back from what it holds then (`ABSPlayedWriteRetry.remaining`), so
         // a mark set while a request waited stays.
         var settled: Set<String> = []
+        // All of them are of the one Audiobookshelf account.
+        let account = pending.keys.first.flatMap { MusicAccountSwitch.stored(for: $0) }
+        let turn = serverTurn
         for (itemId, played) in pending {
+            // The marks of a server that left go to no other one.
+            guard turn == serverTurn else { return }
+            // Nor to a sign-in nobody can place yet: it noted them, they wait.
+            guard !MusicAccountSwitch.isLeft(account, now: MusicAccountSwitch.stored(for: itemId)) else { return }
             let (showId, episodeId) = Self.split(itemId)
             guard let episodeId else { settled.insert(itemId); continue }
             let duration = libraryItem(forEpisodeId: itemId)?.media?.duration ?? 0
@@ -557,7 +620,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
                 // gone, the write is rejected) drops it, said in the log. The
                 // person's mark stays on this device either way.
                 if !ABSPlayedWriteRetry.keeps(status: Self.refusalStatus(error)) { settled.insert(itemId) }
-                Logger.library.error("ABSPOD played write failed item=\(itemId, privacy: .public) kept=\(ABSPlayedWriteRetry.keeps(status: Self.refusalStatus(error)), privacy: .public): \(FailureReason.of(error), privacy: .public)")
+                Logger.library.error("ABSPOD played write failed item=\(LogId.of(itemId), privacy: .public) kept=\(ABSPlayedWriteRetry.keeps(status: Self.refusalStatus(error)), privacy: .public): \(FailureReason.of(error), privacy: .public)")
             }
         }
         pendingPlayedWrites = ABSPlayedWriteRetry.remaining(sent: pending, settled: settled,
@@ -631,7 +694,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         do {
             try await client.updateItemCover(itemId: itemId, coverURL: coverURL)
         } catch {
-            Logger.library.notice("ABSPOD cover not lifted show=\(itemId, privacy: .public): \(FailureReason.of(error), privacy: .public)")
+            Logger.library.notice("ABSPOD cover not lifted show=\(LogId.of(itemId), privacy: .public): \(FailureReason.of(error), privacy: .public)")
         }
     }
 
@@ -647,7 +710,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         do {
             try await client.updateItemCover(itemId: itemId, coverURL: cover)
         } catch {
-            Logger.library.notice("ABSPOD cover not pushed show=\(itemId, privacy: .public): \(FailureReason.of(error), privacy: .public)")
+            Logger.library.notice("ABSPOD cover not pushed show=\(LogId.of(itemId), privacy: .public): \(FailureReason.of(error), privacy: .public)")
         }
     }
 
@@ -759,20 +822,34 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     func setPlayed(_ item: LibraryItem, _ played: Bool) async {
         let (showId, episodeId) = Self.split(item.id)
         guard let episodeId else { return }
+        LeftAccounts(defaults: AppStorageKeys.store).dropMarks(of: item.id)
         let duration = item.media?.duration ?? 0
+        let turn = serverTurn
+        // The place that waited when the mark was set; one heard while it is
+        // on its way is newer and stays. Asked before, not by the moments:
+        // a stand's can follow a server's clock that runs ahead.
+        let queue = standQueue()
+        let queuedBefore = queue.pendingUpdate(itemId: item.id)
+        func dropOlderPlace() async { await queue.remove(itemId: item.id, ifStill: queuedBefore) }
         do {
             try await client.updateEpisodeProgress(
                 libraryItemId: showId, episodeId: episodeId,
                 currentTime: played ? duration : 0, duration: duration, isFinished: played
             )
             pendingPlayedWrites[item.id] = nil
+            await dropOlderPlace()
         } catch {
+            // A mark that is kept waits in its own queue; the older place
+            // would reach the server before it and look like the later word.
+            if turn == serverTurn, ABSPlayedWriteRetry.keeps(status: Self.refusalStatus(error)) {
+                await dropOlderPlace()
+            }
             // Offline or server down: the intent is queued and retried on the
             // next refresh; a refusal for good is said and not queued. The
             // mark itself stands on this device either way.
             let keeps = ABSPlayedWriteRetry.keeps(status: Self.refusalStatus(error))
-            if keeps { pendingPlayedWrites[item.id] = played }
-            Logger.library.error("ABSPOD mark played failed item=\(item.id, privacy: .public) queued=\(keeps, privacy: .public): \(FailureReason.of(error), privacy: .public)")
+            if keeps, turn == serverTurn { pendingPlayedWrites[item.id] = played }
+            Logger.library.error("ABSPOD mark played failed item=\(LogId.of(item.id), privacy: .public) queued=\(keeps, privacy: .public): \(FailureReason.of(error), privacy: .public)")
         }
         await refreshProgress()
     }
@@ -834,7 +911,8 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     }
 
     /// Server detail of a show + episode → LibraryItemDetail of the episode.
-    private static func episodeDetail(itemId: String, show: LibraryItemDetail, episode: ABSPodcastEpisode) -> LibraryItemDetail {
+    private static func episodeDetail(itemId: String, show: LibraryItemDetail, episode: ABSPodcastEpisode,
+                                      progress: BookProgress?) -> LibraryItemDetail {
         let track = episode.audioTrack.map {
             ABSAudioTrack(index: 0, startOffset: nil,
                           duration: episode.duration ?? $0.duration,
@@ -854,6 +932,10 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             chapters: episode.chapters,   // chapters delivered by the server
             tracks: track.map { [$0] }
         )
-        return LibraryItemDetail(id: itemId, media: media, userMediaProgress: nil)
+        let duration = media.duration ?? 0
+        return LibraryItemDetail(id: itemId, media: media, userMediaProgress: progress.map {
+            MediaProgress(currentTime: $0.currentTime ?? (duration > 0 ? $0.fraction * duration : nil), duration: media.duration,
+                          progress: $0.fraction, isFinished: $0.isFinished, lastUpdate: $0.lastUpdate)
+        })
     }
 }

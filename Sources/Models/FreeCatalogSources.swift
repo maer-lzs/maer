@@ -50,8 +50,6 @@ nonisolated enum CatalogSource: String, CaseIterable, Identifiable, Sendable {
         }
     }
 
-    /// The row/page title: every section names its SOURCE. No
-    /// leftovers-bin titles.
     /// The majority-standard line of a MIXED source: stated once at the
     /// top of its pages; no tile carries rights, a title's page names the
     /// licence its source states. Old-time radio is the one mixed source:
@@ -62,6 +60,8 @@ nonisolated enum CatalogSource: String, CaseIterable, Identifiable, Sendable {
         return String(localized: "Most of these recordings state no rights information; where one does, its page names the licence.")
     }
 
+    /// The row/page title: every section names its SOURCE. No
+    /// leftovers-bin titles.
     var title: String {
         switch self {
         case .oerr:          String(localized: "Public Broadcast Radio Plays")

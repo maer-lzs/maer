@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import SwiftUI
+import OSLog
 
 /// The ONE shuffle-play entry point: the music-tab root (whole
 /// library), a playlist detail and an album detail all use this same button.
@@ -68,7 +69,13 @@ struct ShufflePlayButton: View {
     /// `contextSource` names what plays, where a caller has a title for it.
     static func start(pool: () async -> ShufflePool, isOnline: Bool, coordinator: PlayerCoordinator,
                       contextSource: String? = nil) async {
+        let mark = coordinator.askToStart()
         let drawn = await pool()
+        // The songs can take seconds; what was asked for since wins.
+        guard coordinator.isNewestAsk(mark) else {
+            Logger.player.notice("SHUFFLE dropped: something else was asked for while its songs loaded")
+            return
+        }
         if case .songs(let items, let resuming) = drawn {
             await coordinator.shufflePlay(items: items, contextSource: contextSource, resuming: resuming)
             return

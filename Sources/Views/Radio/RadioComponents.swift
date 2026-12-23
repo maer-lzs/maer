@@ -273,7 +273,7 @@ enum RadioPlay {
     static func play(_ station: RadioStation, playerCoordinator: PlayerCoordinator) {
         // The tap line. Together with the play line in
         // fetchItemDetail one glance shows a tile↔stream swap.
-        Logger.library.notice("RADIO tap uuid=\(station.id, privacy: .public) name=\(station.name, privacy: .public) stream=\(PodcastIdentity.shownFeedAddress(station.streamURL), privacy: .public)")
+        Logger.library.notice("RADIO tap uuid=\(LogId.of(station.id), privacy: .public) name=\(station.name, privacy: .public) stream=\(LogAddress.of(station.streamURL), privacy: .public)")
         RadioProvider.shared.remember([station])   // keep catalog hits resolvable
         Task { await playerCoordinator.open(item: RadioProvider.libraryItem(for: station)) }
     }
@@ -464,7 +464,7 @@ struct RadioFeaturedCard: View {
             let url = await RadioLogoService.shared.logoURL(
                 stationID: station.id, name: RadioMapping.displayName(station.name),
                 homepage: station.homepage, stream: station.streamURL)
-                ?? station.faviconURL.flatMap { URL(string: $0) }
+                ?? station.faviconURL.flatMap { URL(string: $0) }.flatMap { RadioLogoService.mayLoad($0) ? $0 : nil }
             await colorLoader.load(from: url)
             // The ground colour comes from the logo's bottom edge;
             // Whether it may fill the surface depends on DOMINANCE.

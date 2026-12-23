@@ -107,23 +107,52 @@ nonisolated enum CatalogIndexRun {
         case endless(String)
     }
 
-    /// The address a tag belongs to: source, delta and page.
-    static func address(_ query: MaerSyncCatalogQuery) -> String {
-        "\(query.source)|\(query.since.map(String.init) ?? "-")|\(query.after ?? "-")|\(query.count)"
+    /// How long a run that broke on the way waits for the next one.
+    static let retryMs: Double = 3_600_000
+
+    /// The address a tag belongs to: service, source, delta and page. An
+    /// empty `service` names none.
+    static func address(_ query: MaerSyncCatalogQuery, service: String = "") -> String {
+        prefix(of: service) + "\(query.source)|\(query.since.map(String.init) ?? "-")|\(query.after ?? "-")|\(query.count)"
+    }
+
+    private static func prefix(of service: String) -> String { service.isEmpty ? "" : "\(service)|" }
+
+    /// Whether the kept state came from this service. Versions count per
+    /// service: a delta from another one's version would lie over rows and
+    /// bars this service never named. A state that names no service, kept
+    /// before states did, counts as this one's: read whole again, every
+    /// source together would be tens of megabytes. Its next run names the
+    /// service.
+    static func belongs(_ state: CatalogRowStore.IndexState, to service: String) -> Bool {
+        guard !service.isEmpty, let kept = state.etagAddress, namesService(kept) else { return true }
+        return kept.hasPrefix(prefix(of: service))
+    }
+
+    /// An address has four parts, and the service before them when it names
+    /// one; an address of a service holds no `|`.
+    private static func namesService(_ address: String) -> Bool {
+        address.components(separatedBy: "|").count > 4
     }
 
     static func run(_ source: CatalogIndexSource, store: CatalogRowStore, ask: Ask, service: String = "",
                     pageSize: Int = pageSize, nowMs: Double) async -> Outcome {
         let name = source.rawValue
         let outcome: Outcome
+        // When the next run may come; nil for the day of a run that read.
+        let notBefore: Double?
         do {
-            let known = try await store.indexState(name)
-            outcome = try await walk(source, known: known, store: store, ask: ask, pageSize: pageSize, nowMs: nowMs)
+            let known = try await store.indexState(name).flatMap { belongs($0, to: service) ? $0 : nil }
+            outcome = try await walk(source, known: known, store: store, ask: ask, service: service, pageSize: pageSize, nowMs: nowMs)
+            switch outcome {
+            case .taken, .unchanged: notBefore = nil
+            case .later(let seconds): notBefore = nowMs + max(retryMs, Double(seconds ?? 0) * 1000)
+            case .noCatalog, .nothingTaken: notBefore = nowMs + dayMs
+            }
         } catch {
             outcome = .nothingTaken(FailureReason.of(error))
+            notBefore = nowMs + retryMs
         }
-        let notBefore: Double?
-        if case .later(let seconds) = outcome { notBefore = nowMs + Double(seconds ?? 3_600) * 1000 } else { notBefore = nil }
         do { try await store.noteIndexRead(name, atMs: nowMs, notBeforeMs: notBefore) } catch {
             Logger.library.error("CATALOG index \(name, privacy: .public) read not noted: \(FailureReason.of(error), privacy: .public)")
         }
@@ -132,10 +161,10 @@ nonisolated enum CatalogIndexRun {
     }
 
     private static func walk(_ source: CatalogIndexSource, known: CatalogRowStore.IndexState?, store: CatalogRowStore,
-                             ask: Ask, pageSize: Int, nowMs: Double) async throws -> Outcome {
+                             ask: Ask, service: String, pageSize: Int, nowMs: Double) async throws -> Outcome {
         let name = source.rawValue
         if let known, known.version > 0 {
-            switch try await pages(name, since: known.version, tag: known, ask: ask, pageSize: pageSize) {
+            switch try await pages(name, since: known.version, tag: known, ask: ask, service: service, pageSize: pageSize) {
             case .whole(let version, let rows, let etag, let address):
                 // The same version without rows is the service saying
                 // nothing changed; an older one is never taken.
@@ -162,7 +191,7 @@ nonisolated enum CatalogIndexRun {
                 return .nothingTaken(why)
             }
         }
-        switch try await pages(name, since: nil, tag: known, ask: ask, pageSize: pageSize) {
+        switch try await pages(name, since: nil, tag: known, ask: ask, service: service, pageSize: pageSize) {
         case .whole(let version, let rows, let etag, let address):
             // Version 0 is "no run yet", not an empty source.
             guard version > 0 else { return .nothingTaken("version 0") }
@@ -198,7 +227,7 @@ nonisolated enum CatalogIndexRun {
     /// in a line of its own, because a catalogue that outgrows it would
     /// otherwise stay old without a word.
     private static func pages(_ name: String, since: Int?, tag: CatalogRowStore.IndexState?,
-                              ask: Ask, pageSize: Int) async throws -> Walk {
+                              ask: Ask, service: String, pageSize: Int) async throws -> Walk {
         for _ in 0..<walksAtMost {
             var rows: [MaerSyncCatalogRow] = []
             var version: Int?
@@ -211,7 +240,7 @@ nonisolated enum CatalogIndexRun {
             repeat {
                 var query = MaerSyncCatalogQuery(source: name, after: after, count: pageSize, since: since, ifNoneMatch: nil)
                 if after == nil {
-                    firstAddress = address(query)
+                    firstAddress = address(query, service: service)
                     if let tag, tag.etagAddress == firstAddress { query.ifNoneMatch = tag.etag }
                 }
                 let answer = try await ask(query)
@@ -237,10 +266,13 @@ nonisolated enum CatalogIndexRun {
         return .moved
     }
 
-    /// Once a day per source, and never before the time a busy service named.
+    /// Once a day per source; after a run that took nothing at the time it
+    /// noted, whichever service it asked; for a state of another service at
+    /// once otherwise.
     static func isDue(_ state: CatalogRowStore.IndexState?, service: String = "", nowMs: Double) -> Bool {
         guard let state else { return true }
-        if let notBefore = state.notBeforeMs, nowMs < notBefore { return false }
+        if let notBefore = state.notBeforeMs { return nowMs >= notBefore }
+        guard belongs(state, to: service) else { return true }
         return nowMs - state.readAtMs >= dayMs
     }
 
@@ -279,14 +311,15 @@ nonisolated enum CatalogIndexRun {
             return
         }
         let ask: Ask = { try await reader.catalog($0, access: access) }
-        await runIfDue(store: store, ask: ask, sources: chosen ?? sources(.live), index: index)
+        await runIfDue(store: store, ask: ask, sources: chosen ?? sources(.live), index: index,
+                       service: access.baseURL.absoluteString)
     }
 
     /// One run at a time; a start while one runs comes back at once.
     @MainActor private static var running = false
 
     @MainActor static func runIfDue(store: CatalogRowStore, ask: @escaping Ask, sources: [CatalogIndexSource],
-                                    index: CatalogIndexShelfReader? = nil) async {
+                                    index: CatalogIndexShelfReader? = nil, service: String = "") async {
         guard !running else { return }
         running = true
         defer { running = false }
@@ -299,8 +332,8 @@ nonisolated enum CatalogIndexRun {
                 Logger.library.error("CATALOG index \(source.rawValue, privacy: .public) state unread: \(FailureReason.of(error), privacy: .public)")
                 continue
             }
-            guard isDue(state, nowMs: now) else { continue }
-            let outcome = await run(source, store: store, ask: ask, nowMs: now)
+            guard isDue(state, service: service, nowMs: now) else { continue }
+            let outcome = await run(source, store: store, ask: ask, service: service, nowMs: now)
             switch outcome {
             case .taken, .unchanged:
                 // A whole run is the answer of its source, with its bars,
@@ -315,7 +348,7 @@ nonisolated enum CatalogIndexRun {
                 // A service without a catalogue is asked again the next day,
                 // not once per source.
                 for other in sources where other != source {
-                    do { try await store.noteIndexRead(other.rawValue, atMs: now, notBeforeMs: nil) } catch {
+                    do { try await store.noteIndexRead(other.rawValue, atMs: now, notBeforeMs: now + dayMs) } catch {
                         Logger.library.error("CATALOG index \(other.rawValue, privacy: .public) read not noted: \(FailureReason.of(error), privacy: .public)")
                     }
                 }

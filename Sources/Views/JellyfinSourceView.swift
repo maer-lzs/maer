@@ -89,7 +89,7 @@ struct JellyfinSourceView: View {
                 }
             }
 
-            CustomHeadersSection(address: serverURL, idPrefix: "jellyfin")
+            CustomHeadersSection(address: serverURL, saved: { AppStorageKeys.jellyfinServerURLValue }, idPrefix: "jellyfin")
 
             Section {
                 AppSwitch("Use as music source", isOn: $enabled)
@@ -255,9 +255,14 @@ struct JellyfinSourceView: View {
         // stored account was handed out, and its password, go to no other.
         let address = trimmedURL.isEmpty ? AppStorageKeys.jellyfinServerURLValue : trimmedURL
         var password = password
+        password = JellyfinProvider.passwordAfterAddress(address, user: newUser, typed: password)
+        guard !Self.secret.outlives(from: AppStorageKeys.jellyfinServerURLValue, fromUser: AppStorageKeys.jellyfinUsernameValue,
+                                    to: address, toUser: newUser) else {
+            Logger.music.error("JELLYFIN account not stored: the keychain keeps the access of the one before")
+            return password
+        }
         // The same server, no longer encrypted: its token stays behind.
         JellyfinProvider.forgetAccessOnDrop(to: address)
-        password = JellyfinProvider.passwordAfterAddress(address, user: newUser, typed: password)
         JellyfinProvider.forgetAccessOnSwitch(to: address, user: newUser)
         if !trimmedURL.isEmpty { AppStorageKeys.jellyfinServerURLValue = trimmedURL }
         let trimmedUser = typedUser

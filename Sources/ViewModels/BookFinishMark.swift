@@ -18,10 +18,19 @@ enum BookFinishMark {
         case failed
     }
 
+    /// The mark a page set itself, shown before its progress says the same.
+    /// It speaks for the progress it was set over (`over`, read after the
+    /// write); a newer one, from listening on, a new beginning or another
+    /// device, speaks for itself again.
     nonisolated struct OnPage: Equatable, Sendable {
         let finished: Bool
         let over: BookProgress?
-        func holds(for now: BookProgress?) -> Bool? { finished }
+
+        /// The mark where it still holds for `now`, else nil.
+        func holds(for now: BookProgress?) -> Bool? {
+            guard let now else { return finished }
+            return now.lastUpdate > (over?.lastUpdate ?? 0) ? nil : finished
+        }
     }
 
     /// Where the mark goes.
@@ -50,7 +59,9 @@ enum BookFinishMark {
     nonisolated static func step(keptHere: Bool, target: Bool, fetch: Fetch,
                                  knownDuration: Double, knownFraction: Double) -> Step {
         if keptHere {
-            return .local(position: target ? max(knownDuration, 1) : 0, duration: knownDuration)
+            // Without a known length the mark that needs none.
+            let end = knownDuration > 0 ? knownDuration : ProgressMark.playedSentinel
+            return .local(position: target ? end : 0, duration: knownDuration)
         }
         switch fetch {
         case .fresh(let duration, let currentTime):
@@ -96,6 +107,7 @@ enum BookFinishMark {
                 return Outcome(step: .refuse, reason: ErrorSentence.of(error))
             }
         }
+        let account = MusicAccountSwitch.stored(for: entry.id)
         var fetch = Fetch.failed
         var reason: String?
         if !keptHere {
@@ -112,7 +124,13 @@ enum BookFinishMark {
                 }
             }
         }
-        let duration = realDuration ?? entry.item.media?.duration ?? (keptHere ? progress?.currentTime : nil) ?? 0
+        // Another account signed in while the title was asked for: the mark
+        // is neither written with its access nor queued under its name.
+        guard !MusicAccountSwitch.isLeft(account, now: MusicAccountSwitch.stored(for: entry.id)) else {
+            Logger.library.notice("BOOK finish mark not written, the account of the title was replaced")
+            return Outcome(step: .refuse, reason: ErrorSentence.of(SignInLeft()))
+        }
+        let duration = realDuration ?? entry.item.media?.duration ?? 0
         let step = step(keptHere: keptHere, target: target, fetch: fetch,
                         knownDuration: duration, knownFraction: progress?.fraction ?? 0)
         switch step {
@@ -120,9 +138,12 @@ enum BookFinishMark {
             ListeningStore.store(entry.id, entry: ProgressMark.entry(
                 position: position, duration: duration, nowMs: Date().timeIntervalSince1970 * 1000), epoch: nil)
         case .send(let currentTime, let duration):
+            // What waited before this mark is what the mark supersedes.
+            let queuedBefore = sync.pendingUpdate(itemId: entry.id)
             do {
                 try await provider.updateProgress(itemId: entry.id, currentTime: currentTime,
                                                   duration: duration, isFinished: target)
+                await sync.remove(itemId: entry.id, ifStill: queuedBefore)
             } catch {
                 // A refused write is said to the person, who can mark again,
                 // instead of being queued for ever (`SyncRules.refusesTheMark`).

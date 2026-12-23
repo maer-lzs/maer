@@ -38,11 +38,17 @@ nonisolated enum SubsonicKeyMove {
     }
 
     /// Copies each value whose new key is empty; the old key stays, it is
-    /// also the key of the same host at its default port. A second run
-    /// finds every new key set and changes nothing.
+    /// also the key of the same host at its default port. Once: a mark ends
+    /// it, or the next start would bring back from the old key a sign-in
+    /// the person had forgotten under the new one.
     @discardableResult
     static func run(address: String = AppStorageKeys.subsonicServerURLValue,
                     defaults: UserDefaults = AppStorageKeys.store) -> [Move] {
+        guard !defaults.bool(forKey: AppStorageKeys.subsonicPortKeysMoved) else { return [] }
+        defer { defaults.set(true, forKey: AppStorageKeys.subsonicPortKeysMoved) }
+        // The move of the key field runs right after this one and shipped
+        // with it: its mark says that this one ran before it had its own.
+        guard !defaults.bool(forKey: AppStorageKeys.subsonicKeyFieldMoved) else { return [] }
         var done: [Move] = []
         for move in moves(address: address) {
             guard defaults.object(forKey: move.to) == nil,

@@ -10,9 +10,9 @@ import OSLog
 /// blob the far side has and takes the one this device merged, nothing
 /// more: every rule (per key the last user action wins by its event time,
 /// tombstones, adoption) stays in
-/// `UserChoiceCloudSync`. The key-value store is the first carrier; the Mär
-/// sync service and CloudKit hang in here after, the same three answers the
-/// pot, the claim, the statistics and the playlists give.
+/// `UserChoiceCloudSync`. The key-value store, the Mär sync
+/// service and CloudKit are its carriers, the same three as for the pot, the
+/// claim, the statistics and the playlists.
 ///
 /// The unit is the whole blob (`cloudKey → {v, t, d}` as plist values),
 /// because the merge decides per key over the union of both sides and a
@@ -132,6 +132,24 @@ final class KeyValueChoiceCarrier: ChoiceCarrier {
             name: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
             object: store as? NSUbiquitousKeyValueStore)
         _ = store.synchronize()
+        takeOutLogins()
+    }
+
+    /// The keys taken out in this run; a device on an earlier build puts its
+    /// own back, and answering it each time would not end.
+    private var loginKeysGone: Set<String> = []
+
+    /// The known servers whose key holds a login leave the blob. Here and
+    /// not only in the runner: beside CloudKit the blob is folded, and the
+    /// runner is no longer shown what lies in it since before.
+    private func takeOutLogins() {
+        let blob = loadBlob()
+        let logins = Set(blob.keys.filter { UserChoiceCatalog.carriesLogin(cloudKey: $0) }).subtracting(loginKeysGone)
+        guard !logins.isEmpty else { return }
+        storeBlob(blob.filter { !logins.contains($0.key) })
+        let held = loadBlob()
+        loginKeysGone.formUnion(logins.filter { held[$0] == nil })
+        Logger.library.notice("CHOICE known servers with a login taken out of the key-value blob count=\(logins.count)")
     }
 
     /// The reason goes through the ONE watch. Every observer of this
@@ -140,6 +158,7 @@ final class KeyValueChoiceCarrier: ChoiceCarrier {
         let reason = CloudQuotaWatch.reason(of: note)
         Task { @MainActor in
             CloudQuotaWatch.note(reason: reason)
+            self.takeOutLogins()
             self.onChange?()
         }
     }

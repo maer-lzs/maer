@@ -38,6 +38,10 @@ extension MusicPage: ExpressibleByArrayLiteral {
     }
 }
 
+/// A list a page shows as far as it is loaded: its entries, each once, how
+/// many the server has sent, where the next page starts, and whether the
+/// list is at its end. It ends at a page shorter than asked, by what came,
+/// and at one that brings nothing new (a server that ignores the offset).
 nonisolated struct PagedList<Item: Identifiable> {
     private(set) var items: [Item] = []
     private(set) var received = 0
@@ -45,9 +49,10 @@ nonisolated struct PagedList<Item: Identifiable> {
 
     mutating func take(_ page: MusicPage<Item>, asked size: Int) {
         var held = Set(items.map(\.id))
-        items += page.items.filter { held.insert($0.id).inserted }
-        received = items.count
-        ended = page.items.count < size
+        let fresh = page.items.filter { held.insert($0.id).inserted }
+        items += fresh
+        received += page.received
+        ended = page.received < size || (fresh.isEmpty && !page.items.isEmpty)
     }
 }
 

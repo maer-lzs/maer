@@ -191,22 +191,24 @@ nonisolated enum MaerPlaylistMerge {
             // One rule per show, as adding keeps it. Two devices can each
             // add one; the newer side's stands first and stays.
             if RoutineRule.clashes(item, in: ids) {
-                Logger.library.notice("PLAYLIST list=\(list, privacy: .public) drops rule=\(item, privacy: .public): its show has a rule in the list")
+                Logger.library.notice("PLAYLIST list=\(LogId.of(list), privacy: .public) drops rule=\(LogId.of(item), privacy: .public): its show has a rule in the list")
                 continue
             }
             ids.append(item)
         }
+        // Asked per title; not `seen`, which names the dropped rules too.
+        let kept = Set(ids)
         var united = newer
         united.itemIds = ids
         united.updatedAt = max(newer.updatedAt, older.updatedAt)
         united.removed = marks
-        united.added = added.filter { ids.contains($0.key) }
+        united.added = added.filter { kept.contains($0.key) }
         // Knowledge only one side has must not die: a title the other side
         // knew supplements this one, for ids the list still carries.
         united.titles = newer.titles.merging(older.titles) { mine, _ in mine }
-            .filter { ids.contains($0.key) }
+            .filter { kept.contains($0.key) }
         united.snapshots = newer.snapshots.merging(older.snapshots) { mine, _ in mine }
-            .filter { ids.contains($0.key) }
+            .filter { kept.contains($0.key) }
         // Fields a later build wrote travel on from either side; only a
         // build that knows them decides over them.
         united.passedFields = newer.passedFields.supplemented(by: older.passedFields)

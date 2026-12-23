@@ -45,10 +45,14 @@ nonisolated final class StandMirror: Sendable {
         /// The whole writes that landed, each with the number of writes
         /// handed over when it read the stock, and what travelled in it.
         var wholes: [(readAfter: Int, travels: @Sendable (String) -> Bool)] = []
-        /// The stock of this run was not read from the table (its read
-        /// failed, or the move mark reads unset over a table with rows): a
-        /// write may add what is newer than its row, nothing goes.
+        /// The stock of this run stands beside the table for good (a move
+        /// resumed over a read that failed, or the move mark reads unset
+        /// over a table with rows): a write may add what is newer than its
+        /// row, nothing goes.
         var unread = false
+        /// The same while the last read of the table after the move failed;
+        /// a later read that succeeds ends it (`ListeningStore.readAgainAfterFailure`).
+        var readMissed = false
         /// Writes that threw, in order, by family and id: each goes again
         /// before the next write. A later write of the same family and id
         /// takes its place, and a whole write that carries the id takes it
@@ -135,7 +139,19 @@ nonisolated final class StandMirror: Sendable {
         let moved = ListeningStore.isMoved(in: defaults)
         let movesNow = loadNow != nil && !moved
         let resumes = movesNow && ListeningStore.isMoveStarted(in: defaults)
-        if let loadNow { ListeningStore.installTable(for: defaults, resumes: resumes, load: loadNow) }
+        if let loadNow {
+            ListeningStore.installTable(for: defaults, resumes: resumes, load: { [weak self] in
+                // After the move no database is a failed read as well.
+                do {
+                    let stock = try loadNow()
+                    if moved { self?.noteRead(missed: stock == nil) }
+                    return stock
+                } catch {
+                    if moved { self?.noteRead(missed: true) }
+                    throw error
+                }
+            })
+        }
         if movesNow { ListeningStore.markMoveStarted(in: defaults) }
         // Before the move the old keys are the stock and are read here, once
         // per device. After it the stock is the table, and the old keys are
@@ -151,9 +167,7 @@ nonisolated final class StandMirror: Sendable {
         let entries = ListeningStore.positions(in: defaults)
         let flushed = ListeningStore.allFlushed(in: defaults)
         let unread = resumes && ListeningStore.readFailed(in: defaults)
-        if unread || (moved && ListeningStore.readFailed(in: defaults)) {
-            state.withLock { $0.unread = true }
-        }
+        if unread { state.withLock { $0.unread = true } }
         enqueue { store in
             if unread {
                 Logger.library.error("STAND repair held: the move resumes over a table it could not read")
@@ -217,27 +231,44 @@ nonisolated final class StandMirror: Sendable {
                 if let walkedAtMs { ListeningStore.noteLegacyWalk(for: followed, atMs: walkedAtMs) }
                 return
             }
-            var table = ListeningStore.Stock(backups: try await store.all().mapValues(\.entry),
+            let table = ListeningStore.Stock(backups: try await store.all().mapValues(\.entry),
                                              flushed: try await store.allFlushed())
             if let walkedAtMs { ListeningStore.noteLegacyWalk(for: followed, atMs: walkedAtMs) }
             // After the move an old key written since is listening a build
             // that writes old keys did: newer than its row, or newer than the
             // walk before when it has none, it goes into the stock. Its key
             // then is covered and goes like any other.
+            var here = legacy
             if moved {
                 let late = ListeningStore.lateAdoption(legacy: legacy.backups, table: table.backups, lastWalkMs: lastWalkMs)
                 if !late.isEmpty {
                     let adopted = ListeningStore.adoptLate(late, for: followed)
-                    for (id, entry) in late { table.backups[id] = entry }
                     Logger.library.notice("STAND old keys adopted=\(adopted) of=\(late.count)")
+                    // Their rows are written behind this step of the chain;
+                    // their keys go behind those writes, over the table as
+                    // it is then.
+                    for id in late.keys { here.backups[id] = nil }
+                    self.enqueue { store in
+                        let rows = try await store.all().mapValues(\.entry)
+                        Self.retire(ListeningStore.Stock(backups: late), over: ListeningStore.Stock(backups: rows), for: followed)
+                    }
                 }
             }
-            let check = ListeningStore.legacyCovered(legacy: legacy, table: table)
-            ListeningStore.retireLegacyKeys(check.retire, for: followed)
-            Logger.library.notice("STAND old keys retired=\(check.retire.backups.count) flushed=\(check.retire.flushed.count)")
-            if !check.missing.isEmpty {
-                Logger.library.error("STAND old keys kept missing=\(check.missing.count) of=\(legacy.backups.count + legacy.flushed.count)")
-            }
+            Self.retire(here, over: table, for: followed)
+        }
+    }
+
+    /// Whether the last read of the table after the move failed.
+    private func noteRead(missed: Bool) { state.withLock { $0.readMissed = missed } }
+
+    /// The old keys whose entries the table holds go; a line counts them
+    /// and those that stay.
+    private static func retire(_ legacy: ListeningStore.Stock, over table: ListeningStore.Stock, for followed: ObjectIdentifier) {
+        let check = ListeningStore.legacyCovered(legacy: legacy, table: table)
+        ListeningStore.retireLegacyKeys(check.retire, for: followed)
+        Logger.library.notice("STAND old keys retired=\(check.retire.backups.count) flushed=\(check.retire.flushed.count)")
+        if !check.missing.isEmpty {
+            Logger.library.error("STAND old keys kept missing=\(check.missing.count) of=\(legacy.backups.count + legacy.flushed.count)")
         }
     }
 
@@ -311,8 +342,11 @@ nonisolated final class StandMirror: Sendable {
     /// One write of what this device last pushed: an entry, or nil for a removal.
     func noteFlushed(itemId: String, entry: [Double]?, in written: ObjectIdentifier) {
         guard state.withLock({ $0.followed }) == written else { return }
+        // The stock this write comes from is the one of now: a read that
+        // succeeds before it runs does not make it whole.
+        let missed = state.withLock { $0.readMissed }
         enqueue(family: "flushed", itemId: itemId) { [self] store in
-            let unread = state.withLock { $0.unread }
+            let unread = missed || state.withLock { $0.unread }
             if let entry {
                 if unread {
                     try await store.upsertFlushedIfNewer(itemId: itemId, entry: entry)
@@ -330,8 +364,9 @@ nonisolated final class StandMirror: Sendable {
     /// One write of the stock: an entry, or nil for a removal.
     func note(itemId: String, entry: [Double]?, in written: ObjectIdentifier) {
         guard state.withLock({ $0.followed }) == written else { return }
+        let missed = state.withLock { $0.readMissed }
         enqueue(family: "stand", itemId: itemId) { [self] store in
-            let unread = state.withLock { $0.unread }
+            let unread = missed || state.withLock { $0.unread }
             if let entry, let stand = Stand(itemId: itemId, entry: entry) {
                 if unread { try await store.upsertIfNewer(stand) } else { try await store.upsert(stand) }
             } else if unread {
@@ -352,8 +387,8 @@ nonisolated final class StandMirror: Sendable {
     /// goes first; the write itself then runs, unless it is of a travelling
     /// id (`itemId`) a whole write carried as it stands now, one that read
     /// the stock after this write was handed over.
-    /// A write of one title (`family` and `itemId`) that throws is kept and
-    /// goes again before the next write; one without a title (the repair at
+    /// A write of one title (`family` and `itemId`) that throws, or meets a
+    /// table that does not open, is kept and goes again before the next write; one without a title (the repair at
     /// start, the replacement's turn) is said and goes, as before.
     private func enqueue(family: String? = nil, itemId: String? = nil,
                          _ work: @escaping @Sendable (StandStore) async throws -> Void) {
@@ -364,7 +399,10 @@ nonisolated final class StandMirror: Sendable {
             state.pendingWrite = Task { [self] in
                 await previous?.value
                 await gate?()
-                guard let store = await openIfNeeded() else { return }
+                guard let store = await openIfNeeded() else {
+                    if let family, let itemId { self.keep(FailedWrite(family: family, itemId: itemId, work: work)) }
+                    return
+                }
                 await self.writeOpenReplacement(store)
                 // This write takes the place of an earlier one of the same
                 // family and id that threw.
@@ -377,13 +415,22 @@ nonisolated final class StandMirror: Sendable {
                     try await work(store)
                 } catch {
                     if let family, let itemId {
-                        self.state.withLock { $0.failed.append(FailedWrite(family: family, itemId: itemId, work: work)) }
+                        self.keep(FailedWrite(family: family, itemId: itemId, work: work))
                         Logger.library.error("STAND mirror failed, tried again with the next write reason=\(FailureReason.of(error), privacy: .public)")
                     } else {
                         Logger.library.error("STAND mirror failed reason=\(String(describing: error), privacy: .public)")
                     }
                 }
             }
+        }
+    }
+
+    /// A write that did not land, for the next one; it takes the place of an
+    /// earlier one of its family and id.
+    private func keep(_ write: FailedWrite) {
+        state.withLock { state in
+            state.failed.removeAll { $0.family == write.family && $0.itemId == write.itemId }
+            state.failed.append(write)
         }
     }
 

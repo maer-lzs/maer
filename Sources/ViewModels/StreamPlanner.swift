@@ -109,6 +109,16 @@ final class StreamPlanner {
     /// lapsed.
     func forget(_ url: URL) { plans[url] = nil }
 
+    /// An ask that brought no plan (nobody answered, or the sign-in could
+    /// not be read) holds nothing for the next one who needs the address:
+    /// it is asked again.
+    func askAgainIfUnplanned(_ url: URL) {
+        switch plans[url] {
+        case .unanswered, .waiting: plans[url] = nil
+        default: break
+        }
+    }
+
     /// Asks the plans of these addresses ahead, at most `limit` at a time
     /// and in the order handed in; an address whose plan is held or on its
     /// way is not asked again, so two windows that overlap ask each track

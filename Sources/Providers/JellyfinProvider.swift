@@ -134,9 +134,11 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         AppStorageKeys.setJellyfinToken("")
         AppStorageKeys.jellyfinUserIdValue = ""
         MusicAccountSwitch.generation += 1
+        ServerLeaving.endPlayer(ItemNamespace.isJellyfin, replaced: true, player: player)
         // Another user at the same address: the stands the user before
         // queued there stay theirs and are not written into the new account.
         let former = AppStorageKeys.jellyfinServerURLValue
+        CleartextConsent.forgetLeft(former, for: newURL)
         let userOnly = !ServerAddressSwitch.isSwitch(from: former, to: newURL)
         // Held at once, before the new account's access is stored: no
         // stand of the user before goes out with it, also after an end of
@@ -144,7 +146,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         let queue = SyncQueue.shared
         if userOnly { queue.holdForSwitch(server: former, toUser: newUser ?? storedUser) }
         Task {
-            await ServerLeaving.forget(ItemNamespace.isJellyfin, covers: .jellyfin, player: player)
+            await ServerLeaving.forget(ItemNamespace.isJellyfin, covers: .jellyfin, replaced: true, player: player)
             if userOnly {
                 await queue.forgetPending(onServer: former)
                 queue.release(server: former)
@@ -169,9 +171,9 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         return true
     }
 
-    /// Before a new address is stored: on a switch the stored password goes
-    /// with the stored server and is forgotten; the field's text is kept
-    /// only when the person typed another one for the new server.
+    /// Before a new address is stored: on a switch the stored password and
+    /// token go with the stored server and are forgotten; the field's text is
+    /// kept only when the person typed another one for the new server.
     static func passwordAfterAddress(_ newURL: String, user newUser: String? = nil, typed: String) -> String {
         let storedUser = AppStorageKeys.jellyfinUsernameValue
         let after = ServerAddressSwitch.password(typed: typed, stored: AppStorageKeys.jellyfinStoredPassword,
@@ -179,6 +181,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
                                                  fromUser: storedUser, toUser: newUser ?? storedUser)
         if after.forgetsStored {
             AppStorageKeys.setJellyfinPassword("")
+            AppStorageKeys.setJellyfinToken("")
             Logger.music.notice("JELLYFIN address switch: the password of the stored server is forgotten")
         }
         return after.field
@@ -208,6 +211,13 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
             return ErrorSentence.of(error)
         }
         keep(signed.userName)
+        // The page kept another account: its keychain would not let go of the
+        // access before. This token belongs to none that is stored.
+        guard !ServerAddressSwitch.isAccountSwitch(fromAddress: AppStorageKeys.jellyfinServerURLValue,
+                                                   fromUser: AppStorageKeys.jellyfinUsernameValue,
+                                                   toAddress: client.serverURL, toUser: signed.userName) else {
+            return FormSecret.jellyfin.notStoredSentence ?? ErrorSentence.notStored(status: nil)
+        }
         storeToken(signed.token)
         AppStorageKeys.jellyfinUserIdValue = signed.userId
         shared.reloadConfig()
@@ -258,7 +268,14 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
             accessToken: AppStorageKeys.jellyfinStoredToken.flatMap { $0.isEmpty ? nil : $0 },
             userId: AppStorageKeys.jellyfinUserIdValue.isEmpty ? nil : AppStorageKeys.jellyfinUserIdValue,
             passwordUnknown: KeychainStore.read(forKey: KeychainKey.jellyfinPassword) == .unreadable,
-            rereadPassword: { KeychainStore.read(forKey: KeychainKey.jellyfinPassword) })
+            rereadPassword: {
+                // The password kept now may be the next account's: a client
+                // of the one before never signs in with it.
+                guard !ServerAddressSwitch.isAccountSwitch(fromAddress: builtFor, fromUser: builtUser,
+                                                           toAddress: AppStorageKeys.jellyfinServerURLValue,
+                                                           toUser: AppStorageKeys.jellyfinUsernameValue) else { return .missing }
+                return KeychainStore.read(forKey: KeychainKey.jellyfinPassword)
+            })
         client.onTokenRefresh = { token, userId in
             guard !ServerAddressSwitch.isAccountSwitch(fromAddress: builtFor, fromUser: builtUser,
                                                        toAddress: AppStorageKeys.jellyfinServerURLValue,
@@ -302,11 +319,22 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         // from; before, they survived a change of server or account.
         favoriteAlbumIds = nil
         songsByItemId = [:]
+        takeAccount(server: AppStorageKeys.jellyfinServerURLValue, user: AppStorageKeys.jellyfinUsernameValue)
         playCountsByItemId = [:]
         playlistMosaicCache = [:]
         Logger.music.notice("jellyfin config reloaded (active=\(AppStorageKeys.jellyfinActive), client=\(self.client != nil))")
         sourcesChanged()
         Task { await refreshKnownLibraries() }
+    }
+
+    /// What plays keeps its songs and its counts through a reload of the
+    /// settings; only another account ends them.
+    func takeAccount(server: String, user: String) {
+        scrobbles.take(account: ScrobbleBook.account(server: server, user: user))
+    }
+
+    func notePlaybackStarted(itemId: String) {
+        scrobbles.starts(itemId, songs: songsByItemId[itemId])
     }
 
     /// Ask the server which libraries it has and remember whether one of them
@@ -556,8 +584,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     /// ones after it at zero, so the server and a second device read one
     /// place. On a plain tick inside a file only that file is written.
     private func writeFoldedPosition(itemId: String, tracks: [ABSAudioTrack], currentTime: Double,
-                                     duration: Double, isFinished: Bool) async throws {
-        guard let client else { return }
+                                     duration: Double, isFinished: Bool, with client: JellyfinClient) async throws {
         let plan = JellyfinBookFold.writePlan(currentTime: currentTime, tracks: tracks, total: duration)
         try await client.setPlaybackPosition(itemId: tracks[plan.index].contentUrl,
                                              seconds: plan.withinTrack, isFinished: isFinished)
@@ -640,7 +667,6 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         }
         let (tracks, chapters, total) = Self.tracksAndChapters(from: songs)
         songsByItemId[itemId] = tracks.map { ($0.contentUrl, $0.startOffset ?? 0) }
-        scrobbles.forget(itemId)
         // Per-track play counts (UserData.PlayCount) for the client-side
         // "Top Songs" ranking.
         playCountsByItemId[itemId] = songs.map { $0.userData?.playCount }
@@ -839,16 +865,16 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
 
     func genreAlbums(genre: String, offset: Int, size: Int) async throws -> MusicPage<LibraryItem> {
         guard let client else { return [] }
-        let albums = try await client.albumsByGenre(genre: genre, startIndex: offset, limit: size)
-        return MusicPage(remember(albums.map(Self.libraryItem(fromAlbum:))))
+        let page = try await client.albumsByGenre(genre: genre, startIndex: offset, limit: size)
+        return MusicPage(items: remember(page.items.map(Self.libraryItem(fromAlbum:))), received: page.received)
     }
 
     func genreSongs(genre: String, offset: Int, size: Int) async throws -> MusicPage<MusicTopSong> {
         guard let client else { return [] }
-        let songs = try await client.songsByGenre(genre: genre, startIndex: offset, limit: size)
-        let result = songs.map { MusicTopSong(item: Self.songItem(from: $0), albumName: $0.album) }
+        let page = try await client.songsByGenre(genre: genre, startIndex: offset, limit: size)
+        let result = page.items.map { MusicTopSong(item: Self.songItem(from: $0), albumName: $0.album) }
         for entry in result { itemsById[entry.item.id] = entry.item }
-        return MusicPage(result)
+        return MusicPage(items: result, received: page.received)
     }
 
     // MARK: - Playlists
@@ -1039,6 +1065,18 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
 
     func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {
         guard let client else { return }
+        do {
+            try await write(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: isFinished, with: client)
+        } catch {
+            throw MusicAccountSwitch.failure(error, writing: (client.serverURL, client.username),
+                                             stored: (AppStorageKeys.jellyfinServerURLValue, AppStorageKeys.jellyfinUsernameValue))
+        }
+    }
+
+    /// The whole write goes through the one client it began with: another
+    /// account may take the place while it waits.
+    private func write(itemId: String, currentTime: Double, duration: Double, isFinished: Bool,
+                       with client: JellyfinClient) async throws {
         // A BOOK keeps a real position, and it travels the measured
         // road. The session route (`/Sessions/Playing…`) was measured NOT to
         // persist anything (it read back as 0), so it is not used here even
@@ -1057,7 +1095,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
                     return
                 }
                 try await writeFoldedPosition(itemId: itemId, tracks: tracks, currentTime: currentTime,
-                                              duration: duration, isFinished: isFinished)
+                                              duration: duration, isFinished: isFinished, with: client)
                 return
             }
             try await client.setPlaybackPosition(itemId: bookId, seconds: currentTime,
@@ -1065,11 +1103,14 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
             return
         }
         // Music keeps no position. A song is not resumed, it is played again.
-        guard let songs = songsByItemId[itemId], !songs.isEmpty else { return }
+        guard let songs = scrobbles.songs(of: itemId, learned: songsByItemId[itemId]),
+              let song = ScrobbleTurn.song(at: currentTime, in: songs) else { return }
+        let next = songs.first { $0.start > song.start }?.start ?? duration
         // A play is counted once per song change, by the one rule; a count
         // the server did not take is logged and asked again at the next
         // call, not booked as done.
-        if let refused = await scrobbles.count(ScrobbleTurn.song(at: currentTime, in: songs), in: itemId,
+        if let refused = await scrobbles.count(song, offset: max(0, currentTime - song.start),
+                                               length: max(0, next - song.start), in: itemId,
                                                send: { try await client.markPlayed(itemId: $0) }) {
             Logger.music.error("JELLYFIN play count failed song=\(refused.song, privacy: .private(mask: .hash)) reason=\(FailureReason.of(refused.error), privacy: .public)")
         }

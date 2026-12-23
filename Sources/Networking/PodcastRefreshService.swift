@@ -80,7 +80,7 @@ enum PodcastRefreshService {
         }
     }
 
-    // MARK: - Ablauf
+    // MARK: - The run
 
     /// Refresh all podcast sources, report new episodes, auto-download.
     static func run() async {
@@ -92,8 +92,8 @@ enum PodcastRefreshService {
         await PodcastAutoDownload.run(shows: shows)
     }
 
-    /// Cross-source show list, each show once. „Like the podcast home view"
-    /// is now true because it is the same rule and no longer a copy of it.
+    /// Cross-source show list, each show once, by the rule of the podcast
+    /// home view.
     private static func dedupedShows() -> [PodcastShow] { PodcastShowSources.active() }
 
     // MARK: - New-episode notification
@@ -125,19 +125,29 @@ enum PodcastRefreshService {
         return Seen(newest: newest, guids: Set(fields["guids"] as? [String] ?? []))
     }
 
+    /// Under what a show's baseline is stored: its feed address, or its own
+    /// id where the server names no feed. The empty address is no key: every
+    /// show without one would measure its episodes against the last of them.
+    nonisolated static func watchKey(of show: PodcastShow) -> String {
+        let feed = PodcastIdentity.normalizeFeedURL(show.feedURL)
+        return feed.isEmpty ? show.id : feed
+    }
+
     /// One look at the shows against what was stored: the news of those that
     /// `announces` names, and what is stored for the next run. First contact
     /// only sets the baseline (no notice about episodes already there).
     static func look(at shows: [PodcastShow], stored: [String: Any],
                      announces: (PodcastShow) -> Bool) -> (news: [NewEpisodeDigest.Show], stored: [String: Any]) {
         var lastSeen = stored
+        // What a build before stored for all shows without a feed address at once.
+        lastSeen[""] = nil
         // Bundled per RUN: the run is the event, so the run gets the message
         // (see NewEpisodeDigest). Per show it was five shows, five messages,
         // five sounds.
         var perShow: [NewEpisodeDigest.Show] = []
 
         for show in shows {
-            let key = PodcastIdentity.normalizeFeedURL(show.feedURL)
+            let key = watchKey(of: show)
             let newest = show.episodes.map(\.pubDate).max() ?? 0
             let seen = Self.seen(from: lastSeen[key])
             if seen != nil, announces(show) {

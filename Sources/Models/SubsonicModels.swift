@@ -90,6 +90,15 @@ nonisolated struct SubsonicGenre: Decodable {
 }
 nonisolated struct SubsonicSongsByGenre: Decodable {
     let song: [SubsonicSong]?
+    /// How many songs left the page for want of an id (`SubsonicPage`).
+    let songDropped: Int
+
+    private enum CodingKeys: String, CodingKey { case song }
+    init(from decoder: Decoder) throws {
+        let page = try decoder.container(keyedBy: CodingKeys.self).identified(SubsonicSong.self, forKey: .song)
+        song = page.items
+        songDropped = page.dropped
+    }
 }
 
 // MARK: - OpenSubsonic metadata. Empty fields are NORMAL. A server

@@ -43,10 +43,10 @@ nonisolated enum CoverTrace {
     }
 
     /// One line, one attempt. The address stays last so a long URL never
-    /// pushes the verdict out of a truncated log view, and it is host and
-    /// path ONLY: a cover address carries the server's token in its query
-    /// (Subsonic `u`, `t`, `s`; Audiobookshelf `token`), and the line is
-    /// public on the device (measured on build 29).
+    /// pushes the verdict out of a truncated log view, and it is host
+    /// and hash ONLY: a cover address carries the server's token in its query
+    /// (Subsonic `u`, `t`, `s`; Audiobookshelf `token`), a private feed's in
+    /// its path, and the line is public on the device.
     /// `bytes` where the exit knows how much arrived: an answer that does
     /// not decode is a different thing at 3 kB (a picture in a form the
     /// system does not read) than at 700 B (an error page under a picture's
@@ -56,13 +56,12 @@ nonisolated enum CoverTrace {
         return "COVER pot=\(pot.rawValue) outcome=\(outcome.rawValue) attempt=\(attempt)\(size) \(address(url))"
     }
 
-    /// Host and path of an address, the query dropped. An address that
-    /// carries access (a private feed's token in its path) keeps only its
-    /// host: the line is public.
+    /// The address in the form of the log (`LogAddress`): host and hash, the
+    /// line is public. The caller hands it in without the sign-in of our
+    /// clients, whose salt is new with every request: one cover keeps one
+    /// hash.
     static func address(_ url: URL) -> String {
-        let host = url.host ?? "-"
-        if PodcastFeedAddress.carriesAccess(url.absoluteString) { return host + "/…" }
-        return host + url.path
+        LogAddress.of(url.absoluteString)
     }
 
     /// How often each address has been asked this session. A plain tally,

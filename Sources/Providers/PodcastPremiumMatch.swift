@@ -107,6 +107,8 @@ nonisolated enum PodcastPremiumMatch {
             let t = normalizedTitle(ep.title)
             guard !t.isEmpty, freeTitleCounts[t] == 1,
                   let candidates = premiumByTitle[t], candidates.count == 1,
+                  // A date the feed does not name is no date in the window.
+                  candidates[0].pubDate > 0, ep.pubDate > 0,
                   abs(candidates[0].pubDate - ep.pubDate) <= pubDateWindowMillis
             else { continue }
             result[ep.guid] = candidates[0].guid

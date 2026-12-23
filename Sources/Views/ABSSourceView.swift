@@ -76,8 +76,11 @@ struct ABSSourceView: View {
                     Button {
                         isSyncing = true
                         Task {
-                            await SyncQueue.shared.flush(targetFor: AppSession.shared.progressTarget)
-                            pendingSyncCount = SyncQueue.shared.sendableCount(where: ItemNamespace.isAudiobookshelf)
+                            // The whole pass, which asks first who is signed in
+                            // where that is open, and the played marks.
+                            await AppHousekeeping.flushQueues(provider: coordinator.provider)
+                            await AppSession.shared.absPodcastProvider.flushPendingPlayedWrites()
+                            pendingSyncCount = SyncQueue.shared.sendableCount(where: ItemNamespace.isAudiobookshelf) + authViewModel.waitingBesideStands
                             isSyncing = false
                         }
                     } label: {
@@ -122,7 +125,7 @@ struct ABSSourceView: View {
         .navigationBarTitleDisplayMode(.inline)
         .bottomBarClearance()
         .task {
-            pendingSyncCount = SyncQueue.shared.sendableCount(where: ItemNamespace.isAudiobookshelf)
+            pendingSyncCount = SyncQueue.shared.sendableCount(where: ItemNamespace.isAudiobookshelf) + authViewModel.waitingBesideStands
             await loadLibraries()
         }
         .sheet(isPresented: $showABSSetup) {

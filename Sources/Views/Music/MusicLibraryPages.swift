@@ -367,30 +367,26 @@ struct MusicGenresPage: View {
     }
 }
 
-/// One genre. Its albums (grid) with the genre's songs below (paged
-/// list). Existing building blocks only: `CoverGrid`+`AlbumCell` and
-/// `MusicSongRow`.
+/// One genre. Its albums (paged grid) with the genre's songs below (paged
+/// list); each loads on when its last entry appears. Existing building
+/// blocks only: `CoverGrid`+`AlbumCell` and `MusicSongRow`.
 struct MusicGenreDetailPage: View {
     let genre: MusicGenre
     @ObservedObject var playerCoordinator: PlayerCoordinator
-    @State private var albums: [LibraryItem] = []
-    @State private var songs: [MusicTopSong] = []
+    @State private var albumList = PagedList<LibraryItem>()
+    @State private var songList = PagedList<MusicTopSong>()
     @State private var isLoading = true
     @State private var runs = PageRuns()
+    @State private var albumRuns = PageRuns()
     @State private var songRuns = PageRuns()
-    @State private var songsEnd = false
     @State private var failure: String?
     @State private var serverMissing = false
 
-    private let songPageSize = 50
+    static let albumPageSize = 100
+    static let songPageSize = 50
     private let albumColumns = CoverGridLayout.columns
-
-    static func moreAlbums(of genre: String, behind held: PagedList<LibraryItem>,
-                           from provider: MusicProvider) async throws -> PagedList<LibraryItem> {
-        var list = PagedList<LibraryItem>()
-        list.take(try await provider.genreAlbums(genre: genre, offset: 0, size: 100), asked: 100)
-        return list
-    }
+    private var albums: [LibraryItem] { albumList.items }
+    private var songs: [MusicTopSong] { songList.items }
 
     var body: some View {
         MusicPageBody(state: .of(serverMissing: serverMissing, asked: runs.hasStarted, isEmpty: albums.isEmpty && songs.isEmpty,
@@ -404,9 +400,15 @@ struct MusicGenreDetailPage: View {
                             CoverGrid(columns: albumColumns) {
                                 ForEach(albums) { album in
                                     AlbumCell(item: album, playerCoordinator: playerCoordinator)
+                                        .onAppear {
+                                            if album.id == albums.last?.id { Task { await loadMoreAlbums() } }
+                                        }
                                 }
                             }
                             .padding(.horizontal)
+                            if albumRuns.isRunning {
+                                ProgressView().frame(maxWidth: .infinity).padding()
+                            }
                         }
                         if !songs.isEmpty {
                             RowHeading.plain("Songs")
@@ -450,48 +452,80 @@ struct MusicGenreDetailPage: View {
     /// newest load wins, and a song page in flight lands in the old one.
     private func load() async {
         let run = runs.reset()
+        // The first page holds the albums' run, so none loads on behind the
+        // list it replaces.
+        albumRuns.reset()
+        guard let albumRun = albumRuns.begin() else { return }
         isLoading = true
         defer { if runs.isCurrent(run) { isLoading = false } }
         let provider = music
         let name = genre.name
         let outcome = await MusicPageLoad.run("genre albums", reachable: provider.isAvailable,
                                               isCurrent: { runs.isCurrent(run) }) {
-            try await provider.genreAlbums(genre: name, offset: 0, size: 100).items
+            try await Self.moreAlbums(of: name, behind: PagedList(), from: provider)
         }
+        albumRuns.end(albumRun)
         guard !outcome.isCancelled else { return }
         serverMissing = outcome.isMissing
         failure = outcome.failure
-        if let loaded = outcome.value { albums = loaded }
+        if let loaded = outcome.value { albumList = loaded }
         guard !serverMissing else { return }
         songRuns.reset()
-        songs = []
-        songsEnd = false
+        songList = PagedList()
         await loadMoreSongs()
     }
 
+    /// The genre's albums with the page behind those held.
+    static func moreAlbums(of genre: String, behind held: PagedList<LibraryItem>,
+                           from provider: MusicProvider) async throws -> PagedList<LibraryItem> {
+        var list = held
+        list.take(try await provider.genreAlbums(genre: genre, offset: held.received, size: albumPageSize),
+                  asked: albumPageSize)
+        return list
+    }
+
+    /// The genre's songs with the page behind those held.
+    static func moreSongs(of genre: String, behind held: PagedList<MusicTopSong>,
+                          from provider: MusicProvider) async throws -> PagedList<MusicTopSong> {
+        var list = held
+        list.take(try await provider.genreSongs(genre: genre, offset: held.received, size: songPageSize),
+                  asked: songPageSize)
+        return list
+    }
+
+    private func loadMoreAlbums() async {
+        guard !albumList.ended, let run = albumRuns.begin() else { return }
+        defer { albumRuns.end(run) }
+        let provider = music
+        let name = genre.name
+        let held = albumList
+        let outcome = await MusicPageLoad.run("genre albums offset=\(held.received)", reachable: provider.isAvailable,
+                                              isCurrent: { albumRuns.isCurrent(run) }) {
+            try await Self.moreAlbums(of: name, behind: held, from: provider)
+        }
+        if let loaded = landed(outcome) { albumList = loaded }
+    }
+
     private func loadMoreSongs() async {
-        guard !songsEnd, let run = songRuns.begin() else { return }
+        guard !songList.ended, let run = songRuns.begin() else { return }
         defer { songRuns.end(run) }
         let provider = music
         let name = genre.name
-        let offset = songs.count
-        let outcome = await MusicPageLoad.run("genre songs offset=\(offset)", reachable: provider.isAvailable,
+        let held = songList
+        let outcome = await MusicPageLoad.run("genre songs offset=\(held.received)", reachable: provider.isAvailable,
                                               isCurrent: { songRuns.isCurrent(run) }) {
-            try await provider.genreSongs(genre: name, offset: offset, size: songPageSize).items
+            try await Self.moreSongs(of: name, behind: held, from: provider)
         }
-        guard !outcome.isCancelled else { return }
-        if outcome.isMissing { serverMissing = true; return }
-        if let sentence = outcome.failure {
-            // The first failure wins the sentence: a failed album half is
-            // not hidden by a later song page.
-            failure = failure ?? sentence
-            return
-        }
-        let next = outcome.value ?? []
-        if next.isEmpty { songsEnd = true; return }
-        var seen = Set(songs.map(\.id))
-        songs += next.filter { seen.insert($0.id).inserted }
-        if next.count < songPageSize { songsEnd = true }
+        if let loaded = landed(outcome) { songList = loaded }
+    }
+
+    /// What a further page brought; a missing server and a failure are
+    /// noted for the page. The first failure wins the sentence: a failed
+    /// album half is not hidden by a later page.
+    private func landed<Value>(_ outcome: MusicPageLoad.Outcome<Value>) -> Value? {
+        if outcome.isMissing { serverMissing = true }
+        if let sentence = outcome.failure { failure = failure ?? sentence }
+        return outcome.value
     }
 }
 

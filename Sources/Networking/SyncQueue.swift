@@ -303,11 +303,38 @@ final class SyncQueue {
     /// Whether a stand may not go out now.
     private func isHeldOrOwed(_ itemId: String, _ update: PendingUpdate) -> Bool {
         guard let name = owner(of: itemId, update) else { return false }
-        return holds[name] != nil || owedForgets.contains(name)
+        return holds[name] != nil || owedForgets.contains(name) || whose(itemId, update) != .same
     }
+
+    // MARK: A sign-in that may be another person's
 
     /// Whose what waits is, where a sign-in took the place of an account.
     var leftAccounts: LeftAccounts { LeftAccounts(defaults: defaults) }
+
+    /// Whether a stand is of the person signed in now (`LeftAccounts`).
+    private func whose(_ itemId: String, _ update: PendingUpdate) -> ServerAddressSwitch.Verdict {
+        let left = leftAccounts
+        guard !left.isEmpty, let name = owner(of: itemId, update) else { return .same }
+        return left.verdict(ofStandAt: update.queuedAt, server: name)
+    }
+
+    /// Once the user is known, the stands of another person at the same
+    /// server go, as at a switch, and a note nothing needs goes with them.
+    private func settleLeftAccounts() async {
+        guard !leftAccounts.isEmpty, storage.readAgainNow(), !storage.startReadFailed else { return }
+        let pending = loadAll()
+        let kept = pending.filter { whose($0.key, $0.value) != .another }
+        if kept.count != pending.count {
+            save(kept)
+            await storage.awaitPendingWrites()
+            Logger.library.notice("SYNCQUEUE the user is another one: \(pending.count - kept.count) stands of the account before removed")
+        }
+        var moments: [String: [Double]] = [:]
+        for (itemId, update) in loadAll() {
+            if let name = owner(of: itemId, update) { moments[name, default: []].append(update.queuedAt ?? 0) }
+        }
+        leftAccounts.prune(moments: moments)
+    }
 
     /// A hold the start found (its sign-in ended with the app) is resolved
     /// before anything is sent: a marked switch, or a music server whose
@@ -353,14 +380,16 @@ final class SyncQueue {
         adoptOlderHoldForm()
     }
 
-    /// Returns when the entry has landed on disk.
+    /// Returns when the entry has landed on disk. `atMs` is the moment of a
+    /// stand restored from the device, which keeps its own; every other one
+    /// is of now.
     func enqueue(itemId: String, currentTime: Double, duration: Double, isFinished: Bool, atMs: Double? = nil) async {
         var pending = loadAll()
         pending[itemId] = PendingUpdate(
             currentTime: currentTime,
             duration: duration,
             isFinished: isFinished,
-            queuedAt: Date().timeIntervalSince1970 * 1000,
+            queuedAt: atMs ?? Date().timeIntervalSince1970 * 1000,
             server: ABSServerScope.server(of: itemId, in: queueServers())
         )
         save(pending)
@@ -377,7 +406,7 @@ final class SyncQueue {
             Logger.library.notice("SYNCQUEUE not queued: the stand belongs to a sign-in that was replaced item=\(itemId, privacy: .private(mask: .hash))")
             return false
         }
-        await enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: isFinished)
+        await enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: isFinished, atMs: atMs)
         return true
     }
 
@@ -424,13 +453,14 @@ final class SyncQueue {
                      ownerOf: ownerOf)
     }
 
-    /// The stands a source can send now: its own titles (`owns`), without
-    /// the ones that wait for another server of their family. A source's
-    /// page counts these, so a mark held for a former server is not a
-    /// pending update there that its button cannot send.
+    /// The stands that wait at a source: its own titles (`owns`), without
+    /// the ones that wait for another server of their family or are another
+    /// person's. A source's page counts these, so a mark held for a former
+    /// server is no pending update there. A stand nobody can tell whose it
+    /// is counts: nothing waits unseen.
     func sendableCount(where owns: (String) -> Bool) -> Int {
         let verdicts = judge()
-        return loadAll().filter { owns($0.key) && verdicts.fate($0.key, $0.value) != .wait }.count
+        return loadAll().filter { owns($0.key) && verdicts.fate($0.key, $0.value) != .wait && whose($0.key, $0.value) != .another }.count
     }
 
     /// The stands queued under a server leave with its account when another
@@ -491,16 +521,27 @@ final class SyncQueue {
 
     /// Rewrites each queued stand's server in its one name
     /// (`ABSServerScope.identity`): an entry from before the name may carry
-    /// a user and a password in its address. Nothing while the start could
+    /// a user and a password in its address. The Audiobookshelf server
+    /// signed in now under its other scheme (http, https) is the same
+    /// server: its stands take the name it has now, or they would wait for
+    /// a server that never comes back; not while a forget is owed for them
+    /// under the name before. Nothing while the start could
     /// not read the entries, as in `rekey`. Returns how many changed.
     @discardableResult
     func normalizeServers() async -> Int {
         if storage.startReadFailed { return 0 }
         var pending = loadAll()
         var changed = 0
+        let signedIn = defaults.string(forKey: AppStorageKeys.absSignedInServer).map(ABSServerScope.identity(of:))
+        // The notes first: a stand under the name before waits meanwhile.
+        if let signedIn { leftAccounts.follow(signedIn) }
         for (itemId, update) in pending {
             guard let server = update.server else { continue }
-            let name = ABSServerScope.identity(of: server)
+            var name = ABSServerScope.identity(of: server)
+            if let signedIn, ItemNamespace.serverFamily(of: itemId) == .library, holds[name] == nil, !owedForgets.contains(name),
+               !ServerAddressSwitch.isSwitch(from: name, to: signedIn) {
+                name = signedIn
+            }
             if name != server {
                 pending[itemId]?.server = name
                 changed += 1
@@ -556,6 +597,7 @@ final class SyncQueue {
         await normalizeServers()
         await settleStrandedHolds()
         await settleOwedForgets()
+        await settleLeftAccounts()
         let pending = loadAll()
         guard !pending.isEmpty else { return }
         let flushStarted = Date()
@@ -573,6 +615,7 @@ final class SyncQueue {
         var serverProgressPerTarget: [String: [String: BookProgress]] = [:]
         var unreachable: Set<String> = []
         let verdicts = judge()
+        let epoch = ListeningStore.ownerEpoch(in: defaults)
         for (itemId, update) in pending {
             // A stand queued under another server of its family waits for
             // it: the id carries no server, the one there now would take it
@@ -597,6 +640,23 @@ final class SyncQueue {
             }
             guard let serverProgress = serverProgressPerTarget[target.key] else { continue }
             let apiClient = target.client
+            let serverKnown = await apiClient.progressKnown(itemId: itemId)
+            // Nothing below waits until the entry is dropped or sent, so
+            // what is asked from here on holds for both.
+            // A sign-in of another user may have held the server while this
+            // flush waited for it.
+            guard !isHeldOrOwed(itemId, update) else {
+                Logger.library.notice("SYNCQUEUE held for an account switch item=\(itemId, privacy: .private(mask: .hash))")
+                continue
+            }
+            // And judged again: a sign-in at another server while this
+            // flush waited makes the first verdict one about the server
+            // before, and the state it is compared with too. Compared all
+            // the same, that state would drop the stand.
+            guard judge().fate(itemId, update) == scope, targetFor(itemId)?.key == target.key else {
+                Logger.library.notice("SYNCQUEUE waits, the server changed during the flush item=\(itemId, privacy: .private(mask: .hash))")
+                continue
+            }
             // The entry may be gone by now (an active player synced and removed
             // it successfully), or a newer state of the same title may have
             // been queued while the server was asked. Then do NOT write the
@@ -614,7 +674,9 @@ final class SyncQueue {
                 queuedIsFinished: update.isFinished,
                 duration: update.duration,
                 server: serverProgress[itemId],
-                serverKnown: await apiClient.progressKnown(itemId: itemId),
+                serverKnown: serverKnown,
+                queuedAtMs: update.queuedAt,
+                sent: SyncRules.DeviceStand(ListeningStore.flushed(itemId, in: defaults)),
                 tolerance: reconcileThreshold
             ) {
             case .drop:
@@ -626,12 +688,6 @@ final class SyncQueue {
             case .send:
                 break
             }
-            // Checked right before the send: a sign-in of another user may
-            // have held the server while this flush waited for it.
-            guard !isHeldOrOwed(itemId, update) else {
-                Logger.library.notice("SYNCQUEUE held for an account switch item=\(itemId, privacy: .private(mask: .hash))")
-                continue
-            }
             do {
                 try await apiClient.updateProgress(
                     itemId: itemId,
@@ -639,6 +695,7 @@ final class SyncQueue {
                     duration: update.duration,
                     isFinished: update.isFinished
                 )
+                noteSent(itemId, update, by: apiClient, epoch: epoch)
                 await remove(itemId: itemId, ifStill: update)
                 sentPerTarget[target.key, default: 0] += 1
             } catch {
@@ -679,6 +736,18 @@ final class SyncQueue {
                 source: name,
                 deviceId: SyncHistoryStore.entryDeviceId, startedAt: flushStarted), moved: sent > 0)
         }
+    }
+
+    /// A stand of the queue the server took is this device's last sent
+    /// stand from then on, as after a write of the player: the next start
+    /// weighs it, and a reconcile knows it for its own. Only for the titles
+    /// whose sent stand the player keeps (`SyncPlan.flushesBackup`), and
+    /// never over a later one.
+    private func noteSent(_ itemId: String, _ update: PendingUpdate, by client: any ProgressSyncAPI, epoch: Int) {
+        guard let source = client as? any AudioProvider, source.capabilities.contains(.progressSync),
+              !ItemNamespace.isPodcastEpisode(itemId), let atMs = update.queuedAt,
+              atMs > SyncRules.DeviceStand(ListeningStore.flushed(itemId, in: defaults))?.atMs ?? 0 else { return }
+        ListeningStore.noteFlushed(itemId, position: update.currentTime, atMs: atMs, epoch: epoch, in: defaults)
     }
 
     /// Whether a pass of the queue reached a server: at least one server

@@ -27,10 +27,13 @@ nonisolated enum PinchflatMirror {
     /// across runs. A hidden channel is NEVER re-subscribed).
     static func diff(serverFeeds: [String], mirrored: Set<String>,
                      hidden: Set<String>) -> Diff {
-        let server = Set(serverFeeds)
+        // By the feed's own name: a feed is stored under the address that
+        // answered, so the server's `http` one names the `https` one here.
+        let server = Set(serverFeeds.map(PodcastIdentity.normalizeFeedURL))
+        let held = Set(mirrored.union(hidden).map(PodcastIdentity.normalizeFeedURL))
         var result = Diff()
-        result.toSubscribe = serverFeeds.filter { !mirrored.contains($0) && !hidden.contains($0) }
-        result.toUnsubscribe = mirrored.subtracting(server).sorted()
+        result.toSubscribe = serverFeeds.filter { !held.contains(PodcastIdentity.normalizeFeedURL($0)) }
+        result.toUnsubscribe = mirrored.filter { !server.contains(PodcastIdentity.normalizeFeedURL($0)) }.sorted()
         return result
     }
 

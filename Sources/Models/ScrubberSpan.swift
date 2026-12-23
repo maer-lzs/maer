@@ -22,9 +22,11 @@ nonisolated enum ScrubberSpan: Equatable {
         var start: Double
     }
 
-    /// Where a drag that ends lands, in the item's absolute seconds.
+    /// Where a drag that ends lands, in the item's absolute seconds. Nil
+    /// when another song or title began under the finger: the place was
+    /// meant for the one before.
     func landing(position: Double, held: Grip?, now: Grip) -> Double? {
-        absolute(position: position)
+        held == now ? absolute(position: position) : nil
     }
 
     /// Start and end of the span in the item's absolute seconds.

@@ -7,8 +7,8 @@ import Foundation
 
 /// What makes a feed paid, known before anything is drawn: the feeds with a
 /// sign-in in the keychain and the three lists of the settings. A tile asks
-/// this, never the keychain. Before, every tile read the keychain and the
-/// three lists in its body, at every switch of the tabs (GT-MINIBAR).
+/// this, never the keychain: a read in each body would run at every switch
+/// of the tabs.
 nonisolated struct FeedLockIndex: Equatable, Sendable {
     /// Feed keys with a sign-in in the keychain.
     var signedIn: Set<String> = []
@@ -40,9 +40,21 @@ nonisolated struct FeedLockIndex: Equatable, Sendable {
         case unknown
     }
 
-    /// Hosts whose feeds are members-only.
-    static let premiumHosts = ["patreon.com", "supercast", "supportingcast", "memberful", "acast.com/access",
-                               "supportingcast.fm", "supercast.com", "memberful.com", "steadyhq.com"]
+    /// Hosts whose feeds are members-only: these domains with everything
+    /// under them, and these services under any ending.
+    static let premiumHosts = ["patreon.com", "steadyhq.com"]
+    static let premiumServices = ["supercast", "supportingcast", "memberful"]
+
+    /// Whether the feed lies at a members-only host. The host is asked,
+    /// never the whole address: a free feed may name one in its path.
+    static func atPremiumHost(_ feedURL: String) -> Bool {
+        guard let url = URL(string: feedURL.trimmingCharacters(in: .whitespacesAndNewlines)),
+              let host = url.host?.lowercased() else { return false }
+        func lies(at domain: String) -> Bool { host == domain || host.hasSuffix("." + domain) }
+        let labels = host.split(separator: ".").map(String.init)
+        return premiumHosts.contains(where: lies) || premiumServices.contains(where: labels.contains)
+            || (lies(at: "acast.com") && url.path.lowercased().hasPrefix("/access"))
+    }
 
     /// THE rule of a paid feed, pure: a mirrored feed never is (its host
     /// login is server infrastructure, not a paywall, and nothing below may
@@ -54,8 +66,7 @@ nonisolated struct FeedLockIndex: Equatable, Sendable {
         if signIn == .present { return true }
         if PodcastFeedAddress.isTokenFeedURL(feedURL) { return true }
         if blocked || manual { return true }
-        let lower = feedURL.lowercased()
-        if premiumHosts.contains(where: { lower.contains($0) }) { return true }
+        if atPremiumHost(feedURL) { return true }
         return signIn == .unknown ? nil : false
     }
 }

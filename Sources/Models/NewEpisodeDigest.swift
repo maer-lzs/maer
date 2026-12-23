@@ -37,8 +37,14 @@ nonisolated enum NewEpisodeDigest {
         case showOfKey(String)
         case latestEpisodes
 
-        /// The target for a log line.
-        var logged: String { String(describing: self) }
+        /// The target for a log line: which page, never the address, which
+        /// may carry the access of a private feed.
+        var logged: String {
+            switch self {
+            case .show, .showOfKey: "show"
+            case .latestEpisodes: "latestEpisodes"
+            }
+        }
     }
 
     struct Message: Equatable, Sendable {
@@ -47,22 +53,47 @@ nonisolated enum NewEpisodeDigest {
         let target: Target
     }
 
+    /// The key a message carries its show's feed key under.
+    private static let payloadKey = "maerPodcastFeedKey"
+    /// The key a message of an earlier version carries the whole address
+    /// under. Such a message can still stand in the notification centre.
     private static let addressKey = "maerPodcastFeedURL"
 
+    /// What a message carries for its tap. The feed key names the show on
+    /// this device and holds no address, which may carry the access of a
+    /// private feed: the system keeps a delivered message outside the app.
     static func payload(of target: Target) -> [String: String] {
-        if case .show(let feedURL) = target { return [addressKey: feedURL] }
-        return [:]
+        switch target {
+        case .show(let feedURL): [payloadKey: PodcastIdentity.feedKey(feedURL)]
+        case .showOfKey(let key): [payloadKey: key]
+        case .latestEpisodes: [:]
+        }
     }
 
+    /// Where the tap on a message leads, read from what it carries.
     static func target(payload: [AnyHashable: Any]) -> Target {
-        (payload[addressKey] as? String).map { .show(feedURL: $0) } ?? .latestEpisodes
+        if let key = payload[payloadKey] as? String { return .showOfKey(key) }
+        if let feedURL = payload[addressKey] as? String { return .show(feedURL: feedURL) }
+        return .latestEpisodes
     }
 
+    /// The feed address of the page a tap opens; nil opens the latest
+    /// episodes. A feed key is looked up among the shows held here. The
+    /// server's are not stored, so a key none of them has is looked up again
+    /// once they were read (`readsServer`). An address opens its show also
+    /// when nobody follows it any more.
     @MainActor
     static func feedURL(of target: Target, feeds: @MainActor () -> [String],
                         readsServer: @MainActor () async -> Void) async -> String? {
-        if case .show(let feedURL) = target { return feedURL }
-        return nil
+        switch target {
+        case .show(let feedURL): return feedURL
+        case .latestEpisodes: return nil
+        case .showOfKey(let key):
+            func held() -> String? { feeds().first { !$0.isEmpty && PodcastIdentity.feedKey($0) == key } }
+            if let feedURL = held() { return feedURL }
+            await readsServer()
+            return held()
+        }
     }
 
     /// Groups messages of this kind in the notification centre.
@@ -78,7 +109,9 @@ nonisolated enum NewEpisodeDigest {
                 body: first.newCount == 1
                     ? first.newestEpisodeTitle
                     : String(localized: "\(first.newCount) new episodes"),
-                target: .show(feedURL: first.feedURL))
+                // The route to a show finds it by its feed; a show the
+                // server names no feed for is reached through the list.
+                target: first.feedURL.isEmpty ? .latestEpisodes : .show(feedURL: first.feedURL))
         }
         let episodes = withNews.reduce(0) { $0 + $1.newCount }
         return Message(

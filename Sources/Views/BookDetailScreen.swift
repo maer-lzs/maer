@@ -79,7 +79,7 @@ struct BookDetailScreen: View {
     /// retry, instead of an empty description and a silent download button.
     @State private var detailFailed = false
     @Environment(\.holdDownload) private var holdDownload
-    @State private var isFinishedOverride: Bool?
+    @State private var ownMark: BookFinishMark.OnPage?
     @State private var errorMessage: String?
     @StateObject private var colorLoader = CoverColorLoader()
     /// Label column scales with Dynamic Type. 90pt fixed broke
@@ -597,7 +597,9 @@ struct BookDetailScreen: View {
     /// immediately (no conflict dialog).
     private func restartFromBeginning() async {
         if coordinator.activeItem?.id == entry.id, let vm = coordinator.viewModel {
+            let before = vm.waitWindow
             await vm.seek(to: 0)
+            guard WaitWindow.stillStands(before, vm.waitWindow) else { return }
             vm.play()
         } else {
             await coordinator.open(item: entry.item, thenSeekTo: 0)
@@ -742,12 +744,14 @@ struct BookDetailScreen: View {
     }
 
     private var isFinished: Bool {
-        isFinishedOverride ?? (currentProgress?.countsAsFinished ?? false)
+        let progress = currentProgress
+        return ownMark?.holds(for: progress) ?? progress?.countsAsFinished ?? false
     }
 
     /// The finished toggle: the true end, or this page's own last mark.
     private var finishGesture: ProgressMark.MarkGesture {
-        ProgressMark.markGesture(atTrueEnd: isFinishedOverride ?? currentProgress?.atTrueEnd ?? false)
+        let progress = currentProgress
+        return ProgressMark.markGesture(atTrueEnd: ownMark?.holds(for: progress) ?? progress?.atTrueEnd ?? false)
     }
 
     /// `compact`: the short word, so both buttons share one row.
@@ -782,7 +786,7 @@ struct BookDetailScreen: View {
         if let reason = outcome.reason {
             errorMessage = reason
         } else {
-            isFinishedOverride = target
+            ownMark = BookFinishMark.OnPage(finished: target, over: currentProgress)
         }
     }
 
@@ -1087,6 +1091,10 @@ private struct DetailChapterList: View {
 
     private func play(_ chapter: ABSChapter) async {
         if isActiveBook, let vm = coordinator.viewModel {
+            // Only a load that has to come first is waited for; a pause
+            // meanwhile wins.
+            let before = vm.waitWindow
+            guard await vm.readyForAJump(), WaitWindow.stillStands(before, vm.waitWindow) else { return }
             vm.jumpToChapter(chapter)
             vm.play()
         } else {

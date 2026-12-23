@@ -756,6 +756,26 @@ nonisolated enum ListeningStore {
             rawRows = (try? container.decodeIfPresent([RawStand].self, forKey: .rawRows)) ?? []
             rawFlushed = (try? container.decodeIfPresent([RawStand].self, forKey: .rawFlushed)) ?? []
         }
+
+        /// This rest with what its account wrote into `stock` since
+        /// `begunAtMs`, the moment its replacement began: until that lands
+        /// the rows hold the stands of both accounts. An entry is this
+        /// account's when it is no older than that moment and newer than
+        /// what rests for the account that `left` (another device's clock
+        /// may run ahead). Per title the newer of the two stays.
+        func keeping(writtenSince begunAtMs: Double, in stock: Resting, left: Resting?) -> Resting {
+            func joined(_ own: [String: [Double]], _ live: [String: [Double]], _ left: [String: [Double]]) -> [String: [Double]] {
+                let written = live.filter { id, entry in
+                    guard let at = ProgressMark.timestamp(entry), at >= begunAtMs else { return false }
+                    return at > (ProgressMark.timestamp(left[id]) ?? -1)
+                }
+                return own.merging(written) { ListeningStore.newer($0, $1) }
+            }
+            var kept = self
+            kept.backups = joined(backups, stock.backups, left?.backups ?? [:])
+            kept.flushed = joined(flushed, stock.flushed, left?.flushed ?? [:])
+            return kept
+        }
     }
 
     /// Counts the hand-overs of the stock to another account. A playback

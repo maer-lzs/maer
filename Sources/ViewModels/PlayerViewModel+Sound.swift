@@ -23,7 +23,7 @@ extension PlayerViewModel {
             if noted != book {
                 book = noted
                 AppStorageKeys.soundBookValue = noted
-                Logger.player.notice("SOUND device noted: \(route.portType, privacy: .public) \(route.name, privacy: .public)")
+                Logger.player.notice("SOUND device noted: \(route.portType, privacy: .public) \(route.name, privacy: .private(mask: .hash))")
             }
         }
         let setting = book.setting(for: route)

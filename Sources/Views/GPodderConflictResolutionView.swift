@@ -54,7 +54,10 @@ struct GPodderConflictResolutionView: View {
                 // The load-error branch must come BEFORE the no-conflict
                 // branch. A failed snapshot (server unreachable) used to fall
                 // into the green "No differences" path and read as "in sync".
-                Section { Label(loadErrorText, systemImage: "xmark.octagon").foregroundStyle(.red) }
+                Section {
+                    Label(loadErrorText, systemImage: "xmark.octagon").foregroundStyle(.red)
+                    RetryPill(identifier: "gpodder-conflict-retry") { Task { await load() } }
+                }
             } else if !hasConflict {
                 Section {
                     Label("No differences. This device and the server already match.",
@@ -137,7 +140,7 @@ struct GPodderConflictResolutionView: View {
     nonisolated static func titlesByFeed(_ shows: [PodcastShow]) -> [String: String] {
         var titles: [String: String] = [:]
         for show in shows {
-            let feed = PodcastIdentity.normalizeFeedURL(show.feedURL)
+            let feed = GPodderVisibleSubscriptions.form(show.feedURL)
             if titles[feed] == nil { titles[feed] = show.title }
         }
         return titles
@@ -164,6 +167,8 @@ struct GPodderConflictResolutionView: View {
 
     private func load() async {
         loading = true
+        // The sentence of a try before would hide the list of this one.
+        loadErrorText = nil
         // A failed load says its cause (offline, sign-in, server).
         let load = await GPodderSync.shared.conflictLoad()
         if case .ready(let loaded) = load {

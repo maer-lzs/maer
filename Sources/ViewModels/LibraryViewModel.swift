@@ -805,6 +805,7 @@ final class LibraryViewModel: ObservableObject {
         // and no fake offline/error state on the aggregation surfaces. What is
         // local still has to reach the list, so the rebuild runs.
         guard provider.isAvailable else {
+            awaitsServer = true
             let keep = Self.keepsCacheWhileUnavailable(accessUnknown: provider.accessUnknown)
             await rebuild(items: keep ? cachedItems : [], progress: keep ? lastProgress : [:])
             return
@@ -814,6 +815,8 @@ final class LibraryViewModel: ObservableObject {
             return
         }
         loadInFlight = true
+        awaitsServer = false
+        let turn = serverTurn
         isRefreshing = true
         defer {
             loadInFlight = false
@@ -859,11 +862,12 @@ final class LibraryViewModel: ObservableObject {
                     try await self.provider.fetchLibraries()
                 }.filter { !$0.isPodcast }
                 do {
-                    let full = try await loadContent(libraryId: storedId)
+                    let full = try await loadContent(libraryId: storedId, turn: turn)
                     // Late validation: the id no longer exists → reload properly.
                     let libraries = await validationTask
+                    try holds(turn)
                     if let libraries, !libraries.contains(where: { $0.id == storedId }) {
-                        try await resolveAndLoad(libraries: libraries)
+                        try await resolveAndLoad(libraries: libraries, turn: turn)
                     } else {
                         finishLoad(full: full, bookLibraries: libraries?.count)
                     }
@@ -873,7 +877,7 @@ final class LibraryViewModel: ObservableObject {
                     // a real offline error falls through to the cache fallback.
                     guard let libraries = await validationTask,
                           !libraries.contains(where: { $0.id == storedId }) else { throw error }
-                    try await resolveAndLoad(libraries: libraries)
+                    try await resolveAndLoad(libraries: libraries, turn: turn)
                 }
             } else {
                 // ONLY book libraries for the audiobook tab. Podcast libraries
@@ -882,9 +886,16 @@ final class LibraryViewModel: ObservableObject {
                 // errors and 401 still throw immediately.
                 let libraries = try await withRetry(attempts: retryAttempts) { try await self.provider.fetchLibraries() }
                     .filter { !$0.isPodcast }
-                try await resolveAndLoad(libraries: libraries)
+                try await resolveAndLoad(libraries: libraries, turn: turn)
             }
         } catch {
+            // The server left while it was asked: its failure says nothing
+            // about the one here now, and its stored books are gone.
+            guard turn == serverTurn else {
+                isLoadingMore = false
+                Logger.library.notice("LIBRARY load dropped: the server left while it was asked")
+                return
+            }
             // Only treat real network unreachability as "offline". Another
             // error (e.g. server hang, broken format) must not wrongly show the
             // offline hint when there actually is a connection.
@@ -910,14 +921,20 @@ final class LibraryViewModel: ObservableObject {
     }
 
     /// Resolve the library (settings choice wins, else the first) and load it.
-    private func resolveAndLoad(libraries: [ABSLibrary]) async throws {
+    private func resolveAndLoad(libraries: [ABSLibrary], turn: Int) async throws {
+        try holds(turn)
         let storedId = AppStorageKeys.string(AppStorageKeys.selectedLibraryId)
         guard let library = libraries.first(where: { $0.id == storedId }) ?? libraries.first else {
             errorMessage = String(localized: "No library found on the server.")
             return
         }
-        let full = try await loadContent(libraryId: library.id)
+        let full = try await loadContent(libraryId: library.id, turn: turn)
         finishLoad(full: full, bookLibraries: libraries.count)
+    }
+
+    /// Ends a load whose server left while it was asked.
+    private func holds(_ turn: Int) throws {
+        if turn != serverTurn { throw CancellationError() }
     }
 
     /// The one end of a load, on both ways (stored library and resolved).
@@ -1012,7 +1029,7 @@ final class LibraryViewModel: ObservableObject {
     /// prior fetchLibraries round-trip) shares one implementation with the
     /// resolve path. Returns the ids of the fully loaded list, nil when the
     /// list stayed partial; the caller cleans up (`cleanUpPerBook`).
-    private func loadContent(libraryId id: String) async throws -> Set<String>? {
+    private func loadContent(libraryId id: String, turn: Int) async throws -> Set<String>? {
         Self.lastKnownLibraryId = id
         // What the device held before this load, taken before a page
         // rebuilds it; nil while the rows were not read whole.
@@ -1047,6 +1064,7 @@ final class LibraryViewModel: ObservableObject {
             Logger.library.error("LIBRARY progress failed, last known kept: \(FailureReason.of(error), privacy: .public)")
             fetchedProgress = nil
         }
+        try holds(turn)
         let progress = ProgressAnswer.of(fetchedProgress, known: lastProgress)
         if let fetchedProgress { noteServerAnswer(fetchedProgress) }
         let answeredSeed: LibrarySeed
@@ -1057,6 +1075,7 @@ final class LibraryViewModel: ObservableObject {
             Logger.library.notice("LIBRARY seed failed, rows from the pages: \(FailureReason.of(error), privacy: .public)")
             answeredSeed = LibrarySeed()
         }
+        try holds(turn)
         // The answer's start rows, library and online state are taken over
         // only by a rebuild of this answer: a held empty answer leaves the
         // rows of the shown books for every later rebuild.
@@ -1104,14 +1123,17 @@ final class LibraryViewModel: ObservableObject {
                 }
                 page += 1
                 if renderPartialPages, page % 3 == 0 {
+                    try holds(turn)
                     await rebuild(items: accumulated, progress: progress)
                 }
             }
         } catch {
-            // Abort while loading more: keep the loaded partial list, which
-            // is then neither kept nor handed to the cleanup.
+            // Abort while loading more: what came goes over what is shown
+            // (`LibraryCompleteness.shown`), and is neither kept nor handed
+            // to the cleanup.
             Logger.library.error("LIBRARY page \(page) failed, the list stays partial: \(FailureReason.of(error), privacy: .public)")
         }
+        try holds(turn)
         // An empty whole answer over books the device held keeps them
         // shown, and is neither kept nor handed to the cleanup.
         if LibraryCompleteness.isWhole(step),
@@ -1120,9 +1142,14 @@ final class LibraryViewModel: ObservableObject {
             Logger.library.notice("LIBRARY whole list empty over held=\(heldBefore ?? -1): not kept, no cleanup")
             return nil
         }
+        // The final rebuild. A list that stayed partial goes over the shown
+        // stock of this library, never in its place; the books of another
+        // library are no stock of this one.
+        let ownStock = stockLibrary == nil || stockLibrary == id ? cachedItems : []
         takeOverAnswer()
-        await rebuild(items: accumulated, progress: progress)   // final rebuild
+        await rebuild(items: LibraryCompleteness.shown(step, loaded: accumulated, held: ownStock), progress: progress)
         isLoadingMore = false
+        try holds(turn)
 
         Task { await prefetchAllCovers() }
         // Only persist and hand out ids with a FULLY loaded list. Otherwise
@@ -1161,6 +1188,7 @@ final class LibraryViewModel: ObservableObject {
     func refreshProgress() async {
         guard !cachedItems.isEmpty, !loadInFlight else { return }
         let startLibrary = libraryId
+        let turn = serverTurn
         let progress: [String: BookProgress]
         do {
             // A failure throws to the catch below and keeps the known state;
@@ -1197,13 +1225,15 @@ final class LibraryViewModel: ObservableObject {
             #endif
             items = Self.plausibleFreshItems(fresh, cached: cachedItems)
         }
-        guard Self.refreshStillHolds(startLibrary: startLibrary, nowLibrary: libraryId, loadInFlight: loadInFlight) else {
+        guard turn == serverTurn,
+              Self.refreshStillHolds(startLibrary: startLibrary, nowLibrary: libraryId, loadInFlight: loadInFlight) else {
             Logger.library.notice("LIBRARY refresh dropped: the library changed or a load began during its wait")
             return
         }
         isShowingOfflineCache = false
         noteServerAnswer(progress)
         await rebuild(items: items, progress: progress)
+        guard turn == serverTurn else { return }
         saveLibraryDiskCache(items: items, progress: progress)
     }
 
@@ -1303,7 +1333,7 @@ final class LibraryViewModel: ObservableObject {
             let recomputed = min(max(time / duration, 0), 1)
             #if DEBUG
             if abs(existing.fraction - recomputed) > 0.02 {
-                Logger.library.log("TF1 progress \(item.id, privacy: .public): server=\(existing.fraction) currentTime=\(time) duration=\(duration) → \(recomputed)")
+                Logger.library.log("TF1 progress \(LogId.of(item.id), privacy: .public): server=\(existing.fraction) currentTime=\(time) duration=\(duration) → \(recomputed)")
             }
             #endif
             p = BookProgress(
@@ -1319,7 +1349,8 @@ final class LibraryViewModel: ObservableObject {
         // further ahead is not shown (`SyncRules.queuedFate`).
         if let q = queued[item.id],
            SyncRules.queuedFate(queuedTime: q.currentTime, queuedIsFinished: q.isFinished,
-                                duration: q.duration, server: progress[item.id]) != .drop {
+                                duration: q.duration, server: progress[item.id], queuedAtMs: q.queuedAt,
+                                sent: SyncRules.DeviceStand(ListeningStore.flushed(item.id))) != .drop {
             let duration = q.duration > 0 ? q.duration : (item.media?.duration ?? 0)
             p = BookProgress(
                 fraction: duration > 0 ? min(max(q.currentTime / duration, 0), 1) : (p?.fraction ?? 0),
@@ -1358,9 +1389,47 @@ final class LibraryViewModel: ObservableObject {
         answeredProgress = [:]
     }
 
-    /// Seams: what a leaving server took, and nothing that asks the next one.
-    func forgetServer() async { forgetHeldUnfinished() }
-    func loadIfServerCame() async {}
+    /// Counts the servers and accounts that left (`forgetServer`). What was
+    /// asked for before one left names the former account's books and is
+    /// neither shown nor kept.
+    private var serverTurn = 0
+    /// No server answered for the books since the last one left, or since
+    /// a load found none signed in (`loadIfServerCame`).
+    private var awaitsServer = false
+
+    /// The server left the device: its books leave the lists, the start
+    /// rows and the stored stock, and with them what a rebuild would show
+    /// again. The books of the other sources stay.
+    func forgetServer() async {
+        serverTurn += 1
+        awaitsServer = true
+        let former = Set((cachedItems + librarySeed.continueListening + librarySeed.recentlyAdded).map(\.id))
+        forgetHeldUnfinished()
+        cachedItems = []
+        librarySeed = LibrarySeed()
+        libraryId = nil
+        stockLibrary = nil
+        pendingRebuild = nil
+        Self.lastKnownLibraryId = nil
+        isShowingOfflineCache = false
+        // The next server's list is written even when it equals the former.
+        lastSavedSignature = nil
+        // At once, not when a scroll rests: these books are no one's here.
+        entries.removeAll { former.contains($0.id) }
+        continueListening.removeAll { former.contains($0.id) }
+        continueAll.removeAll { former.contains($0.id) }
+        recentlyAdded.removeAll { former.contains($0.id) }
+        saveLibraryDiskCache(items: [], progress: [:])
+        await rebuild(items: [], progress: [:])
+    }
+
+    /// Loads the library of a server that came while the app runs: after a
+    /// sign-in within the app nothing else asks it. Nothing to do while no
+    /// server is signed in, or when a load asked meanwhile.
+    func loadIfServerCame() async {
+        guard awaitsServer, provider.isAvailable else { return }
+        await loadLibrary()
+    }
 
     /// Everything the off-main rebuild computation needs, as a value snapshot.
     /// Started titles outside the server library. Resolved
@@ -1547,6 +1616,7 @@ final class LibraryViewModel: ObservableObject {
         Logger.library.notice("LIBRARY rebuild items=\(items.count) progress=\(progress.count) local=\(self.localCache.count) before=\(self.entries.count)")
         cachedItems = items
         lastProgress = progress
+        let turn = serverTurn
         let input = rebuildInput(items: items, progress: progress)
         // detached because the rebuild is CPU work and the view model is MainActor by default
         let output = await Task.detached(priority: .userInitiated) {
@@ -1564,10 +1634,13 @@ final class LibraryViewModel: ObservableObject {
         // the grid under the finger. Non-initial applies wait for the shared
         // calm gate (BottomBarState). The initial fill (empty library) applies
         // immediately; queued applies flush in order, so the newest state wins.
-        if entries.isEmpty {
-            apply(output)
-        } else {
-            ScrollCalm.run { [self] in apply(output) }
+        // Lists built for a server that left meanwhile are not shown.
+        if turn == serverTurn {
+            if entries.isEmpty {
+                apply(output)
+            } else {
+                ScrollCalm.run { [self] in if turn == serverTurn { apply(output) } }
+            }
         }
         rebuildRunning = false
         if catchUp.loaded() { await refreshContinueRows() }

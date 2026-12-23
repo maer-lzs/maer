@@ -15699,6 +15699,62 @@
         }
       }
     },
+    "iCloud refused a write: your iCloud storage is full" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud hat einen Schreibvorgang abgelehnt: Dein iCloud-Speicher ist voll"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud ha rechazado una escritura: tu almacenamiento de iCloud está lleno"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud a refusé une écriture : votre stockage iCloud est plein"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud ha rifiutato una scrittura: il tuo spazio iCloud è pieno"
+          }
+        }
+      }
+    },
+    "iCloud refused a write." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud hat einen Schreibvorgang abgelehnt."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud ha rechazado una escritura."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "iCloud a refusé une écriture."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "iCloud ha rifiutato una scrittura."
+          }
+        }
+      }
+    },
     "iCloud space" : {
       "localizations" : {
         "de" : {
@@ -22960,6 +23016,62 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Spazio libero insufficiente per questo download."
+          }
+        }
+      }
+    },
+    "Not every chapter of this book could be downloaded. Nothing was imported." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht jedes Kapitel dieses Buchs konnte geladen werden. Es wurde nichts importiert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se han podido descargar todos los capítulos de este audiolibro. No se ha importado nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Les chapitres de ce livre audio n’ont pas tous pu être téléchargés. Rien n’a été importé."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non è stato possibile scaricare tutti i capitoli di questo audiolibro. Non è stato importato nulla."
+          }
+        }
+      }
+    },
+    "Not every chosen feed could be subscribed. Check your connection and try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht jeder gewählte Feed konnte abonniert werden. Prüfe deine Verbindung und versuche es erneut."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se ha podido suscribir a todos los feeds elegidos. Comprueba tu conexión y vuelve a intentarlo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Tous les flux choisis n’ont pas pu être ajoutés aux abonnements. Vérifiez votre connexion et réessayez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non è stato possibile iscriversi a tutti i feed scelti. Controlla la connessione e riprova."
           }
         }
       }
@@ -36246,6 +36358,34 @@
         }
       }
     },
+    "The access to the service cannot be read on this device right now, so nothing travels." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Zugang zum Dienst lässt sich auf diesem Gerät gerade nicht lesen, deshalb wird nichts abgeglichen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El acceso al servicio no se puede leer en este dispositivo ahora mismo, así que no viaja nada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’accès au service ne peut pas être lu sur cet appareil pour le moment, rien ne circule donc."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L'accesso al servizio non può essere letto su questo dispositivo in questo momento, quindi non viaggia nulla."
+          }
+        }
+      }
+    },
     "The action was cancelled." : {
       "localizations" : {
         "de" : {
@@ -38884,6 +39024,34 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "L'accesso è tornato senza una risposta valida. Riprova."
+          }
+        }
+      }
+    },
+    "The sign-in could not be removed from the keychain." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Anmeldung konnte nicht aus dem Schlüsselbund entfernt werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "No se pudieron eliminar los datos de acceso del llavero."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Les identifiants n'ont pas pu être supprimés du trousseau."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non è stato possibile rimuovere le credenziali dal portachiavi."
           }
         }
       }

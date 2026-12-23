@@ -419,8 +419,10 @@ enum PodcastAutoDownload {
     /// Wi-Fi is a GATE for fetching, not a warning: this runs in the
     /// background, nobody is watching, and it is the only part of the app
     /// that can spend the user's data plan without them touching anything.
-    /// Deleting spends nothing, so the own downloads over the count go
-    /// without Wi-Fi too.
+    /// Deleting spends nothing, so the own downloads that already stand over
+    /// the count go without Wi-Fi too. One that makes room for a new episode
+    /// goes only once that one lies on the device
+    /// (`PodcastAutoDownloadRules.dropNow`).
     ///
     /// The source of each episode is asked of `router`, the downloads of
     /// `disk`, the network of `wifi`, the settings of `place` and the state
@@ -447,9 +449,6 @@ enum PodcastAutoDownload {
         let defaults = place.defaults
         let judgement = playState ?? { podcastPlayState(for: $0, defaults: defaults) }
         let owned = place.ownedByAutomation
-        // The automatism does not know the player; the episode the player
-        // holds is the standby pointer, and it counts as playing.
-        let standby = defaults.string(forKey: AppStorageKeys.lastPlayedItemId)
         for show in shows where isEnabled(show.id, defaults: defaults) {
             let entries = show.episodes.map { (item: podcastLibraryItem(show: show, episode: $0), episode: $0) }
             let byId = Dictionary(entries.map { ($0.item.id, $0) }) { first, _ in first }
@@ -464,22 +463,35 @@ enum PodcastAutoDownload {
             let cutoff = since(show.id, defaults: defaults)
             let wanted = PodcastAutoDownloadRules.wanted(show.episodes, direction: direction,
                                                          since: cutoff, state: state)
-            let own = entries
-                .filter { owned.contains($0.item.id) && dm.isDownloaded(itemId: $0.item.id) }
-                .map { PodcastAutoDownloadRules.Owned(id: $0.item.id, pubDate: $0.episode.pubDate,
-                                                      isProtected: PodcastAutoDownloadRules.protects(state($0.episode))
-                                                          || $0.item.id == standby) }
+            // Asked again before each deletion: a fetch takes its time, and
+            // an episode begun meanwhile is protected by then. The
+            // automatism does not know the player; the episode the player
+            // holds is the standby pointer, and it counts as playing.
+            func held(_ owned: Set<String>) -> [PodcastAutoDownloadRules.Owned] {
+                let standby = defaults.string(forKey: AppStorageKeys.lastPlayedItemId)
+                return entries
+                    .filter { owned.contains($0.item.id) && dm.isDownloaded(itemId: $0.item.id) }
+                    .map { PodcastAutoDownloadRules.Owned(id: $0.item.id, pubDate: $0.episode.pubDate,
+                                                          isProtected: PodcastAutoDownloadRules.protects(judgement($0.item))
+                                                              || $0.item.id == standby) }
+            }
+            let own = held(owned)
             let keep = keep(show.id, defaults: defaults)
             let plan = PodcastAutoDownloadRules.hold(wanted: wanted, isDownloaded: { dm.isDownloaded(itemId: $0) },
                                                      own: own, direction: direction, limit: keep)
-            for id in plan.drop { dm.deleteDownload(itemId: id) }
+            func letGo() {
+                for id in PodcastAutoDownloadRules.dropNow(plan.drop, own: held(place.ownedByAutomation), limit: keep) {
+                    dm.deleteDownload(itemId: id)
+                }
+            }
+            letGo()
             // One line per show and run: which direction ran with which
             // count, from which cutoff, what it held, fetched and let go, and
             // the dates of what it fetched. Without it a device report
             // ("in order" chosen, the newest loaded) cannot tell which
             // direction the run had read.
             let fetchDates = plan.fetch.compactMap { byId[$0]?.episode.pubDate }
-            place.note("AUTODOWNLOAD show=\(show.id) direction=\(direction.rawValue) keep=\(keep) since=\(WholeNumber.logged(cutoff)) own=\(own.count) fetch=\(onWiFi ? plan.fetch.count : 0) drop=\(plan.drop.count) oldest=\(WholeNumber.logged(fetchDates.min() ?? 0)) newest=\(WholeNumber.logged(fetchDates.max() ?? 0))")
+            place.note("AUTODOWNLOAD show=\(LogId.of(show.id)) direction=\(direction.rawValue) keep=\(keep) since=\(WholeNumber.logged(cutoff)) own=\(own.count) fetch=\(onWiFi ? plan.fetch.count : 0) drop=\(plan.drop.count) oldest=\(WholeNumber.logged(fetchDates.min() ?? 0)) newest=\(WholeNumber.logged(fetchDates.max() ?? 0))")
             guard onWiFi else { continue }
             var failure: String?
             for item in plan.fetch.compactMap({ byId[$0]?.item }) where !dm.isDownloaded(itemId: item.id) {
@@ -489,7 +501,7 @@ enum PodcastAutoDownload {
                                                      begunByRun: begunByRun,
                                                      pausedByHand: place.ids(DownloadManager.pausedByHandKey).contains(item.id),
                                                      failedByHand: place.ids(DownloadManager.failedByHandKey).contains(item.id)) else {
-                    Logger.library.notice("AUTODOWNLOAD left to the download by hand: \(item.id, privacy: .public)")
+                    Logger.library.notice("AUTODOWNLOAD left to the download by hand: \(LogId.of(item.id), privacy: .public)")
                     continue
                 }
                 let provider = router.provider(item.id)
@@ -504,7 +516,7 @@ enum PodcastAutoDownload {
                                                          begunByRun: begunByRun,
                                                          pausedByHand: place.ids(DownloadManager.pausedByHandKey).contains(item.id),
                                                          failedByHand: place.ids(DownloadManager.failedByHandKey).contains(item.id)) else {
-                        Logger.library.notice("AUTODOWNLOAD left to the download by hand: \(item.id, privacy: .public)")
+                        Logger.library.notice("AUTODOWNLOAD left to the download by hand: \(LogId.of(item.id), privacy: .public)")
                         continue
                     }
                     place.begunThisSession.insert(item.id)
@@ -514,12 +526,13 @@ enum PodcastAutoDownload {
                     place.ownedByAutomation.insert(item.id)
                     let began = await dm.download(item: detail, provider: provider, kind: .podcasts)
                     if !began && !wasOwn { place.ownedByAutomation.remove(item.id) }
+                    letGo()
                 } catch {
                     // An episode that cannot be fetched used to fall
                     // out of the run silently. It says so now, and says why.
                     let title = item.media?.metadata?.title ?? item.id
                     failure = String(localized: "\(title) could not be downloaded: \(ErrorSentence.of(error))")
-                    Logger.library.error("AUTODOWNLOAD failed for \(item.id, privacy: .public): \(FailureReason.of(error), privacy: .public)")
+                    Logger.library.error("AUTODOWNLOAD failed for \(LogId.of(item.id), privacy: .public): \(FailureReason.of(error), privacy: .public)")
                 }
             }
             defaults.set(failure, forKey: errorKey(show.id))

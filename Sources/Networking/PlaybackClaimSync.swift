@@ -92,6 +92,9 @@ final class PlaybackClaimSync: ObservableObject {
     /// title, with that claim's stamp: the age of its position counts from
     /// here, not from the other device's clock. One entry per pair.
     private var arrivals: [String: (t: Double, at: Double)] = [:]
+    /// The other devices a claim was read of in this run: only a claim that
+    /// follows one of theirs is seen as it arrives.
+    private var knownDevices: Set<String> = []
 
     /// Everything this device has seen of a title: the stamp of its stand
     /// in the store, where every adoption (pot, Mär Sync, CloudKit,
@@ -105,7 +108,10 @@ final class PlaybackClaimSync: ObservableObject {
         SyncRules.hybridStamp(nowMs: now(), seenMs: seenStampMs(itemId))
     }
 
-    /// When this device first saw this claim, nil when it never did.
+    /// When this device received this claim, nil when it never saw it. A
+    /// claim that already stood there at the first read of its device in
+    /// this run arrived at a moment nobody knows: it is as old as its own
+    /// stamp says, never fresher.
     func arrivalMs(of claim: PlaybackClaim) -> Double? {
         guard let arrival = arrivals["\(claim.deviceId)|\(claim.itemId)"], arrival.t == claim.t else { return nil }
         return arrival.at
@@ -114,10 +120,14 @@ final class PlaybackClaimSync: ObservableObject {
     /// Notes what a read of the claims showed: the highest stamp of each
     /// title, and the arrival of a claim not seen before.
     private func note(seen claims: [PlaybackClaim], at nowMs: Double) {
+        let known = knownDevices
         for claim in claims where claim.deviceId != ownDeviceId {
             seenForeignMs[claim.itemId] = max(seenForeignMs[claim.itemId] ?? claim.t, claim.t)
             let key = "\(claim.deviceId)|\(claim.itemId)"
-            if arrivals[key]?.t != claim.t { arrivals[key] = (claim.t, nowMs) }
+            if arrivals[key]?.t != claim.t {
+                arrivals[key] = (claim.t, known.contains(claim.deviceId) ? nowMs : min(nowMs, claim.t))
+            }
+            knownDevices.insert(claim.deviceId)
         }
     }
 

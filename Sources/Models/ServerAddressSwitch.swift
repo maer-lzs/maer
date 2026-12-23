@@ -90,22 +90,6 @@ nonisolated enum ServerAddressSwitch {
         case notRead
     }
 
-    /// Whether a sign-in where the user is learned from the server
-    /// (Audiobookshelf, `api/me`) is another account: another server, two
-    /// different ids, or an answer without an id while the stored user is
-    /// known. An ask that failed is no switch and forgets nothing; a stored
-    /// user that is not known cannot tell either.
-    static func signInSwitches(fromAddress: String, storedUser: String, toAddress: String, answer: UserAnswer) -> Bool {
-        if isSwitch(from: fromAddress, to: toAddress) { return true }
-        let known = !storedUser.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-            && !fromAddress.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        switch answer {
-        case .notRead: return false
-        case .carriesNone: return known
-        case .id(let id): return isAccountSwitch(fromAddress: fromAddress, fromUser: storedUser, toAddress: toAddress, toUser: id)
-        }
-    }
-
     /// Who signed in at a server, as far as it is known: the id the server
     /// names, and the name typed with a password. A token and a single
     /// sign-on bring no name.
@@ -127,8 +111,22 @@ nonisolated enum ServerAddressSwitch {
     /// named the user before and names none now has another one, unless the
     /// name is the same. A question that failed is never read as an answer.
     static func verdict(former: Person, answer: UserAnswer, name: String) -> Verdict {
-        let (address, server) = ("https://abs.example", "https://abs.example")
-        return signInSwitches(fromAddress: address, storedUser: former.id, toAddress: server, answer: answer) ? .another : .same
+        func compared(_ before: String, _ after: String) -> Verdict {
+            let (one, two) = (before.trimmingCharacters(in: .whitespacesAndNewlines).lowercased(),
+                              after.trimmingCharacters(in: .whitespacesAndNewlines).lowercased())
+            guard !one.isEmpty, !two.isEmpty else { return .unknown }
+            return one == two ? .same : .another
+        }
+        let byName = compared(former.name, name)
+        switch answer {
+        case .notRead:
+            return .unknown
+        case .carriesNone:
+            return byName == .unknown && !former.id.isEmpty ? .another : byName
+        case .id(let id):
+            let byId = compared(former.id, id)
+            return byId == .unknown ? byName : byId
+        }
     }
 
     /// The password field of a form after a new address or user, and

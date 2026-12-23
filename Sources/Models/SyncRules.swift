@@ -112,14 +112,66 @@ nonisolated enum SyncRules {
         return max(nowMs, seenMs + 1)
     }
 
+    /// Whether the start of a load is answered, so that its first write may
+    /// go to the server. At a source with a progress server nothing that lies
+    /// on the device is an answer, neither its stands nor a detail kept with
+    /// a download: only a detail the server gave now is, or the person who
+    /// starts over. Every other source has no server to ask.
     static func startAnswered(progressSync: Bool, restart: Bool, detailHasProgress: Bool, detailIsKept: Bool,
                               fromBackup: Bool, fromFlushed: Bool) -> Bool {
-        fromBackup || fromFlushed || detailHasProgress
+        guard progressSync else { return fromBackup || fromFlushed || detailHasProgress }
+        if restart { return true }
+        return detailHasProgress && !detailIsKept
     }
 
-    enum OpenStart: Equatable { case own, server, usual }
+    /// Whose stand a start takes once the server answered it.
+    enum OpenStart: Equatable {
+        /// The device's stand is the younger one: it stays and goes out,
+        /// also when it lies behind the server's.
+        case own
+        /// The server's stand is the younger one: the player takes it, also
+        /// backwards, and what waited of the device goes.
+        case server
+        /// The device held no stand of its own back, or it played on past an
+        /// older one: the rules of every reconcile decide.
+        case usual
+    }
 
-    static func openStart(standMs: Double?, serverUpdateMs: Double, playedOn: Bool) -> OpenStart { .usual }
+    /// `standMs` is the moment of the stand the start was held back with (a
+    /// restored backup, a start over, a jump of the person meanwhile), nil
+    /// without one. A server entry without a moment decides nothing here.
+    /// `entryIsOurs`: the entry is what this device sent before that stand.
+    /// `entrySeen`: the start knew the entry already.
+    static func openStart(standMs: Double?, serverUpdateMs: Double, playedOn: Bool, entryIsOurs: Bool = false,
+                          kind: OpenStandKind = .restored, entrySeen: Bool = false,
+                          ownTime: Double = 0, serverTime: Double = 0) -> OpenStart {
+        guard let standMs, serverUpdateMs > 0 else { return .usual }
+        if entryIsOurs { return .own }
+        let goesOver = switch kind {
+        case .chosen, .concluded: true
+        case .jumped: entrySeen
+        case .restored: listenedApart(ownTime: ownTime, ownMs: standMs, serverTime: serverTime,
+                                      serverUpdateMs: serverUpdateMs, way: .restored) == .own
+        }
+        if standMs >= serverUpdateMs, goesOver { return .own }
+        return playedOn ? .usual : .server
+    }
+
+    /// What a start holds back until its server answers.
+    enum OpenStandKind: Equatable, Sendable {
+        /// A stand kept on the device before the app ended.
+        case restored
+        /// The person starts over, or jumps in a start that shows a stand
+        /// held back: that place is meant.
+        case chosen
+        /// The player began a title at its end anew by itself. A jump after
+        /// it does not make it the person's word against another device.
+        case concluded
+        /// A jump alone. The person has not seen what another device wrote
+        /// meanwhile, so a tap on a skip key does not go over an entry this
+        /// start did not know.
+        case jumped
+    }
 
     /// Device reconcile: adopt the server state?
     /// With timestamp: newer entry + noticeable difference (also backwards).
@@ -185,7 +237,14 @@ nonisolated enum SyncRules {
     /// to overwrite. A stand whose server entry was not read now
     /// (`serverKnown` false: an entry from an earlier listing, or none
     /// because the listing did not read) holds; before, it was sent over a
-    /// server nobody asked.
+    /// server nobody asked. A title the server marked finished after the
+    /// stand was queued stays finished: the mark is the younger word, and its
+    /// position may lie anywhere.
+    ///
+    /// `sent` is the last stand the server took from this device. A server
+    /// that still holds it was not moved on by anyone else, so a stand
+    /// queued after it goes out also when it lies behind: the person jumped
+    /// back without network.
     static func queuedFate(
         queuedTime: Double,
         queuedIsFinished: Bool,
@@ -199,9 +258,16 @@ nonisolated enum SyncRules {
         if queuedIsFinished { return .send }
         guard serverKnown else { return .hold }
         guard let server else { return .send }
+        if server.isFinished, let queuedAtMs, server.lastUpdate > queuedAtMs { return .drop }
         guard let serverTime = server.currentTime ?? (duration > 0 ? server.fraction * duration : nil)
         else { return .hold }
-        return serverTime > queuedTime + tolerance ? .drop : .send
+        guard serverTime > queuedTime + tolerance else { return .send }
+        if let sent, let queuedAtMs, sent.atMs <= queuedAtMs, abs(serverTime - sent.position) <= tolerance { return .send }
+        switch listenedApart(ownTime: queuedTime, ownMs: queuedAtMs ?? 0, serverTime: serverTime,
+                             serverUpdateMs: server.lastUpdate, way: .heardOn, tolerance: tolerance) {
+        case .own: return .send
+        case .server: return .drop
+        }
     }
 
     /// A landed write retires the queued stand of the same title only when
@@ -214,46 +280,6 @@ nonisolated enum SyncRules {
                                    writtenAtMs: Double, writtenTime: Double) -> Bool {
         guard let queuedAtMs else { return true }
         return queuedAtMs <= writtenAtMs || abs(queuedTime - writtenTime) < 0.5
-    }
-
-    /// Crash safety: use the local tick backup instead of the server state?
-    /// Only if it is NEWER than the server entry and differs noticeably.
-    static func shouldRestoreLocalPosition(
-        savedTime: Double,
-        savedAtMs: Double,
-        serverTime: Double,
-        serverUpdateMs: Double,
-        tolerance: Double = 5
-    ) -> Bool {
-        savedAtMs > serverUpdateMs && abs(savedTime - serverTime) > tolerance
-    }
-
-    /// The FLUSHED witness: what this device last pushed to the
-    /// server successfully. It is the start source whenever the server has
-    /// nothing better to say: no answer at all (offline), an answer that
-    /// arrived after the reconcile window, or an answer without a progress
-    /// entry. Measured: without it a downloaded book has NO local source.
-    /// The crash backup is deleted after every successful sync and the cached
-    /// detail carries the download-time state forever. So it starts at 0.
-    ///
-    /// Deliberately NOT a crash-restore candidate (`shouldRestoreLocalPosition`
-    /// stays untouched): that rule is for a value the server never saw, this
-    /// one for a value the server already had. Keeping them apart is what
-    /// stops the flushed value from resurrecting against a NEWER foreign
-    /// device. The timestamp comparison below is the whole guard.
-    static func shouldPreferFlushedWitness(
-        flushedTime: Double,
-        flushedAtMs: Double,
-        serverTime: Double,
-        serverUpdateMs: Double,
-        tolerance: Double = 5
-    ) -> Bool {
-        guard flushedTime > 0 else { return false }
-        // The server said nothing datable. Ours is the only witness there is.
-        if serverUpdateMs <= 0 { return true }
-        // Another device may legitimately be ahead: only a NEWER own push,
-        // and only a noticeably higher one, beats the server's answer.
-        return flushedAtMs > serverUpdateMs && flushedTime > serverTime + tolerance
     }
 
     /// A stand this device holds of a title, and its moment.
@@ -297,7 +323,20 @@ nonisolated enum SyncRules {
         let leavesServer: Bool
     }
 
-    /// Where a title begins.
+    /// Where a title begins: at the newest stand this device knows. The
+    /// player and the diagnosis both ask here.
+    ///
+    /// The saved stand counts when it is newer than the server's entry,
+    /// however near it lies: a jump back made without network lands near the
+    /// entry when the person returns to where the session began. The sent
+    /// stand counts by `sentStandCounts`, and never over a newer saved one.
+    /// A downloaded book often has the sent stand alone: the saved one goes
+    /// after every write the server took, and its kept detail stays as old
+    /// as the last answer.
+    ///
+    /// A server that holds what this device sent dates it by its arrival, so
+    /// a stand heard after the sent one but before that arrival looks older
+    /// than the entry. It counts all the same (`entryIsOurs`).
     static func startStand(serverTime: Double, serverUpdateMs: Double, detailIsKept: Bool,
                            saved: DeviceStand?, sent: DeviceStand?, markedElsewhere: Bool = false,
                            restart: Bool = false, tolerance: Double = 5) -> StartStand {
@@ -306,31 +345,105 @@ nonisolated enum SyncRules {
                        leavesServer: abs(position - serverTime) > tolerance)
         }
         if restart { return start(.beginning, at: 0, nil) }
-        if let saved, shouldRestoreLocalPosition(savedTime: saved.position, savedAtMs: saved.atMs, serverTime: serverTime,
-                                                 serverUpdateMs: serverUpdateMs, tolerance: tolerance) {
-            return start(.saved, at: saved.position, saved.atMs)
+        let countingSaved = saved.flatMap {
+            savedStandCounts($0, serverTime: serverTime, serverUpdateMs: serverUpdateMs, detailIsKept: detailIsKept)
+                || entryIsOurs(serverTime: serverTime, sent: sent, standMs: $0.atMs, markedElsewhere: markedElsewhere) ? $0 : nil
         }
-        if let sent, shouldPreferFlushedWitness(flushedTime: sent.position, flushedAtMs: sent.atMs, serverTime: serverTime,
-                                                serverUpdateMs: serverUpdateMs, tolerance: tolerance) {
-            return start(.sent, at: sent.position, sent.atMs)
+        let countingSent = sent.flatMap {
+            sentStandCounts($0, serverTime: serverTime, serverUpdateMs: serverUpdateMs, detailIsKept: detailIsKept) ? $0 : nil
         }
+        if let countingSaved, countingSaved.atMs >= (countingSent?.atMs ?? 0) {
+            return start(.saved, at: countingSaved.position, countingSaved.atMs)
+        }
+        if let countingSent { return start(.sent, at: countingSent.position, countingSent.atMs) }
         return start(.server, at: serverTime, nil)
     }
 
-    static func entryIsOurs(serverTime: Double, sent: DeviceStand?, standMs: Double, markedElsewhere: Bool) -> Bool { false }
-
-    static func markedElsewhere(finished: Bool, sent: DeviceStand?, duration: Double) -> Bool { false }
-
-    enum ApartWinner: Equatable, Sendable { case own, server }
-
-    enum ApartWay: CaseIterable, Equatable, Sendable { case heardOn, restored }
-
-    static func listenedApart(ownTime: Double, ownMs: Double, serverTime: Double, serverUpdateMs: Double,
-                              way: ApartWay, tolerance: Double = 5) -> ApartWinner {
-        serverTime > ownTime + tolerance && !(way == .restored && ownMs >= serverUpdateMs) ? .server : .own
+    /// Whether the stand kept on the device goes over an entry that is not
+    /// this device's own. Against a kept detail only its moment is asked:
+    /// the answer decides later (`openStart`).
+    private static func savedStandCounts(_ saved: DeviceStand, serverTime: Double, serverUpdateMs: Double,
+                                         detailIsKept: Bool) -> Bool {
+        guard saved.atMs > serverUpdateMs else { return false }
+        return detailIsKept || serverUpdateMs <= 0
+            || listenedApart(ownTime: saved.position, ownMs: saved.atMs, serverTime: serverTime,
+                             serverUpdateMs: serverUpdateMs, way: .restored) == .own
     }
 
-    static func standsAtItsEnd(position: Double, duration: Double, markedDuration: Double?) -> Bool { false }
+    /// Whether the last stand the server took from this device says more
+    /// than the server's entry at hand. Without a date the entry says
+    /// nothing. A newer entry is another device's. Behind the entry the sent
+    /// stand counts only against a kept detail, which can be from before it:
+    /// an answer given now already knows what it took, so there only a clock
+    /// that runs ahead makes the sent stand look newer.
+    private static func sentStandCounts(_ sent: DeviceStand, serverTime: Double, serverUpdateMs: Double,
+                                        detailIsKept: Bool) -> Bool {
+        // The very beginning counts only against a dated kept detail: a jump
+        // there that was sent. Without a date it is no stand.
+        guard sent.position > 0 || (detailIsKept && serverUpdateMs > 0) else { return false }
+        if serverUpdateMs <= 0 { return true }
+        return sent.atMs > serverUpdateMs && (detailIsKept || sent.position > serverTime)
+    }
+
+    /// Whether the server's entry is the last stand this device sent, and the
+    /// device's stand of `standMs` is not older than that one: then nobody
+    /// else wrote, whatever moment the server gave the entry. A finished
+    /// mark another device set at the same place is a word of its own
+    /// (`markedElsewhere`).
+    static func entryIsOurs(serverTime: Double, sent: DeviceStand?, standMs: Double, markedElsewhere: Bool) -> Bool {
+        guard let sent, !markedElsewhere else { return false }
+        return abs(serverTime - sent.position) <= 1 && standMs >= sent.atMs
+    }
+
+    /// Whether the entry's finished mark came from elsewhere: this device's
+    /// last sent stand did not lie at the end.
+    static func markedElsewhere(finished: Bool, sent: DeviceStand?, duration: Double) -> Bool {
+        finished && !(sent.map { ProgressMark.reachedEnd(position: $0.position, duration: duration) } ?? false)
+    }
+
+    /// Whose place goes on when this device listened without an answer and
+    /// the server's entry is not its own.
+    enum ApartWinner: Equatable, Sendable { case own, server }
+
+    /// How the device's stand meets the server's entry.
+    enum ApartWay: CaseIterable, Equatable, Sendable {
+        /// Heard on while the start had no answer, or waiting in the queue.
+        case heardOn
+        /// Kept on the device before the app ended.
+        case restored
+    }
+
+    /// The one decision for a device that listened apart: the place further
+    /// ahead goes on, and `youngerButBehind` says what a later one behind it
+    /// does. Asked by every way a stand of it meets the server's entry: the
+    /// player's reconcile, the queue, and a start at a kept stand
+    /// (`startStand`, `openStart`).
+    static func listenedApart(ownTime: Double, ownMs: Double, serverTime: Double, serverUpdateMs: Double,
+                              way: ApartWay, tolerance: Double = 5) -> ApartWinner {
+        guard serverTime > ownTime + tolerance else { return .own }
+        return ownMs >= serverUpdateMs ? youngerButBehind(way) : .server
+    }
+
+    /// Heard later here, and still behind the other device's place. While
+    /// the app stays open that place goes on; a kept stand can be a jump
+    /// back made on purpose, and begins the title.
+    static func youngerButBehind(_ way: ApartWay) -> ApartWinner {
+        switch way {
+        case .heardOn: .server
+        case .restored: .own
+        }
+    }
+
+    /// Whether a loaded title stands at its true end, so a play starts it
+    /// over. The end is the longest length known: a feed often names too
+    /// short a one, and a stand carries the length it was heard against. A
+    /// place past both is no end. A mark set without a length is one.
+    static func standsAtItsEnd(position: Double, duration: Double, markedDuration: Double?) -> Bool {
+        if position >= ProgressMark.playedSentinel { return true }
+        let length = max(duration, markedDuration ?? 0)
+        return position > 0 && position <= length + ProgressMark.trueEndTolerance
+            && ProgressMark.reachedEnd(position: position, duration: length)
+    }
 
     /// The stomp window. In a FRESH session `lastSyncedTime` is 0,
     /// so the suspicious-drop guard has no reference: if the start found no

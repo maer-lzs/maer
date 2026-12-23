@@ -25,9 +25,9 @@ nonisolated enum DeviceLinkCodeStore {
         return stored
     }
 
-    /// Forget the code: once the own block sealed with the feed key stands,
-    /// and on the path that disconnects the service on purpose. The
-    /// credentials themselves are not touched.
+    /// Forget the code: once the own block sealed with the feed key stands.
+    /// Signing out of the service leaves it, and the credentials themselves
+    /// are not touched.
     static func forget() {
         KeychainStore.delete(forKey: keychainKey)
         Logger.library.notice("feed auth key: device code forgotten")

@@ -26,9 +26,9 @@ enum GPodderError: Error, LocalizedError, ReportedStatus {
         // The status stands behind the sentence (`ErrorSentence.with`).
         case .status: return String(localized: "The server responded with an error.")
         case .signIn: return String(localized: "The gpodder server rejected the login.")
-        // Fix 01.08: a 2xx with an unreadable body (captive portal, proxy
-        // login page) must surface as an ERROR. It silently became "0
-        // subscriptions" before and armed the mass-delete guard.
+        // A 2xx with an unreadable body (captive portal, proxy login page)
+        // is an error, never "0 subscriptions", which would arm the
+        // mass-delete guard.
         case .badPayload: return String(localized: "The server response could not be read.")
         }
     }
@@ -63,8 +63,6 @@ struct GPodderConfig {
 }
 
 final class GPodderClient {
-    static func forgetCookies(of server: URL, store: HTTPCookieStorage? = nil) {}
-
     let config: GPodderConfig
 
     init(config: GPodderConfig) {
@@ -87,10 +85,13 @@ final class GPodderClient {
         _ = try await send(req)
     }
 
-    /// The registered devices (cheap probe for the sync history).
-    func devices() async throws -> [[String: Any]] {
-        let data = try await send(try request("api/2/devices/\(Self.segment(config.username)).json", method: "GET"))
-        return try Self.logged(data, label: "devices") { try Self.parseDevices($0) }
+    /// Removes the cookies the server's own host set: its login cookie
+    /// would answer for the account that was left. Its name differs from
+    /// server to server, and whatever else the host set, on any port, it
+    /// sets again. A cookie that names its domain carries a dot before it.
+    static func forgetCookies(of server: URL, store: HTTPCookieStorage? = HTTP.cookieStore(.cookies)) {
+        guard let store, let host = server.host?.lowercased() else { return }
+        for cookie in store.cookies ?? [] where cookie.domain.lowercased().trimmingPrefix(".") == host { store.deleteCookie(cookie) }
     }
 
     /// Login via Basic auth → session cookie. Throws on wrong credentials.
@@ -101,8 +102,8 @@ final class GPodderClient {
 
     /// Full current subscription list of this device (URLs). An unreadable
     /// 2xx body THROWS (`badPayload`). "connection went weird" must never
-    /// read as "the user has no subscriptions" (Fix 01.08; the mass-delete
-    /// guard stays as the second line for the REAL empty list).
+    /// read as "the user has no subscriptions" (the mass-delete guard stays
+    /// as the second line for the REAL empty list).
     func subscriptions() async throws -> [String] {
         let data = try await send(request(subsPath, method: "GET"))
         return try Self.logged(data, label: "subscriptions") { try Self.parseSubscriptions($0) }
@@ -178,7 +179,7 @@ final class GPodderClient {
         // that leaves open whether they landed.
         let data = try await send(request("api/2/episodes/\(Self.segment(config.username)).json",
                                           method: "POST", body: body), repeatable: false)
-        // try?-with-reason (audit 01.08): the POST itself SUCCEEDED. Throwing
+        // bearable, because the POST itself SUCCEEDED. Throwing
         // on a broken timestamp body would falsely fail the upload. Marker 0
         // only widens the next fetch window (idempotent), it deletes nothing.
         return (try? JSONDecoder().decode(TimestampResp.self, from: data))?.timestamp ?? 0
@@ -329,7 +330,7 @@ final class GPodderClient {
         return comp.url
     }
 
-    // MARK: - Payload parsing (pure, tested. Fix 01.08)
+    // MARK: - Payload parsing (pure)
 
     /// The subscriptions body: a string array (plain form) or the change
     /// format. ANYTHING else. Captive-portal HTML, a proxy login page, an
@@ -341,22 +342,26 @@ final class GPodderClient {
         throw GPodderError.badPayload
     }
 
-    /// The devices body: a JSON array of objects; anything else throws.
-    nonisolated static func parseDevices(_ data: Data) throws -> [[String: Any]] {
-        guard let arr = try? JSONSerialization.jsonObject(with: data) as? [[String: Any]] else {
-            throw GPodderError.badPayload
-        }
-        return arr
-    }
-
-    /// Wraps a parse with the diagnosis log (first ~120 bytes of the body) so
-    /// a captive portal is identifiable from the device log.
+    /// Wraps a parse with the line of a body that does not read: its size
+    /// and its form, so a captive portal is told apart in the device log.
     private nonisolated static func logged<T>(_ data: Data, label: String, _ parse: (Data) throws -> T) throws -> T {
         do { return try parse(data) }
         catch {
-            let head = String(decoding: data.prefix(120), as: UTF8.self)
-            Logger.gpodder.error("gpodder \(label, privacy: .public): unreadable 2xx body (\(data.count) bytes): \(head, privacy: .public)")
+            Logger.gpodder.error("gpodder \(label, privacy: .public): unreadable 2xx body (\(data.count) bytes) form=\(form(of: data), privacy: .public)")
             throw error
+        }
+    }
+
+    /// What a body looks like by its first sign, never a word of it: a list
+    /// in another form holds feed addresses, and an address may carry the
+    /// access of a private feed.
+    nonisolated static func form(of data: Data) -> String {
+        guard let first = data.first(where: { $0 > UInt8(ascii: " ") }) else { return "empty" }
+        return switch first {
+        case UInt8(ascii: "<"): "markup"
+        case UInt8(ascii: "["): "list"
+        case UInt8(ascii: "{"): "object"
+        default: "other"
         }
     }
 

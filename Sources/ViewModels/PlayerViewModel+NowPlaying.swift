@@ -107,6 +107,9 @@ extension PlayerViewModel {
     // MARK: - Lockscreen / Now Playing
 
     func setupRemoteCommandCenter() {
+        // A title that was left takes neither the keys nor the lock screen
+        // from the one that plays now.
+        guard !isStopped else { return }
         let commandCenter = MPRemoteCommandCenter.shared()
         commandCenter.playCommand.removeTarget(nil)
         commandCenter.pauseCommand.removeTarget(nil)
@@ -240,6 +243,7 @@ extension PlayerViewModel {
     }
 
     func updateNowPlayingInfo() {
+        guard !isStopped else { return }
         // Live streams have nothing to skip into. Lock-screen/headset
         // skip gestures are DISABLED for radio (re-enabled on the next
         // regular item; this runs on every item switch). Position/rate
@@ -343,12 +347,14 @@ extension PlayerViewModel {
         let key = loadedArtworkKey
         Task { [weak self] in
             guard let self else { return }
-            if let kept = await self.keptLibriVoxImage(id), self.item?.id == id, self.loadedArtworkKey == key {
+            if let kept = await self.keptLibriVoxImage(id), !self.isStopped, self.item?.id == id,
+               self.loadedArtworkKey == key {
                 self.artworkImage = kept
+                self.artworkImageKey = key
                 self.updateNowPlayingInfo()
             }
             let cover = await self.libriVoxCover(id)
-            guard self.item?.id == id else { return }
+            guard !self.isStopped, self.item?.id == id else { return }
             self.loadArtwork(coverURL: cover)
         }
     }
@@ -396,7 +402,7 @@ extension PlayerViewModel {
                 let favicon = await RadioArtwork.gatedImage(for: coverURL, stationID: stationID)
                 let image = favicon ?? RadioArtwork.placeholderImage(stationID: stationID, name: name)
                 await MainActor.run {
-                    guard let self, self.isLiveStream else { return }
+                    guard let self, !self.isStopped, self.isLiveStream else { return }
                     self.artworkImage = image
                     self.stationArtwork = image
                     self.stationArtworkItemId = stationID
@@ -408,25 +414,35 @@ extension PlayerViewModel {
             }
             return
         }
-        guard let coverURL else { return }
         let key = loadedArtworkKey
         let loads = loadsCover
+        // A song's cover that does not load gives way to the entry's.
+        let entryCover = item.flatMap { provider.largeCoverURL(forItemId: $0.id) }
+        let addresses = [coverURL, entryCover == coverURL ? nil : entryCover].compactMap { $0 }
         Task { [weak self] in
-            guard let image = await loads(coverURL) else { return }
-            await MainActor.run {
-                // A cover that arrives after the next song asked for its own
-                // stays off the lock screen.
-                guard self?.loadedArtworkKey == key else { return }
-                self?.artworkImage = image
-                self?.updateNowPlayingInfo()
-                // Write the RELIABLY-loaded cover to the shared app-group
-                // file the home widget reads, then refresh it. The old path wrote
-                // only from ImageCache.thumbnail, which is typically still empty
-                // right after an item change (auto-continue). So the widget
-                // showed the new title next to the stale cover. Loading here
-                // already retries, so this is dependable.
-                self?.refreshSharedCover(from: image)
+            var image: UIImage?
+            for address in addresses where image == nil { image = await loads(address) }
+            // A cover that arrives after the next song asked for its own, or
+            // after the title was left, stays off the lock screen.
+            guard let self, !self.isStopped, self.loadedArtworkKey == key else { return }
+            guard let image else {
+                if !addresses.isEmpty {
+                    Logger.player.notice("COVER of the lock screen did not load addresses=\(addresses.count)")
+                }
+                // The cover of the song before does not stand under this one.
+                if self.artworkImage != nil, self.artworkImageKey != key {
+                    self.artworkImage = nil
+                    self.updateNowPlayingInfo()
+                }
+                return
             }
+            self.artworkImage = image
+            self.artworkImageKey = key
+            self.updateNowPlayingInfo()
+            // The shared file of the home widget takes the picture loaded
+            // here: this load tries twice, while the thumbnail cache is
+            // mostly still empty right after a change of title.
+            self.refreshSharedCover(from: image)
         }
     }
 
@@ -451,7 +467,7 @@ extension PlayerViewModel {
         Task { [weak self] in
             let image = await RadioArtworkService.shared.artwork(artist: artist, title: title)
             await MainActor.run {
-                guard let self, let image,
+                guard let self, let image, !self.isStopped,
                       self.item?.id == itemID, self.icyStreamTitle == songToken else { return }
                 self.icySongArtwork = image           // in-app player cover
                 self.artworkImage = image             // lock screen cover

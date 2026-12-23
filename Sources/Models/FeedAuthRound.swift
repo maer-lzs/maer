@@ -59,16 +59,24 @@ nonisolated enum FeedAuthRound {
     ///     device's code belongs here, so it must carry the failures too;
     ///     passing only the successes would make a wrong code look like an
     ///     empty account.
+    ///   - removed: the sign-ins the person removed on this device, with the
+    ///     moment. A removal does not travel, but it holds here: what the
+    ///     others wrote before it neither comes back nor goes up from here;
+    ///     a sign-in entered after it arrives like any other.
     ///   - listed: whether the other devices' blocks were listed at least
     ///     once in this session. Before that, `theirs` and `openings` say
     ///     nothing, and nothing goes up.
     static func plan(mine: [String: FeedAuthBlock.Entry],
                      theirs: [[String: FeedAuthBlock.Entry]],
                      openings: [FeedAuthBlock.Opening],
+                     removed: [String: Double] = [:],
                      listed: Bool) -> Plan {
         let block = FeedAuthStanding.block(fromForeign: openings)
         var incoming: [String: FeedAuthBlock.Entry] = [:]
-        for side in theirs { incoming = FeedAuthMerge.union(local: incoming, remote: side) }
+        for side in theirs {
+            let standing = side.filter { feedKey, entry in removed[feedKey].map { entry.at > $0 } ?? true }
+            incoming = FeedAuthMerge.union(local: incoming, remote: standing)
+        }
         let merged = FeedAuthMerge.union(local: mine, remote: incoming)
         let apply = FeedAuthMerge.differs(merged, from: mine) ? merged : nil
         // Holding back is about the OWN block only. Whatever arrived and
@@ -115,8 +123,7 @@ nonisolated enum FeedAuthRound {
         apply.contains { mine[$0.key]?.credentials != $0.value.credentials }
     }
 
-    // MARK: - The feed key (S3)
-
+    // MARK: - The feed key
     /// Whether another device's block counts toward "does this device's key
     /// belong here". A device with the feed key writes only feed-sealed
     /// blocks, which every device of the account opens, so a CODE-sealed

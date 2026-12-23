@@ -17,6 +17,10 @@ struct BookmarksSheet: View {
     /// True when the list comes from the offline cache (+ pending ops)
     /// instead of a fresh server response.
     @State private var isOfflineView = false
+    /// Whether the last read was answered, and whether an earlier answer is
+    /// kept here: without both, an empty list is no news about the book.
+    @State private var answered = true
+    @State private var kept = true
     @State private var showTitleAlert = false
     @State private var newTitle = ""
     /// Captured when the alert opens. Playback may continue meanwhile.
@@ -47,7 +51,10 @@ struct BookmarksSheet: View {
                     if isLoading {
                         ProgressView().frame(maxWidth: .infinity)
                     } else if bookmarks.isEmpty {
-                        Text("No bookmarks yet.").foregroundStyle(.secondary)
+                        switch BookmarkSheetState.empty(answered: answered, kept: kept) {
+                        case .none: Text("No bookmarks yet.").foregroundStyle(.secondary)
+                        case .unknown: LoadFailedView(form: .row) { Task { await reload() } }
+                        }
                     } else {
                         ForEach(bookmarks) { bookmark in
                             Button {
@@ -115,11 +122,14 @@ struct BookmarksSheet: View {
             let fresh = try await viewModel.provider.fetchBookmarks(itemId: itemId)
             BookmarkQueue.shared.cache(fresh, forItemId: itemId)
             isOfflineView = false
+            answered = true
         } catch {
+            answered = false
             // Offline only without an answer: a server that answered with an
             // error is reachable, and its refusal is no lost connection.
             isOfflineView = BookmarkSheetState.offline(status: (error as? ReportedStatus)?.reportedStatus)
         }
+        kept = BookmarkQueue.shared.holdsList(forItemId: itemId)
         // Effective view = last known server list + still-pending ops.
         bookmarks = BookmarkQueue.shared.effectiveBookmarks(forItemId: itemId)
         isLoading = false
@@ -143,7 +153,9 @@ struct BookmarksSheet: View {
     private func delete(_ toDelete: [ABSBookmark]) async {
         guard let itemId = viewModel.item?.id else { return }
         let queue = BookmarkQueue.shared
+        // Each delete waits for its answer; another account may sign in then.
         for bookmark in toDelete {
+            guard !viewModel.isOfAnotherAccount else { break }
             // A bookmark the server refused lives on this device only: it
             // goes here, and the server, which never held it, is not asked.
             if queue.forgetRefused(itemId: itemId, time: bookmark.time) { continue }

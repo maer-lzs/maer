@@ -18,7 +18,7 @@ import OSLog
 @MainActor
 final class JellyfinClient {
     nonisolated let serverURL: String
-    private let username: String
+    let username: String
     /// nil without a stored password (a sign-in by Quick Connect).
     private var password: Secret?
     /// The stored password could not be read: nil above is unknown, not none.
@@ -684,8 +684,10 @@ final class JellyfinClient {
         return result.items ?? []
     }
 
-    /// Albums of ONE genre (Genres filter on the items query).
-    func albumsByGenre(genre: String, startIndex: Int = 0, limit: Int = 100) async throws -> [JFItem] {
+    /// Albums of ONE genre (Genres filter on the items query), with how
+    /// many came (`JFItemsResult.itemsDropped`).
+    func albumsByGenre(genre: String, startIndex: Int = 0, limit: Int = 100) async throws
+        -> (items: [JFItem], received: Int) {
         let (_, uid) = try await ensureAuth()
         let result = try await get("Users/\(uid)/Items", [
             "IncludeItemTypes": "MusicAlbum", "Recursive": "true",
@@ -693,18 +695,20 @@ final class JellyfinClient {
             "StartIndex": String(startIndex), "Limit": String(limit),
             "Fields": "DateCreated,Genres",
         ], as: JFItemsResult.self)
-        return result.items ?? []
+        let items = result.items ?? []
+        return (items, items.count + result.itemsDropped)
     }
 
-    /// Songs of ONE genre, paged.
-    func songsByGenre(genre: String, startIndex: Int, limit: Int) async throws -> [JFItem] {
+    /// Songs of ONE genre, paged, with how many came.
+    func songsByGenre(genre: String, startIndex: Int, limit: Int) async throws -> (items: [JFItem], received: Int) {
         let (_, uid) = try await ensureAuth()
         let result = try await get("Users/\(uid)/Items", [
             "IncludeItemTypes": "Audio", "Recursive": "true",
             "Genres": genre, "SortBy": "SortName", "SortOrder": "Ascending",
             "StartIndex": String(startIndex), "Limit": String(limit),
         ], as: JFItemsResult.self)
-        return result.items ?? []
+        let items = result.items ?? []
+        return (items, items.count + result.itemsDropped)
     }
 
     func randomSongs(limit: Int) async throws -> [JFItem] {

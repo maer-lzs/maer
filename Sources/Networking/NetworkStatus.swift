@@ -46,6 +46,8 @@ enum NetworkStatus {
     static func isOfflineError(_ error: Error) -> Bool {
         // A renewal without an answer is a server not reached.
         if case APIError.accessNotRenewed = error { return true }
+        // The Subsonic client says a server not reached in its own word.
+        if case SubsonicClient.SubsonicError.network = error { return true }
         return NetworkReach.isOffline(error as NSError)
     }
 }

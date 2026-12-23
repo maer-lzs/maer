@@ -11,7 +11,11 @@ import Foundation
 /// mechanism.
 @MainActor
 final class LocalProvider: AudioProvider {
-    static let shared = LocalProvider()
+    static let shared: LocalProvider = {
+        let provider = LocalProvider()
+        Task { @MainActor in await provider.library.settleAll(defaults: provider.stands) }
+        return provider
+    }()
     private let library: LocalLibrary
     /// Where the stands of the titles are read.
     private let stands: UserDefaults
@@ -44,6 +48,9 @@ final class LocalProvider: AudioProvider {
     }
 
     func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
+        // A book imported without the lengths of its files gets them, and
+        // its stand moves with them, before anything plays it.
+        await library.settle(id: itemId, defaults: stands)
         guard let detail = library.itemDetail(id: itemId) else {
             throw ItemNotHere.fileGone
         }

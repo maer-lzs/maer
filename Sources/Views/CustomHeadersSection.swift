@@ -10,13 +10,17 @@ import SwiftUI
 /// server sheet: one row per header with its name and its value (always
 /// hidden), "Add Header", swipe to delete. The rows are kept for the address
 /// in the sheet's field when a row is committed, deleted, or the sheet
-/// closes; a changed address takes the headers with it
-/// (`ServerHeaders.move`), unless it names a server with headers of its
-/// own, whose headers the section then shows. A row the rule refuses says
-/// why and is not kept.
+/// closes (`CustomHeadersDraft`). The headers a server has stay with it
+/// while an address is typed; they move (`ServerHeaders.move`) once the
+/// sheet's server is saved under another address, unless that names a
+/// server with headers of its own, whose headers the section then shows. A
+/// row the rule refuses says why and is not kept.
 struct CustomHeadersSection: View {
     /// The sheet's address field, as typed.
     let address: String
+    /// The address this sheet's server is saved under now; empty while none
+    /// is set up.
+    let saved: () -> String
     var idPrefix: String
 
     struct Row: Identifiable, Equatable {
@@ -25,29 +29,23 @@ struct CustomHeadersSection: View {
         var value = ""
     }
 
-    @State private var rows: [Row] = []
-    /// The address the rows were read for or last kept under.
-    @State private var keptFor: URL?
-    /// The keychain could not be read: nothing is shown and nothing kept.
-    @State private var unreadable = false
-    /// The last keeping did not land: the rows shown are not saved.
-    @State private var notKept = false
+    @State private var draft = CustomHeadersDraft()
 
     var body: some View {
         Section {
-            if unreadable {
+            if draft.unreadable {
                 Text("The headers can be read once this device is unlocked.")
                     .font(.footnote)
                     .foregroundStyle(.secondary)
             }
-            if notKept {
+            if draft.notKept {
                 Text("The headers could not be saved. They are saved again when you change them or close this page.")
                     .font(.footnote)
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
                     .accessibilityIdentifier("\(idPrefix)-headers-not-kept")
             }
-            ForEach($rows) { $row in
+            ForEach($draft.rows) { $row in
                 VStack(alignment: .leading, spacing: 4) {
                     // Wraps instead of cutting a long name at large text sizes.
                     TextField("Header Name", text: $row.name, axis: .vertical)
@@ -68,30 +66,32 @@ struct CustomHeadersSection: View {
                 }
             }
             .onDelete { offsets in
-                rows.remove(atOffsets: offsets)
+                draft.rows.remove(atOffsets: offsets)
                 keep()
             }
-            if !unreadable {
+            if !draft.unreadable {
                 Button {
-                    rows.append(Row())
+                    draft.rows.append(Row())
                 } label: {
                     Label("Add Header", systemImage: "plus")
                 }
                 .accessibilityIdentifier("\(idPrefix)-header-add")
             }
         } header: {
+            // On the header, one view: on the section they would run once for
+            // each of its rows.
             Text("Custom Headers")
+                .onAppear { draft.open(typed: address, saved: saved()) }
+                .onChange(of: ServerHeaderRule.base(typed: address)) { _, _ in draft.addressTyped(address) }
         } footer: {
             Text("Headers a guard in front of the server asks for, such as Cloudflare Access. They go only to this server.")
         }
-        .onAppear { read() }
-        .onChange(of: ServerHeaderRule.base(typed: address)) { _, _ in
-            // A typed address that names another server shows its headers;
-            // the rows of the one before stay until they are kept or moved.
-            if rows.allSatisfy({ $0.name.isEmpty && $0.value.isEmpty }) { read() }
-        }
+        // On every row on purpose: when the sheet closes, only the rows on
+        // the screen hear it, whichever they are. Kept again, nothing changes.
         .onDisappear { keep() }
     }
+
+    private func keep() { draft.keep(typed: address, saved: saved()) }
 
     /// The sentence under a row the rule refuses; none while the row is
     /// still empty in one of its fields.
@@ -105,69 +105,154 @@ struct CustomHeadersSection: View {
         case nil: return nil
         }
     }
-
-    private func read() {
-        guard let base = ServerHeaderRule.base(typed: address) else { return }
-        keptFor = base
-        // Unreadable is not empty: rows shown empty would be kept as none
-        // and remove the server's headers.
-        guard let stored = ServerHeaders.stored(for: base) else {
-            unreadable = true
-            return
-        }
-        unreadable = false
-        rows = stored.map { Row(name: $0.name, value: $0.value) }
-    }
-
-    /// Keeps the complete rows the rule takes under the sheet's address,
-    /// after moving what was kept under an address typed before. An address
-    /// that names a server with headers of its own takes nothing: the rows
-    /// become that server's, and its headers stay as they are. A keeping
-    /// the keychain does not take says so under the rows and leaves the
-    /// address they were kept for, so the next keeping moves them again.
-    private func keep() {
-        guard !unreadable, let base = ServerHeaderRule.base(typed: address) else { return }
-        if let before = keptFor {
-            switch ServerHeaders.move(from: before, to: base) {
-            case .targetHasOwn:
-                read()
-                return
-            case .notTaken:
-                notKept = true
-                return
-            case .moved, .nothingToMove:
-                break
-            }
-        }
-        let headers = rows.map { ServerHeaderRule.cleaned(name: $0.name, value: $0.value) }
-            .filter { !$0.name.isEmpty && !$0.value.isEmpty && ServerHeaderRule.refusal(of: $0) == nil }
-        guard ServerHeaders.set(headers, for: base) else {
-            notKept = true
-            keptFor = keptFor ?? base
-            return
-        }
-        notKept = false
-        keptFor = base
-    }
 }
 
-/// Seam: the section's logic as it stands, as a value.
+/// The rows of one sheet and the server each belongs to.
+///
+/// Typing an address only reads: the rows show what the typed server has.
+/// Rows the person entered are kept for the address in the field. The
+/// headers a server already had leave it only when that server is saved
+/// under another address, never for an address on the way there or for one
+/// nobody signed in to.
 struct CustomHeadersDraft {
     typealias Row = CustomHeadersSection.Row
+
     var rows: [Row] = []
+    /// The keychain could not be read: nothing is shown and nothing kept.
     private(set) var unreadable = false
+    /// The last keeping did not land: the rows shown are not saved.
     private(set) var notKept = false
-    private var keptFor: URL?
 
-    mutating func open(typed address: String, saved: String) { read(address) }
+    /// The server the sheet is set up with; its headers follow its address.
+    private var savedFor: URL?
+    /// The server the rows were read for or last kept under, and what it had.
+    private var shownFor: URL?
+    private var shown: [ServerHeaderRule.Header] = []
+    /// A server not set up, without headers before, that this sheet laid the
+    /// person's rows down for: a corrected address takes them along.
+    private var laidFor: URL?
+    private var opened = false
 
-    mutating func addressTyped(_ address: String) {
-        if rows.allSatisfy({ $0.name.isEmpty && $0.value.isEmpty }) { read(address) }
+    /// The section appears: with the sheet, and again whenever it scrolls
+    /// back or a page above it closes. Only the first time reads the rows
+    /// anew. Later, what the person entered stays, and so does the server
+    /// whose headers are still to move; rows nobody changed show what their
+    /// server has by now.
+    mutating func open(typed address: String, saved: String) {
+        savedFor = savedFor ?? ServerHeaderRule.base(typed: saved)
+        guard opened else {
+            opened = true
+            guard let base = ServerHeaderRule.base(typed: address) else { return }
+            return read(base)
+        }
+        if !unreadable, let shownFor, rows.map(Self.header) == shown,
+           let now = ServerHeaders.stored(for: shownFor), now != shown {
+            show(now, of: shownFor)
+        }
+        addressTyped(address)
     }
 
-    private mutating func read(_ address: String) {
+    /// The field names another address: its server's headers show, unless
+    /// the person has entered rows, which stay. An address without headers
+    /// shows those that would move to it, never those of an address that
+    /// was only passed on the way.
+    mutating func addressTyped(_ address: String) {
+        guard !touched, let base = ServerHeaderRule.base(typed: address), unreadable || !Self.same(base, shownFor) else { return }
+        guard let stored = ServerHeaders.stored(for: base) else {
+            unreadable = true
+            return
+        }
+        unreadable = false
+        if !stored.isEmpty { return show(stored, of: base) }
+        if let laidFor, Self.same(laidFor, shownFor) { return }
+        if let savedFor, let own = ServerHeaders.stored(for: savedFor), !own.isEmpty { return show(own, of: savedFor) }
+        show([], of: base)
+    }
+
+    /// Keeps the complete rows the rule takes under the sheet's address. An
+    /// address that names a server with headers of its own takes nothing:
+    /// the rows become that server's, and its headers stay as they are. A
+    /// keeping the keychain does not take says so under the rows, and the
+    /// next one tries it again.
+    mutating func keep(typed address: String, saved: String) {
+        guard !unreadable else { return }
+        if let now = ServerHeaderRule.base(typed: saved) {
+            // Set up now: what was laid for it is its own.
+            if Self.same(now, laidFor) { laidFor = nil }
+            guard follow(from: savedFor, to: now) else { return }
+            savedFor = now
+        }
         guard let base = ServerHeaderRule.base(typed: address) else { return }
-        keptFor = base
+        if let laid = laidFor, Self.same(laid, shownFor), !Self.same(laid, base) {
+            guard follow(from: laid, to: base) else { return }
+            laidFor = Self.same(shownFor, base) ? base : nil
+        }
+        guard touched else {
+            notKept = false
+            return
+        }
+        let entered = headers
+        // Only a row still open (half filled, refused) differs.
+        guard entered != shown else { return }
+        guard Self.same(base, shownFor) else { return keepElsewhere(entered, for: base) }
+        lay(entered, for: base)
+    }
+
+    /// Rows changed while the field names another server than the one they
+    /// were read for: that server keeps what it had, and the typed one gets
+    /// what the person entered. Rows only taken away leave their server.
+    private mutating func keepElsewhere(_ entered: [ServerHeaderRule.Header], for base: URL) {
+        let new = entered.filter { !shown.contains($0) }
+        if new.isEmpty {
+            // A row being changed is no removal.
+            guard let shownFor, rows.allSatisfy({ shown.contains(Self.header($0)) || Self.isEmpty($0) }) else { return }
+            lay(entered, for: shownFor)
+            return
+        }
+        guard let target = ServerHeaders.stored(for: base) else {
+            notKept = true
+            return
+        }
+        guard target.isEmpty else { return read(base) }
+        guard lay(new, for: base) else { return }
+        rows = new.map { Row(name: $0.name, value: $0.value) }
+    }
+
+    @discardableResult
+    private mutating func lay(_ headers: [ServerHeaderRule.Header], for base: URL) -> Bool {
+        guard ServerHeaders.set(headers, for: base) else {
+            notKept = true
+            return false
+        }
+        notKept = false
+        if !Self.same(base, savedFor), shownFor == nil || shown.isEmpty || !Self.same(base, shownFor) { laidFor = base }
+        shownFor = base
+        shown = headers
+        return true
+    }
+
+    /// Moves the headers of `before` to `base`; false when the keeping ends
+    /// here, because the keychain did not take it or the rows are now those
+    /// of a server with headers of its own.
+    private mutating func follow(from before: URL?, to base: URL) -> Bool {
+        guard let before, !Self.same(before, base) else { return true }
+        switch ServerHeaders.move(from: before, to: base) {
+        case .targetHasOwn:
+            if Self.same(before, laidFor) { laidFor = nil } else { savedFor = base }
+            // Rows entered for the target are its own already.
+            if Self.same(shownFor, base) { return true }
+            read(base)
+            return false
+        case .notTaken:
+            notKept = true
+            return false
+        case .moved, .nothingToMove:
+            if Self.same(shownFor, before) { shownFor = base }
+            return true
+        }
+    }
+
+    private mutating func read(_ base: URL) {
         // Unreadable is not empty: rows shown empty would be kept as none
         // and remove the server's headers.
         guard let stored = ServerHeaders.stored(for: base) else {
@@ -175,37 +260,32 @@ struct CustomHeadersDraft {
             return
         }
         unreadable = false
-        rows = stored.map { Row(name: $0.name, value: $0.value) }
+        show(stored, of: base)
     }
 
-    /// Keeps the complete rows the rule takes under the sheet's address,
-    /// after moving what was kept under an address typed before. An address
-    /// that names a server with headers of its own takes nothing: the rows
-    /// become that server's, and its headers stay as they are. A keeping
-    /// the keychain does not take says so under the rows and leaves the
-    /// address they were kept for, so the next keeping moves them again.
-    mutating func keep(typed address: String, saved: String) {
-        guard !unreadable, let base = ServerHeaderRule.base(typed: address) else { return }
-        if let before = keptFor {
-            switch ServerHeaders.move(from: before, to: base) {
-            case .targetHasOwn:
-                read(address)
-                return
-            case .notTaken:
-                notKept = true
-                return
-            case .moved, .nothingToMove:
-                break
-            }
-        }
-        let headers = rows.map { ServerHeaderRule.cleaned(name: $0.name, value: $0.value) }
+    private mutating func show(_ headers: [ServerHeaderRule.Header], of base: URL) {
+        shownFor = base
+        shown = headers
+        rows = headers.map { Row(name: $0.name, value: $0.value) }
+    }
+
+    /// Whether the rows differ from what their server has.
+    private var touched: Bool { rows.filter { !Self.isEmpty($0) }.map(Self.header) != shown }
+
+    /// The complete rows the rule takes.
+    private var headers: [ServerHeaderRule.Header] {
+        rows.map(Self.header)
             .filter { !$0.name.isEmpty && !$0.value.isEmpty && ServerHeaderRule.refusal(of: $0) == nil }
-        guard ServerHeaders.set(headers, for: base) else {
-            notKept = true
-            keptFor = keptFor ?? base
-            return
-        }
-        notKept = false
-        keptFor = base
+    }
+
+    private static func header(_ row: Row) -> ServerHeaderRule.Header {
+        ServerHeaderRule.cleaned(name: row.name, value: row.value)
+    }
+
+    private static func isEmpty(_ row: Row) -> Bool { row.name.isEmpty && row.value.isEmpty }
+
+    private static func same(_ a: URL?, _ b: URL?) -> Bool {
+        guard let a, let b else { return false }
+        return ServerHeaders.address(a) == ServerHeaders.address(b)
     }
 }

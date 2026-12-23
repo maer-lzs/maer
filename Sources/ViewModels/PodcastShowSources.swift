@@ -56,6 +56,17 @@ enum PodcastShowSources {
         await abs.refreshIfStale()
     }
 
+    /// The feed address of the show a tapped message is about; nil opens the
+    /// latest episodes. Asked among everything we own: a source switched off
+    /// since the message still opens its show. A server that does not answer
+    /// holds the tap three seconds at most.
+    static func feedURL(tapped target: NewEpisodeDigest.Target) async -> String? {
+        await NewEpisodeDigest.feedURL(of: target, feeds: { ownedShows().map(\.feedURL) }, readsServer: {
+            guard !absShowsRead() else { return }
+            await WaitLimit.wait(for: Task { await readAbsShows() }, atMost: .seconds(3))
+        })
+    }
+
     /// The one grip on the Audiobookshelf podcasts in this file.
     private static var abs: ABSPodcastProvider { ABSPodcastProvider.shared }
 

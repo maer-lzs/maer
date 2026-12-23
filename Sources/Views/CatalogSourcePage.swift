@@ -329,7 +329,7 @@ struct CatalogSourcePage: View {
                                         shelvesLoaded: shelvesLoaded) else { return }
         let split = overviewRows
         let count = CatalogPageOverlap.count(rows: split.rows.map { $0.map(\.id) })
-        Logger.library.notice("CATALOG page source=\(source.rawValue, privacy: .public) by=\(caller, privacy: .public) rows=\(count.rows) titles=\(count.titles) duplicates=\(count.duplicates) emptied=\(split.emptied) shorter=\(split.shorter) refilled=\(split.refilled) examples=\(count.examples.joined(separator: ","), privacy: .public)")
+        Logger.library.notice("CATALOG page source=\(source.rawValue, privacy: .public) by=\(caller, privacy: .public) rows=\(count.rows) titles=\(count.titles) duplicates=\(count.duplicates) emptied=\(split.emptied) shorter=\(split.shorter) refilled=\(split.refilled) examples=\(count.examples.map(LogId.of).joined(separator: ","), privacy: .public)")
     }
 
     /// A decade's preview row; `shown` is its share of the overview split.

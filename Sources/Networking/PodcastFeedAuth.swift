@@ -108,6 +108,8 @@ nonisolated enum PodcastFeedAuth {
             // are cleared once they are live again, `clearRest`).
             deleting(key(feedKey))
             stamp(feedKey: feedKey, at: nil, defaults: defaults)
+            // Noted, or the next round takes it back from another device.
+            noteRemoval(feedKey: feedKey, atMs: now.timeIntervalSince1970 * 1000, defaults: defaults)
             changed()
             return true
         }
@@ -118,15 +120,42 @@ nonisolated enum PodcastFeedAuth {
         // let the old secret win every merge from now on.
         guard writing(feedKey, user, password) else { return false }
         stamp(feedKey: feedKey, at: now, defaults: defaults)
+        noteRemoval(feedKey: feedKey, atMs: nil, defaults: defaults)
         changed()
         return true
     }
 
-    /// Seams: nothing is noted yet.
+    /// Takes back the sign-in of a failed add of a feed that had none. That
+    /// is no removal by the person: only a removal noted before the add
+    /// (`removedAtMs`) stands again.
     static func takeBack(feedKey: String, removedAtMs: Double?, defaults: UserDefaults = AppStorageKeys.store,
-                         deleting: (String) -> Void = { KeychainStore.delete(forKey: $0) }) {}
-    static func removals(defaults: UserDefaults = AppStorageKeys.store) -> [String: Double] { [:] }
-    static func setRemovals(_ removals: [String: Double], defaults: UserDefaults = AppStorageKeys.store) {}
+                         deleting: (String) -> Void = { KeychainStore.delete(forKey: $0) }) {
+        deleting(key(feedKey))
+        stamp(feedKey: feedKey, atMs: nil, defaults: defaults)
+        noteRemoval(feedKey: feedKey, atMs: removedAtMs, defaults: defaults)
+        changed()
+    }
+
+    /// The sign-ins the person removed on this device under the account
+    /// signed in now, by feed key (a hash) with the moment (ms), until they
+    /// are entered again.
+    static let removedKey = "feedAuthRemoved"
+
+    static func removals(defaults: UserDefaults = AppStorageKeys.store) -> [String: Double] {
+        (defaults.dictionary(forKey: removedKey) as? [String: Double]) ?? [:]
+    }
+
+    /// The removals of another account take their place with its sign-ins.
+    static func setRemovals(_ removals: [String: Double], defaults: UserDefaults = AppStorageKeys.store) {
+        defaults.set(removals.isEmpty ? nil : removals, forKey: removedKey)
+    }
+
+    private static func noteRemoval(feedKey: String, atMs: Double?, defaults: UserDefaults) {
+        var removals = removals(defaults: defaults)
+        guard removals[feedKey] != atMs else { return }
+        removals[feedKey] = atMs
+        setRemovals(removals, defaults: defaults)
+    }
 
     /// The sentence of a sign-in of this feed the keychain did not take,
     /// with the status of its last failed write.
@@ -206,6 +235,7 @@ nonisolated enum PodcastFeedAuth {
         for (feedKey, entry) in entries where mine[feedKey]?.credentials != entry.credentials {
             guard writing(feedKey, entry.credentials) else { continue }
             stamp(feedKey: feedKey, atMs: entry.at, defaults: defaults)
+            noteRemoval(feedKey: feedKey, atMs: nil, defaults: defaults)
             wrote = true
         }
         if wrote { changed() }

@@ -63,6 +63,16 @@ actor HostCourtesy {
         var asked = 0
         var held = 0
         var refused = 0
+
+        /// Takes a rest, but never shortens one the host asked for: of
+        /// requests sent together, a later answer without `Retry-After` or
+        /// a refused connection must not end the hour an earlier one named.
+        /// A rest after a refusal gives way to one the host asks for.
+        mutating func rest(until: ContinuousClock.Instant, forRefusal: Bool, now: ContinuousClock.Instant) {
+            if let restUntil, !restsForRefusal, restUntil > now, forRefusal || restUntil >= until { return }
+            restUntil = until
+            restsForRefusal = forRefusal
+        }
     }
 
     private var states: [String: State] = [:]
@@ -172,14 +182,14 @@ actor HostCourtesy {
         state.waiting = []
         for waiter in woken { waiter.resume() }
         if refused, HostCourtesyRule.restsAfterRefusal(isOwnServer: pass.ownServer) {
-            state.restUntil = time() + HostCourtesyRule.refusalRest
-            state.restsForRefusal = true
+            let now = time()
+            state.rest(until: now + HostCourtesyRule.refusalRest, forRefusal: true, now: now)
             state.refused += 1
             Logger.library.notice("COURTESY rest group=\(pass.group, privacy: .public) reason=refused seconds=\(HostCourtesyRule.refusalRest.components.seconds)")
         } else if let status, HostCourtesyRule.asksToRest(status: status) {
             let rest = HostCourtesyRule.rest(retryAfter: retryAfter, restsInARow: state.restsInARow, now: Date())
-            state.restUntil = time() + rest
-            state.restsForRefusal = false
+            let now = time()
+            state.rest(until: now + rest, forRefusal: false, now: now)
             state.restsInARow += 1
             state.refused += 1
             Logger.library.notice("COURTESY rest group=\(pass.group, privacy: .public) status=\(status) seconds=\(rest.components.seconds)")

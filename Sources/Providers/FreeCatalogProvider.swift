@@ -359,7 +359,7 @@ final class FreeCatalogProvider: AudioProvider {
             gutenbergEstimatedBy[itemId] = nil
             return true
         } catch {
-            Logger.library.notice("GUTENBERG \(itemId, privacy: .public) the real durations could not be read: \(FailureReason.of(error), privacy: .public)")
+            Logger.library.notice("GUTENBERG \(LogId.of(itemId), privacy: .public) the real durations could not be read: \(FailureReason.of(error), privacy: .public)")
             return false
         }
     }
@@ -440,7 +440,7 @@ final class FreeCatalogProvider: AudioProvider {
         // surface's own default. A defensible choice, but never a silent one:
         // it is named here, once per item, with what the source did say.
         if known == nil, ArchiveItemForm.of(collections: collections) == nil {
-            Logger.library.notice("CATALOG form unknown for \(id, privacy: .public) — collections \(collections.joined(separator: ","), privacy: .public); the surface keeps its default")
+            Logger.library.notice("CATALOG form unknown for \(LogId.of(id), privacy: .public) — collections \(collections.joined(separator: ","), privacy: .public); the surface keeps its default")
         }
     }
 
@@ -810,7 +810,7 @@ final class FreeCatalogProvider: AudioProvider {
         do {
             detail = try await (fetch ?? { try await shared.fetchAlbumDetail(albumId: $0) })(albumId)
         } catch {
-            Logger.library.error("CATALOG album position not carried yet, detail failed for \(albumId, privacy: .public): \(FailureReason.of(error), privacy: .public)")
+            Logger.library.error("CATALOG album position not carried yet, detail failed for \(LogId.of(albumId), privacy: .public): \(FailureReason.of(error), privacy: .public)")
             return
         }
         defer { markMigrated(albumId) }
@@ -824,7 +824,7 @@ final class FreeCatalogProvider: AudioProvider {
                 .map { ListeningStore.hasStand(songIdFor($0)) } ?? false)
         else { return }
         ListeningStore.store(songIdFor(carried.index), entry: carried.entry, epoch: nil)
-        Logger.library.notice("CATALOG carried album position to song index \(carried.index) of \(albumId, privacy: .public)")
+        Logger.library.notice("CATALOG carried album position to song index \(carried.index) of \(LogId.of(albumId), privacy: .public)")
     }
 
     /// Marks one release, read at the moment of marking: another release
@@ -899,7 +899,7 @@ final class FreeCatalogProvider: AudioProvider {
                     meta = try await (metadata ?? { try await ArchiveOrgClient.metadata(identifier: $0) })(identifier)
                     if let meta { noteFiles(meta, identifier: identifier) }
                 } catch {
-                    Logger.library.error("CATALOG album songs, release answer failed for \(albumId, privacy: .public): \(FailureReason.of(error), privacy: .public)")
+                    Logger.library.error("CATALOG album songs, release answer failed for \(LogId.of(albumId), privacy: .public): \(FailureReason.of(error), privacy: .public)")
                 }
             }
             if let meta, let detail = songDetail(songId: songId, identifier: identifier, meta: meta, index: index) {
@@ -928,14 +928,14 @@ final class FreeCatalogProvider: AudioProvider {
         } catch {
             guard !error.isCancellation else { return [] }
             let held = heldSongs(albumId: albumId)
-            Logger.library.error("CATALOG album songs, release answer failed for \(albumId, privacy: .public): \(FailureReason.of(error), privacy: .public), held=\(held.count)")
+            Logger.library.error("CATALOG album songs, release answer failed for \(LogId.of(albumId), privacy: .public): \(FailureReason.of(error), privacy: .public), held=\(held.count)")
             return held
         }
         let files = FreeCatalog.preferredAudioFiles(meta.files ?? [])
         let count = FreeCatalog.archiveTracks(identifier: identifier, files: files).count
         let collections = meta.metadata?.collection?.values ?? []
         guard FreeCatalog.archiveTrackCountPlausible(count, collections: collections) else {
-            Logger.library.notice("CATALOG album songs gate: \(identifier, privacy: .public) has \(count) tracks, plays as its title")
+            Logger.library.notice("CATALOG album songs gate: \(LogId.of(identifier), privacy: .public) has \(count) tracks, plays as its title")
             return []
         }
         // The answer also leaves the release's form and detail, as the
@@ -943,7 +943,7 @@ final class FreeCatalogProvider: AudioProvider {
         do {
             _ = try await releaseDetail(itemId: albumId, identifier: identifier, meta: meta)
         } catch {
-            Logger.library.notice("CATALOG album songs kept no detail for \(albumId, privacy: .public): \(FailureReason.of(error), privacy: .public)")
+            Logger.library.notice("CATALOG album songs kept no detail for \(LogId.of(albumId), privacy: .public): \(FailureReason.of(error), privacy: .public)")
         }
         let answer = await albumSongs(albumId: albumId, count: count) { _ in meta }
         if let first = answer.missing.first {
@@ -1136,7 +1136,7 @@ final class FreeCatalogProvider: AudioProvider {
         // item's own collections, so a bundle reached by deep link or from
         // a playlist is no longer dropped for being too long.
         guard FreeCatalog.archiveTrackCountPlausible(tracks.count, collections: collections) else {
-            Logger.library.notice("FREECAT gate: \(identifier, privacy: .public) dropped — \(tracks.count) tracks (collection bundle)")
+            Logger.library.notice("FREECAT gate: \(LogId.of(identifier), privacy: .public) dropped — \(tracks.count) tracks (collection bundle)")
             throw URLError(.resourceUnavailable)
         }
         let total = tracks.compactMap(\.duration).reduce(0, +)

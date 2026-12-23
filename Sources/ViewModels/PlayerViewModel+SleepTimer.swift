@@ -102,13 +102,11 @@ extension PlayerViewModel {
     }
 
     /// Sleep until the end of the CURRENT track (multi-file books). Same
-    /// mechanics as the chapter-end mode, different boundary.
+    /// mechanics as the chapter-end mode, different boundary. Without a known
+    /// end a running timer counts on.
     func startSleepTimerUntilTrackEnd() {
+        guard let end = currentTrackEndTime() else { return }
         sleepTask?.cancel()
-        guard let end = currentTrackEndTime() else {
-            sleepUntilTrackEnd = false
-            return
-        }
         sleepUntilChapterEnd = false
         sleepUntilTrackEnd = true
         player?.volume = 1
@@ -117,13 +115,12 @@ extension PlayerViewModel {
     }
 
     /// Sleep timer until the end of the current chapter. Instead of fixed
-    /// minutes, playback runs to the chapter boundary and then pauses.
+    /// minutes, playback runs to the chapter boundary and then pauses. Where
+    /// no chapter runs a running timer counts on: the question comes before
+    /// the cancel, which would freeze its rest and never pause the playback.
     func startSleepTimerUntilChapterEnd() {
+        guard let chapter = currentChapter else { return }
         sleepTask?.cancel()
-        guard let chapter = currentChapter else {
-            sleepUntilChapterEnd = false
-            return
-        }
         sleepUntilChapterEnd = true
         sleepUntilTrackEnd = false
         player?.volume = 1

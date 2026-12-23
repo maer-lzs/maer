@@ -121,13 +121,19 @@ nonisolated struct RestingShelf: Sendable {
     /// owner's. `before`: what the family lays down outside the shelf for
     /// the holder, before the shelf's rest; it throws when that did not
     /// land. `current` is asked at the moment it is laid down, after any
-    /// replacement of a run before ended.
+    /// replacement of a run before ended. `keeping`: asked before a
+    /// replacement of a run before is made again, for a family whose rows
+    /// land beside an open replacement: it gets what rests for the owner
+    /// and for the account that left, and the moment the replacement began,
+    /// and answers the owner's rest with what the owner wrote since. A
+    /// holding without the moment (an older build's) asks nothing.
     func handOver<Value: Codable & Equatable>(
         _ family: String, to scope: String, previous: String? = nil, unread: Bool,
         issuedHere: Set<String> = [],
         landed: (_ replacement: String) throws -> Bool = { _ in false },
         before: (_ holder: String) throws -> Void = { _ in },
         current: () throws -> Value,
+        keeping: ((_ rest: Value?, _ left: Value?, _ begunAtMs: Double) throws -> Value)? = nil,
         replace: (_ rest: Value?, _ owner: String, _ replacement: String) throws -> Void
     ) throws -> HandOver {
         var found = try holding(of: family)
@@ -152,9 +158,14 @@ nonisolated struct RestingShelf: Sendable {
             } else {
                 replaced = true
                 let name = UUID().uuidString
-                try setHolding(.init(owner: holding.owner, replacing: true, from: holding.from, replacement: name),
-                               of: family)
-                try replace(rest(Value.self, of: family, owner: holding.owner), holding.owner, name)
+                var incoming = try rest(Value.self, of: family, owner: holding.owner)
+                if let keeping, let begunAtMs = holding.begunAtMs {
+                    let left = try holding.from.flatMap { try rest(Value.self, of: family, owner: $0) }
+                    incoming = try keeping(incoming, left, begunAtMs)
+                }
+                try setHolding(.init(owner: holding.owner, replacing: true, from: holding.from, replacement: name,
+                                     begunAtMs: holding.begunAtMs), of: family)
+                try replace(incoming, holding.owner, name)
             }
         }
         // Settling what had landed moves nothing.
@@ -164,7 +175,8 @@ nonisolated struct RestingShelf: Sendable {
         try before(holding.owner)
         try lay(current(), of: family, owner: holding.owner)
         let name = UUID().uuidString
-        try setHolding(.init(owner: scope, replacing: true, from: holding.owner, replacement: name), of: family)
+        try setHolding(.init(owner: scope, replacing: true, from: holding.owner, replacement: name,
+                             begunAtMs: Date().timeIntervalSince1970 * 1000), of: family)
         try replace(rest(Value.self, of: family, owner: scope), scope, name)
         return .moved
     }

@@ -104,7 +104,7 @@ nonisolated enum ContinueSources {
             guard MediaFamily.booksTabMember(id, markedForm: ProgressMark.markedForm(stored))
             else {
                 if MediaFamily.of(id) == .unknown {
-                    Logger.library.notice("CONTINUE unknown namespace filtered: \(id, privacy: .public)")
+                    Logger.library.notice("CONTINUE unknown namespace filtered: \(LogId.of(id), privacy: .public)")
                 }
                 continue
             }

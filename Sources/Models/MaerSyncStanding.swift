@@ -5,6 +5,12 @@
 
 import Foundation
 
+/// A key of the service the keychain did not take at a first meeting of the
+/// rounds, with the status it reported, until a handshake holds one.
+nonisolated struct MaerSyncKeyNotStored: Equatable, Sendable {
+    let status: Int?
+}
+
 /// What the sync service page may say about itself.
 ///
 /// Signed in is the way the runners take: a sign-in or a sign-out moves
@@ -12,12 +18,6 @@ import Foundation
 /// (`AccessFollowers`), and every runner built later chooses from the same
 /// access. So the access and the way cannot drift apart, and the page reads
 /// the access, the switch and the session's refusals.
-/// A key of the service the keychain did not take at a first meeting of the
-/// rounds, with the status it reported, until a handshake holds one.
-nonisolated struct MaerSyncKeyNotStored: Equatable, Sendable {
-    let status: Int?
-}
-
 nonisolated enum MaerSyncStanding: Equatable {
     /// The one switch above every carrier is off. Nothing travels, no
     /// matter what is set up here.
@@ -74,6 +74,8 @@ nonisolated enum MaerSyncStanding: Equatable {
         // person signs in again.
         if tokenRefused { return .tokenRefused }
         if keyChangeOpen { return .keyChangeOpen }
+        // Before the question of a sign-in: unknown is not signed out.
+        if accessUnread { return .accessUnread }
         guard signedIn else { return .notInUse }
         // Above a failing way: no way opens while the key is not held, and
         // the sentence says why instead of a status.

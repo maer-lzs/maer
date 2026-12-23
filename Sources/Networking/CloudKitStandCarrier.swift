@@ -53,7 +53,8 @@ final class CloudKitStandCarrier: StandCarrier {
          defaults: UserDefaults = AppStorageKeys.store, rows: CarrierStandRows? = nil,
          accounts: CloudAccountWatch? = nil) {
         let round = CloudZoneRound(database: database, defaults: defaults, tokenKey: Self.tokenKey,
-                                   subscribedKey: Self.subscribedKey, family: "STAND", fallbackName: "pot")
+                                   subscribedKey: Self.subscribedKey, family: "STAND", fallbackName: "pot",
+                                   accounts: accounts)
         self.round = round
         self.fallback = fallback
         self.defaults = defaults
@@ -64,6 +65,20 @@ final class CloudKitStandCarrier: StandCarrier {
         queuedRemovals = Set(StandMirrorStore.loadList(Self.queueRemovalsKey, defaults: defaults))
         migrated = defaults.bool(forKey: Self.migratedKey)
         rows.forgetUntilRead(owner: Self.mirrorKey, { round.forgetToken() }, then: { [weak self] in self?.takeTheReadRows() })
+        round.rowsLanded = { await rows.landed() }
+        round.onOtherAccount = { [weak self] in self?.startAnew() }
+    }
+
+    /// Another account: its zone is another one, and what waits was meant
+    /// for the account before.
+    private func startAnew() {
+        mirror = [:]
+        queue = [:]
+        queuedRemovals = []
+        migrated = false
+        defaults.removeObject(forKey: Self.migratedKey)
+        persist()
+        rows.dropUntilRead(owner: Self.mirrorKey) { [weak self] in self?.persist() }
     }
 
     /// The rows read after a start that could not read them, under what
@@ -115,11 +130,13 @@ final class CloudKitStandCarrier: StandCarrier {
         self.onChange = onChange
         // The blob's own delivery still counts: an older device writes it.
         fallback.start(onChange: onChange)
-        CarrierRefreshers.register(self, zone: CloudStandCodec.zoneName,
-                                   gate: { AppStorageKeys.podcastICloudSyncEnabled }) { [weak self] caller in
+        // A carrier taken over while the switch is off asks nothing until it
+        // is on again; the next occasion then finds it registered.
+        let gate: @MainActor () -> Bool = { AppStorageKeys.podcastICloudSyncEnabled }
+        CarrierRefreshers.register(self, zone: CloudStandCodec.zoneName, gate: gate) { [weak self] caller in
             await self?.refresh(by: caller)
         }
-        Task { await self.refresh(by: "start") }
+        Task { if gate() { await self.refresh(by: "start") } }
     }
 
     /// No round, no send, no delivery from now on, the blob fallback
@@ -141,7 +158,7 @@ final class CloudKitStandCarrier: StandCarrier {
         await round.run(by: caller, waiting: waiting, steps: [
             { [weak self] in if let self, !self.migrated { await self.migrate(by: caller) } },
             { [weak self] in await self?.flush(by: caller) },
-            { [weak self] in await self?.fetch(by: caller) },
+            { [weak self] in await self?.pull(by: caller) },
         ])
     }
 
@@ -164,23 +181,47 @@ final class CloudKitStandCarrier: StandCarrier {
         Logger.library.notice("STAND cloud migrate offered=\(offered) written=\(written) ms=\(Int(Date().timeIntervalSince(started) * 1000)) by=\(caller, privacy: .public)")
     }
 
-    /// Flushes form a chain, one in flight at a time (`SendChain`); the
-    /// guard on the queue alone did not close the reordering.
+    /// Flushes and pulls form a chain, one in flight at a time
+    /// (`SendChain`); the guard on the queue alone did not close the
+    /// reordering.
     private let sends = SendChain()
+
+    @discardableResult
+    private func chained(_ work: @escaping @MainActor (CloudKitStandCarrier) async -> Int) async -> Int {
+        await sends.run { [weak self] in
+            guard let self else { return 0 }
+            return await work(self)
+        }
+    }
 
     /// Sends the queue in batches. What the cloud takes leaves the queue;
     /// what fails stays for the next round.
     @discardableResult
     private func flush(by caller: String) async -> Int {
-        await sends.run { [weak self] in await self?.flushNow(by: caller) ?? 0 }
+        await chained { await $0.flushNow(by: caller) }
+    }
+
+    /// The changes since the token, in the chain of the sends: a send that
+    /// asks the cloud first and the round's own pull never run at once.
+    private func pull(by caller: String) async {
+        await chained { carrier in
+            guard await carrier.fetch(by: caller) else { return 0 }
+            if carrier.queue.isEmpty, carrier.queuedRemovals.isEmpty { carrier.round.nothingWaits() }
+            return 0
+        }
     }
 
     private func flushNow(by caller: String) async -> Int {
         guard !stopped, !fellBack, round.zoneReady else { return 0 }
+        // A stand that waited may be older than what another device wrote
+        // since; what the cloud holds newer takes the waiting one's place.
+        guard await round.compared(waits: !queue.isEmpty || !queuedRemovals.isEmpty, pull: { await self.fetch(by: caller) })
+        else { return 0 }
         var written = 0
         // The stop is asked on every batch: a carrier stopped while its
         // `modify` hung sent the next batch after it came back.
-        while !stopped, !queue.isEmpty || !queuedRemovals.isEmpty {
+        // So is the account: under another one the rest was not meant for it.
+        while !stopped, round.zoneReady, !queue.isEmpty || !queuedRemovals.isEmpty {
             let batchIds = Array(queue.keys.prefix(CloudStandLimits.batch))
             // A zero position is the pot's tombstone ("unplayed" with a
             // moment); the flag only names it, the entry travels as it is.
@@ -194,7 +235,7 @@ final class CloudKitStandCarrier: StandCarrier {
                 // goes out under that same name, as in the choice carrier.
                 try await round.database.modify(save: records, delete: removals.map { CloudStandNaming.recordName(for: $0) })
             } catch {
-                round.note(error, by: caller, waiting: waiting)
+                round.noteUnsent(error, by: caller, waiting: waiting)
                 persist()
                 return written
             }
@@ -207,7 +248,9 @@ final class CloudKitStandCarrier: StandCarrier {
             for record in records where queue[record.itemId] == record.entry { queue[record.itemId] = nil }
             for id in removals {
                 queuedRemovals.remove(id)
-                mirror[id] = nil
+                // Written anew while the removal was on the way: the image
+                // holds the new stand, which goes out next.
+                if queue[id] == nil { mirror[id] = nil }
             }
             written += records.count
             persist()
@@ -218,7 +261,8 @@ final class CloudKitStandCarrier: StandCarrier {
     /// The changes since the token, into the mirror. A tombstone is a
     /// stand with position zero and its moment, exactly the zero entry the
     /// pot already speaks; a deleted record leaves the mirror.
-    private func fetch(by caller: String) async {
+    /// Returns whether every page came.
+    private func fetch(by caller: String) async -> Bool {
         let started = Date()
         var changed = 0
         var tombstones = 0
@@ -233,8 +277,13 @@ final class CloudKitStandCarrier: StandCarrier {
                 if !CloudZoneRemoval.stands(held: mirror[record.itemId], arriving: record.entry) {
                     queuedRemovals.remove(record.itemId)
                 }
-                mirror[record.itemId] = record.entry
                 whole[record.itemId] = record.entry
+                if let waiting = queue[record.itemId], Self.stays(waiting: waiting, arriving: record.entry) {
+                    mirror[record.itemId] = waiting
+                } else {
+                    queue[record.itemId] = nil
+                    mirror[record.itemId] = record.entry
+                }
                 changed += 1
                 if record.tombstone { tombstones += 1 }
             }
@@ -246,7 +295,7 @@ final class CloudKitStandCarrier: StandCarrier {
                 }
             }
         }
-        guard case .whole(let fromStart) = end else { return }
+        guard case .whole(let fromStart) = end else { return false }
         if fromStart {
             // What this device still has to send stands as queued.
             let image = CloudZoneImage.rebuilt(whole: whole, queued: queue)
@@ -264,9 +313,17 @@ final class CloudKitStandCarrier: StandCarrier {
         persist()
         Logger.library.notice("STAND cloud fetch changed=\(changed) tombstones=\(tombstones) deleted=\(deleted) ms=\(Int(Date().timeIntervalSince(started) * 1000)) by=\(caller, privacy: .public)")
         if changed > 0 || deleted > 0 { onChange?() }
+        return true
     }
 
     // MARK: - Pure
+
+    /// Whether a stand that waits to be sent stays against the one the cloud
+    /// holds: only when it is the newer one. On a tie the cloud's stands, as
+    /// in `union`.
+    nonisolated static func stays(waiting: [Double], arriving: [Double]) -> Bool {
+        (ProgressMark.timestamp(waiting) ?? -1) > (ProgressMark.timestamp(arriving) ?? -1)
+    }
 
     /// Per item the newer moment wins; the cloud wins a tie.
     nonisolated static func union(cloud: [String: [Double]], legacy: [String: [Double]]) -> [String: [Double]] {
@@ -284,6 +341,6 @@ final class CloudKitStandCarrier: StandCarrier {
         rows.set(Self.mirrorKey, mirror)
         rows.set(Self.queueKey, queue)
         StandMirrorStore.saveList(Array(queuedRemovals), key: Self.queueRemovalsKey, defaults: defaults)
-        round.saveToken()
+        round.noteToken()
     }
 }

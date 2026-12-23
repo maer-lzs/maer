@@ -338,8 +338,11 @@ actor CatalogIndexShelfReader {
             Logger.library.notice("CATALOG index \(source, privacy: .public) holds no run yet, no answer")
             return nil
         }
+        // Neither is a run that took nothing: it notes when it asked, and the
+        // version stays 0. A service without a catalogue answers through
+        // `answeredWithoutIndex`.
         guard fresh.version > 0 else {
-            await noteAnswered(source, entries: [])
+            Logger.library.notice("CATALOG index \(source, privacy: .public) took nothing yet, no answer")
             return nil
         }
         if let held = kept[source], held.version == fresh.version {

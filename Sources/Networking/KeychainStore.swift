@@ -87,7 +87,7 @@ nonisolated enum KeychainStore {
         // The status is READ, like at the three other calls of this file:
         // this is the call that carries the person's change.
         guard status == errSecSuccess else {
-            Logger.library.error("keychain write for \(key, privacy: .public) failed: \(status)")
+            Logger.library.error("keychain write for \(LogId.of(key), privacy: .public) failed: \(status)")
             failures.writes.withLock { $0[key] = status }
             return status
         }
@@ -95,8 +95,27 @@ nonisolated enum KeychainStore {
         // Only now the twin in the OTHER world goes, so the switch and the
         // service really move an item instead of doubling it.
         place[kSecAttrSynchronizable as String] = synchronizable ? kCFBooleanFalse : kCFBooleanTrue
-        _ = KeychainCalls.current.delete(place as CFDictionary)
+        let cleared = KeychainCalls.current.delete(place as CFDictionary)
+        guard cleared == errSecSuccess || cleared == errSecItemNotFound || read(forKey: key) == .value(Secret(value)) else {
+            // The twin stayed and is what a read finds: the person's value
+            // stands in the keychain and nothing uses it.
+            Logger.library.error("keychain write for \(LogId.of(key), privacy: .public): the twin was not removed: \(cleared)")
+            failures.writes.withLock { $0[key] = cleared }
+            return cleared
+        }
         return status
+    }
+
+    /// The items of a listing under `prefix`, each read by the rule of
+    /// `read` (`KeychainRead.of`): an item whose bytes do not decode is
+    /// `.undecodable`, not left out, where a caller would take it for
+    /// missing. Pure.
+    static func listed(_ items: [(account: String, data: Data?)], prefix: String) -> [String: KeychainRead] {
+        var out: [String: KeychainRead] = [:]
+        for item in items where item.account.hasPrefix(prefix) {
+            out[item.account] = KeychainRead.of(status: errSecSuccess, data: item.data)
+        }
+        return out
     }
 
     /// Every item whose account starts with `prefix`, as account to value.
@@ -114,18 +133,6 @@ nonisolated enum KeychainStore {
     /// the reading that would let a caller write an empty block over a full
     /// one, and a locked keychain is the state a background launch is most
     /// likely to be in.
-    /// The items of a listing under `prefix`, each read by the rule of
-    /// `read` (`KeychainRead.of`): an item whose bytes do not decode is
-    /// `.undecodable`, not left out. The listing used to drop it, and a
-    /// caller took it for missing. Pure.
-    static func listed(_ items: [(account: String, data: Data?)], prefix: String) -> [String: KeychainRead] {
-        var out: [String: KeychainRead] = [:]
-        for item in items where item.account.hasPrefix(prefix) {
-            out[item.account] = KeychainRead.of(status: errSecSuccess, data: item.data)
-        }
-        return out
-    }
-
     static func values(withPrefix prefix: String) -> [String: String]? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
@@ -224,17 +231,17 @@ nonisolated enum KeychainStore {
         // device is locked).
         if status != errSecSuccess && status != errSecItemNotFound,
            failures.failedReads.withLock { $0.first(key) } {
-            Logger.library.error("keychain read for \(key, privacy: .public) failed: \(status) (said once per run)")
+            Logger.library.error("keychain read for \(LogId.of(key), privacy: .public) failed: \(status) (said once per run)")
         }
         return read
     }
 
-    /// 🔴 Every deletion names its CALLER. the user also
-    /// lost the Subsonic password, for which no automatic deletion path is
-    /// measurable. So the next incident must leave a trail instead of a
-    /// guess. Only the key name is logged, never a value.
+    /// Every deletion names its caller, so a credential that is gone leaves
+    /// a trail. Only the key name is logged, never a value. Answers whether
+    /// the item is gone: a locked keychain keeps it.
+    @discardableResult
     static func delete(forKey key: String, caller: StaticString = #function,
-                       file: StaticString = #fileID) {
+                       file: StaticString = #fileID) -> Bool {
         // `kSecAttrSynchronizableAny`: a delete must reach BOTH worlds.
         // Otherwise a synchronized twin survives an apparent deletion.
         let query: [String: Any] = [
@@ -244,9 +251,12 @@ nonisolated enum KeychainStore {
             kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
         ]
         let status = KeychainCalls.current.delete(query as CFDictionary)
-        // A deleted sign-in has nothing left that failed to be stored.
-        failures.writes.withLock { $0[key] = nil }
-        Logger.library.notice("KEYCHAIN delete key=\(key, privacy: .public) by=\(String(describing: file), privacy: .public)#\(String(describing: caller), privacy: .public) status=\(status)")
+        // A deleted sign-in has nothing left that failed; one that stays
+        // keeps its status for the form that asks (`failedStatus`).
+        let gone = status == errSecSuccess || status == errSecItemNotFound
+        failures.writes.withLock { $0[key] = gone ? nil : status }
+        Logger.library.notice("KEYCHAIN delete key=\(LogId.of(key), privacy: .public) by=\(String(describing: file), privacy: .public)#\(String(describing: caller), privacy: .public) status=\(status)")
+        return gone
     }
 }
 
@@ -350,7 +360,7 @@ nonisolated extension AppStorageKeys {
     }
     @discardableResult
     static func setSubsonicApiKey(_ value: String) -> Bool {
-        if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.subsonicApiKey); return true }
+        if value.isEmpty { return KeychainStore.delete(forKey: KeychainKey.subsonicApiKey) }
         return KeychainStore.save(value, forKey: KeychainKey.subsonicApiKey)
     }
 }
@@ -417,10 +427,11 @@ nonisolated extension AppStorageKeys {
     static var maerSyncAccessRead: KeychainRead {
         KeychainStore.read(forKey: KeychainKey.maerSyncAccess)
     }
-    /// Writes the one item; nil deletes it. Says whether the keychain took it.
+    /// Writes the one item; nil deletes it. Says whether the keychain took
+    /// it, or whether it is gone.
     @discardableResult
     static func setMaerSyncAccess(_ value: MaerSyncStoredAccess?) -> Bool {
-        guard let value else { KeychainStore.delete(forKey: KeychainKey.maerSyncAccess); return true }
+        guard let value else { return KeychainStore.delete(forKey: KeychainKey.maerSyncAccess) }
         do {
             let data = try JSONEncoder().encode(value)
             return KeychainStore.save(String(decoding: data, as: UTF8.self), forKey: KeychainKey.maerSyncAccess)

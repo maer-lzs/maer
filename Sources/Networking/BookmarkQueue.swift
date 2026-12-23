@@ -44,19 +44,66 @@ final class BookmarkQueue {
         }
     }
 
-    /// The server signed in now, by its identity.
+    /// The server signed in now and its account (`owner`).
     var currentServer: @MainActor () -> String? = {
-        BookmarkQueue.owner(server: AppStorageKeys.string(AppStorageKeys.absSignedInServer).map(ABSServerScope.identity(of:)),
-                            user: AppStorageKeys.string(AppStorageKeys.absSignedInUser))
+        BookmarkQueue.signedInOwner(user: AppStorageKeys.string(AppStorageKeys.absSignedInUser))
+    }
+
+    /// The owner at the server signed in now for `user`.
+    private static func signedInOwner(user: String?) -> String? {
+        guard let server = AppStorageKeys.string(AppStorageKeys.absSignedInServer) else { return nil }
+        return owner(server: ABSServerScope.identity(of: server), user: user,
+                     account: AppStorageKeys.absAccountChanges(at: server))
     }
 
     /// Whose an operation is: the server and the account signed in there.
-    nonisolated static func owner(server: String?, user: String?) -> String? {
-        server
+    /// Where the server names no user, `account` tells one sign-in from the
+    /// next (`AppStorageKeys.absAccountChanges(at:)`).
+    nonisolated static func owner(server: String?, user: String?, account: Int? = nil) -> String? {
+        guard let server else { return nil }
+        if let user, !user.isEmpty { return server + userMark + user }
+        return account.map { server + accountMark + String($0) } ?? server
+    }
+    private nonisolated static let userMark = " user="
+    private nonisolated static let accountMark = " account="
+
+    /// Whether `owner` takes an operation stamped `stamp` as its own: one
+    /// stored before operations named their server, one that names this
+    /// server and no account, or one made before the user of the account
+    /// signed in now was known.
+    private static func claims(_ stamp: String?, by owner: String) -> Bool {
+        guard let stamp else { return true }
+        guard stamp != owner else { return false }
+        return owner.hasPrefix(stamp + userMark) || owner.hasPrefix(stamp + accountMark) || stamp == signedInOwner(user: nil)
     }
 
-    /// The operations that wait because nobody knows whose they are.
-    func unplacedCount(changes: [Int], open: Bool) -> Int { 0 }
+    /// The person of these counts (`LeftAccounts.changes`) is the one signed
+    /// in now: what they queued under them is theirs and goes out.
+    func rejoin(changes: [Int]) {
+        guard !changes.isEmpty, let owner = currentServer() else { return }
+        let stamps = Self.stamps(of: changes)
+        let ops = pendingOps()
+        guard ops.contains(where: { $0.server.map(stamps.contains) == true }) else { return }
+        save(ops.map { $0.server.map(stamps.contains) == true ? $0.under(owner) : $0 })
+    }
+
+    /// The operations that wait at the server signed in now because nobody
+    /// knows whose they are: those of `changes`, and while the question who
+    /// signed in is open all that are not of this sign-in.
+    func unplacedCount(changes: [Int], open: Bool) -> Int {
+        guard open || !changes.isEmpty, let server = AppStorageKeys.string(AppStorageKeys.absSignedInServer) else { return 0 }
+        let (stamps, name) = (Self.stamps(of: changes), ABSServerScope.identity(of: server))
+        return pendingOps().count { op in
+            guard let stamp = op.server, !isOwn(op) else { return false }
+            return stamps.contains(stamp) || (open && (stamp.hasPrefix(name + Self.userMark) || stamp.hasPrefix(name + Self.accountMark)))
+        }
+    }
+
+    /// What an operation at the server signed in now carries under each count.
+    private static func stamps(of changes: [Int]) -> Set<String> {
+        guard let server = AppStorageKeys.string(AppStorageKeys.absSignedInServer) else { return [] }
+        return Set(changes.compactMap { owner(server: ABSServerScope.identity(of: server), user: nil, account: $0) })
+    }
 
     private let opsKey = AppStorageKeys.pendingBookmarkOps
     /// Where a refusal is said; a witness hands in its own.
@@ -94,11 +141,14 @@ final class BookmarkQueue {
         // An operation goes only to the server it was made under.
         let op = op.server == nil ? op.under(currentServer()) : op
         var ops = pendingOps()
-        // A bookmark created offline and deleted again offline cancels out.
+        // A bookmark created offline and deleted again offline cancels out,
+        // under the same account.
         // Drop both ops instead of sending them.
         if case .delete(let itemId, let time, _) = op,
            let idx = ops.lastIndex(where: {
-               if case .create(let cid, let ctime, _, _) = $0 { return cid == itemId && Self.sameSecond(ctime, time) }
+               if case .create(let cid, let ctime, _, let made) = $0 {
+                   return cid == itemId && made == op.server && Self.sameSecond(ctime, time)
+               }
                return false
            }) {
             ops.remove(at: idx)
@@ -161,10 +211,10 @@ final class BookmarkQueue {
                 still.append(raw)
             }
         }
-        // An operation stored before operations named their server belongs
-        // to the server it is first read under.
-        if let server = currentServer(), ops.contains(where: { $0.server == nil }) {
-            ops = ops.map { $0.server == nil ? $0.under(server) : $0 }
+        // An operation stored before operations named their server or its
+        // account belongs to the one it is first read under.
+        if let owner = currentServer(), ops.contains(where: { Self.claims($0.server, by: owner) }) {
+            ops = ops.map { Self.claims($0.server, by: owner) ? $0.under(owner) : $0 }
             changed = true
         }
         if changed || still.count != remnants.count { save(ops) }
@@ -246,10 +296,13 @@ final class BookmarkQueue {
         let keptBefore = refusedOps()
         let stillQueued = ops.filter { keptBefore.contains($0) }
 
-        // Only what was made under the server signed in now goes to it; the
-        // operations of another server wait for theirs.
+        // Only what was made under the server and account signed in now goes
+        // there; the operations of another wait for theirs.
         let server = currentServer()
         for op in Self.toSend(pending: ops, refused: keptBefore) where op.server == server {
+            // The provider carries the access of the account signed in now:
+            // once that is another one, nothing more of this one goes out.
+            guard currentServer() == server else { break }
             guard !failedItemIds.contains(op.itemId) else { continue }
             do {
                 switch op {
@@ -328,7 +381,7 @@ final class BookmarkQueue {
     /// Removes the refused bookmark at `time` of `itemId` on this device; the
     /// server never held it, so nothing is sent. False when none stands there.
     func forgetRefused(itemId: String, time: Double) -> Bool {
-        guard let rest = Self.withoutRefused(refusedOps(), itemId: itemId, time: time) else { return false }
+        guard let rest = Self.withoutRefused(refusedOps(), itemId: itemId, time: time, isOwn: isOwn) else { return false }
         // A list that does not encode is not written: the write of nothing
         // would forget every refused bookmark, not only this one.
         do {
@@ -424,11 +477,12 @@ final class BookmarkQueue {
     }
 
     /// The refused operations without the refused bookmark at `time` of
-    /// `itemId`; nil when no refused bookmark stands there. Deleting it
+    /// `itemId` that `isOwn` takes; nil when none stands there. Deleting it
     /// removes it here only: the server never held it. Pure.
-    nonisolated static func withoutRefused(_ refused: [Operation], itemId: String, time: Double) -> [Operation]? {
+    nonisolated static func withoutRefused(_ refused: [Operation], itemId: String, time: Double,
+                                           isOwn: (Operation) -> Bool = { _ in true }) -> [Operation]? {
         guard let index = refused.firstIndex(where: {
-            if case .create(let id, let at, _, _) = $0 { return id == itemId && sameSecond(at, time) }
+            if case .create(let id, let at, _, _) = $0 { return id == itemId && sameSecond(at, time) && isOwn($0) }
             return false
         }) else { return nil }
         var rest = refused
@@ -458,12 +512,23 @@ final class BookmarkQueue {
         cacheRows.entry(CarrierRowsSpec.entryOwner, itemId) ?? []
     }
 
+    /// Whether an answer of the server for this book is kept here, also an
+    /// empty one.
+    func holdsList(forItemId itemId: String) -> Bool {
+        cacheRows.entry(CarrierRowsSpec.entryOwner, itemId) != nil
+    }
+
     /// Cache + pending ops combined: what the user should see offline as the
     /// current state (optimistic).
     /// The refused bookmarks of the book stand there like any other, so
     /// they can be seen and deleted.
     func effectiveBookmarks(forItemId itemId: String) -> [ABSBookmark] {
-        Self.shown(cached: cachedBookmarks(forItemId: itemId), pending: pendingOps(), refused: refusedOps(),
-                   itemId: itemId)
+        Self.shown(cached: cachedBookmarks(forItemId: itemId), pending: pendingOps().filter(isOwn),
+                   refused: refusedOps().filter(isOwn), itemId: itemId)
+    }
+
+    /// Another account's bookmarks stay its own, also for the same book.
+    private func isOwn(_ op: Operation) -> Bool {
+        currentServer().map { op.server == $0 || Self.claims(op.server, by: $0) } ?? true
     }
 }

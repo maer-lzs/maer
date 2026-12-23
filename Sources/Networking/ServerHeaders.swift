@@ -106,18 +106,28 @@ nonisolated enum ServerHeaders {
     /// The device's table, read again after `readAgainAfter`, so headers
     /// another device put into the iCloud keychain arrive, and a table that
     /// could not be read is asked again.
-    private static let cache = Mutex<(entries: [ServerHeaderRule.Entry]?, readAt: Date)?>(nil)
+    private struct Cache {
+        var held: (entries: [ServerHeaderRule.Entry]?, readAt: Date)?
+        /// Counts the writes of the table: what a read brought is kept only
+        /// when none came while it read.
+        var writes = 0
+    }
+    private static let cache = Mutex(Cache())
+
+    /// After a write, inside its turn.
+    private static func tableChanged() {
+        cache.withLock { $0 = Cache(held: nil, writes: $0.writes + 1) }
+    }
 
     /// The table; nil while the keychain cannot be read.
     static func entries(now: Date = Date()) -> [ServerHeaderRule.Entry]? {
         #if DEBUG
         if let witness { return read(witness) }
         #endif
-        if let held = cache.withLock({ $0 }), now.timeIntervalSince(held.readAt) < readAgainAfter {
-            return held.entries
-        }
+        let (held, writes) = cache.withLock { ($0.held, $0.writes) }
+        if let held, now.timeIntervalSince(held.readAt) < readAgainAfter { return held.entries }
         let read = read(device)
-        cache.withLock { $0 = (read, now) }
+        cache.withLock { if $0.writes == writes { $0.held = (read, now) } }
         guard let read else {
             Logger.library.notice("SERVERHEADERS keychain unreadable, asked again in \(Int(readAgainAfter))s")
             return nil
@@ -125,7 +135,11 @@ nonisolated enum ServerHeaders {
         // Headers another device laid down arrive in the keychain alone;
         // the register of their servers follows the table here.
         let bases = read.map { address($0.base) }.sorted()
-        if bases != device.bases().sorted() { device.setBases(bases) }
+        // In the turn of the writes, and not over one that came meanwhile.
+        keychainTurn.withLock { _ in
+            guard cache.withLock({ $0.writes }) == writes, bases != device.bases().sorted() else { return }
+            device.setBases(bases)
+        }
         return read
     }
 
@@ -406,13 +420,13 @@ nonisolated enum ServerHeaders {
             if !headers.isEmpty { bases.append(address) }
             keys.setBases(bases)
             note(address, headers: headers, at: keys.now(), keys: keys)
+            tableChanged()
             return true
         }
         guard taken else {
             Logger.library.error("SERVERHEADERS headers not kept host=\(base.host ?? "-", privacy: .public): the keychain did not take them")
             return false
         }
-        cache.withLock { $0 = nil }
         return true
     }
 
@@ -469,7 +483,11 @@ nonisolated enum ServerHeaders {
             // The first account takes the headers noted under none.
             let taken = ServerHeaderTravel.taken(table: state.table, directory: state.directory, owner: owner)
             if taken != state.directory { keys.setMoments(taken) }
-            return ServerHeaderTravel.travelling(table: state.table, directory: taken, items: state.items, owner: owner)
+            // A server whose item does not decode carries nothing: without
+            // its headers its entry would be a tombstone, and the other
+            // devices would drop theirs.
+            return ServerHeaderTravel.travelling(table: state.table, directory: taken.filter { !state.undecoded.contains($0.key) },
+                                                 items: state.items, owner: owner)
         }
     }
 
@@ -478,10 +496,10 @@ nonisolated enum ServerHeaders {
     /// a tombstone removes. Nothing while the keychain cannot be read.
     static func arrive(_ entries: [String: ServerHeaderTravel.Entry]) {
         let keys = Self.keys
-        let changed = keychainTurn.withLock { _ -> Bool in
+        keychainTurn.withLock { _ in
             guard let state = travelState(keys) else {
                 Logger.library.notice("SERVERHEADERS arrivals held: the keychain cannot be read")
-                return false
+                return
             }
             var laid = 0
             for (key, entry) in entries where key.hasPrefix(ServerHeaderTravel.prefix) {
@@ -513,20 +531,27 @@ nonisolated enum ServerHeaders {
                 note(server, headers: entry.headers, at: entry.at, keys: keys)
                 laid += 1
             }
-            if laid > 0 { Logger.library.notice("SERVERHEADERS arrived count=\(laid)") }
-            return laid > 0
+            guard laid > 0 else { return }
+            Logger.library.notice("SERVERHEADERS arrived count=\(laid)")
+            tableChanged()
         }
-        if changed { cache.withLock { $0 = nil } }
     }
 
     /// What travelling and arriving read: the table by server key, the
-    /// directory and the moment items; nil while the keychain cannot be read.
+    /// directory, the moment items and the servers whose item does not
+    /// decode; nil while the keychain cannot be read.
     private static func travelState(_ keys: Keys)
         -> (table: [String: [ServerHeaderRule.Header]], directory: [String: ServerHeaderTravel.Noted],
-            items: [String: ServerHeaderTravel.MomentItem])? {
-        guard let items = keys.list(), let rows = table(from: lifted(items, register: Set(keys.bases())).items) else { return nil }
+            items: [String: ServerHeaderTravel.MomentItem], undecoded: Set<String>)? {
+        guard let listed = keys.list() else { return nil }
+        let items = lifted(listed, register: Set(keys.bases())).items
+        guard let rows = table(from: items) else { return nil }
         var byServer: [String: [ServerHeaderRule.Header]] = [:]
         for row in rows { byServer[address(row.base)] = row.headers }
+        let undecoded = Set(items.keys.compactMap { account -> String? in
+            guard account.hasPrefix(accountPrefix) else { return nil }
+            return URL(string: String(account.dropFirst(accountPrefix.count))).map(address)
+        }).subtracting(byServer.keys)
         var moments: [String: ServerHeaderTravel.MomentItem] = [:]
         for (account, raw) in keys.momentItems() ?? [:] where account.hasPrefix(ServerHeaderTravel.momentPrefix) {
             do {
@@ -538,7 +563,7 @@ nonisolated enum ServerHeaders {
                 Logger.library.notice("SERVERHEADERS a moment item does not decode, the own moment counts: \(FailureReason.of(error), privacy: .public)")
             }
         }
-        return (byServer, keys.moments(), moments)
+        return (byServer, keys.moments(), moments, undecoded)
     }
 
     /// Notes a change of a server's headers: its moment and the account now
@@ -583,7 +608,7 @@ nonisolated enum ServerHeaders {
             if let base = URL(string: entry.url) {
                 note(address(base), headers: [], at: at ?? keys.now(), keys: keys)
             }
+            tableChanged()
         }
-        cache.withLock { $0 = nil }
     }
 }

@@ -25,6 +25,8 @@ nonisolated enum TokenRenewal {
         var saveRenewal: @Sendable (Secret) -> Void
         var deleteRenewal: @Sendable () -> Void
         var saveAccess: @Sendable (Secret) -> Void
+        /// The keychain's number when it kept a token it was to delete.
+        var keptStatus: @Sendable () -> OSStatus? = { nil }
 
         static let keychain = Door(
             read: { KeychainStore.read(forKey: KeychainKey.apiRefreshToken) },
@@ -33,7 +35,8 @@ nonisolated enum TokenRenewal {
             saveAccess: {
                 _ = TokenStore.store($0.reveal(), save: { KeychainStore.save($0, forKey: KeychainKey.apiToken) },
                                      read: { KeychainStore.read(forKey: KeychainKey.apiToken) })
-            })
+            },
+            keptStatus: { KeychainStore.failedStatus(forKey: KeychainKey.apiRefreshToken) })
     }
 
     /// What a renewal brought: new tokens, a refusal of the renewal token

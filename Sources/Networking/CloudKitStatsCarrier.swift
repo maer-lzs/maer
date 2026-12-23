@@ -97,9 +97,23 @@ final class CloudKitStatsCarrier: StatsCarrier {
         queued = Self.records(of: rows.rows(Self.queueKey)).values.first
         migrated = defaults.bool(forKey: Self.migratedKey)
         rows.forgetUntilRead(owner: Self.mirrorKey, { round.forgetToken() }, then: { [weak self] in self?.takeTheReadRows() })
+        round.rowsLanded = { await rows.landed() }
+        round.onOtherAccount = { [weak self] in self?.startAnew() }
         // A store that waits for the first state asks again: the
         // key-value pot answers from now on.
         round.onNoAccount = { [weak self] in self?.onChange?() }
+    }
+
+    /// Another account: its zone is another one, and what waits was meant
+    /// for the account before.
+    private func startAnew() {
+        mirror = [:]
+        queued = nil
+        fetchedOnce = false
+        migrated = false
+        defaults.removeObject(forKey: Self.migratedKey)
+        persist()
+        carrierRows.dropUntilRead(owner: Self.mirrorKey) { [weak self] in self?.persist() }
     }
 
     /// The rows read after a start that could not read them, under what
@@ -155,11 +169,13 @@ final class CloudKitStatsCarrier: StatsCarrier {
         self.onChange = onChange
         // The pot's own delivery still counts: an older device writes it.
         fallback.start(onChange: onChange)
-        CarrierRefreshers.register(self, zone: CloudStatsCodec.zoneName,
-                                   gate: { AppStorageKeys.podcastICloudSyncEnabled }) { [weak self] caller in
+        // A carrier taken over while the switch is off asks nothing until it
+        // is on again; the next occasion then finds it registered.
+        let gate: @MainActor () -> Bool = { AppStorageKeys.podcastICloudSyncEnabled }
+        CarrierRefreshers.register(self, zone: CloudStatsCodec.zoneName, gate: gate) { [weak self] caller in
             await self?.refresh(by: caller)
         }
-        Task { await self.refresh(by: "start") }
+        Task { if gate() { await self.refresh(by: "start") } }
     }
 
     /// No round, no send, no delivery from now on, the blob fallback
@@ -206,7 +222,7 @@ final class CloudKitStatsCarrier: StatsCarrier {
         do {
             try await round.database.modify(save: [record], delete: [])
         } catch {
-            round.note(error, by: caller, waiting: waiting)
+            round.noteUnsent(error, by: caller, waiting: waiting)
             return
         }
         if queued == record { queued = nil }
@@ -273,7 +289,7 @@ final class CloudKitStatsCarrier: StatsCarrier {
     private func persist() {
         carrierRows.set(Self.mirrorKey, Self.rows(of: Array(mirror.values)))
         carrierRows.set(Self.queueKey, Self.rows(of: queued.map { [$0] } ?? []))
-        round.saveToken()
+        round.noteToken()
     }
 
     nonisolated static func rows(of records: [CloudStatsRecord]) -> [String: [String]] {

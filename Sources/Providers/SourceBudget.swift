@@ -41,7 +41,9 @@ nonisolated enum SourceBudget {
     /// applies ITSELF. The contract now reads: **no result expires, no user
     /// action needed.**
     ///
-    /// `budget` is the app's `seconds` for every caller in the app; only the
+    /// `budget` is the app's `seconds` for every page; one open waits
+    /// shorter, for the detail of a title it keeps
+    /// (`PlayerCoordinator.boundedDetail`), and drops the late answer. The
     /// witnesses shorten it, because what they tell apart is the value that
     /// arrives, not how long the wait was.
     static func value<T: Sendable>(default fallback: T, label: StaticString = #function,
@@ -67,7 +69,7 @@ nonisolated enum SourceBudget {
         Task {
             try? await Task.sleep(nanoseconds: UInt64(budget * 1_000_000_000))
             if await gate.claim(fallback) {
-                Logger.library.notice("SOURCE budget exceeded (\(String(describing: label), privacy: .public)) — rendering without it; the late result applies itself")
+                Logger.library.notice("SOURCE budget exceeded (\(String(describing: label), privacy: .public)) — going on without it")
             }
         }
         return await gate.value()

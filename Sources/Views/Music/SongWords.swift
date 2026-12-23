@@ -12,10 +12,12 @@ import Foundation
 final class SongWords: ObservableObject {
     @Published private(set) var words: SongLyrics?
 
-    /// An answer that comes after its task was cancelled changes nothing.
+    /// The words of the song before go before the next one's are asked, and
+    /// an answer that comes after its task was cancelled changes nothing.
     /// `ask` is nil when no song plays.
     func show(_ ask: (() async -> SongLyrics?)?) async {
-        guard let ask else { words = nil; return }
+        words = nil
+        guard let ask else { return }
         let found = await ask()
         guard !Task.isCancelled else { return }
         words = found

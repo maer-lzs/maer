@@ -124,6 +124,11 @@ final class PlaybackNotices: ObservableObject {
         let step = follower.follow(
             to: scope, previous: previous, unread: unread, landing: .marked,
             current: { log },
+            // The document is saved whole, also while a hand-over is open: a
+            // line said since it began is the owner's.
+            keeping: { rest, left, begunAtMs in
+                (rest ?? []) + self.log.filter { $0.at * 1000 >= begunAtMs && !(left ?? []).contains($0) }
+            },
             replace: { rest, _, name in replace(with: rest, replacement: name) })
         guard let step, step != .unread else {
             hold.hold(scope: scope, previous: previous)

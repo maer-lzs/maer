@@ -81,22 +81,37 @@ final class MaerSyncSession {
     /// Kinds not read yet under the current identity; nothing of them is
     /// written until they are.
     private var unreadKinds: Set<String> = []
+    /// Kinds whose document at the service does not read while this device
+    /// holds no copy of it: nothing of them is written until one reads
+    /// (`MaerSyncDocumentRule`).
+    private var heldKinds: Set<String> = []
+    /// Kinds whose body here rests on a document of the service: read from
+    /// it, or accepted by it. Kept per identity.
+    private var readCopies: Set<String> = []
+    nonisolated static let readCopiesKey = "maerSyncReadCopies"
+    /// Kinds whose copy was put on its way by a fetch; whoever fetched
+    /// sends it (`readStands`, `readWhole`).
+    private var resends: Set<String> = []
     /// Moves with every change of account. A fetch, a listing or a write
     /// asked under an older one comes back to a session that holds another
     /// account: its answer changes nothing, neither the mirror nor the
     /// versions nor what is still unread, and its failure stops nothing.
     private(set) var identityGeneration = 0
-    /// Every key of the session in the defaults, kept per identity.
     /// The kinds at rest, per identity like the versions.
     nonisolated static let restsKey = "maerSyncFormatRests"
-    nonisolated static let identityKeys = [versionKey, removalsKey, playlistsVersionKey, choicesVersionKey, restsKey]
+    /// Every key of the session in the defaults, kept per identity.
+    nonisolated static let identityKeys = [versionKey, removalsKey, playlistsVersionKey, choicesVersionKey, restsKey, readCopiesKey]
     /// Every owner of the session in the rows of the stands, kept per identity.
     nonisolated static let identityOwners = [mirrorKey, queueKey]
     /// Every owner of the session in the rows of the documents, kept per
-    /// identity: the bodies and the bodies not yet taken.
+    /// identity: the bodies, the bodies not yet taken, and the bytes set
+    /// aside.
     nonisolated static let identityDocuments = [playlistsMirrorKey, playlistsPendingKey, choicesMirrorKey, choicesPendingKey]
-
+        + asideKeys
+    /// The owner of the last bytes of a kind that did not read, as base64:
+    /// a document cut in the middle of a letter is no text.
     nonisolated static func asideKey(_ kind: String) -> String { CorruptStore.asideKey("maerSyncDocument.\(kind)") }
+    nonisolated static let asideKeys = [standsKind, playlistsKind, choicesKind, statsKind].map(asideKey)
 
     /// Read once and on `reloadAccess()`: the token lives in the keychain,
     /// and a round trip there per refresh is measurable load.
@@ -301,22 +316,25 @@ final class MaerSyncSession {
     /// No round is asked for or running.
     var refreshSettled: Bool { roundsInFlight == 0 }
     /// Rounds created and not ended: at most one running and one waiting
-    /// behind it. An occasion that finds both joins the waiting one, which
-    /// fetches everything anyway.
+    /// behind it. An occasion that finds both joins the waiting one.
     private var activeRounds = 0
+    /// An occasion other than the pull joined the waiting round.
+    private var waitingRoundReadsAll = false
     /// The most rounds that ever stood at once, for the witness.
     private(set) var peakRounds = 0
     private var standsRun: Task<Void, Never>?
     /// The service refused the token: nothing runs until the person signs
     /// in again, which is `reloadAccess()`.
-    private(set) var unauthorized = false
+    private(set) var unauthorized = false {
+        didSet { if oldValue != unauthorized { onRefusalChange?() } }
+    }
     /// Why: the token was withdrawn because the password changed on some
-    /// device. Cleared with `unauthorized`.
+    /// device. Set and cleared before `unauthorized`, whose ring reads it.
     private(set) var passwordWithdrawn = false
     /// The last refused write, until a write of the same kind lands. A
     /// change rings `onRefusalChange`, so a page that is open hears a
     /// refusal from a round in the background instead of reading it at its
-    /// next own change.
+    /// next own change. Everything that stops the rounds rings it too.
     private(set) var lastRefusal: MaerSyncRefusal? {
         didSet { if oldValue != lastRefusal { onRefusalChange?() } }
     }
@@ -333,6 +351,11 @@ final class MaerSyncSession {
     /// The kinds whose stored rest did not read; each waits for its first
     /// fetch, which decides (`decideUnreadRest`).
     private var unreadRests: Set<String> = []
+    /// The kinds whose version names a document in a newer form that was
+    /// not read. The version serves this run only (`persist` keeps none), so
+    /// a build that reads the form fetches the document instead of taking it
+    /// for read and writing over it.
+    private var versionsOfUnreadForms: Set<String> = []
     /// The entries of kinds this build does not know, a newer build's; they
     /// never rest here and go back into the record as they came.
     private var foreignRests: [String: Data] = [:]
@@ -346,11 +369,15 @@ final class MaerSyncSession {
     /// The service offered a different key than the one held. Nothing runs
     /// until a person has looked at both fingerprints and accepted or not;
     /// the settings page shows the event from here.
-    private(set) var keyChange: MaerSyncKeyChange?
+    private(set) var keyChange: MaerSyncKeyChange? {
+        didSet { if oldValue != keyChange { onRefusalChange?() } }
+    }
     /// The service is older than this app. Retrying cannot help, so
     /// nothing runs until the next sign-in, or the next start of the app,
     /// which asks once more; the settings page says it from here.
-    private(set) var serviceOlder = false
+    private(set) var serviceOlder = false {
+        didSet { if oldValue != serviceOlder { onRefusalChange?() } }
+    }
     /// The keychain did not take the service's key at a first meeting of a
     /// handshake: no handshake opens, the rounds keep asking, and the page
     /// says it until a way goes through. Not a halt. Rings
@@ -388,7 +415,9 @@ final class MaerSyncSession {
     /// no round runs without an access, and nothing the families write
     /// meanwhile is kept, because no identity names it yet (`persist`).
     /// `rereadIfUnknown` asks again.
-    private(set) var accessUnknown: Bool
+    private(set) var accessUnknown: Bool {
+        didSet { if oldValue != accessUnknown { onRefusalChange?() } }
+    }
     private let loadUnknown: () -> Bool
 
     init(transport: any MaerSyncTransport, announcer: any MaerSyncAnnouncer,
@@ -444,6 +473,9 @@ final class MaerSyncSession {
                 }
             }
         }
+        // The same for a state left under a key the service had before, by a
+        // run that ended between holding the new one and the carry.
+        let broughtOver = current.map { Self.takeEarlier(to: $0, defaults: defaults, rows: rows, documents: documentRows) } ?? false
         let key: (String) -> String = { base in current?.keyed(base) ?? base }
         stands = rows.rows(key(Self.mirrorKey))
         queue = rows.rows(key(Self.queueKey))
@@ -455,9 +487,11 @@ final class MaerSyncSession {
         choicesBody = documentRows.body(key(Self.choicesMirrorKey))
         choicesVersion = defaults.string(forKey: key(Self.choicesVersionKey))
         choicesPending = documentRows.body(key(Self.choicesPendingKey))
+        loadReadCopies()
         loadRests()
         forgetStandsIfUnread()
         forgetDocumentsIfUnread()
+        if broughtOver { beginAnewWithTheService() }
     }
 
     /// The key a persisted value of the current identity lives under.
@@ -469,6 +503,7 @@ final class MaerSyncSession {
     private func forgetStandsIfUnread() {
         rows.forgetUntilRead(owner: Self.mirrorKey, {
             standsVersion = nil
+            readCopies.remove(Self.standsKind)
             defaults.removeObject(forKey: key(Self.versionKey))
         }, then: { [weak self] in self?.takeTheReadStands() })
     }
@@ -486,9 +521,42 @@ final class MaerSyncSession {
         documentRows.forgetUntilRead(owner: Self.playlistsMirrorKey, {
             playlistsVersion = nil
             choicesVersion = nil
+            readCopies.subtract([Self.playlistsKind, Self.choicesKind])
             defaults.removeObject(forKey: key(Self.playlistsVersionKey))
             defaults.removeObject(forKey: key(Self.choicesVersionKey))
         }, then: { [weak self] in self?.takeTheReadDocuments() })
+    }
+
+    /// Which bodies rest on a document of the service. A version beside a
+    /// body says so too, for a state from before this was kept. A body that
+    /// does not read is no copy (an earlier build took such bytes over): it
+    /// is set aside, and its kind is read before anything of it is written.
+    /// A kind with bytes set aside and no version is read first as well.
+    private func loadReadCopies() {
+        readCopies = Set(AppStorageKeys.stringArray(key(Self.readCopiesKey), defaults: defaults) ?? [])
+        if standsVersion != nil { readCopies.insert(Self.standsKind) }
+        for family in wholeFamilies {
+            if family.version != nil, family.body != nil { readCopies.insert(family.kind) }
+            guard let body = family.body, body != family.pending, Self.unreadEntries(of: body, kind: family.kind) == nil else { continue }
+            setAside(body, kind: family.kind, etag: family.version ?? "-", by: "start")
+            family.body = family.pending
+            readCopies.remove(family.kind)
+            forgetVersion(of: family.kind)
+        }
+        for (kind, version) in [(Self.standsKind, standsVersion), (Self.playlistsKind, playlistsVersion), (Self.choicesKind, choicesVersion)]
+        where version == nil && documentRows.holds(key(Self.asideKey(kind))) { unreadKinds.insert(kind) }
+    }
+
+    /// Bytes of the service that do not read are kept, the last ones of a
+    /// kind, and said once: the same bytes read again say nothing.
+    private func setAside(_ body: Data, kind: String, etag: String, by caller: String) {
+        let owner = key(Self.asideKey(kind))
+        let kept = body.base64EncodedData()
+        guard documentRows.body(owner) != kept else { return }
+        Logger.library.error("MAERSYNC \(kind, privacy: .public) unreadable version=\(etag, privacy: .public) bytes=\(body.count) by=\(caller, privacy: .public); set aside")
+        // While the access is unknown no identity names the state.
+        guard !accessUnknown else { return }
+        documentRows.setBody(owner, kept)
     }
 
     // MARK: - A kind at rest (409 at a newer form)
@@ -520,11 +588,33 @@ final class MaerSyncSession {
         let ended = loaded.filter { !MaerSyncFormatHold.rests(own: ownFormats[$0.key] ?? 0, stored: $0.value.format) }
         for kind in ended.keys {
             loaded[kind] = nil
+            // What stands at the service was never read by this device: it is
+            // read whole, before anything waiting goes out.
+            unreadKinds.insert(kind)
+            forgetVersion(of: kind)
             Logger.library.notice("MAERSYNC \(kind, privacy: .public) rest ended: this build reads form \(self.ownFormats[kind] ?? 0)")
         }
         rests = loaded
         if !ended.isEmpty { saveRests() }
         showRest()
+    }
+
+    /// The version of a kind's one document goes, so the next fetch reads it
+    /// whole. The kinds with a document per device keep theirs in memory only.
+    private func forgetVersion(of kind: String) {
+        switch kind {
+        case Self.standsKind:
+            standsVersion = nil
+            defaults.removeObject(forKey: key(Self.versionKey))
+        case Self.playlistsKind:
+            playlistsVersion = nil
+            defaults.removeObject(forKey: key(Self.playlistsVersionKey))
+        case Self.choicesKind:
+            choicesVersion = nil
+            defaults.removeObject(forKey: key(Self.choicesVersionKey))
+        default:
+            break
+        }
     }
 
     private func saveRests() {
@@ -581,7 +671,7 @@ final class MaerSyncSession {
             fetched = try await transport.fetch(kind: kind, scope: scope, access: access)
         } catch {
             guard stillAsked(generation, "\(kind) fetch after refusal", by: caller) else { return false }
-            note(error, on: "\(kind) fetch after refusal", by: caller)
+            note(error, on: "\(kind) fetch after refusal", by: caller, asked: access)
             return false
         }
         guard stillAsked(generation, "\(kind) fetch after refusal", by: caller) else { return false }
@@ -601,8 +691,10 @@ final class MaerSyncSession {
         let own = ownFormats[kind] ?? 0
         if let fetched, MaerSyncFormatHold.rests(own: own, stored: fetched.format) {
             Logger.library.notice("MAERSYNC \(kind, privacy: .public) not taken: form \(fetched.format), this build reads \(own) by=\(caller, privacy: .public)")
+            versionsOfUnreadForms.insert(kind)
             return false
         }
+        versionsOfUnreadForms.remove(kind)
         if rests[kind] != nil {
             rests[kind] = nil
             saveRests()
@@ -611,11 +703,21 @@ final class MaerSyncSession {
         return true
     }
 
+    /// The bodies read late. One that waited to be sent is still owed: it is
+    /// joined with the one this run queued, and its kind goes without a
+    /// version, so the service answers with its document first and the read
+    /// lays the body under it (`takeWhole`).
     private func takeTheReadDocuments() {
-        playlistsBody = playlistsBody ?? documentRows.body(key(Self.playlistsMirrorKey))
-        playlistsPending = playlistsPending ?? documentRows.body(key(Self.playlistsPendingKey))
-        choicesBody = choicesBody ?? documentRows.body(key(Self.choicesMirrorKey))
-        choicesPending = choicesPending ?? documentRows.body(key(Self.choicesPendingKey))
+        for (family, mirror, pending) in [(playlistsFamily, Self.playlistsMirrorKey, Self.playlistsPendingKey),
+                                          (choicesFamily, Self.choicesMirrorKey, Self.choicesPendingKey)] {
+            family.body = family.body ?? documentRows.body(key(mirror))
+            guard let waited = documentRows.bodyFoundLate(key(pending)) else { continue }
+            let owed = family.pending.map { Self.mergedPending(kind: family.kind, live: $0, other: waited) ?? $0 } ?? waited
+            if family.body == family.pending { family.body = owed }
+            family.pending = owed
+            family.version = nil
+        }
+        persist()
     }
 
     /// The state written before identities existed belongs to the access of
@@ -641,6 +743,9 @@ final class MaerSyncSession {
     /// Loads the persisted state of the current identity (empty the first
     /// time) and drops what the previous one held in memory only.
     private func loadIdentityState() {
+        versionsOfUnreadForms = []
+        heldKinds = []
+        resends = []
         if let identity { Self.adoptPlainKeys(into: identity, defaults: defaults, rows: rows, documents: documentRows) }
         stands = rows.rows(key(Self.mirrorKey))
         queue = rows.rows(key(Self.queueKey))
@@ -652,6 +757,7 @@ final class MaerSyncSession {
         choicesBody = documentRows.body(key(Self.choicesMirrorKey))
         choicesVersion = defaults.string(forKey: key(Self.choicesVersionKey))
         choicesPending = documentRows.body(key(Self.choicesPendingKey))
+        loadReadCopies()
         loadRests()
         forgetStandsIfUnread()
         forgetDocumentsIfUnread()
@@ -675,12 +781,15 @@ final class MaerSyncSession {
         carrierAccount = next?.scope
         // The old line is closed below; its failures were A's, not B's.
         lineHistory = LineHistory()
+        // This account was last here under a key the service had before.
+        let broughtOver = next.map { Self.takeEarlier(to: $0, defaults: defaults, rows: rows, documents: documentRows) } ?? false
         loadIdentityState()
         let named: Set<String> = next == nil ? [] : [Self.standsKind, Self.playlistsKind, Self.choicesKind,
                                                      Self.claimKind, Self.statsKind, Self.feedAuthKind]
         unreadKinds = named.union(unreadRests)
         awaited = [:]
         announced = [:]
+        if broughtOver { beginAnewWithTheService() }
         announcer.close()
         Logger.library.notice("MAERSYNC identity changed from=\(from, privacy: .public) to=\(next?.scope ?? "none", privacy: .public); its state is read before anything is written")
     }
@@ -690,7 +799,7 @@ final class MaerSyncSession {
 
     /// Whether an identity holds anything: one place for both questions,
     /// at a cold start (is a state stranded under the address) and in the
-    /// carry (did the target hold state). Any of the ten keys counts.
+    /// carry (did the target hold state). Any key of the three lists counts.
     static func holdsState(_ identity: MaerSyncIdentity, defaults: UserDefaults, rows: CarrierStandRows,
                            documents: CarrierDocumentRows) -> Bool {
         identityKeys.contains { defaults.object(forKey: identity.keyed($0)) != nil }
@@ -709,12 +818,12 @@ final class MaerSyncSession {
         switch kind {
         case playlistsKind:
             guard let mine = MaerSyncPlaylistWire.decode(live), let theirs = MaerSyncPlaylistWire.decode(other) else { return nil }
-            do { return try MaerSyncPlaylistWire.encode(MaerPlaylistMerge.merge(local: mine, cloud: theirs).snapshot) } catch { return nil }
+            do { return try MaerSyncPlaylistWire.encode(MaerPlaylistMerge.merge(local: mine, cloud: theirs).snapshot, keeping: [live, other]) } catch { return nil }
         case choicesKind:
             guard var mine = MaerSyncChoiceWire.decode(live), let theirs = MaerSyncChoiceWire.decode(other) else { return nil }
             func stamp(_ raw: Any?) -> Double { ((raw as? [String: Any])?["t"] as? Double) ?? -.infinity }
             for (key, entry) in theirs where stamp(entry) > stamp(mine[key]) { mine[key] = entry }
-            do { return try MaerSyncChoiceWire.encode(mine) } catch { return nil }
+            do { return try MaerSyncChoiceWire.encode(mine, keeping: [live, other]) } catch { return nil }
         default:
             return nil
         }
@@ -763,6 +872,13 @@ final class MaerSyncSession {
                 defaults.set(defaults.string(forKey: current.keyed(version)), forKey: next.keyed(version))
             }
         }
+        // Which bodies rest on a document of the service goes with them.
+        if resolved == .source {
+            defaults.set(defaults.object(forKey: current.keyed(Self.readCopiesKey)), forKey: next.keyed(Self.readCopiesKey))
+        }
+        for owner in Self.asideKeys {
+            if let aside = documents.body(current.keyed(owner)) { documents.setBody(next.keyed(owner), aside) }
+        }
         // A rest is the service's form, not a side's: it goes along, unless
         // the target holds one of its own.
         if defaults.object(forKey: next.keyed(Self.restsKey)) == nil,
@@ -776,6 +892,18 @@ final class MaerSyncSession {
         return targetHeld
     }
 
+    /// What the account left under a key its service had before goes over to
+    /// the key now. Says whether there was any; the caller then begins anew
+    /// with the service (`beginAnewWithTheService`).
+    private static func takeEarlier(to next: MaerSyncIdentity, defaults: UserDefaults, rows: CarrierStandRows,
+                                    documents: CarrierDocumentRows) -> Bool {
+        let left = StockService.earlier(than: next, in: defaults, shelf: AppStorageKeys.identityShelf(for: defaults))
+            .filter { !$0.isByAddress && holdsState($0, defaults: defaults, rows: rows, documents: documents) }
+        // Nobody knows which side lives: the rule estimates it.
+        for earlier in left { carryRows(from: earlier, to: next, living: nil, defaults: defaults, rows: rows, documents: documents) }
+        return !left.isEmpty
+    }
+
     /// A changed service key the person accepted names the same account:
     /// the state moves to the new identity unread-free, nothing restarts.
     func carryIdentity(to next: MaerSyncIdentity) {
@@ -787,6 +915,29 @@ final class MaerSyncSession {
         }
         identity = next
         loadIdentityState()
+        if !current.isByAddress { beginAnewWithTheService() }
+    }
+
+    /// Whether two identities are one account whose service changed its key.
+    private func isSameStock(_ one: MaerSyncIdentity, _ other: MaerSyncIdentity) -> Bool {
+        let shelf = AppStorageKeys.identityShelf(for: defaults)
+        guard let name = StockService.name(of: one, in: defaults, shelf: shelf) else { return false }
+        return name == StockService.name(of: other, in: defaults, shelf: shelf)
+    }
+
+    /// A service with a new key may be a new one: set up again and empty,
+    /// or begun again by another device, its versions counting from one. No
+    /// version of before says anything of its documents. What this device
+    /// holds stays, everything is read before it is written, and it goes up
+    /// under what the service serves: "nothing there" takes nothing away.
+    private func beginAnewWithTheService() {
+        identityGeneration += 1
+        queue = CloudKitStandCarrier.union(cloud: stands, legacy: queue)
+        for kind in [Self.standsKind, Self.playlistsKind, Self.choicesKind] { forgetVersion(of: kind) }
+        awaited = [:]
+        announced = [:]
+        unreadKinds = Self.allKinds.union(unreadRests)
+        persist()
     }
 
     /// Whether a carrier made for `account` may read or write now: only for
@@ -814,11 +965,6 @@ final class MaerSyncSession {
         Logger.library.notice("MAERSYNC back in the foreground: the older service is asked once more")
     }
 
-    /// After a sign-in or sign-out: the access is read again and the
-    /// rounds may run again. Without an access the socket closes; with one,
-    /// a session that already started fetches right away and opens its
-    /// socket, because `start()` runs once per process and a second sign-in
-    /// in the same run would otherwise wait for the next foreground.
     /// Reads the access again while it is unknown. Once it reads, the
     /// session goes on as after a sign-in (`reloadAccess`), and what the
     /// families wrote meanwhile is dropped, never written under keys
@@ -828,14 +974,16 @@ final class MaerSyncSession {
     @discardableResult
     func rereadIfUnknown() -> Bool {
         guard accessUnknown, !loadUnknown() else { return false }
-        // Still unknown here, so neither of these writes the held state.
-        if loadIdentity() == identity { loadIdentityState() }
         reloadAccess()
-        accessUnknown = false
         Logger.library.notice("MAERSYNC access read again: signedIn=\(self.access != nil, privacy: .public)")
         return true
     }
 
+    /// After a sign-in or sign-out: the access is read again and the
+    /// rounds may run again. Without an access the socket closes; with one,
+    /// a session that already started fetches right away and opens its
+    /// socket, because `start()` runs once per process and a second sign-in
+    /// in the same run would otherwise wait for the next foreground.
     func reloadAccess() {
         let next = loadIdentity()
         // The pin cannot be read now: the account stays what it was, and
@@ -852,13 +1000,21 @@ final class MaerSyncSession {
         // backup, or signed in before pins) is known by its address until
         // the handshake holds the pin: its state goes over to the
         // fingerprint, nothing stays behind under the address.
-        if let current = identity, let next, current.isByAddress, !next.isByAddress, current.owner == next.owner {
+        // So does an account whose service has a new key the person accepted.
+        if let current = identity, let next, current != next, current.owner == next.owner,
+           current.isByAddress && !next.isByAddress || isSameStock(current, next) {
             carryIdentity(to: next)
         } else if next != identity {
             switchIdentity(to: next)
+        } else if accessUnknown {
+            // The same account: what was held meanwhile goes, its rows count.
+            loadIdentityState()
         }
-        unauthorized = false
+        // Only now: while it stood, nothing above wrote the held state. An
+        // access that still does not read stays unknown.
+        accessUnknown = access == nil && loadUnknown()
         passwordWithdrawn = false
+        unauthorized = false
         keyChange = nil
         // The rows were met under the old access; the new one asks anew.
         keyNotStored = nil
@@ -1006,7 +1162,10 @@ final class MaerSyncSession {
         // One running and one waiting: the waiting one has not begun, so it
         // takes everything this occasion would; ten path changes in ten
         // seconds were ten full rounds one after another.
+        // A pull may leave kinds out that this occasion reads, so the
+        // waiting round is told to leave out nothing.
         if activeRounds >= 2, let waiting = refreshRun {
+            if caller != Self.pullCaller { waitingRoundReadsAll = true }
             Logger.library.notice("MAERSYNC round joined by=\(caller, privacy: .public)")
             await waiting.value
             return
@@ -1017,13 +1176,15 @@ final class MaerSyncSession {
         let run = Task {
             defer { self.activeRounds -= 1 }
             await previous?.value
+            let joinedByOther = self.waitingRoundReadsAll
+            self.waitingRoundReadsAll = false
             guard let access = self.access, !self.halted else { return }
             self.askedThisRound = []
             self.checkEchoes(insideRound: true)
             // Whether the socket carries now: open after the echo check, so
             // its echoes came in the window. A socket this round opens
             // itself did not carry; the round reads everything it missed.
-            let isPull = caller == Self.pullCaller
+            let isPull = caller == Self.pullCaller && !joinedByOther
             let carries = self.announcer.isOpen
             func reads(_ kind: String) -> Bool {
                 MaerSyncLiveness.reads(kind: kind, isPull: isPull, socketCarries: carries,
@@ -1033,10 +1194,8 @@ final class MaerSyncSession {
             // After an identity change the new account is read first; its
             // writes wait for that (`unreadKinds`) and go out right after.
             if !self.unreadKinds.isEmpty {
-                await self.takeStands(by: caller)
-                for whole in self.wholeFamilies {
-                    if await self.takeWhole(whole, by: caller) { whole.onChange?() }
-                }
+                await self.readStands(by: caller)
+                for whole in self.wholeFamilies { await self.readWhole(whole, by: caller) }
                 for family in self.families { await self.take(family, by: caller) }
             }
             await self.flushStands(by: caller)
@@ -1045,10 +1204,8 @@ final class MaerSyncSession {
             // The pull against a carrying socket leaves out the kinds the
             // socket announces (`MaerSyncLiveness.reads`); writing above
             // went as at every round.
-            if reads(Self.standsKind) { await self.takeStands(by: caller) }
-            for whole in self.wholeFamilies where reads(whole.kind) {
-                if await self.takeWhole(whole, by: caller) { whole.onChange?() }
-            }
+            if reads(Self.standsKind) { await self.readStands(by: caller) }
+            for whole in self.wholeFamilies where reads(whole.kind) { await self.readWhole(whole, by: caller) }
             for family in self.families where reads(family.kind) { await self.take(family, by: caller) }
             // A way this round did not ask cannot keep a row that fails;
             // a round that left reads out asked them not, so it keeps all.
@@ -1116,11 +1273,11 @@ final class MaerSyncSession {
         switch announcement.kind {
         case Self.standsKind:
             guard announcement.version != standsVersion else { return }
-            Task { await self.takeStands(by: "announcement") }
+            Task { await self.readStands(by: "announcement") }
         case Self.playlistsKind, Self.choicesKind:
             guard let whole = wholeFamilies.first(where: { $0.kind == announcement.kind }),
                   announcement.version != whole.version else { return }
-            Task { if await self.takeWhole(whole, by: "announcement") { whole.onChange?() } }
+            Task { await self.readWhole(whole, by: "announcement") }
         default:
             guard let family = families.first(where: { $0.kind == announcement.kind }),
                   announcement.scope != deviceId(),
@@ -1200,9 +1357,11 @@ final class MaerSyncSession {
 
     private func sendStands(by caller: String) async {
         guard !halted, !unreadKinds.contains(Self.standsKind), formatHolds[Self.standsKind] == nil else { return }
+        guard !heldKinds.contains(Self.standsKind) else { return }
         let generation = identityGeneration
         var attempt = 0
-        while generation == identityGeneration, let access, !(queue.isEmpty && queuedRemovals.isEmpty), attempt < Self.writeAttempts {
+        while generation == identityGeneration, let access, !(queue.isEmpty && queuedRemovals.isEmpty), attempt < Self.writeAttempts,
+              !heldKinds.contains(Self.standsKind) {
             let sending = queue
             let removing = queuedRemovals
             let document = stands
@@ -1222,6 +1381,7 @@ final class MaerSyncSession {
                 switch answer {
                 case .written(let etag):
                     standsVersion = etag
+                    readCopies.insert(Self.standsKind)
                     for (id, entry) in sending where queue[id] == entry { queue[id] = nil }
                     queuedRemovals.subtract(removing)
                     if lastRefusal?.kind == Self.standsKind { lastRefusal = nil }
@@ -1243,13 +1403,20 @@ final class MaerSyncSession {
                 }
             } catch {
                 guard stillAsked(generation, "stands write", by: caller) else { return }
-                note(error, on: "stands write", by: caller)
+                note(error, on: "stands write", by: caller, asked: access)
                 return
             }
         }
         if attempt >= Self.writeAttempts {
             Logger.library.notice("MAERSYNC stands gave up after \(attempt) moved versions by=\(caller, privacy: .public); the queue waits for the next occasion")
         }
+    }
+
+    /// The service's stands, and the copy that goes out again because the
+    /// pot there does not read.
+    private func readStands(by caller: String) async {
+        await takeStands(by: caller)
+        if resends.remove(Self.standsKind) != nil { await flushStands(by: caller) }
     }
 
     /// The service's stands into the mirror, the queue laid over them
@@ -1263,25 +1430,29 @@ final class MaerSyncSession {
             fetched = try await transport.fetch(kind: Self.standsKind, scope: "", access: access)
         } catch {
             guard stillAsked(generation, "stands fetch", by: caller) else { return false }
-            note(error, on: "stands fetch", by: caller)
+            note(error, on: "stands fetch", by: caller, asked: access)
             return false
         }
         guard stillAsked(generation, "stands fetch", by: caller) else { return false }
         answered(on: "stands fetch")
         unreadKinds.remove(Self.standsKind)
+        let wasHeld = heldKinds.remove(Self.standsKind) != nil
         guard let fetched else {
             // The service holds no pot (yet, or no more): the next write is
             // the first, and the mirror is what waits to be sent. A mirror
             // of a pot that went kept its stands and the next write seeded
-            // them back.
+            // them back. Nothing is lost by it: every stand of the pot lies
+            // in this device's own store, and the runner hands them over.
             standsVersion = nil
+            readCopies.remove(Self.standsKind)
             stands = queue
             persist()
             _ = takesForm(Self.standsKind, nil, by: caller)
             return true
         }
         guard takesForm(Self.standsKind, fetched, by: caller) else {
-            // Nothing of a newer form is read. The version is taken, so
+            // Nothing of a newer form is read. The version is taken for this
+            // run (`versionsOfUnreadForms`), so
             // the next write meets the service's gate of the form, and its
             // refusal starts the rest with the sentence the page shows.
             standsVersion = fetched.etag
@@ -1293,25 +1464,22 @@ final class MaerSyncSession {
         do {
             served = try MaerSyncStandsWire.decode(fetched.body)
         } catch {
-            // Unreadable is not empty: the mirror STAYS, nothing local is
-            // thrown away. But the VERSION is taken, and that is the change
-            // (measured at the service, 15.09.): a truncated document was
-            // stored as v66, this device kept naming v65, every write came
-            // back 412, and for hours not one listening position was saved.
-            // Twenty refusals in a row, and the device could not get out on
-            // its own, because the way to the current version led through a
-            // document it cannot decode. Keeping the version was written here
-            // as care; it is a lock-out.
-            //
-            // So the next write names the version that exists and replaces a
-            // document NOBODY can read with the pot this device holds, queue
-            // included. What was in those bytes is not lost by this: it was
-            // already lost when they were truncated.
-            Logger.library.error("MAERSYNC stands unreadable version=\(fetched.etag, privacy: .public) bytes=\(fetched.body.count) by=\(caller, privacy: .public); the mirror stays, the version is taken so the next write can land")
+            // bearable, because the bytes are set aside with a line of their own
+            setAside(fetched.body, kind: Self.standsKind, etag: fetched.etag, by: caller)
+            guard MaerSyncDocumentRule.step(.unreadable, copyRead: readCopies.contains(Self.standsKind), version: standsVersion) == .send else {
+                hold(Self.standsKind, said: wasHeld, by: caller)
+                standsVersion = nil
+                persist()
+                return false
+            }
+            // The mirror stays, and it goes out again whole, queue included.
+            // The version of the unreadable pot is taken, because a write
+            // that names an older one is refused every time, and no way
+            // leads to the current one through bytes that do not read.
             standsVersion = fetched.etag
+            queue = stands
+            resends.insert(Self.standsKind)
             persist()
-            // "Changed" here means: the way forward moved. The round carries
-            // on and writes, instead of stopping at a document it cannot read.
             return true
         }
         // Per item the newer moment wins, the service wins a tie: the same
@@ -1321,10 +1489,18 @@ final class MaerSyncSession {
         let before = stands
         stands = merged
         standsVersion = fetched.etag
+        readCopies.insert(Self.standsKind)
         persist()
         Logger.library.notice("MAERSYNC stands fetched entries=\(served.count) version=\(fetched.etag, privacy: .public) by=\(caller, privacy: .public)")
         if merged != before { onStandsChange?() }
         return true
+    }
+
+    /// Nothing of a kind goes out until its document reads again.
+    private func hold(_ kind: String, said: Bool, by caller: String) {
+        heldKinds.insert(kind)
+        guard !said else { return }
+        Logger.library.notice("MAERSYNC \(kind, privacy: .public) held by=\(caller, privacy: .public): the document does not read and this device holds no copy, nothing is written")
     }
 
     // MARK: - The whole documents: the playlists and the choices
@@ -1362,10 +1538,11 @@ final class MaerSyncSession {
 
     private func sendWhole(_ family: WholeFamily, by caller: String) async {
         let kind = family.kind
-        guard !halted, !unreadKinds.contains(kind), formatHolds[kind] == nil else { return }
+        guard !halted, !unreadKinds.contains(kind), !heldKinds.contains(kind), formatHolds[kind] == nil else { return }
         let generation = identityGeneration
         var attempt = 0
-        while generation == identityGeneration, let access, let body = family.pending, attempt < Self.writeAttempts {
+        while generation == identityGeneration, let access, let body = family.pending, attempt < Self.writeAttempts,
+              !heldKinds.contains(kind) {
             do {
                 let answer = try await transport.write(kind: kind, scope: "", body: body,
                                                        format: family.format, ifMatch: family.version,
@@ -1375,29 +1552,24 @@ final class MaerSyncSession {
                 switch answer {
                 case .written(let etag):
                     family.version = etag
+                    readCopies.insert(kind)
                     if family.pending == body { family.pending = nil }
                     if lastRefusal?.kind == kind { lastRefusal = nil }
                     persist()
                     Logger.library.notice("MAERSYNC \(kind, privacy: .public) written bytes=\(body.count) version=\(etag, privacy: .public) by=\(caller, privacy: .public)")
                     expectEcho(kind: kind, scope: "", version: etag)
                 case .stale(let current):
+                    Logger.library.notice("MAERSYNC \(kind, privacy: .public) version moved under the write by=\(caller, privacy: .public)")
                     if let current { expectEcho(kind: kind, scope: "", version: current) }
-                    // A version moved under the write: take what the service
-                    // holds and let the runner re-merge and write again. The
-                    // merge is the runner's rule, never the session's.
+                    // A version moved under the write: the body goes on
+                    // waiting, and the read lays it under what the service
+                    // holds (`takeWhole`). Dropped here, it would be gone when
+                    // that read fails or another device writes again.
                     //
-                    // The runner is asked WHETHER OR NOT the re-read reports a
-                    // foreign change. "My write did not land" and "the document
-                    // moved since I last read it" are different questions, and
-                    // taking answers only the second: a device that had already
-                    // read this version gets `false`, and the own write, whose
-                    // body was just dropped, was gone without a trace
-                    // (measured at the service: four refusals, three repeated,
-                    // the playlists never).
+                    // The runner is asked whether or not the read reports a
+                    // foreign change: "my write did not land" and "the document
+                    // moved since I last read it" are different questions.
                     attempt += 1
-                    // Only the body that was sent: a later one queued meanwhile stays.
-                    if family.pending == body { family.pending = nil }
-                    persist()
                     _ = await takeWhole(family, by: caller)
                     family.onChange?()
                 case .refused(let reason):
@@ -1408,27 +1580,43 @@ final class MaerSyncSession {
                     // keeps its state, the write does not clobber.
                     lastRefusal = MaerSyncRefusal(kind: kind, reason: reason, at: Date())
                     Logger.library.error("MAERSYNC \(kind, privacy: .public) refused reason=\(reason, privacy: .public) by=\(caller, privacy: .public)")
-                    // At rest the body waits for the build that reads the form.
-                    let resting = await restsAfterRefusal(kind: kind, scope: "", reason: reason, by: caller)
-                    if !resting {
-                        if family.pending == body { family.pending = nil }
-                    }
+                    // The body goes on waiting, at rest or not: a question
+                    // the service did not answer says nothing about the body,
+                    // and the next round asks with one write.
+                    _ = await restsAfterRefusal(kind: kind, scope: "", reason: reason, by: caller)
                     persist()
                     return
                 }
             } catch {
                 guard stillAsked(generation, "\(kind) write", by: caller) else { return }
-                note(error, on: "\(kind) write", by: caller)
+                note(error, on: "\(kind) write", by: caller, asked: access)
                 return
             }
         }
+        if attempt >= Self.writeAttempts {
+            Logger.library.notice("MAERSYNC \(kind, privacy: .public) gave up after \(attempt) moved versions by=\(caller, privacy: .public); the body waits for the next occasion")
+        }
     }
 
-    /// The service's document of `family` into the mirror. Returns whether
-    /// it changed, so the caller can wake the runner. Unreadable is not
-    /// empty: the body stays and so does the version, so the next write
-    /// names a version that moved and comes back here rather than
-    /// overwriting what it never read.
+    /// The service's document of `family`, the runner woken when it
+    /// changed, and the copy that goes out again because the service lost
+    /// the document or holds one that does not read.
+    private func readWhole(_ family: WholeFamily, by caller: String) async {
+        if await takeWhole(family, by: caller) { family.onChange?() }
+        if resends.remove(family.kind) != nil { await flushWhole(family, by: caller) }
+    }
+
+    /// What this device holds of a document goes out again.
+    private func sendAgain(_ family: WholeFamily, _ body: Data?, by caller: String) {
+        family.pending = body
+        guard let body else { return }
+        resends.insert(family.kind)
+        Logger.library.notice("MAERSYNC \(family.kind, privacy: .public) goes out again bytes=\(body.count) copy=\(self.readCopies.contains(family.kind)) by=\(caller, privacy: .public)")
+    }
+
+    /// The service's document of `family` into the mirror, by the one rule
+    /// (`MaerSyncDocumentRule`). Returns whether it changed, so the caller
+    /// can wake the runner.
     @discardableResult
     private func takeWhole(_ family: WholeFamily, by caller: String) async -> Bool {
         let kind = family.kind
@@ -1439,16 +1627,21 @@ final class MaerSyncSession {
             fetched = try await transport.fetch(kind: kind, scope: "", access: access)
         } catch {
             guard stillAsked(generation, "\(kind) fetch", by: caller) else { return false }
-            note(error, on: "\(kind) fetch", by: caller)
+            note(error, on: "\(kind) fetch", by: caller, asked: access)
             return false
         }
         guard stillAsked(generation, "\(kind) fetch", by: caller) else { return false }
         answered(on: "\(kind) fetch")
         unreadKinds.remove(kind)
+        let wasHeld = heldKinds.remove(kind) != nil
+        let copyRead = readCopies.contains(kind)
         guard let fetched else {
-            // The service holds none yet: the next write is the first.
-            if family.version != nil { family.version = nil; persist() }
+            // No document (yet, or no more): what this device holds is the
+            // first one, a body on its way before the last one read.
+            family.version = nil
             _ = takesForm(kind, nil, by: caller)
+            sendAgain(family, family.pending ?? family.body, by: caller)
+            persist()
             return false
         }
         guard takesForm(kind, fetched, by: caller) else {
@@ -1458,19 +1651,53 @@ final class MaerSyncSession {
             return false
         }
         guard fetched.etag != family.version else { return false }
-        family.body = fetched.body
-        family.version = fetched.etag
-        // A body still waiting was built on the version before; sent under
-        // this one it would overwrite what another device just wrote (its
-        // own answer may have been lost on the way). It goes; the runner,
-        // told of the change, merges and writes again.
-        if family.pending != nil {
-            family.pending = nil
-            Logger.library.notice("MAERSYNC \(kind, privacy: .public) pending dropped: the version moved, the runner merges again")
+        guard let unread = Self.unreadEntries(of: fetched.body, kind: kind) else {
+            setAside(fetched.body, kind: kind, etag: fetched.etag, by: caller)
+            if MaerSyncDocumentRule.step(.unreadable, copyRead: copyRead, version: family.version) == .send {
+                // The version is taken as for the stands, or every write of
+                // this device would be refused from now on.
+                family.version = fetched.etag
+                sendAgain(family, family.pending ?? family.body, by: caller)
+            } else {
+                family.version = nil
+                hold(kind, said: wasHeld, by: caller)
+            }
+            persist()
+            return false
         }
+        if unread > 0 {
+            Logger.library.error("MAERSYNC \(kind, privacy: .public) entries unreadable count=\(unread) version=\(fetched.etag, privacy: .public); kept as they came")
+        }
+        let step = MaerSyncDocumentRule.step(.readable(version: fetched.etag), copyRead: copyRead, version: family.version,
+                                             waits: family.pending != nil)
+        family.version = fetched.etag
+        readCopies.insert(kind)
+        // The merge is the runner's own, so nothing old wins over something
+        // newer; a document that holds all of it already is only taken, or
+        // two devices would answer each other without end.
+        if step == .join, let held = family.pending ?? family.body,
+           let joined = Self.mergedPending(kind: kind, live: fetched.body, other: held),
+           joined != Self.mergedPending(kind: kind, live: fetched.body, other: fetched.body) {
+            family.body = joined
+            sendAgain(family, joined, by: caller)
+            persist()
+            return true
+        }
+        family.body = fetched.body
+        family.pending = nil
         persist()
         Logger.library.notice("MAERSYNC \(kind, privacy: .public) fetched bytes=\(fetched.body.count) version=\(fetched.etag, privacy: .public) by=\(caller, privacy: .public)")
         return true
+    }
+
+    /// How many entries of a whole document do not read in this build; nil
+    /// when the document as a whole does not.
+    nonisolated static func unreadEntries(of body: Data, kind: String) -> Int? {
+        switch kind {
+        case playlistsKind: MaerSyncPlaylistWire.unread(in: body).map { $0.lists.count + $0.tombstones.count }
+        case choicesKind: MaerSyncChoiceWire.unread(in: body)?.count
+        default: 0
+        }
     }
 
     // MARK: - The families with one document per device
@@ -1574,6 +1801,7 @@ final class MaerSyncSession {
                     // what this device holds now is newer than anything it
                     // wrote before.
                     attempt += 1
+                    Logger.library.notice("MAERSYNC \(family.kind, privacy: .public) version moved under the write by=\(caller, privacy: .public)")
                     if family === statsFamily {
                         // The statistics read what stands under the own scope
                         // before they write over it: a pot another device
@@ -1603,9 +1831,12 @@ final class MaerSyncSession {
                 }
             } catch {
                 guard stillAsked(generation, "\(family.kind) write", by: caller) else { return }
-                note(error, on: "\(family.kind) write", by: caller)
+                note(error, on: "\(family.kind) write", by: caller, asked: access)
                 return
             }
+        }
+        if attempt >= Self.writeAttempts {
+            Logger.library.notice("MAERSYNC \(family.kind, privacy: .public) gave up after \(attempt) moved versions by=\(caller, privacy: .public); the document waits for the next occasion")
         }
     }
 
@@ -1626,7 +1857,7 @@ final class MaerSyncSession {
             listed = try await transport.list(kind: family.kind, access: access)
         } catch {
             guard stillAsked(generation, "\(family.kind) listing", by: caller) else { return }
-            note(error, on: "\(family.kind) listing", by: caller)
+            note(error, on: "\(family.kind) listing", by: caller, asked: access)
             return
         }
         guard stillAsked(generation, "\(family.kind) listing", by: caller) else { return }
@@ -1711,28 +1942,41 @@ final class MaerSyncSession {
                 Logger.library.notice("MAERSYNC \(family.kind, privacy: .public) foreign document not taken: form \(document.format), this build reads \(own) by=\(caller, privacy: .public)")
                 return true
             }
+            // The own pot is read before this device writes over it. Bytes
+            // that do not read are kept.
+            if family === statsFamily, scope == deviceId(), MaerSyncStatsWire.decode(document.body) == nil {
+                setAside(document.body, kind: family.kind, etag: document.etag, by: caller)
+            }
             family.bodies[scope] = document.body
             family.versions[scope] = document.etag
             return true
         } catch {
             guard stillAsked(generation, "\(family.kind) fetch", by: caller) else { return false }
             family.failedFetches += 1
-            note(error, on: "\(family.kind) fetch", by: caller)
+            note(error, on: "\(family.kind) fetch", by: caller, asked: access)
             return false
         }
     }
 
     // MARK: - Failures
 
-    private func note(_ error: Error, on what: String, by caller: String) {
+    /// `asked` is the access the request went out with.
+    private func note(_ error: Error, on what: String, by caller: String, asked: MaerSyncAccess) {
+        // A token refused after a new one took its place (a password change
+        // of the same account while a round ran) says nothing about the new
+        // one, whose own round is on its way.
+        if let failure = error as? MaerSyncFailure, failure == .unauthorized || failure == .passwordChanged, asked != access {
+            Logger.library.notice("MAERSYNC \(what, privacy: .public) refused by=\(caller, privacy: .public): asked with a token that no longer counts here")
+            return
+        }
         // Every failure of a way counts in its row; only a status counts up.
         askedThisRound.insert(what)
         failing.record(MaerSyncFailing.outcome(of: error), on: what, at: Date(timeIntervalSince1970: clock()))
         // A token withdrawn by a password change stops the rounds the same
         // way; the reason stays in the log line.
         if let failure = error as? MaerSyncFailure, failure == .unauthorized || failure == .passwordChanged {
-            unauthorized = true
             passwordWithdrawn = failure == .passwordChanged
+            unauthorized = true
             announcer.close()
             Logger.library.error("MAERSYNC signed out: the service refused the token on \(what, privacy: .public) by=\(caller, privacy: .public) reason=\(String(describing: failure), privacy: .public); nothing runs until the next sign-in")
             return
@@ -1780,22 +2024,27 @@ final class MaerSyncSession {
         rows.set(key(Self.mirrorKey), stands)
         rows.set(key(Self.queueKey), queue)
         StandMirrorStore.saveList(Array(queuedRemovals), key: key(Self.removalsKey), defaults: defaults)
-        if let standsVersion {
+        if let standsVersion, !versionsOfUnreadForms.contains(Self.standsKind) {
             defaults.set(standsVersion, forKey: key(Self.versionKey))
         } else {
             defaults.removeObject(forKey: key(Self.versionKey))
+        }
+        if readCopies.isEmpty {
+            defaults.removeObject(forKey: key(Self.readCopiesKey))
+        } else {
+            defaults.set(readCopies.sorted(), forKey: key(Self.readCopiesKey))
         }
         // The documents in their rows: an unchanged body writes nothing.
         documentRows.setBody(key(Self.playlistsMirrorKey), playlistsBody)
         documentRows.setBody(key(Self.playlistsPendingKey), playlistsPending)
         documentRows.setBody(key(Self.choicesMirrorKey), choicesBody)
         documentRows.setBody(key(Self.choicesPendingKey), choicesPending)
-        if let playlistsVersion {
+        if let playlistsVersion, !versionsOfUnreadForms.contains(Self.playlistsKind) {
             defaults.set(playlistsVersion, forKey: key(Self.playlistsVersionKey))
         } else {
             defaults.removeObject(forKey: key(Self.playlistsVersionKey))
         }
-        if let choicesVersion {
+        if let choicesVersion, !versionsOfUnreadForms.contains(Self.choicesKind) {
             defaults.set(choicesVersion, forKey: key(Self.choicesVersionKey))
         } else {
             defaults.removeObject(forKey: key(Self.choicesVersionKey))
@@ -1983,16 +2232,14 @@ final class MaerSyncPlaylistCarrier: PlaylistCarrier {
     func held() -> MaerPlaylistMerge.Snapshot {
         guard session.carries(account, family: "playlists", way: "read") else { return MaerPlaylistMerge.Snapshot() }
         guard let body = session.playlistsBody else { return MaerPlaylistMerge.Snapshot() }
-        // Unreadable reads as nothing HERE, but the runner's write of the
-        // local state then meets the service's format gate (an older format
-        // never lands), so a body this build cannot read is not overwritten.
+        // A body of the service is held only when it reads (`takeWhole`).
         return MaerSyncPlaylistWire.decode(body) ?? MaerPlaylistMerge.Snapshot()
     }
 
     func store(_ snapshot: MaerPlaylistMerge.Snapshot) {
         guard session.carries(account, family: "playlists", way: "write") else { return }
         do {
-            session.writePlaylists(try MaerSyncPlaylistWire.encode(snapshot), by: "reconcile")
+            session.writePlaylists(try MaerSyncPlaylistWire.encode(snapshot, keeping: session.playlistsBody.map { [$0] } ?? []), by: "reconcile")
         } catch {
             Logger.library.error("MAERSYNC playlists not encodable")
         }
@@ -2027,7 +2274,10 @@ final class MaerSyncPlaylistCarrier: PlaylistCarrier {
 nonisolated enum MaerSyncPlaylistWire {
     static let format = 1
 
-    static func encode(_ snapshot: MaerPlaylistMerge.Snapshot) throws -> Data {
+    /// `held` are the bodies the snapshot was made from: an entry in them
+    /// that does not read goes back as it came, unless the snapshot says
+    /// something about its list.
+    static func encode(_ snapshot: MaerPlaylistMerge.Snapshot, keeping held: [Data] = []) throws -> Data {
         var lists: [String: Any] = [:]
         for (id, entry) in snapshot.lists {
             // The service writes an empty name for a list without a device.
@@ -2035,21 +2285,36 @@ nonisolated enum MaerSyncPlaylistWire {
             // an older build from overwriting what a newer one wrote.
             lists[id] = KeyValuePlaylistCarrier.payload(of: entry, device: entry.device ?? "", passing: nil)
         }
-        let object: [String: Any] = ["lists": lists, "tombstones": snapshot.tombstones]
+        var tombstones: [String: Any] = snapshot.tombstones
+        for damaged in held.compactMap(unread(in:)) {
+            for (id, raw) in damaged.lists where lists[id] == nil && tombstones[id] == nil { lists[id] = raw }
+            for (id, raw) in damaged.tombstones where lists[id] == nil && tombstones[id] == nil { tombstones[id] = raw }
+        }
+        let object: [String: Any] = ["lists": lists, "tombstones": tombstones]
         return try JSONBody.data(object, options: [.sortedKeys])
     }
 
-    static func decode(_ data: Data) -> MaerPlaylistMerge.Snapshot? {
-        // bearable, because an unreadable body is no snapshot: the carrier reads nil as empty, and the service's format lock keeps the older write out
-        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any] else { return nil }
+    static func decode(_ data: Data) -> MaerPlaylistMerge.Snapshot? { read(data)?.snapshot }
+
+    /// The entries that do not read, as they came; nil when the document as
+    /// a whole does not read.
+    static func unread(in data: Data) -> (lists: [String: Any], tombstones: [String: Any])? { read(data)?.unread }
+
+    private static func read(_ data: Data) -> (snapshot: MaerPlaylistMerge.Snapshot, unread: (lists: [String: Any], tombstones: [String: Any]))? {
+        // bearable, because an unreadable body is no snapshot: the session sets it aside and holds or sends its copy
+        guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              object["lists"] != nil || object["tombstones"] != nil,
+              let lists = (object["lists"] ?? [String: Any]()) as? [String: Any],
+              let tombstones = (object["tombstones"] ?? [String: Any]()) as? [String: Any] else { return nil }
         var snapshot = MaerPlaylistMerge.Snapshot()
-        for (id, value) in (object["lists"] as? [String: Any]) ?? [:] {
-            if let entry = KeyValuePlaylistCarrier.entry(from: value) { snapshot.lists[id] = entry }
+        var unread: (lists: [String: Any], tombstones: [String: Any]) = ([:], [:])
+        for (id, value) in lists {
+            if let entry = KeyValuePlaylistCarrier.entry(from: value) { snapshot.lists[id] = entry } else { unread.lists[id] = value }
         }
-        for (id, value) in (object["tombstones"] as? [String: Any]) ?? [:] {
-            if let stamp = (value as? NSNumber)?.doubleValue { snapshot.tombstones[id] = stamp }
+        for (id, value) in tombstones {
+            if let stamp = (value as? NSNumber)?.doubleValue { snapshot.tombstones[id] = stamp } else { unread.tombstones[id] = value }
         }
-        return snapshot
+        return (snapshot, unread)
     }
 }
 
@@ -2075,16 +2340,14 @@ final class MaerSyncChoiceCarrier: ChoiceCarrier {
     func loadBlob() -> [String: Any] {
         guard session.carries(account, family: "choices", way: "read") else { return [:] }
         guard let body = session.choicesBody else { return [:] }
-        // Unreadable reads as nothing HERE, but the runner's write of the
-        // local state then meets the service's format gate (an older format
-        // never lands), so a body this build cannot read is not overwritten.
+        // A body of the service is held only when it reads (`takeWhole`).
         return MaerSyncChoiceWire.decode(body) ?? [:]
     }
 
     func storeBlob(_ blob: [String: Any]) {
         guard session.carries(account, family: "choices", way: "write") else { return }
         do {
-            session.writeChoices(try MaerSyncChoiceWire.encode(blob), by: "reconcile")
+            session.writeChoices(try MaerSyncChoiceWire.encode(blob, keeping: session.choicesBody.map { [$0] } ?? []), by: "reconcile")
         } catch {
             Logger.library.error("MAERSYNC choices not encodable")
         }
@@ -2119,7 +2382,10 @@ final class MaerSyncChoiceCarrier: ChoiceCarrier {
 nonisolated enum MaerSyncChoiceWire {
     static let format = 1
 
-    static func encode(_ blob: [String: Any]) throws -> Data {
+    /// `held` are the bodies the blob was made from: an entry in them that
+    /// does not read goes back as it came, unless the blob has one of its own
+    /// under that key.
+    static func encode(_ blob: [String: Any], keeping held: [Data] = []) throws -> Data {
         var entries: [String: Any] = [:]
         var untaggable = 0
         for (key, raw) in blob {
@@ -2142,17 +2408,30 @@ nonisolated enum MaerSyncChoiceWire {
         if untaggable > 0 {
             Logger.library.error("MAERSYNC choices of an unknown kind without a tag left out count=\(untaggable)")
         }
+        for damaged in held.compactMap(unread(in:)) {
+            for (key, raw) in damaged where entries[key] == nil { entries[key] = raw }
+        }
         return try JSONBody.data(["entries": entries], options: [.sortedKeys])
     }
 
-    static func decode(_ data: Data) -> [String: Any]? {
-        // bearable, because an unreadable body is no blob: the carrier reads nil as empty, and the service's format lock keeps the older write out
+    static func decode(_ data: Data) -> [String: Any]? { read(data)?.blob }
+
+    /// The entries that do not read, as they came; nil when the document as
+    /// a whole does not read.
+    static func unread(in data: Data) -> [String: Any]? { read(data)?.unread }
+
+    private static func read(_ data: Data) -> (blob: [String: Any], unread: [String: Any])? {
+        // bearable, because an unreadable body is no blob: the session sets it aside and holds or sends its copy
         guard let object = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
               let entries = object["entries"] as? [String: Any] else { return nil }
         var blob: [String: Any] = [:]
+        var unread: [String: Any] = [:]
         for (key, raw) in entries {
             guard let dict = raw as? [String: Any],
-                  let t = (dict["t"] as? NSNumber)?.doubleValue else { continue }
+                  let t = (dict["t"] as? NSNumber)?.doubleValue else {
+                unread[key] = raw
+                continue
+            }
             var value: UserChoiceValue?
             if let tag = dict["v"] {
                 // An unknown tag is a value this build cannot read: kept raw,
@@ -2165,7 +2444,7 @@ nonisolated enum MaerSyncChoiceWire {
             }
             blob[key] = UserChoiceEntry(value: value, t: t).plist
         }
-        return blob
+        return (blob, unread)
     }
 
     static func tagged(_ value: UserChoiceValue) -> [String: Any] {

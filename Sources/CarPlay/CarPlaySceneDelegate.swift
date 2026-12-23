@@ -193,6 +193,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// Every store a list reads: a change rebuilds the lists once, a moment
     /// later, so a burst of changes costs one rebuild.
     private func observe() {
+        followUnlock()
         let changes: [AnyPublisher<Void, Never>] = [
             ListeningRevision.shared.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             // The running chapter entry decides the shown queue as much as
@@ -239,8 +240,14 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             .store(in: &signals)
     }
 
-    /// The first unlock after a restart, heard from `center`.
+    /// The first unlock after a restart, heard from `center`: the sign-ins
+    /// and the library are read again. The app does it when it comes back;
+    /// a process started by the car has no such return.
     func followUnlock(in center: NotificationCenter = .default) {
+        center.publisher(for: UIApplication.protectedDataDidBecomeAvailableNotification)
+            .receive(on: RunLoop.main)
+            .sink { [weak self] _ in self?.reads.rereadAccess() }
+            .store(in: &signals)
     }
 
     /// A newer rebuild replaces one still running; the old one stops
@@ -799,9 +806,11 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     func pushShows() async {
+        let asked = CarPlayRebuild.LateAsk(top: topTemplateId())
         let shows = reads.shows().prefix(reads.items())
-        // The shows' pictures side by side, in the order of the shows.
-        let images = await InOrderLoads.all(shows.map(\.artworkURL)) { [weak self] address in await self?.artwork(address) }
+        // The shows' pictures side by side, in the order of the shows, eight
+        // at once: the list is as long as the car allows.
+        let images = await InOrderLoads.all(shows.map(\.artworkURL), atMost: 8) { [weak self] address in await self?.artwork(address) }
         var rows: [CPListItem] = []
         for (show, image) in zip(shows, images) {
             let row = CPListItem(text: show.title, detailText: show.author, image: rowImage(image))
@@ -814,6 +823,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
             rows.append(row)
         }
+        guard stillShows(asked) else { return }
         pushRows(String(localized: "Shows"), rows, failed: false, empty: .shows)
     }
 
@@ -906,7 +916,6 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         return answer
     }
 
-    /// The music tab's one playlist row; a list opens its titles.
     /// The server's playlists, asked anew for the page a person opens.
     private func serverPlaylists() async -> FetchAnswer<[MusicPlaylist]> {
         let provider = reads.music()
@@ -962,6 +971,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     func pushPlaylists() async {
+        let asked = CarPlayRebuild.LateAsk(top: topTemplateId())
         let answer = await serverPlaylists()
         let rows = SharedRows.musicPlaylists(server: answer.value ?? [])
             .prefix(reads.items())
@@ -980,6 +990,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
                 }
                 return row
             }
+        guard stillShows(asked) else { return }
         pushRows(String(localized: "Playlists"), Array(rows), failed: answer.failed, code: answer.code, empty: .playlists)
     }
 
@@ -992,6 +1003,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     }
 
     func pushAlbums() async {
+        let asked = CarPlayRebuild.LateAsk(top: topTemplateId())
         let provider = reads.music()
         let most = reads.items()
         let answer = await FetchAnswer.of("carplay albums", logger: .music) {
@@ -1013,17 +1025,20 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             }
             rows.append(row)
         }
+        guard stillShows(asked) else { return }
         pushRows(String(localized: "Albums"), rows, failed: answer.failed, code: answer.code, empty: .albums)
     }
 
     /// An album's or a server list's songs; a tap plays from that song, as
     /// on the album page.
     func pushTitles(of item: LibraryItem) async {
+        let asked = CarPlayRebuild.LateAsk(top: topTemplateId())
         let answer = await FetchAnswer.of("carplay album titles", logger: .music) {
             try await reads.detail(item.id)
         }
         let tracks = answer.value.map { MusicAlbumView.trackList(of: $0).chapters } ?? []
         let rows = tracks.prefix(reads.items()).map { titleRow($0, of: item) }
+        guard stillShows(asked) else { return }
         pushRows(item.title, Array(rows), failed: answer.failed, code: answer.code, empty: .albumTracks)
     }
 
@@ -1049,17 +1064,13 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// did not load is counted in one line at the end
     /// (`CarPlayLayout.artistPage`). Without an album that loaded, the page
     /// says what `pushRows` says.
-    private func pushArtistPage(_ name: String, _ albums: FetchAnswer<[LibraryItem]>) async {
-        let asked = CarPlayRebuild.LateAsk(top: topTemplateId())
+    private func pushArtistPage(_ name: String, _ albums: FetchAnswer<[LibraryItem]>, asked: CarPlayRebuild.LateAsk) async {
         let shown = Array((albums.value ?? []).prefix(reads.sectionCount()))
         let detail = reads.detail
         let titles = await InOrderLoads.all(shown.map(\.id), atMost: 8) { @MainActor id in
             await Self.albumTitles(id, detail)
         }
-        guard CarPlayRebuild.lateAnswerShows(asked: asked, now: CarPlayRebuild.LateAsk(top: topTemplateId())) else {
-            Logger.player.notice("CARPLAY late list dropped: another screen is on top")
-            return
-        }
+        guard stillShows(asked) else { return }
         // Each title carries its album, so two albums of one name stay apart.
         let page = CarPlayLayout.artistPage(zip(shown, titles).map { album, tracks in
                                                 (name: album.title, titles: tracks.map { $0.map { (album, $0) } }) },
@@ -1091,6 +1102,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
 
     /// The artists; an artist opens its page of every title.
     func pushArtists() async {
+        let asked = CarPlayRebuild.LateAsk(top: topTemplateId())
         let artistAlbums = reads.artistAlbums
         let provider = reads.music()
         let answer = await FetchAnswer.of("carplay artists", logger: .music) {
@@ -1101,15 +1113,18 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
             row.accessoryType = .disclosureIndicator
             row.handler = { [weak self] _, completion in
                 Task { @MainActor [weak self] in
+                    guard let self else { return completion() }
+                    let asked = CarPlayRebuild.LateAsk(top: self.topTemplateId())
                     let albums = await FetchAnswer.of("carplay artist albums", logger: .music) {
                         try await artistAlbums(artist)
                     }
-                    await self?.pushArtistPage(artist.name ?? "", albums)
+                    await self.pushArtistPage(artist.name ?? "", albums, asked: asked)
                     completion()
                 }
             }
             return row
         }
+        guard stillShows(asked) else { return }
         pushRows(String(localized: "Artists"), Array(rows), failed: answer.failed, code: answer.code, empty: .artists)
     }
 
@@ -1224,10 +1239,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         let covers = await InOrderLoads.all(shown.map(\.id), atMost: 8) { @MainActor [weak self] id in
             await self?.cover(forItemId: id)
         }
-        guard CarPlayRebuild.lateAnswerShows(asked: asked, now: CarPlayRebuild.LateAsk(top: topTemplateId())) else {
-            Logger.player.notice("CARPLAY late list dropped: another screen is on top")
-            return
-        }
+        guard stillShows(asked) else { return }
         for (item, cover) in zip(shown, covers) { rows.append(playableItem(item, cover: cover)) }
         pushRows(title, rows, failed: failed, code: code, empty: page)
     }
@@ -1235,6 +1247,14 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// The template on top of the car's stack, by its identity.
     private func topTemplateId() -> ObjectIdentifier? {
         interfaceController?.topTemplate.map { ObjectIdentifier($0) }
+    }
+
+    /// Whether a page asked for under `asked` still shows after its wait: a
+    /// late page does not cover the screen opened meanwhile.
+    private func stillShows(_ asked: CarPlayRebuild.LateAsk) -> Bool {
+        let shows = CarPlayRebuild.lateAnswerShows(asked: asked, now: CarPlayRebuild.LateAsk(top: topTemplateId()))
+        if !shows { Logger.player.notice("CARPLAY late list dropped: another screen is on top") }
+        return shows
     }
 
     /// A page of rows. A fetch that failed says so: alone on a page without

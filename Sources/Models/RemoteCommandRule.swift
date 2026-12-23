@@ -83,18 +83,20 @@ nonisolated enum RemoteCommandRule {
     }
 
     /// Whether the title that gives way is remembered as the song before:
-    /// only a song, only when another title follows.
-    static func remembersForBack(leaving previous: String?, starting next: String) -> Bool {
+    /// only a song, only when another title follows. `markedForm` is the form
+    /// it was started as, which a catalogue album needs (`kind`).
+    static func remembersForBack(leaving previous: String?, starting next: String,
+                                 markedForm: ProgressMark.StartedForm? = nil) -> Bool {
         guard let previous, previous != next else { return false }
-        return kind(forItem: previous) == .songs
+        return kind(forItem: previous, markedForm: markedForm) == .songs
     }
 
     /// Whether the title left by the way back comes again with "next", as in
     /// the system's music app: only a song. It goes to the front of the
     /// orders, so two steps back stack in reverse and "next" undoes them in
     /// turn. Books, podcasts and live streams leave the orders untouched.
-    static func returnsWithNext(leaving left: String?) -> Bool {
+    static func returnsWithNext(leaving left: String?, markedForm: ProgressMark.StartedForm? = nil) -> Bool {
         guard let left else { return false }
-        return kind(forItem: left) == .songs
+        return kind(forItem: left, markedForm: markedForm) == .songs
     }
 }

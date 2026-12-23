@@ -41,11 +41,10 @@ enum BookProgressReport {
             jumpRing: JumpRingRows.matching(AppStorageKeys.store).entry(CarrierRowsSpec.entryOwner, entry.id) ?? [],
             duration: cached?.media.duration ?? entry.item.media?.duration ?? 0,
             isDownloaded: downloadManager.isDownloaded(itemId: entry.id),
-            // There is no separate progress QUEUE (positions push directly);
-            // what exists is the bookmark queue and the sync history. The
-            // honest stand-in for "what does this device still owe".
-            pendingSyncOperations: BookmarkQueue.shared.pendingOps()
-                .filter { $0.itemId == entry.id }.count)
+            // What this device still owes the server of the book: its waiting
+            // bookmarks and the one stand the queue keeps for it.
+            pendingSyncOperations: BookmarkQueue.shared.pendingOps().filter { $0.itemId == entry.id }.count
+                + (SyncQueue.shared.hasPendingUpdate(itemId: entry.id) ? 1 : 0))
         return ProgressDiagnosis.bookReport(
             title: BookPageItem.shown(entry: entry.item, detail: cached).title,
             sources: sources,

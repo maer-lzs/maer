@@ -245,6 +245,17 @@ nonisolated final class RedirectGuard: NSObject, URLSessionTaskDelegate, Sendabl
         return RedirectGuard(allows: { isSameOrigin($0, as: base) })
     }
 
+    /// Follows a redirect only on the host of `base` and never from https to
+    /// http, for a request whose body carries the password: a 307 or 308
+    /// sends the body again. The way up from http to https, and another
+    /// port, stay open.
+    static func sameHost(as base: URL?) -> RedirectGuard {
+        RedirectGuard(allows: { target in
+            guard let base, let host = base.host?.lowercased(), target.host?.lowercased() == host else { return false }
+            return base.scheme?.lowercased() != "https" || target.scheme?.lowercased() == "https"
+        })
+    }
+
     /// Same scheme, host (case aside) and port (`URLOrigin.same`).
     static func isSameOrigin(_ target: URL, as base: URL) -> Bool {
         URLOrigin.same(target, base)

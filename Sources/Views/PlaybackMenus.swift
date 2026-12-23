@@ -51,8 +51,8 @@ struct SpeedMenu: View {
         }
     }
 
-    /// The step of the menu the running speed stands for.
-    static func selected(_ rate: Float) -> Double { Double(rate) }
+    /// The step of the menu that runs; a speed between the steps marks none.
+    static func selected(_ rate: Float) -> Double { rates.first { Float($0) == rate } ?? Double(rate) }
 
     static func label(_ rate: Double) -> String {
         var text = String(format: "%.2f", rate)

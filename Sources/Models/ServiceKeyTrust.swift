@@ -15,8 +15,8 @@ import Foundation
 nonisolated enum ServiceKeyTrust {
     /// Three answers, and the middle one is the whole point.
     nonisolated enum Standing: Equatable {
-        /// Nothing is held yet. This is the first meeting, and the chosen
-        /// migration says: trust it and hold on. **Over a plain connection
+        /// Nothing is held yet. This is the first meeting: the key is
+        /// trusted and held on to. **Over a plain connection
         /// somebody in the middle can be the one trusted here**, and that is
         /// not hidden anywhere: it is the price of letting people run a
         /// service without a certificate, which is the whole point of this
@@ -39,6 +39,11 @@ nonisolated enum ServiceKeyTrust {
     /// taken from the answer. So there is one value: it hangs on the key,
     /// it is what is held, and it is what a person reads and compares with
     /// the service's own printout.
+    static func standing(held: String?, offered: String) -> Standing {
+        guard let held, !held.isEmpty else { return .first }
+        return held == offered ? .unchanged : .changed(held: held, offered: offered)
+    }
+
     /// The held side of the question when the held key is damaged: the
     /// page names it in words, not as a fingerprint.
     static let unreadableHeld = "unreadable"
@@ -46,9 +51,4 @@ nonisolated enum ServiceKeyTrust {
     /// What a meeting with the service does: go on, hold the offered key,
     /// ask the person, or stop because the held key cannot be read now.
     enum Meeting: Equatable { case proceed, hold(String), ask(held: String, offered: String), stopUnreadable }
-
-    static func standing(held: String?, offered: String) -> Standing {
-        guard let held, !held.isEmpty else { return .first }
-        return held == offered ? .unchanged : .changed(held: held, offered: offered)
-    }
 }

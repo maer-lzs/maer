@@ -40,6 +40,14 @@ nonisolated enum CleartextConsent {
         defaults.set(given(defaults).filter { $0 != key }, forKey: AppStorageKeys.cleartextConsents)
     }
 
+    /// A source that leaves its server for another one forgets the consent
+    /// to the address it left. The same address under another user keeps
+    /// it: the question before that sign-in has just given it.
+    static func forgetLeft(_ former: String, for new: String, defaults: UserDefaults = AppStorageKeys.store) {
+        guard key(of: former) != key(of: new) else { return }
+        forget(former, defaults: defaults)
+    }
+
     /// Whether a request may go to this address now.
     static func mayReach(_ address: String, defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         CleartextAddress.reach(of: address) != .public || isGiven(address, defaults: defaults)

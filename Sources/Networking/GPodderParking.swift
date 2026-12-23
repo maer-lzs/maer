@@ -47,6 +47,10 @@ enum GPodderParking {
     }
 
     static func save(_ actions: [GPodderEpisodeAction]) {
+        // The reader saw nothing in a value that does not read: it is kept
+        // aside before this write takes its place.
+        CorruptStore.setAsideUnreadable([GPodderEpisodeAction].self, defaultsKey: AppStorageKeys.gpodderParkedActions,
+                                        label: "gpodder parked actions", log: Logger.gpodder)
         // bearable, because actions decoded from the server always encode, and an empty list leaves nothing parked
         guard !actions.isEmpty, let data = try? JSONEncoder().encode(actions) else {
             AppStorageKeys.remove(AppStorageKeys.gpodderParkedActions)

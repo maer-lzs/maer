@@ -160,6 +160,9 @@ final class MaerPlaylists: ObservableObject {
     private let keeper: RowKeeper<Playlist>
     /// Whether the start missed rows (`RowChain.startIncomplete`).
     var startIncomplete: Bool { keeper.startIncomplete }
+    /// Whether the lists of the rows are in this memory; rows the start
+    /// could not read are read again at once when they can be.
+    func rowsAreRead() -> Bool { keeper.readAgainNow() }
 
     /// The settings that hold the deletion marks.
     private let defaults: UserDefaults
@@ -347,7 +350,7 @@ final class MaerPlaylists: ObservableObject {
         } else {
             // The one routine whose only job is holding the name on
             // says so when it comes away empty.
-            Logger.library.notice("PLAYLIST snapshot EMPTY for id=\(itemId, privacy: .public) — row will need the detail fetch")
+            Logger.library.notice("PLAYLIST snapshot EMPTY for id=\(LogId.of(itemId), privacy: .public) — row will need the detail fetch")
         }
         playlists[index].updatedAt = Date().timeIntervalSince1970
         save(emptying: .refused)
@@ -500,8 +503,13 @@ final class MaerPlaylists: ObservableObject {
 
     /// A show goes into a folder, and out of any other folder it stood in:
     /// a show stands in one folder. Each list it leaves or joins carries the
-    /// fact with its clock, as `add` and `remove` do.
+    /// fact with its clock, as `add` and `remove` do. Into a folder that is
+    /// gone meanwhile nothing goes, and the show stays where it stands.
     func file(show feedKey: String, into folderId: String) {
+        guard playlist(id: folderId) != nil else {
+            Logger.library.notice("PLAYLIST show not filed: the folder is gone")
+            return
+        }
         let entry = PodcastFolder.entry(feedKey: feedKey)
         let now = Date().timeIntervalSince1970
         var emptied: [String] = []

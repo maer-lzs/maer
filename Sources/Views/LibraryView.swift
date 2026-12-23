@@ -591,6 +591,10 @@ struct LibraryView: View {
                     // Jellyfin books library is a server answer). Without this
                     // the shelf keeps the mix it made before that answer.
                     Task { await viewModel.refreshSecondarySources(from: session.allProviders) }
+                    // A server signed in within the app: nothing else asks
+                    // it for its books and shows before the next start.
+                    Task { await viewModel.loadIfServerCame() }
+                    Task { await ABSPodcastProvider.shared.loadIfServerChanged() }
                     if TabSelectionPolicy.shouldFallBackToHome(
                         selected: selectedMediaType,
                         masterEnabled: selectedMediaType.userMasterEnabled) {
@@ -1800,9 +1804,10 @@ struct LibraryView: View {
         // the diagnosis line lives. A jump that arrives from a notification
         // left no trace at all, and if no handler was registered yet it was a
         // silent no-op. That is the exact failure this router was built to end.
-        switch target {
-        case .show(let feedURL): PlayerSourceRouter.shared.open(.podcastShow(feedURL: feedURL))
-        case .showOfKey, .latestEpisodes: PlayerSourceRouter.shared.open(.podcastLatest)
+        if let feedURL = await PodcastShowSources.feedURL(tapped: target) {
+            PlayerSourceRouter.shared.open(.podcastShow(feedURL: feedURL))
+        } else {
+            PlayerSourceRouter.shared.open(.podcastLatest)
         }
     }
 
@@ -1850,7 +1855,7 @@ struct LibraryView: View {
         let lists = routineLists
         switch RoutinePlayback.request(id, in: lists.playlists, complete: !lists.startIncomplete) {
         case .wait:
-            Logger.library.notice("ROUTINE request \(id, privacy: .public) waits: the start read missed rows")
+            Logger.library.notice("ROUTINE request \(LogId.of(id), privacy: .public) waits: the start read missed rows")
         case .missing:
             ResumeRequest.pendingRoutineId = nil
             routineRequestFailed(String(localized: "This routine is not on this device."))

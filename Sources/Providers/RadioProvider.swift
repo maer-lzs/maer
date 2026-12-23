@@ -65,7 +65,7 @@ final class RadioProvider: AudioProvider {
         // so it runs where its log is read: behind the measuring gate (Xcode,
         // TestFlight), never in the App Store.
         let isVariantChoice = streamURL != station.streamURL
-        Logger.library.notice("RADIO play id=\(itemId, privacy: .public) name=\(station.name, privacy: .public) stream=\(PodcastIdentity.shownFeedAddress(streamURL), privacy: .public) variant=\(isVariantChoice ? "chosen" : "default", privacy: .public)")
+        Logger.library.notice("RADIO play id=\(LogId.of(itemId), privacy: .public) name=\(station.name, privacy: .public) stream=\(LogAddress.of(streamURL), privacy: .public) variant=\(isVariantChoice ? "chosen" : "default", privacy: .public)")
         if MetricReceiver.isOn {
             RadioDiagnostics.compareICYName(streamURL: streamURL, expectedName: station.name,
                                             stationID: station.id)
@@ -73,7 +73,7 @@ final class RadioProvider: AudioProvider {
             // The gate is closed, or not decided yet on a cold start from
             // Siri or a shortcut: the check does not run, the play does not
             // wait for the gate, and the line says which of the two it was.
-            Logger.library.notice("RADIO icy-check skipped gate=\(MetricReceiver.decision.rawValue, privacy: .public) id=\(itemId, privacy: .public)")
+            Logger.library.notice("RADIO icy-check skipped gate=\(MetricReceiver.decision.rawValue, privacy: .public) id=\(LogId.of(itemId), privacy: .public)")
         }
         // One "track" pointing at the live stream; no duration, no chapters.
         return LibraryItemDetail(
@@ -89,10 +89,14 @@ final class RadioProvider: AudioProvider {
             userMediaProgress: nil)
     }
 
+    /// The station's icon from the catalog, for every surface that asks the
+    /// source for a cover. An icon on a Wikimedia host passes their switch
+    /// first (`RadioLogoService.mayLoad`).
     func coverURL(forItemId itemId: String) -> URL? {
         guard let station = RadioStore.station(forId: itemId, defaults: defaults) ?? sessionStations[itemId],
-              let favicon = station.faviconURL else { return nil }
-        return URL(string: favicon)
+              let favicon = station.faviconURL, let url = URL(string: favicon),
+              RadioLogoService.mayLoad(url) else { return nil }
+        return url
     }
 
     /// Radio content paths ARE absolute stream URLs.

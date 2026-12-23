@@ -79,8 +79,7 @@ enum UpNextAutoChoice {
     }
 
     /// A choice adopted from another device has no moment here yet: it gets
-    /// this refresh's moment, so what arrives now and later counts, not the
-    /// backlog. Returns whether a moment was written.
+    /// this refresh's moment, so what appears later counts, not the backlog. Returns whether a moment was written.
     @discardableResult
     static func noteMissingSince(_ showId: String, now: Double, store: UserDefaults? = nil) -> Bool {
         guard placement(showId, store: store) != .off, since(showId, store: store) == nil else { return false }
@@ -115,10 +114,12 @@ enum UpNextArrivals {
         guard let queue else { return }
         var arrivals: [UpNextAuto.Arrival] = []
         var episodes: [String: (show: PodcastShow, episode: PodcastEpisode)] = [:]
-        for entry in found where !entry.arrivals.isEmpty {
+        for entry in found {
             // A moment noted now holds for later refreshes; what arrives in
-            // this one appeared before it and stays out.
+            // this one appeared before it and stays out. Noted by the first
+            // refresh, also by one that brings nothing.
             UpNextAutoChoice.noteMissingSince(entry.show.id, now: now, store: store)
+            guard !entry.arrivals.isEmpty else { continue }
             arrivals += entry.arrivals
             let byId = Dictionary(entry.show.episodes.map { ($0.guid, $0) }) { first, _ in first }
             for arrival in entry.arrivals { if let episode = byId[arrival.id] { episodes[arrival.id] = (entry.show, episode) } }

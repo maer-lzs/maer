@@ -405,7 +405,7 @@ struct RadioView: View {
                                                    uniquingKeysWith: { a, _ in a })
                             var loaded: [RadioLogoReport.Loaded] = []
                             for (id, url) in urls.sorted(by: { $0.key < $1.key })
-                            where names[id] != nil {
+                            where names[id] != nil && RadioLogoService.mayLoad(url) {
                                 if loaded.count >= 12 { break }
                                 let image = await Artwork.thumbnail(for: url)
                                 let width = Int((image?.size.width ?? 0) * (image?.scale ?? 1))

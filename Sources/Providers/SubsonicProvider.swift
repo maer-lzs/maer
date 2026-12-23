@@ -28,12 +28,10 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// the settings.
     func _testForgetShownSongs() { songsByItemId = [:] }
     #endif
-    func takeAccount(server: String, user: String) {}
-    nonisolated static func hasNoBookmarks(_ error: Error) -> Bool { false }
-    /// The folders of each kind in place of the ones the person chose.
-    private var givenFolders: ((MediaType) -> [String])?
 
     private var client: SubsonicClient?
+    /// The folders of each type in place of the ones the person chose.
+    private var givenFolders: ((MediaType) -> [String])?
 
     /// Songs (id + start offset) per item id, so `updateProgress` can tell which
     /// song is playing. Keyed by item id (not a single slot) because browsing an
@@ -48,13 +46,19 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     var searchedArtistsById: [String: MusicArtist] = [:]
     /// The song each item counted last (`ScrobbleBook`).
     private let scrobbles = ScrobbleBook()
-    /// Package 3: the last song we wrote a continue-bookmark for, per playlist
-    /// item. So the previous song's bookmark is cleaned up on a song change.
+    /// Package 3: the last song we wrote a continue-bookmark for, per account
+    /// and playlist item (`bookmarkPlace`). So the previous song's bookmark
+    /// is cleaned up on a song change.
     private var lastBookmarkedSong: [String: String] = [:]
     /// Items whose bookmarks did not read when they were opened: no
     /// bookmark is written for them until a read succeeds, so a stand of
     /// another device this one never saw is not overwritten by an older one.
+    /// Per account and item, as above.
     private var bookmarksUnread: Set<String> = []
+    /// Items someone here asked for in this run. A stand of another one is
+    /// a write sent later out of the queue: its song was counted when it
+    /// played.
+    private var asked: Set<String> = []
     /// Per-track play counts of the last detail fetch, by item id.
     private var playCountsByItemId: [String: [Int?]] = [:]
 
@@ -132,13 +136,19 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         let former = AppStorageKeys.subsonicServerURLValue
         let userOnly = !ServerAddressSwitch.isSwitch(from: former, to: newURL)
         MusicAccountSwitch.generation += 1
+        ServerLeaving.endPlayer(ItemNamespace.isSubsonic, replaced: true, player: player)
+        CleartextConsent.forgetLeft(former, for: newURL)
+        // The libraries and what each feeds belong to the account: their ids
+        // name nothing, or another folder, on the next one.
+        AppStorageKeys.subsonicKnownLibraries = []
+        AppStorageKeys.subsonicAssignment = SourceLibraryAssignment()
         // Held at once, before the new account's access is stored: no
         // stand of the user before goes out with it, also after an end of
         // the app before the forget.
         let queue = SyncQueue.shared
         if userOnly { queue.holdForSwitch(server: former, toUser: newUser ?? storedUser) }
         Task {
-            await ServerLeaving.forget(ItemNamespace.isSubsonic, covers: .subsonic, player: player)
+            await ServerLeaving.forget(ItemNamespace.isSubsonic, covers: .subsonic, replaced: true, player: player)
             if userOnly {
                 await queue.forgetPending(onServer: former)
                 queue.release(server: former)
@@ -207,9 +217,10 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
 
     /// Whether the stored sign-in cannot be read yet (the device not
     /// unlocked since it started): then no client is built and no request
-    /// asks with an empty password. A password never stored is no such case.
+    /// asks with an empty password or without the person's API key. One
+    /// never stored is no such case.
     static func holdsSignIn(read: (String) -> KeychainRead = { KeychainStore.read(forKey: $0) }) -> Bool {
-        read(KeychainKey.subsonicPassword) == .unreadable
+        read(KeychainKey.subsonicPassword) == .unreadable || read(KeychainKey.subsonicApiKey) == .unreadable
     }
 
     /// Rebuild the client from the stored settings (call after a settings change).
@@ -240,9 +251,17 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         // server or account and the next server's pages showed them.
         starredAlbumIds = nil
         songsByItemId = [:]
+        takeAccount(server: AppStorageKeys.subsonicServerURLValue, user: AppStorageKeys.subsonicUsernameValue)
         playCountsByItemId = [:]
         playlistMosaicCache = [:]
         playlistArtistCache = [:]
+        // And the song list of another server or user.
+        if let client, let songCatalogName, songCatalogName != Self.songCatalogName(for: client) {
+            self.songCatalogName = nil
+            songCatalogKept = nil
+            songCatalogCheckedAt = nil
+            sortedSongs = [:]
+        }
         // Availability may have flipped (toggle, credentials). The tab
         // bar reacts live in both directions.
         Logger.music.notice("subsonic config reloaded (active=\(AppStorageKeys.subsonicActive), client=\(self.client != nil))")
@@ -254,6 +273,16 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         } else if AppStorageKeys.subsonicActive, withoutPassword, !accessUnknown {
             Logger.music.error("subsonic client built WITHOUT a password (none stored)")
         }
+    }
+
+    /// What plays keeps its songs and its counts through a reload of the
+    /// settings; only another account ends them.
+    func takeAccount(server: String, user: String) {
+        scrobbles.take(account: ScrobbleBook.account(server: server, user: user))
+    }
+
+    func notePlaybackStarted(itemId: String) {
+        scrobbles.starts(itemId, songs: songsByItemId[itemId])
     }
 
     /// ScenePhase revalidation. Reconnect silently when the source
@@ -304,7 +333,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         }
         let scope = folderScope(for: .music)
         return await runLibrarySync {
-            try await client.albumList2(type: "alphabeticalByName", size: 500, musicFolderIds: scope)
+            try await client.wholeAlbumList(musicFolderIds: scope)
         }
     }
 
@@ -352,7 +381,10 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     @discardableResult
     func refreshLibraries() async throws -> [SourceLibrary] {
         guard let client else { return AppStorageKeys.subsonicKnownLibraries }
+        let account = MusicAccountSwitch.generation
         let folders = try await client.musicFolders()
+        // An answer of the account before does not land in this one.
+        guard MusicAccountSwitch.generation == account else { throw CancellationError() }
         AppStorageKeys.subsonicKnownLibraries = folders
         AppStorageKeys.subsonicAssignment = AppStorageKeys.subsonicAssignment.pruned(toKnown: folders)
         Logger.music.notice("subsonic music folders: \(folders.count)")
@@ -392,16 +424,11 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
 
     /// Alphabetical is the stable "browse all" order; the Music tab requests
     /// newest/frequent separately for its shelves. An empty folder list means
-    /// "no narrowing", which is the whole-server answer.
+    /// "no narrowing", which is the whole-server answer. The shelf takes the
+    /// list for all there is, so it is the whole one, not its first page.
     private func albums(musicFolderIds: [String]) async throws -> [LibraryItem] {
         guard let client else { return [] }
-        var albums: [SubsonicAlbum] = []
-        if musicFolderIds.isEmpty {
-            albums = try await client.albumList2(type: "alphabeticalByName", size: 500)
-        } else {
-            albums = try await client.albumList2(type: "alphabeticalByName", size: 500,
-                                                 musicFolderIds: musicFolderIds)
-        }
+        let albums = try await client.wholeAlbumList(musicFolderIds: musicFolderIds)
         // The LIVE library refresh reaches the server too. Record the
         // check so a clean load is visible in the history (only the manual
         // "Sync Now" button used to leave a trace, via runLibrarySync).
@@ -431,6 +458,13 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     #endif
 
     func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
+        asked.insert(itemId)
+        return try await songDetail(itemId: itemId)
+    }
+
+    /// The detail with the songs learned, for a caller that asks for a page
+    /// or a play (`fetchItemDetail`) and for a read of the progress alike.
+    private func songDetail(itemId: String) async throws -> LibraryItemDetail {
         #if DEBUG
         // Playback journeys (shuffle badge) need a resolvable detail.
         // One dummy track; the mini bar binds to the item, not the stream.
@@ -473,7 +507,6 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         let (tracks, chapters, total) = Self.tracksAndChapters(from: songs)
         // Remember the songs + offsets so playback can scrobble each one.
         songsByItemId[itemId] = tracks.map { ($0.contentUrl, $0.startOffset ?? 0) }
-        scrobbles.forget(itemId)
         // Per-track play counts ride along the detail. The album/playlist
         // "Top Songs" section ranks them client-side, no extra request.
         playCountsByItemId[itemId] = songs.map(\.playCount)
@@ -494,7 +527,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         // Package 3: a playlist resumes from its server bookmark (cross-device).
         // Same-device resume is also covered by the player's local backup, so a
         // bookmark-API failure just leaves this nil. No hard dependency.
-        let progress = await playlistResumeProgress(itemId: itemId, total: total)
+        let progress = await playlistResumeProgress(itemId: itemId, total: total, with: client)
         return LibraryItemDetail(id: itemId, media: media, userMediaProgress: progress)
     }
 
@@ -509,14 +542,22 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         id(itemId, kind: "playlist") != nil || id(itemId, kind: "album") != nil
     }
 
-    private func playlistResumeProgress(itemId: String, total: Double) async -> MediaProgress? {
+    /// Where the notes about the bookmarks of an item stand: under the
+    /// account of the client that asks. The next account neither removes a
+    /// bookmark for a song of the one before nor answers for its unread ones.
+    private static func bookmarkPlace(_ itemId: String, of client: SubsonicClient) -> String {
+        "\(ScrobbleBook.account(server: client.baseURL.absoluteString, user: client.username))|\(itemId)"
+    }
+
+    private func playlistResumeProgress(itemId: String, total: Double, with client: SubsonicClient) async -> MediaProgress? {
         guard Self.continueScope(itemId: itemId), total > 0 else { return nil }
+        let place = Self.bookmarkPlace(itemId, of: client)
         let bookmarks: [SubsonicBookmark]
         do {
-            bookmarks = try await loadBookmarks()
-            bookmarksUnread.remove(itemId)
+            bookmarks = try await loadBookmarks(with: client)
+            bookmarksUnread.remove(place)
         } catch {
-            bookmarksUnread.insert(itemId)
+            bookmarksUnread.insert(place)
             Logger.music.error("BOOKMARK read failed item=\(itemId, privacy: .private(mask: .hash)) by=open reason=\(FailureReason.of(error), privacy: .public): no bookmark is written for it until a read succeeds")
             return nil
         }
@@ -601,22 +642,23 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
 
     func genreAlbums(genre: String, offset: Int, size: Int) async throws -> MusicPage<LibraryItem> {
         guard let client else { return [] }
-        return MusicPage(remember(await Self.mapAlbums(
-            try await client.albumsByGenre(genre: genre, size: size, offset: offset,
-                                           musicFolderIds: folderScope(for: .music)))))
+        let page = try await client.albumsByGenre(genre: genre, size: size, offset: offset,
+                                                  musicFolderIds: folderScope(for: .music))
+        return MusicPage(items: remember(await Self.mapAlbums(page.items)), received: page.received)
     }
 
     func genreSongs(genre: String, offset: Int, size: Int) async throws -> MusicPage<MusicTopSong> {
         guard let client else { return [] }
-        let songs = try await client.songsByGenre(genre: genre, count: size, offset: offset,
-                                                  musicFolderIds: folderScope(for: .music))
-        learnCovers(songs)
-        return MusicPage(songs.map { MusicTopSong(item: Self.songItem(from: $0), albumName: $0.album) })
+        let page = try await client.songsByGenre(genre: genre, count: size, offset: offset,
+                                                 musicFolderIds: folderScope(for: .music))
+        learnCovers(page.items)
+        return MusicPage(items: page.items.map { MusicTopSong(item: Self.songItem(from: $0), albumName: $0.album) },
+                         received: page.received)
     }
 
     func allArtists() async throws -> [MusicArtist] {
         guard let client else { return [] }
-        return try await client.artists().map(Self.domainArtist)
+        return try await client.artists(musicFolderIds: folderScope(for: .music)).map(Self.domainArtist)
     }
 
     /// Albums of one artist as library items.
@@ -839,13 +881,22 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     private var sortedSongs: [MusicSortOption: [MusicTopSong]] = [:]
 
     nonisolated static func songCatalogName(for client: SubsonicClient) -> String {
-        songCatalogName(forAddress: client.baseURL)
+        songCatalogName(forAddress: client.baseURL, user: client.username)
     }
 
-    /// The kept list's name from a server address: the client's own, or the
-    /// stored one read the way the client reads it, so the list can be
-    /// found while music is off on this device.
-    nonisolated static func songCatalogName(forAddress url: URL, user: String = "") -> String {
+    /// The kept list's name from a server address and a user: the client's
+    /// own, or the stored ones read the way the client reads them, so the
+    /// list can be found while music is off on this device. The list holds
+    /// the user's play counts and folders, so each user has one; names are
+    /// compared as `ServerAddressSwitch.isAccountSwitch` does.
+    nonisolated static func songCatalogName(forAddress url: URL, user: String) -> String {
+        let name = user.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        return "song-catalog-\(PodcastIdentity.stableHash(url.absoluteString + "\n" + name)).json"
+    }
+
+    /// The name a list was kept under by the address alone. It does not say
+    /// whose list it is, so it is never read, only removed.
+    nonisolated static func songCatalogNameWithoutUser(forAddress url: URL) -> String {
         "song-catalog-\(PodcastIdentity.stableHash(url.absoluteString)).json"
     }
 
@@ -874,7 +925,8 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
 
     @discardableResult
     func forgetSongCatalog() async -> SongListDrop {
-        await forgetSongCatalog(at: client?.baseURL ?? Self.storedServerAddress)
+        await forgetSongCatalog(at: client?.baseURL ?? Self.storedServerAddress,
+                                user: client?.username ?? AppStorageKeys.subsonicUsernameValue)
     }
 
     /// The same for a given address; a witness hands in its own removal
@@ -882,7 +934,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     func forgetSongCatalog(at address: URL?, user: String = AppStorageKeys.subsonicUsernameValue,
                            removing: ((String) async throws -> Void)? = nil) async -> SongListDrop {
         guard let address else { return .noAddress }
-        let name = Self.songCatalogName(forAddress: address)
+        let name = Self.songCatalogName(forAddress: address, user: user)
         let held = songCatalogKept != nil || FileManager.default.fileExists(atPath: Ablage.documents.url(for: name).path)
         songCatalogKept = nil
         songCatalogName = nil
@@ -940,9 +992,17 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
             songCatalogKept = await Ablage.documents.load(SongCatalog.self, name: name).value
             songCatalogCheckedAt = nil
             sortedSongs = [:]
+            do {
+                try await Ablage.documents.remove(name: Self.songCatalogNameWithoutUser(forAddress: client.baseURL))
+            } catch {
+                Logger.music.error("SONGS list without a user not removed reason=\(FailureReason.of(error), privacy: .public)")
+            }
         }
-        if let kept = songCatalogKept, !opening { return kept }
-        if let kept = songCatalogKept, let checked = songCatalogCheckedAt,
+        // A list read from other folders than the music's now is no answer.
+        let folders = folderScope(for: .music).sorted()
+        let fits = songCatalogKept.map { SongCatalogRule.fits($0, folders: folders) } ?? true
+        if fits, let kept = songCatalogKept, !opening { return kept }
+        if fits, let kept = songCatalogKept, let checked = songCatalogCheckedAt,
            Date().timeIntervalSince(checked) < 60 { return kept }
         let status: SubsonicScanStatus?
         do {
@@ -954,7 +1014,10 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
             status = nil
         }
         let now = Date().timeIntervalSince1970
-        let step = SongCatalogRule.step(kept: songCatalogKept, count: status?.count,
+        // The count is the whole server's: it tells a change, and only for
+        // a list of the whole server how long the list should be.
+        let expected = folders.isEmpty ? status?.count : nil
+        let step = SongCatalogRule.step(kept: fits ? songCatalogKept : nil, count: status?.count,
                                         lastScan: status?.lastScan, now: now)
         let next: SongCatalog
         do {
@@ -962,15 +1025,16 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
             case .keep:
                 next = songCatalogKept!
             case .whole:
-                next = try await wholeSongCatalog(client: client, status: status, now: now)
+                next = try await wholeSongCatalog(client: client, folders: folders, kept: fits ? songCatalogKept : nil,
+                                                  status: status, now: now)
             case .addNew(let since):
-                next = try await songCatalogAddingNew(client: client, since: since, status: status)
+                next = try await songCatalogAddingNew(client: client, folders: folders, since: since, status: status)
             }
         } catch {
             Logger.music.error("SONGS \(String(describing: step), privacy: .public) failed reason=\(FailureReason.of(error), privacy: .public) kept=\(self.songCatalogKept?.entries.count ?? 0)")
-            // A kept list stays, and the page says how old it is; without
-            // one the failure goes to the page as a sentence.
-            if let kept = songCatalogKept { return kept }
+            // A kept list of these folders stays, and the page says how old
+            // it is; without one the failure goes to the page as a sentence.
+            if fits, let kept = songCatalogKept { return kept }
             throw error
         }
         // A list fetched before the server changed is its caller's answer
@@ -980,13 +1044,12 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
             return next
         }
         // A whole list shorter than the server counts broke off early: the
-        // held one stays.
-        // A whole list shorter than the server counts broke off early: the
         // held one stays, and the short lists in a row are counted with it;
-        // the third in a row is taken (`SongCatalogRule.afterWhole`).
-        if case .whole = step, let kept = songCatalogKept {
+        // the third in a row is taken (`SongCatalogRule.afterWhole`). A held
+        // list of other folders never stays.
+        if case .whole = step, fits, let kept = songCatalogKept {
             let shortBefore = kept.shortWholes ?? 0
-            let decision = SongCatalogRule.afterWhole(fetched: next.entries.count, serverCount: status?.count,
+            let decision = SongCatalogRule.afterWhole(fetched: next.entries.count, serverCount: expected,
                                                       shortBefore: shortBefore)
             if !decision.replaces {
                 var counted = kept
@@ -1000,7 +1063,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
                 Logger.music.notice("SONGS whole list short, kept entries=\(next.entries.count) serverCount=\(status?.count ?? -1) kept=\(kept.entries.count) shortInARow=\(decision.short)")
                 return counted
             }
-            if !SongCatalogRule.replaces(fetched: next.entries.count, serverCount: status?.count) {
+            if !SongCatalogRule.replaces(fetched: next.entries.count, serverCount: expected) {
                 Logger.music.notice("SONGS whole list short \(SongCatalogRule.shortWholesTaken) times in a row, taken entries=\(next.entries.count) serverCount=\(status?.count ?? -1)")
             }
         }
@@ -1018,57 +1081,73 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         return next
     }
 
-    /// Every song, page by page of `search3`. A page that fails fails the
+    /// Every song of the server, or of `folders` one after the other, page
+    /// by page of `search3`, each song once. A page that fails fails the
     /// whole load: half a list is never kept as if it were the list.
-    private func wholeSongCatalog(client: SubsonicClient, status: SubsonicScanStatus?,
-                                  now: Double) async throws -> SongCatalog {
+    private func wholeSongCatalog(client: SubsonicClient, folders: [String], kept: SongCatalog?,
+                                  status: SubsonicScanStatus?, now: Double) async throws -> SongCatalog {
         let pageSize = 500
         var entries: [SongCatalog.Entry] = []
+        var held: Set<String> = []
         var dropped = 0
-        var offset = 0
-        while true {
-            let page = try await client.songList(offset: offset, size: pageSize)
-            entries += page.items.map(Self.catalogEntry(from:))
-            dropped += page.dropped
-            // The page ends at what came: one that lost a song for want of
-            // an id is no last page.
-            if page.received < pageSize { break }
-            offset += pageSize
+        for folderId in folders.isEmpty ? [nil] : folders.map(Optional.some) {
+            var offset = 0
+            var inFolder: Set<String> = []
+            while true {
+                let page = try await client.songList(offset: offset, size: pageSize, musicFolderId: folderId)
+                entries += page.items.filter { held.insert($0.id).inserted }.map(Self.catalogEntry(from:))
+                dropped += page.dropped
+                // The page ends at what came: one that lost a song for want of
+                // an id is no last page.
+                if page.received < pageSize { break }
+                // A full page with nothing new in this folder: the server
+                // ignores the offset. A song another folder holds as well is
+                // new here.
+                let fresh = page.items.filter { inFolder.insert($0.id).inserted }
+                if fresh.isEmpty, !page.items.isEmpty { break }
+                offset += pageSize
+            }
         }
         // A list that lost songs is not the whole list: it adds and
         // removes nothing.
-        if let added = SongCatalogRule.afterDroppedWhole(entries, dropped: dropped, kept: songCatalogKept,
+        if var added = SongCatalogRule.afterDroppedWhole(entries, dropped: dropped, kept: kept,
                                                          count: status?.count, lastScan: status?.lastScan) {
             Logger.music.notice("SONGS whole list lost \(dropped) songs without an id, added to the kept list")
+            added.folders = folders.isEmpty ? nil : folders
             return added
         }
         return SongCatalog(entries: entries, wholeAt: now,
-                           serverCount: status?.count, serverLastScan: status?.lastScan)
+                           serverCount: status?.count, serverLastScan: status?.lastScan,
+                           folders: folders.isEmpty ? nil : folders)
     }
 
     /// The albums added since the newest song the list holds, newest first,
     /// with their songs. More than twenty pages of new albums is a new
     /// library rather than an addition, and loads whole.
-    private func songCatalogAddingNew(client: SubsonicClient, since: Double,
+    private func songCatalogAddingNew(client: SubsonicClient, folders: [String], since: Double,
                                       status: SubsonicScanStatus?) async throws -> SongCatalog {
         guard let kept = songCatalogKept else {
-            return try await wholeSongCatalog(client: client, status: status, now: Date().timeIntervalSince1970)
+            return try await wholeSongCatalog(client: client, folders: folders, kept: nil,
+                                              status: status, now: Date().timeIntervalSince1970)
         }
         let pageSize = 50
         var fresh: [SongCatalog.Entry] = []
-        for page in 0..<20 {
-            let albums = try await client.albumListPage(type: "newest", size: pageSize, offset: page * pageSize)
-            let newer = albums.items.filter { (SongOrder.seconds($0.created) ?? 0) > since }
-            for album in newer {
-                let songs = try await client.album(id: album.id)?.song ?? []
-                fresh += songs.map(Self.catalogEntry(from:))
+        everyFolder: for folderId in folders.isEmpty ? [nil] : folders.map(Optional.some) {
+            for page in 0..<20 {
+                let albums = try await client.albumListPage(type: "newest", size: pageSize, offset: page * pageSize,
+                                                            musicFolderId: folderId)
+                let newer = albums.items.filter { (SongOrder.seconds($0.created) ?? 0) > since }
+                for album in newer {
+                    let songs = try await client.album(id: album.id)?.song ?? []
+                    fresh += songs.map(Self.catalogEntry(from:))
+                }
+                // The page ends at what came, not at what stayed.
+                if newer.count < albums.items.count || albums.received < pageSize { continue everyFolder }
             }
-            // The page ends at what came, not at what stayed.
-            if newer.count < albums.items.count || albums.received < pageSize {
-                return SongCatalogRule.adding(fresh, to: kept, count: status?.count, lastScan: status?.lastScan)
-            }
+            return try await wholeSongCatalog(client: client, folders: folders, kept: kept,
+                                              status: status, now: Date().timeIntervalSince1970)
         }
-        return try await wholeSongCatalog(client: client, status: status, now: Date().timeIntervalSince1970)
+        return SongCatalogRule.adding(fresh, to: kept, count: status?.count, lastScan: status?.lastScan)
     }
 
     nonisolated static func catalogEntry(from song: SubsonicSong) -> SongCatalog.Entry {
@@ -1344,7 +1423,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         #endif
         guard client != nil else { return [:] }
         do {
-            let bookmarks = try await loadBookmarks()
+            let bookmarks = try await loadBookmarks(with: client)
             if !bookmarks.isEmpty {
                 let byPlaylist = await playlistProgress(from: bookmarks)
                 if !byPlaylist.isEmpty { return byPlaylist }
@@ -1358,13 +1437,41 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// Scrobble each song as it starts (play counts) AND, for playlists, bookmark
     /// the current position so it can be resumed later / on another device.
     /// Called ~every 30 s and on pause/seek, so the position stays fresh.
+    /// A place the server did not take throws, so the caller keeps it as
+    /// waiting; a single song and a server without bookmarks have none.
     func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {
-        guard let client, let songs = songsByItemId[itemId], !songs.isEmpty else { return }
-        guard let song = ScrobbleTurn.song(at: currentTime, in: songs) else { return }
+        guard let client else {
+            // Switched off, nothing is owed; a sign-in that cannot be read
+            // yet owes the place.
+            if accessUnknown { throw SubsonicClient.SubsonicError.network }
+            return
+        }
+        do {
+            try await write(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: isFinished, with: client)
+        } catch {
+            throw MusicAccountSwitch.failure(error, writing: (client.baseURL.absoluteString, client.username),
+                                             stored: (AppStorageKeys.subsonicServerURLValue, AppStorageKeys.subsonicUsernameValue))
+        }
+    }
+
+    /// The whole write goes through the one client it began with: another
+    /// account may take the place while it waits.
+    private func write(itemId: String, currentTime: Double, duration: Double, isFinished: Bool,
+                       with client: SubsonicClient) async throws {
+        if scrobbles.songs(of: itemId, learned: songsByItemId[itemId]) == nil {
+            // Not learned in this run (a stand out of the queue), or
+            // forgotten by a reload of the settings before the first call.
+            _ = try await songDetail(itemId: itemId)
+        }
+        guard let songs = scrobbles.songs(of: itemId, learned: songsByItemId[itemId]),
+              let song = ScrobbleTurn.song(at: currentTime, in: songs) else { return }
         // Scrobble once per song change (play counts), by the one rule.
         // A scrobble the server did not take is logged and asked again at the
         // next call, not booked as done.
-        if let refused = await scrobbles.count(song, in: itemId, send: { try await client.scrobble(id: $0, submission: true) }) {
+        let next = songs.first { $0.start > song.start }?.start ?? duration
+        if asked.contains(itemId),
+           let refused = await scrobbles.count(song, offset: max(0, currentTime - song.start), length: max(0, next - song.start),
+                                               in: itemId, send: { try await client.scrobble(id: $0, submission: true) }) {
             Logger.music.error("SCROBBLE failed song=\(refused.song, privacy: .private(mask: .hash)) reason=\(FailureReason.of(refused.error), privacy: .public)")
         }
         // Continue-listening bookmark for playlists and albums; a Booksonic
@@ -1375,36 +1482,51 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         guard Self.continueScope(itemId: itemId) else { return }
         // Opened while the bookmarks did not read: the stand of another
         // device was never seen, so nothing is written until they read.
-        if bookmarksUnread.contains(itemId) {
+        let place = Self.bookmarkPlace(itemId, of: client)
+        if bookmarksUnread.contains(place) {
             do {
-                _ = try await loadBookmarks()
-                bookmarksUnread.remove(itemId)
+                _ = try await loadBookmarks(with: client)
+                bookmarksUnread.remove(place)
             } catch {
                 Logger.music.error("BOOKMARK write held item=\(itemId, privacy: .private(mask: .hash)): the bookmarks still do not read reason=\(FailureReason.of(error), privacy: .public)")
-                return
+                // A server that answers it knows no bookmarks owes none.
+                if Self.hasNoBookmarks(error) { return }
+                throw error
             }
         }
         // Moving to a new song → drop the previous song's bookmark so at most one
         // lingers per item (resume is unaffected. The fetch picks the most
         // recent). Best-effort; a song shared across playlists is a rare edge.
-        if let prev = lastBookmarkedSong[itemId], prev != song.id {
+        if let prev = lastBookmarkedSong[place], prev != song.id {
             try? await client.deleteBookmark(songId: prev)
         }
-        lastBookmarkedSong[itemId] = song.id
+        lastBookmarkedSong[place] = song.id
         // A place the device cannot count is no bookmark.
         guard let positionMs = WholeNumber.of(max(0, currentTime - song.start) * 1000) else {
             Logger.music.notice("BOOKMARK write skipped: the place is no whole number")
             return
         }
-        // The line says what happened: a refused write is no write. It is not
-        // thrown on: the caller's queue replays through the book server's
-        // door, which is not this server's. The next call (about 30 s) writes
-        // the bookmark again.
+        // The line says what happened, and the failure goes on to the
+        // caller: a refused write is no write, and its place waits in the
+        // queue, which asks this server for it.
         do {
             try await client.createBookmark(songId: song.id, positionMs: positionMs, comment: Self.canonicalItemId(itemId))
             Logger.music.notice("BOOKMARK write item=\(itemId, privacy: .private(mask: .hash)) song=\(song.id, privacy: .private(mask: .hash)) pos=\(positionMs)ms")
         } catch {
             Logger.music.error("BOOKMARK write failed item=\(itemId, privacy: .private(mask: .hash)) reason=\(FailureReason.of(error), privacy: .public)")
+            throw error
+        }
+    }
+
+    /// Whether a failed read says that the server has no bookmarks at all:
+    /// it answered in the protocol, or that the address is not there. No
+    /// answer, a fault of the server and a door in front of it say nothing.
+    nonisolated static func hasNoBookmarks(_ error: Error) -> Bool {
+        guard let error = error as? SubsonicClient.SubsonicError else { return false }
+        switch error {
+        case .api: return true
+        case .http(let code): return code == 501 || StatusMeaning.from(status: code).isAbsence
+        default: return false
         }
     }
 
@@ -1412,7 +1534,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// would hide a stand another device wrote since. Without a client
     /// nothing was read, which is no answer of the server, so it throws
     /// instead of saying none.
-    private func loadBookmarks() async throws -> [SubsonicBookmark] {
+    private func loadBookmarks(with client: SubsonicClient?) async throws -> [SubsonicBookmark] {
         guard let client else { throw SubsonicClient.SubsonicError.network }
         return try await client.getBookmarks()
     }
@@ -1435,9 +1557,8 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         }
         var result: [String: BookProgress] = [:]
         for (itemId, bms) in byItem {
-            // A read for the progress, not a load for playing: the song
-            // counted last stays counted (`ScrobbleBook.keeping`).
-            guard let detail = await scrobbles.keeping(itemId, { try? await fetchItemDetail(itemId: itemId) }),
+            // A read for the progress, not a load for playing (`songDetail`).
+            guard let detail = try? await songDetail(itemId: itemId),
                   let songs = songsByItemId[itemId],
                   let duration = detail.media.duration, duration > 0,
                   let pick = BookmarkProgressMath.resume(bookmarks: bms, itemId: itemId,

@@ -34,7 +34,7 @@ enum ArchiveMetadataLoader {
         } catch {
             guard !error.isCancellation else { return .cancelled }
             let reason = CatalogLoadOutcome.reason(error)
-            Logger.library.notice("FREECAT metadataOnly id=\(identifier, privacy: .public) FAILED: \(reason, privacy: .public)")
+            Logger.library.notice("FREECAT metadataOnly id=\(LogId.of(identifier), privacy: .public) FAILED: \(reason, privacy: .public)")
             return .failed(reason: reason)
         }
     }

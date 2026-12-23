@@ -50,7 +50,17 @@ nonisolated enum PodcastIdentity {
     nonisolated private static let identityQueryParams: Set<String> =
         PodcastFeedAddress.secretQueryParams.union(["id", "show", "feed", "user", "podcast"])
 
-    nonisolated static func showId(ofEpisode id: String) -> String? { AppStorageKeys.podcastShowId(forEpisodeId: id) }
+    /// The id of the show an episode belongs to, as the show itself carries
+    /// it (`PodcastShow.id`): `rss:<feed key>:<guid>` gives `feed:<feed key>`,
+    /// `abspod:<item>:<episode>` gives `abspod:<item>`. Everything a person
+    /// sets for a show is stored under it, so whoever reads a show's own
+    /// value from an episode asks here. The fold of the statistics
+    /// (`AppStorageKeys.podcastShowId`) is another key.
+    nonisolated static func showId(ofEpisode id: String) -> String? {
+        guard let fold = AppStorageKeys.podcastShowId(forEpisodeId: id) else { return nil }
+        guard ItemNamespace.isRSS(id) else { return fold }
+        return fold.split(separator: ":", maxSplits: 1).last.map { "feed:\($0)" }
+    }
 
     /// The show behind a statistics key. Episode ids are `rss:<feed key>:<guid>`
     /// and the statistics fold them to `rss:<feed key>`, while a show's own
@@ -323,8 +333,8 @@ nonisolated enum PodcastIdentity {
         // current token. The store facts survive from either side (see
         // merge), so the loser only loses its outdated address.
         survivor = merge(rekeyed, survivor)
-        let loserShown = shownFeedAddress(loser.feedURL)
-        let survivorShown = shownFeedAddress(survivor.feedURL)
+        let loserShown = LogAddress.of(loser.feedURL)
+        let survivorShown = LogAddress.of(survivor.feedURL)
         Logger.rss.notice("PREMIUM identity merge: \(loserShown, privacy: .public) folded into \(survivorShown, privacy: .public)")
     }
 

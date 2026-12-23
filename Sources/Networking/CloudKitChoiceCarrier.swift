@@ -76,7 +76,8 @@ nonisolated enum CloudChoicePayload {
 /// private database, fetched by change token, written through an offline
 /// queue. The key-value blob stays beside it, folded into records once,
 /// then only READ (a device on an older build still writes it) and never
-/// written again. Without an account, or before the first round, the
+/// written again, but for a login taken out of it
+/// (`KeyValueChoiceCarrier.takeOutLogins`). Without an account, or before the first round, the
 /// key-value carrier does the whole job.
 ///
 /// The MERGE is not here: `loadBlob()` presents what the cloud holds, with
@@ -138,7 +139,8 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
          defaults: UserDefaults = AppStorageKeys.store, rows: CarrierRecordRows? = nil,
          accounts: CloudAccountWatch? = nil) {
         let round = CloudZoneRound(database: database, defaults: defaults, tokenKey: Self.tokenKey,
-                                   subscribedKey: Self.subscribedKey, family: "CHOICE", fallbackName: "store")
+                                   subscribedKey: Self.subscribedKey, family: "CHOICE", fallbackName: "store",
+                                   accounts: accounts)
         self.round = round
         self.fallback = fallback
         self.defaults = defaults
@@ -150,6 +152,22 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
         folded = (defaults.dictionary(forKey: Self.foldedKey) as? [String: Double]) ?? [:]
         migrated = defaults.bool(forKey: Self.migratedKey)
         rows.forgetUntilRead(owner: Self.mirrorKey, { round.forgetToken() }, then: { [weak self] in self?.takeTheReadRows() })
+        round.rowsLanded = { await rows.landed() }
+        round.onOtherAccount = { [weak self] in self?.startAnew() }
+    }
+
+    /// Another account: its zone is another one, and what waits was meant
+    /// for the account before.
+    private func startAnew() {
+        mirror = [:]
+        queue = [:]
+        removals = []
+        known = []
+        folded = [:]
+        migrated = false
+        defaults.removeObject(forKey: Self.migratedKey)
+        persist()
+        carrierRows.dropUntilRead(owner: Self.mirrorKey) { [weak self] in self?.persist() }
     }
 
     /// The rows read after a start that could not read them, under what
@@ -195,11 +213,13 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
     func start(onChange: @escaping @MainActor () -> Void) {
         self.onChange = onChange
         fallback.start(onChange: onChange)
-        CarrierRefreshers.register(self, zone: CloudChoiceCodec.zoneName,
-                                   gate: { AppStorageKeys.podcastICloudSyncEnabled }) { [weak self] caller in
+        // A carrier taken over while the switch is off asks nothing until it
+        // is on again; the next occasion then finds it registered.
+        let gate: @MainActor () -> Bool = { AppStorageKeys.podcastICloudSyncEnabled }
+        CarrierRefreshers.register(self, zone: CloudChoiceCodec.zoneName, gate: gate) { [weak self] caller in
             await self?.refresh(by: caller)
         }
-        Task { await self.refresh(by: "start") }
+        Task { if gate() { await self.refresh(by: "start") } }
     }
 
     /// No round, no send, no delivery from now on, the blob fallback
@@ -219,7 +239,7 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
         await round.run(by: caller, waiting: waiting, steps: [
             { [weak self] in if let self, !self.migrated { await self.migrate(by: caller) } },
             { [weak self] in await self?.send(by: caller) },
-            { [weak self] in await self?.fetch(by: caller) },
+            { [weak self] in await self?.pull(by: caller) },
         ])
     }
 
@@ -244,22 +264,44 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
         Logger.library.notice("CHOICE cloud migrate offered=\(records.count) written=\(written) ms=\(Int(Date().timeIntervalSince(started) * 1000)) by=\(caller, privacy: .public)")
     }
 
-    /// Sends form a chain, one in flight at a time (`SendChain`).
+    /// Sends and pulls form a chain, one in flight at a time (`SendChain`).
     private let sends = SendChain()
+
+    @discardableResult
+    private func chained(_ work: @escaping @MainActor (CloudKitChoiceCarrier) async -> Int) async -> Int {
+        await sends.run { [weak self] in
+            guard let self else { return 0 }
+            return await work(self)
+        }
+    }
 
     /// Sends the queue and the removals in batches. What the cloud takes
     /// leaves the queue; what fails stays for the next round.
     @discardableResult
     private func send(by caller: String) async -> Int {
-        await sends.run { [weak self] in await self?.sendNow(by: caller) ?? 0 }
+        await chained { await $0.sendNow(by: caller) }
+    }
+
+    /// The changes since the token, in the chain of the sends.
+    private func pull(by caller: String) async {
+        await chained { carrier in
+            guard await carrier.fetch(by: caller) else { return 0 }
+            if carrier.queue.isEmpty, carrier.removals.isEmpty { carrier.round.nothingWaits() }
+            return 0
+        }
     }
 
     private func sendNow(by caller: String) async -> Int {
         guard !stopped, !fellBack, round.zoneReady else { return 0 }
+        // A choice that waited may be older than another device's since; what
+        // the cloud holds newer takes the waiting one's place.
+        guard await round.compared(waits: !queue.isEmpty || !removals.isEmpty, pull: { await self.fetch(by: caller) })
+        else { return 0 }
         var written = 0
         // The stop is asked on every batch: a carrier stopped while its
         // `modify` hung sent the next batch after it came back.
-        while !stopped, !queue.isEmpty || !removals.isEmpty {
+        // So is the account: under another one the rest was not meant for it.
+        while !stopped, round.zoneReady, !queue.isEmpty || !removals.isEmpty {
             let batchKeys = Array(queue.keys.prefix(CloudZoneLimits.batch))
             let records = batchKeys.compactMap { queue[$0] }
             let removeKeys = Array(removals.prefix(max(0, CloudZoneLimits.batch - records.count)))
@@ -267,7 +309,7 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
                 try await round.database.modify(save: records,
                                                 delete: removeKeys.map { CloudStandNaming.recordName(for: $0) })
             } catch {
-                round.note(error, by: caller, waiting: waiting)
+                round.noteUnsent(error, by: caller, waiting: waiting)
                 persist()
                 return written
             }
@@ -292,8 +334,10 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
     /// The changes since the token, into the mirror; a deleted record
     /// leaves it. A tombstone is a record like any other, kept. A record
     /// that arrives for a key on its way out was written newer by another
-    /// device: the removal is dropped and the next store decides again.
-    private func fetch(by caller: String) async {
+    /// device: the removal is dropped and the next store decides again. A
+    /// waiting record stays only while it is the newer one.
+    /// Returns whether every page came.
+    private func fetch(by caller: String) async -> Bool {
         let started = Date()
         var changed = 0
         var tombstones = 0
@@ -305,6 +349,7 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
         let end = await round.pull(by: caller, waiting: waiting, restart: { whole = [:] }) { page in
             for record in page.changed {
                 if !CloudZoneRemoval.stands(held: mirror[record.key], arriving: record) { removals.remove(record.key) }
+                if let waiting = queue[record.key], waiting.t <= record.t { queue[record.key] = nil }
                 mirror[record.key] = record
                 whole[record.key] = record
                 changed += 1
@@ -320,7 +365,7 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
                 }
             }
         }
-        guard case .whole(let fromStart) = end else { return }
+        guard case .whole(let fromStart) = end else { return false }
         if fromStart {
             // What this device still has to send stands as queued.
             let image = CloudZoneImage.rebuilt(whole: whole, queued: queue)
@@ -337,6 +382,7 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
         persist()
         Logger.library.notice("CHOICE cloud fetch changed=\(changed) tombstones=\(tombstones) deleted=\(deleted) ms=\(Int(Date().timeIntervalSince(started) * 1000)) by=\(caller, privacy: .public)")
         if changed > 0 || deleted > 0 { onChange?() }
+        return true
     }
 
     /// What `changes` says, into the queue and the removals.
@@ -469,7 +515,7 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
         defaults.set(Array(removals).sorted(), forKey: Self.removalsKey)
         CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: Self.foldedKey, defaults: defaults, label: "CHOICE folded")
         defaults.set(folded, forKey: Self.foldedKey)
-        round.saveToken()
+        round.noteToken()
     }
 
     nonisolated static func rows(of records: [String: CloudChoiceRecord]) -> [String: [String]] {

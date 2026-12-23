@@ -34,7 +34,8 @@ struct PlayerView: View {
     var bottomInset: CGFloat = 0
 
     @StateObject private var colorLoader = CoverColorLoader()
-    @State private var isScrubbing = false
+    /// What the finger on the bar holds; nil without one.
+    @State private var scrubGrip: ScrubberSpan.Grip?
     @State private var scrubValue: Double = 0
     @State private var showChapters = false
     @State private var showBookmarks = false
@@ -276,7 +277,7 @@ struct PlayerView: View {
             // device archive carries it: a control that does nothing on
             // one title and works on every other is a question about the
             // title's identity, and that is answered here, not guessed.
-            Logger.library.notice("PLAYER open item=\(viewModel.item?.id ?? "nil", privacy: .public) tools=\(tools.count)")
+            Logger.library.notice("PLAYER open item=\(LogId.of(viewModel.item?.id ?? "nil"), privacy: .public) tools=\(tools.count)")
             transcript = nil
             guard let id = viewModel.item?.id, PlayerSourceTargets.isPodcast(id),
                   let url = PodcastSubscriptions.shared.episode(guid: id)?.episode.transcriptURL,
@@ -336,6 +337,8 @@ struct PlayerView: View {
     }
 
     @StateObject private var upNext = UpNextLine()
+    /// Repeat decides what follows a song.
+    @AppStorage(AppStorageKeys.musicRepeatMode) private var repeatMode = RepeatMode.off.rawValue
 
     /// The TRUTH of the cascade, readable without a tap: what actually
     /// plays when this title ends. Same computation as the jump itself
@@ -636,7 +639,7 @@ struct PlayerView: View {
         // No target means no menu entry. And the reason is logged rather
         // than swallowed, so an unknown namespace surfaces instead of hiding.
         if MediaFamily.of(id) == .unknown {
-            Logger.library.error("PLAYERSOURCE no target for unknown id family: \(id, privacy: .public)")
+            Logger.library.error("PLAYERSOURCE no target for unknown id family: \(LogId.of(id), privacy: .public)")
         }
         return nil
     }
@@ -790,6 +793,7 @@ struct PlayerView: View {
     /// (the convention of every music player). The player's one answer,
     /// which the mini player and the lock screen read too.
     private var scrubberSpan: ScrubberSpan { viewModel.playbackSpan }
+    private var scrubberGrip: ScrubberSpan.Grip { .init(item: viewModel.item?.id, start: scrubberSpan.start) }
 
     /// The slider and its two times move every second: the leaf that
     /// observes the clock, so the player around it is not drawn again.
@@ -805,17 +809,18 @@ struct PlayerView: View {
             // (`PlatformScrubber`); the parts stand behind "Parts" only.
             PlatformScrubber(
                 value: Binding(
-                    get: { isScrubbing ? scrubValue : scrubberSpan.position(absolute: time) },
+                    get: { scrubGrip == scrubberGrip ? scrubValue : scrubberSpan.position(absolute: time) },
                     set: { scrubValue = $0 }
                 ),
                 range: 0...scrubberSpan.length,
                 onEditingChanged: { editing in
-                    isScrubbing = editing
                     if editing {
+                        scrubGrip = scrubberGrip
                         scrubValue = scrubberSpan.position(absolute: viewModel.currentTime)
                     } else {
-                        let target = scrubberSpan.absolute(position: scrubValue)
-                        Task { await viewModel.seek(to: target) }
+                        let target = scrubberSpan.landing(position: scrubValue, held: scrubGrip, now: scrubberGrip)
+                        scrubGrip = nil
+                        if let target { Task { await viewModel.seek(to: target) } }
                     }
                 },
                 // White, or the colour of what plays (`SurfaceTint`).
@@ -1153,7 +1158,7 @@ struct PlayerView: View {
     private var controlsBlock: some View {
         VStack(spacing: 20) { controlsColumn }
             // Here and not on the line, which is no view while it is empty.
-            .task(id: viewModel.item?.id) { upNext.follow { [weak coordinator] in coordinator?.upNextPreview() } }
+            .task(id: "\(viewModel.item?.id ?? "-")-\(repeatMode)") { upNext.follow { [weak coordinator] in coordinator?.upNextPreview() } }
             .fixedSize(horizontal: false, vertical: true)
             .onGeometryChange(for: CGFloat.self) { $0.size.height } action: {
                 controlsHeight = DetailCoverSide.settled(controlsHeight, measured: $0)

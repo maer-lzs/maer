@@ -57,7 +57,7 @@ final class MaerPlaylistCloudSync {
          playlists: MaerPlaylists = .shared,
          itemIdMap: @escaping (String) -> String = { SubsonicProvider.canonicalItemId($0) },
          deviceName: @escaping () -> String = { DeviceIdentity.name },
-         identity: @escaping () -> String? = { MaerSyncCarriers.session.identity?.scope },
+         identity: @escaping () -> String? = { AccessFollowers.identity },
          idFormSettled: @escaping () -> Bool = { SubsonicProvider.idFormSettled() },
          syncEnabled: @escaping () -> Bool = { AppStorageKeys.syncAcrossDevicesEnabled },
          afterMerge: @escaping (MaerPlaylists) -> Void = { _ in }) {
@@ -123,6 +123,13 @@ final class MaerPlaylistCloudSync {
             Logger.library.notice("PLAYLIST-SYNC round held: the lists wait for their owner")
             return
         }
+        // Rows the start could not read are unknown, not empty: a round over
+        // them would take the carrier's older version for the only one, and
+        // it would win over the row once that is read.
+        guard playlists.rowsAreRead() else {
+            Logger.library.notice("PLAYLIST-SYNC round held: the lists are not read yet")
+            return
+        }
         // Lists carrying the music server's ids, anywhere the move reads
         // them (entries, titles, carried items, removals, adds), wait while
         // the form of those ids is undecided (a new address before its first
@@ -138,13 +145,7 @@ final class MaerPlaylistCloudSync {
 
         var local = MaerPlaylistMerge.Snapshot(tombstones: playlists.tombstones)
         let device = deviceName()
-        for list in playlists.syncable {
-            local.lists[list.id] = .init(name: list.name, updatedAt: list.updatedAt,
-                                         itemIds: list.itemIds, titles: list.titles,
-                                         nameUpdatedAt: list.nameUpdatedAt,
-                                         snapshots: list.snapshots, removed: list.removed,
-                                         added: list.added, device: device)
-        }
+        for list in playlists.syncable { local.lists[list.id] = Self.entry(of: list, device: device) }
 
         // The carrier read with its entries in the form this device keeps.
         // An old form a device on an older build wrote stays there: written
@@ -155,24 +156,36 @@ final class MaerPlaylistCloudSync {
         // The same answer as for the carrier below: the device name is no
         // change here either. The store keeps no device name, so a merge
         // that only took the other side's name has nothing to apply.
+        var settled = outcome.snapshot
         let changedLocally = MaerPlaylistMerge.differs(outcome.snapshot, local) || !outcome.rescued.isEmpty
         if changedLocally {
             // Every rescue says in the log WHY it exists: which list, both
             // clocks, both contents. Without that a copy on a person's
             // device is a riddle. Only the ones the store will keep are
             // counted: the log used to say `rescued=1` for an empty loser
-            // the store then dropped.
-            let kept = playlists.playlists.map(\.itemIds)
+            // the store then dropped. Asked as the store asks, against the
+            // lists after the merge: before it, a loser of this device still
+            // stands in the stock and would go unsaid.
+            let kept = outcome.lists.values.map(\.itemIds)
+                + playlists.playlists.filter(\.isRescue).map(\.itemIds)
             let rescued = outcome.rescued.filter { MaerPlaylistMerge.needsRescue($0, existing: kept) }
             for loser in rescued {
                 let id = MaerPlaylistMerge.sourceId(of: loser, local: local, cloud: cloud) ?? "?"
                 let winner = outcome.lists[id]
-                Logger.library.notice("PLAYLIST merge rescue list=\(id, privacy: .public) name=\(loser.name, privacy: .public) loser.t=\(WholeNumber.logged(loser.updatedAt)) loser.device=\(loser.device ?? "-", privacy: .public) loser.items=\(loser.itemIds.count) hash=\(loser.itemIds.hashValue) winner.t=\(WholeNumber.logged(winner?.updatedAt ?? 0)) winner.device=\(winner?.device ?? "-", privacy: .public) winner.items=\(winner?.itemIds.count ?? 0) hash=\(winner?.itemIds.hashValue ?? 0) reason=content-differs")
+                Logger.library.notice("PLAYLIST merge rescue list=\(LogId.of(id), privacy: .public) name=\(loser.name, privacy: .public) loser.t=\(WholeNumber.logged(loser.updatedAt)) loser.device=\(loser.device ?? "-", privacy: .public) loser.items=\(loser.itemIds.count) hash=\(loser.itemIds.hashValue) winner.t=\(WholeNumber.logged(winner?.updatedAt ?? 0)) winner.device=\(winner?.device ?? "-", privacy: .public) winner.items=\(winner?.itemIds.count ?? 0) hash=\(winner?.itemIds.hashValue ?? 0) reason=content-differs")
             }
             playlists.apply(merged: outcome.lists, rescued: outcome.rescued,
                             tombstones: outcome.tombstones, rescueName: Self.rescueName,
                             rescueReason: Self.rescueReason)
+            let applied = Dictionary(playlists.syncable.map { ($0.id, $0) }, uniquingKeysWith: { _, last in last })
             afterMerge(playlists)
+            // What the store made of a merged list belongs to this round: its
+            // own change notice is not heard while the round runs.
+            for list in playlists.syncable where applied[list.id] != list {
+                var entry = Self.entry(of: list, device: device)
+                if let merged = settled.lists[list.id] { entry.passedFields = merged.passedFields }
+                settled.lists[list.id] = entry
+            }
         }
 
         // Hand the merged state back only when it differs from what the
@@ -180,13 +193,20 @@ final class MaerPlaylistCloudSync {
         // devices; the carrier does not decide, it stores. The device name
         // is no difference: each device stamps its own, and comparing it
         // made two devices rewrite the same content after each other.
-        if MaerPlaylistMerge.differs(outcome.snapshot, cloud) {
-            carrier.store(outcome.snapshot)
+        if MaerPlaylistMerge.differs(settled, cloud) {
+            carrier.store(settled)
         }
         if changedLocally {
             let kept = playlists.playlists.filter(\.isRescue).count
             Logger.library.notice("PLAYLIST-SYNC merged lists=\(outcome.lists.count) rescued=\(outcome.rescued.count) rescueCopies=\(kept)")
         }
+    }
+
+    /// A list of this device as the merge and the carrier know it.
+    private static func entry(of list: MaerPlaylists.Playlist, device: String?) -> MaerPlaylistMerge.Entry {
+        .init(name: list.name, updatedAt: list.updatedAt, itemIds: list.itemIds, titles: list.titles,
+              nameUpdatedAt: list.nameUpdatedAt, snapshots: list.snapshots, removed: list.removed,
+              added: list.added, device: device)
     }
 
     /// The name a rescued version gets: it must say WHAT it is and WHEN it is

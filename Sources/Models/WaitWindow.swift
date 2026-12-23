@@ -28,7 +28,7 @@ nonisolated struct WaitWindow: Equatable, Sendable {
     /// address. A player built since the mark counts from none.
     static func held(since mark: WaitWindow?, now: WaitWindow) -> Bool {
         let known = now.player == mark?.player ? mark?.holds ?? 0 : 0
-        return now.holds != known
+        return now.holds > known
     }
 }
 

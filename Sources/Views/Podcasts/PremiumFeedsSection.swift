@@ -141,7 +141,9 @@ struct PremiumFeedsSection: View {
             }
         }
         .sheet(item: $editTarget) { show in
-            PremiumFeedEditor(show: show)
+            // The stack carries the editor's title and its Done.
+            NavigationStack { PremiumFeedEditor(show: show) }
+                .softTopScrollEdge()
                 .followsAppearanceChoice()
         }
 

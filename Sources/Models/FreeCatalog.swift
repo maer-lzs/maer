@@ -1005,12 +1005,6 @@ nonisolated enum FreeCatalog {
         return named.isEmpty ? nil : named
     }
 
-    /// A Gutenberg title as it is read back from the device: a title stored
-    /// before the two rules existed still carries the record's raw author
-    /// and subject chains, so they apply on reading too, to every stored
-    /// form (an item, a downloaded detail, a carried snapshot). Both rules
-    /// leave a readable name and readable genres as they are; only these two
-    /// fields change, and any other title passes unchanged.
     /// A Gutenberg title on a tile or a row: up to its first line break,
     /// where the subtitle starts. The page of the work shows the whole title.
     static func tileTitle(_ title: String) -> String {
@@ -1018,6 +1012,12 @@ nonisolated enum FreeCatalog {
         return firstLine.trimmingCharacters(in: .whitespacesAndNewlines)
     }
 
+    /// A Gutenberg title as it is read back from the device: a title stored
+    /// before the two rules existed still carries the record's raw author
+    /// and subject chains, so they apply on reading too, to every stored
+    /// form (an item, a downloaded detail, a carried snapshot). Both rules
+    /// leave a readable name and readable genres as they are; only these two
+    /// fields change, and any other title passes unchanged.
     static func gutenbergReadable(_ item: LibraryItem) -> LibraryItem {
         guard item.id.hasPrefix(gutenbergPrefix), let media = item.media else { return item }
         var read = item
@@ -1144,9 +1144,6 @@ nonisolated enum FreeCatalog {
         segment.addingPercentEncoding(withAllowedCharacters: pathSegmentAllowed) ?? segment
     }
 
-    /// Display title of one series track. The FILE name is the
-    /// episode title in archive.org series bundles (percent-decoded, extension
-    /// dropped). Pure, so the episode list never guesses.
     /// The OTR title family. Same house as
     /// `normalizedTitle`, because it is the same problem: a source
     /// writes housekeeping into the name and it eats the work's title.

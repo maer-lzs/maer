@@ -66,10 +66,21 @@ nonisolated struct GPodderSubscriptionMerge: Equatable {
         return (apply, candidates.subtracting(apply))
     }
 
-    /// The unsubscribes a round leaves behind it although it sent none of them.
+    /// The unsubscribes a round leaves behind it although it sent none of
+    /// them. Kept, each would take a feed from the server that the person
+    /// subscribes on another client one day, without the guard and without
+    /// the second confirmation. Pure.
+    /// - Subscribed here again: spent.
+    /// - A first round (`prev` empty): spent, it is from before this account.
+    /// - The server does not hold the feed, or it is one this device does
+    ///   not compare: spent, but not on an answer the guard distrusts.
+    /// - In the synced state while it is out of the comparison
+    ///   (`unseenPrev`): kept, it is sent once the feed is seen again.
     static func spentUnsubscribes(_ userRemoved: Set<String>, local: Set<String>, server: Set<String>, prev: Set<String>,
                                   unseenPrev: Set<String>, serverIsTrusted: Bool) -> Set<String> {
-        serverIsTrusted ? userRemoved.filter { local.contains($0) || !server.contains($0) } : []
+        userRemoved.subtracting(unseenPrev).filter {
+            local.contains($0) || prev.isEmpty || (serverIsTrusted && !server.contains($0))
+        }
     }
 
     /// `hiddenLocally`: normalized URLs that exist locally but are
@@ -84,13 +95,15 @@ nonisolated struct GPodderSubscriptionMerge: Equatable {
                         pendingRemoveLocally prevPendingLocal: Set<String> = [],
                         pendingRemoveFromServer prevPendingServer: Set<String> = [],
                         userRemovedLocally: Set<String> = [],
-                        hiddenLocally: Set<String> = [])
+                        hiddenLocally: Set<String> = [],
+                        serverListIsEmpty: Bool? = nil)
         -> GPodderSubscriptionMerge {
         var merge = GPodderSubscriptionMerge()
 
         // Empty server answer while we clearly had a synced state: treat the
-        // whole answer as suspect and change NOTHING on either side.
-        if server.isEmpty, !local.isEmpty, !prev.isEmpty {
+        // whole answer as suspect and change NOTHING on either side. A list
+        // that holds only feeds this device does not compare is no empty one.
+        if serverListIsEmpty ?? server.isEmpty, !local.isEmpty, !prev.isEmpty {
             merge.warning = "gpodder returned an empty subscription list. Sync skipped to protect \(local.count) local feeds."
             merge.mayUpdatePrevState = false
             return merge
@@ -118,9 +131,15 @@ nonisolated struct GPodderSubscriptionMerge: Equatable {
         }
 
         merge.addToServer = local.subtracting(server).subtracting(prev)
+        // Subscribed and unsubscribed here since the last round: the server
+        // holds the feed, the prior state does not know it yet. The
+        // unsubscribe goes out instead of the feed coming back. A first
+        // round (no prior state) stays the plain union: an unsubscribe from
+        // before the sign-in is not meant for this server.
+        let unsubscribed = prev.isEmpty ? [] : userRemovedLocally.subtracting(local)
         merge.addLocally = server.subtracting(local).subtracting(prev)
-            .subtracting(hiddenLocally)
-        let removeFromServer = prev.intersection(server).subtracting(local)
+            .subtracting(hiddenLocally).subtracting(unsubscribed)
+        let removeFromServer = prev.union(unsubscribed).intersection(server).subtracting(local)
         let removeLocally = prev.intersection(local).subtracting(server)
 
         // Local side: guard (>3/>30%) unchanged; else 2–3 need confirmation.
@@ -137,7 +156,7 @@ nonisolated struct GPodderSubscriptionMerge: Equatable {
         // Server side: same shape. But USER-intended removes never count
         // toward implausibility (unsubscribing all five feeds is a decision,
         // not a glitch).
-        // 🔴 Cleanup: a hidden feed (mirror/token) STILL sitting on the
+        // Cleanup: a hidden feed (mirror/token) STILL sitting on the
         // server is a leftover from before the rule. Removing it is a
         // grounded decision, not a suspect derivation, so it does not count
         // toward implausibility, the same treatment a user's own

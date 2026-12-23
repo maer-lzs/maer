@@ -931,6 +931,13 @@ extension PodcastShowEntity: IndexedEntity {}
 /// index can so never write after a sign out that came later, and a pass
 /// that starts after the sign out, from a load still under way, finds no
 /// one signed in and adds nothing.
+///
+/// No call holds the line for ever (`answerLimit`): one the service does not
+/// answer in time is given up and its kind unknown. It cannot be taken back,
+/// so its late answer is judged (`late`): books an old add puts in after a
+/// sign out are taken out once more. A removal that did not succeed is owed
+/// (`Debt`), also past an end of the app, and asked again by the next pass
+/// and at the next start.
 @available(iOS 27, *)
 @MainActor
 enum SpotlightIndex {
@@ -939,13 +946,15 @@ enum SpotlightIndex {
     final class Stand {
         /// The last pass or sign out asked for; the next one waits for it.
         var line: Task<Void, Never>?
-        var bookKind: Kind<AudiobookEntity>
-        var showKind: Kind<PodcastShowEntity>
+        let bookKind: Kind<AudiobookEntity>
+        let showKind: Kind<PodcastShowEntity>
         /// The pass of the shows asked and not begun yet; the writes of one
         /// turn ask one pass.
         var showsAsked: Task<Void, Never>?
         /// The books of a server left that may still be in the search.
         let debt: Debt
+        /// Removals of the books asked and not begun yet.
+        var forgets = 0
         /// How long the next call is waited for; a witness hands in its own.
         var limit: @MainActor () -> Duration = { SpotlightIndex.answerLimit }
 
@@ -1019,9 +1028,16 @@ enum SpotlightIndex {
                        token: KeychainStore.read(forKey: KeychainKey.apiToken)).signedIn
     }
 
-    nonisolated static func late(leaving outcome: Set<String>, failed: Bool, isLast: Bool, wanted: Set<String>) -> Late { .nothing }
-
-    static func removeOwedAtStart(signedIn: @MainActor () -> Bool = { SpotlightIndex.holdsSignIn() }) {}
+    /// What the late answer of a call does that would leave `outcome` in the
+    /// index: nothing for a removal, the prints of the offer for an add.
+    /// `wanted` is what the last work wants there. A removal never runs that
+    /// work again, so two slow calls cannot ask each other for ever. An add
+    /// that failed late may still have put a part in. Pure.
+    nonisolated static func late(leaving outcome: Set<String>, failed: Bool, isLast: Bool, wanted: Set<String>) -> Late {
+        if isLast { return failed ? .nothing : .counts }
+        if outcome == wanted { return .nothing }
+        return outcome.isEmpty ? .unknown : .again
+    }
 
     private static let appStand: Stand = {
         let books = Index<AudiobookEntity>(
@@ -1032,7 +1048,7 @@ enum SpotlightIndex {
             removeAll: { try await CSSearchableIndex.default().deleteAppEntities(ofType: PodcastShowEntity.self) },
             add: { try await CSSearchableIndex.default().indexAppEntities($0) },
             asksTheSystem: true)
-        return Stand(books: atStart(books), shows: atStart(shows))
+        return Stand(books: atStart(books), shows: atStart(shows), debt: .kept)
     }()
 
     private static var stand: Stand { ownStand ?? appStand }
@@ -1045,6 +1061,12 @@ enum SpotlightIndex {
 
     /// Runs `work` after everything asked before it.
     private static func inLine(_ work: @escaping @MainActor () async -> Void) async {
+        await queue(work).value
+    }
+
+    /// Puts `work` into the line and gives the task that runs it.
+    @discardableResult
+    private static func queue(_ work: @escaping @MainActor () async -> Void) -> Task<Void, Never> {
         let stand = stand
         let previous = stand.line
         let next = Task { @MainActor in
@@ -1052,7 +1074,7 @@ enum SpotlightIndex {
             await work()
         }
         stand.line = next
-        await next.value
+        return next
     }
 
     /// What a pass does with the index.
@@ -1093,10 +1115,128 @@ enum SpotlightIndex {
 
     /// One kind of the index: its seam, the prints indexed last in this
     /// process (nil when unknown), and its name in the log.
-    struct Kind<Entity> {
+    final class Kind<Entity> {
         var index: Index<Entity>
         var prints: Set<String>?
         let name: String
+        /// How many calls went to the index; the number of the last one.
+        var calls = 0
+        /// The adds given up and not answered yet: each may still put its
+        /// entities in.
+        var openAdds = 0
+        /// The work asked once more for a late answer and not begun yet.
+        var repeats = 0
+        /// The prints the last work wants in the index, and that work.
+        var wanted: Set<String> = []
+        var again: (@MainActor () async -> Void)?
+
+        init(index: Index<Entity>, prints: Set<String>?, name: String) {
+            self.index = index
+            self.prints = prints
+            self.name = name
+        }
+    }
+
+    /// The index did not answer within the limit.
+    struct NoAnswer: Error {}
+
+    /// The answer of one call, and whether its caller went on without it.
+    private final class Answer {
+        var result: Result<Void, any Error>?
+        var isGivenUp = false
+    }
+
+    /// Sends one call to the index of `kind` and waits for its answer, at
+    /// most the limit of the stand; `outcome` is what the call leaves there.
+    /// Past the limit it throws and the line goes on. The call itself cannot
+    /// be taken back: `answeredLate` deals with its answer.
+    private static func ask<Entity>(_ kind: Kind<Entity>, leaving outcome: Set<String>,
+                                    _ call: @escaping @MainActor () async throws -> Void) async throws {
+        let stand = stand
+        kind.calls += 1
+        let number = kind.calls
+        let answer = Answer()
+        let running = Task { @MainActor in
+            do {
+                try await call()
+                answer.result = .success(())
+            } catch {
+                answer.result = .failure(error)
+                // Thrown on by the caller below, or named here when it is gone.
+                if answer.isGivenUp {
+                    Logger.library.error("SPOTLIGHT \(kind.name, privacy: .public) failed late: \(FailureReason.of(error), privacy: .public)")
+                }
+            }
+            if answer.isGivenUp { answeredLate(kind, call: number, leaving: outcome, answer) }
+        }
+        await WaitLimit.wait(for: running, atMost: stand.limit())
+        guard let result = answer.result else {
+            answer.isGivenUp = true
+            if !outcome.isEmpty { kind.openAdds += 1 }
+            throw NoAnswer()
+        }
+        try result.get()
+    }
+
+    /// The answer of a call given up. The kind is unknown from here on, and
+    /// once more in line: a pass under way ends with prints of its own.
+    private static func answeredLate<Entity>(_ kind: Kind<Entity>, call: Int, leaving outcome: Set<String>, _ answer: Answer) {
+        if !outcome.isEmpty { kind.openAdds -= 1 }
+        var failed = false
+        if case .failure = answer.result { failed = true }
+        let step = late(leaving: outcome, failed: failed, isLast: call == kind.calls, wanted: kind.wanted)
+        Logger.library.notice("SPOTLIGHT \(kind.name, privacy: .public) answered late: \(step.rawValue, privacy: .public)")
+        switch step {
+        case .counts: kind.prints = outcome
+        case .nothing: break
+        case .unknown:
+            kind.prints = nil
+            queue { kind.prints = nil }
+        case .again:
+            kind.prints = nil
+            kind.repeats += 1
+            queue {
+                kind.repeats -= 1
+                kind.prints = nil
+                await kind.again?()
+            }
+        }
+        settleDebt()
+    }
+
+    /// The books of the server left are out for certain: the index is known,
+    /// no removal and no work asked once more waits in line, and no add given
+    /// up can still put books in.
+    private static func settleDebt() {
+        let stand = stand
+        let books = stand.bookKind
+        guard stand.debt.read(), books.prints != nil else { return }
+        guard stand.forgets == 0, books.openAdds == 0, books.repeats == 0 else { return }
+        stand.debt.write(false)
+    }
+
+    /// Takes the books of a server left out once more when their removal did
+    /// not succeed, and not while `holds`. Every pass that does not set the
+    /// books itself asks here, in line.
+    private static func removeOwed(unless holds: @MainActor () -> Bool = { false }) async {
+        guard stand.debt.read(), stand.bookKind.prints == nil, stand.forgets == 0, !holds() else { return }
+        await removeBooks()
+    }
+
+    /// The start of the app: a removal the last process did not see through
+    /// is asked again. A sign out under a build that kept no debt is taken
+    /// as owed once, at the first start with no one signed in. Nothing owed
+    /// asks nothing.
+    static func removeOwedAtStart(signedIn: @MainActor () -> Bool = { SpotlightIndex.holdsSignIn() }) {
+        let debt = stand.debt
+        if debt.oldSignOutIsOpen(), !signedIn() {
+            // Written first: an end of the app in between asks once more.
+            debt.write(true)
+            debt.closeOldSignOut()
+        }
+        guard debt.read() else { return }
+        Logger.library.notice("SPOTLIGHT books of a server left are removed at the start")
+        forgetInLine()
     }
 
     /// The seams of the two kinds, where a witness stands in for the system.
@@ -1172,51 +1312,69 @@ enum SpotlightIndex {
         return SpotlightIndex.knownOffer(BookQuery.books(from: now.items, tagOf: now.tagOf),
                                          rowsRead: now.rowsRead, tagsKnown: now.tagsKnown)
     }, signedIn: @escaping @MainActor () -> Bool = { SpotlightIndex.isSomeoneSignedIn() }) async {
-        await inLine {
-            guard signedIn() else {
-                Logger.library.notice("SPOTLIGHT pass skipped: no one signed in")
-                return
-            }
-            guard let known = await books() else {
-                Logger.library.notice("SPOTLIGHT books kept: the library or its tags did not read")
-                return
-            }
-            stand.bookKind.prints = await replace(known.map(AudiobookEntity.init), in: bookIndex, of: stand.bookKind)
+        await inLine { await passOfBooks(books: books, signedIn: signedIn) }
+    }
+
+    private static func passOfBooks(books: @escaping @MainActor () async -> [BookEntity]?,
+                                    signedIn: @escaping @MainActor () -> Bool) async {
+        guard signedIn() else {
+            Logger.library.notice("SPOTLIGHT pass skipped: no one signed in")
+            return await removeOwed()
         }
+        guard let known = await books() else {
+            Logger.library.notice("SPOTLIGHT books kept: the library or its tags did not read")
+            return await removeOwed()
+        }
+        await replace(known.map(AudiobookEntity.init), in: bookIndex, of: stand.bookKind) {
+            await passOfBooks(books: books, signedIn: signedIn)
+        }
+        settleDebt()
     }
 
     /// Sets the index to the shows on offer, in line. The shows do not ask
-    /// who is signed in to Audiobookshelf: they come from their feeds.
+    /// who is signed in to Audiobookshelf: they come from their feeds. Only
+    /// a removal still owed asks it: with someone signed in the books in the
+    /// index may be theirs, and the pass of the books deals with the debt.
     static func reconcileShows(shows: @escaping @MainActor () -> [PodcastShowEntity] = { PodcastShowQuery.shows() },
                                showsRead: @escaping @MainActor () -> Bool = { PodcastShowSources.absShowsRead() },
                                signedIn: @escaping @MainActor () -> Bool = { SpotlightIndex.isSomeoneSignedIn() }) async {
-        await inLine {
-            guard let known = showsOffer(shows(), serverShowsRead: showsRead()) else {
-                Logger.library.notice("SPOTLIGHT shows kept: the server's shows are not read yet")
-                return
-            }
-            stand.showKind.prints = await replace(known, in: stand.showKind.index, of: stand.showKind)
+        await inLine { await passOfShows(shows: shows, showsRead: showsRead, signedIn: signedIn) }
+    }
+
+    private static func passOfShows(shows: @escaping @MainActor () -> [PodcastShowEntity],
+                                    showsRead: @escaping @MainActor () -> Bool,
+                                    signedIn: @escaping @MainActor () -> Bool) async {
+        await removeOwed(unless: signedIn)
+        guard let known = showsOffer(shows(), serverShowsRead: showsRead()) else {
+            Logger.library.notice("SPOTLIGHT shows kept: the server's shows are not read yet")
+            return
+        }
+        await replace(known, in: stand.showKind.index, of: stand.showKind) {
+            await passOfShows(shows: shows, showsRead: showsRead, signedIn: signedIn)
         }
     }
 
     /// Sets `index` to `offer` unless the kind holds exactly these prints,
-    /// and gives the prints it holds now. A failure gives nil, unknown, so
-    /// the next pass sets it again. The pass stays in line while the prints
-    /// are worked out beside it. `index` is the kind's seam, or the task's
-    /// own for the books (`taskIndex`).
+    /// and notes the prints it holds now. A failure or no answer leaves them
+    /// unknown (nil), so the next pass sets it again. The pass stays in line
+    /// while the prints are worked out beside it. `index` is the kind's seam,
+    /// or the task's own for the books (`taskIndex`); `again` is the pass
+    /// itself, for the late answer of an older call.
     private static func replace<Entity: IndexedEntity>(
-        _ offer: [Entity], in index: Index<Entity>, of kind: Kind<Entity>
-    ) async -> Set<String>? {
+        _ offer: [Entity], in index: Index<Entity>, of kind: Kind<Entity>, again: @escaping @MainActor () async -> Void
+    ) async {
         let printed = await Self.prints(of: offer)
-        guard pass(offer: printed, indexed: kind.prints) == .replace else { return kind.prints }
+        guard pass(offer: printed, indexed: kind.prints) == .replace else { return }
+        kind.prints = nil
+        kind.wanted = printed
+        kind.again = again
         do {
-            try await index.removeAll()
-            if !offer.isEmpty { try await index.add(offer) }
+            try await ask(kind, leaving: []) { try await index.removeAll() }
+            if !offer.isEmpty { try await ask(kind, leaving: printed) { try await index.add(offer) } }
+            kind.prints = printed
             Logger.library.notice("SPOTLIGHT \(kind.name, privacy: .public) indexed=\(offer.count)")
-            return printed
         } catch {
             Logger.library.error("SPOTLIGHT \(kind.name, privacy: .public) not indexed: \(FailureReason.of(error), privacy: .public)")
-            return nil
         }
     }
 
@@ -1224,28 +1382,42 @@ enum SpotlightIndex {
     /// sign in and the sign out go on (measured on iOS 27: 0.6 to 7 s, under
     /// load 37 s), and a pass asked after still runs after it.
     static func forgetInLine() {
-        let previous = stand.line
-        stand.line = Task { @MainActor in
-            await previous?.value
-            await removeBooks()
-        }
+        queueRemoval()
     }
 
     /// Takes every book out of the index, in line, and waits for it.
     static func forget() async {
-        await inLine { await removeBooks() }
+        await queueRemoval().value
     }
 
-    /// The removal of every book, run in line by both ways.
+    /// The removal of every book as both ways ask it. It is owed from here
+    /// on, before it runs, so an end of the app does not lose it.
+    @discardableResult
+    private static func queueRemoval() -> Task<Void, Never> {
+        let stand = stand
+        stand.forgets += 1
+        stand.debt.write(true)
+        return queue {
+            stand.forgets -= 1
+            await removeBooks()
+        }
+    }
+
+    /// The removal of every book, run in line.
     private static func removeBooks() async {
-        stand.bookKind.prints = nil
+        let kind = stand.bookKind
+        let index = bookIndex
+        kind.prints = nil
+        kind.wanted = []
+        kind.again = { await removeBooks() }
         do {
-            try await bookIndex.removeAll()
-            stand.bookKind.prints = []
+            try await ask(kind, leaving: []) { try await index.removeAll() }
+            kind.prints = []
             Logger.library.notice("SPOTLIGHT books removed")
         } catch {
             Logger.library.error("SPOTLIGHT books not removed: \(FailureReason.of(error), privacy: .public)")
         }
+        settleDebt()
     }
 }
 
@@ -1343,7 +1515,7 @@ struct PlayRoutineIntent: AppIntent {
         // and its line says which.
         if let standing = ResumeRequest.standing(routineId: ResumeRequest.pendingRoutineId, pending: ResumeRequest.pending,
                                                  itemId: ResumeRequest.pendingItemId) {
-            Logger.library.notice("ROUTINE request \(routine.id, privacy: .public) replaces a waiting request: \(standing, privacy: .public)")
+            Logger.library.notice("ROUTINE request \(LogId.of(routine.id), privacy: .public) replaces a waiting request: \(standing, privacy: .public)")
         }
         ResumeRequest.pending = false
         ResumeRequest.pendingItemId = nil

@@ -6,16 +6,24 @@
 import Foundation
 
 /// Which way a feed is subscribed when the podcast server could take it.
-/// Pure.
 nonisolated enum FeedSubscribeWay {
-    /// The server's subscription takes no login: a feed with one typed in
-    /// stays on the device.
-    static func mayGoToServer(withLogin: Bool) -> Bool {
-        !withLogin
+    /// Pure: on the server only while the person subscribes there, and only
+    /// a feed the mirror would create there too
+    /// (`PodcastSubscriptionSync.decide`): one with access in its address
+    /// needs the switch for private feeds, one with a login never goes.
+    static func goesToServer(reason: PodcastSubscriptions.HomeReason?, subscribesOnServer: Bool,
+                             privateFeedsOn: Bool) -> Bool {
+        subscribesOnServer
+            && PodcastSubscriptionSync.decide(reason: reason, includePrivate: privateFeedsOn, refreshMissed: 0) == .create
     }
 
-    static func goesToServer(reason: PodcastSubscriptions.HomeReason?, subscribesOnServer: Bool,
-                             privateFeedsOn: Bool) -> Bool { true }
+    /// The same for a feed now: the switches of the podcast page and why
+    /// the feed would stay home.
     @MainActor
-    static func goesToServer(_ feedURL: String) -> Bool { true }
+    static func goesToServer(_ feedURL: String) -> Bool {
+        goesToServer(reason: PodcastSubscriptions.homeReason(feedURL),
+                     subscribesOnServer: AppStorageKeys.absPodcastsEnabledValue
+                         && AppStorageKeys.boolValue(AppStorageKeys.podcastSubscribeToServer),
+                     privateFeedsOn: AppStorageKeys.absPrivateFeeds(server: AppStorageKeys.string(AppStorageKeys.absSignedInServer) ?? ""))
+    }
 }

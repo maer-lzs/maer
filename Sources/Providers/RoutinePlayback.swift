@@ -122,9 +122,9 @@ enum RoutinePlayback {
         switch answer {
         case .play: return
         case .absent(let absence):
-            Logger.library.notice("ROUTINE rule=\(rule.id, privacy: .public) absent: \(absence.rawValue, privacy: .public)")
+            Logger.library.notice("ROUTINE rule=\(LogId.of(rule.id), privacy: .public) absent: \(absence.rawValue, privacy: .public)")
         case .showUnknown:
-            Logger.library.notice("ROUTINE rule=\(rule.id, privacy: .public) absent: the show is not known on this device")
+            Logger.library.notice("ROUTINE rule=\(LogId.of(rule.id), privacy: .public) absent: the show is not known on this device")
         }
     }
 
@@ -231,18 +231,26 @@ enum RoutinePlayback {
     /// leaves the episodes this device holds. Then the first item opens and
     /// the rest becomes the context. Answers whether anything was handed to
     /// playback: a button is disabled when nothing would play, a shortcut
-    /// has no button and says so instead. `shuffled`: Siri asked the list
+    /// has no button and says so instead. A start that something newer
+    /// overtook answers yes: nothing is missing. `shuffled`: Siri asked the list
     /// shuffled; the order is mixed as the shuffle of a list's page mixes it.
     @discardableResult
     static func start(_ list: MaerPlaylists.Playlist, in store: MaerPlaylists,
                       on coordinator: PlayerCoordinator, shuffled: Bool = false,
                       ready: @MainActor ([RoutineRule]) async -> (online: Bool, fresh: [String: PodcastShow]) = {
-                          await readied($0)
+                          await RoutinePlayback.readied($0)
                       }) async -> Bool {
         // A folder starts the newest episode of each of its shows, by the
         // rule a routine uses for it.
         let itemIds = startIds(list.itemIds)
+        let mark = coordinator.askToStart()
         let (online, fresh) = await ready(itemIds.compactMap(RoutineRule.init(id:)))
+        // The wait can take seconds; what was asked for since wins, also a
+        // second tap on this list.
+        guard coordinator.isNewestAsk(mark) else {
+            Logger.library.notice("ROUTINE start dropped: something else was asked for while it waited")
+            return true
+        }
         // A folder set to all unheard plays every unheard episode of its
         // shows, oldest first (`PodcastFolderPlay.allUnheard`).
         if PodcastFolder.isFolder(list.itemIds), PodcastFolderSettings.read(folderId: list.id).start == .allUnheard {
@@ -286,9 +294,13 @@ enum RoutinePlayback {
         return (online, fresh)
     }
 
+    /// The unheard episodes of a folder: a begun one is unheard too, so each
+    /// resumes where it stands, like an episode a rule picked, and none is
+    /// set back to its beginning.
     static func playUnheard(_ items: [LibraryItem], name: String, shuffled: Bool, on coordinator: PlayerCoordinator) async {
-        shuffled ? await coordinator.shufflePlay(items: items, contextSource: name, resuming: [])
-            : await coordinator.playInOrder(items: items, contextSource: name, resuming: [])
+        let resuming = Set(items.map(\.id))
+        shuffled ? await coordinator.shufflePlay(items: items, contextSource: name, resuming: resuming)
+            : await coordinator.playInOrder(items: items, contextSource: name, resuming: resuming)
     }
 
     /// What the start of a list with these entries goes through: a folder
@@ -316,7 +328,8 @@ enum RoutinePlayback {
     }
 
     /// The answers of these feeds, asked together, by feed key.
-    /// `bounded` is the wait a surface allows; a witness shortens it.
+    /// `bounded` is the wait a surface allows, for each feed its own, so a
+    /// slow one costs no other its answer; a witness shortens it.
     nonisolated static func answers(
         of feeds: [String: URL],
         fetch: @escaping @Sendable (URL) async -> PodcastShow? = { await PodcastSubscriptions.fetchAndParse(feedURL: $0) },
@@ -324,13 +337,13 @@ enum RoutinePlayback {
             await SourceBudget.value(default: [:], $0)
         }
     ) async -> [String: PodcastShow] {
-        await bounded {
-            await withTaskGroup(of: (String, PodcastShow?).self) { group in
-                for (key, url) in feeds { group.addTask { (key, await fetch(url)) } }
-                var shows: [String: PodcastShow] = [:]
-                for await (key, show) in group { if let show { shows[key] = show } }
-                return shows
+        await withTaskGroup(of: [String: PodcastShow].self) { group in
+            for (key, url) in feeds {
+                group.addTask { await bounded { await fetch(url).map { [key: $0] } ?? [:] } }
             }
+            var shows: [String: PodcastShow] = [:]
+            for await answer in group { shows.merge(answer) { first, _ in first } }
+            return shows
         }
     }
 

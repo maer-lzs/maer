@@ -16,14 +16,6 @@ struct PodcastSourceView: View {
     @ObservedObject private var subs = PodcastSubscriptions.shared
     @ObservedObject private var absPodcast = ABSPodcastProvider.shared
 
-    /// Create new subscriptions on the ABS server (synced) instead of locally.
-    /// Only relevant if the server has a podcast library.
-    ///
-    /// It was `@State` and therefore forgot itself the moment the page closed:
-    /// whoever switched it off had server subscriptions again on the next
-    /// visit, silently. The stored value counts from now on; the default stays
-    /// `true`, which is what every session did so far.
-    @AppStorage(AppStorageKeys.podcastSubscribeToServer) private var subscribeToServer = true
     @State private var subscribeError: String?
     /// Whether that error says the address counts as a followed show.
     @State private var subscribeErrorAlreadyHeld = false
@@ -322,6 +314,7 @@ struct PodcastSourceView: View {
         let feedKey = PodcastIdentity.feedKey(url)
         let before = PodcastFeedAuth.access(feedKey: feedKey)
         let momentBefore = PodcastFeedAuth.moment(feedKey: feedKey)
+        let removedBefore = PodcastFeedAuth.removals()[feedKey]
         var wrote = false
         if let login = FeedLoginOnAdd.toStore(user: SourcePageWrite.typed(feedUser),
                                               password: feedPassword, providerLogin: provider,
@@ -360,7 +353,7 @@ struct PodcastSourceView: View {
                     PodcastFeedAuth.putBack(feedKey: feedKey, user: login.user, password: login.password,
                                             momentMs: momentBefore, defaults: .standard)
                 case .remove:
-                    PodcastFeedAuth.set(feedKey: feedKey, user: "", password: "")
+                    PodcastFeedAuth.takeBack(feedKey: feedKey, removedAtMs: removedBefore)
                 }
             }
             if ok {
@@ -372,32 +365,23 @@ struct PodcastSourceView: View {
         }
     }
 
-    /// Create a subscription. On the server (synced) if possible/chosen, else locally.
+    /// Create a subscription through the one way of a tap
+    /// (`SubscribeTap.subscribe`) and say here what it could not do.
     private func performSubscribe(feedURL: String) async -> Bool {
-        // `hasPodcasts` is set by a read of the server: read first, or a
-        // cold start subscribes here what the person wants on the server.
-        await PodcastShowSources.readAbsShows()
-        // A feed with a login stays on the device: the server's subscription
-        // takes the address only, and the login typed for it would be kept
-        // here for nothing.
-        let withLogin = PodcastFeedAuth.credentials(feedKey: PodcastIdentity.feedKey(feedURL)) != nil
-        if subscribeToServer, absPodcast.hasPodcasts, FeedSubscribeWay.mayGoToServer(withLogin: withLogin) {
-            if let error = await absPodcast.subscribeOnServer(feedURL: feedURL) {
-                subscribeError = error
-                return false
-            }
-            return true
-        }
-        switch await subs.subscribeUnlessOnServer(urlString: feedURL) {
-        case .subscribed, .onServer, .subscribedUnchecked:
+        let (tap, onServer) = await SubscribeTap.subscribe(feedURL)
+        switch tap {
+        case .subscribed, .heldOnServer:
             // Held on Audiobookshelf counts as subscribed: the show is there.
             // Subscribed while the server was unread: the next read settles it.
             return true
-        case .notSubscribed:
+        case .failed(let sentence):
+            // The server's own sentence; a feed that did not load here is
+            // said beside the field.
+            if onServer { subscribeError = sentence }
             return false
-        case .keptApart(let title):
+        case .alreadyHeld(let sentence):
             subscribeErrorAlreadyHeld = true
-            subscribeError = PodcastSubscriptions.keptApartSentence(title)
+            subscribeError = sentence
             return false
         case .setOut:
             subscribeError = String(localized: "Audiobookshelf could not be read, so shows that may be subscribed there were not added here. Try again when the server is reachable.")
@@ -595,7 +579,7 @@ struct PodcastSourceView: View {
             originAnswer = nil
         }
         if showPinchflat {
-            CustomHeadersSection(address: pinchflatURL, idPrefix: "pinchflat")
+            CustomHeadersSection(address: pinchflatURL, saved: { PinchflatClient.serverURL?.absoluteString ?? "" }, idPrefix: "pinchflat")
         }
     }
 

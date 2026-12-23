@@ -8,8 +8,9 @@ import OSLog
 import Security
 import Synchronization
 
-/// The services that answered the hybrid path with 404 in this start: their
-/// next handshakes go to /v1 at once, and the fallback is said once each.
+/// The services that do not carry the hybrid path, as they answered in this
+/// start (`MaerSyncAnswer.hybridSession`): their next handshakes go to /v1
+/// at once, and the fallback is said once each.
 nonisolated enum MaerSyncHybridAbsence {
     private static let absent = Mutex<Set<String>>([])
 
@@ -124,8 +125,9 @@ actor MaerSyncTunnel {
             break
         }
         // The hybrid handshake where this system has ML-KEM and the service
-        // did not answer its path with 404 in this start; the same handshake
-        // goes to /v1 after a 404, any other refusal throws as it is.
+        // did not answer in this start that it does not carry the path; after
+        // that answer the same handshake goes to /v1, any other refusal
+        // throws as it is.
         let form = MaerSyncHandshakeForm.choose(canKEM: canKEM, hybridAbsent: MaerSyncHybridAbsence.knows(base))
         if form == .hybrid, #available(iOS 26.0, macOS 26.0, *) {
             let hybrid = try NoiseHybridInitiator(remoteStatic: key)

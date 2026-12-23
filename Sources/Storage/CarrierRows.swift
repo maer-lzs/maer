@@ -53,6 +53,7 @@ final class CarrierRows<Value: Codable & Equatable & Sendable> {
         keeper = RowKeeper(database: database, table: table, label: spec.label)
         keeper.adopt = { [weak self] read in
             guard let self else { return }
+            self.foundLate = Self.owners(of: read)
             self.flat = RowKeeper.union(read: read, run: self.flat)
             self.held = Self.owners(of: self.flat)
         }
@@ -63,6 +64,7 @@ final class CarrierRows<Value: Codable & Equatable & Sendable> {
             let waiting = self.onRead
             self.onRead = []
             for wait in waiting { wait.body() }
+            self.foundLate = [:]
         }
     }
 
@@ -87,16 +89,36 @@ final class CarrierRows<Value: Codable & Equatable & Sendable> {
     }
     private var onRead: [(key: String, body: @MainActor () -> Void)] = []
 
+    /// The rows as the late read found them, held only while the waits for
+    /// it run. The memory lays the run's word over them per entry, so a wait
+    /// that joins both words finds the stored one only here.
+    private var foundLate: [String: [String: Value]] = [:]
+
+    /// What the late read found of an owner; empty outside of a wait.
+    func rowsFoundLate(_ owner: String) -> [String: Value] { foundLate[owner] ?? [:] }
+
     /// THE rule of a carrier over rows the start could not read. What it
     /// fetched against is unknown, not empty: `forget` drops its token or
     /// version now, so the next round fetches from the start, and `take`
     /// folds the rows into its memory once they are read (`laterRead`).
     /// Over read rows nothing happens.
+    /// `owner` names whose rows wait: carriers that share the rows each keep
+    /// a wait of their own.
     func forgetUntilRead(owner: String, _ forget: () -> Void, then take: @escaping @MainActor () -> Void) {
         guard unread else { return }
         forget()
-        whenRead(key: "take", take)
+        whenRead(key: Self.takeKey(owner), take)
     }
+
+    /// The memory was emptied for another account while the rows were still
+    /// unread: what they hold is the account's before, so it is not taken,
+    /// and `write` lays the memory over it once it is read, in the place of
+    /// the owner's take.
+    func dropUntilRead(owner: String, _ write: @escaping @MainActor () -> Void) {
+        whenRead(key: Self.takeKey(owner), write)
+    }
+
+    private static func takeKey(_ owner: String) -> String { "take.\(owner)" }
 
     /// Rows read late, under what the run learned since: the run wins per
     /// entry.
@@ -199,6 +221,19 @@ final class CarrierRows<Value: Codable & Equatable & Sendable> {
     func awaitPendingWrites() async {
         await keeper.awaitPendingWrites()
         await clearing?.value
+    }
+
+    /// Waits for the queued writes and says whether the rows hold what the
+    /// memory holds. A mark that tells the other side "this device has it"
+    /// (a change token) is kept only then: over rows that did not land it
+    /// would skip what they lost.
+    func landed() async -> Bool {
+        await keeper.awaitPendingWrites()
+        switch keeper.base {
+        case .known(let rows): return rows == flat
+        case .fresh: return flat.isEmpty
+        case .unknown: return false
+        }
     }
 
     private func write() {
@@ -308,12 +343,14 @@ final class CarrierRows<Value: Codable & Equatable & Sendable> {
                     continue
                 }
                 found.owners[key] = [CarrierRowsSpec.bodyEntry: body]
-            } else if let data = defaults.data(forKey: key) {
-                // bearable, because an unreadable blob only costs a full pull; the truth lies on the other side and on the device
-                found.owners[key] = (try? JSONDecoder().decode([String: Value].self, from: data)) ?? [:]
             } else if let dictionary = defaults.dictionary(forKey: key) as? [String: Value] {
                 // The stamps of the choices were a property-list dictionary.
                 found.owners[key] = dictionary
+            } else {
+                // A blob that does not read is set aside with its line before
+                // its key goes: a mirror comes back with a full pull, the
+                // stamps of the choices stand nowhere else.
+                found.owners[key] = CorruptStore.load([String: Value].self, defaultsKey: key, defaults: defaults, label: spec.label).value ?? [:]
             }
             found.keys.append(key)
         }
@@ -505,7 +542,10 @@ extension CarrierRows where Value == String {
         rows(owner)[CarrierRowsSpec.bodyEntry].map { Data($0.utf8) }
     }
 
-    func bodyFoundLate(_ owner: String) -> Data? { nil }
+    /// An owner's document as the late read found it (`rowsFoundLate`).
+    func bodyFoundLate(_ owner: String) -> Data? {
+        rowsFoundLate(owner)[CarrierRowsSpec.bodyEntry].map { Data($0.utf8) }
+    }
 
     /// An owner's document as it is now; nil removes it. A body that is no
     /// text (the service writes JSON) is not written: the row before stays,

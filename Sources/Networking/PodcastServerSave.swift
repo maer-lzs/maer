@@ -32,10 +32,13 @@ final class PodcastServerSave {
     private struct Pending { let showId: String; let feed: FeedEpisode }
     private var pending: [String: Pending] = [:]   // rss-Item-ID → Info
     private var triggered: Set<String> = []
-    var push: (@MainActor (_ itemId: String, _ position: Double, _ duration: Double, _ finished: Bool) async throws -> Void)?
-    func standWritten(itemId: String, duration: Double) {}
+    /// The server episode of each feed episode handed over in this run.
+    private var handedOver: [String: String] = [:]
     /// The last stand on its way to a server episode, after all before it.
     private(set) var following: Task<Void, Never>?
+    /// Takes a write in place of the server (position, duration, finished),
+    /// for a witness; nil in the app.
+    var push: (@MainActor (_ itemId: String, _ position: Double, _ duration: Double, _ finished: Bool) async throws -> Void)?
 
     /// Register on tapping a feed-only episode (rss item, ABS show).
     func register(rssItemId: String, showId: String, feed: FeedEpisode) {
@@ -81,33 +84,67 @@ final class PodcastServerSave {
     }
 
     /// Move the local/iCloud progress of the rss episode onto the server episode
-    /// and write it once to the ABS server.
+    /// and write it to the ABS server.
     func migrateProgress(from old: String, to new: String, duration: Double) async {
+        // The player goes on under the feed's id: what it writes from here
+        // on goes to the server episode too (`standWritten`).
+        handedOver[old] = new
         guard let arr = ListeningStore.backup(old), arr.count >= 2 else { return }
         let toPush = Self.moveStand(from: old, to: new)
         PodcastCloudSync.shared.reconcile()
 
         if let toPush {
-            let position = toPush[0]
-            let dur = duration > 0 ? duration : 0
-            do {
-                if let push { try await push(new, position, dur, ProgressMark.reachedEnd(position: position, duration: dur)) } else { try await abs.updateProgress(
-                    itemId: new, currentTime: position, duration: dur,
-                    isFinished: ProgressMark.reachedEnd(position: position, duration: dur)
-                ) }
-            } catch {
-                // The one push site that failed in SILENCE. The state itself is
-                // safe: local and iCloud already hold it (the move above), and
-                // the next playback event pushes it again over the normal,
-                // queued path. What must not happen is a failure without a
-                // trace, so the reason is findable when the server lags.
-                Logger.library.error("SERVERSAVE progress push failed for \(new, privacy: .public): \(FailureReason.of(error), privacy: .public)")
-            }
+            await send(toPush[0], duration: duration, to: new)
         } else {
-            Logger.library.notice("SERVERSAVE the server episode holds a newer stand, nothing pushed for \(new, privacy: .public)")
+            Logger.library.notice("SERVERSAVE the server episode holds a newer stand, nothing pushed for \(LogId.of(new), privacy: .public)")
         }
         await abs.refreshProgress()
         PodcastProgressStore.shared.reload()
+    }
+
+    /// Called by the player after every write of its stand (every half minute
+    /// while it plays, and at a jump, a pause, a stop and the end). An
+    /// episode handed over goes on under its feed's id, so the sound is never
+    /// interrupted; its server episode takes each later stand, one after the
+    /// other in the order they were written.
+    func standWritten(itemId: String, duration: Double) {
+        guard let serverId = handedOver[itemId], let stand = ListeningStore.backup(itemId), stand.count >= 2 else { return }
+        let before = following
+        following = Task { [weak self] in
+            await before?.value // may be nil: the first stand waits for none
+            await self?.follow(stand, duration: duration, to: serverId)
+        }
+    }
+
+    /// The server episode takes the stand unless it holds a newer one, on the
+    /// device first and then on its server. The feed's id keeps its own: the
+    /// player that runs, and a restart of the app, resume there.
+    private func follow(_ stand: [Double], duration: Double, to new: String) async {
+        let held = ListeningStore.backup(new)
+        guard ListeningStore.newer(stand, held) == stand else {
+            Logger.library.notice("SERVERSAVE the server episode holds a newer stand, nothing pushed for \(LogId.of(new), privacy: .public)")
+            return
+        }
+        guard stand != held else { return }
+        ListeningStore.record(new, position: stand[0], duration: duration, atMs: stand[1])
+        await send(stand[0], duration: duration, to: new)
+    }
+
+    /// Writes one stand to the server; one it did not take waits in the
+    /// queue, which asks the server before it sends.
+    private func send(_ position: Double, duration: Double, to new: String) async {
+        let dur = duration > 0 ? duration : 0
+        let finished = ProgressMark.reachedEnd(position: position, duration: dur)
+        do {
+            if let push {
+                try await push(new, position, dur, finished)
+            } else {
+                try await abs.updateProgress(itemId: new, currentTime: position, duration: dur, isFinished: finished)
+            }
+        } catch {
+            Logger.library.error("SERVERSAVE progress push failed for \(LogId.of(new), privacy: .public): \(FailureReason.of(error), privacy: .public)")
+            _ = await SyncQueue.shared.enqueue(itemId: new, currentTime: position, duration: dur, isFinished: finished, after: error)
+        }
     }
 
     /// The re-key of one stand: it MOVES and does not paint over whatever the

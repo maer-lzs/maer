@@ -15,10 +15,11 @@ import Foundation
 nonisolated enum SyncOrigin: String, CaseIterable, Sendable {
     /// The periodic timer tick while the player is loaded.
     case tick
-    /// While paused, playback went back to a file it had left out.
-    case wentBack
     /// The audio session was interrupted (a call, another app).
     case interruption
+    /// While paused, playback went back to a file it had left out: the place
+    /// now replaces the stand the pause or the end wrote.
+    case wentBack
     /// The state restored after a crash is flushed on load.
     case restoreFlush
     /// The item is started over from the beginning.
@@ -47,15 +48,15 @@ nonisolated enum SyncOrigin: String, CaseIterable, Sendable {
     /// (a jump, a restart, a confirmation) write in any state.
     var needsOwnStand: Bool {
         switch self {
-        case .pause, .stop, .background, .interruption: return true
+        case .pause, .stop, .background, .interruption, .wentBack: return true
         default: return false
         }
     }
 
     /// The occasions that carry what the device heard while no source has
-    /// answered its start yet: the tick, the occasions of its own stand and
-    /// the end of the book, which carries finished. They queue instead of
-    /// writing (`SyncPlan.Gate.queueOnly`); the person's own jumps keep
-    /// their gate.
-    var queuesUntilAnswered: Bool { self == .tick || self == .bookEnd || needsOwnStand }
+    /// answered its start yet: the tick, the occasions of its own stand, the
+    /// stand restored from the device's backup and the end of the book, which
+    /// carries finished. They queue instead of writing
+    /// (`SyncPlan.Gate.queueOnly`); the person's own jumps keep their gate.
+    var queuesUntilAnswered: Bool { self == .tick || self == .bookEnd || self == .restoreFlush || needsOwnStand }
 }

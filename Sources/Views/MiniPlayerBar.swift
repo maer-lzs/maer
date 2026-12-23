@@ -86,6 +86,7 @@ struct MiniPlayerBar: View {
                     // naturally than a straight line. Kept deliberately small so
                     // more room remains for the title text.
                     coverWithProgressRing
+                        .accessibilityHidden(true)
                     VStack(alignment: .leading, spacing: 2) {
                         // The RUNNING track's title comes from the
                         // SESSION (`nowPlayingTitle`. The one derivation the
@@ -112,11 +113,11 @@ struct MiniPlayerBar: View {
                 .contentShape(Rectangle())
             }
             .buttonStyle(.plain)
-            .accessibilityLabel(Text(viewModel.isLiveStream
-                                      ? viewModel.stationName : viewModel.nowPlayingTitle))
+            // No label of its own: VoiceOver reads both lines as they stand,
+            // the held error and another device's title among them.
             .accessibilityHint(Text("Opens the player"))
-            // A STABLE handle for "something is playing". The label is the
-            // running title and thus both localized and content-dependent.
+            // A STABLE handle for "something is playing". The label is what
+            // the lines say and thus both localized and content-dependent.
             // Unusable as the thing a caller looks for when it does not know
             // in advance what will play.
             .accessibilityIdentifier("mini-player")

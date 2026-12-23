@@ -568,82 +568,156 @@ struct SubsonicClient {
         return out
     }
 
-    /// One page across several folders: each folder's answer from its start
-    /// (`pages`), the page `offset ..< offset + size` of their union, in
-    /// the order `ordered` gives, or taken in turns from the folders where
-    /// the list has no order of its own. Before, the folders' pages were
-    /// put one after the other: a page held up to one page per folder, out
-    /// of order, and the offset counted in each folder. Pure.
-    nonisolated static func pageAcross<T>(_ pages: [[T]], size: Int, offset: Int,
-                                          ordered: ((T, T) -> Bool)?) -> [T] {
-        var union: [T] = []
-        if let ordered {
-            union = pages.flatMap { $0 }.sorted(by: ordered)
-        } else {
-            let longest = pages.map(\.count).max() ?? 0
-            for index in 0..<longest { for page in pages where index < page.count { union.append(page[index]) } }
+    /// The most entries one list answer holds in this protocol
+    /// (`getAlbumList2`, `getSongsByGenre`): a server answers no more,
+    /// whatever is asked.
+    nonisolated static let answerLimit = 500
+
+    /// The lists of several folders as one, each entry once by its `id`:
+    /// the heads of the lists are compared by `ordered`, or taken in turns
+    /// where the list has no order of its own. Each folder's own order
+    /// stays, so a longer start of the lists only adds behind what a
+    /// shorter one gave, also where the server sorts by another rule than
+    /// `ordered`. Pure.
+    nonisolated static func union<T>(_ lists: [[T]], ordered: ((T, T) -> Bool)?,
+                                     id: ((T) -> String)? = nil) -> [T] {
+        var next = Array(repeating: 0, count: lists.count)
+        var held: Set<String> = []
+        var out: [T] = []
+        while true {
+            var best: Int?
+            for list in lists.indices where next[list] < lists[list].count {
+                guard let first = best else { best = list; continue }
+                let isBefore = ordered.map { $0(lists[list][next[list]], lists[first][next[first]]) }
+                    ?? (next[list] < next[first])
+                if isBefore { best = list }
+            }
+            guard let best else { return out }
+            let entry = lists[best][next[best]]
+            next[best] += 1
+            if let id, !held.insert(id(entry)).inserted { continue }
+            out.append(entry)
         }
-        guard offset < union.count, size > 0 else { return [] }
-        return Array(union[offset..<min(union.count, offset + size)])
+    }
+
+    /// One page across several folders: the page `offset ..< offset + size`
+    /// of their union, from each folder's list from its start. Pure.
+    nonisolated static func pageAcross<T>(_ lists: [[T]], size: Int, offset: Int,
+                                          ordered: ((T, T) -> Bool)?, id: ((T) -> String)? = nil) -> [T] {
+        Array(union(lists, ordered: ordered, id: id).dropFirst(offset).prefix(max(0, size)))
+    }
+
+    /// A list from its start, in answers of at most `answerLimit`: `wanted`
+    /// entries of it, or all of them. It ends at an answer shorter than
+    /// asked, by what came, and at one that brings nothing new (a server
+    /// that ignores where the answer starts). An answer that fails fails
+    /// the list: a part is never handed on as the whole.
+    private func fromStart<T: Decodable & Identifiable>(
+        _ wanted: Int = .max, _ ask: (_ offset: Int, _ size: Int) async throws -> SubsonicPage<T>
+    ) async throws -> [T] where T.ID == String {
+        var items: [T] = []
+        var held: Set<String> = []
+        var offset = 0
+        while items.count < wanted {
+            let size = min(Self.answerLimit, wanted - items.count)
+            let answer = try await ask(offset, size)
+            let fresh = answer.items.filter { held.insert($0.id).inserted }
+            items += fresh
+            offset += answer.received
+            if answer.received < size { break }
+            if fresh.isEmpty, !answer.items.isEmpty {
+                Logger.music.error("SUBSONIC list ends at \(items.count): a full answer brought nothing new")
+                break
+            }
+        }
+        return items
+    }
+
+    /// One page of a list that several folders can feed. Without a folder
+    /// or with one the server pages itself. Several are read from their
+    /// start up to the end of the page and put together (`pageAcross`): the
+    /// offset counts in their union, and a page is short only at its end.
+    private func pageOfFolders<T: Decodable & Identifiable>(
+        _ musicFolderIds: [String], size: Int, offset: Int, ordered: ((T, T) -> Bool)?,
+        _ ask: (_ folderId: String?, _ offset: Int, _ size: Int) async throws -> SubsonicPage<T>
+    ) async throws -> SubsonicPage<T> where T.ID == String {
+        guard musicFolderIds.count > 1 else { return try await ask(musicFolderIds.first, offset, size) }
+        var lists: [[T]] = []
+        for folderId in musicFolderIds {
+            lists.append(try await fromStart(offset + size) { try await ask(folderId, $0, $1) })
+        }
+        return SubsonicPage(items: Self.pageAcross(lists, size: size, offset: offset, ordered: ordered, id: { $0.id }),
+                            dropped: 0)
+    }
+
+    /// The articles a server leaves out of its order (Navidrome's list).
+    private nonisolated static let articles: Set<String> =
+        ["the", "el", "la", "los", "las", "le", "les", "os", "as", "o", "a"]
+
+    /// Whether a name comes before another where the lists of several
+    /// folders are put together. A server sorts with or without the article,
+    /// and does not say which: the earlier of the two places counts. A name
+    /// taken for later than it stands would hold back its whole folder; one
+    /// taken for earlier comes when its folder reaches it.
+    nonisolated static func nameBefore(_ a: String?, _ b: String?) -> Bool {
+        func place(_ name: String) -> String {
+            let words = name.split(separator: " ", maxSplits: 1)
+            guard words.count == 2, articles.contains(words[0].lowercased()) else { return name }
+            let bare = String(words[1])
+            return bare.localizedStandardCompare(name) == .orderedAscending ? bare : name
+        }
+        return place(a ?? "").localizedStandardCompare(place(b ?? "")) == .orderedAscending
     }
 
     /// The order of an album list by its type, for the page across folders.
     nonisolated static func albumOrder(type: String) -> ((SubsonicAlbum, SubsonicAlbum) -> Bool)? {
-        func before(_ a: String?, _ b: String?) -> Bool {
-            (a ?? "").localizedStandardCompare(b ?? "") == .orderedAscending
-        }
         switch type {
-        case "alphabeticalByName": return { before($0.name, $1.name) }
+        case "alphabeticalByName": return { nameBefore($0.name, $1.name) }
         case "alphabeticalByArtist":
-            return { $0.artist == $1.artist ? before($0.name, $1.name) : before($0.artist, $1.artist) }
+            return { $0.artist == $1.artist ? nameBefore($0.name, $1.name) : nameBefore($0.artist, $1.artist) }
         default: return nil
         }
     }
 
-    /// A page of albums of the whole library, with how many came: for a
-    /// caller that ends at a short page, which must not end at a page that
-    /// lost an entry for want of an id.
-    func albumListPage(type: String, size: Int, offset: Int) async throws -> SubsonicPage<SubsonicAlbum> {
-        let body = try await get("getAlbumList2", ["type": type, "size": String(size), "offset": String(offset)])
-        return SubsonicPage(items: body.albumList2?.album, dropped: body.albumList2?.albumDropped ?? 0)
+    /// One answer of an album list, of the whole library or of one folder,
+    /// with how many came: for a caller that ends at a short page, which
+    /// must not end at a page that lost an entry for want of an id. `genre`
+    /// belongs to the type `byGenre`.
+    func albumListPage(type: String, size: Int, offset: Int, musicFolderId: String? = nil,
+                       genre: String? = nil) async throws -> SubsonicPage<SubsonicAlbum> {
+        var params = ["type": type, "size": String(size), "offset": String(offset)]
+        if let genre { params["genre"] = genre }
+        if let musicFolderId { params["musicFolderId"] = musicFolderId }
+        let list = try await get("getAlbumList2", params).albumList2
+        return SubsonicPage(items: list?.album, dropped: list?.albumDropped ?? 0)
+    }
+
+    /// Every album of the library or of the folders given, by name, however
+    /// many answers that takes.
+    func wholeAlbumList(musicFolderIds: [String] = []) async throws -> [SubsonicAlbum] {
+        let type = "alphabeticalByName"
+        var lists: [[SubsonicAlbum]] = []
+        for folderId in musicFolderIds.isEmpty ? [nil] : musicFolderIds.map(Optional.some) {
+            lists.append(try await fromStart {
+                try await albumListPage(type: type, size: $1, offset: $0, musicFolderId: folderId)
+            })
+        }
+        return Self.union(lists, ordered: Self.albumOrder(type: type), id: { $0.id })
     }
 
     /// A page of albums. `type`: newest | recent | frequent | alphabeticalByName …
-    /// Several folders are asked from their start up to the end of the page
-    /// and put together as one page (`pageAcross`).
+    /// Several folders are put together as one page (`pageOfFolders`).
     func albumList2(type: String, size: Int = 100, offset: Int = 0,
                     musicFolderIds: [String] = []) async throws -> [SubsonicAlbum] {
         try await albumList2Counted(type: type, size: size, offset: offset, musicFolderIds: musicFolderIds).items
     }
 
-    /// `albumList2` with how many came, for a caller that pages on. Several
-    /// folders put their pages together and the places of the albums they
-    /// lost are unknown: what came is what stayed plus every album lost,
-    /// at most the page.
+    /// `albumList2` with how many came, for a caller that pages on.
     func albumList2Counted(type: String, size: Int = 100, offset: Int = 0,
                            musicFolderIds: [String] = []) async throws -> SubsonicPage<SubsonicAlbum> {
-        guard musicFolderIds.count > 1 else {
-            var items: [SubsonicAlbum] = []
-            var dropped = 0
-            for folderId in musicFolderIds.isEmpty ? [nil] : musicFolderIds.map(Optional.some) {
-                var params = ["type": type, "size": String(size), "offset": String(offset)]
-                if let folderId { params["musicFolderId"] = folderId }
-                let list = try await get("getAlbumList2", params).albumList2
-                items += list?.album ?? []
-                dropped += list?.albumDropped ?? 0
-            }
-            return SubsonicPage(items: items, dropped: dropped)
+        try await pageOfFolders(musicFolderIds, size: size, offset: offset, ordered: Self.albumOrder(type: type)) {
+            try await albumListPage(type: type, size: $2, offset: $1, musicFolderId: $0)
         }
-        var pages: [[SubsonicAlbum]] = []
-        var dropped = 0
-        for folderId in musicFolderIds {
-            let params = ["type": type, "size": String(offset + size), "offset": "0", "musicFolderId": folderId]
-            let list = try await get("getAlbumList2", params).albumList2
-            pages.append(list?.album ?? [])
-            dropped += list?.albumDropped ?? 0
-        }
-        let page = Self.pageAcross(pages, size: size, offset: offset, ordered: Self.albumOrder(type: type))
-        return SubsonicPage(items: page, dropped: min(dropped, max(0, size - page.count)))
     }
 
     /// One album with its track list.
@@ -651,10 +725,15 @@ struct SubsonicClient {
         try await get("getAlbum", ["id": id]).album
     }
 
-    /// All artists (indexed A–Z).
-    func artists() async throws -> [SubsonicArtist] {
-        let body = try await get("getArtists")
-        return (body.artists?.index ?? []).flatMap { $0.artist ?? [] }
+    /// All artists (indexed A to Z), of the whole library or of the folders
+    /// given; an artist two folders hold stands once.
+    func artists(musicFolderIds: [String] = []) async throws -> [SubsonicArtist] {
+        var lists: [[SubsonicArtist]] = []
+        for folderId in musicFolderIds.isEmpty ? [nil] : musicFolderIds.map(Optional.some) {
+            let body = try await get("getArtists", folderId.map { ["musicFolderId": $0] } ?? [:])
+            lists.append((body.artists?.index ?? []).flatMap { $0.artist ?? [] })
+        }
+        return Self.union(lists, ordered: { Self.nameBefore($0.name, $1.name) }, id: { $0.id })
     }
 
     /// One artist with its albums.
@@ -664,15 +743,18 @@ struct SubsonicClient {
 
     /// Alphabetical song list page (music tab "Titles" entry). Subsonic has no
     /// dedicated all-songs endpoint; `search3` with an empty query is the
-    /// de-facto standard for it (Navidrome & co. return the full library).
-    func songList(offset: Int, size: Int) async throws -> SubsonicPage<SubsonicSong> {
-        let body = try await get("search3", [
+    /// de-facto standard for it (Navidrome & co. return the full library,
+    /// or the one folder named).
+    func songList(offset: Int, size: Int, musicFolderId: String? = nil) async throws -> SubsonicPage<SubsonicSong> {
+        var params = [
             "query": "",
             "albumCount": "0",
             "artistCount": "0",
             "songCount": String(size),
             "songOffset": String(offset),
-        ])
+        ]
+        if let musicFolderId { params["musicFolderId"] = musicFolderId }
+        let body = try await get("search3", params)
         return SubsonicPage(items: body.searchResult3?.song, dropped: body.searchResult3?.songDropped ?? 0)
     }
 
@@ -687,24 +769,23 @@ struct SubsonicClient {
         try await get("getGenres").genres?.genre ?? []
     }
 
-    /// Albums of ONE genre (getAlbumList2 type=byGenre).
+    /// Albums of ONE genre, paged (getAlbumList2 type=byGenre), with how
+    /// many came. The list names no order, so folders are taken in turns.
     func albumsByGenre(genre: String, size: Int = 100, offset: Int = 0,
-                       musicFolderIds: [String] = []) async throws -> [SubsonicAlbum] {
-        try await merging(musicFolderIds) { folderId in
-            var params = ["type": "byGenre", "genre": genre,
-                          "size": String(size), "offset": String(offset)]
-            if let folderId { params["musicFolderId"] = folderId }
-            return try await get("getAlbumList2", params).albumList2?.album ?? []
+                       musicFolderIds: [String] = []) async throws -> SubsonicPage<SubsonicAlbum> {
+        try await pageOfFolders(musicFolderIds, size: size, offset: offset, ordered: nil) {
+            try await albumListPage(type: "byGenre", size: $2, offset: $1, musicFolderId: $0, genre: genre)
         }
     }
 
-    /// Songs of ONE genre, paged (getSongsByGenre).
+    /// Songs of ONE genre, paged (getSongsByGenre), with how many came.
     func songsByGenre(genre: String, count: Int, offset: Int,
-                      musicFolderIds: [String] = []) async throws -> [SubsonicSong] {
-        try await merging(musicFolderIds) { folderId in
-            var params = ["genre": genre, "count": String(count), "offset": String(offset)]
+                      musicFolderIds: [String] = []) async throws -> SubsonicPage<SubsonicSong> {
+        try await pageOfFolders(musicFolderIds, size: count, offset: offset, ordered: nil) { folderId, offset, size in
+            var params = ["genre": genre, "count": String(size), "offset": String(offset)]
             if let folderId { params["musicFolderId"] = folderId }
-            return try await get("getSongsByGenre", params).songsByGenre?.song ?? []
+            let list = try await get("getSongsByGenre", params).songsByGenre
+            return SubsonicPage(items: list?.song, dropped: list?.songDropped ?? 0)
         }
     }
 

@@ -63,7 +63,7 @@ enum ResumeRequest {
     static func endRoutineWait(_ reason: String) {
         guard let id = pendingRoutineId else { return }
         pendingRoutineId = nil
-        Logger.library.notice("ROUTINE request \(id, privacy: .public) stops waiting: \(reason, privacy: .public)")
+        Logger.library.notice("ROUTINE request \(LogId.of(id), privacy: .public) stops waiting: \(reason, privacy: .public)")
     }
 
     /// What the library does with the requests that stand.
@@ -87,7 +87,7 @@ enum ResumeRequest {
     /// The requests that stand, by kind, for the line of the one that
     /// replaces them; nil when none stands.
     nonisolated static func standing(routineId: String?, pending: Bool, itemId: String?) -> String? {
-        let kinds = [routineId.map { "routine \($0)" }, itemId == nil ? nil : "title", pending ? "continue" : nil]
+        let kinds = [routineId.map { "routine \(LogId.of($0))" }, itemId == nil ? nil : "title", pending ? "continue" : nil]
             .compactMap { $0 }
         return kinds.isEmpty ? nil : kinds.joined(separator: ", ")
     }
@@ -128,6 +128,9 @@ final class AppDelegate: NSObject, UIApplicationDelegate {
         // wherever it was left. Assigned here because a launch FROM a tap
         // delivers the response right after this call.
         UNUserNotificationCenter.current().delegate = self
+        // Signed out, no list and no library asks the search again, so the
+        // books of the server left go here.
+        if #available(iOS 27, *) { SpotlightIndex.removeOwedAtStart() }
         return true
     }
 
@@ -274,6 +277,10 @@ struct MaerApp: App {
         SubsonicKeyMove.run()
         // A key kept in the password field moves to its own field, once.
         SubsonicApiKeyMove.run()
+        // A login an earlier build stored inside an address moves to the
+        // keychain and out of the settings.
+        PinchflatClient.takeLoginFromAddress()
+        GPodderSync.takeLoginFromAddress()
         // A process that starts plays nothing: a widget left playing by an
         // end without the system's notice (the system ended the app, a
         // crash, a suspended app swiped away) pauses at its last step.

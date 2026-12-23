@@ -56,7 +56,8 @@ nonisolated enum ProgressDiagnosis {
         // If the entry carries its duration, THAT decides. Exactly as the
         // app's read path does, through the same rule and the same tail. An
         // instrument that judges differently from the thing it measures is
-        // measuring itself.
+        // measuring itself. A mark made without a known length needs none.
+        if entry.position >= ProgressMark.playedSentinel { return .played }
         if let marked = entry.markedDuration, marked > 0 {
             return ProgressMark.withinTail(position: entry.position, duration: marked, tail: tail) ? .played
                 : (entry.position > 1 ? .inProgress(remaining: max(0, entry.feedDuration - entry.position)) : .unplayed)
@@ -107,8 +108,8 @@ nonisolated enum ProgressDiagnosis {
         let serverUpdatedAtMs: Double?
         let localPosition: Double?
         let localSavedAtMs: Double?
-        /// The position inside the detail stored at download time. The one
-        /// the local start path begins from.
+        /// The position inside the detail kept with a download. A
+        /// downloaded title starts over it, not over the server's answer.
         let cachedPosition: Double?
         let cachedUpdatedAtMs: Double?
         /// What THIS device last pushed successfully. For a downloaded
@@ -131,6 +132,21 @@ nonisolated enum ProgressDiagnosis {
         let duration: Double
         let isDownloaded: Bool
         let pendingSyncOperations: Int
+
+        /// Where the player would begin with these stands. A downloaded
+        /// title opens over its kept detail; without a stand in it the
+        /// server is asked first, as for every other title.
+        var start: SyncRules.StartStand {
+            let kept = isDownloaded && cachedPosition != nil
+            let sent = SyncRules.DeviceStand([flushedPosition, flushedAtMs].compactMap { $0 })
+            return SyncRules.startStand(
+                serverTime: (kept ? cachedPosition : serverPosition) ?? 0,
+                serverUpdateMs: (kept ? cachedUpdatedAtMs : serverUpdatedAtMs) ?? 0,
+                detailIsKept: kept,
+                saved: SyncRules.DeviceStand([localPosition, localSavedAtMs].compactMap { $0 }),
+                sent: sent,
+                markedElsewhere: SyncRules.markedElsewhere(finished: serverIsFinished == true, sent: sent, duration: duration))
+        }
     }
 
     static func bookReport(title: String,
@@ -139,7 +155,7 @@ nonisolated enum ProgressDiagnosis {
                            format: (Double) -> String,
                            formatTime: (Double) -> String) -> String {
         var lines: [String] = []
-        lines.append("Fortschritts-Diagnose (Buch) — \(title)")
+        lines.append("Fortschritts-Diagnose (Buch) — \(OutwardShowTitle.withoutAddress(title))")
         lines.append("erstellt: \(format(now))")
         lines.append("heruntergeladen: \(sources.isDownloaded ? "ja" : "nein")")
         lines.append("offene Sync-Aufträge: \(sources.pendingSyncOperations)")
@@ -183,36 +199,25 @@ nonisolated enum ProgressDiagnosis {
         }
         lines.append("")
         // The verdict the app WOULD reach right now. An instrument that
-        // judges differently from the thing it measures is measuring itself.
-        if let local = sources.localPosition, let localAt = sources.localSavedAtMs,
-           let serverAt = sources.serverUpdatedAtMs, let server = sources.serverPosition {
-            // ASK the shared rule, never restate it. My first draft
-            // compared inline. Identical today, silently divergent the day
-            // someone changes the tolerance or the shape in SyncRules. The
-            // whole justification of this instrument is that it judges like
-            // the thing it measures.
-            if SyncRules.shouldRestoreLocalPosition(savedTime: local, savedAtMs: localAt,
-                                                    serverTime: server, serverUpdateMs: serverAt) {
-                lines.append("Start würde beim LOKALEN Stand beginnen (er ist neuer).")
-            } else {
-                lines.append("Start würde beim SERVER-Stand beginnen.")
-                if local - server > 60 {
-                    lines.append("⚠️ Das wirft \(whole(local - server)) s zurück — genau der gemeldete Rücksprung.")
-                }
-            }
-        } else if let flushed = sources.flushedPosition, let flushedAt = sources.flushedAtMs,
-                  SyncRules.shouldPreferFlushedWitness(
-                      flushedTime: flushed, flushedAtMs: flushedAt,
-                      serverTime: sources.serverPosition ?? 0,
-                      serverUpdateMs: sources.serverUpdatedAtMs ?? 0) {
-            // The start path asks this rule too. The verdict line
-            // used to ask only the crash backup and therefore judged
-            // DIFFERENTLY from the thing it measures. That is the same class
-            // the inline comparison above was already replaced for.
+        // judges differently from the thing it measures is measuring itself:
+        // the start asks the same rule with the same stands.
+        let start = sources.start
+        switch start.source {
+        case .saved:
+            lines.append("Start würde beim LOKALEN Stand beginnen (er ist neuer).")
+        case .sent:
             lines.append("Start würde bei UNSEREM letzten Push beginnen (Zeuge schlägt den Server).")
-        } else {
-            lines.append("Nicht beide Seiten bekannt — der Start nimmt, was da ist.")
+        case .server, .beginning:
+            if let local = sources.localPosition {
+                lines.append("Start würde beim SERVER-Stand beginnen.")
+                if local - start.position > 60 {
+                    lines.append("⚠️ Das wirft \(whole(local - start.position)) s zurück — genau der gemeldete Rücksprung.")
+                }
+            } else {
+                lines.append("Nicht beide Seiten bekannt — der Start nimmt, was da ist.")
+            }
         }
+        lines.append("Startstelle: \(formatTime(start.position))")
         // The push witness answers the question the sources alone cannot:
         // did our write reach the server, or is the server's value OUR echo?
         if let flushed = sources.flushedPosition, let flushedAt = sources.flushedAtMs {
@@ -244,13 +249,16 @@ nonisolated enum ProgressDiagnosis {
         WholeNumber.of(seconds).map(String.init) ?? "?"
     }
 
+    /// The report of one show. It is copied to be handed on, so it names no
+    /// address: a feed without a title is named by its address in the app,
+    /// an episode without a GUID by the address of its sound.
     static func report(show: String,
                        entries: [Entry],
                        lastSync: Double?,
                        now: Double,
                        format: (Double) -> String) -> String {
         var lines: [String] = []
-        lines.append("Fortschritts-Diagnose — \(show)")
+        lines.append("Fortschritts-Diagnose — \(OutwardShowTitle.withoutAddress(show))")
         lines.append("erstellt: \(format(now))")
         lines.append("letzter gpodder-Abgleich: \(lastSync.map(format) ?? "unbekannt")")
         lines.append("")
@@ -259,8 +267,8 @@ nonisolated enum ProgressDiagnosis {
             return lines.joined(separator: "\n")
         }
         for entry in entries {
-            lines.append("• \(entry.title)")
-            lines.append("  guid: \(entry.guid)")
+            lines.append("• \(OutwardShowTitle.withoutAddress(entry.title))")
+            lines.append("  guid: \(OutwardEpisodeId.withoutAddress(entry.guid))")
             lines.append("  Position: \(whole(entry.position)) s · Feed-Dauer heute: \(whole(entry.feedDuration)) s")
             if let marked = entry.markedDuration, marked > 0 {
                 let diff = whole(entry.feedDuration - marked)

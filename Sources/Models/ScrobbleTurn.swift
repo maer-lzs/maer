@@ -26,23 +26,56 @@ nonisolated enum ScrobbleTurn {
         return playing.id
     }
 
-    static func runsAgain(offset: Double, reached: Double, length: Double, startedAnew: Bool) -> Bool { false }
+    /// How far into a song the first call of a new run can lie: the calls
+    /// come every thirty seconds.
+    static let firstCallWithin: Double = 35
+
+    /// Whether the song counted last runs once more, though no other song
+    /// came between: the call lies at its beginning, and either the person
+    /// started the title anew or the song was heard past its half before. A
+    /// pause, a return to the app or a jump inside the song is the same run.
+    static func runsAgain(offset: Double, reached: Double, length: Double, startedAnew: Bool) -> Bool {
+        guard offset <= firstCallWithin else { return false }
+        if startedAnew { return true }
+        let half = length > 0 ? length / 2 : firstCallWithin
+        return reached >= half && reached > offset + 5
+    }
 }
 
 /// The song each item counted last, and the one way a music provider counts
 /// a play: booked before it is sent, so a call during the send does not
 /// count it twice, and taken back when the server refuses, so the next call
 /// asks again. A class, because the booking stands across the send.
+///
+/// It also holds the songs of what plays: the provider's own list of an item
+/// is the one its pages show, which a removed song, a reload of the page or
+/// a switch in the settings changes, while the player goes on with the list
+/// it loaded.
 @MainActor
 final class ScrobbleBook {
     private(set) var last: [String: String] = [:]
+    /// How far the song counted last was heard in its run.
+    private var reached: [String: Double] = [:]
+    /// Items the person started since their last call.
+    private var startedAnew: Set<String> = []
+    private var playing: [String: [ScrobbleTurn.Song]] = [:]
+    private var account: String?
 
-    /// Counts the song playing in `itemId` when it is due. A refused count
-    /// comes back with its song for the provider's own line; nil otherwise.
+    /// Counts the song playing in `itemId` when it is due. `offset` is the
+    /// place in the song, `length` its length, zero when unknown. A refused
+    /// count comes back with its song for the provider's own line; nil
+    /// otherwise.
     func count(_ playing: ScrobbleTurn.Song?, offset: Double = 0, length: Double = 0, in itemId: String,
                send: (String) async throws -> Void) async -> (song: String, error: Error)? {
-        guard let due = ScrobbleTurn.due(playing, last: last[itemId]) else { return nil }
+        let anew = startedAnew.remove(itemId) != nil
+        let again = playing != nil && ScrobbleTurn.runsAgain(offset: offset, reached: reached[itemId] ?? 0, length: length,
+                                                             startedAnew: anew)
+        guard let due = ScrobbleTurn.due(playing, last: again ? nil : last[itemId]) else {
+            reached[itemId] = max(reached[itemId] ?? 0, offset)
+            return nil
+        }
         last[itemId] = due
+        reached[itemId] = offset
         do {
             try await send(due)
             return nil
@@ -52,22 +85,34 @@ final class ScrobbleBook {
         }
     }
 
-    func starts(_ itemId: String, songs: [ScrobbleTurn.Song]?) {}
-    func songs(of itemId: String, learned: [ScrobbleTurn.Song]?) -> [ScrobbleTurn.Song]? { learned }
-    func take(account now: String) {}
-    static func account(server: String, user: String) -> String { "\(server)|\(user)" }
-
-    /// The item was loaded anew: its next song counts again.
-    func forget(_ itemId: String) { last[itemId] = nil }
-
-    /// Runs a read of the item that is no load for playing (the progress of
-    /// Start fetches the detail of each bookmarked album) and keeps the song
-    /// counted last as it was: the detail forgets it, and the running song
-    /// would be counted again at the next write.
-    func keeping<T>(_ itemId: String, _ body: () async -> T) async -> T {
-        let kept = last[itemId]
-        let result = await body()
-        last[itemId] = kept
-        return result
+    /// The person started the item: it plays the songs its load learned, and
+    /// a song at its beginning counts again. A run that was counted at its
+    /// very beginning just now is this one.
+    func starts(_ itemId: String, songs: [ScrobbleTurn.Song]?) {
+        if let songs, !songs.isEmpty { playing[itemId] = songs }
+        if (reached[itemId] ?? 0) >= 5 { startedAnew.insert(itemId) }
     }
+
+    /// The songs of what plays under this id: the ones it began with, else
+    /// the ones `learned` now, which it keeps from here on.
+    func songs(of itemId: String, learned: [ScrobbleTurn.Song]?) -> [ScrobbleTurn.Song]? {
+        if let held = playing[itemId] { return held }
+        guard let learned, !learned.isEmpty else { return nil }
+        playing[itemId] = learned
+        return learned
+    }
+
+    /// The account the ids belong to: another one starts an empty book, the
+    /// same one keeps it, however often the source is configured anew.
+    func take(account now: String) {
+        defer { account = now }
+        guard let account, account != now else { return }
+        last = [:]
+        reached = [:]
+        startedAnew = []
+        playing = [:]
+    }
+
+    /// The name of an account in this book.
+    static func account(server: String, user: String) -> String { "\(ABSServerScope.identity(of: server))|\(user)" }
 }

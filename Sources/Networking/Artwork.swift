@@ -643,7 +643,8 @@ enum CoverTraceLog {
 
     static func note(pot: CoverTrace.Pot, outcome: CoverTrace.Outcome,
                      attempt: Int, url: URL, bytes: Int? = nil) {
+        let named = ImageCache.addressWithoutSignIn(url)
         Logger.library.notice(
-            "\(CoverTrace.line(pot: pot, outcome: outcome, attempt: attempt, url: url, bytes: bytes), privacy: .public)")
+            "\(CoverTrace.line(pot: pot, outcome: outcome, attempt: attempt, url: named, bytes: bytes), privacy: .public)")
     }
 }

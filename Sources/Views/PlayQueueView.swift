@@ -36,7 +36,11 @@ nonisolated enum QueueRows {
     }
 
     static func of(_ ids: [String]) -> [Row] {
-        ids.map { Row(id: $0, itemId: $0) }
+        var seen: [String: Int] = [:]
+        return ids.map { id in
+            seen[id, default: 0] += 1
+            return Row(id: "\(seen[id] ?? 1) \(id)", itemId: id)
+        }
     }
 }
 
@@ -100,9 +104,9 @@ struct PlayQueueView: View {
             // not part of the plan; a new start replaces it.
             if !context.shownIds.isEmpty {
                 Section {
-                    ForEach(context.shownIds, id: \.self) { id in
-                        if let item = router.item(id)
-                            ?? router.playable(id) {
+                    ForEach(QueueRows.of(context.shownIds)) { row in
+                        if let item = router.item(row.itemId)
+                            ?? router.playable(row.itemId) {
                             PlayQueueRow(item: item, playerCoordinator: playerCoordinator)
                                 .listRowInsets(EdgeInsets(top: 4, leading: 12, bottom: 4, trailing: 12))
                         }

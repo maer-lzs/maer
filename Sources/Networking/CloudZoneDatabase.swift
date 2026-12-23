@@ -50,14 +50,19 @@ nonisolated enum CloudAccount: Equatable, Sendable {
 
     /// Whether somebody is signed in, nil while the answer is open.
     static func signedIn(_ status: CKAccountStatus) -> Bool? {
-        status == .available
+        switch status {
+        case .available: true
+        case .noAccount, .restricted: false
+        case .couldNotDetermine, .temporarilyUnavailable: nil
+        @unknown default: nil
+        }
     }
 
     /// The account question that ended in an error: an iCloud that takes
     /// nobody's name says there is no account, every other error leaves the
     /// answer open.
     static func unanswered(_ error: Error) -> CloudAccount {
-        .unsure
+        CloudZoneFailures.failure(from: error) == .noAccount ? .none : .unsure
     }
 }
 
@@ -112,9 +117,23 @@ final class CKZoneDatabase<Codec: CloudRecordCodec>: CloudZoneDatabase {
         self.container = container
     }
 
+    /// The account's name as this run read it, and the count of account
+    /// changes it was read under.
+    private var owner: (name: String, changes: Int)?
+
     func account() async -> CloudAccount {
-        // bearable, because an error of the account question counts as "no account": the fallback runs
-        ((try? await container.accountStatus()) ?? .couldNotDetermine) == .available ? .available(owner: "") : .none
+        let changes = CloudAccountWatch.shared.changes
+        do {
+            guard let signedIn = CloudAccount.signedIn(try await container.accountStatus()) else { return .unsure }
+            guard signedIn else { return .none }
+            if let owner, owner.changes == changes { return .available(owner: owner.name) }
+            let name = CloudStandNaming.recordName(for: try await container.userRecordID().recordName)
+            owner = (name, changes)
+            return .available(owner: name)
+        } catch {
+            Logger.library.notice("CLOUD account not answered reason=\(FailureReason.of(error), privacy: .public)")
+            return CloudAccount.unanswered(error)
+        }
     }
 
     func ensureZone() async throws {
@@ -203,8 +222,7 @@ final class CKZoneDatabase<Codec: CloudRecordCodec>: CloudZoneDatabase {
     }
 }
 
-/// The one translation of CloudKit's errors into the three the carriers
-/// act on.
+/// The one translation of CloudKit's errors into those the carriers act on.
 nonisolated enum CloudZoneFailures {
     static func firstRefusal(_ results: [Result<Void, any Error>]) -> (any Error)? {
         for result in results {
@@ -227,7 +245,8 @@ nonisolated enum CloudZoneFailures {
         if let failure = error as? CloudStandFailure { return failure }
         if let ck = error as? CKError {
             switch ck.code {
-            case .notAuthenticated, .accountTemporarilyUnavailable: return .noAccount
+            case .notAuthenticated: return .noAccount
+            case .quotaExceeded: return .full
             case .changeTokenExpired: return .tokenExpired
             // The person deleted the app's iCloud data: the zone is made again.
             case .zoneNotFound, .userDeletedZone: return .zoneGone
@@ -241,10 +260,20 @@ nonisolated enum CloudZoneFailures {
                 // create new type Stand in production schema"); it never
                 // carries a value, the record names are ids or hashes.
                 let server = (ck.errorUserInfo["ServerErrorDescription"] as? String).map { " \($0)" } ?? ""
-                return .transport("ck \(ck.code.rawValue)\(server)")
+                return staysRefused(ck.code) ? .refused(ck.code.rawValue, "ck \(ck.code.rawValue)\(server)")
+                    : .transport("ck \(ck.code.rawValue)\(server)")
             }
         }
         return .transport(String(describing: type(of: error)))
+    }
+
+    /// The answers that do not go away by asking again.
+    static func staysRefused(_ code: CKError.Code) -> Bool {
+        switch code {
+        case .badContainer, .badDatabase, .missingEntitlement, .permissionFailure, .invalidArguments,
+             .serverRejectedRequest, .constraintViolation, .incompatibleVersion, .managedAccountRestricted: true
+        default: false
+        }
     }
 }
 

@@ -68,6 +68,7 @@ final class ShelfFollower {
         landed: (_ replacement: String) throws -> Bool = { _ in false },
         before: (_ holder: String) throws -> Void = { _ in },
         current: () throws -> Value,
+        keeping: ((_ rest: Value?, _ left: Value?, _ begunAtMs: Double) throws -> Value)? = nil,
         replace: (_ rest: Value?, _ owner: String, _ replacement: String) throws -> Void,
         settled: @escaping @MainActor (_ owner: String) -> Void = { _ in }
     ) -> RestingShelf.HandOver? {
@@ -81,7 +82,7 @@ final class ShelfFollower {
             var began: (owner: String, replacement: String)?
             let step = try shelf.handOver(
                 family, to: scope, previous: previous, unread: unread, issuedHere: issued,
-                landed: landed, before: before, current: current,
+                landed: landed, before: before, current: current, keeping: keeping,
                 replace: { rest, owner, name in
                     issued.insert(name)
                     // Known as open before its rows are asked to write, so a

@@ -204,7 +204,8 @@ nonisolated enum PodcastAutoDownloadRules {
     struct Hold: Equatable, Sendable {
         /// To download, best first.
         let fetch: [String]
-        /// Own downloads to delete, farthest from the direction first.
+        /// Own downloads that make room for the fetched ones, farthest from
+        /// the direction first. When each goes is `dropNow`.
         let drop: [String]
     }
 
@@ -231,7 +232,17 @@ nonisolated enum PodcastAutoDownloadRules {
         return Hold(fetch: Array(missing.prefix(room)), drop: drop.map(\.id))
     }
 
-    static func dropNow(_ planned: [String], own: [Owned], limit: Int) -> [String] { planned }
+    /// Which of the planned deletions may happen now: only as many as the
+    /// own downloads that lie on the device stand over the count. An episode
+    /// still to be fetched counts from the moment it is there, so an old one
+    /// goes once its replacement has landed, and stays without Wi-Fi or
+    /// after a failed fetch. `own` is asked again each time: one that was
+    /// begun meanwhile stays.
+    static func dropNow(_ planned: [String], own: [Owned], limit: Int) -> [String] {
+        let free = Set(own.filter { !$0.isProtected }.map(\.id))
+        let over = own.count > limit ? own.count - max(0, limit) : 0
+        return Array(planned.filter(free.contains).prefix(over))
+    }
 
     /// Ids the automatism no longer has to remember: everything it deleted,
     /// plus everything that is not on the device any more (deleted by hand.

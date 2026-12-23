@@ -66,8 +66,10 @@ extension PlayerCoordinator {
                 resolve resolver: (@MainActor (String, [LibraryEntry], Bool) async -> LibraryItem?)? = nil) async -> ResumeTarget {
         let session = AppSession.shared
         // The door waits for the stored library and for the titles to
-        // resolve; a title opened, a pause or a stop meanwhile wins.
+        // resolve; a title opened or asked for, a pause or a stop meanwhile
+        // wins.
         let before = waitWindow
+        let mark = askToStart()
         let library = given ?? session.libraryViewModel
         if caller == .command, library.entries.isEmpty {
             await library.showCachedLibraryIfAvailable()
@@ -86,7 +88,7 @@ extension PlayerCoordinator {
                                        libraryLoading: caller == .view && library.isLoading)
         lastResumeTarget = target
         Logger.player.notice("RESUME by=\(caller.rawValue, privacy: .public) target=\(target.name, privacy: .public)")
-        guard WaitWindow.stillStands(before, waitWindow) else {
+        guard WaitWindow.stillStands(before, waitWindow), isNewestAsk(mark) else {
             Logger.player.notice("RESUME dropped by=\(caller.rawValue, privacy: .public): another title, a pause or a stop came while it waited")
             return target
         }

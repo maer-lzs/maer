@@ -62,19 +62,64 @@ final class LocalLibrary: ObservableObject {
         var chapters: [ABSChapter]
         /// true if a cover was extracted on import (cover.jpg).
         var hasCover: Bool
+        /// The length of each file of `trackFiles`, in the same order: with
+        /// them a time in the book names its file. Nil in a row that never
+        /// had them and where a file did not say its length.
         var trackDurations: [Double]?
+        /// The stand of this item that `settle` moves with the files, kept
+        /// here until it is moved.
         var standMove: StandMove?
     }
 
+    /// The stand of an entry before and after its files got their lengths
+    /// and their order. A stand that still reads as before is moved once;
+    /// any other one is newer or moved already, and stays.
     nonisolated struct StandMove: Codable, Equatable, Sendable {
         let before: [Double]
         let after: [Double]
+
+        func applies(to held: [Double]?) -> Bool {
+            guard let held, held.count >= 2, before.count >= 2 else { return false }
+            return abs(held[0] - before[0]) < 0.01 && abs(held[1] - before[1]) < 1
+        }
     }
 
-    nonisolated static func movedStand(_ position: Double, from old: [String], to new: [String],
-                                       durations: [Double]) -> Double { position }
+    /// The order files are heard in: by name as a person counts, so
+    /// "Chapter 2" comes before "Chapter 10".
+    nonisolated static func playOrder(_ names: [String]) -> [String] {
+        names.sorted { a, b in
+            switch a.localizedStandardCompare(b) {
+            case .orderedAscending: true
+            case .orderedDescending: false
+            case .orderedSame: a < b
+            }
+        }
+    }
 
-    func settle(id: String, defaults: UserDefaults = AppStorageKeys.store) async {}
+    /// Where a stand of a book without file lengths lies once it has them.
+    /// Without lengths every time fell into the LAST file, so the stand
+    /// counts the seconds in it, and the same second of the same file is the
+    /// new place. A time past that file's end was never heard in it: it is
+    /// read as a time of the whole book in the old order. The end of the
+    /// book, and beyond it the mark of a played title, stays.
+    nonisolated static func movedStand(_ position: Double, from old: [String], to new: [String],
+                                       durations: [Double]) -> Double {
+        let lengths = Dictionary(zip(new, durations)) { first, _ in first }
+        let total = durations.reduce(0, +)
+        guard position > 0, position < total - 1, let last = old.last, let lastLength = lengths[last] else { return position }
+        var file = last
+        var within = position
+        if position > lastLength + 1 {
+            for name in old {
+                file = name
+                let length = lengths[name] ?? 0
+                if within < length { break }
+                within -= length
+            }
+        }
+        let start = zip(new, durations).prefix { $0.0 != file }.reduce(0) { $0 + $1.1 }
+        return start + min(within, lengths[file] ?? 0)
+    }
 
     /// Newest first, the order the shelf shows and the import inserts.
     @Published private(set) var entries: [Entry] = []
@@ -129,11 +174,12 @@ final class LocalLibrary: ObservableObject {
     }
 
     private func media(for entry: Entry) -> LibraryItemMedia {
+        let lengths = entry.trackDurations.flatMap { $0.count == entry.trackFiles.count ? $0 : nil }
         let tracks = entry.trackFiles.enumerated().map { index, file in
             ABSAudioTrack(
                 index: index,
-                startOffset: nil,
-                duration: nil,
+                startOffset: lengths.map { $0[..<index].reduce(0, +) },
+                duration: lengths?[index],
                 contentUrl: "\(uuid(entry))/\(file)",
                 metadata: nil
             )
@@ -158,17 +204,99 @@ final class LocalLibrary: ObservableObject {
         String(entry.id.dropFirst("local:".count))
     }
 
+    // MARK: - Books imported without file lengths
+
+    /// One attempt per entry and run: a book whose files were tried stays as
+    /// it is while it may be playing, and the next start tries again.
+    private var settling: [String: Task<Void, Never>] = [:]
+
+    /// Gives an entry of several files the length of each file and their
+    /// order, and moves its stand to the same second of the same file. A
+    /// source asks before it hands out the detail, so no playback starts on
+    /// the old numbers. Does nothing for an entry that has them.
+    func settle(id: String, defaults: UserDefaults = AppStorageKeys.store) async {
+        if let running = settling[id] { return await running.value }
+        guard let entry = entries.first(where: { $0.id == id }), Self.needsSettling(entry) else { return }
+        let task = Task { await self.takeLengths(of: entry, defaults: defaults) }
+        settling[id] = task
+        await task.value
+    }
+
+    /// The same for every entry, at the start.
+    func settleAll(defaults: UserDefaults = AppStorageKeys.store) async {
+        for entry in entries where Self.needsSettling(entry) { await settle(id: entry.id, defaults: defaults) }
+    }
+
+    private static func needsSettling(_ entry: Entry) -> Bool {
+        entry.standMove != nil || (entry.trackFiles.count > 1 && entry.trackDurations == nil)
+    }
+
+    private func takeLengths(of entry: Entry, defaults: UserDefaults) async {
+        guard entry.standMove == nil else { return moveStand(of: entry.id, defaults: defaults) }
+        guard let dir = root.folder(forEntry: entry.id) else { return }
+        // A stand that cannot be read now could not be moved with the files.
+        guard !ListeningStore.readFailed(in: defaults) else { return }
+        let files = Self.playOrder(entry.trackFiles)
+        let meta = await Self.extractMetadata(dir: dir, files: files)
+        guard let durations = meta.trackDurations else {
+            Logger.library.error("LOCALLIB book stays without file lengths, a file did not say its own files=\(files.count)")
+            return
+        }
+        // Asked again after the wait: the entry may be gone.
+        guard let index = entries.firstIndex(where: { $0.id == entry.id }) else { return }
+        var move: StandMove?
+        if let held = ListeningStore.backup(entry.id, in: defaults), held.count >= 2 {
+            let moved = Self.movedStand(held[0], from: entry.trackFiles, to: files, durations: durations)
+            // Only the place moves: the moment of listening is what it was.
+            if moved != held[0] { move = StandMove(before: held, after: [moved] + held.dropFirst()) }
+        }
+        var settled = entries[index]
+        settled.trackFiles = files
+        settled.trackDurations = durations
+        settled.duration = meta.duration
+        settled.chapters = meta.chapters
+        settled.standMove = move
+        entries[index] = settled
+        save(emptying: .refused)
+        Logger.library.notice("LOCALLIB book got its file lengths files=\(files.count) reordered=\(files != entry.trackFiles) stand=\(move != nil)")
+        guard move != nil else { return }
+        // The row with the old and the new stand lies on the disk before
+        // the stand moves: a run that ends in between moves it at the next
+        // start, and never twice.
+        await keeper.awaitPendingWrites()
+        moveStand(of: entry.id, defaults: defaults)
+    }
+
+    /// Moves the stand an entry still names, once. A stock that did not
+    /// read decides nothing: the entry keeps the note.
+    private func moveStand(of id: String, defaults: UserDefaults) {
+        guard let index = entries.firstIndex(where: { $0.id == id }), let move = entries[index].standMove else { return }
+        var read = false
+        ListeningStore.merge(id, epoch: nil, in: defaults) { held in
+            read = true
+            return move.applies(to: held) ? move.after : nil
+        }
+        guard read else {
+            Logger.library.notice("LOCALLIB stand not moved yet, the stands did not read")
+            return
+        }
+        entries[index].standMove = nil
+        save(emptying: .refused)
+    }
+
     // MARK: - Import
 
     /// Copies the chosen audio files into the container as ONE new entry
-    /// (several files = one multi-file audiobook, alphabetically sorted);
+    /// (several files = one multi-file audiobook, in `playOrder`);
     /// metadata comes from the first file. Returns how many of
     /// them could NOT be taken over, so the page can say so; each failure
     /// also leaves a log line with its reason and the file's extension, never
     /// its name (a file name can be private).
     @discardableResult
     func importFiles(_ urls: [URL]) async -> Int {
-        let audioURLs = urls.filter { Self.isAudioFile($0) }.sorted { $0.lastPathComponent < $1.lastPathComponent }
+        let chosen = urls.filter { Self.isAudioFile($0) }
+        let places = Dictionary(Self.playOrder(chosen.map(\.lastPathComponent)).enumerated().map { ($0.element, $0.offset) }) { first, _ in first }
+        let audioURLs = chosen.sorted { (places[$0.lastPathComponent] ?? 0) < (places[$1.lastPathComponent] ?? 0) }
         guard !audioURLs.isEmpty else { return 0 }
 
         let uuid = UUID().uuidString
@@ -215,7 +343,8 @@ final class LocalLibrary: ObservableObject {
             addedAt: Date().timeIntervalSince1970 * 1000,
             trackFiles: trackFiles,
             chapters: meta.chapters,
-            hasCover: hasCover
+            hasCover: hasCover,
+            trackDurations: meta.trackDurations
         )
         entries.insert(entry, at: 0)
         save(emptying: .refused)
@@ -247,6 +376,8 @@ final class LocalLibrary: ObservableObject {
         var duration: Double
         var chapters: [ABSChapter]
         var artwork: Data?
+        /// The length of each file; nil when one did not say its own.
+        var trackDurations: [Double]?
     }
 
     // `@concurrent`: force off the caller's executor. Under the project's default
@@ -258,12 +389,14 @@ final class LocalLibrary: ObservableObject {
         var author: String?
         var artwork: Data?
         var chapters: [ABSChapter] = []
+        var lengths: [Double] = []
 
         for (index, file) in files.enumerated() {
             let asset = AVURLAsset(url: dir.appendingPathComponent(file))
             let start = totalDuration
             if let duration = try? await asset.load(.duration) {
                 totalDuration += duration.seconds.isFinite ? duration.seconds : 0
+                if let length = UsableDuration.of(duration.seconds) { lengths.append(length) }
             }
             // Metadata only from the first file.
             if index == 0, let items = try? await asset.load(.commonMetadata) {
@@ -302,7 +435,8 @@ final class LocalLibrary: ObservableObject {
             chapters = Self.chapters(ofFiles: lengths)
         }
 
-        return ExtractedMetadata(title: title, author: author, duration: totalDuration, chapters: chapters, artwork: artwork)
+        return ExtractedMetadata(title: title, author: author, duration: totalDuration, chapters: chapters, artwork: artwork,
+                                 trackDurations: lengths.count == files.count ? lengths : nil)
     }
 
     // MARK: - Persistenz

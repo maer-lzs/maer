@@ -16,15 +16,15 @@ nonisolated enum PlayerSourceTarget {
     /// feed address with its access. Pure.
     var logged: String {
         switch self {
-        case .book(let id): return "book \(id)"
-        case .catalogBook(let id): return "catalogBook \(id)"
-        case .podcastShow(let feedURL): return "podcastShow \(PodcastIdentity.shownFeedAddress(feedURL))"
-        case .podcastEpisode(let id): return "podcastEpisode \(id)"
-        case .musicAlbum(let item): return "musicAlbum \(item.id)"
-        case .catalogAlbum(let id): return "catalogAlbum \(id)"
-        case .musicArtist(let artist): return "musicArtist \(artist.id)"
-        case .radioStation(let station): return "radioStation \(station.id)"
-        case .radioStationLink(let uuid, _): return "radioStationLink \(uuid)"
+        case .book(let id): return "book \(LogId.of(id))"
+        case .catalogBook(let id): return "catalogBook \(LogId.of(id))"
+        case .podcastShow(let feedURL): return "podcastShow \(LogAddress.of(feedURL))"
+        case .podcastEpisode(let id): return "podcastEpisode \(LogId.of(id))"
+        case .musicAlbum(let item): return "musicAlbum \(LogId.of(item.id))"
+        case .catalogAlbum(let id): return "catalogAlbum \(LogId.of(id))"
+        case .musicArtist(let artist): return "musicArtist \(LogId.of(artist.id))"
+        case .radioStation(let station): return "radioStation \(LogId.of(station.id))"
+        case .radioStationLink(let uuid, _): return "radioStationLink \(LogId.of(uuid))"
         case .podcastLatest: return "podcastLatest"
         }
     }

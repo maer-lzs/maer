@@ -19,8 +19,10 @@ nonisolated enum LocalNetworkAccess {
         }
         if host.hasSuffix(".local") { return true }
         if host.contains(":") { return host.hasPrefix("fe80:") || host.hasPrefix("fc") || host.hasPrefix("fd") }
-        let parts = host.split(separator: ".").compactMap { Int($0) }
-        guard parts.count == 4, parts.allSatisfy({ (0...255).contains($0) }) else { return false }
+        // Four labels, all numbers: a public name may begin with such ones.
+        let labels = host.split(separator: ".", omittingEmptySubsequences: false)
+        let parts = labels.compactMap { Int($0) }
+        guard labels.count == 4, parts.count == 4, parts.allSatisfy({ (0...255).contains($0) }) else { return false }
         switch (parts[0], parts[1]) {
         case (10, _), (192, 168), (169, 254): return true
         case (172, 16...31): return true

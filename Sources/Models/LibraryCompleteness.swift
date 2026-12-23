@@ -49,7 +49,16 @@ nonisolated enum LibraryCompleteness {
         step == .reachedTotal || step == .endedShort
     }
 
-    static func shown<Book: Identifiable>(_ step: Step, loaded: [Book], held: [Book]) -> [Book] { loaded }
+    /// What the surfaces show after the load stopped at this step. A whole
+    /// list as it came; one that is not whole renews the books it brought
+    /// and takes none away, so a page that failed never shrinks what stands
+    /// there. `held` is the shown stock of the same library.
+    static func shown<Book: Identifiable>(_ step: Step, loaded: [Book], held: [Book]) -> [Book] {
+        guard !isWhole(step) else { return loaded }
+        let fresh = Dictionary(loaded.map { ($0.id, $0) }) { first, _ in first }
+        let known = Set(held.map(\.id))
+        return held.map { fresh[$0.id] ?? $0 } + loaded.filter { !known.contains($0.id) }
+    }
 
     /// A whole list that names no book holds, as a list that is not whole
     /// does: no offline copy, no cleanup. Only when the device held books

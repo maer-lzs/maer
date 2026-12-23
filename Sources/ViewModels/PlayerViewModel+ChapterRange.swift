@@ -53,6 +53,9 @@ extension PlayerViewModel {
     /// sync stays in force: a chapter before the server's stand raises the
     /// conflict instead of writing over it.
     func startChapterEntry(_ chapter: ABSChapter) async {
+        // Loading the title again ends an entry, so it comes first.
+        await loadAgainIfUnbuilt()
+        guard !needsLoadAgain else { return }
         playsChapterEntry = true
         let start = ChapterEntryRules.startPoint(of: chapter, bookPosition: currentTime)
         await seek(to: start, userInitiated: false)

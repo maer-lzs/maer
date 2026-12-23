@@ -29,7 +29,10 @@ nonisolated enum AccessGuard {
     /// `ask` is a seam for a witness; the app asks the server's address.
     static func sentence(after failure: String, address typed: String,
                          ask: (URL) async -> Answer = { await AccessGuard.ask($0) }) async -> String {
-        guard let base = ServerHeaderRule.base(typed: typed) else { return failure }
+        // The question carries the headers entered for the server: it goes
+        // to a public plain address only with the consent, like the check
+        // that has just failed.
+        guard CleartextConsent.mayReach(typed), let base = ServerHeaderRule.base(typed: typed) else { return failure }
         switch await ask(base) {
         case .guardAhead:
             return String(localized: "A sign-in stands in front of the server (Cloudflare Access, for example). Enter what it asks for under Custom Headers.")

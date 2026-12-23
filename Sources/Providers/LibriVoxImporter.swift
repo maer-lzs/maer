@@ -44,20 +44,38 @@ final class LibriVoxImporter: ObservableObject {
         return number + ext
     }
 
+    /// A section of the book that is no audio file here: the catalog names
+    /// no address for it, or something else came under it.
     nonisolated struct MissingSection: Error, Equatable {
+        /// Its place in the book, from 1.
         let section: Int
     }
 
+    /// Every section of a book as an audio file in `folder`, in the book's
+    /// order, or an error: a book with a hole never reaches the server. The
+    /// addresses are looked at first, so nothing is loaded for a book that
+    /// cannot become whole. An answer that is no file is the error of
+    /// `HTTP.download`; a page that came with a good status is held to the
+    /// rule of the feeds' enclosures by its type.
     static func loadSections(_ sections: [LibriVoxBook.Section], into folder: URL,
                              progress: (Int) -> Void) async throws -> [(filename: String, url: URL)] {
+        let addresses = sections.map { $0.listen_url.flatMap { $0.isEmpty ? nil : URL(string: $0) } }
+        if let hole = addresses.firstIndex(where: { $0 == nil }) {
+            Logger.library.error("LIBRIVOX section without an address section=\(hole + 1) of=\(sections.count), nothing imported")
+            throw MissingSection(section: hole + 1)
+        }
         var files: [(filename: String, url: URL)] = []
-        for (index, section) in sections.enumerated() {
+        for (index, remote) in addresses.compactMap({ $0 }).enumerated() {
+            try Task.checkCancellation()
             progress(index)
-            guard let remote = URL(string: section.listen_url ?? "") else { continue }
-            let (downloaded, _) = try await HTTP.download(from: remote, lane: .mass)
+            let (downloaded, response) = try await HTTP.download(from: remote, lane: .mass)
             let name = sectionFileName(index: index, remote: remote)
             let local = folder.appendingPathComponent(name)
-            guard PathComponent.isInside(local, folder) else { continue }
+            guard RSSFeedParser.acceptsEnclosure(type: response.mimeType, url: remote.absoluteString),
+                  PathComponent.isInside(local, folder) else {
+                Logger.library.error("LIBRIVOX section is no audio file section=\(index + 1) of=\(sections.count) type=\(response.mimeType ?? "-", privacy: .public)")
+                throw MissingSection(section: index + 1)
+            }
             try? FileManager.default.removeItem(at: local)
             try FileManager.default.moveItem(at: downloaded, to: local)
             files.append((filename: name, url: local))
@@ -65,8 +83,12 @@ final class LibriVoxImporter: ObservableObject {
         return files
     }
 
+    /// What the page says after a failed load: the connection, or a section
+    /// the source did not hand out, which no better connection brings.
     nonisolated static func failureSentence(_ error: Error) -> String {
-        String(localized: "Download failed. Check your connection and try again.")
+        error is MissingSection || error is DownloadStatusError
+            ? String(localized: "Not every chapter of this book could be downloaded. Nothing was imported.")
+            : String(localized: "Download failed. Check your connection and try again.")
     }
 
     static let shared = LibriVoxImporter()
@@ -245,8 +267,8 @@ final class LibriVoxImporter: ObservableObject {
         // downloadable audio needs no duplicate check, and the answer must
         // not wait for a server (the witness measured it against a host
         // that never answers).
-        let sections = (book.sections ?? []).filter { !($0.listen_url ?? "").isEmpty }
-        guard !sections.isEmpty else {
+        let sections = book.sections ?? []
+        guard sections.contains(where: { !($0.listen_url ?? "").isEmpty }) else {
             phase = .failed(String(localized: "This book has no downloadable audio."))
             return
         }
@@ -277,40 +299,18 @@ final class LibriVoxImporter: ObservableObject {
             if PathComponent.isInside(tempDir, temporary) { try? FileManager.default.removeItem(at: tempDir) }
         }
 
-        // Sections the catalog names without an address are counted and
-        // said; before, they fell out of the upload in silence.
-        var withoutAddress = 0
-        for (index, section) in sections.enumerated() {
-            if Task.isCancelled { return }
-            phase = .downloading(section: index + 1, of: sections.count)
-            guard let remote = URL(string: section.listen_url ?? "") else {
-                withoutAddress += 1
-                Logger.library.error("LIBRIVOX section without an address skipped section=\(index + 1) of=\(sections.count)")
-                continue
+        do {
+            files = try await Self.loadSections(sections, into: tempDir) { index in
+                phase = .downloading(section: index + 1, of: sections.count)
             }
-            do {
-                let (downloaded, _) = try await HTTP.download(from: remote, lane: .mass)
-                let name = Self.sectionFileName(index: index, remote: remote)
-                let local = tempDir.appendingPathComponent(name)
-                guard PathComponent.isInside(local, tempDir) else {
-                    Logger.library.error("LIBRIVOX section file refused outside the import folder")
-                    continue
-                }
-                try? FileManager.default.removeItem(at: local)
-                try FileManager.default.moveItem(at: downloaded, to: local)
-                files.append((filename: name, url: local))
-            } catch {
-                // A USER abort is not an error. The cancel()
-                // path already reset the state; never overwrite it.
-                if Task.isCancelled || error is CancellationError
-                    || (error as? URLError)?.code == .cancelled { return }
-                Logger.library.error("LIBRIVOX import download failed: \(FailureReason.of(error), privacy: .public)")
-                phase = .failed(String(localized: "Download failed. Check your connection and try again."))
-                return
-            }
-        }
-        if withoutAddress > 0 {
-            Logger.library.error("LIBRIVOX import goes on without \(withoutAddress) of \(sections.count) sections, they had no address")
+        } catch {
+            // A USER abort is not an error. The cancel()
+            // path already reset the state; never overwrite it.
+            if Task.isCancelled || error is CancellationError
+                || (error as? URLError)?.code == .cancelled { return }
+            Logger.library.error("LIBRIVOX import download failed: \(FailureReason.of(error), privacy: .public)")
+            phase = .failed(Self.failureSentence(error))
+            return
         }
 
         if Task.isCancelled { return }

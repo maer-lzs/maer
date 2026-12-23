@@ -81,13 +81,33 @@ final class CloudQuotaWatch {
         record(String(localized: "The data does not fit into iCloud's shared space (\(reckoning.total) of \(reckoning.limit) bytes), so nothing was written."))
     }
 
-    static func sentence(for failure: CloudStandFailure) -> String? { nil }
+    /// A write CloudKit refused for good, in the same history: it stays in
+    /// the carrier's queue, and nothing else would say why it does not go.
+    static func refused(by failure: CloudStandFailure) {
+        if let sentence = sentence(for: failure) { record(sentence) }
+    }
 
+    /// The sentence of a refusal, nil for a failure the next round heals.
+    static func sentence(for failure: CloudStandFailure) -> String? {
+        switch failure {
+        case .full: String(localized: "iCloud refused a write: your iCloud storage is full")
+        case .refused(let code, _): ErrorSentence.with(String(localized: "iCloud refused a write."), code: code)
+        default: nil
+        }
+    }
+
+    /// How long a refusal said once is not said again: every observer of the
+    /// store hears the same refusal, and a round asks every few seconds.
     nonisolated static let silence: TimeInterval = 3600
 
     /// The user reads the sync history, not the log: a refused write is a
-    /// failed run there, permanent like a tripped guard.
+    /// failed run there, permanent like a tripped guard. Said once per
+    /// `silence`, however many observers bring it.
     static func record(_ error: String, into history: any SyncHistoryStoring = SyncHistoryStore.shared, now: Date = Date()) {
+        let said = history.entries.contains {
+            $0.service == .iCloud && $0.error == error && abs(now.timeIntervalSince($0.startedAt)) < silence
+        }
+        guard !said else { return }
         history.append(SyncHistory.entry(
             service: .iCloud, direction: .up, counters: [], duration: 0,
             error: error, deviceId: SyncHistoryStore.entryDeviceId, startedAt: now))

@@ -132,6 +132,8 @@ final class PlayerCoordinator: ObservableObject {
     var saysWithdrawn: @MainActor (String) -> Void = {
         Logger.player.notice("OPEN withdrawn: its server left, item=\($0, privacy: .private(mask: .hash))")
     }
+    /// The model an open is loading, before it is the session's.
+    private var loadingModel: PlayerViewModel?
     @Published private(set) var isLoading = false
     /// Set while the end of a title opens the next one, across the titles
     /// it skips (`advance(to:)`).
@@ -218,8 +220,9 @@ final class PlayerCoordinator: ObservableObject {
     private let lastItemKey = AppStorageKeys.lastPlayedItemId
     /// The standby as it stood before the running open attempt, the
     /// pointer and the title heard last as one pair, kept only until that
-    /// attempt is decided; nil while nothing is pending.
-    private var standbyBeforeOpen: (pointer: String?, heardLast: String?)?
+    /// attempt is decided; nil while nothing is pending. `owner` counts
+    /// whose choices they were (`UserChoiceCloudSync.ownerTurn`).
+    private var standbyBeforeOpen: (pointer: String?, heardLast: String?, owner: Int)?
     /// The reading of the Musopen catalog begun with a movement.
     private let musopenPrefetch = MusopenPrefetch()
 
@@ -367,8 +370,8 @@ final class PlayerCoordinator: ObservableObject {
     /// `openedHere` makes the seeded session count as opened on this
     /// device, like a gesture would. The UI harness needs that: the standby
     /// refresh reads a held title without an own opening and without a
-    /// pointer as a foreign tombstone and stops it (measured 17.09.2026:
-    /// "STANDBY cleared live: foreign tombstone" a second after the seed).
+    /// pointer as a foreign tombstone, where the pointer's stamp is left,
+    /// and stops it.
     /// The standby witnesses leave it false, because they build exactly that
     /// foreign shape on purpose.
     func _seedActivePlayerForUITest(item: LibraryItem, detail: LibraryItemDetail,
@@ -387,7 +390,10 @@ final class PlayerCoordinator: ObservableObject {
         if let noticeBeforeAttach { vm.showSourceHint(noticeBeforeAttach) }
         viewModel = vm
         activeItem = item
-        if openedHere { ownOpenedAtMs = Date().timeIntervalSince1970 * 1000 }
+        if openedHere {
+            ownOpenedAtMs = Date().timeIntervalSince1970 * 1000
+            ownOpenedId = item.id
+        }
     }
 
     /// Witness only: how often the question of what follows was asked.
@@ -407,12 +413,6 @@ final class PlayerCoordinator: ObservableObject {
     }
     #endif
 
-    /// Opens a book. If it is already active, nothing happens except possibly
-    /// resuming playback. If another book is active, its session is cleanly ended
-    /// (incl. a final sync) before the new one is loaded.
-    /// - Parameter autoplay: true on a deliberate open by the user (starts
-    ///   playback right after loading), false on a silent restore after app
-    ///   start (stays paused).
     /// Whether opening a title starts from the beginning. An explicit
     /// restart always does; a finished title does when it is a deliberate play
     /// (autoplay). There is nothing to resume; a silent restore never does (it
@@ -426,7 +426,9 @@ final class PlayerCoordinator: ObservableObject {
     /// song, a catalogue item), the LOCAL mark decides, the same witness the
     /// player takes its start position from (the backup, else the flushed
     /// one). Asking only the server let a heard song open at its end
-    /// position and end at once: `at=272`, then `item ended at=272`.
+    /// position and end at once: `at=272`, then `item ended at=272`. Where the
+    /// device keeps a stand the server has not answered for yet, younger than
+    /// the server's entry (`serverWord`), the local mark decides too.
     nonisolated static func isFinishedAtOpen(serverFinished: Bool?, localMark: [Double]?,
                                              duration: Double) -> Bool {
         if let serverFinished { return serverFinished }
@@ -436,12 +438,16 @@ final class PlayerCoordinator: ObservableObject {
         return ProgressMark.reachedEnd(stored: localMark, currentDuration: duration)
     }
 
-    nonisolated static func serverWord(_ progress: MediaProgress?, backup: [Double]?, progressSync: Bool) -> Bool? { progress?.isFinished }
+    /// The server's word on a finished title, or nil where the device's own
+    /// unsent stand is younger than it: the player starts from that stand,
+    /// so the question of its end is asked of the same one. Only a source
+    /// with a progress server has two stands to compare.
+    nonisolated static func serverWord(_ progress: MediaProgress?, backup: [Double]?, progressSync: Bool) -> Bool? {
+        guard let progress else { return nil }
+        if progressSync, let backup, backup.count >= 2, backup[1] > (progress.lastUpdate ?? 0) { return nil }
+        return progress.isFinished
+    }
 
-    /// A running FIXED-minutes sleep timer carries across an item change
-    /// (auto-continue / manual open). It means "stop after X min of listening",
-    /// independent of the title. A position-based mode (until chapter/track end)
-    /// is bound to the current item and does not carry (it fires at that boundary).
     /// Whether the end of a title is where a running sleep ends: one bound
     /// to the end of the chapter or track ends at the latest with the
     /// title, and nothing opens after it. Fixed minutes carry on instead.
@@ -449,13 +455,17 @@ final class PlayerCoordinator: ObservableObject {
         untilChapterEnd || untilTrackEnd
     }
 
+    /// A running FIXED-minutes sleep timer carries across an item change
+    /// (auto-continue / manual open). It means "stop after X min of listening",
+    /// independent of the title. A position-based mode (until chapter/track end)
+    /// is bound to the current item and does not carry (it fires at that boundary).
     nonisolated static func carriedSleepRemaining(remaining: TimeInterval?, untilChapterEnd: Bool,
                                                   untilTrackEnd: Bool) -> TimeInterval? {
         guard let remaining, remaining > 0, !untilChapterEnd, !untilTrackEnd else { return nil }
         return remaining
     }
 
-    /// 🔴 Every `open()` draws a GENERATION. After each await the call
+    /// Every `open()` draws a GENERATION. After each await the call
     /// asks "am I still the current one?". A stale return cleans itself up
     /// (including a player it already built) instead of starting a second
     /// audio track. Without this, hammering play on a bad connection queued
@@ -466,26 +476,43 @@ final class PlayerCoordinator: ObservableObject {
     private var openGate = OpenGate()
 
     /// How often a person asked for something to play: every open by a
-    /// gesture, and every start that waits before it opens (`askToStart`).
+    /// gesture, counted at the tap, and every start that waits before it
+    /// opens (`askToStart`).
     private var asks = 0
 
-    /// A start that waits for its titles takes its mark here, before the
-    /// wait, and asks `isNewestAsk` after it.
-    func askToStart() -> Int {
+    /// The player and its holds at the newest ask.
+    private var askedUnder: WaitWindow?
+
+    private func noteAsk() {
         asks += 1
+        askedUnder = waitWindow
+    }
+
+    /// A start that waits for its titles takes its mark here, before the
+    /// wait, and asks `isNewestAsk` after it. `WaitWindow` alone would not
+    /// serve: a title that follows by itself changes its item and its
+    /// player, and cancels no start a person asked for.
+    func askToStart() -> Int {
+        noteAsk()
         return asks
     }
 
-    /// Whether nothing was asked for since the mark.
-    func isNewestAsk(_ mark: Int) -> Bool { true }
+    /// Whether nothing was asked for since the mark, and nothing was paused:
+    /// a pause wins over a start that waits, here as in `WaitWindow`
+    /// (`WaitWindow.held`).
+    func isNewestAsk(_ mark: Int) -> Bool {
+        mark == asks && !WaitWindow.held(since: askedUnder, now: waitWindow)
+    }
+
+    /// The title an advance opens now: it follows by itself, nobody asked.
+    private var advancingTo: String?
+
+    /// What is left of a fixed-minutes sleep timer between the end of the
+    /// old session and the player of the next title.
+    private var sleepOnItsWay: TimeInterval?
 
     private var openGeneration: Int { openGate.current }
 
-    /// `preservesContext`: true only where the start is NOT a fresh user
-    /// intent: the auto-advance (it consumes the context), the collection
-    /// start itself (it replaces it right after), and the session restore
-    /// (an overnight album keeps its rest). Every other open is a user
-    /// start and kills the old context; the orders are never touched.
     /// Where an open comes from. Only a GESTURE (the person tapped:
     /// library, row, queue, CarPlay, widget, deep link) is a user event
     /// the standby pointer travels on; the mirror's swap and the restore
@@ -534,8 +561,13 @@ final class PlayerCoordinator: ObservableObject {
     /// hold the session for it. Nothing plays when nothing resolves, and a
     /// line says so: a tap that starts nothing is otherwise without a trace.
     func open(itemId: String) async {
+        let mark = askToStart()
         guard let item = await AppSession.shared.resolveItem(forId: itemId) else {
             Logger.player.notice("OPEN unresolved item=\(itemId, privacy: .private(mask: .hash)), nothing plays")
+            return
+        }
+        guard isNewestAsk(mark) else {
+            Logger.player.notice("OPEN dropped, something else was asked for while it resolved item=\(itemId, privacy: .private(mask: .hash))")
             return
         }
         await open(item: item)
@@ -552,6 +584,8 @@ final class PlayerCoordinator: ObservableObject {
             Logger.player.notice("OPEN jump dropped, the open does not stand: item=\(item.id, privacy: .private(mask: .hash))")
             return
         }
+        // The load built nothing and said so: a jump would load it once more.
+        guard !model.needsLoadAgain else { return }
         await model.seek(to: position)
     }
 
@@ -572,8 +606,32 @@ final class PlayerCoordinator: ObservableObject {
         return true
     }
 
+    /// An open that lost its standing while its model loads: the model stops
+    /// now, not when its load returns, so what it still waits for never
+    /// takes the lock screen or the keys from the title opened after it.
+    private func stopOvertakenLoad() {
+        guard let overtaken = loadingModel else { return }
+        loadingModel = nil
+        Logger.player.notice("OPEN overtaken while its title loads, the load is stopped item=\(overtaken.item?.id ?? "-", privacy: .private(mask: .hash))")
+        overtaken.stop(caller: "overtaken open")
+    }
+
+    /// Opens a book. If it is already active, nothing happens except possibly
+    /// resuming playback. If another book is active, its session is cleanly ended
+    /// (incl. a final sync) before the new one is loaded.
+    /// - Parameter autoplay: true on a deliberate open by the user (starts
+    ///   playback right after loading), false on a silent restore after app
+    ///   start (stays paused).
+    /// `preservesContext`: true only where the start is NOT a fresh user
+    /// intent: the auto-advance (it consumes the context), the collection
+    /// start itself (it replaces it right after), and the session restore
+    /// (an overnight album keeps its rest). Every other open is a user
+    /// start and kills the old context; the orders are never touched.
     func open(item: LibraryItem, autoplay: Bool = true, restart: Bool = false,
               preservesContext: Bool = false, origin: OpenOrigin = .gesture) async {
+        // Counted before any wait: the tap is the wish, not its answer. A
+        // title that follows by itself is nobody's.
+        if origin == .gesture, ItemNamespace.bookOrSelf(item.id) != advancingTo { noteAsk() }
         // The person opens a passed stream: it is asked again, this one only.
         if origin == .gesture && !isAdvancing { unstartable.remove(item.id) }
         // A chapter entry of Up Next opens its book at the chapter.
@@ -586,6 +644,7 @@ final class PlayerCoordinator: ObservableObject {
         // (pure, tested): the same title already on its way answers nil.
         guard let generation = openGate.begin(itemId: item.id, restart: restart, autoplay: autoplay) else { return }
         defer { openGate.finish(generation) }
+        stopOvertakenLoad()
         // Only the CURRENT open ends the loading, at every way out: an open
         // it overtook may have set it and finds itself stale. A stale open
         // returning while a newer one still loads would otherwise leave the
@@ -628,6 +687,8 @@ final class PlayerCoordinator: ObservableObject {
             isDownloaded: downloads.isDownloaded(itemId: item.id)) {
             openFailed(String(localized: "Offline. This title is not downloaded."),
                        reason: "offlineNotDownloaded", item: item, origin: origin, cause: .network)
+            // Without a session nothing is left for a timer to end.
+            if viewModel == nil { sleepOnItsWay = nil }
             return
         }
         // The lists are taken over only where the open stands (`start`): a
@@ -635,11 +696,13 @@ final class PlayerCoordinator: ObservableObject {
         // overtaken by a newer one leaves the context and Up Next as they were.
 
         // Capture a running fixed-minutes sleep timer BEFORE tearing down the
-        // old session, so it can continue on the next title.
-        let carriedSleep = Self.carriedSleepRemaining(
-            remaining: viewModel?.sleepTimerRemaining,
-            untilChapterEnd: viewModel?.sleepUntilChapterEnd ?? false,
-            untilTrackEnd: viewModel?.sleepUntilTrackEnd ?? false)
+        // old session, so it can continue on the next title. Without a
+        // session the timer an overtaken open carried goes on.
+        let carriedSleep: TimeInterval? = viewModel.map {
+            Self.carriedSleepRemaining(remaining: $0.sleepTimerRemaining, untilChapterEnd: $0.sleepUntilChapterEnd,
+                                       untilTrackEnd: $0.sleepUntilTrackEnd)
+        } ?? sleepOnItsWay
+        sleepOnItsWay = carriedSleep
 
         viewModel?.stop()
         viewModel = nil
@@ -650,7 +713,7 @@ final class PlayerCoordinator: ObservableObject {
         // Determine the item's source (server vs. local files): the session's
         // router (`route`), which a witness replaces with its own source.
         let itemProvider = route(item.id)
-        // 🔴 DOWNLOADED means LOCAL FIRST. Not only when
+        // DOWNLOADED means LOCAL FIRST. Not only when
         // the monitor says "offline". The degraded case (connected but
         // unusable, one bar of LTE) ran into the network timeouts although
         // the book AND its detail were on the device. This is no new code
@@ -666,10 +729,12 @@ final class PlayerCoordinator: ObservableObject {
             // uses. Only the silent case pays the wait; a cached detail with a
             // position opens as immediately as before.
             var detail = cached
+            var detailIsKept = true
             if cached.userMediaProgress == nil,
                itemProvider.capabilities.contains(.progressSync),
                let fresh = await Self.boundedDetail(provider: itemProvider, itemId: item.id) {
                 detail = fresh
+                detailIsKept = false
                 await downloads.updateCachedProgress(
                     itemId: item.id, progress: fresh.userMediaProgress ?? MediaProgress(
                         currentTime: 0, duration: nil, progress: nil,
@@ -677,7 +742,7 @@ final class PlayerCoordinator: ObservableObject {
             }
             guard generation == openGeneration else { return }
             await start(detail: detail, item: item, provider: itemProvider,
-                        offlineFallback: true, autoplay: autoplay, restart: restart,
+                        offlineFallback: true, detailIsKept: detailIsKept, autoplay: autoplay, restart: restart,
                         carriedSleep: carriedSleep, preservesContext: preservesContext, generation: generation)
             // The server side follows AFTERWARDS and corrects the position
             // through the existing server-wins/echo-guard mechanics. It must
@@ -689,7 +754,7 @@ final class PlayerCoordinator: ObservableObject {
             let detail = try await itemProvider.fetchItemDetail(itemId: item.id)
             guard generation == openGeneration else { return }
             await start(detail: detail, item: item, provider: itemProvider,
-                        offlineFallback: false, autoplay: autoplay, restart: restart,
+                        offlineFallback: false, detailIsKept: false, autoplay: autoplay, restart: restart,
                         carriedSleep: carriedSleep, preservesContext: preservesContext, generation: generation)
         } catch {
             // The playback start is where liveness is LEARNED, when the
@@ -702,7 +767,7 @@ final class PlayerCoordinator: ObservableObject {
             // verdict about the title.
             if FreeCatalog.isGone(error), FreeCatalog.isCatalogId(item.id) {
                 DeadCatalogItems.note(.dead, for: item.id)
-                Logger.player.notice("FREECAT play \(item.id, privacy: .public) → weg")
+                Logger.player.notice("FREECAT play \(LogId.of(item.id), privacy: .public) → gone")
             }
             // Server unreachable (e.g. offline on the go). If the book is
             // downloaded, continue with the book details saved at download time
@@ -711,13 +776,14 @@ final class PlayerCoordinator: ObservableObject {
             guard generation == openGeneration else { return }
             if let cached = downloads.loadCachedDetail(forItemId: item.id) {
                 await start(detail: cached, item: item, provider: itemProvider,
-                            offlineFallback: true, autoplay: autoplay, restart: restart,
+                            offlineFallback: true, detailIsKept: true, autoplay: autoplay, restart: restart,
                             carriedSleep: carriedSleep, preservesContext: preservesContext, generation: generation)
             } else {
                 openFailed(ErrorSentence.of(error),
                            reason: FailureReason.of(error), item: item, origin: origin,
                            cause: NoticeCause.of(error, online: await Reachability.isConnected()))
                 activeItem = nil
+                sleepOnItsWay = nil
                 // The item never opened, so the pointer that went out at
                 // the gesture is withdrawn with it. `activeItem` was
                 // already cleared here; the pointer was not, and it is the
@@ -731,15 +797,14 @@ final class PlayerCoordinator: ObservableObject {
     /// same reason: an unreachable server must not hold the player hostage.
     /// nil means "did not answer in time", never "there is no progress".
     static func boundedDetail(provider: any AudioProvider, itemId: String, limit: Double = 1.5) async -> LibraryItemDetail? {
-        await withTaskGroup(of: LibraryItemDetail?.self) { group in
-            group.addTask { try? await provider.fetchItemDetail(itemId: itemId) }
-            group.addTask {
-                try? await Task.sleep(nanoseconds: UInt64(limit * 1_000_000_000))
+        // Not a task group: it would wait for the request it cancelled.
+        await SourceBudget.value(default: nil, label: "the detail of a downloaded title", budget: limit) {
+            do {
+                return try await provider.fetchItemDetail(itemId: itemId)
+            } catch {
+                Logger.player.notice("OPEN the server gave no detail, the kept one stands: \(FailureReason.of(error), privacy: .public)")
                 return nil
             }
-            let first = await group.next() ?? nil
-            group.cancelAll()
-            return first
         }
     }
 
@@ -747,9 +812,11 @@ final class PlayerCoordinator: ObservableObject {
     /// It was duplicated before, which is why the generation check would have
     /// had to be written twice. Every await is followed by the generation
     /// question: a stale return stops the player it built instead of leaving
-    /// a second track running.
+    /// a second track running. `offlineFallback` is the way of the open,
+    /// `detailIsKept` whether the detail is the one kept with the download:
+    /// that way takes a fresh one where the kept one names no stand.
     private func start(detail: LibraryItemDetail, item: LibraryItem,
-                       provider: any AudioProvider, offlineFallback: Bool,
+                       provider: any AudioProvider, offlineFallback: Bool, detailIsKept: Bool,
                        autoplay: Bool, restart: Bool,
                        carriedSleep: TimeInterval?, preservesContext: Bool, generation: Int) async {
         let newViewModel = PlayerViewModel(provider: provider)
@@ -760,11 +827,14 @@ final class PlayerCoordinator: ObservableObject {
         let effectiveRestart = Self.resolvesToRestart(
             explicitRestart: restart, autoplay: autoplay,
             isFinished: Self.isFinishedAtOpen(
-                serverFinished: detail.userMediaProgress?.isFinished,
+                serverFinished: Self.serverWord(detail.userMediaProgress, backup: ListeningStore.backup(item.id),
+                                                progressSync: provider.capabilities.contains(.progressSync)),
                 localMark: ListeningStore.storedEntry(item.id),
                 duration: detail.media.duration ?? 0))
-        await newViewModel.load(item: detail, isOfflineFallback: offlineFallback,
+        loadingModel = newViewModel
+        await newViewModel.load(item: detail, isOfflineFallback: offlineFallback, detailIsKept: detailIsKept,
                                 restart: effectiveRestart)
+        if loadingModel === newViewModel { loadingModel = nil }
         guard generation == openGeneration else { newViewModel.stop(); return }
         // The one point where the open stands: only here are the lists
         // taken over (`takeOver`), never before a refusal or a failed fetch.
@@ -779,7 +849,11 @@ final class PlayerCoordinator: ObservableObject {
         confirmOwnSession()
         // The pointer and its note went out at `beginOwnSession`, for a
         // gesture only; nothing is re-noted here.
+        sleepOnItsWay = nil
         if let carriedSleep { newViewModel.startSleepTimer(minutes: carriedSleep / 60, remember: false) }
+        // A load that built no queue said its sentence; the next start loads
+        // the title again, not this one, which would ask twice in a row.
+        if newViewModel.needsLoadAgain { return }
         // A play asked while this open ran (a tap, the widget's command)
         // plays it too, also when the open itself began without playing.
         if autoplay || openGate.playWasAsked(generation) {
@@ -797,6 +871,10 @@ final class PlayerCoordinator: ObservableObject {
             if MediaFamily.of(item.id) == .book {
                 Task { await AudiobookPreloader.run(started: item.id) }
             }
+        } else {
+            // Nothing plays yet, so no play asks the server about a start
+            // it has not answered.
+            Task { await newViewModel.askAboutHeldStart() }
         }
     }
 
@@ -893,10 +971,12 @@ final class PlayerCoordinator: ObservableObject {
     /// Whether an open of the advance started its title: the title itself
     /// is active, a load is on its way, or a newer title took over the
     /// session. The old title left standing by an open that refused before
-    /// it took it down is no start, and counted as one.
+    /// it took it down is no start. A chapter entry started when it is the
+    /// one that runs (`running`): the active title is its book, before and
+    /// after alike when the entry before it was of the same book.
     nonisolated static func started(_ itemId: String, activeBefore: String?, activeAfter: String?,
-                                    loading: Bool) -> Bool {
-        if activeAfter == itemId || loading { return true }
+                                    loading: Bool, running: String? = nil) -> Bool {
+        if activeAfter == itemId || running == itemId || loading { return true }
         guard let activeAfter else { return false }
         return activeAfter != activeBefore
     }
@@ -938,29 +1018,44 @@ final class PlayerCoordinator: ObservableObject {
         context.remove(id)
     }
 
-    /// The natural-end advance, shared by the real end-of-item handler and the
-    /// manual "mark as played". The finished item leaves the queue, then
-    /// the next playable item starts.
     /// A chapter entry: the book opens, the entry leaves the context and
-    /// stays in Up Next until its end, playback starts in the chapter (`ChapterEntryRules.startPoint`) and runs to the
-    /// chapter's end, where the next entry starts and the book stays unheard.
-    /// The book's one position moves with it, through the backward guard. An
-    /// open that does not stand, or a book without that chapter any more,
-    /// leaves the entry where it was and plays nothing.
+    /// stays in Up Next until its end, playback starts in the chapter
+    /// (`ChapterEntryRules.startPoint`) and runs to the chapter's end, where
+    /// the next entry starts and the book stays unheard. The book's one
+    /// position moves with it, through the backward guard. An open
+    /// that does not stand, or a book without that chapter any more, leaves
+    /// the entry where it was and plays nothing.
     private func openChapter(entryId: String, bookId: String, startMs: Int,
                              autoplay: Bool, preservesContext: Bool, origin: OpenOrigin) async {
+        let mark = asks, asked = origin == .gesture && bookId != advancingTo
+        let before = activeItem?.id
         let named: LibraryItem?
         if let resolveBook { named = await resolveBook(bookId) } else { named = await session.resolveItem(forId: bookId) }
         guard let book = named else {
             Logger.player.notice("CHAPTER entry not opened, its book does not resolve: entry=\(entryId, privacy: .private(mask: .hash))")
             return
         }
+        // A chapter that follows by itself gives way only to a title that
+        // stands or loads: a wish that still waits opens over it later.
+        let stands = asked ? isNewestAsk(mark) : mark == asks || (activeItem?.id == before && !isLoading)
+        guard stands else {
+            Logger.player.notice("CHAPTER entry dropped, something else was asked for while its book resolved: entry=\(entryId, privacy: .private(mask: .hash))")
+            return
+        }
+        // A book that stands here unbuilt is not loaded by the open below.
+        let stoodUnbuilt = activeItem?.id == bookId && viewModel?.needsLoadAgain == true
         await open(item: book, autoplay: false, preservesContext: preservesContext, origin: origin)
         guard Self.jumpStands(opened: bookId, active: activeItem?.id, loaded: viewModel?.item?.id),
               let model = viewModel else {
             Logger.player.notice("CHAPTER entry not opened, the book does not stand: entry=\(entryId, privacy: .private(mask: .hash))")
             return
         }
+        if stoodUnbuilt {
+            await model.loadAgainIfUnbuilt()
+            guard model === viewModel else { return }
+        }
+        // The load built nothing and said so: the entry stays in Up Next.
+        guard !model.needsLoadAgain else { return }
         // A chain plays the chapter the book's position holds now, a single
         // entry its own chapter.
         guard let chapter = ChapterEntryRules.playChapter(entryId: entryId, chapters: model.chapters,
@@ -972,6 +1067,12 @@ final class PlayerCoordinator: ObservableObject {
         // only the context forgets it now.
         context.remove(entryId)
         await model.startChapterEntry(chapter)
+        // Another title may have taken the session during the jump and the
+        // write of the stand: its lists are not this entry's any more.
+        guard viewModel === model, !model.isStopped else {
+            Logger.player.notice("CHAPTER entry overtaken before it played: entry=\(entryId, privacy: .private(mask: .hash))")
+            return
+        }
         watchEntry(entryId, chapter: chapter, model: model)
         if autoplay { await model.playWithServerCheck() }
     }
@@ -1056,12 +1157,23 @@ final class PlayerCoordinator: ObservableObject {
     /// starts, as at the end of a title. The book is not heard.
     private func chapterRangeEnded(_ entryId: String, chapter: ABSChapter, model: PlayerViewModel) {
         Logger.player.notice("CHAPTER entry ends at the chapter's end, the next entry starts")
-        if model.isPlaying { model.pause(caller: "chapter entry ends") }
+        if model.isPlaying {
+            // Nobody's pause: a start that waits stays the newest wish,
+            // unless a sleep ends here too.
+            let sleeps = Self.sleepEndsWithTitle(untilChapterEnd: model.sleepUntilChapterEnd,
+                                                 untilTrackEnd: model.sleepUntilTrackEnd)
+            let waits = !sleeps && isNewestAsk(asks)
+            model.pause(caller: "chapter entry ends")
+            if waits { askedUnder = waitWindow }
+        }
         orders.running = nil
         orders.chapterEnded(entryId, chapters: model.chapters, played: chapter)
         advanceAfterFinish(finishedItemId: entryId)
     }
 
+    /// The advance at a title's end, shared by the real end-of-item handler
+    /// and the manual "mark as played": the finished item leaves the lists,
+    /// then the next playable item starts.
     /// `resolved` and `leftLists`: a caller that already asked the advance
     /// and left the lists hands that on, so the question is answered once.
     private func advanceAfterFinish(finishedItemId: String, resolved: LibraryItem?? = nil, leftLists: Bool = false) {
@@ -1166,10 +1278,13 @@ final class PlayerCoordinator: ObservableObject {
         await Self.advance(from: first, limit: Self.unstartedSkipLimit,
                            open: { item in
                                let before = self.activeItem?.id
+                               let title = ItemNamespace.bookOrSelf(item.id)
+                               self.advancingTo = title
                                await self.open(item: item, preservesContext: true)
+                               if self.advancingTo == title { self.advancingTo = nil }
                                // Started, or a newer open owns the session.
                                return Self.started(item.id, activeBefore: before, activeAfter: self.activeItem?.id,
-                                                   loading: self.isLoading)
+                                                   loading: self.isLoading, running: self.orders.running)
                            },
                            leave: { self.leaveBothLists($0) },
                            after: { self.resolveAdvance(after: $0) })
@@ -1203,7 +1318,9 @@ final class PlayerCoordinator: ObservableObject {
     /// The ONE resolution of "what plays after this title". The advance
     /// OPENS its answer, the player line NAMES it; both call this, so the
     /// line can never promise something the end would not play.
-    func resolveAdvance(after finishedId: String, natural: Bool = true) -> LibraryItem? {
+    /// `saysNone`: an end writes a line when no entry can start; the line of
+    /// the player asks often and writes none.
+    func resolveAdvance(after finishedId: String, natural: Bool = true, saysNone: Bool = true) -> LibraryItem? {
         #if DEBUG
         _testAdvanceQuestions += 1
         #endif
@@ -1251,7 +1368,7 @@ final class PlayerCoordinator: ObservableObject {
         guard let hit else {
             // The end has a REASON, and it is told apart: empty lists are
             // normal, entries that cannot start now are a finding.
-            if !queueIds.isEmpty || !contextIds.isEmpty {
+            if saysNone, !queueIds.isEmpty || !contextIds.isEmpty {
                 Logger.library.notice("ADVANCE ends: orders=\(queueIds.count) context=\(contextIds.count), none playable (offline=\(offline))")
             }
             return nil
@@ -1289,8 +1406,9 @@ final class PlayerCoordinator: ObservableObject {
     /// What plays after the ACTIVE title, for the player line. Same rule,
     /// no consumption.
     func upNextPreview() -> LibraryItem? {
-        guard let active = activeItem else { return nil }
-        return resolveAdvance(after: active.id)
+        // A live stream has no end, and a chapter entry ends as itself.
+        guard let active = activeItem, viewModel?.isLiveStream != true else { return nil }
+        return resolveAdvance(after: orders.running ?? active.id, saysNone: false)
     }
 
     /// Mark the ACTIVE item as played AS IF it ended naturally.
@@ -1313,7 +1431,11 @@ final class PlayerCoordinator: ObservableObject {
         leaveBothLists(itemId)
         // One answer to the question, handed on: the end of the title asked
         // and left the lists a second time.
-        let next = resolveAdvance(after: itemId)
+        // A sleep until the end of the chapter or track is fulfilled by the
+        // end of the title: nothing follows it.
+        let sleeps = Self.sleepEndsWithTitle(untilChapterEnd: vm.sleepUntilChapterEnd, untilTrackEnd: vm.sleepUntilTrackEnd)
+        if sleeps { Logger.player.notice("SLEEP ends with the title marked as played, nothing opens after it") }
+        let next = sleeps ? nil : resolveAdvance(after: itemId)
         if next == nil {
             viewModel = nil
             activeItem = nil
@@ -1344,11 +1466,15 @@ final class PlayerCoordinator: ObservableObject {
         return (item, hit.origin == .context)
     }
 
+    /// Whether no title is open and none is on its way: an open names its
+    /// title only after the download scan and the network question.
+    private var nothingOpens: Bool { viewModel == nil && activeItem == nil && openGate.openingItemId == nil }
+
     /// Restores the last played session on app start. Paused, so nothing plays
     /// by itself. The book appears right in the mini-player. Called from the
     /// library once the list is available (so we have the matching LibraryItem).
     func restoreLastSession(from entries: [LibraryEntry]) async {
-        guard viewModel == nil, activeItem == nil else { return }
+        guard nothingOpens else { return }
         guard let lastId = AppStorageKeys.lastPlayedItemIdValue else { return }
         // The mini player offers NOTHING that is
         // finished by its own knowledge. The continue rule, applied to the
@@ -1357,10 +1483,16 @@ final class PlayerCoordinator: ObservableObject {
         // untouched. This path still writes no position.
         if Self.standbyCountsAsFinished(ListeningStore.mark(lastId)) {
             clearStandbyAsHeard(lastId)
-            Logger.player.notice("STANDBY cleared: \(lastId, privacy: .public) counts as finished")
+            Logger.player.notice("STANDBY cleared: \(LogId.of(lastId), privacy: .public) counts as finished")
             return
         }
         if let item = await resolveStandbyItem(lastId, entries: entries, allowsShowNewest: true) {
+            // The answer can take the server's time: a title opened meanwhile
+            // is the person's, and the restore opens nothing over it.
+            guard nothingOpens else {
+                Logger.player.notice("STANDBY restore dropped: another title was opened while \(lastId, privacy: .private(mask: .hash)) resolved")
+                return
+            }
             await open(item: item, autoplay: false, preservesContext: true, origin: .restore)
             // A book that played as a chapter entry before the restart plays
             // as that entry again, when it still heads Up Next and its
@@ -1411,7 +1543,7 @@ final class PlayerCoordinator: ObservableObject {
             await PodcastSubscriptions.shared.ensureLoaded()
         }
         let (item, via) = await standbyLadder(lastId, entries: entries, allowsShowNewest: allowsShowNewest)
-        Logger.player.notice("STANDBY open claim=\(lastId, privacy: .public) resolved=\(item?.id ?? "none", privacy: .public) via=\(via, privacy: .public)")
+        Logger.player.notice("STANDBY open claim=\(LogId.of(lastId), privacy: .public) resolved=\(LogId.of(item?.id ?? "none"), privacy: .public) via=\(via, privacy: .public)")
         return item
     }
 
@@ -1506,12 +1638,14 @@ final class PlayerCoordinator: ObservableObject {
 
     /// Opens the claimed episode through the ladder without the neighbour
     /// rung; an episode this device cannot name is said, not replaced. A
-    /// title opened, a pause or a stop while it resolves wins over it.
+    /// title opened or asked for, a pause or a stop while it resolves wins
+    /// over it.
     func playForeignClaim(_ itemId: String) async {
         claimNotKnownHere = nil
         let before = waitWindow
+        let mark = askToStart()
         if let item = await resolveStandbyItem(itemId, allowsShowNewest: false) {
-            guard WaitWindow.stillStands(before, waitWindow) else {
+            guard WaitWindow.stillStands(before, waitWindow), isNewestAsk(mark) else {
                 Logger.player.notice("CLAIM open dropped: another title, a pause or a stop came while it resolved")
                 return
             }
@@ -1541,7 +1675,9 @@ final class PlayerCoordinator: ObservableObject {
             isPlaying: viewModel?.isPlaying == true,
             ownOpenedAtMs: ownOpenedAtMs,
             foreignStampMs: stamps[lastItemKey],
-            heldFinished: held.map { Self.standbyCountsAsFinished(ListeningStore.mark($0)) } ?? false,
+            heldFinished: held.map {
+                Self.standbyCountsAsFinished(ListeningStore.mark($0), openedAtMs: $0 == ownOpenedId ? ownOpenedAtMs : nil)
+            } ?? false,
             storedFinished: stored.map { Self.standbyCountsAsFinished(ListeningStore.mark($0)) } ?? false)
         switch verdict {
         case .keep:
@@ -1553,7 +1689,7 @@ final class PlayerCoordinator: ObservableObject {
         case .clearFinished:
             viewModel?.stop(); viewModel = nil; activeItem = nil
             clearStandbyAsHeard(held)
-            Logger.player.notice("STANDBY cleared live: \(held ?? "-", privacy: .public) counts as finished")
+            Logger.player.notice("STANDBY cleared live: \(LogId.of(held ?? "-"), privacy: .public) counts as finished")
         case .clearTombstone:
             // Foreign tombstone adopted. "nothing on standby" travels.
             viewModel?.stop(); viewModel = nil; activeItem = nil
@@ -1567,7 +1703,7 @@ final class PlayerCoordinator: ObservableObject {
                     Logger.player.notice("STANDBY swap dropped: a play, a hold or another title came while it resolved")
                     return
                 }
-                Logger.player.notice("STANDBY swapped live: \(target, privacy: .public)")
+                Logger.player.notice("STANDBY swapped live: \(LogId.of(target), privacy: .public)")
                 await open(item: item, autoplay: false, origin: .mirror)
             }
         }
@@ -1605,7 +1741,11 @@ final class PlayerCoordinator: ObservableObject {
             // Own open younger than (or unstamped against) the foreign
             // pointer: the session is this device's, waiting or paused.
             if let ownOpenedAtMs, (foreignStampMs ?? 0) <= ownOpenedAtMs { return .keep }
-            if stored == nil { return .clearTombstone }
+            // A tombstone is a statement and carries its stamp. Without one
+            // nobody said a word about the pointer: the choices went with
+            // the sync account before, and the new one names no last title.
+            // The title then only leaves once it is finished.
+            if stored == nil { return foreignStampMs != nil ? .clearTombstone : heldFinished ? .clearFinished : .keep }
         }
         guard let stored, stored != held else { return .keep }
         guard !storedFinished else { return .keep }
@@ -1615,6 +1755,25 @@ final class PlayerCoordinator: ObservableObject {
     /// The moment this run last opened a session itself (ms since 1970);
     /// nil until the first own open.
     private(set) var ownOpenedAtMs: Double?
+    /// The title of that opening.
+    private var ownOpenedId: String?
+
+    /// The standby pointer, kept and sent in one move: a value kept here and
+    /// not sent leaves the other devices on the old title, a value sent and
+    /// not kept leaves this one. Sent first: the note may hand the choices
+    /// over to a new sync account, which replaces the pointer kept here.
+    /// Answers what the pointer said in between, the one of the account the
+    /// note went to.
+    @discardableResult
+    private func setStandbyPointer(_ id: String?) -> String? {
+        // A start chooses anew: what ended before is no longer the one
+        // heard last.
+        AppStorageKeys.heardLastItemIdValue = nil
+        choices().noteScalar(key: lastItemKey, value: id)
+        let before = AppStorageKeys.lastPlayedItemIdValue
+        AppStorageKeys.lastPlayedItemIdValue = id
+        return before
+    }
 
     /// The session becomes ours HERE, before any wait for the server. A
     /// gesture notes the pointer and its stamp at once (no revision
@@ -1622,23 +1781,10 @@ final class PlayerCoordinator: ObservableObject {
     /// pointer as the fresher truth); the mirror and the restore only take
     /// the item and note nothing, and `ownOpenedAtMs` stays as it was, so a
     /// fresher foreign pointer still swaps a restored, paused standby.
-    /// The standby pointer, kept and sent in one move.
-    ///
-    /// Three places wrote these two lines by hand (the gesture, its
-    /// withdrawal, the close), and the pair has to stay a pair: a value
-    /// kept here and not sent leaves the other devices on the old title, a
-    /// value sent and not kept leaves this one.
-    private func setStandbyPointer(_ id: String?) {
-        // A start or a close chooses anew: what ended before is no longer
-        // the one heard last.
-        AppStorageKeys.heardLastItemIdValue = nil
-        AppStorageKeys.lastPlayedItemIdValue = id
-        choices().noteScalar(key: lastItemKey, value: id)
-    }
-
     func beginOwnSession(_ item: LibraryItem, origin: OpenOrigin) {
-        if !goingBack, RemoteCommandRule.remembersForBack(leaving: activeItem?.id, starting: item.id),
-           let previous = activeItem {
+        if !goingBack, let previous = activeItem,
+           RemoteCommandRule.remembersForBack(leaving: previous.id, starting: item.id,
+                                              markedForm: ListeningStore.startedForm(previous.id)) {
             songsBefore.append(previous)
             if songsBefore.count > Self.songsBeforeLimit { songsBefore.removeFirst() }
         }
@@ -1652,22 +1798,23 @@ final class PlayerCoordinator: ObservableObject {
         }
         guard origin == .gesture else { return }
         ownOpenedAtMs = Date().timeIntervalSince1970 * 1000
+        ownOpenedId = item.id
         // What the pointer said before this attempt. The note goes out
         // BEFORE the item is loaded (the other devices must learn of
         // the takeover at the gesture, not when the bytes arrive), and an
         // attempt that fails has to take it back. Otherwise the standby
         // pointer of EVERY device names a title that never played.
-        // Only when nothing is pending. A gesture that OVERTAKES another
+        // Only when nothing of this sync account is pending. A gesture that OVERTAKES another
         // would otherwise make the overtaken title into "what stood
         // before", and that title never played either: A plays, a gesture
         // on B moves the pointer, a gesture on C overtakes B, C fails, and
         // the standby of every device would name B.
         // The title heard last goes with it: the start below forgets it,
         // and a failed attempt has to give it back.
-        if standbyBeforeOpen == nil {
-            standbyBeforeOpen = (AppStorageKeys.lastPlayedItemIdValue, AppStorageKeys.heardLastItemIdValue)
-        }
-        setStandbyPointer(item.id)
+        let heardLast = standbyBeforeOpen?.heardLast ?? AppStorageKeys.heardLastItemIdValue
+        let pointer = setStandbyPointer(item.id)
+        let owner = choices().ownerTurn
+        if standbyBeforeOpen?.owner != owner { standbyBeforeOpen = (pointer, heardLast, owner) }
     }
 
     /// The open stands: the withdrawal has nothing left to take back.
@@ -1679,11 +1826,16 @@ final class PlayerCoordinator: ObservableObject {
     /// Not nil, which would be a second wrong statement: the title before
     /// is still the honest standby, it was played. Noted again so the other
     /// devices hear the correction, on the same channel that carried the
-    /// claim out.
+    /// claim out. Once another sync account owns the choices, the claim
+    /// left with the account before and nothing of it is noted here.
     func withdrawOwnSession() {
         guard let before = standbyBeforeOpen else { return }
         standbyBeforeOpen = nil
-        setStandbyPointer(before.pointer)
+        if choices().settledOwnerTurn() == before.owner {
+            setStandbyPointer(before.pointer)
+        } else {
+            Logger.player.notice("STANDBY pointer not taken back: another sync account owns the choices")
+        }
         AppStorageKeys.heardLastItemIdValue = before.heardLast
     }
 
@@ -1699,10 +1851,15 @@ final class PlayerCoordinator: ObservableObject {
     /// The standby question, pure: finished by local knowledge? Duration
     /// unknown = not finished (a standby is only cleared on evidence).
     /// `openedAtMs` is the moment this device opened the title itself, nil
-    /// where it did not.
+    /// where it did not. A heard title opened again keeps its old mark until
+    /// something of it is heard, so only a mark younger than the opening
+    /// finishes it; one without a moment (0) is not younger. Where nobody
+    /// opened it here, the numbers alone decide.
     nonisolated static func standbyCountsAsFinished(_ mark: ListeningStore.Mark?, openedAtMs: Double? = nil) -> Bool {
         guard let mark, let duration = mark.duration else { return false }
-        return SyncRules.isFinished(currentTime: mark.position, duration: duration)
+        guard SyncRules.isFinished(currentTime: mark.position, duration: duration) else { return false }
+        guard let openedAtMs else { return true }
+        return mark.updatedAtMs > openedAtMs
     }
 
     /// "rss:<feedKey>:<originalGuid>" → the show id "feed:<feedKey>" used by
@@ -1725,6 +1882,8 @@ final class PlayerCoordinator: ObservableObject {
     func endPlayback(ownedBy owns: (String) -> Bool, replaced: Bool = false) {
         if let opening = openGate.openingItemId, owns(opening) {
             openGate.withdraw()
+            if replaced { loadingModel?.accountReplaced = true }
+            stopOvertakenLoad()
             isLoading = false
             saysWithdrawn(opening)
         }
@@ -1733,22 +1892,14 @@ final class PlayerCoordinator: ObservableObject {
         endSession(caller: "its server signed out")
     }
 
-    /// Stops playback completely (the mini bar disappears).
-    func close() {
-        endSession(caller: "close")
-        // Choice family: closing is a deliberate "nothing on standby". The
-        // tombstone travels. The derived finished-clear in restoreLastSession
-        // deliberately does NOT note: it is mechanics, each device derives it
-        // from the synced numbers itself (adoption carries the same guard).
-        setStandbyPointer(nil)
-    }
-
-    /// The one end of a session with its mini bar: the player stops, and
-    /// the title and the sentence of a failed load go with it.
+    /// The end of a session with its mini bar: the player stops, and the
+    /// title, a sleep timer on its way and the sentence of a failed load go
+    /// with it.
     private func endSession(caller: String) {
         viewModel?.stop(caller: caller)
         viewModel = nil
         activeItem = nil
+        sleepOnItsWay = nil
         loadError = nil
     }
 }

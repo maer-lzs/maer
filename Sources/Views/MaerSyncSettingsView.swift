@@ -21,6 +21,9 @@ import UIKit
 struct MaerSyncSettingsView: View {
     @State private var serverURL = AppStorageKeys.maerSyncURLValue
     @State private var owner = AppStorageKeys.maerSyncOwnerValue
+    /// The account this device is signed in to; `owner` is only what stands
+    /// in the field.
+    @State private var account = AppStorageKeys.maerSyncOwnerValue
     @State private var secret = ""
     /// Through the one reader of the access, never the token beside it. An
     /// access that does not read yet (before the first unlock) is signed in,
@@ -40,6 +43,8 @@ struct MaerSyncSettingsView: View {
     @State private var passwordWithdrawn = false
     /// The rounds stopped because the service is older than this app.
     @State private var serviceOlder = false
+    /// The access is stored and cannot be read now.
+    @State private var accessUnread = MaerSyncCarriers.session.accessUnknown
     /// The keychain did not take the service's key at a handshake.
     @State private var keyNotStored: MaerSyncKeyNotStored?
     @State private var failing = MaerSyncFailing()
@@ -83,11 +88,23 @@ struct MaerSyncSettingsView: View {
             return KeyChange(held: held, offered: offered, address: asked)
         }
 
+        /// The session's event, met by a round at the service this device is
+        /// signed in to (`stored`), as the page shows it beside the address
+        /// typed now; none under another address.
         static func event(ofRound change: MaerSyncKeyChange, stored: String, typed: String) -> KeyChange? {
-            KeyChange(held: change.held, offered: change.offered, address: typed)
+            let event = KeyChange(held: change.held, offered: change.offered, address: stored)
+            return event.stands(forAddress: typed) ? event : nil
         }
 
-        func needsSignIn(signedIn: Bool, tokenRefused: Bool, stored: String) -> Bool { !signedIn }
+        /// Whether accepting the key takes a sign-in with it. Not when the
+        /// key is of the service this device is signed in to and its token
+        /// counts: then the rounds go on. At another service, or over a
+        /// refused token, a key alone lets nothing travel.
+        func needsSignIn(signedIn: Bool, tokenRefused: Bool, stored: String) -> Bool {
+            guard signedIn, !tokenRefused, let asked = MaerSyncPaths.normalized(address),
+                  let held = MaerSyncPaths.normalized(stored) else { return true }
+            return ServiceKeyPin.account(for: asked) != ServiceKeyPin.account(for: held)
+        }
     }
 
     var body: some View {
@@ -108,12 +125,12 @@ struct MaerSyncSettingsView: View {
                 Text("Example: https://sync.example.com. Signing in trades the password for a token this device keeps in the keychain; the password itself is not kept.")
             }
 
-            CustomHeadersSection(address: serverURL, idPrefix: "maer-sync")
+            CustomHeadersSection(address: serverURL, saved: { AppStorageKeys.maerSyncURLValue }, idPrefix: "maer-sync")
 
             Section {
                 if signedIn {
                     Label {
-                        Text("Signed in as \(owner).")
+                        Text("Signed in as \(account).")
                     } icon: {
                         Image(systemName: "checkmark.circle")
                     }
@@ -135,6 +152,7 @@ struct MaerSyncSettingsView: View {
                 // teaches nobody where the switch lives.
                 switch MaerSyncStanding.standing(syncAcrossDevices: syncAcrossDevices,
                                                  signedIn: signedIn,
+                                                 accessUnread: accessUnread,
                                                  tokenRefused: tokenRefused,
                                                  serviceOlder: serviceOlder,
                                                  keyChangeOpen: keyChange != nil,
@@ -305,11 +323,6 @@ struct MaerSyncSettingsView: View {
             // page through the session's ring, not at the next own change.
             MaerSyncCarriers.session.onRefusalChange = { refreshFromSession() }
             heldKey = MaerSyncSignIn.heldKeyRead(forAddress: serverURL)
-            // The event can also come from a round in the background, on a
-            // device that is signed in: the session stops and keeps it here.
-            if let change = MaerSyncCarriers.session.keyChange {
-                keyChange = KeyChange(held: change.held, offered: change.offered, address: serverURL)
-            }
         }
         .onDisappear { MaerSyncCarriers.session.onRefusalChange = nil }
         // The held line and the key change belong to the address in the
@@ -391,7 +404,7 @@ struct MaerSyncSettingsView: View {
                 Text(change.offered).font(.system(.footnote, design: .monospaced))
             }
             if !change.needsSignIn(signedIn: signedIn, tokenRefused: tokenRefused, stored: AppStorageKeys.maerSyncURLValue) {
-                // Already signed in: accepting holds the key and lets the
+                // Already signed in there: accepting holds the key and lets the
                 // rounds run again at the next occasion; no secret needed.
                 Button {
                     // A key the keychain did not take is not held: the
@@ -581,9 +594,17 @@ struct MaerSyncSettingsView: View {
     }
 
     /// What the page reads off the session, read again after every change
-    /// this page makes: the last refusal, the refused token, the withdrawn
-    /// password and an older service.
+    /// this page makes and at every ring of a round in the background: the
+    /// account, the last refusal and everything that stops the rounds.
     private func refreshFromSession() {
+        account = AppStorageKeys.maerSyncOwnerValue
+        accessUnread = MaerSyncCarriers.session.accessUnknown
+        // Only an event that stands is taken: the page may show one of its
+        // own sign-in, which the session never heard of.
+        if let change = MaerSyncCarriers.session.keyChange,
+           let event = KeyChange.event(ofRound: change, stored: AppStorageKeys.maerSyncURLValue, typed: serverURL) {
+            keyChange = event
+        }
         refusal = MaerSyncCarriers.session.lastRefusal
         refusalWaits = MaerSyncCarriers.session.refusalWaitsForUpdate
         tokenRefused = MaerSyncCarriers.session.unauthorized

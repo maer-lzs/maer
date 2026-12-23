@@ -191,7 +191,9 @@ nonisolated enum AppStorageKeys {
 
     static var gpodderServerURLValue: String {
         get { store.string(forKey: gpodderServerURL) ?? "" }
-        set { store.set(newValue, forKey: gpodderServerURL) }
+        // Every request carries its own `Basic` header: a login written
+        // into the address is no use there and no address.
+        set { store.set(KnownServers.withoutSignIn(newValue), forKey: gpodderServerURL) }
     }
     static var gpodderUsernameValue: String {
         get { store.string(forKey: gpodderUsername) ?? "" }
@@ -207,11 +209,11 @@ nonisolated enum AppStorageKeys {
     static var gpodderStoredPassword: Secret? {
         KeychainStore.load(forKey: KeychainKey.gpodderPassword)
     }
-    /// Whether the keychain took it; deleting with "" stores nothing that
-    /// could fail. The same for every setter of a sign-in below.
+    /// Whether the keychain took it; with "" whether it is gone, which a
+    /// locked keychain refuses. The same for every setter of a sign-in below.
     @discardableResult
     static func setGpodderPassword(_ value: String) -> Bool {
-        if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.gpodderPassword); return true }
+        if value.isEmpty { return KeychainStore.delete(forKey: KeychainKey.gpodderPassword) }
         return KeychainStore.save(value, forKey: KeychainKey.gpodderPassword)
     }
 
@@ -277,11 +279,13 @@ nonisolated enum AppStorageKeys {
     }
     @discardableResult
     static func setSubsonicPassword(_ value: String) -> Bool {
-        if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.subsonicPassword); return true }
+        if value.isEmpty { return KeychainStore.delete(forKey: KeychainKey.subsonicPassword) }
         return KeychainStore.save(value, forKey: KeychainKey.subsonicPassword)
     }
     /// The step of the update moved a key out of the password field.
     static let subsonicKeyFieldMoved = "subsonicKeyFieldMoved"
+    /// The values kept per Subsonic server moved to the key with the port.
+    static let subsonicPortKeysMoved = "subsonicPortKeysMoved"
 
     // Jellyfin music server (Etappe 2). Mirrors the Subsonic key family.
     static let jellyfinServerURL = "jellyfinServerURL"
@@ -323,7 +327,7 @@ nonisolated enum AppStorageKeys {
     }
     @discardableResult
     static func setJellyfinPassword(_ value: String) -> Bool {
-        if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.jellyfinPassword); return true }
+        if value.isEmpty { return KeychainStore.delete(forKey: KeychainKey.jellyfinPassword) }
         return KeychainStore.save(value, forKey: KeychainKey.jellyfinPassword)
     }
     static var jellyfinStoredToken: Secret? {
@@ -331,7 +335,7 @@ nonisolated enum AppStorageKeys {
     }
     @discardableResult
     static func setJellyfinToken(_ value: String) -> Bool {
-        if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.jellyfinToken); return true }
+        if value.isEmpty { return KeychainStore.delete(forKey: KeychainKey.jellyfinToken) }
         return KeychainStore.save(value, forKey: KeychainKey.jellyfinToken)
     }
 
@@ -363,7 +367,7 @@ nonisolated enum AppStorageKeys {
     }
     @discardableResult
     static func setMaerSyncToken(_ value: String) -> Bool {
-        if value.isEmpty { KeychainStore.delete(forKey: KeychainKey.maerSyncToken); return true }
+        if value.isEmpty { return KeychainStore.delete(forKey: KeychainKey.maerSyncToken) }
         return KeychainStore.save(value, forKey: KeychainKey.maerSyncToken)
     }
 
@@ -1005,8 +1009,8 @@ nonisolated enum AppStorageKeys {
     /// Set while the question who signed in has no answer yet
     /// (`AuthViewModel.learnUser`).
     static let absUserUnanswered = "absUserUnanswered"
-    /// How often another account signed in at the same Audiobookshelf
-    /// server, by its name (`ABSServerScope.identity`).
+    /// How often a sign-in at an Audiobookshelf server may have brought
+    /// another account, by its name (`absAccountChanges(at:)`).
     static let absAccountChanges = "absAccountChanges"
     static let absLastFullLoadServer = "absLastFullLoadServer"
     static let absServerSwitchedAt = "absServerSwitchedAt"
@@ -1063,6 +1067,24 @@ nonisolated enum AppStorageKeys {
         if before != server { set(nowMs, for: absServerSwitchedAt) }
         if let before, before != server { set(true, for: absMoreThanOneServer) }
         set(server, for: absSignedInServer)
+    }
+
+    /// How often a sign-in at `server` may have brought another account: one
+    /// that is not known to be the same person's, and every arrival from
+    /// another server, since nobody can tell who was there before. What a
+    /// person left under an earlier count goes out only once they are known
+    /// again (`LeftAccounts`). One count for http and https of a server.
+    static func absAccountChanges(at server: String, in defaults: UserDefaults = AppStorageKeys.store) -> Int {
+        guard !server.isEmpty else { return 0 }
+        let changes = defaults.dictionary(forKey: absAccountChanges) as? [String: Int] ?? [:]
+        return changes.filter { !ServerAddressSwitch.isSwitch(from: $0.key, to: server) }.values.max() ?? 0
+    }
+
+    static func noteABSAccountChange(at server: String) {
+        var changes = dictionary(absAccountChanges) as? [String: Int] ?? [:]
+        changes[ABSServerScope.identity(of: server)] = absAccountChanges(at: server) + 1
+        CorruptStore.setAsideUnlessTable(of: Int.self, defaultsKey: absAccountChanges, defaults: store, label: "ABS account changes")
+        set(changes, for: absAccountChanges)
     }
 
     /// Rewrites the remembered servers in their one name
@@ -1180,6 +1202,8 @@ nonisolated enum AppStorageKeys {
     /// episode has its own saved rate).
     static func podcastShowRate(_ showId: String) -> String { "podcastShowRate.\(showId)" }
 
+    /// The speed the show of an episode was given; nil for a show without
+    /// its own and for a title that is no episode.
     static func podcastShowRateValue(forItemId id: String, in defaults: UserDefaults = store) -> Float? {
         PodcastIdentity.showId(ofEpisode: id)
             .flatMap { defaults.object(forKey: podcastShowRate($0)) as? NSNumber }?.floatValue
@@ -1275,9 +1299,10 @@ nonisolated enum AppStorageKeys {
         UserChoiceCloudSync.shared.noteScalar(key: key, value: value)
     }
 
-    /// Derive the show id from a podcast episode id (`rss:<key>:<guid>` →
+    /// The key the statistics fold an episode's show under (`rss:<key>:<guid>` →
     /// `rss:<key>`, `abspod:<item>:<ep>` → `abspod:<item>`). Feed key/item id
-    /// contain no `:`, so the first two segments are the show id.
+    /// contain no `:`, so the first two segments name the show. A show's own
+    /// settings are stored under its own id, `PodcastIdentity.showId(ofEpisode:)`.
     static func podcastShowId(forEpisodeId id: String) -> String? {
         guard ItemNamespace.isPodcastEpisode(id) else { return nil }
         let parts = id.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)

@@ -29,10 +29,16 @@ nonisolated enum FailedLoad {
         return held.map { failedIndex < $0 } ?? true
     }
 
-    /// Whether the queue ran past a file that failed without having played.
+    /// Whether the queue ran past a file that failed without having played:
+    /// the word of the failure is taken on the main actor, and by then the
+    /// queue may play the file behind it already. Playback goes back to the
+    /// file and holds there, or a whole file is left out without a sign. A
+    /// file that was heard and fails afterwards moves nothing, nor does a
+    /// word from a queue already replaced, as after a jump over the file. A
+    /// song is no chapter: music plays on.
     static func passedUnheard(failedIndex: Int, currentIndex: Int, inCurrentQueue: Bool,
                               heard: Bool, isMusic: Bool) -> Bool {
-        false
+        inCurrentQueue && failedIndex < currentIndex && !heard && !isMusic
     }
 
     /// Whether the item that now ends the cut queue has already reached its

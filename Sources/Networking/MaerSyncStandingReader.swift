@@ -22,6 +22,7 @@ enum MaerSyncStandingReader {
         let standing = MaerSyncStanding.standing(
             syncAcrossDevices: AppStorageKeys.syncAcrossDevicesEnabled,
             signedIn: access != nil,
+            accessUnread: session.accessUnknown,
             tokenRefused: session.unauthorized,
             serviceOlder: session.serviceOlder,
             keyChangeOpen: session.keyChange != nil,

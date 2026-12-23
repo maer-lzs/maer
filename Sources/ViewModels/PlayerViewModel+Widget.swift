@@ -57,7 +57,11 @@ extension PlayerViewModel {
             Task { @MainActor [weak self] in
                 var image: UIImage?
                 if let coverURL { image = await Artwork.thumbnail(for: coverURL) }
-                guard let self, Self.coverStillWanted(loaded: self.item?.id, requested: itemId) else { return }
+                guard let self else { return }
+                // A model that stopped no longer says what the widget shows:
+                // the saved snapshot does, its own title or the next one.
+                let shown = self.isStopped ? WidgetSnapshot.load()?.itemId : self.item?.id
+                guard Self.coverStillWanted(loaded: shown, requested: itemId) else { return }
                 let written = Self.writeSharedCover(image?.pngData())
                 Self.noteSharedCover(itemId: itemId, image: written ? image : nil)
                 WidgetCenter.shared.reloadTimelines(ofKind: "ContinueListeningWidget")

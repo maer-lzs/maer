@@ -86,6 +86,7 @@ nonisolated enum PocketCastsClient {
         var lookupBudget = lookupCap
         var lookupAsked = 0
         var lookupAnswered = 0
+        var withoutStates = 0
         for (index, podcast) in podcasts.enumerated() {
             progress(index + 1, podcasts.count)
             guard feeds[podcast.uuid] != nil else { continue }
@@ -100,6 +101,7 @@ nonisolated enum PocketCastsClient {
             } catch {
                 if error.isCancellation { throw error }
                 Logger.rss.notice("FOREIGN states not read show=\(PodcastIdentity.stableHash(podcast.uuid), privacy: .public) reason=\(FailureReason.of(error), privacy: .public)")
+                withoutStates += 1
                 continue
             }
             guard let rows = PocketCastsAPI.episodeStates(from: stateData) else { throw PocketCastsError.changedAt("episodes") }
@@ -160,6 +162,7 @@ nonisolated enum PocketCastsClient {
                                              episodes: episodes, lookedUp: lookedUp)
         library.lookupAsked = lookupAsked
         library.lookupAnswered = lookupAnswered
+        library.showsWithoutStates = withoutStates
         Logger.rss.notice("POCKETCASTS read: podcasts=\(podcasts.count) feeds=\(feeds.count) states=\(library.states.count)")
         return library
     }
@@ -225,7 +228,7 @@ nonisolated enum PocketCastsClient {
                                                     token: nil),
                                             redirects: .followingNone(), sending: sending)
         } catch {
-            throw PocketCastsError.unreachable
+            throw unreachable(error, host: apiHost)
         }
         if (300...399).contains(status) {
             Logger.rss.error("POCKETCASTS login redirect \(status), not followed")
@@ -270,9 +273,16 @@ nonisolated enum PocketCastsClient {
         do {
             return try await send(request, redirects: readRedirects, sending: sending)
         } catch {
-            Logger.rss.error("POCKETCASTS unreachable: \(request.url?.host ?? "?", privacy: .public)")
-            throw PocketCastsError.unreachable
+            throw unreachable(error, host: request.url?.host ?? "?")
         }
+    }
+
+    /// What a request without an answer throws: the person's cancel as it
+    /// is, everything else as the host that was not reached.
+    private static func unreachable(_ error: Error, host: String) -> Error {
+        if error.isCancellation { return error }
+        Logger.rss.error("POCKETCASTS unreachable: \(host, privacy: .public) reason=\(FailureReason.of(error), privacy: .public)")
+        return PocketCastsError.unreachable
     }
 
     /// The last response with its status; a URL-level failure throws.

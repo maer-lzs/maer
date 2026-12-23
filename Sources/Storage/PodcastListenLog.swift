@@ -13,8 +13,7 @@ import OSLog
 /// UserDefaults-only state. PERSON level: the log stores
 /// person facts. Local transitions AND reconciled iCloud/gpodder positions
 /// feed it (noteReconciled); the log FILE itself is not synced (localPosition
-/// already is; each device derives the same facts. Endgame candidate: sync
-/// the log itself, see report). Own file (thousands of entries possible).
+/// already is; each device derives the same facts). Own file (thousands of entries possible).
 @MainActor
 final class PodcastListenLog {
     /// Enrolled where it is built, so a change of account reaches the log

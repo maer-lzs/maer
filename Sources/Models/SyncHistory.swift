@@ -139,7 +139,9 @@ nonisolated enum SyncHistory {
         part.contains("://") ? PodcastIdentity.shownFeedAddress(part) : part
     }
 
-    /// Build an entry; `id`/`startedAt` injectable for tests.
+    /// Build an entry; `id`/`startedAt` injectable for tests. The lines of
+    /// the removed feeds are masked here, for every caller: a show without a
+    /// title is named by its address, and that can carry its access.
     static func entry(
         service: SyncHistoryEntry.Service,
         direction: SyncHistoryEntry.Direction,
@@ -158,7 +160,7 @@ nonisolated enum SyncHistory {
             duration: max(0, duration), service: service, direction: direction,
             counters: counters.filter { $0.value != 0 },
             error: error, guardNote: guardNote,
-            removedFeeds: (removedFeeds?.isEmpty ?? true) ? nil : removedFeeds,
+            removedFeeds: (removedFeeds?.isEmpty ?? true) ? nil : removedFeeds?.map(redactedFeedLine),
             source: source)
     }
 

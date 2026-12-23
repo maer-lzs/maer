@@ -178,8 +178,10 @@ nonisolated final class SoundTapState: Sendable {
     }
 
     private static func takeFree(_ book: inout Book, now: UInt64) -> [UnsafeMutableRawPointer] {
+        // Every caller reads its clock before it waits for the lock, so
+        // `now` can lie before the moment of a chain retired meanwhile.
         func free(_ entry: Retired) -> Bool {
-            now - entry.at > retireAfterNanos && !entry.slot.isUsing(entry.chain)
+            now > entry.at && now - entry.at > retireAfterNanos && !entry.slot.isUsing(entry.chain)
         }
         let freed = book.retired.filter(free).map(\.chain)
         book.retired.removeAll(where: free)

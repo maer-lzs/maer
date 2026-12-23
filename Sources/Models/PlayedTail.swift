@@ -37,7 +37,7 @@ nonisolated enum PlayedTail {
     /// The level a title reads its own value from: a podcast episode reads
     /// its show's, anything else (a book, a catalogue work) its own id.
     static func ownerId(forItemId id: String) -> String {
-        AppStorageKeys.podcastShowId(forEpisodeId: id) ?? id
+        PodcastIdentity.showId(ofEpisode: id) ?? id
     }
 
     static func seconds(forItemId id: String, defaults: UserDefaults = AppStorageKeys.store) -> Double {

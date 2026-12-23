@@ -68,7 +68,7 @@ nonisolated enum JellyfinQuickConnect {
 
     /// The flow behind a shown code: look, wait while it waits, finish once
     /// it is approved (`finish` answers nil when the account is kept). A
-    /// cancel, during a wait or before a look, ends it without a sentence.
+    /// cancel, at any point of it, ends it without a sentence.
     @MainActor
     static func run(look: @MainActor () async -> Answer,
                     finish: @MainActor () async -> String?,
@@ -78,11 +78,13 @@ nonisolated enum JellyfinQuickConnect {
             case .waiting:
                 do { try await wait() } catch { return .cancelled }
             case .approved:
-                if let failure = await finish() { return .failed(failure) }
+                if let failure = await finish() { return Task.isCancelled ? .cancelled : .failed(failure) }
                 return .signedIn
             case .gone:
                 return .gone
             case .failed(let status):
+                // A look the cancel tore off reads as a server that did not answer.
+                if Task.isCancelled { return .cancelled }
                 // Through the one place, so the status stands behind the sentence.
                 return .failed(ErrorSentence.of(JellyfinClient.failure(forStatus: status)))
             }

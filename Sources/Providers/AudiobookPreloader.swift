@@ -72,13 +72,13 @@ enum AudiobookPreloader {
                     // to the space: it is left out and said so.
                     let sizes = (detail.media.tracks ?? []).map { $0.metadata?.size }
                     guard !sizes.isEmpty, !sizes.contains(where: { $0 == nil }) else {
-                        Logger.library.notice("PRELOAD book=\(id, privacy: .public) left out: no file sizes")
+                        Logger.library.notice("PRELOAD book=\(LogId.of(id), privacy: .public) left out: no file sizes")
                         continue
                     }
                     details[id] = detail
                     wanted.append(book(id: id, bytes: sizes.compactMap { $0 }.reduce(0, +), duration: detail.media.duration))
                 } catch {
-                    Logger.library.error("PRELOAD book=\(id, privacy: .public) detail failed: \(FailureReason.of(error), privacy: .public)")
+                    Logger.library.error("PRELOAD book=\(LogId.of(id), privacy: .public) detail failed: \(FailureReason.of(error), privacy: .public)")
                 }
             }
         }

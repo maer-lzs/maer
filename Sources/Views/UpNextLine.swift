@@ -18,11 +18,13 @@ final class UpNextLine: ObservableObject {
     private var changes: AnyCancellable?
 
     init(orders: PlayQueue = .shared, context: PlaybackContext = .shared, progress: PodcastProgressStore = .shared) {
+        // Each says so before it changes, so the line reads a turn later.
         changes = Publishers.MergeMany([
             orders.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             context.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
             progress.objectWillChange.map { _ in () }.eraseToAnyPublisher(),
         ])
+        .receive(on: RunLoop.main)
         .sink { [weak self] _ in self?.read() }
     }
 

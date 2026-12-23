@@ -251,6 +251,7 @@ nonisolated enum UserChoiceCatalog {
         "subsonicServerURL": .machine,
         "subsonicUsername": .machine,
         "subsonicKeyFieldMoved": .machine,
+        "subsonicPortKeysMoved": .machine,
         "jellyfinServerURL": .machine,
         "jellyfinUsername": .machine,
         "pinchflatServerURL": .machine,
@@ -403,6 +404,9 @@ nonisolated enum UserChoiceCatalog {
         "localPosition.": .machine,
         "flushedPosition.": .machine,
         "jumpRing.": .machine,
+        // The last bytes of a sync document this device could not read, set
+        // aside here.
+        "maerSyncDocument.": .machine,
         // A typed address and user not signed in yet (SourceDraft), like the
         // stored address and user of a source: stays on this device.
         "sourceDraft.": .machine,
@@ -497,6 +501,16 @@ nonisolated enum UserChoiceCatalog {
     /// `knownServer.<service>|<url>` ⇒ the date it last worked.
     static let knownServerPrefix = "knownServer."
 
+    /// Whether a key names a known server by an address with a login in it
+    /// (`name:password@host`), as earlier builds wrote it. The key itself is
+    /// the secret, so its tombstone would keep it: such a key never travels,
+    /// as a value or as a removal, and leaves the document whole. Pure.
+    static func carriesLogin(cloudKey key: String) -> Bool {
+        guard key.hasPrefix(knownServerPrefix), let bar = key.firstIndex(of: "|") else { return false }
+        let address = String(key[key.index(after: bar)...])
+        return KnownServers.withoutSignIn(address) != address
+    }
+
     /// The harness seeds a library into a simulator: stations, albums,
     /// shows. Such an entry once reached a real account, and a seeded
     /// station stood among a person's own ones.
@@ -545,6 +559,7 @@ nonisolated enum UserChoiceCatalog {
     /// catalogue: a list kept by hand beside it missed `radioVariant.`, and
     /// a chosen variant stopped travelling. Pure.
     static func travels(cloudKey key: String) -> Bool {
+        if carriesLogin(cloudKey: key) { return false }
         if travelingScalars.contains(key) { return true }
         if travelingPrefixes.contains(where: { key.hasPrefix($0) }) { return true }
         return familyPrefixes.contains { key.hasPrefix($0) }
@@ -788,20 +803,24 @@ nonisolated enum UserChoiceMerge {
     /// Merged recent-searches list: live elements sorted by event time (newest
     /// first), pre-family ties (t = 0) keep their local order, capped. Cap
     /// eviction is NOT a tombstone. An evicted term simply falls off the end
-    /// here; only explicit remove/clear travels as a tombstone.
+    /// here; only explicit remove/clear travels as a tombstone. One term in
+    /// two spellings is one search, as recording it keeps it: the newest
+    /// statement about it decides, a removal of either spelling included.
     static func mergedSearches(elements: [(term: String, entry: UserChoiceEntry)],
                                localOrder: [String], cap: Int) -> [String] {
         let localIndex = Dictionary(uniqueKeysWithValues:
             localOrder.enumerated().map { ($1, $0) })
+        var said: Set<String> = []
         return elements
-            .filter { $0.entry.value != nil }
             .sorted { a, b in
                 if a.entry.t != b.entry.t { return a.entry.t > b.entry.t }
+                if (a.entry.value == nil) != (b.entry.value == nil) { return b.entry.value == nil }
                 let ia = localIndex[a.term] ?? Int.max
                 let ib = localIndex[b.term] ?? Int.max
                 if ia != ib { return ia < ib }
                 return a.term < b.term
             }
+            .filter { said.insert($0.term.lowercased()).inserted && $0.entry.value != nil }
             .map(\.term)
             .prefix(cap).map { $0 }
     }

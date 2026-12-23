@@ -169,9 +169,12 @@ struct RadioArtwork: View {
     }
 
     /// The probe keeps what the gate rejects: `face` passed the gate, `small`
-    /// decoded but is below it. Badge material, never a tile face.
+    /// decoded but is below it. Badge material, never a tile face. The
+    /// catalog names Wikimedia addresses as icons too, so the switch of that
+    /// service is asked here as well (`RadioLogoService.mayLoad`).
     static func faviconProbe(for url: URL?, stationID: String,
                              targetSide: CGFloat? = nil) async -> (face: UIImage?, small: UIImage?) {
+        let url = url.flatMap { RadioLogoService.mayLoad($0) ? $0 : nil }
         if let url, let loaded = await Artwork.loaded(for: url) {
             let image = loaded.image
             // The gate judges the picture that ARRIVED, not the thumbnail we
@@ -183,10 +186,10 @@ struct RadioArtwork: View {
                                            targetSide: targetSide) {
                 return (image, nil)
             }
-            Logger.library.notice("RADIO favicon rejected (\(width)×\(height)): \(stationID, privacy: .public)")
+            Logger.library.notice("RADIO favicon rejected (\(width)×\(height)): \(LogId.of(stationID), privacy: .public)")
             return (nil, image)
         } else if url != nil {
-            Logger.library.notice("RADIO favicon could not be fetched: \(stationID, privacy: .public)")
+            Logger.library.notice("RADIO favicon could not be fetched: \(LogId.of(stationID), privacy: .public)")
             // The same verdict the chain's picture gets: a stored address
             // that does not serve is re-decided after two failures, and
             // the chain runs again. Only with network up; offline says
@@ -226,7 +229,7 @@ struct RadioArtwork: View {
             // Kept as diagnosis: a line here means a tile gave up before it
             // started, and it never retries. Its task is keyed on the
             // station id, which does not change.
-            Logger.library.notice("RADIO chain skipped — no name and station unknown to the provider: \(stationID, privacy: .public)")
+            Logger.library.notice("RADIO chain skipped — no name and station unknown to the provider: \(LogId.of(stationID), privacy: .public)")
             return nil
         }
         guard let logoURL = await RadioLogoService.shared.logoURL(
@@ -248,7 +251,7 @@ struct RadioArtwork: View {
         // measured against the touch-icon floor. Four of the audit set's
         // misses were 57 px brand icons rejected by the favicon gate.
         guard RadioFaviconGate.acceptableTouchIcon(pixelWidth: w, pixelHeight: h) else {
-            Logger.library.notice("RADIO chain logo rejected (\(w)×\(h)): \(stationID, privacy: .public)")
+            Logger.library.notice("RADIO chain logo rejected (\(w)×\(h)): \(LogId.of(stationID), privacy: .public)")
             // A yes from yesterday holds only for yesterday's gates.
             // An undersized STORED choice is discarded deterministically, so
             // the chain re-decides with today's gates and today's parser

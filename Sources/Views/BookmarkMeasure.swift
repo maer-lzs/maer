@@ -170,7 +170,7 @@ enum BookmarkMeasure {
             stopPlayback()
             defaults.removeObject(forKey: Self.bookmarkKey)
             defaults.removeObject(forKey: Self.placeKey)
-            log("E1MESS geloescht")
+            log("E1MESS deleted")
         }
 
         private func log(_ line: String) {
@@ -224,12 +224,12 @@ enum BookmarkMeasure {
                 Section {
                     Picker(selection: $place) {
                         ForEach(E1MeasureLine.Place.allCases, id: \.self) { Text(verbatim: $0.rawValue).tag($0) }
-                    } label: { Text(verbatim: "Ort") }
-                    Button { choosing = true } label: { Text(verbatim: "Ordner waehlen") }
-                    Button { store.resolve() } label: { Text(verbatim: "Aufloesen") }
+                    } label: { Text(verbatim: "Place") }
+                    Button { choosing = true } label: { Text(verbatim: "Choose folder") }
+                    Button { store.resolve() } label: { Text(verbatim: "Resolve") }
                         .disabled(!store.hasBookmark)
                 } footer: {
-                    Text(verbatim: "Der Ort ist deine Angabe; die Logzeile traegt nie einen Pfad.")
+                    Text(verbatim: "The place is what you say it is; the log line never carries a path.")
                 }
                 Section {
                     Button {
@@ -239,12 +239,12 @@ enum BookmarkMeasure {
                         } else {
                             playing = store.startPlayback()
                         }
-                    } label: { Text(verbatim: playing ? "Wiedergabe-Probe beenden" : "Wiedergabe-Probe") }
+                    } label: { Text(verbatim: playing ? "End the playback probe" : "Playback probe") }
                         .disabled(!store.hasBookmark)
                     Button(role: .destructive) {
                         store.clear()
                         playing = false
-                    } label: { Text(verbatim: "Messung loeschen") }
+                    } label: { Text(verbatim: "Delete the measurement") }
                 }
                 if let line = store.lastLine {
                     Section { Text(verbatim: line).font(.caption.monospaced()) }

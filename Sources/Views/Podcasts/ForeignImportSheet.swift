@@ -353,6 +353,13 @@ struct ForeignImportSheet: View {
                     .accessibilityIdentifier("foreign-import-server-unread")
             }
         }
+        // Another account signed in while it ran: said first as well.
+        if r.accountChanged {
+            Section {
+                Text(verbatim: PodcastSubscriptions.accountChangedSentence)
+                    .accessibilityIdentifier("foreign-import-account-changed")
+            }
+        }
         // The system ended the time while the app was in the background:
         // said first, with where, and that starting again continues.
         if let stoppedAt = r.stoppedAt {

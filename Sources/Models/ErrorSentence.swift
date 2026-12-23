@@ -118,9 +118,11 @@ nonisolated enum ErrorSentence {
         let ns = error as NSError
         if ns.domain == NSURLErrorDomain {
             if ns.code == NSURLErrorCancelled { return String(localized: "The action was cancelled.") }
-            if NetworkReach.isOffline(ns) {
+            if NetworkReach.withoutNetwork.contains(ns.code) {
                 return String(localized: "No internet connection. Please check your network and try again.")
             }
+            // The device has a network and this one host does not answer.
+            if NetworkReach.isOffline(ns) { return String(localized: "Cannot reach the server.") }
             // A source that finds no playable file in a title says so with
             // this code, built without a sentence of its own.
             if ns.code == NSURLErrorResourceUnavailable {
@@ -150,6 +152,12 @@ nonisolated enum NetworkReach {
         NSURLErrorDNSLookupFailed,
         NSURLErrorDataNotAllowed,
         NSURLErrorInternationalRoamingOff,
+    ]
+
+    /// Those of them that say the device itself has no network. The others
+    /// also come from a server that is switched off or a wrong address.
+    static let withoutNetwork: Set<Int> = [
+        NSURLErrorNotConnectedToInternet, NSURLErrorDataNotAllowed, NSURLErrorInternationalRoamingOff,
     ]
 
     static func isOffline(_ error: NSError) -> Bool {

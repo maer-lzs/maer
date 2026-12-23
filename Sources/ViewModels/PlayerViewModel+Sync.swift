@@ -10,8 +10,9 @@ import MediaPlayer
 import UIKit
 import OSLog
 
-/// Sync-Politik: periodischer Sync, Reentrancy-Guard, Konflikt-Erkennung,
-/// Device reconcile, offline-queue integration and played state.
+/// The player's sync: the periodic write, the guard against a second round,
+/// the question about a lower place, the reconcile with the server, the
+/// offline queue and the played state.
 extension PlayerViewModel {
 
     /// A silent, loaded player follows a stand of its title that another
@@ -121,6 +122,9 @@ extension PlayerViewModel {
             syncFollowUpRestoredAt = nil
             let beganPending = pauseRecordPending
             let wrote = await performSync(runOrigin, restoredAt: runRestoredAt)
+            if wrote, let item {
+                serverSave.standWritten(itemId: item.id, duration: duration)
+            }
             if AccountSwitchHold.clearsPauseMark(roundBeganPending: beganPending, roundWrote: wrote) {
                 coversPause = true
             }
@@ -146,8 +150,8 @@ extension PlayerViewModel {
                   owesStand: isPlaying || pauseRecordPending,
                   // No stand from estimated durations: the place counts
                   // seconds over every track before it.
-                  durationsEstimated: !StandWrite.allowed(itemId: item.id, provider: provider),
-                  accountReplaced: accountReplaced)
+                  durationsEstimated: !StandWrite.allowed(itemId: item.id, provider: provider) || durationsEstimated,
+                  accountReplaced: isOfAnotherAccount)
     }
 
     /// Carries out the plan of `SyncRules.plan`, and decides nothing of its
@@ -179,7 +183,7 @@ extension PlayerViewModel {
             // hold, and a line every half minute would bury the others.
             return false
         case .queueOnly:
-            await queueUntilAnswered(origin, item.id, in: queue)
+            await queueUntilAnswered(origin, item.id, restoredAt: restoredAt, in: queue)
             return true
         case .noOwnStand:
             noteHeld(origin, item.id, because: "this device owes no stand")
@@ -199,9 +203,13 @@ extension PlayerViewModel {
             break
         }
 
-        // Read once, before the write: the position can move while it is
-        // on the way.
+        // Read once, before the write: the position moves on while it is on
+        // the way, and only what was handed over is what the server took.
         let reportsFinishedNow = self.reportsFinishedNow
+        let written = SyncRules.DeviceStand(position: currentTime, atMs: restoredAt ?? ownStampMs(item.id))
+        // The leave to write a lower stand is this write's. A jump made
+        // while it is on the way gives the next one its own.
+        suppressConflictForNextSync = false
         // One line per deliberate write, never per tick: a position on the
         // device can be traced back to the occasion that wrote it.
         if plan.logWrite {
@@ -213,12 +221,12 @@ extension PlayerViewModel {
         do {
             try await provider.updateProgress(
                 itemId: item.id,
-                currentTime: currentTime,
+                currentTime: written.position,
                 duration: duration,
                 isFinished: reportsFinishedNow
             )
-            lastSyncedTime = currentTime
-            suppressConflictForNextSync = false
+            lastSyncedTime = written.position
+            lastLandedTime = written.position
             // A real ABS progress write happened. Keep the "last
             // checked" stamp current (throttled to disk in the store). Only for
             // progress-sync sources (books); Subsonic scrobbles, radio no-ops.
@@ -248,8 +256,7 @@ extension PlayerViewModel {
             // flush. The flush of a restored stand writes at that stand's
             // moment, every other write at the moment now.
             if plan.retiresQueued(queuedAtMs: queuedBefore?.queuedAt, queuedTime: queuedBefore?.currentTime,
-                                  writtenTime: currentTime,
-                                  writtenAtMs: restoredAt ?? Date().timeIntervalSince1970 * 1000) {
+                                  writtenTime: written.position, writtenAtMs: written.atMs) {
                 await queue.remove(itemId: item.id, ifStill: queuedBefore)
             } else {
                 Logger.player.notice("SYNC kept a newer queued stand origin=\(origin.rawValue, privacy: .public) item=\(item.id, privacy: .private(mask: .hash))")
@@ -259,7 +266,7 @@ extension PlayerViewModel {
             // rows rebuild on the next listening event, never per tick).
             if plan.noteLibrary {
                 AppSession.shared.libraryViewModel.noteLocalProgress(
-                    itemId: item.id, currentTime: currentTime, duration: duration, isFinished: reportsFinishedNow)
+                    itemId: item.id, currentTime: written.position, duration: duration, isFinished: reportsFinishedNow)
             }
             // Podcasts (rss:/abspod:) keep `localPosition` as the iCloud
             // sync basis. Including ABS podcasts, so iCloud reconciles them
@@ -277,18 +284,15 @@ extension PlayerViewModel {
                 // Under the account it was played in: a switch during the
                 // round's waits leaves the new account's stock alone.
                 ListeningStore.noteFlushed(
-                    item.id, position: currentTime,
-                    atMs: ownStampMs(item.id), epoch: standEpoch)
-                ListeningStore.clearBackup(item.id, epoch: standEpoch)
+                    item.id, position: written.position,
+                    atMs: written.atMs, epoch: standEpoch)
+                clearBackup(of: item.id, writtenAtMs: written.atMs)
             case .recordEpisode:
-                // This branch is gated on an EVENT since load. The
-                // restore flush used to run through here and re-stamped the
-                // RESTORED position with a fresh timestamp, locally and to
-                // gpodder. The reviver that beat the user's finished mark
-                // twice. Restoring is loading, not listening: a merely-loaded
-                // episode writes nothing. (restart and deliberate seeks set
-                // the flag before they arrive here, so both still write.
-                // Their flush is the user acting.)
+                // Only after an EVENT since the load. Restoring is loading,
+                // not listening: a merely loaded episode writes nothing, or
+                // its old position would take a fresh stamp and beat a newer
+                // finished mark, here and at gpodder. A restart and a
+                // deliberate jump set the flag before they arrive here.
                 //
                 // The duration travels along as the third value: at the
                 // natural end `currentTime == duration`, and without that
@@ -296,17 +300,19 @@ extension PlayerViewModel {
                 // finished episode as started again. `advancing`, not
                 // `entry`. With an unknown duration this must not drop a
                 // reference point that is already there.
-                let recordedAtMs = ownStampMs(item.id)
-                ListeningStore.record(item.id, position: currentTime,
+                // A stand kept while the write was on its way is the later
+                // one and stays.
+                let kept = laterStand(of: item.id, than: written)
+                ListeningStore.record(item.id, position: kept.position,
                                       duration: duration,
-                                      atMs: recordedAtMs, epoch: standEpoch)
-                ownStandMs = recordedAtMs
+                                      atMs: kept.atMs, epoch: standEpoch)
+                ownStandMs = max(ownStandMs ?? 0, written.atMs)
                 // gpodder: push the podcast position too (periodically + on
                 // pause/stop/seek). No-op without config; abspod: is mapped
                 // via the feed-guid bridge.
                 if plan.gpodder {
                     GPodderSync.shared.notePlayback(itemId: item.id,
-                                                    position: currentTime, duration: duration)
+                                                    position: written.position, duration: duration)
                 }
                 // The pot: a deliberate sync (pause, stop, seek) sends at
                 // once, the timer tick only within the cadence.
@@ -326,13 +332,16 @@ extension PlayerViewModel {
             // SyncQueue) and reconciled against the server there. Only the
             // message and the status differ between the two causes. Only the
             // stand of an account that was replaced waits nowhere: the round
-            // took nothing.
+            // took nothing. What waits is the place of now, not the one the
+            // failed write carried.
+            let waiting = standOfNow(after: written, restoredAt: restoredAt)
             guard await queue.enqueue(
                 itemId: item.id,
-                currentTime: currentTime,
+                currentTime: waiting.position,
                 duration: duration,
                 isFinished: reportsFinishedNow,
-                after: error
+                after: error,
+                atMs: waiting.atMs
             ) else { return false }
             if NetworkStatus.isOfflineError(error) {
                 // Expected, not a real error: no network right now, e.g. while
@@ -351,11 +360,31 @@ extension PlayerViewModel {
             // like a successful write for the conflict bookkeeping. Otherwise a
             // user-confirmed rewind that failed to send would re-trigger the
             // conflict dialog on every following tick (lastSyncedTime still on
-            // the old higher value), and the suppress flag would stay stuck.
-            lastSyncedTime = currentTime
-            suppressConflictForNextSync = false
+            // the old higher value).
+            lastSyncedTime = waiting.position
         }
         return true
+    }
+
+    /// The stand that waits after a write failed: the place of now at the
+    /// moment now, or the restored stand at its own while nothing moved.
+    private func standOfNow(after written: SyncRules.DeviceStand, restoredAt: Double?) -> SyncRules.DeviceStand {
+        if restoredAt != nil, currentTime == written.position { return written }
+        return SyncRules.DeviceStand(position: currentTime, atMs: ownStampMs(item?.id))
+    }
+
+    /// The crash backup goes once the server took its stand. One the clock
+    /// or a pause kept while the write was on its way is newer and stays.
+    private func clearBackup(of itemId: String, writtenAtMs: Double) {
+        if let kept = SyncRules.DeviceStand(ListeningStore.backup(itemId)), kept.atMs > writtenAtMs { return }
+        ListeningStore.clearBackup(itemId, epoch: standEpoch)
+    }
+
+    /// The stand the device keeps after a write landed: the written one, or
+    /// a later one that lies there already.
+    private func laterStand(of itemId: String, than written: SyncRules.DeviceStand) -> SyncRules.DeviceStand {
+        guard let kept = SyncRules.DeviceStand(ListeningStore.backup(itemId)), kept.atMs > written.atMs else { return written }
+        return kept
     }
 
     /// Connection lost while playing: set the visible sync status to "offline"
@@ -417,8 +446,6 @@ extension PlayerViewModel {
         await syncProgress(.confirmLockscreenJump)
     }
 
-    /// User cancelled: jump back to the state before the jump series began.
-    /// Probably pocket contact, not intended.
     /// The status a reconcile leaves: synced only when nothing of the title
     /// waits in the queue. A waiting stand the flush could not send stays
     /// queued, and the player said it was saved.
@@ -426,6 +453,8 @@ extension PlayerViewModel {
         stillQueued ? .queued : .synced
     }
 
+    /// User cancelled: jump back to the state before the jump series began.
+    /// Probably pocket contact, not intended.
     func cancelLockscreenJump() {
         guard let jump = suspiciousLockscreenJump else { return }
         suspiciousLockscreenJump = nil
@@ -483,18 +512,24 @@ extension PlayerViewModel {
         return await underTheMarkGuard {
             // With estimated durations the mark reads the real ones first.
             guard await realDurationsForAMark(item.id) else { return (ErrorSentence.of(GutenbergUnavailable()), false) }
+            // The wait before may have outlived the account of the title.
+            guard !isOfAnotherAccount else {
+                Logger.player.notice("MARK not written at the door, the account of the title was replaced item=\(item.id, privacy: .private(mask: .hash))")
+                return (ErrorSentence.of(SignInLeft()), false)
+            }
             let target = !isFinished
-            let progress = BookProgress(fraction: duration > 0 ? min(currentTime / duration, 1) : 0,
+            let place = currentTime
+            let progress = BookProgress(fraction: duration > 0 ? min(place / duration, 1) : 0,
                                         isFinished: isFinished,
                                         lastUpdate: Date().timeIntervalSince1970 * 1000,
-                                        currentTime: currentTime)
+                                        currentTime: place)
             let outcome = await BookFinishMark.apply(LibraryEntry(item: entryItem, progress: progress), target: target,
                                                      progress: progress, provider: provider,
                                                      coordinator: coordinator, libraryViewModel: libraryViewModel)
             // Every refusal carries its sentence, as on the detail page.
             if let reason = outcome.reason { return (reason, false) }
             isFinished = target
-            lastSyncedTime = target ? duration : currentTime
+            lastSyncedTime = target ? duration : place
             return (nil, target)
         }
     }
@@ -509,6 +544,11 @@ extension PlayerViewModel {
     private func toggleFinishedMark(of item: LibraryItemDetail) async -> Bool {
         // With estimated durations the mark reads the real ones first.
         guard await realDurationsForAMark(item.id) else { return false }
+        // The wait before may have outlived the account of the title.
+        guard !isOfAnotherAccount else {
+            Logger.player.notice("MARK not written, the account of the title was replaced item=\(item.id, privacy: .private(mask: .hash))")
+            return false
+        }
         let target = !isFinished
         // Marking as finished sets the progress explicitly to the book end;
         // undoing keeps the current state and only flips the flag.
@@ -571,10 +611,19 @@ extension PlayerViewModel {
             // Align the local state: jump to the book end and update the sync
             // state. Otherwise the periodic sync would immediately write the old
             // state with isFinished=false again.
-            await seek(to: duration, userInitiated: false)
+            // A title without a player has nothing to move in, and loading
+            // it for the jump would take the mark back.
+            if !needsLoadAgain { await seek(to: duration, userInitiated: false) }
+            // A last track that cannot be built now leaves the player where
+            // it was; the mark is the person's, so the title stands at its
+            // end all the same and nothing plays on from the old place.
+            if currentTime < duration - 1 {
+                currentTime = duration
+                if isPlaying { pause(caller: "marked as finished") }
+            }
             lastSyncedTime = duration
         } else {
-            lastSyncedTime = currentTime
+            lastSyncedTime = writeTime
         }
         return target
     }
@@ -602,13 +651,50 @@ extension PlayerViewModel {
     /// This start has no answer yet, so the device does not know whether
     /// another one is further: what it heard waits in the queue, which asks
     /// the server before it sends (`SyncRules.queuedFate`) and drains at the
-    /// answer.
-    func queueUntilAnswered(_ origin: SyncOrigin, _ itemId: String, in queue: SyncQueue) async {
-        await queue.enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: reportsFinishedNow)
+    /// answer. A restored stand waits at its own moment and never takes the
+    /// place of a newer one that waits already.
+    func queueUntilAnswered(_ origin: SyncOrigin, _ itemId: String, restoredAt: Double? = nil, in queue: SyncQueue) async {
+        if let restoredAt, let waiting = queue.pendingUpdate(itemId: itemId),
+           !SyncRules.writeRetiresQueued(queuedAtMs: waiting.queuedAt, queuedTime: waiting.currentTime,
+                                         writtenAtMs: restoredAt, writtenTime: currentTime) {
+            Logger.player.notice("SYNC kept a newer queued stand origin=\(origin.rawValue, privacy: .public) item=\(itemId, privacy: .private(mask: .hash))")
+            return
+        }
+        await queue.enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: reportsFinishedNow,
+                            atMs: restoredAt ?? ownStampMs(itemId))
         Logger.player.notice("SYNC queued origin=\(origin.rawValue, privacy: .public) item=\(itemId, privacy: .private(mask: .hash)): the start has no answer yet")
     }
 
-    func askAboutHeldStart() async {}
+    /// A jump of the person while the start has no answer: the place is the
+    /// person's now, on the device and in the queue. In a start that holds
+    /// a stand back it takes that one's place against the answer; alone it
+    /// is weaker (`SyncRules.OpenStandKind`). Nothing waits of a title whose
+    /// account was replaced or whose durations are estimated.
+    func holdJumpUntilAnswered() async {
+        guard let id = item?.id else { return }
+        let nowMs = ownStampMs(id)
+        if openStandMs == nil {
+            openStandKind = .jumped
+        } else if openStandKind == .restored {
+            openStandKind = .chosen
+        }
+        if openStandKind != .concluded { openStandMs = nowMs }
+        ownStandMs = nowMs
+        recordHaltStand()
+        guard !isOfAnotherAccount, StandWrite.allowed(itemId: id, provider: provider) else {
+            noteHeld(.seek, id, because: "its account was replaced or its durations are estimated")
+            return
+        }
+        await queueUntilAnswered(.seek, id, in: syncQueue)
+    }
+
+    /// Asks the server about a start nobody answered in a player that does
+    /// not play: a title restored at the start of the app, whose play may
+    /// come much later. Without an answer a stand held back waits in the queue.
+    func askAboutHeldStart() async {
+        guard provider.capabilities.contains(.progressSync), !startSourceResolved else { return }
+        await reconcileWithServer()
+    }
 
     /// The app's wait between two tries of `keepAskingUntilAnswered`.
     static func retryPause(_ seconds: Double) async {
@@ -644,6 +730,28 @@ extension PlayerViewModel {
         }
     }
 
+    /// Whether the player goes to another device's place. Heard here while
+    /// the start had no answer, that is the one decision of
+    /// `SyncRules.listenedApart`; only a place ahead of the player is asked.
+    private func goesToTheServersPlace(_ serverTime: Double, _ serverUpdateMs: Double, heardApart: Bool) -> Bool {
+        guard heardApart, serverTime > currentTime else { return true }
+        return SyncRules.listenedApart(ownTime: currentTime, ownMs: ownStandMs ?? 0, serverTime: serverTime,
+                                       serverUpdateMs: serverUpdateMs, way: .heardOn) == .server
+    }
+
+    /// The player went to another device's place, and the stand kept here
+    /// lost against it. Left on the device it is still the later one, and the
+    /// next start would write it over that place. A book's goes; an episode's
+    /// entry carries its stand to other devices and takes the place, a moment
+    /// after the one that lost. A stand kept since stays.
+    private func retireLostStand(_ lost: SyncRules.DeviceStand?, place: Double, updatedAtMs: Double) {
+        guard let item, let lost, lost.atMs > updatedAtMs else { return }
+        guard ItemNamespace.isPodcastEpisode(item.id) else { return clearBackup(of: item.id, writtenAtMs: lost.atMs) }
+        let entry = ProgressMark.entry(position: place, duration: duration, nowMs: lost.atMs + 1)
+        let taken = ListeningStore.merge(item.id, epoch: standEpoch) { SyncRules.DeviceStand($0) == lost ? entry : nil }
+        if taken != nil { ownStandMs = max(ownStandMs ?? 0, lost.atMs + 1) }
+    }
+
     /// Called when the app comes back to the foreground. Covers the case that
     /// another device kept listening in the meantime while this app instance was
     /// only in the background (not killed). Adopts the server state ONLY if it is
@@ -661,14 +769,35 @@ extension PlayerViewModel {
                 Logger.player.notice("RECONCILE stale answer dropped item=\(item.id, privacy: .private(mask: .hash)) stopped=\(self.isStopped)")
                 return
             }
+            // Asked with the access of another sign-in, also of one nobody
+            // knows yet: the answer is that account's. It neither moves this
+            // title nor takes away what waits or is kept for its own; the
+            // start stays unanswered until it is known to be the same person.
+            if isOfAnotherAccount {
+                Logger.player.notice("RECONCILE answer not taken item=\(item.id, privacy: .private(mask: .hash)), the account of the title was replaced")
+                return
+            }
             // The server has spoken. Whatever it said. That RESOLVES the
             // start: even "it knows nothing" is an answer, and a genuinely new
             // book must be able to report progress. An answer that closes an
             // open start also drains what that start queued (below).
             let closesAStart = !startSourceResolved
-            startSourceResolved = true
             let serverTime = fresh.userMediaProgress?.currentTime ?? 0
             let serverUpdate = fresh.userMediaProgress?.lastUpdate ?? 0
+            // What the start held back meets the answer once: the younger of
+            // the two stands is taken, forwards as well as backwards.
+            let sent = SyncRules.DeviceStand(ListeningStore.flushed(item.id))
+            let entryIsOurs = SyncRules.entryIsOurs(
+                serverTime: serverTime, sent: sent, standMs: openStandMs ?? 0,
+                markedElsewhere: SyncRules.markedElsewhere(finished: fresh.userMediaProgress?.isFinished == true, sent: sent, duration: duration))
+            let start = closesAStart
+                ? SyncRules.openStart(standMs: openStandMs, serverUpdateMs: serverUpdate, playedOn: eventSinceLoad, entryIsOurs: entryIsOurs,
+                                      kind: openStandKind, entrySeen: serverUpdate <= lastKnownServerUpdate,
+                                      ownTime: currentTime, serverTime: serverTime)
+                : .usual
+            let heldMs = openStandMs
+            let heldKind = openStandKind
+            let kept = SyncRules.DeviceStand(ListeningStore.backup(item.id))
             // Whatever the server says now also goes into
             // the cached detail. That file IS the start source of a
             // downloaded book, and until here it kept the download-time state
@@ -689,28 +818,69 @@ extension PlayerViewModel {
             // Regardless of timestamps (server clocks can run ahead of the
             // device clock, and the known moment goes stale when the read
             // after a write fails in a dead spot).
-            let flushedTime = ListeningStore.flushed(item.id)?.first
+            let flushedTime = sent?.position ?? lastLandedTime
             let queue = syncQueue
             let queuedTime = queue.pendingUpdate(itemId: item.id)?.currentTime
             let ownEcho = SyncRules.isOwnServerEcho(serverTime: serverTime, lastSyncedTime: lastSyncedTime,
                                                     flushedTime: flushedTime, queuedTime: queuedTime)
-            let adopt = !ownEcho && SyncRules.shouldAdoptServerState(
-                serverTime: serverTime,
-                serverUpdateMs: serverUpdate,
-                lastKnownServerUpdateMs: lastKnownServerUpdate,
-                currentTime: currentTime
-            )
+            let differs = abs(serverTime - currentTime) > 5
+            let adopt: Bool
+            switch start {
+            case .own: adopt = false
+            case .server: adopt = differs
+            case .usual:
+                adopt = !ownEcho && SyncRules.shouldAdoptServerState(
+                    serverTime: serverTime,
+                    serverUpdateMs: serverUpdate,
+                    lastKnownServerUpdateMs: lastKnownServerUpdate,
+                    currentTime: currentTime
+                ) && goesToTheServersPlace(serverTime, serverUpdate, heardApart: closesAStart && eventSinceLoad)
+            }
+            // The start is answered with the verdict, not before: another
+            // answer that arrives during a wait up to here meets the same
+            // stand held back. One that arrives later finds the entry judged
+            // and nothing new in it, also while the own place is on its way.
+            startSourceResolved = true
+            if closesAStart { openStandMs = nil }
+            if !adopt { lastKnownServerUpdate = max(lastKnownServerUpdate, serverUpdate) }
             // Every verdict leaves a line: a jump after a dead spot is
             // diagnosed from these numbers, not from the symptom.
-            Logger.player.notice("RECONCILE item=\(item.id, privacy: .private(mask: .hash)) server=\(WholeNumber.logged(serverTime)) local=\(WholeNumber.logged(self.currentTime)) lastSynced=\(WholeNumber.logged(self.lastSyncedTime)) flushed=\(WholeNumber.logged(flushedTime ?? -1)) queued=\(WholeNumber.logged(queuedTime ?? -1)) serverMs=\(WholeNumber.logged(serverUpdate)) knownMs=\(WholeNumber.logged(self.lastKnownServerUpdate)) own=\(ownEcho) adopt=\(adopt)")
+            Logger.player.notice("RECONCILE item=\(item.id, privacy: .private(mask: .hash)) server=\(WholeNumber.logged(serverTime)) local=\(WholeNumber.logged(self.currentTime)) lastSynced=\(WholeNumber.logged(self.lastSyncedTime)) flushed=\(WholeNumber.logged(flushedTime ?? -1)) queued=\(WholeNumber.logged(queuedTime ?? -1)) serverMs=\(WholeNumber.logged(serverUpdate)) knownMs=\(WholeNumber.logged(self.lastKnownServerUpdate)) own=\(ownEcho) start=\(String(describing: start), privacy: .public) adopt=\(adopt)")
+            if start == .server {
+                // The older stand that waited does not go over the server's,
+                // and the one in the store does not move the player back.
+                if let waiting = queue.pendingUpdate(itemId: item.id),
+                   SyncRules.writeRetiresQueued(queuedAtMs: waiting.queuedAt, queuedTime: waiting.currentTime,
+                                                writtenAtMs: serverUpdate, writtenTime: serverTime) {
+                    await queue.remove(itemId: item.id, ifStill: waiting)
+                }
+                suppressConflictForNextSync = false
+                ownStandMs = max(ownStandMs ?? 0, serverUpdate)
+            }
             if adopt {
                 await seek(to: serverTime, userInitiated: false)
+                guard abs(currentTime - min(serverTime, max(duration, 0))) <= 5 else {
+                    // The place could not be built, or a later jump took it:
+                    // the older place here must not go over the server's, so
+                    // the start counts as unanswered and is asked again.
+                    startSourceResolved = false
+                    openStandMs = heldMs
+                    openStandKind = heldKind
+                    Logger.player.notice("RECONCILE the server's place was not reached item=\(item.id, privacy: .private(mask: .hash)), what is heard waits in the queue")
+                    return
+                }
                 lastSyncedTime = serverTime
+                // The leave to write lower belonged to the place just left.
+                suppressConflictForNextSync = false
+                if closesAStart { retireLostStand(kept, place: serverTime, updatedAtMs: serverUpdate) }
                 showSourceHint(.serverAdopted)
+            }
+            if start == .own, differs {
+                await flushRestoredStand(eventSinceLoad ? nil : heldMs)
             }
             // Also adopt the finished flag from the newer entry. E.g. marked
             // (un)played on another device.
-            if isNewer, let serverFinished = fresh.userMediaProgress?.isFinished,
+            if isNewer, start != .own, let serverFinished = fresh.userMediaProgress?.isFinished,
                serverFinished != isFinished {
                 isFinished = serverFinished
             }

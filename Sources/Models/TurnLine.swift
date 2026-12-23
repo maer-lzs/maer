@@ -38,9 +38,11 @@ nonisolated struct TurnLine<Key: Equatable, Waiter> {
     }
 
     /// A place is given back: the first waiter takes it over and is handed
-    /// back to be resumed, or the place is free.
+    /// back to be resumed, or the place is free. A place taken past the
+    /// width (`jump`, a forced `take`) is handed to nobody: whoever still
+    /// holds one serves the line when it leaves.
     mutating func leave() -> Waiter? {
-        guard !line.isEmpty else {
+        guard running <= width, !line.isEmpty else {
             running -= 1
             return nil
         }

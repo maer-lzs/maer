@@ -71,7 +71,8 @@ final class FeedAuthSync: ObservableObject {
         var headers: (_ owner: String) -> [String: ServerHeaderTravel.Entry]? = { _ in [:] }
         /// Lays down the newer headers of other devices (`ServerHeaders.arrive`).
         var arriveHeaders: (_ entries: [String: ServerHeaderTravel.Entry]) -> Void = { _ in }
-        /// Seam: asked by nothing yet.
+        /// The sign-ins the person removed on this device, with the moment
+        /// (`PodcastFeedAuth.removals`), and the ones another account brings.
         var removals: () -> [String: Double] = { [:] }
         var setRemovals: (_ removals: [String: Double]) -> Void = { _ in }
         /// What says at the runner's `center` that a sign-in changed on
@@ -90,7 +91,10 @@ final class FeedAuthSync: ObservableObject {
             replace: { PodcastFeedAuth.replaceForNewOwner(with: $0, leaving: $1) },
             clearRest: { PodcastFeedAuth.clearRest(of: $0, feedKeys: $1) },
             headers: { ServerHeaders.travelling(owner: $0) },
-            arriveHeaders: { ServerHeaders.arrive($0) })
+            arriveHeaders: { ServerHeaders.arrive($0) },
+            removals: { PodcastFeedAuth.removals() },
+            setRemovals: { PodcastFeedAuth.setRemovals($0) },
+            changed: PodcastFeedAuth.changedNotification)
     }
     private let keys: Keys
     /// Where an arrived access is told; a witness listens at its own.
@@ -122,6 +126,9 @@ final class FeedAuthSync: ObservableObject {
     /// rest in the keychain (`Keys.rest`).
     nonisolated struct Resting: Codable, Equatable {
         var moments: [String: Double]
+        /// The sign-ins removed under the account, by feed key with the
+        /// moment; none in a rest laid down before they were noted.
+        var removed: [String: Double]?
     }
 
     struct NotRested: Error {}
@@ -150,7 +157,7 @@ final class FeedAuthSync: ObservableObject {
             before: { holder in
                 guard keys.rest(holder, try live()) else { throw NotRested() }
             },
-            current: { Resting(moments: try live().mapValues(\.at)) },
+            current: { Resting(moments: try live().mapValues(\.at), removed: keys.removals()) },
             replace: { rest, owner, _ in
                 let moments = rest?.moments ?? [:]
                 guard let back = keys.rested(owner, Array(moments.keys)) else { throw NotRested() }
@@ -160,13 +167,14 @@ final class FeedAuthSync: ObservableObject {
                     Logger.library.notice("FEEDAUTH rest missing count=\(back.missing.count), those credentials need a new sign-in")
                     var kept = moments
                     for feedKey in back.missing { kept[feedKey] = nil }
-                    try follower.shelf.lay(Resting(moments: kept), of: Self.shelfFamily, owner: owner)
+                    try follower.shelf.lay(Resting(moments: kept, removed: rest?.removed), of: Self.shelfFamily, owner: owner)
                 }
                 var incoming: [String: FeedAuthBlock.Entry] = [:]
                 for (feedKey, credentials) in back.credentials {
                     incoming[feedKey] = FeedAuthBlock.Entry(credentials: credentials, at: moments[feedKey] ?? 0)
                 }
                 guard keys.replace(incoming, Set(try live().keys)) else { throw NotRested() }
+                keys.setRemovals(rest?.removed ?? [:])
             },
             settled: { [follower] owner in
                 // Live again and settled: the resting copies go.
@@ -176,7 +184,11 @@ final class FeedAuthSync: ObservableObject {
                 } catch {
                     Logger.library.error("FEEDAUTH resting copies kept, rest unread reason=\(String(describing: error), privacy: .public)")
                 }
-            }) else { return false }
+            }) else {
+            handOverHeld = true
+            return false
+        }
+        handOverHeld = false
         if step != .kept {
             Logger.library.notice("FEEDAUTH owner \(String(describing: step), privacy: .public)")
         }
@@ -207,12 +219,39 @@ final class FeedAuthSync: ObservableObject {
         started = true
         self.session = session
         session.feedAuthFamily.onChange = { [weak self] in self?.reconcile(by: "change") }
+        if let changed = keys.changed {
+            localChanges = center.addObserver(forName: changed, object: nil, queue: nil) { [weak self] _ in
+                Task { @MainActor [weak self] in self?.noteChanged() }
+            }
+        }
         // Whether this device seals with the account's key or still with its
         // code; no value, only the fact.
         let held = session.access.flatMap { keys.feed($0.baseURL) } != nil
         Logger.library.notice("FEEDKEY held=\(held ? "yes" : "no", privacy: .public)")
         session.start()
         reconcile(by: caller)
+    }
+
+    /// The observer of the changes on this device, once the runner started.
+    private var localChanges: (any NSObjectProtocol)?
+    private var changeWaits = false
+    /// The last hand-over to the account signed in now did not go through.
+    private var handOverHeld = false
+
+    /// A sign-in was set or removed on this device: one round for all the
+    /// changes of one go (a mirror sets one per feed). What a round itself
+    /// laid down asks for one more, which finds its block standing. None
+    /// while a hand-over is held: its own try says a change as well, and a
+    /// keychain that refuses would be asked without end. The next occasion
+    /// (a start, a nudge of the session, an edit) tries again.
+    private func noteChanged() {
+        guard !changeWaits, !handOverHeld else { return }
+        changeWaits = true
+        Task {
+            await settled()
+            changeWaits = false
+            reconcile(by: "sign-in changed")
+        }
     }
 
     /// A local edit happened: put it up.
@@ -351,7 +390,7 @@ final class FeedAuthSync: ObservableObject {
 
         // Everything that could lose a credential is decided in there, pure.
         let plan = FeedAuthRound.plan(mine: mine, theirs: theirs, openings: openings,
-                                      listed: session.feedAuthListed)
+                                      removed: keys.removals(), listed: session.feedAuthListed)
         block = plan.block
         if let apply = plan.apply {
             keys.apply(apply, mine)

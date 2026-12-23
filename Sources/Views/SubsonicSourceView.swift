@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
+import OSLog
 import SwiftUI
 
 /// Configure a Subsonic-compatible music server (Navidrome, Gonic, Airsonic).
@@ -118,7 +119,7 @@ struct SubsonicSourceView: View {
                 }
             }
 
-            CustomHeadersSection(address: serverURL, idPrefix: "subsonic")
+            CustomHeadersSection(address: serverURL, saved: { AppStorageKeys.subsonicServerURLValue }, idPrefix: "subsonic")
 
             Section {
                 // What can do several things may do them AT ONCE. One server,
@@ -206,6 +207,11 @@ struct SubsonicSourceView: View {
         .navigationTitle("Music Server")
         .navigationBarTitleDisplayMode(.inline)
         .bottomBarClearance()
+        // A library's tab acts at once, like the switch, and does not wait
+        // for the page to close.
+        .onChange(of: assignment) {
+            if AppStorageKeys.subsonicAssignment != assignment { save(committed: false) }
+        }
         // Leaving stores the fields of the stored account; another address
         // or user stays a draft.
         .onDisappear { saveKeepingDraft() }
@@ -251,6 +257,8 @@ struct SubsonicSourceView: View {
             }
             setStatus(answer.message, isError: answer.isError)
             isTesting = false
+            // A new account has libraries of its own to assign.
+            if !answer.isError { loadLibrariesIfAssignmentBecameNecessary() }
         }
     }
 
@@ -358,10 +366,12 @@ struct SubsonicSourceView: View {
     /// The address part of saving the form, from the fields as typed: the
     /// rules of a switch and of a dropped encryption are asked before the
     /// address is written. Gives the password and the API key the fields
-    /// keep and whether the encryption was dropped. Its own step so a
-    /// witness walks the form's one way without the view's state.
+    /// keep and whether the encryption was dropped; `refused`: the keychain
+    /// keeps the access of the account before, so nothing was stored. Its
+    /// own step so a witness walks the form's one way without the view's
+    /// state.
     static func storeAddress(serverURL: String, username: String, password: String,
-                             apiKey: String = "") -> (password: String, apiKey: String, dropped: Bool) {
+                             apiKey: String = "") -> (password: String, apiKey: String, dropped: Bool, refused: Bool) {
         // A transiently EMPTY field must never erase the stored value. An
         // unconditional save on disappear would clear the server URL, and
         // the Music tab reacts to that live and drops on the spot.
@@ -378,15 +388,20 @@ struct SubsonicSourceView: View {
         // filled with.
         let address = trimmedURL.isEmpty ? AppStorageKeys.subsonicServerURLValue : trimmedURL
         let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.subsonicServerURLValue, to: SourcePageWrite.typed(serverURL))
-        // The same server, no longer encrypted: its key choice stays behind.
-        SubsonicProvider.forgetKeyChoiceOnDrop(to: address)
         // The key goes the way of the password, by the same rule.
         let apiKey = SubsonicProvider.apiKeyAfterAddress(address, user: newUser, typed: apiKey)
         var password = password
         password = SubsonicProvider.passwordAfterAddress(address, user: newUser, typed: password)
+        guard !Self.secret.outlives(from: AppStorageKeys.subsonicServerURLValue, fromUser: AppStorageKeys.subsonicUsernameValue,
+                                    to: address, toUser: newUser) else {
+            Logger.music.error("SUBSONIC account not stored: the keychain keeps the access of the one before")
+            return (password, apiKey, false, true)
+        }
+        // The same server, no longer encrypted: its key choice stays behind.
+        SubsonicProvider.forgetKeyChoiceOnDrop(to: address)
         SubsonicProvider.forgetAccessOnSwitch(to: address, user: newUser)
         if !trimmedURL.isEmpty { AppStorageKeys.subsonicServerURLValue = trimmedURL }
-        return (password, apiKey, dropped)
+        return (password, apiKey, dropped, false)
     }
 
     static let draftService = "subsonic"
@@ -425,10 +440,20 @@ struct SubsonicSourceView: View {
             // An empty field reaches the address step as empty: it keeps
             // the stored address, as before.
             let field = SourcePageWrite.addressToStore(field: serverURL, committed: committed) ?? ""
+            let account = MusicAccountSwitch.generation
             let stored = Self.storeAddress(serverURL: field, username: username, password: password, apiKey: apiKey)
+            // The libraries on the page went with the account they are of.
+            if MusicAccountSwitch.generation != account {
+                libraries = []
+                assignment = SourceLibraryAssignment()
+            }
             password = stored.password
             apiKey = stored.apiKey
             dropped = stored.dropped
+            guard !stored.refused else {
+                sayNotStored()
+                return
+            }
             let trimmedUser = SourcePageWrite.typed(username)
             if !trimmedUser.isEmpty {
                 AppStorageKeys.subsonicUsernameValue = trimmedUser
@@ -509,5 +534,14 @@ struct SubsonicSourceView: View {
         guard let sentence = Self.secret.notStoredSentence else { return false }
         setStatus(sentence, isError: true)
         return true
+    }
+}
+
+nonisolated extension SourcePageWrite {
+    /// What a page says after its sign-in. One that failed over an address
+    /// that lost its encryption (`dropped`) says first that the stored
+    /// sign-in was removed: the server's refusal only follows from it.
+    static func afterSignIn(_ answer: (message: String, isError: Bool), dropped: Bool) -> String {
+        answer.isError && dropped ? "\(ErrorSentence.encryptionDropped) \(answer.message)" : answer.message
     }
 }

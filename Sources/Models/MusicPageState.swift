@@ -77,6 +77,8 @@ enum MusicAccountSwitch {
     /// its stored user: that one can be unknown. Counted per store, so a
     /// witness with settings of its own counts alone.
     private static var audiobookshelfTurns: [ObjectIdentifier: Int] = [:]
+    /// Counts that turned out to be one person's, each with a later one.
+    private static var joinedTurns: [ObjectIdentifier: [Int: Int]] = [:]
 
     /// Called before the next access holds. Returns the count before.
     @discardableResult
@@ -86,29 +88,52 @@ enum MusicAccountSwitch {
         return before
     }
 
-    static func joinAudiobookshelfTurn(_ turn: Int, in defaults: UserDefaults = AppStorageKeys.store) {}
+    /// The person of `turn` is the one signed in now: what they had open
+    /// goes on. Not counted back, a title opened since carries the new count.
+    static func joinAudiobookshelfTurn(_ turn: Int, in defaults: UserDefaults = AppStorageKeys.store) {
+        let now = audiobookshelfTurns[ObjectIdentifier(defaults)] ?? 0
+        guard turn < now else { return }
+        joinedTurns[ObjectIdentifier(defaults), default: [:]][turn] = now
+    }
+
+    /// The latest count of the person of `turn`.
+    private static func person(of turn: Int) -> Int {
+        let joined = joinedTurns[ObjectIdentifier(AppStorageKeys.store)] ?? [:]
+        var latest = turn
+        while let next = joined[latest] { latest = next }
+        return latest
+    }
 
     /// The account that holds now for the server a title belongs to, a music
     /// server or Audiobookshelf; nil for a title of none. Each server for
     /// itself: a new account at one leaves what plays from another alone.
     static func stored(for itemId: String) -> Account? {
-        if ItemNamespace.isSubsonic(itemId) {
+        switch MusicSourceRule.owner(itemId) {
+        case .subsonic:
             return Account(address: AppStorageKeys.subsonicServerURLValue, user: AppStorageKeys.subsonicUsernameValue)
-        }
-        if ItemNamespace.isJellyfin(itemId) {
+        case .jellyfin:
             return Account(address: AppStorageKeys.jellyfinServerURLValue, user: AppStorageKeys.jellyfinUsernameValue)
-        }
-        if ItemNamespace.isAudiobookshelf(itemId) {
+        case nil:
+            guard ItemNamespace.isAudiobookshelf(itemId) else { return nil }
             return Account(turn: audiobookshelfTurns[ObjectIdentifier(AppStorageKeys.store)] ?? 0)
         }
-        return nil
     }
 
     /// Whether another account took the place of the one before.
     static func isLeft(_ before: Account?, now: Account?) -> Bool {
         guard let before, let now else { return false }
-        if before.turn != now.turn { return true }
+        if person(of: before.turn) != person(of: now.turn) { return true }
         return ServerAddressSwitch.isAccountSwitch(fromAddress: before.address, fromUser: before.user,
                                                    toAddress: now.address, toUser: now.user)
+    }
+
+    /// What the failure of a stand's write is for its caller: the end of
+    /// the sign-in (`SignInLeft`) when the account it was written for is no
+    /// longer the stored one. As any other failure it would wait in the
+    /// queue, under the next account's name, and go out with its access.
+    static func failure(_ error: any Error, writing: (address: String, user: String),
+                        stored: (address: String, user: String)) -> any Error {
+        ServerAddressSwitch.isAccountSwitch(fromAddress: writing.address, fromUser: writing.user,
+                                            toAddress: stored.address, toUser: stored.user) ? SignInLeft() : error
     }
 }

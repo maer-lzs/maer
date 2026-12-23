@@ -60,6 +60,17 @@ nonisolated enum RadioListenerCores {
         return table.first { RadioRegionCanon.canonKey($0.key) == key }?.value
     }
 
+    /// Every listed name of a country, its own list and those of its regions.
+    static func everyName(countryCode: String) -> [String] {
+        let regional: [String: [String]]
+        switch countryCode.uppercased() {
+        case "DE": regional = germanyRegional
+        case "AT": regional = austriaRegional
+        default: regional = [:]
+        }
+        return (national(countryCode: countryCode) ?? []) + regional.values.flatMap { $0 }
+    }
+
     /// Official DOUBLE names the text ladder cannot bridge (the survey
     /// publishes one name, the broadcaster streams under the other). Tiny by
     /// design. A growing list here would mean the resolve ladder is broken.

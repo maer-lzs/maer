@@ -46,6 +46,9 @@ struct IdleMiniBar: View {
         .buttonStyle(.plain)
         // The mini player's surface, the same shape and tier.
         .modifier(MiniBarSurface(slim: slim))
+        // Said here, because the folded bar shows its symbol alone.
+        .accessibilityLabel(Text(verbatim: Self.spoken(title: title, fill: fill).label))
+        .accessibilityValue(Self.spoken(title: title, fill: fill).value.map { Text($0) } ?? Text(verbatim: ""))
         .accessibilityHint(Text("Opens Up Next"))
         .accessibilityIdentifier("mini-player-idle")
     }

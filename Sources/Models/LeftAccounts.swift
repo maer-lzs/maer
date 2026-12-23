@@ -129,6 +129,16 @@ nonisolated struct LeftAccounts {
         byServer = servers
     }
 
+    /// The episode is marked or unmarked again at the server signed in now:
+    /// a mark noted for it is older and must not come back over this one.
+    func dropMarks(of itemId: String) {
+        guard let server = defaults.string(forKey: AppStorageKeys.absSignedInServer) else { return }
+        let name = ABSServerScope.identity(of: server)
+        guard var list = byServer[name], list.contains(where: { $0.marks[itemId] != nil }) else { return }
+        for index in list.indices { list[index].marks[itemId] = nil }
+        byServer[name] = list
+    }
+
     /// The played marks that wait for the server signed in now, in their
     /// queue and here.
     func waitingMarks() -> Int {
@@ -149,16 +159,30 @@ nonisolated struct LeftAccounts {
     /// Drops the notes nothing needs any more; `moments` are those of the
     /// stands that wait, by server. The last note names the person before
     /// until the question is answered, so none goes before that; one whose
-    /// person nobody knows stays, its bookmarks are counted by it.
+    /// person nobody knows stays, its bookmarks are counted by it, and one
+    /// of the person signed in now until its bookmarks are taken over
+    /// (`changesTaken`).
     func prune(moments: [String: [Double]]) {
         guard !isEmpty, !defaults.bool(forKey: AppStorageKeys.absUserUnanswered) else { return }
         var servers = byServer
         for (server, list) in servers {
             servers[server] = list.filter { account in
-                !account.marks.isEmpty || verdict(account.person, at: server) == .unknown || (moments[server] ?? []).contains { $0 <= account.until }
+                let whose = verdict(account.person, at: server)
+                return !account.marks.isEmpty || whose == .unknown || (whose == .same && account.change != nil)
+                    || (moments[server] ?? []).contains { $0 <= account.until }
             }
         }
         byServer = servers
+    }
+
+    /// The bookmarks of the person signed in now stand under their own name
+    /// again (`BookmarkQueue.rejoin`): their notes hold no count any more.
+    func changesTaken() {
+        guard let server = defaults.string(forKey: AppStorageKeys.absSignedInServer) else { return }
+        let name = ABSServerScope.identity(of: server)
+        guard var list = byServer[name], list.contains(where: { $0.change != nil }) else { return }
+        for (index, account) in list.enumerated() where verdict(account.person, at: name) == .same { list[index].change = nil }
+        byServer[name] = list
     }
 
     /// The server signed in now under its other scheme is the same one: its

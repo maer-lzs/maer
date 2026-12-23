@@ -76,7 +76,8 @@ nonisolated struct ForeignLibrary: Sendable, Equatable {
     /// handle for them, and how many answered. Zero for every file source.
     var lookupAsked = 0
     var lookupAnswered = 0
-    /// Shows whose listening states the source did not answer.
+    /// Shows whose listening states the source did not answer; they are
+    /// followed, and what was heard of them is missing.
     var showsWithoutStates = 0
     /// How many shows the source names, followed or not, where it names
     /// unfollowed ones too (Apple Podcasts, AntennaPod); nil where it names
