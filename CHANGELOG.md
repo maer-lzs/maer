@@ -39,10 +39,11 @@ place and no longer writes the older one from here over it.
 
 **A title of unknown length keeps its place.** Some podcast feeds name no
 length for an episode, or too short a one, and some files name none either.
-Such an episode counted as heard at the first pause, and opened again it
-began from the front; a book was sent to its server as finished. Now it
-goes on where you stopped, and is finished only when you heard its end or
-marked it.
+Such an episode counted as heard as soon as you paused it, and opened again it
+began from the front; a book was sent to its server as finished. Now it goes on
+where you stopped, and is finished only when you heard its end or marked it.
+One you paused before this update still counts as heard, so it begins from the
+front once more.
 
 **A finished download played again leaves another device its place.** When
 you play a downloaded book or episode again that this device knows as
