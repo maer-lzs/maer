@@ -11,7 +11,8 @@ import Testing
 
 /// Bookmarks of Subsonic that do not read, for a moment or for good: a
 /// place kept here goes neither over one nobody saw nor waits for ever.
-@Suite(.ownStores) @MainActor
+@MainActor
+@Suite(.ownStores)
 struct UnreadBookmarksTests {
     private static let album = "sub:album:al-1"
     nonisolated private static let songs = #"""
