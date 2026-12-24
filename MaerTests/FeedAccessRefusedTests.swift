@@ -107,7 +107,9 @@ struct FeedAccessRefusedTests {
         }
         defer {
             NotificationCenter.default.removeObserver(observer)
-            MaerSyncCarriers.session.reloadAccess()
+            // Not under the stores of this case: there it is signed in, and
+            // the session would stay so for every case after it.
+            MaerSyncSignOutReadBackTests.sessionReadsTheAppAgain()
         }
         let base = try #require(URL(string: "https://sync.example.test"))
         try #require(MaerSyncSignIn.store(MaerSyncAccess(baseURL: base, token: "probe-token"), owner: "probe"))
