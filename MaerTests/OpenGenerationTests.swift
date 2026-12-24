@@ -131,6 +131,127 @@ struct OvertakenOpenTests {
                 "the overtaken open tore down the newer open's player")
         #expect(coordinator.loadError == nil, "the overtaken open said a failure over the newer one")
     }
+
+    @Test("an open whose title cannot be fetched and that is overtaken while it asks for the network takes nothing from the newer one")
+    func anOpenThatFailsLateTakesNothing() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let failing = "late-failing-\(UUID().uuidString)", newer = "late-newer-\(UUID().uuidString)"
+        host.refuses = [failing]
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        AppStorageKeys.lastPlayedItemIdValue = "before-both"
+        var overtaken = false
+        coordinator._testAfterFailureQuestion = {
+            overtaken = true
+            await coordinator.open(item: TitleHost.item(newer), autoplay: false)
+        }
+        await Reachability.$assumed.withValue(true) {
+            await coordinator.open(item: TitleHost.item(failing), autoplay: false)
+        }
+        #expect(overtaken, "the precondition: the newer open came during the question")
+        #expect(coordinator.viewModel?.item?.id == newer)
+        #expect(coordinator.activeItem?.id == newer, "the newer title plays without a name")
+        #expect(AppStorageKeys.lastPlayedItemIdValue == newer, "the pointer of the newer title was taken back")
+        #expect(coordinator.loadError == nil, "the overtaken open said a failure over the newer one")
+    }
+
+    @Test("a title turned away offline leaves nothing of the one it overtook while that still loads; one that stands stays",
+          arguments: [true, false])
+    func aRefusedOpenLeavesNoTitleWithoutAPlayer(stillLoads: Bool) async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let first = "refused-over-\(UUID().uuidString)", refused = "refused-\(UUID().uuidString)"
+        if stillLoads { host.holds = [first] }
+        let coordinator = host.coordinator()
+        defer { coordinator.viewModel?.stop() }
+        AppStorageKeys.lastPlayedItemIdValue = "before-both"
+        let opening = Task { @MainActor in
+            await Reachability.$assumed.withValue(true) { await coordinator.open(item: TitleHost.item(first), autoplay: false) }
+        }
+        if stillLoads {
+            await eventually("the first title is asked for") { host.asked.contains(first) }
+        } else {
+            await opening.value
+        }
+        try #require(coordinator.activeItem?.id == first && (coordinator.viewModel == nil) == stillLoads,
+                     "the precondition: the first title loads, or stands")
+        await Reachability.$assumed.withValue(false) { await coordinator.open(item: TitleHost.item(refused), autoplay: false) }
+        host.release(first)
+        await opening.value
+        #expect((coordinator.viewModel == nil) == stillLoads, "the refused tap changed the player")
+        #expect(coordinator.activeItem?.id == (stillLoads ? nil : first), "the bar holds \(coordinator.activeItem?.id ?? "nothing")")
+        #expect(AppStorageKeys.lastPlayedItemIdValue == (stillLoads ? "before-both" : first),
+                "the pointer names \(AppStorageKeys.lastPlayedItemIdValue ?? "nothing")")
+        #expect(coordinator.loadError != nil, "the refused tap said nothing")
+    }
+
+    /// When the tap that is turned away meets the title that follows by itself.
+    nonisolated enum Meeting: CaseIterable, Sendable { case beforeItLoads, whileItLoads }
+
+    @Test("a title that follows by itself and is only overtaken by a tap turned away offline stays in Up Next, and nothing starts after it",
+          arguments: Meeting.allCases)
+    func anOvertakenFollowerIsNoFailedOne(meeting: Meeting) async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let (coordinator, ended, follower, after) = try await Self.aTitleWithTwoWaiting(at: host)
+        defer { coordinator.viewModel?.stop() }
+        let refused = "refused-tap-\(UUID().uuidString)"
+        func tapsOffline() async {
+            await Reachability.$assumed.withValue(false) { await coordinator.open(item: TitleHost.item(refused), autoplay: false) }
+        }
+        var met = false
+        if meeting == .whileItLoads {
+            host.holds = [follower]
+        } else {
+            coordinator._testAfterNetworkQuestion = {
+                // The tap asks the network too, and is not met by another one.
+                if !met {
+                    met = true
+                    await tapsOffline()
+                }
+            }
+        }
+        coordinator.viewModel?.onBookFinished?(ended)
+        if meeting == .whileItLoads {
+            await eventually("the title that follows is asked for") { host.asked.contains(follower) }
+            await tapsOffline()
+            met = true
+            host.release(follower)
+        }
+        await eventually("the advance is over") { met && !coordinator.isAdvancing }
+        #expect(!host.asked.contains(after), "a title nobody wanted started")
+        #expect(coordinator.orders.ids == [follower, after], "Up Next holds \(coordinator.orders.ids)")
+        #expect(coordinator.activeItem?.id == (meeting == .whileItLoads ? nil : ended), "the bar holds \(coordinator.activeItem?.id ?? "nothing")")
+    }
+
+    @Test("a title that follows by itself and cannot be fetched leaves Up Next, and the next one starts")
+    func aFailedFollowerGivesWay() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let (coordinator, ended, follower, after) = try await Self.aTitleWithTwoWaiting(at: host)
+        defer { coordinator.viewModel?.stop() }
+        host.refuses = [follower]
+        coordinator.viewModel?.onBookFinished?(ended)
+        await eventually("the title after it is open") { coordinator.viewModel?.item?.id == after && !coordinator.isAdvancing }
+        #expect(host.asked.contains(follower) && coordinator.activeItem?.id == after)
+        #expect(!coordinator.orders.contains(follower), "the title that failed stays in Up Next")
+    }
+
+    /// A title that stands, and two that wait in Up Next.
+    private static func aTitleWithTwoWaiting(at host: TitleHost) async throws
+        -> (coordinator: PlayerCoordinator, ended: String, follower: String, after: String) {
+        let ended = "sub:song:ended-\(UUID().uuidString)"
+        let follower = "sub:song:follower-\(UUID().uuidString)", after = "sub:song:after-\(UUID().uuidString)"
+        let coordinator = host.coordinator()
+        coordinator.isOnline = { true }
+        await Reachability.$assumed.withValue(true) { await coordinator.open(item: TitleHost.item(ended), autoplay: false) }
+        coordinator.orders.playLast(follower)
+        coordinator.orders.playLast(after)
+        try #require(coordinator.viewModel?.item?.id == ended && coordinator.orders.ids == [follower, after],
+                     "the precondition: a title stands and two wait")
+        return (coordinator, ended, follower, after)
+    }
 }
 
 /// A source whose detail waits until the witness lets it go.

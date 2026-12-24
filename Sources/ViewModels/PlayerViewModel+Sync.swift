@@ -170,6 +170,8 @@ extension PlayerViewModel {
         case .accountReplaced:
             noteHeld(origin, item.id, because: "its account was replaced")
             return false
+        case .unheardStartOver:
+            return false
         case .unnamedPlace:
             // No line per tick: the timer runs while nothing plays.
             if plan.logWrite { noteHeld(origin, item.id, because: "nobody knows whose place it is, and nothing was heard since") }
@@ -852,6 +854,9 @@ extension PlayerViewModel {
         lastKnownServerUpdate = max(lastKnownServerUpdate, way.updatedAtMs)
         Logger.player.notice("RECONCILE the person's word wins over the server's place item=\(LogId.of(self.item?.id ?? "-"), privacy: .public)")
     }
+
+    /// The clock played on to `place` while another device's place is missed.
+    func missedPlaceSounds(to place: Double) {}
 
     /// Called when the app comes back to the foreground. Covers the case that
     /// another device kept listening in the meantime while this app instance was

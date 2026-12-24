@@ -445,6 +445,18 @@ struct ProviderStateTests {
                 "the precondition: a known server without an entry takes the stand")
     }
 
+    @Test("a queued finish holds as well while the server's stand is not known")
+    func aQueuedFinishHoldsOverAnUnknownServer() {
+        let held = BookProgress(fraction: 0.5, isFinished: false, lastUpdate: 1)
+        for server in [nil, held] {
+            #expect(SyncRules.queuedFate(queuedTime: 600, queuedIsFinished: true, duration: 600,
+                                         server: server, serverKnown: false) == .hold,
+                    "a finish is sent over a server nobody asked")
+        }
+        #expect(SyncRules.queuedFate(queuedTime: 600, queuedIsFinished: true, duration: 600, server: nil) == .send,
+                "the precondition: a known server without an entry takes the finish")
+    }
+
     /// A server that answers without the entry and says so, or not.
     @MainActor
     private final class Source: ProgressSyncAPI {

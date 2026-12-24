@@ -93,10 +93,11 @@ struct RestoreAsksFirstTests {
 
     /// Runs a case with a server, a player and a clean store afterwards.
     private static func with(position: Double, minutesAgo: Double, backup: Double?, backupMinutesAgo: Double = 10,
+                             episode: Bool = false,
                              _ body: (Server, PlayerViewModel) async throws -> Void) async throws {
         let file = try TickWorkTests().tone(seconds: 60)
         defer { try? FileManager.default.removeItem(at: file) }
-        let id = "restore-asks-\(UUID().uuidString)"
+        let id = (episode ? "abspod:restore-asks:" : "restore-asks-") + UUID().uuidString
         let server = Server(file: file.path, id: id, position: position, minutesAgo: minutesAgo)
         if let backup { ListeningStore.record(id, position: backup, duration: 60, atMs: ago(backupMinutesAgo)) }
         let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
@@ -208,16 +209,19 @@ struct RestoreAsksFirstTests {
         }
     }
 
-    @Test("from the beginning writes at once, also over a kept detail and a backup", .needsAudio)
-    func aRestartWritesAtOnce() async throws {
+    @Test("from the beginning writes with the first heard second, also over a kept detail and a backup", .needsAudio)
+    func aRestartWritesOnceItIsHeard() async throws {
         try await Self.with(position: 45, minutesAgo: 1, backup: 25) { server, model in
             let kept = server.kept
             // An episode's detail carries no stand.
             await model.load(item: LibraryItemDetail(id: kept.id, media: kept.media, userMediaProgress: nil),
                              isOfflineFallback: true, restart: true)
-            #expect(server.writes == [0], "the start over did not go out at once: \(server.writes)")
+            #expect(server.writes.isEmpty, "the start over went out before anything was heard: \(server.writes)")
             await model.reconcileWithServer()
             #expect(model.currentTime == 0, "the answer took the start over back: \(model.currentTime)")
+            #expect(server.writes.isEmpty && server.position == 45, "the answer sent it: \(server.writes)")
+            StartOverUnheardTests.hears(1, model)
+            await eventually("the start over goes out") { server.position == 1 }
         }
     }
 
@@ -264,7 +268,9 @@ struct RestoreAsksFirstTests {
             #expect(server.writes.allSatisfy { $0 >= 44 }, "the start over went over it: \(server.writes)")
         } else {
             #expect(model.currentTime < 20, "the old place took the start over back: \(model.currentTime)")
-            #expect(server.position < 20 && !server.finished, "the start over did not go out: \(server.position)")
+            // It goes out with its first heard second, whatever the clock counted by now.
+            StartOverUnheardTests.hears(1, model)
+            await eventually("the start over goes out") { server.position < 20 && !server.finished }
         }
         model.stop()
         await model.stopRound?.value // may be nil: a stop of a silent player keeps its round, nothing is asked of it here
@@ -291,7 +297,10 @@ struct RestoreAsksFirstTests {
         try await Self.with(position: 60, minutesAgo: 60, backup: nil) { server, model in
             server.finished = true
             await model.load(item: try await server.fetchItemDetail(itemId: server.id), restart: true, restartIsConcluded: true)
-            #expect(server.writes == [0] && !server.finished, "\(server.writes)")
+            #expect(model.startSourceResolved, "the server answered, and it would be asked again before the start over goes out")
+            #expect(server.writes.isEmpty && server.finished, "the start over went out before anything was heard: \(server.writes)")
+            StartOverUnheardTests.hears(1, model)
+            await eventually("the start over goes out") { server.writes == [1] && !server.finished }
         }
     }
 
@@ -301,6 +310,7 @@ struct RestoreAsksFirstTests {
             server.offline = true
             await model.load(item: server.kept, isOfflineFallback: true, restart: true)
             await model.playWithServerCheck(caller: "restore asks")
+            await eventually("a second of it was heard") { !model.startsOverUnheard && model.currentTime > 0.9 }
             model.pause()
             await model.pauseRound?.value // may be nil: the pause above set it
             server.offline = false
@@ -334,6 +344,253 @@ struct RestoreAsksFirstTests {
         #expect(fate(1_000, BookProgress(fraction: 0.4, isFinished: false, lastUpdate: 2_000, currentTime: 25)) == .send)
     }
 
+    // MARK: A finished title at the server, and a later word of this device
+
+    private static func waiting(_ server: Server) -> SyncQueue.PendingUpdate? { SyncQueue.shared.pendingUpdate(itemId: server.id) }
+
+    /// The network is back, and the queue goes out.
+    private static func sendsTheQueue(_ server: Server) async {
+        server.offline = false
+        await SyncQueue.shared.flush(targetFor: { $0 == server.id ? ProgressTarget(key: server.providerId, client: server) : nil })
+    }
+
+    @Test("a title this device knew as finished and that is heard anew without a network goes out", .needsAudio, arguments: [true, false])
+    func heardAnewOverAKnownFinish(episode: Bool) async throws {
+        try await Self.with(position: 60, minutesAgo: 30, backup: nil, episode: episode) { server, model in
+            server.finished = true
+            server.offline = true
+            await model.load(item: server.detail(position: 60, lastUpdate: server.lastUpdate, finished: true),
+                             isOfflineFallback: true, restart: true, restartIsConcluded: true)
+            model.isPlaying = true
+            model.currentTime = 25
+            model.startOverSounds(to: 25)
+            await eventually("the place waits") { Self.waiting(server)?.currentTime == 25 }
+            model.isPlaying = false
+            await Self.sendsTheQueue(server)
+            #expect(server.writes == [25] && !server.finished, "what was heard anew is lost: \(server.writes)")
+            #expect(Self.waiting(server) == nil)
+        }
+    }
+
+    @Test("a title another device finished stays finished when this one did not know, and when it was finished after it was heard here",
+          .needsAudio, arguments: [5.0, -1], [true, false])
+    func finishedElsewhereIsNotTakenBack(minutesAgo: Double, episode: Bool) async throws {
+        try await Self.with(position: 60, minutesAgo: minutesAgo, backup: nil, episode: episode) { server, model in
+            server.finished = true
+            server.offline = true
+            await model.load(item: server.kept, isOfflineFallback: true)
+            model.eventSinceLoad = true
+            model.isPlaying = true
+            model.currentTime = 25
+            await model.syncProgress(.tick)
+            model.isPlaying = false
+            try #require(Self.waiting(server) != nil, "the precondition: the place waits")
+            await Self.sendsTheQueue(server)
+            #expect(server.finished && server.writes.isEmpty, "the finished title was made unheard: \(server.writes)")
+        }
+    }
+
+    @Test("a title heard to the end without a network and begun anew on another device after that keeps the place of that one", .needsAudio,
+          arguments: [true, false], [true, false])
+    func aFinishGivesWayToALaterPlace(episode: Bool, isLater: Bool) async throws {
+        try await Self.with(position: 30, minutesAgo: 30, backup: nil, episode: episode) { server, model in
+            server.offline = true
+            await model.load(item: server.kept, isOfflineFallback: true)
+            await model.finishBook()
+            try #require(Self.waiting(server)?.isFinished == true, "the precondition: the end waits")
+            if isLater {
+                server.position = 20
+                server.lastUpdate = Self.ago(-2)
+            }
+            await Self.sendsTheQueue(server)
+            #expect(server.finished == !isLater, "the later of the two did not win: \(server.writes)")
+            #expect(!isLater || server.position == 20)
+            #expect(Self.waiting(server) == nil)
+        }
+    }
+
+    /// Who meets the server first once the network is back.
+    nonisolated enum Back: CaseIterable, Sendable { case theQueue, theOpenPlayer }
+
+    @Test("a finished mark taken back without a network goes out, though the end lies ahead", .needsAudio, arguments: Back.allCases, [true, false])
+    func aMarkTakenBackGoesOut(first: Back, episode: Bool) async throws {
+        try await Self.with(position: 60, minutesAgo: 30, backup: nil, episode: episode) { server, model in
+            server.finished = true
+            server.offline = true
+            // The kept answer is older than the server's: the mark landed since.
+            await model.load(item: server.detail(position: 60, lastUpdate: Self.ago(60), finished: true), isOfflineFallback: true)
+            await model.seek(to: 10)
+            try #require(model.isFinished, "the precondition: the title shows as finished")
+            await model.toggleFinished()
+            try #require(Self.waiting(server)?.isFinished == false, "the precondition: the wish waits")
+            server.offline = false
+            if first == .theOpenPlayer { await model.reconcileWithServer() }
+            await Self.sendsTheQueue(server)
+            #expect(!server.finished && server.position < 20, "the wish is lost behind the mark: \(server.writes)")
+            #expect(!model.isFinished && model.currentTime < 20, "the player went back to the end: \(model.currentTime)")
+            #expect(Self.waiting(server) == nil)
+        }
+    }
+
+    @Test("a place sent over a known finish is this device's own: the next answer does not take the title back to it", .needsAudio,
+          arguments: [true, false])
+    func thePlaceSentOverAFinishIsOurs(episode: Bool) async throws {
+        try await Self.with(position: 60, minutesAgo: 30, backup: nil, episode: episode) { server, model in
+            server.finished = true
+            server.offline = true
+            // The kept answer is older than the server's: the mark landed since.
+            await model.load(item: server.detail(position: 60, lastUpdate: Self.ago(60), finished: true), isOfflineFallback: true)
+            await model.seek(to: 10)
+            server.offline = false
+            await model.reconcileWithServer()
+            try #require(server.position == 10 && !server.finished, "the precondition: the place went over the finish: \(server.writes)")
+            // It plays on, and the next answer comes before a tick writes.
+            await model.seek(to: 40, userInitiated: false)
+            await model.reconcileWithServer()
+            #expect(model.currentTime == 40, "the title went back to its own sent place: \(model.currentTime)")
+        }
+    }
+
+    @Test("a finish another device set after our place was sent is not known here, whoever sent that place", .needsAudio,
+          arguments: Back.allCases, [true, false])
+    func aFinishAfterOurSentPlaceIsNotKnown(first: Back, episode: Bool) async throws {
+        try await Self.with(position: 60, minutesAgo: 30, backup: nil, episode: episode) { server, model in
+            server.finished = true
+            server.offline = true
+            await model.load(item: server.detail(position: 60, lastUpdate: Self.ago(60), finished: true), isOfflineFallback: true)
+            await model.seek(to: 10)
+            if first == .theOpenPlayer {
+                server.offline = false
+                await model.reconcileWithServer()
+            } else {
+                await Self.sendsTheQueue(server)
+                await model.updateSyncStatusFromQueue()
+            }
+            try #require(server.position == 10 && !server.finished, "the precondition: the place went over the finish: \(server.writes)")
+            let before = server.writes
+            // Another device finishes the title, and the network goes before
+            // this one asks again.
+            server.finished = true
+            server.position = 60
+            server.offline = true
+            model.eventSinceLoad = true
+            model.isPlaying = true
+            model.currentTime = 25
+            await model.syncProgress(.tick)
+            model.isPlaying = false
+            let waits = try #require(Self.waiting(server), "the precondition: the place waits")
+            try #require(waits.currentTime == 25 && (waits.queuedAt ?? 0) > server.lastUpdate, "the precondition: it is the later one")
+            await Self.sendsTheQueue(server)
+            #expect(server.finished && server.writes == before, "the finished title was made unheard: \(server.writes)")
+        }
+    }
+
+    @Test("a finished mark that landed after the queue sent a place stays known, and a place heard over it without a network goes out",
+          .needsAudio, arguments: [true, false])
+    func aMarkIsLaterThanTheWordOfTheQueue(episode: Bool) async throws {
+        try await Self.with(position: 30, minutesAgo: 30, backup: nil, episode: episode) { server, model in
+            server.offline = true
+            let detail = server.detail(position: 30, lastUpdate: server.lastUpdate)
+            await model.load(item: detail, isOfflineFallback: true)
+            await model.seek(to: 40)
+            await Self.sendsTheQueue(server)
+            try #require(server.writes == [40] && Self.waiting(server) == nil, "the precondition: the queue alone sent the place: \(server.writes)")
+            // The player has not heard of it when the mark lands.
+            if episode {
+                await model.toggleFinished()
+            } else {
+                _ = await model.markWithTheBookDoor(LibraryItem(id: server.id, media: detail.media, addedAt: nil),
+                                                    coordinator: CoordinatorRig.make(provider: server), libraryViewModel: nil)
+            }
+            try #require(server.finished && model.isFinished, "the precondition: the mark landed")
+            await model.updateSyncStatusFromQueue()
+            #expect(model.knewFinished, "a word from before the mark undid it")
+            server.offline = true
+            await model.seek(to: 10)
+            try #require(await eventually("the place waits") { Self.waiting(server)?.currentTime == 10 })
+            await Self.sendsTheQueue(server)
+            #expect(server.position == 10 && !server.finished, "the place was dropped behind the known mark: \(server.writes)")
+        }
+    }
+
+    /// The way a finished mark is taken back.
+    nonisolated enum TakesBack: CaseIterable, Sendable { case book, episode, bookDoor }
+
+    @Test("a finished mark taken back at a kept place goes out by itself, also where the device's clock is behind the server's",
+          .needsAudio, arguments: TakesBack.allCases, [30.0, -5])
+    func aMarkTakenBackAtAKeptPlace(by way: TakesBack, minutesAgo: Double) async throws {
+        try await Self.with(position: 60, minutesAgo: minutesAgo, backup: 10, backupMinutesAgo: minutesAgo - 1,
+                            episode: way == .episode) { server, model in
+            server.finished = true
+            server.offline = true
+            let detail = server.detail(position: 60, lastUpdate: server.lastUpdate, finished: true)
+            await model.load(item: detail, isOfflineFallback: true)
+            try #require(model.isFinished && model.currentTime == 10, "the precondition: it shows as finished at \(model.currentTime)")
+            // What waits says nothing of the mark, so the wish has to.
+            let before = String(decoding: try JSONEncoder().encode(try #require(Self.waiting(server))), as: UTF8.self)
+            try #require(!before.contains("overFinished"), "the precondition: \(before)")
+            if way == .bookDoor {
+                _ = await model.markWithTheBookDoor(LibraryItem(id: server.id, media: detail.media, addedAt: nil),
+                                                    coordinator: CoordinatorRig.make(provider: server), libraryViewModel: nil)
+            } else {
+                await model.toggleFinished()
+            }
+            try #require(!model.isFinished, "the precondition: the mark is taken back")
+            await Self.sendsTheQueue(server)
+            #expect(!server.finished && server.position < 20, "the wish is lost behind the mark: \(server.writes)")
+            #expect(Self.waiting(server) == nil)
+        }
+    }
+
+    /// A word of this device or its server that a later one is past.
+    nonisolated enum Outdated: CaseIterable, Sendable { case keptDetail, ownEnd }
+
+    @Test("an outdated finished counts as known no more: heard on without a network, the title another device finished stays finished",
+          .needsAudio, arguments: Outdated.allCases)
+    func anOutdatedFinishIsNotKnown(_ outdated: Outdated) async throws {
+        try await Self.with(position: 60, minutesAgo: 5, backup: outdated == .ownEnd ? 60 : nil, backupMinutesAgo: 60) { server, model in
+            server.finished = true
+            server.offline = true
+            let detail: LibraryItemDetail
+            switch outdated {
+            case .keptDetail:
+                // Begun anew since, and the server took the place.
+                ListeningStore.noteFlushed(server.id, position: 25, atMs: Self.ago(30), epoch: nil)
+                detail = server.detail(position: 60, lastUpdate: Self.ago(60), finished: true)
+            case .ownEnd:
+                // Another device began it anew since.
+                detail = server.detail(position: 25, lastUpdate: Self.ago(30))
+            }
+            await model.load(item: detail, isOfflineFallback: true)
+            try #require(model.currentTime == 25, "the precondition: it begins at the later place, not at \(model.currentTime)")
+            model.eventSinceLoad = true
+            model.isPlaying = true
+            model.currentTime = 35
+            await model.syncProgress(.tick)
+            model.isPlaying = false
+            try #require(Self.waiting(server)?.currentTime == 35, "the precondition: the place waits")
+            await Self.sendsTheQueue(server)
+            #expect(server.finished && server.writes.isEmpty, "the finished title was made unheard: \(server.writes)")
+        }
+    }
+
+    @Test("a kept place that waits while nothing plays keeps its moment, and another device's later mark stays", .needsAudio)
+    func aStillPlayerDoesNotRenewTheMoment() async throws {
+        try await Self.with(position: 2, minutesAgo: 600, backup: 25, backupMinutesAgo: 10) { server, model in
+            server.offline = true
+            await model.load(item: server.kept, isOfflineFallback: true)
+            let moment = try #require(ListeningStore.mark(server.id)?.updatedAtMs)
+            try #require(Self.waiting(server)?.queuedAt == moment, "the precondition: the kept place waits at its own moment")
+            await model.syncProgress(.tick)
+            #expect(Self.waiting(server)?.queuedAt == moment, "nobody heard anything, and the place looks new")
+            server.finished = true
+            server.position = 60
+            server.lastUpdate = Self.ago(5)
+            await Self.sendsTheQueue(server)
+            #expect(server.finished && server.writes.isEmpty, "the finished title was made unheard: \(server.writes)")
+        }
+    }
+
     @Test("a jump of the person while the start waits for its answer stays, and goes out with it", .needsAudio)
     func aJumpWhileItWaits() async throws {
         try await Self.with(position: 45, minutesAgo: 1, backup: 25) { server, model in
@@ -362,6 +619,21 @@ struct RestoreAsksFirstTests {
             await model.load(item: try await server.fetchItemDetail(itemId: server.id))
             #expect(model.currentTime == 45, "the precondition: the start took the server's stand")
             #expect(model.storedStandTarget() == nil, "the older stand of the device moves the player back")
+        }
+    }
+
+    @Test("a title another device finished after a jump over a kept stand is finished: the jump does not take that back", .needsAudio)
+    func aLaterEndWinsOverAJump() async throws {
+        try await Self.with(position: 60, minutesAgo: -1, backup: 25) { server, model in
+            server.finished = true
+            server.offline = true
+            await model.load(item: server.kept, isOfflineFallback: true)
+            await model.seek(to: 30)
+            try #require(model.currentTime == 30 && !model.startSourceResolved, "the precondition: the jump waits for the answer")
+            server.offline = false
+            await model.reconcileWithServer()
+            #expect(server.finished && server.writes.isEmpty, "the jump took the later end back: \(server.writes)")
+            #expect(model.currentTime >= 59, "the title stands at \(model.currentTime)")
         }
     }
 

@@ -31,6 +31,8 @@ nonisolated struct SyncState: Equatable, Sendable {
     /// The source's access is another account's now: this title was heard
     /// by the one before.
     var accountReplaced: Bool = false
+    /// The title starts over and nobody heard a second of it.
+    var startOverUnheard: Bool = false
     /// Another device's place won and is not reached yet, also after a try
     /// that missed one behind the player: the one here lost. A title at its
     /// end is not meant: finished is a word of its own.
@@ -48,6 +50,8 @@ nonisolated struct SyncPlan: Equatable, Sendable {
         /// Another account holds the source: nothing of this title goes to
         /// the server or into the queue, the device keeps its stand.
         case accountReplaced
+        /// The title starts over and nothing of it was heard.
+        case unheardStartOver
         /// A place of a person nobody ever named, not heard on yet: it is
         /// usable here and goes into nobody's account by itself, also not
         /// by the timer or into the queue.

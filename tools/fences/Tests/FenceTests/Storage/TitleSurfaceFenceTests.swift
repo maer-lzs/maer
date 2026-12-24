@@ -89,7 +89,9 @@ extension SourceFences {
         private static let restartPlaces = 2
 
         /// The branch of a tap named restart asks where the tap is decided.
-        @Test("each play button that begins anew asks whether the title stands at its true end")
+        /// The mark goes with the first heard second (`PlayerViewModel+StartOver`),
+        /// not with the tap.
+        @Test("each play button that begins anew asks whether the title stands at its true end, and takes no mark back itself")
         func everyRestartInAViewAsksTheTrueEnd() throws {
             func sites(_ file: TreeFile) -> (asked: Int, unasked: Int) {
                 let lines = file.lines
@@ -98,7 +100,7 @@ extension SourceFences {
                 for (index, line) in lines.enumerated() {
                     guard !line.trimmingCharacters(in: .whitespaces).hasPrefix("//"), line.contains("restart: true") else { continue }
                     let before = lines[max(0, index - 5)..<index].filter { !$0.trimmingCharacters(in: .whitespaces).hasPrefix("//") }
-                    if before.contains(where: { $0.contains("podcastRestartsOnPlay(") || (decided && $0.contains("case .restart:")) }) { asked += 1 } else { unasked += 1 }
+                    if before.contains(where: { $0.contains("podcastSetPlayed(") }) { unasked += 1 } else if before.contains(where: { $0.contains("podcastRestartsOnPlay(") || (decided && $0.contains("case .restart:")) }) { asked += 1 } else { unasked += 1 }
                 }
                 return (asked, unasked)
             }
@@ -112,7 +114,7 @@ extension SourceFences {
                 for file in files {
                     let here = sites(file)
                     places += here.asked
-                    if here.unasked > 0 { found.append("\(file.path): begins anew without the question") }
+                    if here.unasked > 0 { found.append("\(file.path): begins anew without the question, or takes the mark back with the tap") }
                 }
                 return found + (StockDrift.total(places, stock: Self.restartPlaces).map { [$0] } ?? [])
             }

@@ -150,13 +150,20 @@ extension SourceFences {
             Wire(ask: "publishProgress(itemId: itemId, fraction: completedFraction, trackEnd: true)", places: ["DownloadManager.swift": 1]),
             // The place another device takes over at. The app's one claim is
             // silent under a test, so no running case can read it.
-            Wire(ask: "PlaybackClaimSync.shared.release( itemId: item.id, position: PlaybackClaimRules.releasePosition(wasPlaying: wasPlaying && adoptionOnTheWay == nil, currentTime: currentTime),",
+            Wire(ask: "PlaybackClaimSync.shared.release( itemId: item.id, position: PlaybackClaimRules.releasePosition(wasPlaying: wasPlaying && namesAPlace, currentTime: currentTime),",
                  places: ["PlayerViewModel.swift": 1]),
+            // A title that starts over unheard, or goes to another device's
+            // place, names none to the others.
+            Wire(ask: "position: namesAPlace ? currentTime : nil,", places: ["PlayerViewModel.swift": 2]),
+            Wire(ask: "private var namesAPlace: Bool { !startsOverUnheard && adoptionOnTheWay == nil }", places: ["PlayerViewModel.swift": 1]),
+            // The clock counts what is heard after a missed place. The cases
+            // hand the clock in and do not run through the tick.
+            Wire(ask: "self.missedPlaceSounds(to: newTime)", places: ["PlayerViewModel.swift": 1]),
             Wire(ask: ".description(\"The last thing you played, one tap away.\")", places: ["ContinueListeningWidget.swift": 1]),
             // Lines a report from a device is read by, and nothing else shows.
             Wire(ask: "Logger.player.notice(\"OPEN unresolved", places: ["PlayerCoordinator.swift": 1]),
             Wire(ask: "if !error.isCancellation { Logger.player.notice(\"RESOLVE detail failed", places: ["AppSession.swift": 1]),
-            Wire(ask: "noteHeld(origin, item.id, because: \"", places: ["PlayerViewModel+Sync.swift": 7]),
+            Wire(ask: "noteHeld(origin, item.id, because: \"", places: ["PlayerViewModel+Sync.swift": 8]),
             Wire(ask: "Logger.player.notice(\"SYNC held origin=\\(origin.rawValue, privacy: .public) item=\\(itemId, privacy: .private(mask: .hash)): \\(reason, privacy: .public)\")",
                  places: ["PlayerViewModel+Sync.swift": 1]),
             Wire(ask: "self.noteRemoteCommand(\"skipForward\")", places: ["PlayerViewModel+NowPlaying.swift": 1]),

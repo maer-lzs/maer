@@ -344,7 +344,7 @@ extension SourceFences {
         /// The surfaces that open a title and jump inside it.
         static let jumpers: [String: (times: Int, reason: String)] = [
             "Sources/ViewModels/SharedRows.swift": (1, "an album or a server list from one of its songs, for the album page and the car"),
-            "Sources/Views/BookDetailScreen.swift": (2, "from the beginning, and a chapter of a book that is not the session's"),
+            "Sources/Views/BookDetailScreen.swift": (1, "a chapter of a book that is not the session's"),
             "Sources/Views/CatalogSourcePage.swift": (1, "a part of a catalogue series"),
             "Sources/Views/Podcasts/PodcastEpisodeDetailView.swift": (1, "a chapter of an episode"),
         ]

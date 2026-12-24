@@ -212,7 +212,7 @@ struct RemoteCommandRuleTests {
 
     /// The song before has a stored place in its middle, so an open that
     /// resumed it would show.
-    @Test("Back in the first seconds opens the song before at its start, and Next brings the left song back", .ownStores)
+    @Test("Back in the first seconds opens the song before at its start, and Next brings the left song back", .needsAudio, .ownStores)
     @MainActor
     func theBackWiring() async throws {
         let host = try TitleHost()
@@ -231,8 +231,8 @@ struct RemoteCommandRuleTests {
             #expect(coordinator.viewModel?.handleTitleButton(forward: false) == true)
             await eventually("the song before is open") { coordinator.viewModel != nil && coordinator.activeItem?.id == songs[0] }
             await eventually("the left song waits in front") { coordinator.orders.ids.first == songs[1] }
-            #expect(restarted == [songs[0]], "the song before resumed instead of starting over: \(restarted)")
             #expect((coordinator.viewModel?.currentTime ?? 99) < 2, "the song before stands at its stored place")
+            await eventually("the song before starts over") { restarted == [songs[0]] }
             #expect(coordinator.context.ids == [songs[2]], "the way back dropped the list")
             #expect(coordinator.songsBefore.isEmpty, "the way back remembers the song it left")
             #expect(coordinator.viewModel?.handleTitleButton(forward: true) == true)

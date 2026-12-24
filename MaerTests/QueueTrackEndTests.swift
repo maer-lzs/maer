@@ -89,7 +89,7 @@ struct QueueTrackEndTests {
         #expect(!PlayerCoordinator.resolvesToRestart(explicitRestart: false, autoplay: false, isFinished: true))
     }
 
-    @Test("Track end: a title the device holds as heard opens at its start, though its server says nothing", .ownStores)
+    @Test("Track end: a title the device holds as heard opens at its start, though its server says nothing", .needsAudio, .ownStores)
     @MainActor
     func theStartAsksTheRule() async throws {
         let host = try TitleHost()
@@ -104,6 +104,7 @@ struct QueueTrackEndTests {
         coordinator.onItemRestarted = { restarted.append($0) }
         await Reachability.$assumed.withValue(true) {
             await coordinator.open(item: TitleHost.item(id))
+            await eventually("the heard title starts again") { restarted == [id] }
             await coordinator.open(item: TitleHost.item(begun))
         }
         #expect(restarted == [id], "the heard title did not start again, or the begun one did: \(restarted)")

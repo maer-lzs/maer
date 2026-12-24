@@ -419,8 +419,8 @@ extension SourceFences {
             // A tap on a chapter waits for a load that has to come first, and
             // for nothing else: the jump's own write to the server runs beside.
             Caller(path: "Sources/Views/BookDetailScreen.swift", head: "private func play(_ chapter: ABSChapter) async {",
-                   asks: ["await vm.readyForAJump()", "vm.jumpToChapter(chapter)", "vm.play()"], leaves: ["await vm.seek("]),
-            Caller(path: player, head: "func seek(to time: Double, userInitiated: Bool = true, settles: Bool = true, by kind: SyncRules.PersonsJump = .chosen) async {",
+                   asks: ["!vm.startsOverUnheard", "await vm.readyForAJump()", "vm.jumpToChapter(chapter)", "vm.play()"], leaves: ["await vm.seek("]),
+            Caller(path: player, head: "func seek(to time: Double, userInitiated: Bool = true, settles: Bool = true, saysRefusal: Bool = false, by kind: SyncRules.PersonsJump = .chosen) async {",
                    asks: ["dropPlansOfChangedAccess()", "buildQueue(startingAtTrackIndex: targetIndex"], leaves: []),
             Caller(path: player, head: "private func queueAgain(from index: Int) {", asks: ["dropPlansOfChangedAccess()", "planWindow(from: index)"], leaves: []),
             Caller(path: player, head: "private func rebuildAfterLoadFailure(from index: Int, seekWithin: Double, reason: String,",

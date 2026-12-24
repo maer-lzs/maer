@@ -182,6 +182,7 @@ struct ReplayFromStartTests {
             #expect(server.writes.allSatisfy { $0 >= 29 }, "the start over went over it: \(server.writes)")
         } else {
             #expect(model.currentTime < 20, "the old end came back: \(model.currentTime)")
+            await eventually("the start over goes out once it is heard") { !server.finished }
             #expect(!server.finished && server.position < 20, "the server holds \(server.position)")
         }
     }
@@ -202,6 +203,7 @@ struct ReplayFromStartTests {
         server.offline = true
         await model.playWithServerCheck(caller: "witness")
         try #require(model.isPlaying && model.currentTime < 20, "the precondition: it started over")
+        await eventually("a second of it was heard") { !model.startsOverUnheard && model.currentTime > 0.9 }
         await model.syncProgress(.tick)
         #expect(model.pendingServerConflict == nil, "the player asks about its own start over")
         #expect((model.syncQueue.pendingUpdate(itemId: id)?.currentTime ?? 600) < 20, "what is heard waits nowhere")

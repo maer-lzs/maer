@@ -229,6 +229,35 @@ struct MarkOverQueuedStandTests {
         #expect(device.queued.isEmpty)
     }
 
+    @Test("an end that waits goes over the place this device sent, however late the server dates it, and not over one sent for the person before",
+          .timeLimit(.minutes(1)), arguments: [true, false])
+    func aWaitingFinishAndTheSentPlace(another: Bool) async throws {
+        let server = try await LoopbackServer.start(Self.answers(.json("{}")))
+        defer { server.stop() }
+        let device = Device(at: server)
+        try await device.provider.updateProgress(itemId: Self.episode, currentTime: 300, duration: 600, isFinished: false)
+        if another {
+            device.noteAnna(answered: true)
+            device.signIn("ben")
+            device.provider.forgetServerSets(keepsMarks: true)
+        }
+        let queue = SyncQueue(storage: RewindStartTests.Waiting(), defaults: AppStorageKeys.store)
+        await queue.enqueue(itemId: Self.episode, currentTime: 600, duration: 600, isFinished: true)
+        try #require(queue.pendingUpdate(itemId: Self.episode)?.isFinished == true, "the precondition: the end waits")
+        let after = Int(Date().timeIntervalSince1970 * 1000) + 60_000
+        server.reply { request in
+            request.path == "/api/me"
+                ? .answer(.json(#"{"mediaProgress":[{"libraryItemId":"show","episodeId":"left","currentTime":300,"duration":600,"isFinished":false,"lastUpdate":\#(after)}]}"#))
+                : .answer(.json("{}"))
+        }
+        let before = server.requests.filter { $0.method == "PATCH" }.count
+        let provider = device.provider
+        await queue.flush { _ in ProgressTarget(key: "abspod", client: provider) }
+        #expect(server.requests.filter { $0.method == "PATCH" }.count == before + (another ? 0 : 1),
+                "the end went over a later place, or lost to this device's own")
+        #expect(queue.pendingUpdate(itemId: Self.episode) == nil)
+    }
+
     /// What the person said about the episode while its mark was on its way.
     nonisolated enum Meanwhile: CaseIterable, Sendable { case nothing, anotherWord, theSameAgain }
 

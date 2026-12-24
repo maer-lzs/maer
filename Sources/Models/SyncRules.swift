@@ -154,7 +154,7 @@ nonisolated enum SyncRules {
         guard serverUpdateMs > 0 else { return .usual }
         if entryIsOurs { return .own }
         let goesOver = switch kind {
-        case .chosen, .concluded: true
+        case .chosen, .jumpedRestored, .concluded: true
         case .jumped: entrySeen
         case .restored: listenedApart(ownTime: ownTime, ownMs: standMs, serverTime: serverTime,
                                       serverUpdateMs: serverUpdateMs, way: .restored) == .own
@@ -170,6 +170,8 @@ nonisolated enum SyncRules {
         /// The person starts over, or jumps in a start that shows a stand
         /// held back: that place is meant.
         case chosen
+        /// A jump in a start that shows a stand kept before the app ended.
+        case jumpedRestored
         /// The player began a title at its end anew by itself. A jump after
         /// it does not make it the person's word against another device.
         case concluded
@@ -269,6 +271,7 @@ nonisolated enum SyncRules {
         serverKnown: Bool = true,
         queuedAtMs: Double? = nil,
         sent: DeviceStand? = nil,
+        goesOver: DeviceStand? = nil,
         beforeMove: Bool = false,
         tolerance: Double = 5
     ) -> QueuedFate {
@@ -304,7 +307,7 @@ nonisolated enum SyncRules {
     }
 
     /// A stand this device holds of a title, and its moment.
-    struct DeviceStand: Equatable, Sendable {
+    struct DeviceStand: Codable, Equatable, Sendable {
         let position: Double
         let atMs: Double
 

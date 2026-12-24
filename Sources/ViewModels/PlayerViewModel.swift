@@ -126,6 +126,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// the load. A stand in the store stamped at or before it never moves
     /// the player (`SyncRules.storedStand`).
     var ownStandMs: Double?
+    /// The seconds heard of a title that starts over; nil without a start
+    /// over that waits.
+    var startOverHeard: Double?
+    /// Called once when a start over was heard.
+    var onStartOverHeard: (@MainActor () -> Void)?
     @Published var duration: Double = 0
     @Published var chapters: [ABSChapter] = []
     @Published var currentChapter: ABSChapter?
@@ -161,6 +166,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// Mirrors whether the book counts as finished (for the "mark as played"
     /// button, which then changes to "mark as unplayed").
     @Published var isFinished = false
+    /// Whether this device knew the title finished when what it plays began.
+    var knewFinished = false
 
     /// AVQueuePlayer instead of AVPlayer so multi-file books (several audio files
     /// instead of one M4B) play back-to-back seamlessly. All existing AVPlayer
@@ -598,6 +605,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// entry comes from another device (or our own write). Basis for the device
     /// reconcile.
     var lastKnownServerUpdate: Double = 0
+    /// Another device's place that could not be reached, with what was heard
+    /// since; nil without one.
+    var missedPlace: MissedPlace?
+    /// Seconds that only go on, to tell what was heard from a leap of the
+    /// place; a witness hands in its own.
+    var listeningClock: @MainActor () -> Double = { PlayerViewModel.clockBegan.duration(to: .now) / .seconds(1) }
+    private nonisolated static let clockBegan = ContinuousClock.now
     /// Set when the user jumped DELIBERATELY (scrubber, chapter, ±30s, lock
     /// screen). A deliberate backward jump is legitimate and triggers no warning
     /// dialog. Only a drop WITHOUT user action is dangerous (e.g. player reset to
@@ -3348,6 +3362,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
     }
     /// For witnesses: a jump waits for the player or for its stream.
     var _testJumps: Bool { jumpTarget != nil }
+    /// Witness only: a jump to that place is on its way; nil ends it.
+    func _testJumpOnItsWay(to place: Double?) { jumpTarget = place }
     /// For witnesses: the playing item failed mid-play for the first time.
     func _testFailPlaying() {
         if let current = player?.currentItem { handleTrackFailure(current) }

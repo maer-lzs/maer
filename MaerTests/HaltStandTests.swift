@@ -148,7 +148,9 @@ struct HaltStandTests {
         #expect(SyncQueue.shared.pendingUpdate(itemId: id) != nil, "the precondition: a stand is queued")
         let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         await model.load(item: try await server.fetchItemDetail(itemId: id), restart: true)
-        #expect(server.position == 0, "the precondition: the restart wrote the beginning: \(server.position)")
+        StartOverUnheardTests.hears(1, model)
+        await eventually("the restart wrote its first second") { server.position == 1 }
+        await eventually("the queued stand went") { SyncQueue.shared.pendingUpdate(itemId: id) == nil }
         #expect(SyncQueue.shared.pendingUpdate(itemId: id) == nil,
                 "the restart wrote at the restored stand's older moment and left the queued stand behind")
     }

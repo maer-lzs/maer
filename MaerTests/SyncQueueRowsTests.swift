@@ -37,6 +37,38 @@ struct SyncQueueRowsTests {
         return Home(directory: directory, defaults: defaults)
     }
 
+    /// A row as an older build wrote it.
+    private nonisolated struct FormerRow: Codable, Equatable, Sendable {
+        let currentTime: Double
+        let duration: Double
+        let isFinished: Bool
+        let queuedAt: Double
+    }
+
+    @Test("a row without the entry its stand goes over reads as before")
+    func aFormerRowReads() async throws {
+        let home = try home()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let rows = try await KeyedRowStore<FormerRow>(connection: try home.database.connection(), table: .pendingSync)
+        _ = try await rows.apply(previous: [:], current: ["a": FormerRow(currentTime: 80, duration: 1_200, isFinished: false, queuedAt: 9_000)])
+        let queue = SyncQueue(storage: home.storage(), defaults: home.defaults)
+        #expect(queue.pendingUpdate(itemId: "a") == SyncQueue.PendingUpdate(currentTime: 80, duration: 1_200, isFinished: false, queuedAt: 9_000))
+    }
+
+    @Test("the entry a stand goes over lies in its row, and the stand that takes its place keeps it")
+    func theEntryAStandGoesOver() async throws {
+        let home = try home()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let entry = SyncRules.DeviceStand(position: 630, atMs: 5_000)
+        let queue = SyncQueue(storage: home.storage(), defaults: home.defaults)
+        await queue.enqueue(itemId: "a", currentTime: 80, duration: 1_200, isFinished: false, account: nil, goesOver: entry)
+        #expect(try home.rows()["a"]?.goesOver == entry)
+        let again = SyncQueue(storage: home.storage(), defaults: home.defaults)
+        await again.enqueue(itemId: "a", currentTime: 85, duration: 1_200, isFinished: false, account: nil)
+        let kept = try home.rows()["a"]
+        #expect(kept?.goesOver == entry && kept?.currentTime == 85)
+    }
+
     @Test("a fresh install writes rows; an entry has landed when enqueue returns")
     func freshInstallWritesRows() async throws {
         let home = try home()

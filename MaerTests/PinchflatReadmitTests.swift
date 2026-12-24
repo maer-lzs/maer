@@ -86,6 +86,8 @@ struct PinchflatReadmitTests {
         let start = try #require(text.range(of: "private func readmit("))
         let body = String(text[start.upperBound...].prefix(1400))
         #expect(body.contains("PodcastSubscriptions.shared.isMirrored(feedURL: entry.feedURL)"), "readmit does not ask the membership")
+        #expect(body.contains("|| subs.standsAsNotFollowed(feedURL: entry.feedURL)"),
+                "a channel that waits under Not followed yet is said to have left the server's list")
         #expect(!body.contains("mirror() > 0"), "readmit reads the group's size again")
         #expect(body.contains("pinchflatBusy = true"), "readmit does not take the busy gate")
         let button = try #require(text.range(of: "Task { await readmit(entry) }"))

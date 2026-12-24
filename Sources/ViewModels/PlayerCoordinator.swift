@@ -408,6 +408,13 @@ final class PlayerCoordinator: ObservableObject {
     /// Witness only: runs inside an open right after its network question,
     /// where a newer open can overtake it in the app.
     var _testAfterNetworkQuestion: (() async -> Void)?
+    /// Witness only: the same after the network question of an open whose
+    /// title could not be fetched.
+    var _testAfterFailureQuestion: (() async -> Void)?
+
+    /// Witness only: runs after a second tap moved the place of a title that
+    /// waits, where a tap on another title can come in the app.
+    var _testAfterChosenPlace: (() async -> Void)?
 
     /// Witness only: a newer open draws its generation, as a tap on another
     /// title does.
@@ -786,9 +793,13 @@ final class PlayerCoordinator: ObservableObject {
                             offlineFallback: true, detailIsKept: true, autoplay: autoplay, restart: restart,
                             carriedSleep: carriedSleep, preservesContext: preservesContext, generation: generation)
             } else {
+                let online = await Reachability.isConnected()
+                #if DEBUG
+                await _testAfterFailureQuestion?()
+                #endif
                 openFailed(ErrorSentence.of(error),
                            reason: FailureReason.of(error), item: item, origin: origin,
-                           cause: NoticeCause.of(error, online: await Reachability.isConnected()))
+                           cause: NoticeCause.of(error, online: online))
                 activeItem = nil
                 sleepOnItsWay = nil
                 // The item never opened, so the pointer that went out at

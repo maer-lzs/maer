@@ -153,6 +153,27 @@ struct SyncRulesTests {
         ) == .send)
     }
 
+    @Test("a waiting finish gives way to a place made at the server after it, and to nothing else there")
+    func aWaitingFinishGivesWay() {
+        let queued = 1_000_000.0
+        func fate(after ms: Double, at place: Double? = 40, finished: Bool = false, dated: Bool = true,
+                  sent: SyncRules.DeviceStand? = nil, over: SyncRules.DeviceStand? = nil) -> SyncRules.QueuedFate {
+            SyncRules.queuedFate(queuedTime: 1_000, queuedIsFinished: true, duration: 1_000,
+                                 server: BookProgress(fraction: 0.04, isFinished: finished, lastUpdate: queued + ms, currentTime: place),
+                                 queuedAtMs: dated ? queued : nil, sent: sent, goesOver: over)
+        }
+        #expect(fate(after: 60_000) == .drop, "a title begun anew elsewhere is finished again")
+        #expect(fate(after: 60_000, at: nil) == .drop, "an entry that names only its share")
+        #expect(fate(after: -60_000) == .send, "the place is from before the finish")
+        #expect(fate(after: 20_000) == .send, "the clocks may differ that much")
+        #expect(fate(after: 60_000, finished: true) == .send, "finished there as well")
+        #expect(fate(after: 60_000, dated: false) == .send, "an entry without its moment stays as before")
+        let own = SyncRules.DeviceStand(position: 40, atMs: queued - 5_000)
+        #expect(fate(after: 60_000, sent: own) == .send, "this device's own place, dated by a clock that runs ahead")
+        #expect(fate(after: 60_000, at: 80, sent: own) == .drop, "another device went on from there")
+        #expect(fate(after: 60_000, over: SyncRules.DeviceStand(position: 40, atMs: queued + 60_000)) == .send, "the entry it goes over")
+    }
+
     @Test("a server that still holds what this device sent last is not ahead: a later stand goes out also behind it")
     func aLaterStandBehindTheOwnSentOneGoesOut() {
         func fate(queuedAt: Double?, sent: SyncRules.DeviceStand?, server: Double = 40) -> SyncRules.QueuedFate {
@@ -166,6 +187,22 @@ struct SyncRulesTests {
         #expect(fate(queuedAt: 500, sent: sent) == .drop, "the stand was queued before the sent one")
         #expect(fate(queuedAt: nil, sent: sent) == .drop, "an entry without its moment stays as before")
         #expect(fate(queuedAt: 2_000, sent: nil) == .drop)
+    }
+
+    @Test("a start over goes out over this device's own end, however late the server dates it; a finished mark set elsewhere stays")
+    func aStartOverGoesOverTheOwnEnd() {
+        func fate(sent: SyncRules.DeviceStand?, queuedAt: Double = 2_000, place: Double? = 1_000) -> SyncRules.QueuedFate {
+            SyncRules.queuedFate(queuedTime: 120, queuedIsFinished: false, duration: 1_000,
+                                 server: BookProgress(fraction: 1, isFinished: true, lastUpdate: 300_000, currentTime: place),
+                                 queuedAtMs: queuedAt, sent: sent)
+        }
+        let end = SyncRules.DeviceStand(position: 1_000, atMs: 1_000)
+        #expect(fate(sent: end) == .send, "the start over is dropped behind this device's own end")
+        #expect(fate(sent: end, place: nil) == .send, "an entry that names only its share stands at the end too")
+        #expect(fate(sent: end, queuedAt: 500) == .drop, "the stand is from before the end")
+        #expect(fate(sent: SyncRules.DeviceStand(position: 400, atMs: 1_000)) == .drop, "another device's mark is undone")
+        #expect(fate(sent: SyncRules.DeviceStand(position: 400, atMs: 1_000), place: 400) == .drop, "a mark set at the sent place is undone")
+        #expect(fate(sent: nil) == .drop)
     }
 
     nonisolated static let apart: [(own: Double, ownMs: Double, heardOn: SyncRules.ApartWinner, restored: SyncRules.ApartWinner)] = [

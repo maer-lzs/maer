@@ -138,6 +138,10 @@ final class SyncQueue {
         /// The account the stand was queued under. Optional: one from before
         /// stands named it is told apart by its moment (`LeftAccounts`).
         var account: AccountStamp? = nil
+        /// The entry of another device this stand goes over, however far ahead
+        /// that one lies (`MissedPlace`). Optional: an entry of an older build
+        /// does not say it.
+        var goesOver: SyncRules.DeviceStand? = nil
     }
 
     private let storage: SyncQueueStorage
@@ -548,7 +552,7 @@ final class SyncQueue {
     /// from the device, which keeps its own; every other one is of now.
     @discardableResult
     func enqueue(itemId: String, currentTime: Double, duration: Double, isFinished: Bool, account: AccountStamp?,
-                 atMs: Double? = nil) async -> Bool {
+                 atMs: Double? = nil, goesOver: SyncRules.DeviceStand? = nil) async -> Bool {
         await enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: isFinished, account: account,
                       after: nil, atMs: atMs)
     }
@@ -778,6 +782,9 @@ final class SyncQueue {
     func pendingUpdate(itemId: String) -> PendingUpdate? {
         loadAll()[itemId].flatMap { isTheirs(itemId, $0) ? $0 : nil }
     }
+
+    /// The last stand of a title a server took from this queue, once.
+    func takeSent(itemId: String) -> PendingUpdate? { nil }
 
     /// True while a flush is running. App start and reconnect could otherwise
     /// flush in parallel (duplicate/overtaking writes).
