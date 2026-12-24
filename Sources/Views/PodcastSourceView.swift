@@ -590,15 +590,23 @@ struct PodcastSourceView: View {
     /// reach the group. Then the line stays, and the page says why. The
     /// question is the membership of this one channel, never the size of
     /// the group (that said "joined" as long as any other channel stood).
+    /// A channel the person follows by hand is here as well, outside the
+    /// group, and needs no line in the hidden list.
     private func readmit(_ entry: (feedURL: String, title: String)) async {
         pinchflatBusy = true
         defer { pinchflatBusy = false }
         do {
-            _ = try await PinchflatSync.mirror(asking: askOrigin)
+            do {
+                _ = try await PinchflatSync.mirror(asking: askOrigin)
+            } catch is CancellationError {
+                // bearable, because the answer below names what ended the
+                // pass: no server is set up, or the source is off
+            }
             switch PinchflatMirror.readmitOutcome(sourceOn: AppStorageKeys.pinchflatEnabledValue,
                                                   active: AppStorageKeys.pinchflatActive,
                                                   serverKnown: PinchflatClient.isConfigured,
-                                                  member: PodcastSubscriptions.shared.isMirrored(feedURL: entry.feedURL)) {
+                                                  member: PodcastSubscriptions.shared.isMirrored(feedURL: entry.feedURL)
+                                                      || subs.isFollowedByHand(feedURL: entry.feedURL)) {
             case .joined:
                 return
             case .switchedOff:
@@ -648,6 +656,10 @@ struct PodcastSourceView: View {
                                                         typedUser: SourcePageWrite.typed(pinchflatUser),
                                                         password: pinchflatPassword,
                                                         passwordToStore: { pinchflatPassword })
+            } catch is CancellationError {
+                // bearable, because the person disconnected meanwhile:
+                // nothing is stored, so nothing is said
+                return
             } catch {
                 pinchflatStatus = await pinchflatSentence(for: error)
                 return
@@ -671,6 +683,10 @@ struct PodcastSourceView: View {
             pinchflatStatus = [String(localized: "Connected: \(count) channels in the group."),
                                PinchflatMirror.withoutLoginSentence(PinchflatSync.lastWithoutLogin)]
                 .compactMap { $0 }.joined(separator: " ")
+        } catch is CancellationError {
+            // bearable, because the person disconnected or switched the
+            // source off meanwhile: nothing is connected, so nothing is said
+            return
         } catch {
             pinchflatStatus = await pinchflatSentence(for: error)
         }

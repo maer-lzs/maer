@@ -246,12 +246,14 @@ final class APIClient {
             switch outcome {
             case .renewed(let tokens):
                 self.token = tokens.access
-                door.saveAccess(tokens.access)
                 // An answer without a renewal token leaves the one it holds,
                 // in the client and in the door.
                 let kept = TokenRenewal.kept(old: self.renewal, answered: tokens.renewal)
                 self.renewal = kept
+                // The renewal token first: the server no longer takes the one
+                // before, and the access before is renewed again with the new.
                 if let next = tokens.renewal { door.saveRenewal(next) }
+                door.saveAccess(tokens.access)
                 guard let renewed = self.authorization else { return .refused }
                 return .renewed(renewed)
             case .refused:

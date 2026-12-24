@@ -14,9 +14,9 @@ import Testing
 @MainActor
 @Suite(.serialized, .ownStores)
 struct PinchflatOwnSubscriptionTests {
-    private static let own = "https://tube.example/sources/1/feed.xml"
-    private static let new = "https://tube.example/sources/2/feed.xml"
-    private static let other = "https://tube.example/sources/3/feed.xml"
+    nonisolated private static let own = "https://tube.example/sources/1/feed.xml"
+    nonisolated private static let new = "https://tube.example/sources/2/feed.xml"
+    nonisolated private static let other = "https://tube.example/sources/3/feed.xml"
     private static let tag = PinchflatMirror.originTag(host: "127.0.0.1")
 
     /// The channel list as the server gives it.
@@ -157,7 +157,8 @@ struct PinchflatOwnSubscriptionTests {
         let server = try await LoopbackServer.start { _ in Self.list([Self.new]) }
         try await Self.with(server) { subs in
             subs._testRowsUnread()
-            #expect(try await PinchflatSync.mirror() == 0)
+            let mirrored = try await PinchflatSync.mirror()
+            #expect(mirrored == 0)
             #expect(subs.shows.isEmpty, "a channel came in beside rows nobody read")
         }
     }

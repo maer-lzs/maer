@@ -31,8 +31,9 @@ nonisolated struct SyncState: Equatable, Sendable {
     /// The source's access is another account's now: this title was heard
     /// by the one before.
     var accountReplaced: Bool = false
-    /// The player goes to another device's place, and the one here lost. A
-    /// title at its end is not meant: finished is a word of its own.
+    /// Another device's place won and is not reached yet, also after a try
+    /// that missed one behind the player: the one here lost. A title at its
+    /// end is not meant: finished is a word of its own.
     var isOnTheWay: Bool = false
     /// The title stands at a place of a person nobody ever named, and
     /// nothing was heard since it was loaded.
@@ -60,7 +61,7 @@ nonisolated struct SyncPlan: Equatable, Sendable {
         /// goes into the queue, not to the server. The queue's flush asks
         /// the server first (`SyncRules.queuedFate`).
         case queueOnly
-        /// The player is on its way to another device's place. Queued, the
+        /// Another device's place won and is not reached yet. Queued, the
         /// one here would go out over an earlier place.
         case onTheWay
         /// A tick, less than five seconds from the last written position.

@@ -188,6 +188,62 @@ struct ABSStoredAccessTests {
         #expect(AppStorageKeys.dictionary(AppStorageKeys.absPendingPlayedWrites) as? [String: Bool] == mark, "their mark is gone or held")
     }
 
+    @Test("the keychain refuses the last step of another person's sign-in: the next start has the access of the one before, under nobody's name until the server says whose it is, and what waits for each goes to them alone",
+          arguments: [true, false])
+    func anAccessPutBackIsNotUnderTheNextName(atAnotherServer: Bool) async throws {
+        let stand = ABSSignInSwitchTests.Stand()
+        defer { stand.restore() }
+        let (anna, ben) = (SyncQueueSignInTests.answers(SyncQueueSignInTests.anna), SyncQueueSignInTests.answers(SyncQueueSignInTests.ben))
+        let home = try await LoopbackServer.start { $0.header("Authorization") == "Bearer token-of-before" ? anna($0) : ben($0) }
+        defer { home.stop() }
+        let other = try await LoopbackServer.start(ben)
+        defer { other.stop() }
+        let device = SyncQueueSignInTests.Device(at: home, user: SyncQueueSignInTests.anna)
+        let former = SignIn(address: home.url().absoluteString, access: "token-of-before")
+        let (mark, later) = (["abspod:show:before": true], ["abspod:show:since": true])
+        AppStorageKeys.set(mark, for: AppStorageKeys.absPendingPlayedWrites)
+
+        // The item of the whole sign-in can neither be finished nor go.
+        let before = KeychainCalls.current
+        var refusing = before
+        refusing.update = { Self.isOther($0) ? errSecDiskFull : before.update($0, $1) }
+        refusing.delete = { Self.isOther($0) ? errSecInteractionNotAllowed : before.delete($0) }
+        try await KeychainCalls.$own.withValue(refusing) { try await device.signIn(at: atAnotherServer ? other : home) }
+        try #require(device.auth.signInNotKept != nil, "the precondition: the sign-in was finished")
+        try #require(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == SyncQueueSignInTests.ben)
+        // What the next person leaves on the device in this run.
+        AppStorageKeys.set(later, for: AppStorageKeys.absPendingPlayedWrites)
+        await device.queue.enqueue(itemId: "li_ben", currentTime: 5, duration: 100, isFinished: false)
+        ListeningStore.record("li_ben", position: 31, duration: 60, atMs: Date().timeIntervalSince1970 * 1000)
+        // The lists the server named; the app has one shelf of them.
+        let listed = "li_\(UUID().uuidString)"
+        defer { BookmarkQueue.shared.forgetLists { $0 == listed } }
+        BookmarkQueue.shared.cache([ABSBookmark(libraryItemId: listed, title: "of the next one", time: 10, createdAt: nil)], forItemId: listed)
+
+        func queued() -> [String: Bool] { AppStorageKeys.dictionary(AppStorageKeys.absPendingPlayedWrites) as? [String: Bool] ?? [:] }
+        let queue = SyncQueue(storage: device.storage, defaults: AppStorageKeys.store)
+        let next = AuthViewModel(syncQueue: queue)
+        #expect(former.stands(in: next), "the sign-in before is not back")
+        #expect(AppStorageKeys.string(AppStorageKeys.absSignedInServer) == ABSServerScope.identity(of: former.address))
+        #expect(AccountStamp.now(.audiobookshelf)?.user == nil, "the access of one person lies under the name of another")
+        let api = SyncQueueSwitchTests.API()
+        await queue.flush { _ in ProgressTarget(key: "main", client: api) }
+        #expect(api.written.isEmpty, "a stand went out before anybody knew whose access it is: \(api.written)")
+        #expect(queued().isEmpty, "a mark of the next person goes out with the access of the one before")
+        #expect(ListeningStore.position("li_ben") == nil, "a title begins where the next person stopped")
+
+        await next.learnUser()
+        #expect(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == SyncQueueSignInTests.anna, "the server is not asked whose access it is")
+        #expect(!BookmarkQueue.shared.holdsList(forItemId: listed), "the bookmarks of the next person are shown to the one before")
+        await queue.flush { _ in ProgressTarget(key: "main", client: api) }
+        #expect(api.written == ["a"], "what waited for the one before is held, or something of the next one went")
+        queue.leftAccounts.settleMarks()
+        #expect(queued() == mark, "their mark is gone or held, or one of the next person's is with it")
+        // Put right once: a later start takes the name for theirs.
+        #expect(former.stands(in: AuthViewModel(syncQueue: queue)))
+        #expect(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == SyncQueueSignInTests.anna)
+    }
+
     @Test("wherever the app ends in a renewal, the next start never holds the renewed access beside the renewal token the server turned over",
           arguments: 0...6)
     func anEndInARenewal(writes: Int) async throws {

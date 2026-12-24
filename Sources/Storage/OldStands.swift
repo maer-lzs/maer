@@ -19,7 +19,8 @@ import OSLog
 /// nothing of them goes out. Without a proof, or once somebody else signs
 /// in, they are nobody's: unsent, unshown, never deleted. Another address,
 /// scheme or port is no other person. What is heard since names its account
-/// and is not touched.
+/// and is not touched. The title that waits and the one heard last name no
+/// account either: one from before that moment goes with its place.
 nonisolated extension HeldStands {
     /// How far the server's place may lie from one of this device.
     private static let tolerance: Double = 5
@@ -83,9 +84,14 @@ nonisolated extension HeldStands {
     private func noteOldPlacesOnce() {
         guard let provesUntil, !defaults.bool(forKey: AppStorageKeys.heldStandsReviewed), !ListeningStore.readFailed(in: defaults) else { return }
         let kept = ListeningStore.resting(where: { ItemNamespace.of($0) == nil }, in: defaults)
-        note(kept.backups.compactMapValues { ProgressMark.timestamp($0) }
+        var places = kept.backups.compactMapValues { ProgressMark.timestamp($0) }
             .filter { $0.value <= provesUntil && $0.value > (ProgressMark.timestamp(kept.flushed[$0.key]) ?? 0) }
-            .mapValues { [$0, 0] })
+        // A last title is looked at with a place that was sent too. Without
+        // one here nothing tells when it was heard, and it stays.
+        for id in lastTitles where ItemNamespace.of(id) == nil {
+            if let at = lastMoment(of: id), at <= provesUntil { places[id] = at }
+        }
+        note(places.mapValues { [$0, 0] })
         AppStorageKeys.set(true, for: AppStorageKeys.heldStandsReviewed, in: defaults)
     }
 
@@ -151,9 +157,18 @@ nonisolated extension HeldStands {
         }
         part.backups = part.backups.filter { list[$0.key]?[1] == 1 }
         part.flushed = part.flushed.filter { list[$0.key]?[1] == 1 }
-        let nobody = AccountStamp(service: .audiobookshelf, server: defaults.string(forKey: AppStorageKeys.absSignedInServer) ?? "", user: nil)
         guard part.isEmpty || lay(part, for: nobody) else { return }
         setOld(list)
+    }
+
+    /// Whose an old entry without a proof is.
+    var nobody: AccountStamp {
+        AccountStamp(service: .audiobookshelf, server: defaults.string(forKey: AppStorageKeys.absSignedInServer) ?? "", user: nil)
+    }
+
+    /// The moment of the place kept or sent of `id`, the later one.
+    func lastMoment(of id: String) -> Double? {
+        [ListeningStore.backup(id, in: defaults), ListeningStore.flushed(id, in: defaults)].compactMap { ProgressMark.timestamp($0) }.max()
     }
 
     /// Whether the server's place for the person signed in is one of this
@@ -166,7 +181,11 @@ nonisolated extension HeldStands {
     /// The same for an answer that names every place of the person at the
     /// server signed in now. Answered entries ask nothing any more: the
     /// register of the books is a file, read here on the main actor.
-    func judgeOld(answer: [String: BookProgress]) {
+    /// `chosen`: the title the person opened or plays now. It is theirs by
+    /// that, also before anything new of it was written.
+    func judgeOld(answer: [String: BookProgress], except chosen: () -> String? = { nil }) {
+        // Not for one title asked about alone: somebody opens that one now.
+        defer { layOldLastTitles(except: chosen) }
         guard old.values.contains(where: { $0.count >= 2 && $0[1] == 0 }),
               let server = defaults.string(forKey: AppStorageKeys.absSignedInServer) else { return }
         judgeOld(where: Self.books(of: server)) { answer[$0]?.currentTime }

@@ -531,14 +531,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let overlapsAWrite: Bool
         /// Whether the place lay behind the player at the verdict.
         let leadsBack: Bool
+        /// The place could not be reached. A way back does not end with
+        /// that: the other place still won, and the player asks again.
+        var isMissed = false
         /// The person jumps meanwhile, and that jump decides.
         var waitsForTheJump = false
     }
     var adoptions = 0
-    /// Whether a way back failed since the last answer. What waits in the
-    /// queue was heard after the verdict then, and is no echo of this device.
-    /// A missed place ahead leaves the echo: the title can play on past it.
-    var waitsSinceAMiss = false
     var adoptionOnTheWay: Adoption?
     /// The jump of the person that has not landed yet, by its number.
     private(set) var personsJump: Int?
@@ -846,7 +845,6 @@ final class PlayerViewModel: NSObject, ObservableObject {
         lastOwnStampMs = 0
         openStandMs = nil
         adoptionOnTheWay = nil
-        waitsSinceAMiss = false
         openStandKind = !restart ? .restored : restartIsConcluded ? .concluded : .chosen
         lastLandedTime = nil
         progressedSinceLoad = false
@@ -2133,13 +2131,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// device starts where this one stood. The beat is the runner's
     /// question; the player only says whether an event forces it.
     func refreshClaim(forced: Bool) {
-        // On the way to another device's place the one here is no word.
-        guard let item, adoptionOnTheWay == nil else { return }
+        guard let item else { return }
         // The play time rides on every write, heartbeats included: the
         // store delivers only the latest value of the key, so a flag on
         // the play write alone was gone before it arrived.
         PlaybackClaimSync.shared.claimIfDue(itemId: item.id, from: self,
-                                            position: currentTime, duration: duration,
+                                            position: adoptionOnTheWay == nil ? currentTime : nil, duration: duration,
                                             title: nowPlayingTitle, playAt: playbackStartedAtMs,
                                             epoch: standEpoch, forced: forced)
     }
@@ -2302,7 +2299,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         }
         guard await readyForAJump() else { return }
         guard !tracks.isEmpty else { return }
-        if userInitiated, adoptionOnTheWay != nil, !SyncRules.winsOnTheWay(kind) {
+        if userInitiated, adoptionOnTheWay?.isMissed == false, !SyncRules.winsOnTheWay(kind) {
             Logger.player.notice("SEEK gives way to another device's place to=\(WholeNumber.logged(time))")
             return
         }
@@ -2416,7 +2413,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             personsLanding = max(personsLanding, jump)
             if personsJump == jump { personsJump = nil }
             if !isOfAnotherAccount {
-                endsTheWayWithTheJump()
+                endsTheWayWithTheirWord()
             } else if adoptionOnTheWay?.waitsForTheJump == true {
                 placeWasMissed()
             }

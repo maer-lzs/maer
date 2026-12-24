@@ -335,7 +335,9 @@ nonisolated enum KeychainKey {
     /// The renewal token of an expiring `apiToken`; read and written only
     /// by its door (`TokenRenewal.Door`).
     static let apiRefreshToken = "apiRefreshToken"
-    /// The one item of the Audiobookshelf sign-in, not written yet.
+    /// Address, access and renewal token of the Audiobookshelf sign-in in
+    /// one item (`ABSStoredAccess`), written in one go before the three
+    /// above, which stay for older builds.
     static let apiAccess = "apiAccess"
     static let podcastIndexSecret = "podcastIndexSecret"
     static let gpodderPassword = "gpodderPassword"
@@ -386,22 +388,27 @@ nonisolated struct MaerSyncStoredAccess: Codable, Equatable, Sendable {
     var url: String
     var owner: String
     var token: Secret
-    /// Which feed key belongs to this sign-in, not written yet.
+    /// Which feed key belongs to this sign-in: a random mark made when it
+    /// is stored, the same as beside the key (`FeedKeyStore.keep`). Nothing
+    /// derived from the key or the password: this item may be in a backup.
+    /// nil in an item written before the mark was.
     var feedMark: String?
 
-    init(url: String, owner: String, token: Secret) {
+    init(url: String, owner: String, token: Secret, feedMark: String? = nil) {
         self.url = url
         self.owner = owner
         self.token = token
+        self.feedMark = feedMark
     }
 
-    private enum CodingKeys: String, CodingKey { case url, owner, token }
+    private enum CodingKeys: String, CodingKey { case url, owner, token, feedMark }
 
     init(from decoder: Decoder) throws {
         let fields = try decoder.container(keyedBy: CodingKeys.self)
         url = try fields.decode(String.self, forKey: .url)
         owner = try fields.decode(String.self, forKey: .owner)
         token = Secret(try fields.decode(String.self, forKey: .token))
+        feedMark = try fields.decodeIfPresent(String.self, forKey: .feedMark)
     }
 
     /// The token comes out here, into the one item of the keychain.
@@ -410,6 +417,15 @@ nonisolated struct MaerSyncStoredAccess: Codable, Equatable, Sendable {
         try fields.encode(url, forKey: .url)
         try fields.encode(owner, forKey: .owner)
         try fields.encode(token.reveal(), forKey: .token)
+        try fields.encodeIfPresent(feedMark, forKey: .feedMark)
+    }
+
+    /// The item while it counts: only as long as its token is the bare
+    /// token. An older build writes past the item, and its sign-in to
+    /// another service or its sign-out must hold; a crash between the item
+    /// and the bare token leaves the former sign-in whole.
+    static func counting(_ item: KeychainRead, beside bare: KeychainRead) -> MaerSyncStoredAccess? {
+        of(item).flatMap { bare == .value($0.token) ? $0 : nil }
     }
 
     /// The item as the keychain holds it; nil when it is missing or its

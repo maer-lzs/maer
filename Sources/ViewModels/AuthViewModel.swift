@@ -33,12 +33,10 @@ final class AuthViewModel: ObservableObject {
     var isLoading: Bool { running != nil }
     @Published var errorMessage: String?
     /// The session is DOUBTED, never dissolved. A homeserver coming
-    /// back up answers 401 for minutes; the old path logged out and DELETED
-    /// the keychain token, which no restart could heal (the user had to
-    /// reinstall). The rule this state exists for: **credentials are deleted
-    /// by the user, never by a server answer.** While suspect the app keeps
-    /// the token, shows the state at the source entry and re-probes
-    /// itself. On network return and periodically.
+    /// back up answers 401 for minutes. The rule this state exists for:
+    /// **credentials are deleted by the user, never by a server answer.**
+    /// While suspect the app keeps the token, shows the state at the source
+    /// entry and re-probes itself. On network return and periodically.
     @Published private(set) var sessionSuspect = false
     /// Set once a probe reached the server AND it still said 401: then the
     /// token really is invalid and re-signing in is offered (prefilled).
@@ -107,8 +105,7 @@ final class AuthViewModel: ObservableObject {
         self.saveAddress = saveAddress
         self.storeToken = storeToken
         self.deleteKey = deleteKey
-        let storedURL = read(KeychainKey.serverURL)
-        let storedToken = read(KeychainKey.apiToken)
+        let (storedURL, storedToken) = ABSStoredAccess.settled(read)
         let state = SignInState.of(url: storedURL, token: storedToken)
         let storedURLString = storedURL.secret?.reveal() ?? ""
 
@@ -126,9 +123,9 @@ final class AuthViewModel: ObservableObject {
         self.accessUnknown = state.unknown
         apiClient.accessUnknown = state.unknown
         // The renewal token of an expiring access, beside its address only, as
-        // the token.
+        // the token, and beside an access: alone it is nobody's.
         apiClient.renewalDoor = renewalDoor
-        if storedAddress == nil {
+        if storedAddress == nil || storedToken == .missing {
             apiClient.updateRenewal(nil)
         } else {
             apiClient.updateRenewal(read: renewalDoor.read())
@@ -136,13 +133,9 @@ final class AuthViewModel: ObservableObject {
         if state.unknown {
             Logger.library.notice("ABS access unreadable at start: signed in kept, read again on return")
         }
-        // A device that stored a server before the server was remembered
-        // takes the stored address as its server, without a switch, also
-        // when it is signed out: the address stays after a sign-out.
         AppStorageKeys.normalizeABSServers()
-        if !storedURLString.isEmpty, AppStorageKeys.string(AppStorageKeys.absSignedInServer) == nil {
-            AppStorageKeys.set(ABSServerScope.identity(of: url.absoluteString), for: AppStorageKeys.absSignedInServer)
-        }
+        if ABSStoredAccess.wasTakenBack, state.signedIn, let storedAddress { noteTheOneBefore(at: storedAddress.absoluteString) }
+        noteStored(storedURLString, unknown: state.unknown)
         Self.sweepCookies(ofStored: storedURLString)
 
         // A 401 marks the session SUSPECT. It never destroys the login.
@@ -151,6 +144,45 @@ final class AuthViewModel: ObservableObject {
             self.markSessionSuspect()
         }
         apiClient.onAuthorized = { [weak self] in self?.endDoubt() }
+    }
+
+    /// What the app notes of the address it finds stored, at the start and
+    /// once it reads. A device that stored a server before the server was
+    /// remembered takes that address as its server, without a switch, also
+    /// when it is signed out: the address stays after a sign-out.
+    private func noteStored(_ address: String, unknown: Bool) {
+        // Whether the notes were of a sign-in that did not stand is answered.
+        if !unknown { AppStorageKeys.set(nil, for: AppStorageKeys.absSignInUnfinished) }
+        guard AppStorageKeys.string(AppStorageKeys.absSignedInServer) == nil, let url = Self.normalizedURL(from: address) else { return }
+        AppStorageKeys.set(ABSServerScope.identity(of: url.absoluteString), for: AppStorageKeys.absSignedInServer)
+    }
+
+    /// The access of the person before is back, and the app had already
+    /// noted the next one (`ABSStoredAccess.wasTakenBack`): that one leaves
+    /// as at a sign-in of somebody else, and the server is asked whose the
+    /// access is (`learnUser`). Until then nothing that waits goes out.
+    private func noteTheOneBefore(at address: String) {
+        guard let leaving = AccountStamp.now(.audiobookshelf) else { return }
+        syncQueue.nameOwn(as: leaving)
+        BookmarkQueue.shared.nameOwn()
+        syncQueue.leftAccounts.note(.init(id: leaving.user ?? "", name: leaving.name ?? ""), server: leaving.server, change: leaving.change,
+                                    takesMarks: true, latest: syncQueue.latestStand(at: leaving.server))
+        let places = HeldStands(defaults: AppStorageKeys.store)
+        places.takeLastTitles(from: leaving, playing: nil)
+        places.take(from: leaving, playing: nil)
+        AppStorageKeys.noteABSAccountChange(at: address)
+        AppStorageKeys.noteABSSignIn(address, nowMs: Date().timeIntervalSince1970 * 1000)
+        AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInUser)
+        AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInName)
+        AppStorageKeys.set("", for: AppStorageKeys.absUserByServer)
+        AppStorageKeys.set(true, for: AppStorageKeys.absUserUnanswered)
+        Logger.library.notice("AUTH the notes were of a sign-in that did not stand: the server is asked who is signed in")
+        // Later: the session this model belongs to may still be built.
+        Task { [weak self] in
+            await self?.forgetWhatTheServerNamed()
+            await self?.leaveFormerAccount(keepsMarks: true)
+            self?.sourcesChanged()
+        }
     }
 
     /// The server took a request of this sign-in: a doubt, also one that
@@ -179,18 +211,25 @@ final class AuthViewModel: ObservableObject {
     @discardableResult
     func rereadIfUnknown() -> Bool {
         guard accessUnknown else { return false }
-        let storedURL = readKeychain(KeychainKey.serverURL)
-        let storedToken = readKeychain(KeychainKey.apiToken)
+        let (storedURL, storedToken) = ABSStoredAccess.settled(readKeychain)
         let state = SignInState.of(url: storedURL, token: storedToken)
         guard !state.unknown else { return false }
         let storedURLString = storedURL.secret?.reveal() ?? ""
         serverURLString = storedURLString
         Self.sweepCookies(ofStored: storedURLString)
+        let storedAddress = Self.normalizedURL(from: storedURLString)
+        if ABSStoredAccess.wasTakenBack, state.signedIn, let storedAddress {
+            // A title that plays on would write its place after it was laid
+            // away; at the start none plays yet.
+            ServerLeaving.endPlayer(ItemNamespace.isAudiobookshelf, replaced: true, player: nil)
+            noteTheOneBefore(at: storedAddress.absoluteString)
+        }
+        noteStored(storedURLString, unknown: false)
         // As at the start: a token only beside its address.
-        if let url = Self.normalizedURL(from: storedURLString) {
+        if let url = storedAddress {
             apiClient.updateBaseURL(url)
             if let token = storedToken.secret { apiClient.updateToken(token) }
-            apiClient.updateRenewal(read: renewalDoor.read())
+            apiClient.updateRenewal(read: storedToken == .missing ? .missing : renewalDoor.read())
         }
         apiClient.accessUnknown = false
         accessUnknown = false
@@ -314,8 +353,8 @@ final class AuthViewModel: ObservableObject {
             return
         }
 
-        running = .connect
-        defer { running = nil }
+        let turn = beginTurn(.connect)
+        defer { endTurn(turn) }
         let trial = Self.makeClient(baseURL: url, token: nil)
 
         let tokens: SignInTokens
@@ -331,11 +370,11 @@ final class AuthViewModel: ObservableObject {
             do {
                 tokens = try await trial.login(username: user, password: password)
             } catch APIError.http(401, _) {
-                errorMessage = await AccessGuard.sentence(after: String(localized: "Login failed. Please check username and password."),
-                                                          address: serverURLString)
+                say(await AccessGuard.sentence(after: String(localized: "Login failed. Please check username and password."),
+                                               address: url.absoluteString), of: turn)
                 return
             } catch {
-                errorMessage = await AccessGuard.sentence(after: Self.friendlyMessage(for: error), address: serverURLString)
+                say(await AccessGuard.sentence(after: Self.friendlyMessage(for: error), address: url.absoluteString), of: turn)
                 return
             }
         case .token:
@@ -346,7 +385,25 @@ final class AuthViewModel: ObservableObject {
             }
             tokens = SignInTokens(access: Secret(trimmedToken), renewal: nil)
         }
-        await adopt(tokens, at: url, trial: trial, name: name)
+        await adopt(tokens, at: url, trial: trial, name: name, turn: turn)
+    }
+
+    /// Which sign-in is the person's last word: one that waited for its
+    /// server stores and says nothing once they signed out or pressed again.
+    private let turns = SignInTurns()
+
+    private func beginTurn(_ way: SignInWay) -> Int {
+        running = way
+        return turns.begin()
+    }
+
+    /// The progress of a newer sign-in stays.
+    private func endTurn(_ turn: Int) {
+        if turns.holds(turn) { running = nil }
+    }
+
+    private func say(_ sentence: String, of turn: Int) {
+        if turns.holds(turn) { errorMessage = sentence }
     }
 
     /// Signs in through the server's single sign-on (`ABSSSOFlow`) in the
@@ -366,8 +423,8 @@ final class AuthViewModel: ObservableObject {
             errorMessage = ErrorSentence.of(CleartextRefusal(host: url.host ?? ""))
             return
         }
-        running = .singleSignOn
-        defer { running = nil }
+        let turn = beginTurn(.singleSignOn)
+        defer { endTurn(turn) }
         let flow = HTTP.SignInFlow()
         defer { flow.close() }
         let tokens: SignInTokens
@@ -376,7 +433,7 @@ final class AuthViewModel: ObservableObject {
                                          window: window).run(server: url)
         } catch let failure as ABSSSO.Failure {
             Logger.library.notice("AUTH sso failed host=\(url.host ?? "-", privacy: .public) step=\(String(describing: failure), privacy: .public)")
-            errorMessage = Self.sentence(for: failure)
+            say(Self.sentence(for: failure), of: turn)
             return
         } catch {
             guard !error.isCancellation else {
@@ -384,10 +441,10 @@ final class AuthViewModel: ObservableObject {
                 return
             }
             Logger.library.notice("AUTH sso failed host=\(url.host ?? "-", privacy: .public) reason=\(FailureReason.of(error), privacy: .public)")
-            errorMessage = await AccessGuard.sentence(after: Self.friendlyMessage(for: error), address: serverURLString)
+            say(await AccessGuard.sentence(after: Self.friendlyMessage(for: error), address: url.absoluteString), of: turn)
             return
         }
-        await adopt(tokens, at: url, trial: Self.makeClient(baseURL: url, token: nil))
+        await adopt(tokens, at: url, trial: Self.makeClient(baseURL: url, token: nil), turn: turn)
     }
 
     /// What a failed single sign-on tells the person.
@@ -415,8 +472,9 @@ final class AuthViewModel: ObservableObject {
     /// Hands a token a sign-in obtained to the shared client once the server
     /// answered with it. Every way of signing in ends here, so the rule of
     /// an account switch holds for each of them. `name` is the one typed
-    /// with a password; the other ways know none.
-    private func adopt(_ tokens: SignInTokens, at url: URL, trial: APIClient, name: String = "") async {
+    /// with a password; the other ways know none. `turn` was taken before
+    /// the first question and is asked right before the first write.
+    private func adopt(_ tokens: SignInTokens, at url: URL, trial: APIClient, name: String = "", turn: Int) async {
         let token = tokens.access
         trial.updateToken(token)
         do {
@@ -504,6 +562,11 @@ final class AuthViewModel: ObservableObject {
             let leftServer = formerServer ?? formerAddress
             let leaving = AccountStamp(service: .audiobookshelf, server: leftServer, user: former.id,
                                        change: AppStorageKeys.absAccountChanges(at: leftServer), name: former.name)
+            // From here on it writes, and waits for nothing until it stands.
+            guard turns.holds(turn) else {
+                Logger.library.notice("AUTH sign-in answer kept nothing host=\(url.host ?? "-", privacy: .public): signed out or signed in again while it ran")
+                return
+            }
             if verdict != .same {
                 // What an older build left without a name is still theirs,
                 // before the next one's name could come over it.
@@ -527,9 +590,9 @@ final class AuthViewModel: ObservableObject {
             // before the new token holds, in the same step, on the device.
             if switched, !serverSwitched { queue.holdForSwitch(server: formerAddress, toUser: userId) }
             // Marked before the token is stored: a start that finds the hold
-            // forgets the user before rather than send them with another
-            // account's token (never one account's data in another). OLD
-            // below releases without a forget.
+            // lays the stands of the user before away for them rather than
+            // send them with another account's token (never one account's
+            // data in another). OLD below releases without that.
             if switched, !serverSwitched { queue.markSwitched(server: formerAddress) }
             // The address goes into the keychain before the token: an address
             // not stored would leave the address before beside the new token
@@ -555,7 +618,24 @@ final class AuthViewModel: ObservableObject {
                 errorMessage = String(localized: "The server access can be read once this device is unlocked.")
                 return
             }
+            // The whole sign-in first, in one write, with the one before:
+            // where the app ends before this one stands, the next start puts
+            // that back, never the address of one beside the access or the
+            // renewal token of the other (`ABSStoredAccess`).
+            let itemBefore = ABSStoredAccess.standing()
+            let heldAccess = readKeychain(KeychainKey.apiToken)
+            guard ABSStoredAccess(address: url.absoluteString, access: token, renewal: tokens.renewal,
+                                  former: .init(address: heldAddress, access: heldAccess.secret,
+                                                accessUnread: heldAccess == .unreadable, renewal: renewalDoor.read().secret)).save() else {
+                queue.release(server: formerAddress)
+                Logger.library.error("AUTH sign-in not taken host=\(url.host ?? "-", privacy: .public) reason=the sign-in was not stored")
+                errorMessage = Self.notStoredSentence(status: KeychainStore.failedStatus(forKey: KeychainKey.apiAccess))
+                return
+            }
+            // What the item names as before is what the app notes now.
+            AppStorageKeys.set(nil, for: AppStorageKeys.absSignInUnfinished)
             guard saveAddress(url.absoluteString) else {
+                ABSStoredAccess.putBack(itemBefore)
                 queue.release(server: formerAddress)
                 Logger.library.error("AUTH sign-in not taken host=\(url.host ?? "-", privacy: .public) reason=the address was not stored")
                 errorMessage = Self.notStoredSentence(status: KeychainStore.failedStatus(forKey: KeychainKey.serverURL))
@@ -573,9 +653,11 @@ final class AuthViewModel: ObservableObject {
                     queue.release(server: formerAddress)
                     Logger.library.error("AUTH sign-in not taken host=\(url.host ?? "-", privacy: .public) reason=the token was not stored and the address before could not be put back; address and token go")
                     signOutLeavingNoPair()
-                    errorMessage = String(localized: "Signed out.")
+                    // Where the keychain keeps the access, it says that.
+                    if errorMessage == nil { errorMessage = String(localized: "Signed out.") }
                     return
                 }
+                ABSStoredAccess.putBack(itemBefore)
                 queue.release(server: formerAddress)
                 Logger.library.error("AUTH sign-in not taken host=\(url.host ?? "-", privacy: .public) reason=the token was not stored, the one before stands or cannot be read")
                 errorMessage = stored == .old
@@ -586,6 +668,7 @@ final class AuthViewModel: ObservableObject {
             // A sign-in that holds only until the app ends says so on the
             // card of the session; one that stored its token ends that.
             if stored == .none {
+                ABSStoredAccess.forget()
                 Logger.library.error("AUTH sign-in token not stored host=\(url.host ?? "-", privacy: .public): it holds for this run only")
                 signInNotKept = Self.notStoredSentence(status: KeychainStore.failedStatus(forKey: KeychainKey.apiToken))
             } else {
@@ -634,23 +717,49 @@ final class AuthViewModel: ObservableObject {
             // The renewal token comes with an expiring access and replaces
             // the one of the sign-in before; a sign-in with the long-lived
             // token holds none, so none of an earlier sign-in is left for
-            // the next start. The sign-in is the person's act.
-            if let renewal = tokens.renewal { renewalDoor.saveRenewal(renewal) } else { renewalDoor.deleteRenewal() }
+            // the next start. Nor is one stored whose access was not. The
+            // sign-in is the person's act.
+            if let renewal = tokens.renewal, stored == .new { renewalDoor.saveRenewal(renewal) } else { renewalDoor.deleteRenewal() }
             apiClient.updateRenewal(tokens.renewal)
             // A WORKING address goes into the known-server register.
             // Only on success, never credentials, never logged.
             KnownServers.remember(url.absoluteString, service: .audiobookshelf)
             let nowMs = Date().timeIntervalSince1970 * 1000
+            // Whoever leaves to somebody else may sign in here or elsewhere
+            // later; then what waits of theirs goes on there.
+            if switched, !open, let formerServer, !former.id.isEmpty, former.id != userId, accessNames.isEmpty || accessNames == former.id,
+               AppStorageKeys.string(AppStorageKeys.absUserByServer) == former.id {
+                AddressMoves(defaults: AppStorageKeys.store).leaves(formerServer, user: former.id)
+            }
+            // What waits of the one who signs in comes along, from the
+            // address of just now or from one they left before.
+            var goesOn = leftAddress != nil
+            if byServer, let userId, AddressMoves(defaults: AppStorageKeys.store).signedIn(userId, at: url.absoluteString, atMs: {
+                max(nowMs, queue.latestStand(at: $0))
+            }) {
+                goesOn = true
+                Logger.library.notice("AUTH a user who left another address signed in here: what waits of theirs goes on")
+            }
             if let leftAddress, let userId {
                 queue.leftAccounts.queuedMarksMove()
                 AddressMoves(defaults: AppStorageKeys.store).note(from: leftAddress, to: url.absoluteString, user: userId,
                                                                   atMs: max(nowMs, queue.latestStand(at: leftAddress)))
                 Logger.library.notice("AUTH the same user under a new address: what waits goes on there")
             }
+            // The sign-in stands from here on, in the same step as the note
+            // of its server and its user: before it, a start puts back the
+            // one those notes are still of. Where it cannot be finished the
+            // next start goes back all the same, past the notes below.
+            let isFinished = ABSStoredAccess.finish()
+            AppStorageKeys.set(isFinished ? nil : ABSStoredAccess.noted, for: AppStorageKeys.absSignInUnfinished)
+            if !isFinished {
+                Logger.library.error("AUTH sign-in not finished host=\(url.host ?? "-", privacy: .public): it holds for this run only")
+                signInNotKept = Self.notStoredSentence(status: KeychainStore.failedStatus(forKey: KeychainKey.apiAccess))
+            }
             AppStorageKeys.noteABSSignIn(url.absoluteString, nowMs: nowMs)
             noteUser(userId, byServer: byServer, name: signedName, former: former, verdict: verdict)
             // Before one made here from now on, or the older one came later.
-            if leftAddress != nil { queue.leftAccounts.settleMarks() }
+            if goesOn { queue.leftAccounts.settleMarks() }
             // Only what waits for the answer needs the question again.
             noteOpen(answer == .notRead && (open || verdict != .same))
             places.settleLastTitles()
@@ -658,10 +767,10 @@ final class AuthViewModel: ObservableObject {
             apiToken = ""
             password = ""
             isLoggedIn = true
-            // A SUCCESSFUL sign-in ends the doubt. Without this the
-            // banner and both flags survived the fresh login until the next
-            // app start. And the probe loop no longer runs once
-            // `needsReauth` is set, so nothing else would have cleared them.
+            // A SUCCESSFUL sign-in ends the doubt and its sentence, also of
+            // one that began while it ran: the probe loop no longer runs
+            // once `needsReauth` is set, so nothing else clears them.
+            errorMessage = nil
             sessionSuspect = false
             needsReauth = false
             serverWasUpdated = false
@@ -673,29 +782,23 @@ final class AuthViewModel: ObservableObject {
             // so a pass for the new server writes after them; a sign-in
             // again to the same server keeps them, and so does one where
             // nobody can tell the two apart: only another person's go.
-            if another { await leaveFormerAccount(keepsMarks: !switched || leftAddress != nil) }
+            if another { await leaveFormerAccount(keepsMarks: !switched || goesOn) }
             // The stands the user before queued at this server stay theirs;
             // another server keeps its own waiting under its name.
             if switched, !serverSwitched {
                 await queue.forgetPending(onServer: formerAddress)
                 queue.release(server: formerAddress)
             }
-            // The places the server named with a download are of the person
-            // before too; an offline start would begin at them.
-            // The copies of the server's bookmarks are asked for anew. The
-            // same user under a new address keeps both.
-            if verdict != .same, leftAddress == nil {
-                BookmarkQueue.shared.forgetLists(of: ItemNamespace.isAudiobookshelf)
-                await DownloadManager.shared.forgetPlaces(of: ItemNamespace.isAudiobookshelf)
-            }
+            // The same user under a new address keeps both.
+            if verdict != .same, leftAddress == nil { await forgetWhatTheServerNamed() }
             // The same server under its other scheme, or the same user under
             // a new address: their stands follow.
-            if !serverSwitched || leftAddress != nil { await queue.normalizeServers() }
+            if !serverSwitched || goesOn { await queue.normalizeServers() }
             // The book tab appears live once the source exists.
             sourcesChanged()
         } catch {
             Logger.library.notice("AUTH sign-in not taken host=\(url.host ?? "-", privacy: .public) reason=\(FailureReason.of(error), privacy: .public)")
-            errorMessage = await AccessGuard.sentence(after: Self.friendlyMessage(for: error), address: serverURLString)
+            say(await AccessGuard.sentence(after: Self.friendlyMessage(for: error), address: url.absoluteString), of: turn)
         }
     }
 
@@ -716,6 +819,14 @@ final class AuthViewModel: ObservableObject {
         if byServer || verdict != .same || AppStorageKeys.string(AppStorageKeys.absUserByServer) != noted {
             AppStorageKeys.set(byServer ? id : "", for: AppStorageKeys.absUserByServer)
         }
+    }
+
+    /// What the server named for the person who leaves and the device kept:
+    /// the copies of the bookmarks, asked for anew, and the places with the
+    /// downloads, where an offline start would begin.
+    private func forgetWhatTheServerNamed() async {
+        BookmarkQueue.shared.forgetLists(of: ItemNamespace.isAudiobookshelf)
+        await DownloadManager.shared.forgetPlaces(of: ItemNamespace.isAudiobookshelf)
     }
 
     /// Another account holds the server now. `keepsMarks` where the marks
@@ -839,8 +950,7 @@ final class AuthViewModel: ObservableObject {
     /// says 401 means the token is really invalid → offer re-auth.
     /// Whether a rejection the probe heard offers a new sign-in: only while
     /// the session is still in doubt. A sign-in during the probe's wait
-    /// clears the doubt, and the late rejection of the old token asked for
-    /// a new sign-in over the fresh one.
+    /// clears the doubt, and the late rejection is of the token before.
     nonisolated static func rejectionOffersSignIn(stillSuspect: Bool) -> Bool { stillSuspect }
 
     func probeSession() async {
@@ -848,9 +958,7 @@ final class AuthViewModel: ObservableObject {
         while sessionSuspect, !needsReauth {
             switch await apiClient.probeAuthorization() {
             case .authorized:
-                sessionSuspect = false
-                errorMessage = nil
-                Logger.library.notice("ABS session RECOVERED — server answered again")
+                endDoubt()
                 return
             case .rejected:
                 // An access without an expiry ends with the update to 3.0:
@@ -891,12 +999,19 @@ final class AuthViewModel: ObservableObject {
     private func signOut(keepsMarks: Bool = false) {
         // Signing out forgets the consent to send to a plain public address.
         CleartextConsent.forget(serverAddress)
-        deleteKey(KeychainKey.apiToken)
+        // The item of the whole sign-in first, the access last: wherever the
+        // app ends, no renewal token stays without its access.
+        ABSStoredAccess.forget()
         renewalDoor.deleteRenewal()
+        deleteKey(KeychainKey.apiToken)
         // Empty the client too. `isAvailable` (tab visibility, search
         // fan-out) must flip with the logout, not only the root switch.
         apiClient.clearToken()
         signIns += 1
+        // A sign-in that still waits for its server is over, and the form
+        // is free for the next one.
+        turns.end()
+        running = nil
         isLoggedIn = false
         sessionSuspect = false
         needsReauth = false
@@ -908,7 +1023,8 @@ final class AuthViewModel: ObservableObject {
         errorMessage = nil
         // A keychain that kept the access signs in with it at the next
         // start: the form says so and a second sign-out can follow.
-        if let status = KeychainStore.failedStatus(forKey: KeychainKey.apiToken) ?? renewalDoor.keptStatus() {
+        if let status = KeychainStore.failedStatus(forKey: KeychainKey.apiToken) ?? renewalDoor.keptStatus()
+            ?? KeychainStore.failedStatus(forKey: KeychainKey.apiAccess) {
             errorMessage = ErrorSentence.notRemoved(status: status)
             Logger.library.error("ABS logout by USER: the keychain keeps the access")
         } else {
@@ -963,7 +1079,7 @@ final class AuthViewModel: ObservableObject {
         var trimmed = SourcePageWrite.typed(raw)
         while trimmed.hasSuffix("/") { trimmed.removeLast() }
         guard !trimmed.isEmpty else { return nil }
-        // The scheme in any case: „HTTPS://host“ is an address with one.
+        // The scheme in any case: "HTTPS://host" is an address with one.
         let lower = trimmed.lowercased()
         if !lower.hasPrefix("http://") && !lower.hasPrefix("https://") {
             trimmed = "https://" + trimmed

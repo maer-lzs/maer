@@ -115,6 +115,7 @@ final class ScrobbleBook {
         playing = [:]
     }
 
-    /// The name of an account in this book.
-    static func account(server: String, user: String) -> String { "\(ABSServerScope.identity(of: server))|\(user)" }
+    /// The name of an account in this book: https after http, another case
+    /// or a port that says nothing leave it the same.
+    static func account(server: String, user: String) -> String { ServerAddressSwitch.accountName(address: server, user: user) }
 }

@@ -586,6 +586,8 @@ struct MaerSyncSettingsView: View {
             // The platform said no before a byte left; the same
             // sentence as the test button, one story for one refusal.
             setStatus(String(localized: "iOS does not allow plain http for this address, so the service was never asked."), isError: true)
+        case .overtaken:
+            break
         }
     }
 

@@ -189,7 +189,7 @@ extension PlayerViewModel {
             // hold, and a line every half minute would bury the others.
             return false
         case .onTheWay:
-            if plan.logWrite { noteHeld(origin, item.id, because: "the player is on its way to another device's place") }
+            if plan.logWrite { noteHeld(origin, item.id, because: "another device's place won and is not reached yet") }
             return false
         case .queueOnly:
             await queueUntilAnswered(origin, item.id, restoredAt: restoredAt, in: queue)
@@ -352,6 +352,11 @@ extension PlayerViewModel {
             // took nothing. What waits is the place of now, not the one the
             // failed write carried.
             let (waiting, waitsFinished) = standOfNow(after: written, finished: reportsFinishedNow, restoredAt: restoredAt)
+            let lostMeanwhile = adoptionOnTheWay != nil && !waitsFinished
+            if lostMeanwhile {
+                noteHeld(origin, item.id, because: "its write failed, and another device's place won meanwhile")
+                return false
+            }
             guard await queue.enqueue(
                 itemId: item.id,
                 currentTime: waiting.position,
@@ -425,6 +430,9 @@ extension PlayerViewModel {
     func updateSyncStatusFromQueue() async {
         guard let item, syncStatus != .synced else { return }
         if !syncQueue.hasPendingUpdate(itemId: item.id) {
+            // Another device's place won and is not reached: a moment noted as
+            // known here would hide it. Every other open start goes on below.
+            guard adoptionOnTheWay == nil else { return await reconcileWithServer() }
             if syncStatus == .queued || syncStatus == .failed { showSourceHint(.saved) }
             syncStatus = .synced
             // Adopt the server timestamp of OUR own flushed write without
@@ -548,6 +556,7 @@ extension PlayerViewModel {
             let outcome = await BookFinishMark.apply(LibraryEntry(item: entryItem, progress: progress), target: target,
                                                      progress: progress, provider: provider,
                                                      coordinator: coordinator, libraryViewModel: libraryViewModel, owner: owner)
+            if outcome.step != .refuse { endsTheWayWithTheirWord() }
             // Every refusal carries its sentence, as on the detail page.
             if let reason = outcome.reason { return (reason, false) }
             isFinished = target
@@ -591,6 +600,7 @@ extension PlayerViewModel {
         let queue = syncQueue
         let queuedBefore = queue.pendingUpdate(itemId: item.id)
         let account = queue.stamp(of: item.id)
+        endsTheWayWithTheirWord()
         do {
             try await provider.updateProgress(
                 itemId: item.id,
@@ -805,30 +815,36 @@ extension PlayerViewModel {
 
     /// The player does not stand at the place it set out for: the older one
     /// here must not go over the server's, so the start counts as unanswered
-    /// and is asked again. A jump that came meanwhile holds its own place.
+    /// and is asked again. A way back stays set, and nothing of what is heard
+    /// on is kept until the place is reached or the person decides. A way
+    /// ahead ends: the title can play on past that place.
     func placeWasMissed() {
         guard let way = adoptionOnTheWay else { return }
-        adoptionOnTheWay = nil
-        waitsSinceAMiss = way.leadsBack
-        if openStandMs == nil {
-            openStandMs = way.heldMs
-            openStandKind = way.heldKind
+        Logger.player.notice("RECONCILE the server's place was not reached or the account was replaced item=\(LogId.of(self.item?.id ?? "-"), privacy: .public) back=\(way.leadsBack)")
+        if way.leadsBack {
+            adoptionOnTheWay?.isMissed = true
+            adoptionOnTheWay?.waitsForTheJump = false
+        } else {
+            adoptionOnTheWay = nil
+            // A jump that came meanwhile holds its own place.
+            if openStandMs == nil {
+                openStandMs = way.heldMs
+                openStandKind = way.heldKind
+            }
         }
-        Logger.player.notice("RECONCILE the server's place was not reached or the account was replaced item=\(LogId.of(self.item?.id ?? "-"), privacy: .public), what is heard waits in the queue")
         if way.hasNoAsker { keepAskingUntilAnswered(after: Task {}) }
     }
 
-    /// A jump of the person that lands while the player is on its way to
-    /// another device's place is their word: it answers the start, and goes
+    /// The person decides while another device's place won and is not reached:
+    /// a jump that lands, a finished mark. That answers the start and goes
     /// over the entry the way led to.
-    func endsTheWayWithTheJump() {
+    func endsTheWayWithTheirWord() {
         guard let way = adoptionOnTheWay else { return }
         adoptionOnTheWay = nil
         startSourceResolved = true
-        waitsSinceAMiss = false
         openStandMs = nil
         lastKnownServerUpdate = max(lastKnownServerUpdate, way.updatedAtMs)
-        Logger.player.notice("RECONCILE the person's jump wins over the server's place item=\(LogId.of(self.item?.id ?? "-"), privacy: .public)")
+        Logger.player.notice("RECONCILE the person's word wins over the server's place item=\(LogId.of(self.item?.id ?? "-"), privacy: .public)")
     }
 
     /// Called when the app comes back to the foreground. Covers the case that
@@ -907,7 +923,7 @@ extension PlayerViewModel {
             let queue = syncQueue
             let queuedTime = queue.pendingUpdate(itemId: item.id)?.currentTime
             let ownEcho = SyncRules.isOwnServerEcho(serverTime: serverTime, lastSyncedTime: lastSyncedTime,
-                                                    flushedTime: flushedTime, queuedTime: waitsSinceAMiss ? nil : queuedTime)
+                                                    flushedTime: flushedTime, queuedTime: queuedTime)
             let differs = abs(serverTime - currentTime) > 5
             let adopt: Bool
             switch start {
@@ -925,8 +941,8 @@ extension PlayerViewModel {
             // and otherwise only once it stands at the server's place: until
             // then a tick, a pause or a stop would write the one that lost.
             // Another answer that arrives meanwhile meets the same stand held
-            // back.
-            let wasOnTheWay = adoptionOnTheWay
+            // back. A missed way gives nothing on.
+            let wasOnTheWay = adoptionOnTheWay?.isMissed == true ? nil : adoptionOnTheWay
             if adopt {
                 adoptions += 1
                 adoptionOnTheWay = Adoption(number: adoptions, updatedAtMs: serverUpdate,
@@ -940,7 +956,7 @@ extension PlayerViewModel {
                 retireLostStand(SyncRules.DeviceStand(ListeningStore.backup(item.id)), place: serverTime, updatedAtMs: serverUpdate)
             } else if wasOnTheWay == nil {
                 startSourceResolved = true
-                waitsSinceAMiss = false
+                adoptionOnTheWay = nil
                 if closesAStart { openStandMs = nil }
                 lastKnownServerUpdate = max(lastKnownServerUpdate, serverUpdate)
             }
@@ -1058,7 +1074,6 @@ extension PlayerViewModel {
                     }
                 }
             }
-            waitsSinceAMiss = false
             syncStatus = Self.statusAfterReconcile(stillQueued: queue.pendingUpdate(itemId: item.id) != nil)
         } catch {
             // No network etc.: just continue with the local state, no playback

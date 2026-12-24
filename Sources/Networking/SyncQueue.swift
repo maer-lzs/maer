@@ -750,6 +750,22 @@ final class SyncQueue {
         await storage.awaitPendingWrites()
     }
 
+    /// Puts a place back that a mark took out of the queue, once that mark
+    /// was refused for good. A stand queued since is the later one and
+    /// stays; one of a person who left waits with their others.
+    func putBack(_ place: PendingUpdate, of itemId: String) async {
+        if let account = place.account, !account.isCurrent(in: defaults) {
+            let held = HeldStands(defaults: defaults).keep([(itemId: itemId, update: place, account: account)])
+            Logger.library.notice("SYNCQUEUE not put back: the place belongs to a sign-in that was replaced held=\(held, privacy: .public) item=\(itemId, privacy: .private(mask: .hash))")
+            return
+        }
+        var pending = loadAll()
+        guard pending[itemId] == nil else { return }
+        pending[itemId] = place
+        save(pending)
+        await storage.awaitPendingWrites()
+    }
+
     /// True if an update for this book is still queued. So the player can check
     /// after a flush whether its own state was sent.
     func hasPendingUpdate(itemId: String) -> Bool {

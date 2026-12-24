@@ -81,6 +81,15 @@ nonisolated enum ServerAddressSwitch {
         return before != after
     }
 
+    /// The one name of an account at a music server, for what compares names
+    /// instead of asking for a switch: two accounts share it exactly where
+    /// `isAccountSwitch` sees none. An address that does not read stands for
+    /// itself, without a sign-in in it.
+    static func accountName(address: String, user: String) -> String {
+        let server = place(of: address).map { $0.host + ($0.port.map { ":\($0)" } ?? "") + $0.path } ?? ABSServerScope.identity(of: address)
+        return server + "|" + user.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+    }
+
     /// What a server said when asked for the signed-in user's id.
     enum UserAnswer: Equatable, Sendable {
         case id(String)

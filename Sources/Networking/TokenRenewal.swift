@@ -28,15 +28,68 @@ nonisolated enum TokenRenewal {
         /// The keychain's number when it kept a token it was to delete.
         var keptStatus: @Sendable () -> OSStatus? = { nil }
 
+        /// Each step changes the one item of the sign-in first
+        /// (`ABSStoredAccess`), then the single item.
         static let keychain = Door(
-            read: { KeychainStore.read(forKey: KeychainKey.apiRefreshToken) },
-            saveRenewal: { _ = KeychainStore.save($0.reveal(), forKey: KeychainKey.apiRefreshToken) },
-            deleteRenewal: { KeychainStore.delete(forKey: KeychainKey.apiRefreshToken) },
-            saveAccess: {
-                _ = TokenStore.store($0.reveal(), save: { KeychainStore.save($0, forKey: KeychainKey.apiToken) },
-                                     read: { KeychainStore.read(forKey: KeychainKey.apiToken) })
+            read: {
+                switch ABSStoredAccess.standing() {
+                case .counts(let item), .unfinished(let item, _):
+                    guard let renewal = item.renewal else { return .missing }
+                    return .value(renewal)
+                case .unread:
+                    return .unreadable
+                case .bare:
+                    return TokenRenewal.stored
+                case .outdated(let item):
+                    // Of a sign-in before the older build's: it goes nowhere.
+                    guard case .value(let renewal) = TokenRenewal.stored,
+                          renewal == item.renewal || renewal == item.former?.renewal else { return TokenRenewal.stored }
+                    return .missing
+                }
+            },
+            saveRenewal: { renewal in
+                ABSStoredAccess.change(making: true) { $0.renewal = renewal }
+                _ = TokenRenewal.storeRenewal(renewal)
+            },
+            deleteRenewal: {
+                ABSStoredAccess.change(making: false) { $0.renewal = nil }
+                _ = TokenRenewal.storeRenewal(nil)
+            },
+            saveAccess: { access in
+                ABSStoredAccess.change(making: true) {
+                    $0.former = .init(address: $0.address, access: $0.access, renewal: $0.renewal)
+                    $0.access = access
+                }
+                if TokenRenewal.storeAccess(access) == .new { ABSStoredAccess.finish() }
             },
             keptStatus: { KeychainStore.failedStatus(forKey: KeychainKey.apiRefreshToken) })
+    }
+
+    /// The single item of the renewal token.
+    private static var stored: KeychainRead { KeychainStore.read(forKey: KeychainKey.apiRefreshToken) }
+
+    /// Writes the single item of the renewal token, or deletes it for none.
+    /// Says whether it holds.
+    static func storeRenewal(_ renewal: Secret?) -> Bool {
+        guard let renewal else { return KeychainStore.delete(forKey: KeychainKey.apiRefreshToken) }
+        return KeychainStore.save(renewal.reveal(), forKey: KeychainKey.apiRefreshToken)
+    }
+
+    /// Writes the single item of the access and reads it back.
+    static func storeAccess(_ access: Secret) -> TokenStore.Outcome {
+        TokenStore.store(access.reveal(), save: { KeychainStore.save($0, forKey: KeychainKey.apiToken) },
+                         read: { KeychainStore.read(forKey: KeychainKey.apiToken) })
+    }
+
+    /// Deletes the single item while it still holds `renewal`, which a
+    /// sign-in that is over left behind. Says whether it no longer stands.
+    static func dropStored(_ renewal: Secret?) -> Bool {
+        guard let renewal else { return true }
+        switch stored {
+        case .value(let value) where value == renewal: return storeRenewal(nil)
+        case .unreadable: return false
+        case .value, .missing, .undecodable: return true
+        }
     }
 
     /// What a renewal brought: new tokens, a refusal of the renewal token

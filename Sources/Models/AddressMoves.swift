@@ -14,10 +14,13 @@ import Foundation
 /// first: what is older than the move goes over nothing younger there
 /// (`arrived`).
 ///
+/// Where somebody else signed in at the new address first, whoever left is
+/// noted with their id (`leaves`), and the sign-in that names them at
+/// another address ends the note as a move (`signedIn`).
+///
 /// At Jellyfin the user is named only once the client signed in at the new
-/// address, after what the user before kept already waits. So whoever
-/// leaves is noted with their id (`leaves`), and the sign-in that names the
-/// same one ends the note as a move (`jellyfinSignedIn`).
+/// address, after what the user before kept already waits. So everybody who
+/// leaves is noted there, also for the next sign-in (`jellyfinSignedIn`).
 nonisolated struct AddressMoves {
     private struct Move: Equatable {
         var service = AccountStamp.Service.audiobookshelf
@@ -73,6 +76,38 @@ nonisolated struct AddressMoves {
         defaults.set(raw, forKey: AppStorageKeys.absAddressMoves)
     }
 
+    // MARK: Who left while somebody else signed in
+
+    /// `user`, whom the Audiobookshelf at `server` named itself, leaves it.
+    /// Without an id made by chance nobody can be found again.
+    func leaves(_ server: String, user: String) {
+        guard ServerAddressSwitch.isRandomId(user) else { return }
+        let left = ["server": ABSServerScope.identity(of: server), "user": user]
+        keep(users(AppStorageKeys.absLeftUsers).filter { $0["user"] != user || !Self.isSame($0["server"] ?? "", server) } + [left],
+             AppStorageKeys.absLeftUsers)
+    }
+
+    /// The Audiobookshelf at `new` named the one who signs in as `user`:
+    /// every other address they left is a move here now, `atMs` of it the
+    /// moment. Says whether there was one.
+    func signedIn(_ user: String, at new: String, atMs: (String) -> Double) -> Bool {
+        let list = users(AppStorageKeys.absLeftUsers)
+        let theirs = list.filter { $0["user"] == user }
+        guard !theirs.isEmpty else { return false }
+        let to = ABSServerScope.identity(of: new)
+        let left = theirs.compactMap { $0["server"] }.filter { !Self.isSame($0, to) }
+        // The moves first: an end of the app in between finds them again.
+        if !left.isEmpty { note(left.map { Move(from: $0, to: to, user: user, at: atMs($0)) }) }
+        keep(list.filter { $0["user"] != user }, AppStorageKeys.absLeftUsers)
+        return !left.isEmpty
+    }
+
+    private func users(_ key: String) -> [[String: String]] { defaults.array(forKey: key) as? [[String: String]] ?? [] }
+
+    private func keep(_ list: [[String: String]], _ key: String) {
+        AppStorageKeys.set(list.isEmpty ? nil : list, for: key, in: defaults)
+    }
+
     // MARK: Jellyfin
 
     /// The id of a Jellyfin user in one spelling, where it was made by
@@ -92,20 +127,16 @@ nonisolated struct AddressMoves {
     /// by chance nobody can be found again, and nothing is noted.
     func leaves(_ account: AccountStamp, id: String) {
         guard account.service == .jellyfin, let name = account.user, let user = Self.jellyfinUser(id) else { return }
-        var list = leftUsers.filter { $0["user"] != user || !Self.isSame($0["server"] ?? "", account.server) }
+        var list = users(AppStorageKeys.jellyfinLeftUsers).filter { $0["user"] != user || !Self.isSame($0["server"] ?? "", account.server) }
         list.append(["server": account.server, "name": name, "user": user])
-        AppStorageKeys.set(list, for: AppStorageKeys.jellyfinLeftUsers, in: defaults)
-    }
-
-    private var leftUsers: [[String: String]] {
-        defaults.array(forKey: AppStorageKeys.jellyfinLeftUsers) as? [[String: String]] ?? []
+        keep(list, AppStorageKeys.jellyfinLeftUsers)
     }
 
     /// The Jellyfin server named the one signed in now
     /// (`AppStorageKeys.jellyfinUserId`). Whether they left another address
     /// before: then they go on here.
     func jellyfinSignedIn(atMs: Double = Date().timeIntervalSince1970 * 1000) -> Bool {
-        let list = leftUsers
+        let list = users(AppStorageKeys.jellyfinLeftUsers)
         guard !list.isEmpty, let user = defaults.string(forKey: AppStorageKeys.jellyfinUserId).flatMap(Self.jellyfinUser),
               let now = AccountStamp.now(.jellyfin, in: defaults), let name = now.user else { return false }
         let new = list.filter { $0["user"] == user }.compactMap { fields -> Move? in
@@ -115,7 +146,7 @@ nonisolated struct AddressMoves {
         // The moves first: an end of the app in between finds them again.
         if !new.isEmpty { note(new) }
         let others = list.filter { $0["user"] != user }
-        if others != list { AppStorageKeys.set(others.isEmpty ? nil : others, for: AppStorageKeys.jellyfinLeftUsers, in: defaults) }
+        if others != list { keep(others, AppStorageKeys.jellyfinLeftUsers) }
         return !new.isEmpty
     }
 

@@ -24,7 +24,8 @@ import Security
 enum MaerSyncSignIn {
     enum Outcome: Equatable {
         /// The access the service granted, the account name as it goes into
-        /// the settings, and the key of the private feeds.
+        /// the settings, and the key of the private feeds from this
+        /// password. Nothing of it is kept yet: `store` keeps it together.
         case signedIn(MaerSyncAccess, account: String, feed: Data)
         case missing
         case badAddress
@@ -89,6 +90,9 @@ enum MaerSyncSignIn {
         /// This device could not prepare the new password (no randomness
         /// for its salt). Nothing was sent.
         case localFailure
+        /// The person signed out or signed in again while the service still
+        /// answered (`SignInTurns`): nothing is kept and nothing is said.
+        case overtaken
     }
 
     enum Reach: Equatable {
@@ -196,6 +200,7 @@ enum MaerSyncSignIn {
             return .missing
         }
         guard let base = MaerSyncPaths.normalized(address) else { return .badAddress }
+        let turns = SignInTurns.of(.maerSync), turn = turns.begin()
         if let stop = await meet(base, acceptingKey: acceptingKey, transport: transport, pinAdding: pinAdding) { return stop }
         let salt: MaerSyncSalt
         do {
@@ -219,7 +224,10 @@ enum MaerSyncSignIn {
             // Only the proof travels. The feed value stays on this device:
             // this password only ever travelled as its proof.
             let token = try await transport.token(owner: account, proof: Secret(keys.proofBase64), device: device, at: base)
-            FeedKeyStore.keep(keys.feed, for: base)
+            guard turns.holds(turn) else {
+                Logger.library.notice("MAERSYNC sign-in answer kept nothing host=\(base.host ?? "-", privacy: .public): signed out or signed in again while it ran")
+                return .overtaken
+            }
             Logger.library.notice("MAERSYNC signed in host=\(base.host ?? "-", privacy: .public)")
             return .signedIn(MaerSyncAccess(baseURL: base, token: token), account: account, feed: keys.feed)
         } catch {
@@ -255,6 +263,7 @@ enum MaerSyncSignIn {
         case .acceptable: break
         }
         guard let base = MaerSyncPaths.normalized(address) else { return .badAddress }
+        let turns = SignInTurns.of(.maerSync), turn = turns.begin()
         if let stop = await meet(base, acceptingKey: acceptingKey, transport: transport, pinAdding: pinAdding) { return stop }
         let salt: MaerSyncSalt
         do {
@@ -286,7 +295,10 @@ enum MaerSyncSignIn {
                 owner: account, device: device, current: current,
                 new: MaerSyncNewPassword(proof: Secret(fresh.proofBase64), salt: newSalt, rounds: SignInDerivation.minimumRounds),
                 at: base)
-            FeedKeyStore.keep(fresh.feed, for: base)
+            guard turns.holds(turn) else {
+                Logger.library.notice("MAERSYNC password changed, its token kept nowhere host=\(base.host ?? "-", privacy: .public): signed out or signed in again while it ran")
+                return .overtaken
+            }
             Logger.library.notice("MAERSYNC password changed host=\(base.host ?? "-", privacy: .public) form=\(salt.form.rawValue, privacy: .public)")
             return .signedIn(MaerSyncAccess(baseURL: base, token: token), account: account, feed: fresh.feed)
         } catch {
@@ -430,16 +442,23 @@ enum MaerSyncSignIn {
     /// refused the item goes back to what it was. Either way the former
     /// sign-in stands whole, and the page says the sentence instead of
     /// „Signed in.“. Returns whether the keychain took both.
+    /// `feed`, the key of the private feeds, is written behind them: a
+    /// sign-in not stored leaves the key of the former one. A random mark in
+    /// the item and beside the key ties the two, so the former key does not
+    /// count beside the new access when the app ends in between or the
+    /// keychain does not take the new one (`FeedKeyStore.held`). The app
+    /// always passes it.
     /// `keepAccess` and `keepToken` are the writes themselves, handed in so
     /// a witness can let either fail; the app passes nothing.
     @discardableResult
     static func store(_ access: MaerSyncAccess, owner: String, feed: Data? = nil,
                       keepAccess: (MaerSyncStoredAccess?) -> Bool = { AppStorageKeys.setMaerSyncAccess($0) },
                       keepToken: (String) -> Bool = { AppStorageKeys.setMaerSyncToken($0) }) -> Bool {
-        if let feed { FeedKeyStore.keep(feed, for: access.baseURL) }
         // The one item first, in one write: what is read from here on.
         let before = MaerSyncStoredAccess.of(AppStorageKeys.maerSyncAccessRead)
-        let itemKept = keepAccess(MaerSyncStoredAccess(url: access.baseURL.absoluteString, owner: owner, token: access.token))
+        let feedMark = feed.map { _ in UUID().uuidString }
+        let itemKept = keepAccess(MaerSyncStoredAccess(url: access.baseURL.absoluteString, owner: owner, token: access.token,
+                                                       feedMark: feedMark))
         guard itemKept else {
             Logger.library.error("MAERSYNC sign-in not stored: the keychain did not take the access, the former sign-in stays")
             return false
@@ -452,6 +471,7 @@ enum MaerSyncSignIn {
             Logger.library.error("MAERSYNC sign-in not stored: the keychain did not take the token, the former sign-in stays")
             return false
         }
+        if let feed { FeedKeyStore.keep(feed, for: access.baseURL, mark: feedMark) }
         AppStorageKeys.maerSyncURLValue = access.baseURL.absoluteString
         AppStorageKeys.maerSyncOwnerValue = owner
         // Only a sign-in lifts a sign-out at its address.
@@ -543,6 +563,8 @@ enum MaerSyncSignIn {
     /// time behind the seam.
     @discardableResult
     static func signOut(delete: @escaping (String) -> Void = { KeychainStore.delete(forKey: $0) }) -> MaerSyncSignOutReadBack {
+        // A sign-in that still waits for the service is over.
+        SignInTurns.of(.maerSync).end()
         // The root of an address stored with a path too: the feed key lives
         // under host and port, and the next sign-in signs in there.
         let base = MaerSyncPaths.signOutBase(AppStorageKeys.maerSyncURLValue)
@@ -572,6 +594,7 @@ enum MaerSyncSignIn {
         delete(KeychainKey.maerSyncAccess)
         delete(KeychainKey.maerSyncToken)
         if let account = base.flatMap(FeedKeyStore.account(for:)) { delete(account) }
+        if let mark = base.flatMap(FeedKeyStore.markAccount(for:)) { delete(mark) }
         let back = readBack(at: base)
         Logger.library.notice("MAERSYNC sign-out read back by=\(by, privacy: .public) token=\(back.token.rawValue, privacy: .public) feedKey=\(back.feedKey.rawValue, privacy: .public) access=\(back.access.rawValue, privacy: .public)")
         return back

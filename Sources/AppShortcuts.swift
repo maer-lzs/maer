@@ -1023,10 +1023,7 @@ enum SpotlightIndex {
     /// The same question at the launch, from the keychain alone: a session
     /// made there, before the first unlock, would hold an access it could
     /// not read.
-    static func holdsSignIn() -> Bool {
-        SignInState.of(url: KeychainStore.read(forKey: KeychainKey.serverURL),
-                       token: KeychainStore.read(forKey: KeychainKey.apiToken)).signedIn
-    }
+    static func holdsSignIn() -> Bool { ABSStoredAccess.holdsSignIn() }
 
     /// What the late answer of a call does that would leave `outcome` in the
     /// index: nothing for a removal, the prints of the offer for an add.

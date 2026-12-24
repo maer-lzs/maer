@@ -17,7 +17,8 @@ over right after its end no longer counts as finished without a network. An
 episode you finished of a podcast you no longer follow does not return to an
 older place on your other devices. Two quick jumps on a slow connection end at
 the second one. While Mär moves to a newer place from another device, it no
-longer sends the older place from here.
+longer sends the older place from here, also when that place cannot be loaded
+at once.
 
 **A finished download played again leaves another device its place.** When
 you play a downloaded book or episode again that this device knows as
@@ -49,7 +50,10 @@ same Audiobookshelf, Subsonic or Jellyfin server, a title begins at their own
 place, no longer where the user before stopped; that place stays on this
 device and is there again when they sign in. The same holds for the title that
 waits in the mini player and the one it names as heard last, and also when
-the other user signs in under another address. What this device kept or had
+the other user signs in under another address. A last title from
+before this update leaves the mini player when another user signed in since
+and the server does not know its place as yours, unless you opened or played
+it yourself. What this device kept or had
 not sent yet before this update belongs to the user signed in when you first
 open it, and is sent to their account; only where another user signed in at
 that server in between does the server have to know it first. If nobody was
@@ -62,6 +66,8 @@ songs of a Subsonic or Jellyfin playlist or album that load while you change
 the account. When you switch the user or server of Subsonic or Jellyfin, the
 position of the title still playing no longer goes to the new account. A
 download of an account you leave ends, and never counts for the next one.
+The same Subsonic or Jellyfin account under another spelling, such as https
+instead of http, is no change of account.
 
 **What was not sent yet waits for its person.** Progress and played marks of
 the user before that were not sent yet are no longer deleted; they wait on
@@ -73,10 +79,33 @@ place in a Subsonic playlist that was deleted no longer waits there forever.
 Bookmarks made offline go only to the account they were made with, also after
 you were signed in at another server in between. When your Audiobookshelf
 server gets a new address and you sign in there as the same user, what was not
-sent yet is sent there; a newer place on that server wins. When your Jellyfin
+sent yet is sent there, also when somebody else signed in there before you; a
+newer place on that server wins. When your Jellyfin
 server gets a new address and you sign in there as the same user, your places
 in albums and playlists stay. After a change of
 the iCloud account, changes that were waiting stay out of the other account.
+
+**A crash while signing in to Audiobookshelf no longer mixes two sign-ins.**
+Mär could keep the address of the new server beside the access to the old one.
+Now the sign-in before stays whole, and you sign in once more. The access to
+one server never goes to the other.
+
+**Signed out stays signed out.** When you signed out while a server was still
+answering a sign-in, its late answer signed you in again. This happened with
+Audiobookshelf, Mär Sync and Pinchflat. Now the late answer does nothing, and
+of two sign-ins the one you started last counts.
+
+**A sign-in to Mär Sync that could not be stored leaves your private podcasts
+alone.** When the keychain refused a new sign-in or a new password, the sign-in
+before stayed, but the key to its private podcasts was already replaced. Now
+both stay together.
+
+**Pinchflat leaves your own channels alone.** When you followed a channel
+yourself and then connected a Pinchflat server that has the same channel,
+Mär moved it into the Pinchflat group, and it went away when the server
+dropped it. It now stays your subscription, with the sign-in you gave it.
+Channels that are in the group already stay there. When you disconnect the
+server while its channels are still being added, no more come in.
 
 **A change of the Mär Sync account keeps its order.** A paused title, and
 one you open right after the change, stay in the player, and a title that

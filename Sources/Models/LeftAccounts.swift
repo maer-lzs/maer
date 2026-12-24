@@ -205,6 +205,27 @@ nonisolated struct LeftAccounts {
         byServer = servers
     }
 
+    /// The marks the server took for the account of `stamp`, or refused for
+    /// good, wait with its person no more. One noted with another value is
+    /// a later word and stays.
+    func landed(_ marks: [String: Bool], for stamp: AccountStamp) {
+        guard !marks.isEmpty else { return }
+        var servers = byServer
+        for (server, list) in servers where !ServerAddressSwitch.isSwitch(from: server, to: stamp.server) {
+            for index in list.indices where Self.isNote(list[index], of: stamp) {
+                servers[server]?[index].marks = list[index].marks.filter { marks[$0.key] != $0.value }
+            }
+        }
+        if servers != byServer { byServer = servers }
+    }
+
+    /// Whether `account` is the note of the person of `stamp`: by the id, or
+    /// by the count where one of the two has none.
+    private static func isNote(_ account: Account, of stamp: AccountStamp) -> Bool {
+        guard let user = stamp.user, !account.person.id.isEmpty else { return account.change != nil && account.change == stamp.change }
+        return account.person.id == user
+    }
+
     /// A mark whose request ended after the account of `stamp` left lies with
     /// its person, over an older one of theirs; nil once it landed. Where no
     /// note names them any more it gets one that covers no stand and stands
@@ -213,10 +234,7 @@ nonisolated struct LeftAccounts {
         var servers = byServer
         let server = servers.keys.first { !ServerAddressSwitch.isSwitch(from: $0, to: stamp.server) } ?? stamp.server
         var list = servers[server] ?? []
-        let own = list.indices.filter { index in
-            guard let user = stamp.user, !list[index].person.id.isEmpty else { return list[index].change != nil && list[index].change == stamp.change }
-            return list[index].person.id == user
-        }
+        let own = list.indices.filter { Self.isNote(list[$0], of: stamp) }
         for index in own { list[index].marks[itemId] = nil }
         if let mark, let last = own.last {
             list[last].marks[itemId] = mark

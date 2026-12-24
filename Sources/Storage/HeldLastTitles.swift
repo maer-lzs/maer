@@ -32,18 +32,47 @@ nonisolated extension HeldStands {
 
     private func stored(_ key: String) -> String? { defaults.string(forKey: key) }
 
+    /// The titles that stand in the two places now.
+    var lastTitles: [String] { [AppStorageKeys.lastPlayedItemId, AppStorageKeys.heardLastItemId].compactMap(stored) }
+
+    /// A title from before a noted change of person whose place the server
+    /// did not know for the one signed in (`judgeOld`) is nobody's, as that
+    /// place is: it leaves the view and waits here. `unanswered`: also one
+    /// the server was not asked about yet. One heard since stays.
+    func layOldLastTitles(unanswered: Bool = false, except chosen: () -> String?) {
+        guard !ListeningStore.readFailed(in: defaults) else { return }
+        func nobodys(_ key: String) -> String? {
+            stored(key).flatMap { id in
+                let at = lastMoment(of: id)
+                return refuses(id, atMs: at) || (unanswered && awaitsProof(id, atMs: at)) ? id : nil
+            }
+        }
+        let (waiting, heard) = (nobodys(AppStorageKeys.lastPlayedItemId), nobodys(AppStorageKeys.heardLastItemId))
+        guard waiting != nil || heard != nil else { return }
+        // Without its pointer the next pause would close the player.
+        let own = chosen()
+        letGo(waiting: waiting == own ? nil : waiting, heard: heard == own ? nil : heard, for: nobody)
+    }
+
+    /// The titles given lie here for `account` and stand no more.
+    private func letGo(waiting: String?, heard: String?, for account: AccountStamp) {
+        guard waiting != nil || heard != nil, keepLastTitles(waiting: waiting, heardLast: heard, for: account) else { return }
+        if waiting != nil { AppStorageKeys.set(nil, for: AppStorageKeys.lastPlayedItemId, in: defaults) }
+        if heard != nil { AppStorageKeys.set(nil, for: AppStorageKeys.heardLastItemId, in: defaults) }
+    }
+
     /// Both titles leave with `account` where they are its own
     /// (`titles(of:among:)`). `playing` is the title that plays on: it keeps
     /// its pointer, or the player would end.
     func takeLastTitles(from account: AccountStamp, playing: String?, owns: ((String) -> Bool)? = nil) {
         let owns = titles(of: account, among: owns)
+        // Nobody proved them to be of the one who leaves.
+        if account.service == .audiobookshelf { layOldLastTitles(unanswered: true) { playing } }
         func theirs(_ key: String) -> String? { stored(key).flatMap { owns($0) ? $0 : nil } }
         // may be nil: nothing waits, or it is not this account's
         let waiting = theirs(AppStorageKeys.lastPlayedItemId).flatMap { $0 == playing ? nil : $0 }
         let heard = theirs(AppStorageKeys.heardLastItemId)
-        guard waiting != nil || heard != nil, keepLastTitles(waiting: waiting, heardLast: heard, for: account) else { return }
-        if waiting != nil { AppStorageKeys.set(nil, for: AppStorageKeys.lastPlayedItemId, in: defaults) }
-        if heard != nil { AppStorageKeys.set(nil, for: AppStorageKeys.heardLastItemId, in: defaults) }
+        letGo(waiting: waiting, heard: heard, for: account)
     }
 
     /// The titles given are what `account` left, and somebody else may be

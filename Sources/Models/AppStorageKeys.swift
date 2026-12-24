@@ -1022,6 +1022,10 @@ nonisolated enum AppStorageKeys {
     /// The addresses one user left for another one, of Jellyfin too
     /// (`AddressMoves`).
     static let absAddressMoves = "absAddressMoves"
+    /// The users who left an Audiobookshelf address to somebody else, each
+    /// with the id its server named, until they sign in again
+    /// (`AddressMoves.signedIn`).
+    static let absLeftUsers = "absLeftUsers"
     /// The played marks that came along with such a move and still wait.
     static let absMovedMarks = "absMovedMarks"
     /// The name typed at that sign-in, for a server that names no user; none
@@ -1030,6 +1034,10 @@ nonisolated enum AppStorageKeys {
     /// Set while the question who signed in has no answer yet
     /// (`AuthViewModel.learnUser`).
     static let absUserUnanswered = "absUserUnanswered"
+    /// Set while server and user are noted for a sign-in whose last step the
+    /// keychain did not take: the next start puts the one before back, and
+    /// the notes are not of that one (`ABSStoredAccess.wasTakenBack`).
+    static let absSignInUnfinished = "absSignInUnfinished"
     /// How often a sign-in at an Audiobookshelf server may have brought
     /// another account, by its name (`absAccountChanges(at:)`).
     static let absAccountChanges = "absAccountChanges"

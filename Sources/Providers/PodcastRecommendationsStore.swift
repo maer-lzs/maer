@@ -519,7 +519,7 @@ final class PodcastRecommendationsStore: ObservableObject {
     /// source" is not „forget what I heard there". The seed is not a display.
     ///
     /// The mirror filter asks the ADDRESS, not the copy. `origin` is only
-    /// ever set on the local side (`PodcastSubscriptions.setOrigin`), ABS
+    /// ever set on the local side (`PodcastSubscriptions.MirrorMembership`), ABS
     /// never sets it, and `reconcile` mirrors capsules to the server like
     /// anything else, so a mirrored capsule comes back as an ABS twin with
     /// no mark on it and used to walk straight past the per-copy filter into

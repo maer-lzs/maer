@@ -224,6 +224,11 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         } catch {
             return ErrorSentence.of(error)
         }
+        // Cancelled or left while the answer was on its way: it keeps nothing.
+        guard !Task.isCancelled else {
+            Logger.music.notice("JELLYFIN quick connect answer kept nothing: cancelled while it ran")
+            return ErrorSentence.of(CancellationError())
+        }
         keep(signed.userName)
         // The page kept another account: its keychain would not let go of the
         // access before. This token belongs to none that is stored.

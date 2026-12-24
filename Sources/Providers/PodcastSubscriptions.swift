@@ -1089,11 +1089,13 @@ final class PodcastSubscriptions: ObservableObject {
     /// run over many feeds: one attempt with a short silence limit. `turn`:
     /// the stock the caller decided for (`stockTurn`), the one of now
     /// without it. Once it is another account's, nothing is taken in and
-    /// nothing marked (`notAsked`).
+    /// nothing marked (`notAsked`). `mirror`: a server's mirror follows the
+    /// feed (`MirrorMembership`), nil for everyone else.
     func follow(urlString: String, notesCloud: Bool = true, adopting: Bool = false,
                 isSingleUserAct: Bool = true, statementT: Double? = nil,
                 patience: FeedFetchPatience = .patient,
-                allowingFreeTwinOf paidShowId: String? = nil, turn: Int? = nil) async -> FollowOutcome {
+                allowingFreeTwinOf paidShowId: String? = nil, turn: Int? = nil,
+                mirror: MirrorMembership? = nil) async -> FollowOutcome {
         let turn = turn ?? stockTurn
         await ensureLoaded()   // No mutation before the disk load
         guard stillHolds(turn, "follow") else { return .notAsked }
@@ -1110,6 +1112,7 @@ final class PodcastSubscriptions: ObservableObject {
         outcome = await Self.fetchOutcome(feedURL: url, patience: patience)
         #endif
         guard mayLand(turn) else { return .notAsked }
+        if let mirror, !mirror.stillRuns() { return .notAsked }
         if case .accessUnknown = outcome {
             Logger.rss.notice("SUBSCRIBE not asked, the sign-in cannot be read now: \(PodcastIdentity.feedKey(url.absoluteString), privacy: .private(mask: .hash))")
             return .notAsked
@@ -1203,14 +1206,18 @@ final class PodcastSubscriptions: ObservableObject {
             // Re-subscribe must not blindly replace: a weak parse (valid title,
             // few/zero episodes) would drop the cached episodes. Union instead.
             let stored = shows[idx]
-            shows[idx] = PodcastIdentity.merge(stored, show)
+            var merged = PodcastIdentity.merge(stored, show)
+            if let mirror, stored.origin != nil { merged.origin = mirror.origin }
+            shows[idx] = merged
             // A show followed already: what arrived here would not arrive
             // again at the next refresh.
             UpNextArrivals.take([(stored: stored, merged: shows[idx])], queue: upNext, store: defaults)
         } else {
             // The first subscription is the show's backlog, not news: it
             // hands nothing to Up Next.
-            shows.insert(show, at: 0)
+            var arrived = show
+            arrived.origin = mirror?.origin
+            shows.insert(arrived, at: 0)
             if PodcastSubscribeNotice.shouldTell(episodeCount: show.episodes.count,
                                                  isSingleUserAct: isSingleUserAct,
                                                  isFirstSubscribe: true) {
@@ -1327,26 +1334,15 @@ final class PodcastSubscriptions: ObservableObject {
         case failed
     }
 
-    /// A follow a server's mirror makes, tagged once the show is here.
+    /// A follow a server's mirror makes. The show it brings in carries the
+    /// `origin` from its first moment, and one mirrored before, under
+    /// another address of the server, takes it. One held without an origin
+    /// is the person's and never joins a group. Once the pass no
+    /// longer runs (`stillRuns`, asked after the feed answered), nothing
+    /// comes in.
     struct MirrorMembership {
         let origin: String
         let stillRuns: () -> Bool
-    }
-
-    /// Whether the person follows this feed themselves: held here, and in
-    /// no mirrored group.
-    func isFollowedByHand(feedURL: String) -> Bool {
-        let normalized = PodcastIdentity.normalizeFeedURL(feedURL)
-        return shows.contains {
-            $0.origin == nil && PodcastIdentity.normalizeFeedURL($0.feedURL) == normalized
-        }
-    }
-
-    /// Tag a mirrored feed's provenance.
-    func setOrigin(_ origin: String?, forFeedURL feedURL: String) {
-        guard let index = shows.firstIndex(where: { $0.feedURL == feedURL }) else { return }
-        shows[index].origin = origin
-        save()
     }
 
     /// Every episode guid of the mirrored group. Hosts resolve
@@ -1369,6 +1365,15 @@ final class PodcastSubscriptions: ObservableObject {
         let normalized = PodcastIdentity.normalizeFeedURL(feedURL)
         return shows.contains {
             $0.origin != nil && PodcastIdentity.normalizeFeedURL($0.feedURL) == normalized
+        }
+    }
+
+    /// Whether the person follows this feed themselves: held here, and in
+    /// no mirrored group.
+    func isFollowedByHand(feedURL: String) -> Bool {
+        let normalized = PodcastIdentity.normalizeFeedURL(feedURL)
+        return shows.contains {
+            $0.origin == nil && PodcastIdentity.normalizeFeedURL($0.feedURL) == normalized
         }
     }
 
@@ -2468,7 +2473,7 @@ final class PodcastSubscriptions: ObservableObject {
     /// no answer, while the person's own tap subscribes here with a note
     /// that the next read settles (`settleUnchecked`). A show already held
     /// here is refreshed as before. The parameters are those of `subscribe`,
-    /// and `turn` as in `follow`.
+    /// `turn` and `mirror` as in `follow`.
     func subscribeUnlessOnServer(urlString: String, notesCloud: Bool = true, adopting: Bool = false,
                                  isSingleUserAct: Bool = true,
                                  statementT: Double? = nil, turn: Int? = nil,
@@ -2497,15 +2502,20 @@ final class PodcastSubscriptions: ObservableObject {
             }
         }
         let outcome = await follow(urlString: urlString, notesCloud: notesCloud, adopting: adopting,
-                                   isSingleUserAct: isSingleUserAct, statementT: statementT, turn: turn)
+                                   isSingleUserAct: isSingleUserAct, statementT: statementT, turn: turn, mirror: mirror)
         if case .keptApart(let title) = outcome { return .keptApart(title: title) }
         if case .notAsked = outcome, !mayLand(turn) { return .accountChanged }
         guard outcome.isHeld else { return .notSubscribed }
-        if let mirror { setOrigin(mirror.origin, forFeedURL: urlString) }
         guard noted else { return .subscribed }
         noteUnchecked(key, true)
         Logger.rss.notice("SUBSCRIBE here, Audiobookshelf unread, noted: \(key, privacy: .private(mask: .hash))")
         return .subscribedUnchecked
+    }
+
+    /// How far the subscriptions here are read. A pass that takes a missing
+    /// show for one that is not there asks this first.
+    var stockRead: ServerHolding.StockRead {
+        !isLoaded || rowChain.startReadFailed ? .unread : rowChain.startIncomplete ? .incomplete : .whole
     }
 
     /// The feed keys subscribed here by the person while Audiobookshelf
@@ -2540,8 +2550,7 @@ final class PodcastSubscriptions: ObservableObject {
         let round = AccountRound(.audiobookshelf, stock: self)
         for key in uncheckedFeedKeys().sorted() {
             // Asked per show: the hand-over of a show before awaits the server.
-            let stock: ServerHolding.StockRead = !isLoaded || rowChain.startReadFailed ? .unread
-                : rowChain.startIncomplete ? .incomplete : .whole
+            let stock = stockRead
             let show = shows.first(where: { PodcastIdentity.feedKey($0.feedURL) == key })
             let holding = serverHolding(feedKey: key)
             var bridged = true

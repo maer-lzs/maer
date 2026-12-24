@@ -164,6 +164,9 @@ struct JellyfinSourceView: View {
     /// it); without one it only asks the server with what is stored.
     private func testConnection() {
         if hasDraft {
+            // This sign-in is the last word: a code still shown keeps no
+            // other account over it.
+            quickConnectTask?.cancel()
             save(committed: true)
             SourceDraft.clear(service: Self.draftService)
         }
@@ -283,6 +286,9 @@ struct JellyfinSourceView: View {
     /// Shows a code and waits for its approval; the page keeps the account
     /// once it is approved. A cancel says nothing.
     private func startQuickConnect() {
+        // One at a time: a second press while the first asks for its code
+        // would leave a sign-in nobody can cancel.
+        guard quickConnectTask == nil else { return }
         let address = SourcePageWrite.typed(serverURL)
         // Not offered while the device id reads nowhere (the offer asks the
         // same client), so nothing is said here.
@@ -299,6 +305,7 @@ struct JellyfinSourceView: View {
             do {
                 start = try await client.quickConnectStart()
             } catch {
+                guard !Task.isCancelled else { return }
                 setStatus(ErrorSentence.of(error), isError: true)
                 return
             }

@@ -135,6 +135,8 @@ struct AdoptionWindowTests {
         func playsOn(to place: Double) async {
             await ticks(at: place)
             model.isPlaying = true
+            // The player's own clock may have moved it since the tick.
+            model.currentTime = place
             model.saveLocalStand(id)
             model.pause()
         }

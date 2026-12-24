@@ -20,12 +20,14 @@ nonisolated enum PinchflatMirror {
         /// Group members the server no longer lists. Unsubscribe (progress
         /// stays; the row simply leaves the group).
         var toUnsubscribe: [String] = []
-        /// Server channels the person follows by hand, not told apart yet.
+        /// Server channels the person follows by hand. They join no group,
+        /// take no login of the server and stay when the server drops them.
         var leftAlone: [String] = []
     }
 
     /// `serverFeeds`: xmlUrls from the OPML. `mirrored`: feed URLs currently
-    /// carrying this server's origin. `hidden`: the user's opt-outs (persist
+    /// carrying this server's origin. `own`: the feed URLs the person follows
+    /// by hand, without any origin. `hidden`: the user's opt-outs (persist
     /// across runs. A hidden channel is NEVER re-subscribed).
     static func diff(serverFeeds: [String], mirrored: Set<String>, own: Set<String>,
                      hidden: Set<String>) -> Diff {
@@ -33,8 +35,13 @@ nonisolated enum PinchflatMirror {
         // answered, so the server's `http` one names the `https` one here.
         let server = Set(serverFeeds.map(PodcastIdentity.normalizeFeedURL))
         let held = Set(mirrored.union(hidden).map(PodcastIdentity.normalizeFeedURL))
+        let followed = Set(own.map(PodcastIdentity.normalizeFeedURL))
         var result = Diff()
-        result.toSubscribe = serverFeeds.filter { !held.contains(PodcastIdentity.normalizeFeedURL($0)) }
+        result.leftAlone = serverFeeds.filter { followed.contains(PodcastIdentity.normalizeFeedURL($0)) }
+        result.toSubscribe = serverFeeds.filter {
+            let name = PodcastIdentity.normalizeFeedURL($0)
+            return !held.contains(name) && !followed.contains(name)
+        }
         result.toUnsubscribe = mirrored.filter { !server.contains(PodcastIdentity.normalizeFeedURL($0)) }.sorted()
         return result
     }
@@ -43,10 +50,11 @@ nonisolated enum PinchflatMirror {
     /// the server lists that stays in the group or joins it, where the
     /// login may go (the server's own host). Not only the new ones: a
     /// changed password reached only feeds mirrored from then on, and the
-    /// group mirrored before kept the old login and stopped loading.
+    /// group mirrored before kept the old login and stopped loading. A feed
+    /// the person follows by hand keeps the sign-in they gave it.
     static func feedsTakingLogin(serverFeeds: [String], diff: Diff, mayCarry: (String) -> Bool) -> [String] {
-        let leaving = Set(diff.toUnsubscribe)
-        return serverFeeds.filter { !leaving.contains($0) && mayCarry($0) }
+        let without = Set(diff.toUnsubscribe + diff.leftAlone)
+        return serverFeeds.filter { !without.contains($0) && mayCarry($0) }
     }
 
     /// Which feeds of a mirror take the server's login: those whose origin

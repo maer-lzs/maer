@@ -104,15 +104,26 @@ enum PinchflatClient {
     /// host already keeps: nothing is stored before the server answered with
     /// a channel list. Returns what `setServer` returns; a server that did
     /// not answer so throws. The password asked with is `password`; the one
-    /// stored is what `passwordToStore` gives after the answer.
+    /// stored is what `passwordToStore` gives after the answer. Disconnected
+    /// or signed in again meanwhile (`SignInTurns`), it stores nothing and
+    /// ends as a cancel.
     static func signIn(url: URL, typedToken: String, typedUser: String, password: String,
                        passwordToStore: () -> String) async throws -> Bool {
+        let turns = SignInTurns.of(.pinchflat), turn = turns.begin()
         let host = url.host ?? ""
         let token = typedToken.isEmpty ? routeToken(host: host) : typedToken
         let (address, inAddress) = split(url)
         let login = typedUser.isEmpty ? inAddress ?? credentials(host: host)
                                       : (user: typedUser, password: password)
-        _ = try await fetchFeedURLs(base: address, token: token, login: login)
+        do {
+            _ = try await fetchFeedURLs(base: address, token: token, login: login)
+        } catch {
+            throw turns.holds(turn) ? error : CancellationError()
+        }
+        guard turns.holds(turn) else {
+            Logger.rss.notice("PINCHFLAT sign-in answer kept nothing: disconnected or signed in again while it ran")
+            throw CancellationError()
+        }
         return setServer(url: url, routeToken: typedToken, user: typedUser, password: passwordToStore())
     }
 
@@ -125,6 +136,8 @@ enum PinchflatClient {
 
     /// The explicit remove path of the management surface.
     static func disconnect() {
+        // A sign-in that still waits for its server is over.
+        SignInTurns.of(.pinchflat).end()
         if let address = serverURL?.absoluteString { CleartextConsent.forget(address) }
         if let old = serverURL?.host {
             KeychainStore.delete(forKey: tokenKey(old))
@@ -246,7 +259,9 @@ enum PinchflatSync {
             titles[feedURL] = title
             hiddenTitles = titles
         }
-        // The person's act: it may empty the list, the pass may not.
+        // The person's act: it may empty the list, the pass may not. A
+        // channel followed by hand is no tile of the group and stays.
+        guard subs.isMirrored(feedURL: feedURL) else { return }
         subs.hideMirrored(feedURL: feedURL)
     }
 
@@ -267,26 +282,54 @@ enum PinchflatSync {
     /// One mirror pass. Returns the mirrored-group size on success.
     /// `asking` puts the question once per origin without the consent; the
     /// silent pass asks nobody and takes such feeds without their login.
+    /// Asked after every wait, right before each write: disconnected, set to
+    /// another server or switched off meanwhile, the pass follows, signs in
+    /// and removes nothing more and ends as a cancel.
     @discardableResult
     static func mirror(asking: ((String) async -> Bool)? = nil) async throws -> Int {
         lastWithoutLogin = 0
         // The switch acts HERE. Off means no requests, not merely a hidden
         // surface, the same line as with every other source.
         guard AppStorageKeys.pinchflatActive else { return 0 }
-        guard let host = PinchflatClient.serverURL?.host else { return 0 }
-        let serverFeeds = try await PinchflatClient.fetchFeedURLs()
-        let tag = PinchflatMirror.originTag(host: host)
+        guard let server = PinchflatClient.serverURL, let host = server.host else { return 0 }
+        let membership = PodcastSubscriptions.MirrorMembership(origin: PinchflatMirror.originTag(host: host)) {
+            AppStorageKeys.pinchflatActive && PinchflatClient.serverURL == server
+        }
+        func goOn() throws {
+            guard !membership.stillRuns() else { return }
+            Logger.rss.notice("PINCHFLAT mirror ends: its server was disconnected while it ran")
+            throw CancellationError()
+        }
+        let serverFeeds: [String]
+        do {
+            serverFeeds = try await PinchflatClient.fetchFeedURLs()
+        } catch {
+            try goOn()
+            throw error
+        }
+        let tag = membership.origin
         let subs = PodcastSubscriptions.shared
         await subs.ensureLoaded()
+        try goOn()
         let mirrored = Set(subs.shows.filter { $0.origin == tag }.map(\.feedURL))
-        let diff = PinchflatMirror.diff(serverFeeds: serverFeeds,
-                                        mirrored: mirrored, own: [], hidden: hiddenFeeds())
+        // A channel mirrored under a former address of the server is not
+        // among them: it joins the group of this one.
+        let own = Set(subs.shows.filter { $0.origin == nil }.map(\.feedURL))
+        var diff = PinchflatMirror.diff(serverFeeds: serverFeeds, mirrored: mirrored, own: own, hidden: hiddenFeeds())
+        if subs.stockRead != .whole, !diff.toSubscribe.isEmpty {
+            // One of the person's may be among the rows not read: nothing
+            // new comes in beside them and no sign-in is written, a later
+            // pass asks again.
+            Logger.rss.notice("PINCHFLAT mirror follows nothing: the subscriptions here are not read whole, waiting=\(diff.toSubscribe.count)")
+            diff.leftAlone += diff.toSubscribe
+            diff.toSubscribe = []
+        }
         // The feeds authenticate via Basic Auth (verified at the stand). A
         // feed of the group on the server's own host INHERITS the server
         // login before the fetch, the ones mirrored before too, so a changed
         // password reaches them; a feed the list names on another host gets
         // none. Written only where it differs: each write travels.
-        if let login = PinchflatClient.credentials(host: host) {
+        if PinchflatClient.credentials(host: host) != nil {
             let taking = PinchflatMirror.feedsTakingLogin(serverFeeds: serverFeeds, diff: diff) { feedURL in
                 PodcastFeedAddress.requestURL(feedURL).map {
                     SignInReach.mayCarry(own: PinchflatClient.serverURL, target: $0)
@@ -299,9 +342,15 @@ enum PinchflatSync {
             if let asking {
                 for origin in plan.asks where await asking(origin) { yes.insert(origin) }
             }
+            try goOn()
             let settled = plan.answered(yes: yes)
             lastWithoutLogin = settled.withoutLogin.count
+            // Read after the questions: the login of now.
             for feedURL in settled.withLogin {
+                guard let login = PinchflatClient.credentials(host: host) else { break }
+                // Followed by hand while a question was open: it keeps the
+                // sign-in the person gave it.
+                if subs.isFollowedByHand(feedURL: feedURL) { continue }
                 let key = PodcastIdentity.feedKey(feedURL)
                 switch PodcastFeedAuth.access(feedKey: key) {
                 case .present(login.user, login.password):
@@ -323,22 +372,18 @@ enum PinchflatSync {
         var joined = 0
         for feedURL in diff.toSubscribe {
             // A mirror is mechanics: it never notes a travelling choice.
-            if await subs.subscribeUnlessOnServer(urlString: feedURL, notesCloud: false, isSingleUserAct: false) == .subscribed {
-                // Under the address the show is held by, which may be the
-                // https one of the server's http address.
-                let key = PodcastIdentity.normalizeFeedURL(feedURL)
-                let held = subs.shows.first { PodcastIdentity.normalizeFeedURL($0.feedURL) == key }?.feedURL
-                subs.setOrigin(tag, forFeedURL: held ?? feedURL)
-                joined += 1
-            }
+            let answer = await subs.subscribeUnlessOnServer(urlString: feedURL, notesCloud: false, isSingleUserAct: false,
+                                                            mirror: membership)
+            try goOn()
+            if answer == .subscribed, subs.isMirrored(feedURL: feedURL) { joined += 1 }
         }
-        for feedURL in diff.toUnsubscribe {
+        for feedURL in diff.toUnsubscribe where subs.shows.contains(where: { $0.feedURL == feedURL && $0.origin == tag }) {
             // Progress stays. The row simply leaves the group. Server-driven,
             // so NOT the user-unsubscribe (gpodder user-intent stays clean).
             subs.removeMirrored(feedURL: feedURL)
         }
         Logger.rss.notice("PINCHFLAT mirror host=\(host, privacy: .public) +\(joined) of \(diff.toSubscribe.count) -\(diff.toUnsubscribe.count)")
-        return mirrored.count + joined - diff.toUnsubscribe.count
+        return subs.shows.filter { $0.origin == tag }.count
     }
 
     /// App-start pass: once per session, SILENT on every failure.

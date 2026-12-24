@@ -11,6 +11,7 @@ import Testing
 /// A stored access that could not be read at start (before the first unlock
 /// after a restart) is unknown, not a sign-out, and is read again on return.
 @MainActor
+@Suite(.ownStores)
 struct SignInAccessTests {
     /// The keychain as the witness sets it, per key.
     final class Keychain {
