@@ -111,6 +111,8 @@ enum BookFinishMark {
                       history: ListenHistory = .shared, sync: SyncQueue = .shared,
                       upNext: PlayQueue = .shared, owner tapped: Owner? = nil) async -> Outcome {
         let owner = tapped ?? Owner(history: history)
+        // A jump of the player still on its way is older than the mark.
+        if target, let player = coordinator.viewModel, player.item?.id == entry.id { player.jumpToKeep = nil }
         let isCatalog = FreeCatalog.isCatalogId(entry.id)
         // The source says whether it writes a stand at all: a local file's
         // does not, and a mark sent there was gone at the next start.

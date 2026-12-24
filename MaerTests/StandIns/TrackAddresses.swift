@@ -17,16 +17,17 @@ import Testing
 /// a real one writes its own place over a time set by hand.
 ///
 /// The host belongs to the case, by the trait `.heldTrack`, and goes with it.
-/// `stop()` of the model does not end the request: it stands on until the
-/// player's own deadline (measured: they ended in waves of about thirty, two
-/// minutes apart), and meanwhile the process loads nothing else, no local
-/// file either. Closing the connection ends it, and is told as a failure.
-/// So the case stops every model it loaded before its end, also on the way
-/// out of a thrown error: then nobody hears it.
+/// `stop()` of the model ends the request (`PlayerViewModel.letGo`). One of a
+/// model nobody stopped stands on until the player's own deadline, minutes
+/// later, and enough of them keep the process from loading anything else, a
+/// local file too; so the host closes its connections at the end of the case.
+/// That is told as a failure, so the case stops every model it loaded before
+/// its end, also on the way out of a thrown error: then nobody hears it.
 ///
-/// A jump waits for the item, so a case that lets the model jump drops the
-/// engine first (`model.player = nil`; the jump then builds a queue and waits
-/// for nothing).
+/// The player gives a jump over this track back at once, or after a while. A
+/// case that needs neither drops the engine first (`model.player = nil`; the
+/// jump then builds a queue and waits for nothing), and one that needs the
+/// time between takes `HeldJumpPlayer`.
 nonisolated enum HeldTrack {
     struct NoHost: Error, CustomStringConvertible {
         var description: String { "HeldTrack.address() is asked in a case without the trait .heldTrack" }

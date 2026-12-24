@@ -35,7 +35,14 @@ cannot be loaded at once. If it still cannot be loaded once you have listened
 here for a minute, Mär stays where you are, and your place counts. If you quit
 the app before that, the next start begins at the newer place. When your
 network returns and another device went further meanwhile, Mär goes to that
-place and no longer writes the older one from here over it.
+place and no longer writes the older one from here over it. When you jump while
+a title plays and leave it before a slow stream has followed, that place is
+kept too.
+
+**Titles you leave no longer hold up the next one.** When a server stops
+answering, titles you opened there and left kept waiting for it. After enough
+of them nothing loaded for some minutes, not even a download. Now a title you
+leave stops asking at once.
 
 **A title of unknown length keeps its place.** Some podcast feeds name no
 length for an episode, or too short a one, and some files name none either.

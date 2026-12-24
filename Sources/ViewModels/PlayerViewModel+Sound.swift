@@ -44,6 +44,8 @@ extension PlayerViewModel {
         Task { @MainActor in
             let outcome = await SoundTap.attach(state, to: item)
             Logger.player.notice("SOUND filter \(outcome.line, privacy: .public)")
+            // An item let go meanwhile says nothing about the one that plays.
+            guard player?.items().contains(item) == true else { return }
             soundAttach = SoundAttachMark(item: item, outcome: outcome)
         }
     }

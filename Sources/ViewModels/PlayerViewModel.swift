@@ -187,7 +187,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// AVQueuePlayer instead of AVPlayer so multi-file books (several audio files
     /// instead of one M4B) play back-to-back seamlessly. All existing AVPlayer
     /// calls (rate, pause, …) work unchanged, AVQueuePlayer is a subclass.
-    var player: AVQueuePlayer?
+    /// Whatever takes a queue's place, or leaves none, lets it go here: a
+    /// stop, the next title, a queue built anew.
+    var player: AVQueuePlayer? {
+        didSet {
+            guard let left = oldValue, left !== player else { return }
+            letGo(of: left)
+        }
+    }
     /// The sound filter's setting for the route the sound goes out on;
     /// every filter of this player reads it.
     let soundState = SoundTapState()
@@ -272,7 +279,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// KVO on each queued item's `status`: an unreachable or ATS-blocked stream
     /// sets `.failed` WITHOUT ever firing `AVPlayerItemFailedToPlayToEndTime`
     /// (playback never begins). It would stall silently. Rebuilt per queue.
-    private var itemStatusObservers: [NSKeyValueObservation] = []
+    private var itemStatusObservers: [ObjectIdentifier: NSKeyValueObservation] = [:]
     /// KVO on the queue player's `timeControlStatus`: a stream that stops
     /// delivering mid-play leaves `isPlaying` true and never fails (measured
     /// over 100 s); only the wait shows it. Rebuilt per queue.
@@ -309,7 +316,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// there, not at the place before the jump.
     private(set) var jumpTarget: Double?
     /// The same place while the person chose it: it becomes the title's place
-    /// when the title is left before the player answers.
+    /// when the title is left before the player answers (`takeWaitingJump`).
     /// A finished mark, and a later move of the player's own, end it.
     var jumpToKeep: Double?
     /// Another account holds the source of this title now: no round of this
@@ -952,6 +959,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         trackAttempts = FailedLoad.TrackAttempts()
         plannedSignIn = [:]
         jumpTarget = nil
+        jumpToKeep = nil
         jumpSettles = false
         gutenbergMirrored = []
         observeTrackFailures()
@@ -1452,6 +1460,24 @@ final class PlayerViewModel: NSObject, ObservableObject {
         return provider.streamURL(forContentPath: tracks[index].contentUrl)
     }
 
+    /// Ends what a queue nobody plays any more still asks. Letting the player
+    /// go does not: a request without an answer stands on until the player's
+    /// own deadline, minutes later, and the process loads only so many media
+    /// at a time, files on the device among them.
+    private func letGo(of left: AVQueuePlayer) {
+        // First the items: a queue that was emptied names none.
+        for item in left.items() { letGo(item) }
+        left.removeAllItems()
+    }
+
+    /// Ends what one item asks. A jump that waits in it comes back, and
+    /// nobody hears any more how the item ends.
+    private func letGo(_ item: AVPlayerItem) {
+        itemStatusObservers.removeValue(forKey: ObjectIdentifier(item))?.invalidate()
+        item.cancelPendingSeeks()
+        item.asset.cancelLoading()
+    }
+
     /// Rebuilds the playback queue starting at the given track and seeks to the
     /// given position within the first track. Needed because AVQueuePlayer can
     /// only seek within the current item. For jumps across track boundaries
@@ -1485,7 +1511,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         settledTracks.removeAll()
         leftUnheard = nil
         endedTrack = nil
-        for observer in itemStatusObservers { observer.invalidate() }
+        for observer in itemStatusObservers.values { observer.invalidate() }
         itemStatusObservers.removeAll()
         askedForAccess.removeAll()
 
@@ -1522,6 +1548,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
         let newPlayer = AVQueuePlayer(items: items)
         let wasPlaying = isPlaying
+        // The queue before says nothing of its end to the new one.
+        stallObserver?.invalidate()
         player = newPlayer
         currentTrackIndex = startIndex
         planWindow(from: startIndex)
@@ -1640,7 +1668,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 }
             }
         }
-        itemStatusObservers.append(observation)
+        itemStatusObservers[ObjectIdentifier(item)] = observation
         return item
     }
 
@@ -1899,6 +1927,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         bookEndedAsEntry = keepsBookOpen
         // The end is the word on the title, also when hardly a second sounded.
         startOverHeard = nil
+        jumpToKeep = nil
         endIsNamed(at: currentTime, byAMark: false)
         currentTime = duration
         notePlayback("stopped", from: "item ended")
@@ -1948,6 +1977,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// ACTIVE item as played, mirroring a natural end.
     func finalizeAsFinished() {
         startOverHeard = nil
+        jumpToKeep = nil
         endIsNamed(at: currentTime, byAMark: true)
         currentTime = duration
         isFinished = true
@@ -2540,6 +2570,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let targetIndex = trackIndex(for: clamped)
         let offsetWithinTrack = max(0, clamped - trackAbsoluteStart(targetIndex))
         jumpTarget = clamped
+        jumpToKeep = userInitiated ? clamped : nil
         jumpSettles = settles || jumpSettles
         let moves = movesBack
         if userInitiated { personsJump = jump }
@@ -2551,6 +2582,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             }
             if seekCount == jump {
                 jumpTarget = nil
+                jumpToKeep = nil
                 jumpSettles = false
                 let words = wordsDuringJump
                 wordsDuringJump = []
@@ -2586,11 +2618,20 @@ final class PlayerViewModel: NSObject, ObservableObject {
             if player.currentItem != nil {
                 await player.seek(to: CMTime(seconds: offsetWithinTrack, preferredTimescale: 1000))
             }
-            // A later jump into another file built its own queue meanwhile:
-            // the place is its, and this one writes nothing. A later move
-            // inside the same queue leaves this jump its write.
-            guard seekCount == jump || self.player === player else {
-                Logger.player.notice("SEEK superseded by a jump into another file to=\(WholeNumber.logged(clamped))")
+            // A later jump into another file built its own queue meanwhile, or
+            // another load took over: the place is theirs, and this one
+            // writes nothing. A later move inside the same queue leaves this
+            // jump its write.
+            guard self.player === player || (seekCount == jump && jumpTarget != nil) else {
+                Logger.player.notice("SEEK superseded, its queue was let go to=\(WholeNumber.logged(clamped))")
+                return
+            }
+            // A queue let go gives its jumps back at once, and one of a
+            // stopped title moves nothing. Only the way to another device's
+            // place goes to its end: an older place that was being written
+            // goes out once more behind it.
+            guard !isStopped || (!userInitiated && adoptionOnTheWay?.isMissed == false && !reportsFinishedNow) else {
+                Logger.player.notice("SEEK came back after the stop, nothing moves to=\(WholeNumber.logged(clamped))")
                 return
             }
             // A move of the app gives way to a jump the person made after it.
@@ -2645,13 +2686,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // No late word of a file before a chosen place goes back over it.
         if settles { settledTracks.formUnion(0..<currentTrackIndex) }
         // The place stands from here; the write below can take its time.
-        if seekCount == jump { jumpSettles = false; jumpTarget = nil }
+        if seekCount == jump { jumpSettles = false; jumpTarget = nil; jumpToKeep = nil }
         // The next skip counts from the time, no longer from this target.
         if pendingSkipTarget == clamped { pendingSkipTarget = nil }
         updateCurrentChapter()
         updateNowPlayingInfo()
         // The widget runs on from the last snapshot: a jump writes a new one.
-        updateWidgetSnapshot()
+        // A model stopped on the way wrote its last one at the stop.
+        if !isStopped { updateWidgetSnapshot() }
         if userInitiated {
             // The person chose a place in a title that starts over: that is
             // its stand, without a second heard. A mark on its way decides
@@ -3474,6 +3516,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         movesBack += 1
         seekCount += 1
         jumpTarget = nil
+        jumpToKeep = nil
         heldAhead = HeldPoint(index: index, then: .none, cause: cause)
         cutQueue(from: index)
         observeBookEnd(lastItem: nil)
@@ -3543,9 +3586,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// of it after its one retry.
     private func cutQueue(from index: Int) {
         guard let player else { return }
-        for item in player.items() where (itemTrackIndex[ObjectIdentifier(item)] ?? -1) >= index {
-            player.remove(item)
-        }
+        let cut = player.items().filter { (itemTrackIndex[ObjectIdentifier($0)] ?? -1) >= index }
+        // Let go while the queue still holds them: a file taken out first
+        // went on asking when the sound filter read its tracks. Then the
+        // last one first, so none of them becomes the current one.
+        for item in cut { letGo(item) }
+        for item in cut.reversed() { player.remove(item) }
     }
 
     private func stopAtHeldFailure(_ held: HeldPoint) {
@@ -3795,11 +3841,36 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
     // MARK: - Cleanup
 
+    /// A jump of the person still waits for the player, and the title is
+    /// left: the place chosen is the title's, on the device now and with the
+    /// stop's own write at the server or in the queue. A title that went to
+    /// another person keeps nothing of it.
+    private func takeWaitingJump() {
+        guard let place = jumpToKeep, item != nil, !personIsLeft() else { return }
+        jumpToKeep = nil
+        // As when it lands (`seek`): chosen in a title that starts over, that
+        // is its stand, and the place comes after what this takes back.
+        if marksUnderWay == 0 { concludeStartOver() }
+        Logger.player.notice("SEEK still waited at the stop, its place is kept to=\(WholeNumber.logged(place))")
+        currentTrackIndex = trackIndex(for: place)
+        currentTime = place
+        updateCurrentChapter()
+        eventSinceLoad = true
+        suppressConflictForNextSync = true
+        pauseRecordPending = true
+        if !isOfAnotherAccount { endsTheWayWithTheirWord() }
+        // A playing title is recorded by the stop itself.
+        guard !isPlaying else { return }
+        ownStandMs = ownStampMs(item?.id)
+        recordHaltStand()
+    }
+
     func stop(caller: String = #function) {
         // A model stops once: an open overtaken while it loads is stopped
         // at once and again when its load returns.
         guard !isStopped else { return }
         holds += 1
+        takeWaitingJump()
         notePlayback("stop", from: caller)
         statsStore.flush()
         // Session end withdraws the claim like a pause does.
@@ -3839,7 +3910,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         trackObservers = []
         endedTrack = nil
         heldAhead = nil
-        for observer in itemStatusObservers { observer.invalidate() }
+        for observer in itemStatusObservers.values { observer.invalidate() }
         itemStatusObservers.removeAll()
         stallObserver?.invalidate()
         stallObserver = nil

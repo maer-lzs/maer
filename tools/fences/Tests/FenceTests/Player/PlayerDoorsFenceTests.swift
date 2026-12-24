@@ -76,6 +76,8 @@ extension SourceFences {
             Door(rule: "a failed open speaks in the channel, no line of the library's own", form: "playerCoordinator.loadError", holders: [:]),
             Door(rule: "the log of the notices stays on the device", form: "PlaybackNotices.documentName", holders: [:]),
             Door(rule: "the player's bar carries no ticks of the chapters", form: "chapter.start / viewModel.duration", holders: [:]),
+            Door(rule: "a queue is built in one place, and the player's property lets the one before go", form: "AVQueuePlayer(", holders: ["PlayerViewModel.swift": 1]),
+            Door(rule: "what an item still asks ends in one place", form: ".cancelLoading(", holders: ["PlayerViewModel.swift": 1]),
             Door(rule: "the change of a stream's access is judged in one place", form: "StreamAccess.changed(", holders: ["PlayerViewModel.swift": 1]),
         ]
 

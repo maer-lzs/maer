@@ -583,6 +583,8 @@ extension PlayerViewModel {
         }
         // Whose mark it is, before any wait.
         let owner = BookFinishMark.Owner()
+        // A jump still on its way is older than the mark.
+        if !isFinished { jumpToKeep = nil }
         return await underTheMarkGuard {
             // With estimated durations the mark reads the real ones first.
             guard await realDurationsForAMark(item.id) else { return (ErrorSentence.of(GutenbergUnavailable()), false) }
@@ -621,6 +623,8 @@ extension PlayerViewModel {
         // The mark is the account's of the tap, before the wait for a write
         // that runs and for the real durations.
         let epoch = ListeningStore.ownerEpoch()
+        // A jump still on its way is older than the mark.
+        if !isFinished { jumpToKeep = nil }
         await underTheMarkGuard { ((), await toggleFinishedMark(of: item, epoch: epoch)) }
     }
 
