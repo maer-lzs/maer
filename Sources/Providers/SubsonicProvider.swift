@@ -1502,14 +1502,13 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         }
         guard let songs = state.scrobbles.songs(of: itemId, learned: state.lists.songs[itemId]),
               let song = ScrobbleTurn.song(at: currentTime, in: songs) else { return }
+        // What was heard while the songs were unknown was heard before.
+        countHeard(itemId: itemId, among: songs, in: state, with: client)
         // Scrobble once per song change (play counts), by the one rule.
-        // A scrobble the server did not take is logged and asked again at the
-        // next call, not booked as done.
-        let next = songs.first { $0.start > song.start }?.start ?? duration
-        if state.asked.contains(itemId),
-           let refused = await state.scrobbles.count(song, offset: max(0, currentTime - song.start), length: max(0, next - song.start),
-                                               in: itemId, send: { try await client.scrobble(id: Self.serverId($0), submission: true) }) {
-            Logger.music.error("SCROBBLE failed song=\(refused.song, privacy: .private(mask: .hash)) reason=\(FailureReason.of(refused.error), privacy: .public)")
+        if state.asked.contains(itemId) {
+            let run = Self.run(of: song, at: currentTime, duration: duration, among: songs)
+            let send: (String) async throws -> Void = { try await client.scrobble(id: Self.serverId($0), submission: true) }
+            Self.logRefused(await state.scrobbles.count(song, offset: run.offset, length: run.length, in: itemId, send: send))
         }
         // Continue-listening bookmark for playlists and albums; a Booksonic
         // book IS an album, so its stand travels between devices the same
@@ -1566,6 +1565,65 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
             Logger.music.error("BOOKMARK write failed item=\(itemId, privacy: .private(mask: .hash)) reason=\(FailureReason.of(error), privacy: .public)")
             throw error
         }
+    }
+
+    /// Counts the song though the place of its title waits for the server's
+    /// bookmarks. The place that goes out later finds the song booked. The
+    /// state and the client are taken now: a sign-in after this call gets
+    /// nothing of it. A downloaded title whose songs the server did not name
+    /// yet asks for them once, and what is heard until the answer waits in
+    /// its order. A failed question ends that wait, so it never outgrows one
+    /// question; the next call asks again.
+    func countPlay(itemId: String, currentTime: Double, duration: Double) {
+        guard let client else { return }
+        let state = self.state
+        let isAsking = state.heard[itemId] != nil
+        state.heard[itemId, default: []].append((currentTime, duration))
+        if let songs = state.scrobbles.songs(of: itemId, learned: state.lists.songs[itemId]) {
+            countHeard(itemId: itemId, among: songs, in: state, with: client)
+            return
+        }
+        guard !isAsking else { return }
+        Task {
+            var learned: [ScrobbleTurn.Song]?
+            do {
+                learned = try await songsNow(of: itemId, with: client)
+            } catch {
+                Logger.music.error("SCROBBLE without the songs of its title item=\(itemId, privacy: .private(mask: .hash)) reason=\(FailureReason.of(error), privacy: .public)")
+            }
+            if let songs = state.scrobbles.songs(of: itemId, learned: state.lists.songs[itemId] ?? learned) {
+                countHeard(itemId: itemId, among: songs, in: state, with: client)
+            } else {
+                state.heard[itemId] = nil
+            }
+        }
+    }
+
+    /// Books the songs of what was heard, all in this one step and in its
+    /// order. What goes out for them is not waited for: a server that hangs
+    /// on one song keeps no other one back.
+    private func countHeard(itemId: String, among songs: [ScrobbleTurn.Song], in state: SubsonicAccountState, with client: SubsonicClient) {
+        let send: (String) async throws -> Void = { try await client.scrobble(id: Self.serverId($0), submission: true) }
+        for (currentTime, duration) in state.heard.removeValue(forKey: itemId) ?? [] {
+            guard let song = ScrobbleTurn.song(at: currentTime, in: songs) else { continue }
+            let run = Self.run(of: song, at: currentTime, duration: duration, among: songs)
+            guard let booking = state.scrobbles.book(song, offset: run.offset, length: run.length, in: itemId) else { continue }
+            Task { Self.logRefused(await state.scrobbles.send(booking, by: send)) }
+        }
+    }
+
+    /// The place in the song and its length, for the rule of its run.
+    private static func run(of song: ScrobbleTurn.Song, at currentTime: Double, duration: Double,
+                            among songs: [ScrobbleTurn.Song]) -> (offset: Double, length: Double) {
+        let next = songs.first { $0.start > song.start }?.start ?? duration
+        return (max(0, currentTime - song.start), max(0, next - song.start))
+    }
+
+    /// A scrobble the server did not take is logged and asked again at the
+    /// next call, not booked as done.
+    private static func logRefused(_ refused: (song: String, error: Error)?) {
+        guard let refused else { return }
+        Logger.music.error("SCROBBLE failed song=\(refused.song, privacy: .private(mask: .hash)) reason=\(FailureReason.of(refused.error), privacy: .public)")
     }
 
     /// The bookmark of `itemId` in `song`. The song may have been learned

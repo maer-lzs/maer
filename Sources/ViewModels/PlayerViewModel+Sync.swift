@@ -781,6 +781,11 @@ extension PlayerViewModel {
             return
         }
         // Asked here: both callers come in one step from the gate of the account.
+        // The song counts now, it goes over nothing. A restored place was not
+        // heard, nor was a jump in a title that does not play.
+        if origin != .restoreFlush, origin != .seek || isPlaying {
+            provider.countPlay(itemId: itemId, currentTime: currentTime, duration: knownDuration)
+        }
         await queue.enqueue(itemId: itemId, currentTime: currentTime, duration: knownDuration, isFinished: reportsFinishedNow,
                             account: queue.stamp(of: itemId), atMs: restoredAt ?? ownStampMs(itemId), overFinished: knewFinished,
                             goesOver: missedPlace?.goesOver)
@@ -791,7 +796,11 @@ extension PlayerViewModel {
     /// person's now, on the device and in the queue. In a start that holds
     /// a stand back it takes that one's place against the answer; alone it
     /// is weaker (`SyncRules.OpenStandKind`). Nothing waits of a title whose
-    /// account was replaced or whose durations are estimated.
+    /// account was replaced or whose durations are estimated. After a way
+    /// ahead that was missed the jump does not go over the other device's
+    /// place either: a place here is the later word only after a heard minute
+    /// (`MissedPlace`), and a jump is not heard. Until then it waits like
+    /// any other place, and the answer can go over it.
     func holdJumpUntilAnswered() async {
         // Unheard still after the jump: a finished mark is on its way, and a
         // place that waits would be the later word.

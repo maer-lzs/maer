@@ -61,12 +61,25 @@ final class ScrobbleBook {
     private var playing: [String: [ScrobbleTurn.Song]] = [:]
     private var account: String?
 
+    /// A song booked as counted, on its way to the server.
+    struct Booking {
+        let song: String
+        let itemId: String
+        let account: String?
+    }
+
     /// Counts the song playing in `itemId` when it is due. `offset` is the
     /// place in the song, `length` its length, zero when unknown. A refused
     /// count comes back with its song for the provider's own line; nil
     /// otherwise.
     func count(_ playing: ScrobbleTurn.Song?, offset: Double = 0, length: Double = 0, in itemId: String,
                send: (String) async throws -> Void) async -> (song: String, error: Error)? {
+        guard let booking = book(playing, offset: offset, length: length, in: itemId) else { return nil }
+        return await self.send(booking, by: send)
+    }
+
+    /// The booking alone, in one step: nil when the song is not due.
+    func book(_ playing: ScrobbleTurn.Song?, offset: Double = 0, length: Double = 0, in itemId: String) -> Booking? {
         let anew = startedAnew.remove(itemId) != nil
         let again = playing != nil && ScrobbleTurn.runsAgain(offset: offset, reached: reached[itemId] ?? 0, length: length,
                                                              startedAnew: anew)
@@ -76,14 +89,19 @@ final class ScrobbleBook {
         }
         last[itemId] = due
         reached[itemId] = offset
-        let counting = account
+        return Booking(song: due, itemId: itemId, account: account)
+    }
+
+    /// Sends what is booked, and takes it back when the server refuses.
+    func send(_ booking: Booking, by send: (String) async throws -> Void) async -> (song: String, error: Error)? {
         do {
-            try await send(due)
+            try await send(booking.song)
             return nil
         } catch {
-            // The booking of an account that took the place meanwhile stays.
-            if account == counting { last[itemId] = nil }
-            return (due, error)
+            // The booking of an account that took the place meanwhile stays,
+            // and the one of a song that was counted since.
+            if account == booking.account, last[booking.itemId] == booking.song { last[booking.itemId] = nil }
+            return (booking.song, error)
         }
     }
 

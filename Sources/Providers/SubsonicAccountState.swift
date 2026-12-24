@@ -40,6 +40,9 @@ final class SubsonicAccountState {
     var searchedArtistsById: [String: MusicArtist] = [:]
     /// The song each item counted last, and the songs of what plays.
     let scrobbles = ScrobbleBook()
+    /// Where titles were heard whose songs the server still has to name, in
+    /// the order it was heard. An entry stands as long as its one question.
+    var heard: [String: [(currentTime: Double, duration: Double)]] = [:]
     /// Items someone here asked for in this run. A stand of another one is
     /// a write sent later out of the queue: its song was counted when it
     /// played.

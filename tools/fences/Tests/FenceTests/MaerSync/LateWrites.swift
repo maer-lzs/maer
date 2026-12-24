@@ -55,7 +55,7 @@ enum LateWrites {
     static let write = Pattern(#"(?:\bdefaults|\bstore|\bAppStorageKeys)\.(?:set|removeObject)\(|\bAppStorageKeys\.remove\(|\bAppStorageKeys\.\w+Value = |\b[aA]blage\.save\w*\(|\bKeychainStore\.save\(|\bListeningStore\.(?:record\w*|note\w*|store|adopt\w*|markMoved|merge|clear\w*|takeAway|giveBack)\(|\.enqueue\(|\.remove\((?=itemId:)|\.(?:setEntry|removeEntries)\(|\.(?:updateProgress|writeEpisodeProgress|createBookmark|deleteBookmark|createPlaylist|addSongs|createPodcast|subscribeOnServer|upload\w+|noteLocalProgress|noteListeningHistory|noteEpisodeHeard)\("#)
 
     /// The other calls that change something at a server.
-    static let verb = Pattern(#"\.(?:setFavorite|star|scrobble|markPlayed|setPlaybackPosition|renamePlaylist|deletePlaylist|removeSongs|removePlaylistSongs|removeFromPlaylist|updatePlaylist|addToPlaylist|updateEpisodeProgress|updateItemCover|deleteLibraryItem|downloadEpisodes|registerDevice)\("#)
+    static let verb = Pattern(#"\.(?:setFavorite|star|scrobble|countPlay|markPlayed|setPlaybackPosition|renamePlaylist|deletePlaylist|removeSongs|removePlaylistSongs|removeFromPlaylist|updatePlaylist|addToPlaylist|updateEpisodeProgress|updateItemCover|deleteLibraryItem|downloadEpisodes|registerDevice)\("#)
 
     // MARK: The properties that keep
 
