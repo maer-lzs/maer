@@ -82,15 +82,20 @@ struct StreamAccessTests {
             cut.forEach { $0.cancel() }
         }
         var holds: String { lock.withLock { later ?? accepted } }
-        /// From now on no request is answered, and what is under way ends.
-        func fallSilent() {
+        /// From now on no request is answered, and what is under way ends,
+        /// unless `cutting` is false.
+        func fallSilent(cutting: Bool = true) {
             let cut = lock.withLock { () -> [NWConnection] in
                 silent = true
+                guard cutting else { return [] }
                 defer { open = [:] }
                 return Array(open.values)
             }
             cut.forEach { $0.cancel() }
         }
+
+        /// Requests are answered again; those taken in silence stay without one.
+        func answersAgain() { lock.withLock { silent = false } }
 
         func start() async throws {
             listener.newConnectionHandler = { [weak self, connections] connection in

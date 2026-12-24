@@ -583,6 +583,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     private(set) var personsJump: Int?
     /// The number of the last one that landed.
     private var personsLanding = 0
+    /// How long a play waits for the end of that jump: as long as the end of
+    /// a stream is asked. A witness hands in its own.
+    var jumpWaitLimit: Duration = .seconds(ServerHeaders.endAskLimit)
     /// The last stamp `ownStampMs` gave out for the loaded title.
     private var lastOwnStampMs: Double = 0
     /// Where a start reads the claim of another device; a witness hands in
