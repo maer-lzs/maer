@@ -88,9 +88,8 @@ struct LongPauseMeasureTests {
         /// Answers again whatever still waits, when it is not silent any more.
         func becomes(_ server: Server) {
             self.server = server
-            guard server != .silent else { return }
-            let released = waiting
-            waiting = []
+            let released = server == .silent ? [] : waiting
+            if server != .silent { waiting = [] }
             for wait in released { wait.resume() }
         }
         private func reach() async throws {

@@ -67,12 +67,13 @@ struct PlayFromAChosenPlaceTests {
             model.foreignClaim = { (nil, nil) }
             if !real { model.player = engine }
             model.currentTime = 10
-            hearing = [model.playbackStarts.sink { [weak self] in
-                           guard let self else { return }
-                           starts.append(model.currentTime)
-                           askedAtStart.append(self.host.asked.count)
-                       },
+            hearing = [model.playbackStarts.sink { [weak self] in self?.notesTheStart() },
                        model.$waitsOnTheStream.dropFirst().removeDuplicates().sink { [weak self] in self?.waits.append($0) }]
+        }
+
+        private func notesTheStart() {
+            starts.append(model.currentTime)
+            askedAtStart.append(host.asked.count)
         }
 
         /// The person taps the place.
