@@ -255,13 +255,9 @@ extension View {
     /// the UI. Gating reporting to the visible tab breaks
     /// it at the root. Pushed detail pages keep the default (they live in the
     /// active tab's stack, never a second competing root).
-    /// The reporter has NO part in the tile-row hang. Measured variants.
-    /// Callback guard (this form), constant transform on inactive tabs,
-    /// modifiers not installed at all. All hung identically with the row in
-    /// a lazy tab root, and the sample shows a pure LazyStack placement loop
-    /// WITHOUT the reporter in the cycle. The root was the podcast tab's
-    /// outer LazyVStack (see PodcastsView); the simplest reporting form
-    /// stays.
+    /// The reporter has no part in the hang of a lazy tab root
+    /// (`TabSectionStack`): with a guard, a constant transform or without the
+    /// modifiers the tab hung alike, so the simplest form stays.
     func reportsBottomBarScroll(active: Bool = true) -> some View {
         onScrollGeometryChange(for: CGFloat.self) { $0.contentOffset.y } action: { _, y in
             guard active else { return }

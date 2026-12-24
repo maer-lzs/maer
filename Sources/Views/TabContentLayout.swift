@@ -15,6 +15,25 @@ enum TabContentLayout {
     static let sectionSpacing: CGFloat = 24
 }
 
+/// The one root of every tab's page: its sections below each other, all of
+/// them placed at once.
+///
+/// Not lazy. On iOS 18 a lazy root places its rows over and over, without an
+/// end, once a row arises above the visible part of a scrolled page (the
+/// first title in Continue, the first download) and a filled row of catalog
+/// tiles stands further down. The main thread stays busy and the app takes no
+/// touch until it is ended. Every section is a preview with a limit, so what
+/// is placed at once stays small.
+struct TabSectionStack<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing, content: content)
+            // As wide as the page, also when every section is narrower.
+            .frame(maxWidth: .infinity, alignment: .leading)
+    }
+}
+
 /// Device finding: the poster/tile card family is 10%
 /// narrower so at least two cards fit side by side on the largest iPhone (17
 /// Pro Max). ONE central home for the fixed card widths so they never drift per

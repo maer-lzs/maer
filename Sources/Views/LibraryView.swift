@@ -1530,7 +1530,7 @@ struct LibraryView: View {
 
     private var content: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing) {
+            TabSectionStack {
                 // The order of the tabs: the notice when needed, what you
                 // are hearing, your stock, and the offer from outside at
                 // the bottom.

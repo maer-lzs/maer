@@ -178,7 +178,7 @@ struct AppRowsCompletenessFenceTests {
 
     static let orders: [Order] = [
         Order(file: "Sources/Views/HomeView.swift",
-              from: "LazyVStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing) {",
+              from: "TabSectionStack {",
               steps: [("continueSection", "home.continue"), ("routinesSection", "home.routines"),
                       ("upNextSection", "home.upNext"),
                       ("recentlyPlayedSection", "home.listenAgain"), ("latestEpisodesSection", "home.latestEpisodes"),
@@ -211,7 +211,7 @@ struct AppRowsCompletenessFenceTests {
                       ("ShellacSection(", "music.oldRecords"), ("\"Music (Jamendo)\"", "music.jamendo"),
                       ("MusopenRow(", "music.musopen")]),
         Order(file: "Sources/Views/PodcastsView.swift",
-              from: "VStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing) {",
+              from: "TabSectionStack {",
               steps: [("nextUpSection", "podcasts.continue"), ("needsSignInSection", "podcasts.notFollowed"),
                       ("latestEpisodesSection", "podcasts.latestEpisodes"), ("foldersSection", "podcasts.playlists"),
                       ("pinchflatGroupSection", "podcasts.pinchflat"),
@@ -224,7 +224,7 @@ struct AppRowsCompletenessFenceTests {
                       ("if recommendedRowVisible { recommendationsSection }", "podcasts.recommended"),
                       ("hoerspieleSection", "podcasts.radioPlays")]),
         Order(file: "Sources/Views/Radio/RadioView.swift",
-              from: "LazyVStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing) {",
+              from: "TabSectionStack {",
               steps: [("RadioFeaturedCardRow(", "radio.myStations"),
                       ("cardRow(title: String(localized: \"Recently Played\")", "radio.recentlyPlayed"),
                       ("if showsPopular {", "radio.catalog"), ("if catalogRowVisible { regionSection }", "radio.catalog"),

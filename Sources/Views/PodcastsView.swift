@@ -161,19 +161,7 @@ struct PodcastsView: View {
     var body: some View {
         ScrollView {
             if sectionsReady {
-                // Measured root fix: with the catalog tile row present,
-                // this tab's outer
-                // LazyVStack drove a pure SwiftUI LazyStack-placement loop
-                // (289 s journey hang; app code absent from the sample). The
-                // scroll reporter was ruled out (guard/constant-transform/
-                // not-installed all hung identically; row out = green), and
-                // the row's own container is irrelevant (lazy AND eager row
-                // both green under an eager root). An EAGER root ends the
-                // loop: 16 s green with the row in, both row variants. Cost
-                // is bounded. Every section is a capped preview (and a cap
-                // bounds the last full grid). Do NOT flip this back to lazy
-                // without re-running the tile-row journey measurement.
-                VStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing) {
+                TabSectionStack {
                     // Serverless: the tab opens with DISCOVER as its
                     // core. The former full-screen empty state blanketed the
                     // recommendation and radio-play rows that need no account.
@@ -444,11 +432,7 @@ RowHeading(title: "Keep Listening", font: .title2,
     /// sentence: it splits the ENUM, not the row.
     @ViewBuilder
     private var hoerspieleSection: some View {
-        // The TILE row, unblocked by the measured root fix (eager tab root,
-        // see body). The hang was the outer LazyVStack's placement loop, NOT
-        // the scroll reporter (all reporter variants hung identically). The
-        // row
-        // ships in its intended mixed form: radio-play feeds + catalog titles
+        // The tile row, in its mixed form: radio-play feeds + catalog titles
         // interleaved, heading = entry chevron onto the area page (the old
         // heading-only form dissolves into it). isActive stays as belt for
         // the mounted-but-hidden case.

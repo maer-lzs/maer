@@ -41,6 +41,11 @@ meanwhile, Mär goes to that place and no longer writes the older one from here
 over it. When you jump while a title plays and leave it before a slow stream
 has followed, that place is kept too.
 
+**The audiobook tab no longer freezes on iOS 18.** When you scrolled down,
+opened a book, saved and played it and went back to the tab, Mär could stop
+answering until you quit it. Start, Music and Radio are built the same way and
+have the same correction.
+
 **Titles you leave no longer hold up the next one.** When a server stops
 answering, titles you opened there and left kept waiting for it. After enough
 of them nothing loaded for some minutes, not even a download. Now a title you

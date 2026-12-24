@@ -132,7 +132,7 @@ struct MusicView: View {
     private var serverConfigured: Bool { AppStorageKeys.musicServerActive }
 
     private var content: some View {
-        LazyVStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing) {
+        TabSectionStack {
             // The order of the tabs: the playlist cards on top
             // (shared card size), the notice when needed, what you heard,
             // the library deck, your newest, and the free catalogs as the

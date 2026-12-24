@@ -154,7 +154,7 @@ struct HomeView: View {
                 // you heard, your stock, and the offer from outside at the
                 // bottom. Continue → Routines → Up Next → Listen Again →
                 // Latest Episodes → Recently Added → Rediscover → Browse.
-                LazyVStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing) {
+                TabSectionStack {
                     continueSection
                     // The lists that pick today's episodes, right after
                     // what is begun and before the plan.

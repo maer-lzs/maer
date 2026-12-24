@@ -136,7 +136,7 @@ struct RadioView: View {
 
     var body: some View {
         ScrollView {
-            LazyVStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing) {
+            TabSectionStack {
                 if discoveryStale && hasAnyContent {
                     // The rows stand from before; the catalog did not answer.
                     failedView(.line, code: discoveryFailureCode).padding(.horizontal)
