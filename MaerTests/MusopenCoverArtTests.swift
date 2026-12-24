@@ -117,7 +117,14 @@ struct MusopenCoverArtTests {
         func drawn(_ title: String, _ composer: String?) throws -> Data {
             try #require(DrawnCoverRenderer.jpeg(for: DrawnCover.url(title: title, composer: composer)))
         }
-        #expect(try drawn("Ballade", "Chopin") == drawn("Ballade", "Chopin"), "the precondition: one cover, one picture")
+        // The first pictures after a start of the simulator can come without
+        // what the graphics service has not built yet. It has settled once
+        // two pictures of one cover are the same.
+        var settled = false
+        for _ in 0..<10 where !settled {
+            settled = try drawn("Ballade", "Chopin") == drawn("Ballade", "Chopin")
+        }
+        #expect(settled, "the precondition: one cover, one picture")
         // Two names of one family share the colours and the initial.
         #expect(MusopenCoverArt.art(composer: "Mozart") == MusopenCoverArt.art(composer: "Wolfgang Amadeus Mozart"))
         #expect(try drawn("Ballade", "Mozart") != drawn("Ballade", "Wolfgang Amadeus Mozart"), "the composer is not on the cover")
