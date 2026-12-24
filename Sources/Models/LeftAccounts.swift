@@ -16,11 +16,13 @@ nonisolated struct LeftAccounts {
     /// What waited when a sign-in took the place of `person`: the stands
     /// queued up to `until` (ms) and the marks. `change` is the count the
     /// bookmarks of a person without a noted id carry
-    /// (`AppStorageKeys.absAccountChanges(at:)`).
+    /// (`AppStorageKeys.absAccountChanges(at:)`), `moments` what stood when
+    /// each mark was set (`ABSPlayedWriteRetry.Moment`).
     struct Account: Equatable {
         var until: Double
         var person: ServerAddressSwitch.Person
         var marks: [String: Bool] = [:]
+        var moments: [String: [Double]] = [:]
         var change: Int?
         /// The bookmarks under `change` stand under their person's name; the
         /// count stays, other entries are told by it (`AccountStamp`).
@@ -42,7 +44,8 @@ nonisolated struct LeftAccounts {
                 return list.map { fields in
                     Account(until: fields["until"] as? Double ?? .infinity,
                             person: .init(id: fields["user"] as? String ?? "", name: fields["name"] as? String ?? ""),
-                            marks: fields["marks"] as? [String: Bool] ?? [:], change: fields["change"] as? Int,
+                            marks: fields["marks"] as? [String: Bool] ?? [:],
+                            moments: fields["moments"] as? [String: [Double]] ?? [:], change: fields["change"] as? Int,
                             taken: fields["taken"] as? Bool ?? false, answered: fields["answered"] as? Bool ?? false)
                 }
             }
@@ -51,7 +54,7 @@ nonisolated struct LeftAccounts {
             let raw: [String: [[String: Any]]] = newValue.filter { !$0.value.isEmpty }.mapValues { list in
                 list.map { account in
                     var fields: [String: Any] = ["until": account.until, "user": account.person.id, "name": account.person.name,
-                                                 "marks": account.marks]
+                                                 "marks": account.marks, "moments": account.moments]
                     if let change = account.change { fields["change"] = change }
                     if account.taken { fields["taken"] = true }
                     if account.answered { fields["answered"] = true }
@@ -76,6 +79,16 @@ nonisolated struct LeftAccounts {
         }
     }
 
+    /// What stood when each mark of that queue was set.
+    private var queuedMoments: [String: [Double]] {
+        get { defaults.dictionary(forKey: AppStorageKeys.absPendingPlayedMoments) as? [String: [Double]] ?? [:] }
+        nonmutating set {
+            CorruptStore.setAsideUnlessTable(of: [Double].self, defaultsKey: AppStorageKeys.absPendingPlayedMoments,
+                                             defaults: defaults, label: "ABS moments of played marks")
+            defaults.set(newValue, forKey: AppStorageKeys.absPendingPlayedMoments)
+        }
+    }
+
     /// Notes whose what waits at `server` until now is, before the next
     /// access holds. `takesMarks` takes the queued marks along: they name no
     /// server, and are of the one that is left. `latest` is the
@@ -85,23 +98,33 @@ nonisolated struct LeftAccounts {
     func note(_ person: ServerAddressSwitch.Person, server: String, change: Int?, takesMarks: Bool, latest: Double = 0,
               answered: Bool = false) {
         let marks = takesMarks ? queuedMarks : [:]
-        if !marks.isEmpty { queuedMarks = [:] }
+        let moments = ABSPlayedWriteRetry.moments(queuedMoments, of: marks)
+        if !marks.isEmpty {
+            queuedMarks = [:]
+            queuedMoments = [:]
+        }
         byServer[ABSServerScope.identity(of: server), default: []]
-            .append(Account(until: max(Date().timeIntervalSince1970 * 1000, latest), person: person, marks: marks, change: change,
-                            answered: answered))
+            .append(Account(until: max(Date().timeIntervalSince1970 * 1000, latest), person: person, marks: marks, moments: moments,
+                            change: change, answered: answered))
         Logger.library.notice("SYNCQUEUE what waited before the sign-in waits until the user is known")
     }
 
     /// Takes the last note back: the sign-in it was written for did not hold.
     func takeBack(server: String) {
         guard let last = byServer[ABSServerScope.identity(of: server)]?.popLast() else { return }
-        queue(last.marks)
+        queue(last)
     }
 
-    /// Marks back into their queue; one set since is the later word.
-    private func queue(_ marks: [String: Bool]) {
-        guard !marks.isEmpty else { return }
-        queuedMarks = marks.merging(queuedMarks) { _, since in since }
+    /// The marks of `account` back into their queue, each with its moment;
+    /// one set since is the later word and keeps its own.
+    private func queue(_ account: Account) {
+        let queued = queuedMarks
+        let back = account.marks.filter { queued[$0.key] == nil }
+        guard !back.isEmpty else { return }
+        let moments = ABSPlayedWriteRetry.moments(queuedMoments, of: queued)
+            .merging(ABSPlayedWriteRetry.moments(account.moments, of: back)) { own, _ in own }
+        queuedMarks = queued.merging(back) { own, _ in own }
+        queuedMoments = moments
     }
 
     /// Who was signed in at `server` before and may be the one signed in
@@ -195,8 +218,9 @@ nonisolated struct LeftAccounts {
                 switch wentOn ? .same : verdict(account.person, at: server) {
                 case .same:
                     if wentOn { movedMarks.formUnion(Set(account.marks.keys).subtracting(queuedMarks.keys)) }
-                    queue(account.marks)
+                    queue(account)
                     servers[server]?[index].marks = [:]
+                    servers[server]?[index].moments = [:]
                 case .another: servers[server]?[index].answered = true
                 case .unknown: break
                 }
@@ -206,14 +230,18 @@ nonisolated struct LeftAccounts {
     }
 
     /// The marks the server took for the account of `stamp`, or refused for
-    /// good, wait with its person no more. One noted with another value is
+    /// good, wait with its person no more. One noted with another value, or
+    /// set at another moment than `stood` (when the marks sent were set), is
     /// a later word and stays.
-    func landed(_ marks: [String: Bool], for stamp: AccountStamp) {
+    func landed(_ marks: [String: Bool], stood: [String: Double], for stamp: AccountStamp) {
         guard !marks.isEmpty else { return }
         var servers = byServer
         for (server, list) in servers where !ServerAddressSwitch.isSwitch(from: server, to: stamp.server) {
             for index in list.indices where Self.isNote(list[index], of: stamp) {
-                servers[server]?[index].marks = list[index].marks.filter { marks[$0.key] != $0.value }
+                let (noted, moments) = (list[index].marks, list[index].moments)
+                let waiting = noted.filter { marks[$0.key] != $0.value || moments[$0.key]?.first != stood[$0.key] }
+                servers[server]?[index].marks = waiting
+                servers[server]?[index].moments = ABSPlayedWriteRetry.moments(moments, of: waiting)
             }
         }
         if servers != byServer { byServer = servers }
@@ -229,17 +257,25 @@ nonisolated struct LeftAccounts {
     /// A mark whose request ended after the account of `stamp` left lies with
     /// its person, over an older one of theirs; nil once it landed. Where no
     /// note names them any more it gets one that covers no stand and stands
-    /// before the others, so it is never the last who left.
+    /// before the others, so it is never the last who left. `moment` is what
+    /// stood when the mark was set (`ABSPlayedWriteRetry.Moment`); a mark
+    /// noted there that was set after it is the later word and stays.
     func keep(_ mark: Bool?, of itemId: String, for stamp: AccountStamp, moment: [Double]? = nil) {
         var servers = byServer
         let server = servers.keys.first { !ServerAddressSwitch.isSwitch(from: $0, to: stamp.server) } ?? stamp.server
         var list = servers[server] ?? []
         let own = list.indices.filter { Self.isNote(list[$0], of: stamp) }
-        for index in own { list[index].marks[itemId] = nil }
+        if let at = moment?.first, own.contains(where: { (list[$0].moments[itemId]?.first ?? 0) > at }) { return }
+        for index in own {
+            list[index].marks[itemId] = nil
+            list[index].moments[itemId] = nil
+        }
         if let mark, let last = own.last {
             list[last].marks[itemId] = mark
+            list[last].moments[itemId] = moment
         } else if let mark {
             list.insert(Account(until: -1, person: .init(id: stamp.user ?? "", name: stamp.name ?? ""), marks: [itemId: mark],
+                                moments: moment.map { [itemId: $0] } ?? [:],
                                 answered: stamp.verdict(in: defaults) == .another), at: 0)
         }
         servers[server] = list
@@ -254,7 +290,10 @@ nonisolated struct LeftAccounts {
         let name = ABSServerScope.identity(of: server)
         guard var list = byServer[name], list.contains(where: { $0.marks[itemId] != nil }) else { return }
         // Those of another person wait for them.
-        for index in list.indices where verdict(list[index].person, at: name) != .another { list[index].marks[itemId] = nil }
+        for index in list.indices where verdict(list[index].person, at: name) != .another {
+            list[index].marks[itemId] = nil
+            list[index].moments[itemId] = nil
+        }
         byServer[name] = list
     }
 

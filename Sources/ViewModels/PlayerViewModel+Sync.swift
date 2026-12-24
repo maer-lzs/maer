@@ -601,6 +601,7 @@ extension PlayerViewModel {
         let queuedBefore = queue.pendingUpdate(itemId: item.id)
         let account = queue.stamp(of: item.id)
         endsTheWayWithTheirWord()
+        finishedMarkTravels = target
         do {
             try await provider.updateProgress(
                 itemId: item.id,
@@ -619,7 +620,10 @@ extension PlayerViewModel {
                 isFinished: target,
                 account: account,
                 after: error
-            ) else { return false }
+            ) else {
+                finishedMarkTravels = false
+                return false
+            }
             if NetworkStatus.isOfflineError(error) {
                 if syncStatus != .queued { showSourceHint(.queued) }
                 syncStatus = .queued
@@ -660,6 +664,8 @@ extension PlayerViewModel {
             // A title without a player has nothing to move in, and loading
             // it for the jump would take the mark back.
             if !needsLoadAgain { await seek(to: duration, userInitiated: false) }
+            // Until here the title stood at the place before its mark.
+            finishedMarkTravels = false
             // A last track that cannot be built now leaves the player where
             // it was; the mark is the person's, so the title stands at its
             // end all the same and nothing plays on from the old place.

@@ -69,9 +69,32 @@ nonisolated enum ABSPlayedWriteRetry {
     }
 
     /// Whether a queued mark still says what the person last did with the
-    /// episode. Nobody asks yet.
+    /// episode: `stand`, this device's newest, is the one the mark made
+    /// (`readsPlayed`: it counts as played; an unplayed mark leaves the
+    /// position 0) or older than the mark, and the server holds none from
+    /// after it (heard on elsewhere). A mark without a `moment` takes the
+    /// moment of the stand; without either it is the last word.
     static func stillMeant(_ played: Bool, moment: Moment?, stand: [Double]?, readsPlayed: Bool,
-                           server: BookProgress?) -> Bool { true }
+                           server: BookProgress?) -> Bool {
+        let standAt = stand.flatMap { ProgressMark.timestamp($0) }
+        if let stand, let position = stand.first, let standAt, !(played ? readsPlayed : position <= 0),
+           standAt > (moment?.at ?? 0) { return false }
+        guard let server, let at = moment?.at ?? standAt else { return true }
+        if let known = moment?.knownServerMs, server.lastUpdate == known { return true }
+        if let position = server.currentTime, !server.isFinished,
+           moment?.sent.contains(where: { abs($0 - position) <= positionTolerance }) == true { return true }
+        let isMark = server.isFinished || (server.currentTime ?? 0) <= positionTolerance
+        if isMark, moment?.sent.contains(ownMark(server.isFinished)) == true {
+            return server.lastUpdate <= at + SyncRules.ownMarkMayLandMs
+        }
+        return server.lastUpdate <= at + clockTolerance
+    }
+
+    /// The moments after a change of the queue: only those of marks that
+    /// still wait.
+    static func moments(_ moments: [String: [Double]], of queue: [String: Bool]) -> [String: [Double]] {
+        moments.filter { queue[$0.key] != nil }
+    }
 
     /// The queue after a flush: `sent` is what the flush read, `settled`
     /// the ids that left it (landed, or refused for good), `current` the

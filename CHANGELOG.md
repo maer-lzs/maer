@@ -105,7 +105,14 @@ yourself and then connected a Pinchflat server that has the same channel,
 Mär moved it into the Pinchflat group, and it went away when the server
 dropped it. It now stays your subscription, with the sign-in you gave it.
 Channels that are in the group already stay there. When you disconnect the
-server while its channels are still being added, no more come in.
+server or change the Mär Sync account while its channels are still being
+added, no more come in, and the password kept is the one the server was
+asked with.
+
+**An episode you play again does not jump back to heard.** When you marked an
+episode from Audiobookshelf as heard without a network and then listened to it
+again, here or on another device, the waiting mark went over the newer place
+once the network was back. Now the later of the two counts.
 
 **A change of the Mär Sync account keeps its order.** A paused title, and
 one you open right after the change, stay in the player, and a title that

@@ -1935,6 +1935,10 @@ final class PodcastSubscriptions: ObservableObject {
         return heldFor == nil
     }
 
+    /// The stock an answer is asked for, taken before its fetch: a held
+    /// hand-over is tried first, and there is none while it stays held.
+    func settledTurn() -> Int? { settlesHold() ? stockTurn : nil }
+
     /// Whether a hand-over is held: the stock is still the one of an account
     /// that is not signed in any more.
     var awaitsHandOver: Bool { heldFor != nil }

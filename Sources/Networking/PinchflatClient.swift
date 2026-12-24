@@ -103,14 +103,14 @@ enum PinchflatClient {
     /// Asks with what was typed first, a field left empty with what this
     /// host already keeps: nothing is stored before the server answered with
     /// a channel list. Returns what `setServer` returns; a server that did
-    /// not answer so throws. The password asked with is `password`; the one
-    /// stored is what `passwordToStore` gives after the answer. Disconnected
-    /// or signed in again meanwhile (`SignInTurns`), it stores nothing and
-    /// ends as a cancel.
-    static func signIn(url: URL, typedToken: String, typedUser: String, password: String,
-                       passwordToStore: () -> String) async throws -> Bool {
+    /// not answer so throws. What is stored is what the server was asked with.
+    /// Disconnected or signed in again meanwhile (`SignInTurns`), it stores
+    /// nothing and ends as a cancel.
+    static func signIn(url: URL, typedToken: String, typedUser: String, password: String) async throws -> Bool {
         let turns = SignInTurns.of(.pinchflat), turn = turns.begin()
         let host = url.host ?? ""
+        // A name typed without a password never empties the one kept here.
+        let password = password.isEmpty ? credentials(host: host)?.password ?? "" : password
         let token = typedToken.isEmpty ? routeToken(host: host) : typedToken
         let (address, inAddress) = split(url)
         let login = typedUser.isEmpty ? inAddress ?? credentials(host: host)
@@ -124,12 +124,7 @@ enum PinchflatClient {
             Logger.rss.notice("PINCHFLAT sign-in answer kept nothing: disconnected or signed in again while it ran")
             throw CancellationError()
         }
-        return setServer(url: url, routeToken: typedToken, user: typedUser, password: passwordToStore())
-    }
-
-    /// The same with one password, the one asked with.
-    static func signIn(url: URL, typedToken: String, typedUser: String, password: String) async throws -> Bool {
-        try await signIn(url: url, typedToken: typedToken, typedUser: typedUser, password: password, passwordToStore: { password })
+        return setServer(url: url, routeToken: typedToken, user: typedUser, password: password)
     }
 
     /// The keys a sign-in at `url` lives under, for the sentence of a write
@@ -258,23 +253,29 @@ enum PinchflatSync {
     static func hide(feedURL: String, title: String? = nil) {
         let subs = PodcastSubscriptions.shared
         guard subs.takesActs() else { return }
-        var set = hiddenFeeds(); set.insert(feedURL)
-        AppStorageKeys.set(Array(set).sorted(), for: hiddenKey)
-        if let title {
-            var titles = hiddenTitles
-            titles[feedURL] = title
-            hiddenTitles = titles
-        }
+        staysHidden(feedURL: feedURL, title: title)
         // The person's act: it may empty the list, the pass may not. A
         // channel followed by hand is no tile of the group and stays.
         guard subs.isMirrored(feedURL: feedURL) else { return }
         subs.hideMirrored(feedURL: feedURL)
     }
 
+    /// The channel stands on the hidden list, whoever is signed in: the list
+    /// is this device's. The shows are not touched.
+    static func staysHidden(feedURL: String, title: String?) {
+        var set = hiddenFeeds(); set.insert(feedURL)
+        AppStorageKeys.set(Array(set).sorted(), for: hiddenKey)
+        guard let title else { return }
+        var titles = hiddenTitles
+        titles[feedURL] = title
+        hiddenTitles = titles
+    }
+
     /// Un-hide re-admits the channel; the next mirror pass re-subscribes it
     /// (server = source of truth), so the caller kicks one.
     /// False when the act ended before it changed anything.
     static func unhide(feedURL: String, in subs: PodcastSubscriptions) -> Bool {
+        guard subs.takesActs() else { return false }
         var set = hiddenFeeds(); set.remove(feedURL)
         AppStorageKeys.set(Array(set).sorted(), for: hiddenKey)
         var titles = hiddenTitles
@@ -282,9 +283,6 @@ enum PinchflatSync {
         hiddenTitles = titles
         return true
     }
-
-    /// Nothing yet.
-    static func staysHidden(feedURL: String, title: String?) {}
 
     /// How many feeds the last mirror took without their login, because
     /// their origin had no consent and the answer was no or nobody asked.
@@ -294,8 +292,9 @@ enum PinchflatSync {
     /// `asking` puts the question once per origin without the consent; the
     /// silent pass asks nobody and takes such feeds without their login.
     /// Asked after every wait, right before each write: disconnected, set to
-    /// another server or switched off meanwhile, the pass follows, signs in
-    /// and removes nothing more and ends as a cancel.
+    /// another server, switched off or with another account signed in
+    /// meanwhile, the pass follows, signs in and removes nothing more and
+    /// ends as a cancel.
     @discardableResult
     static func mirror(asking: ((String) async -> Bool)? = nil) async throws -> Int {
         lastWithoutLogin = 0
@@ -303,12 +302,16 @@ enum PinchflatSync {
         // surface, the same line as with every other source.
         guard AppStorageKeys.pinchflatActive else { return 0 }
         guard let server = PinchflatClient.serverURL, let host = server.host else { return 0 }
+        // Before the round is counted: the hold counted the change already,
+        // so a pass begun under it would not see the hand-over.
+        guard let subs = await settledStock() else { throw CancellationError() }
+        let round = AccountRound()
         let membership = PodcastSubscriptions.MirrorMembership(origin: PinchflatMirror.originTag(host: host)) {
-            AppStorageKeys.pinchflatActive && PinchflatClient.serverURL == server
+            AppStorageKeys.pinchflatActive && PinchflatClient.serverURL == server && round.holds
         }
         func goOn() throws {
             guard !membership.stillRuns() else { return }
-            Logger.rss.notice("PINCHFLAT mirror ends: its server was disconnected while it ran")
+            Logger.rss.notice("PINCHFLAT mirror ends: its server or its account changed while it ran")
             throw CancellationError()
         }
         let serverFeeds: [String]
@@ -319,8 +322,6 @@ enum PinchflatSync {
             throw error
         }
         let tag = membership.origin
-        let subs = PodcastSubscriptions.shared
-        await subs.ensureLoaded()
         try goOn()
         let mirrored = Set(subs.shows.filter { $0.origin == tag }.map(\.feedURL))
         // A channel mirrored under a former address of the server is not
@@ -402,6 +403,21 @@ enum PinchflatSync {
         guard AppStorageKeys.pinchflatActive else { return }
         guard !didRunThisSession, PinchflatClient.isConfigured else { return }
         didRunThisSession = true
+        guard await settledStock() != nil else {
+            // The next opening of the tab asks again.
+            didRunThisSession = false
+            return
+        }
         _ = try? await mirror()
+    }
+
+    /// The subscriptions once they are read and no hand-over is held; nil
+    /// while one is, they are the account's before then.
+    private static func settledStock() async -> PodcastSubscriptions? {
+        let subs = PodcastSubscriptions.shared
+        await subs.ensureLoaded()
+        if subs.settledTurn() != nil { return subs }
+        Logger.rss.notice("PINCHFLAT mirror not begun: the hand-over of the subscriptions is held")
+        return nil
     }
 }

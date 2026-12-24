@@ -477,7 +477,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
     /// True while a write to the server is in flight.
     var syncInFlight = false
-    /// Whether the finished mark of an episode is on its way.
+    /// Whether the finished mark of an episode is on its way to the server or
+    /// into the queue, or the title still on its way to its end after it. A
+    /// place kept on the device then would look like a later word at the
+    /// next start.
     var finishedMarkTravels = false
     /// A deliberate sync arrived while one was running. Re-run once
     /// afterwards, under the last occasion that asked.
@@ -2202,7 +2205,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     ///
     /// On the way to another device's place the one here has lost already.
     func recordHaltStand() {
-        guard adoptionOnTheWay == nil else { return }
+        guard adoptionOnTheWay == nil, !finishedMarkTravels else { return }
         let stampMs = AccountSwitchHold.haltStampMs(isPlaying: isPlaying, ownStandMs: ownStandMs,
                                                     freshMs: ownStampMs(item?.id))
         // No stand from estimated durations (`StandWrite`), also when the
@@ -2842,7 +2845,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // the position and differs on every tick, which had the
         // whole podcast tab recompute every five seconds.
         // On the way to another device's place the one here has lost already.
-        guard adoptionOnTheWay == nil else { return }
+        guard adoptionOnTheWay == nil, !finishedMarkTravels else { return }
         // No stand from estimated durations (`StandWrite`).
         guard !durationsEstimated, StandWrite.allowed(itemId: id, provider: provider) else {
             self.keepEstimatedPlace(id)

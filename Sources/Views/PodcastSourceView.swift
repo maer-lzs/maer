@@ -550,7 +550,7 @@ struct PodcastSourceView: View {
                 // kicks one mirror pass. Server = source of truth.
                 ForEach(hiddenChannels, id: \.feedURL) { entry in
                     Button {
-                        _ = PinchflatSync.unhide(feedURL: entry.feedURL, in: subs)
+                        guard PinchflatSync.unhide(feedURL: entry.feedURL, in: subs) else { return }
                         hiddenRevision += 1
                         Task { await readmit(entry) }
                     } label: {
@@ -596,17 +596,19 @@ struct PodcastSourceView: View {
         pinchflatBusy = true
         defer { pinchflatBusy = false }
         do {
+            var passEnded = false
             do {
                 _ = try await PinchflatSync.mirror(asking: askOrigin)
             } catch is CancellationError {
-                // bearable, because the answer below names what ended the
-                // pass: no server is set up, or the source is off
+                // bearable, because the answer below names what ended it
+                passEnded = true
             }
             switch PinchflatMirror.readmitOutcome(sourceOn: AppStorageKeys.pinchflatEnabledValue,
                                                   active: AppStorageKeys.pinchflatActive,
                                                   serverKnown: PinchflatClient.isConfigured,
                                                   member: PodcastSubscriptions.shared.isMirrored(feedURL: entry.feedURL)
-                                                      || subs.isFollowedByHand(feedURL: entry.feedURL)) {
+                                                      || subs.isFollowedByHand(feedURL: entry.feedURL),
+                                                  passEnded: passEnded) {
             case .joined:
                 return
             case .switchedOff:
@@ -623,6 +625,8 @@ struct PodcastSourceView: View {
         } catch {
             pinchflatStatus = String(localized: "The channel stays hidden: the server is not reachable right now.")
         }
+        // The line first: under a held hand-over the act itself ends.
+        PinchflatSync.staysHidden(feedURL: entry.feedURL, title: entry.title)
         PinchflatSync.hide(feedURL: entry.feedURL, title: entry.title)
         hiddenRevision += 1
     }
@@ -652,12 +656,14 @@ struct PodcastSourceView: View {
                 return
             }
             pinchflatURL = url.absoluteString
+            // Read once: what is typed while the server answers belongs to
+            // the next press.
+            let (token, password) = (pinchflatToken, pinchflatPassword)
             let kept: Bool
             do {
-                kept = try await PinchflatClient.signIn(url: url, typedToken: SourcePageWrite.typed(pinchflatToken),
+                kept = try await PinchflatClient.signIn(url: url, typedToken: SourcePageWrite.typed(token),
                                                         typedUser: SourcePageWrite.typed(pinchflatUser),
-                                                        password: pinchflatPassword,
-                                                        passwordToStore: { pinchflatPassword })
+                                                        password: password)
             } catch is CancellationError {
                 // bearable, because the person disconnected meanwhile:
                 // nothing is stored, so nothing is said
@@ -675,8 +681,8 @@ struct PodcastSourceView: View {
                 return
             }
             ServerHeaders.finishAttempt(signedIn: true)
-            pinchflatToken = ""
-            pinchflatPassword = ""
+            if pinchflatToken == token { pinchflatToken = "" }
+            if pinchflatPassword == password { pinchflatPassword = "" }
         }
         do {
             let count = try await PinchflatSync.mirror(asking: askOrigin)
@@ -686,8 +692,8 @@ struct PodcastSourceView: View {
                                PinchflatMirror.withoutLoginSentence(PinchflatSync.lastWithoutLogin)]
                 .compactMap { $0 }.joined(separator: " ")
         } catch is CancellationError {
-            // bearable, because the person disconnected or switched the
-            // source off meanwhile: nothing is connected, so nothing is said
+            // bearable, because the pass was ended: disconnected, switched
+            // off, another account signed in, or its hand-over is held
             return
         } catch {
             pinchflatStatus = await pinchflatSentence(for: error)

@@ -56,7 +56,10 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// them, and an answer still under way for the former one is dropped.
     /// `keepsMarks` where the marks queued now are of the one who stays.
     func forgetServerSets(keepsMarks: Bool = false) {
-        if !keepsMarks { pendingPlayedWrites = [:] }
+        if !keepsMarks {
+            pendingPlayedWrites = [:]
+            sentPositions = [:]
+        }
         placesBefore = [:]
         serverTurn += 1
         awaitsServer = true
@@ -233,12 +236,26 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {
         let (showId, episodeId) = Self.split(itemId)
         guard let episodeId else { return }
+        if !isFinished { noteSent(itemId, position: currentTime) }
         try await client.updateEpisodeProgress(
             libraryItemId: showId, episodeId: episodeId,
             currentTime: currentTime, duration: duration, isFinished: isFinished
         )
         // The later word: what a mark took out before it does not come back.
         placesBefore[itemId] = nil
+    }
+
+    /// The last position this device sent per episode, in this session, and
+    /// the account it was sent for (nil where none is noted).
+    private var sentPositions: [String: (position: Double, account: AccountStamp?)] = [:]
+
+    /// Notes a position before it goes out (the player and the sync queue
+    /// both send through `updateProgress`), with a waiting mark too: the
+    /// server's stamp on it is no later word than that mark.
+    private func noteSent(_ itemId: String, position: Double) {
+        sentPositions[itemId] = (position, AccountStamp.now(.audiobookshelf))
+        guard let moment = markMoment(of: itemId), !moment.sent.contains(position) else { return }
+        markMoments[itemId] = moment.noting(position).stored
     }
 
     // ABS podcasts use no (book) bookmarks.
@@ -338,9 +355,6 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         }
         let turn = serverTurn
         awaitsServer = false
-        // Retry queued played-writes first (failed offline). The refresh is
-        // the natural reconnect point.
-        await flushPendingPlayedWrites()
         // Failed library fetch → KEEP the existing state, don't clear (this
         // refresh runs on every tab switch; a brief net hiccup would otherwise
         // empty the whole podcast tab). The failure is logged.
@@ -411,6 +425,10 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             // After the bridge is new, so a twin already queued by its feed
             // is found.
             UpNextArrivals.take(found: found, queue: upNext)
+            // The refresh is the natural reconnect point of the marks set
+            // offline. Only now the two ids of an episode are linked, and
+            // its length is known.
+            await flushPendingPlayedWrites()
         } else if fetched.holdsBack {
             // Fetches failed and nothing came back: the stock stays, and the
             // loops that ask per feed wait out the holdback. Only a failure
@@ -597,7 +615,52 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             CorruptStore.setAsideUnlessTable(of: Bool.self, defaultsKey: AppStorageKeys.absPendingPlayedWrites,
                                              defaults: AppStorageKeys.store, label: "ABS pending played writes")
             AppStorageKeys.set(newValue, for: AppStorageKeys.absPendingPlayedWrites)
+            markMoments = ABSPlayedWriteRetry.moments(markMoments, of: newValue)
         }
+    }
+
+    /// What stood when each queued mark was set, by its item id
+    /// (`ABSPlayedWriteRetry.Moment`). Beside the queue, whose form an older
+    /// build reads; a mark queued by one has none here.
+    private var markMoments: [String: [Double]] {
+        get { (AppStorageKeys.dictionary(AppStorageKeys.absPendingPlayedMoments) as? [String: [Double]]) ?? [:] }
+        set {
+            CorruptStore.setAsideUnlessTable(of: [Double].self, defaultsKey: AppStorageKeys.absPendingPlayedMoments,
+                                             defaults: AppStorageKeys.store, label: "ABS moments of played marks")
+            AppStorageKeys.set(newValue, for: AppStorageKeys.absPendingPlayedMoments)
+        }
+    }
+
+    private func markMoment(of itemId: String) -> ABSPlayedWriteRetry.Moment? {
+        markMoments[itemId].flatMap { ABSPlayedWriteRetry.Moment(stored: $0) }
+    }
+
+    /// Queues a mark the server did not take, or takes one that landed out
+    /// (`played` nil). A mark set after this one stays: of two requests on
+    /// their way the earlier one may end last.
+    private func queueMark(_ itemId: String, played: Bool?, moment: ABSPlayedWriteRetry.Moment) {
+        if let queued = markMoment(of: itemId), queued.at > moment.at { return }
+        pendingPlayedWrites[itemId] = played
+        if played != nil { markMoments[itemId] = moment.stored }
+    }
+
+    /// The last mark per episode whose request has no answer yet.
+    private var marksOnTheirWay: [String: Bool] = [:]
+
+    /// The mark has its answer; one set after it stays noted.
+    private func markIsThrough(_ itemId: String, _ played: Bool) {
+        if marksOnTheirWay[itemId] == played { marksOnTheirWay[itemId] = nil }
+    }
+
+    /// What stands when a mark is set now. An earlier one still on its way is
+    /// noted with it: it can reach the server after this one was set and is no
+    /// later word.
+    private func momentOfAMark(_ itemId: String) -> ABSPlayedWriteRetry.Moment {
+        let onItsWay = marksOnTheirWay[itemId].map(ABSPlayedWriteRetry.ownMark)
+        // One sent for somebody else explains no stand of this account.
+        let sent = sentPositions[itemId].flatMap { $0.account?.isCurrent() != false ? $0.position : nil }
+        return ABSPlayedWriteRetry.Moment(at: Date().timeIntervalSince1970 * 1000, knownServerMs: episodeProgress[itemId]?.lastUpdate,
+                                          sent: [sent, onItsWay].compactMap { $0 })
     }
 
     /// The place that waited when a mark took its turn in the queue. In
@@ -611,7 +674,9 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         await standQueue().putBack(place, of: itemId)
     }
 
-    /// Retry queued played-writes; successful ones leave the queue.
+    /// Retry queued played-writes; successful ones leave the queue. Until
+    /// the shows are read the marks wait: the stand a mark made may lie
+    /// under the id of the feed's copy, which only the read links.
     func flushPendingPlayedWrites() async {
         // The marks from before a sign-in come back into the queue once its
         // person is known to be the same (`LeftAccounts`).
@@ -619,7 +684,13 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         // Signed out they stay noted for the one who left.
         if client.holdsAccess { LeftAccounts(defaults: AppStorageKeys.store).settleMarks() }
         let pending = pendingPlayedWrites
-        guard !pending.isEmpty else { return }
+        let stood = markMoments.compactMapValues(\.first)
+        /// Whether the queue still holds the wish this flush read, by its
+        /// moment: a later one can say the same.
+        func isAsRead(_ itemId: String) -> Bool {
+            pendingPlayedWrites[itemId] == pending[itemId] && markMoments[itemId]?.first == stood[itemId]
+        }
+        guard !pending.isEmpty, showsRead else { return }
         /// Those the server refused for good.
         var refused: Set<String> = []
         // The ids that left the queue in this flush; the queue is written
@@ -639,21 +710,47 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         let left = LeftAccounts(defaults: AppStorageKeys.store)
         // A sign-in or a sign-out meanwhile noted the whole queue for the
         // person who left, also what was sent for them by then.
-        defer { if let stamp { left.landed(pending.filter { settled.contains($0.key) }, for: stamp) } }
+        defer { if let stamp { left.landed(pending.filter { settled.contains($0.key) }, stood: stood, for: stamp) } }
         let fromBefore = left.movedMarks.intersection(pending.keys)
-        let known = fromBefore.isEmpty ? [:] : await freshEpisodeProgress()
+        // A mark goes only over a stand the server holds now, never over
+        // one that came after it.
+        let held: [String: BookProgress]
+        do {
+            held = try await client.fetchPodcastEpisodeProgress()
+        } catch {
+            Logger.library.notice("ABSPOD played marks wait: the server's progress did not read: \(FailureReason.of(error), privacy: .public)")
+            return
+        }
         for (itemId, played) in pending {
             // The marks of a server that left go to no other one.
             guard turn == serverTurn else { return }
             // Nor to a sign-in nobody can place yet: it noted them, they wait.
             guard !MusicAccountSwitch.isLeft(account, now: MusicAccountSwitch.stored(for: itemId)) else { return }
-            if fromBefore.contains(itemId) {
-                guard let known else { continue }
-                if let there = known[itemId], there.lastUpdate > markedAt(itemId) { settled.insert(itemId); continue }
+            // A mark set since, or on its way now, is the later wish.
+            guard isAsRead(itemId), marksOnTheirWay[itemId] == nil else { continue }
+            if fromBefore.contains(itemId), let there = held[itemId], there.lastUpdate > markedAt(itemId) {
+                settled.insert(itemId)
+                continue
+            }
+            let item = libraryItem(forEpisodeId: itemId)
+            // An episode of a show the last read missed waits with it.
+            guard item != nil || lastRefreshMissed == 0 else { continue }
+            let duration = item?.media?.duration ?? 0
+            // The newest stand of this device, under the episode's own id or its feed's.
+            let stand = ProgressMark.newestStand(among: equivalentIds(itemId)) { ListeningStore.backup($0) }
+                .flatMap { ListeningStore.backup($0.id) }
+            let readsPlayed = ProgressMark.state(stored: stand, currentDuration: duration,
+                                                 tail: PlayedTail.seconds(forItemId: itemId)) == .played
+            guard ABSPlayedWriteRetry.stillMeant(played, moment: markMoment(of: itemId), stand: stand,
+                                                 readsPlayed: readsPlayed, server: held[itemId]) else {
+                settled.insert(itemId)
+                Logger.library.notice("ABSPOD played mark dropped, a later stand replaced it: \(LogId.of(itemId), privacy: .public)")
+                continue
             }
             let (showId, episodeId) = Self.split(itemId)
             guard let episodeId else { settled.insert(itemId); continue }
-            let duration = libraryItem(forEpisodeId: itemId)?.media?.duration ?? 0
+            marksOnTheirWay[itemId] = played
+            defer { markIsThrough(itemId, played) }
             do {
                 try await client.updateEpisodeProgress(
                     libraryItemId: showId, episodeId: episodeId,
@@ -676,6 +773,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         guard stamp?.isCurrent() != false else { return }
         // A mark that landed settles it, also with a later one waiting.
         for itemId in settled.subtracting(refused) { placesBefore[itemId] = nil }
+        settled = settled.filter(isAsRead)
         pendingPlayedWrites = ABSPlayedWriteRetry.remaining(sent: pending, settled: settled,
                                                             current: pendingPlayedWrites)
         left.movedMarks.subtract(settled)
@@ -883,17 +981,18 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// A mark that waits for the server, nil once it landed, where its person
     /// is: in the queue while they are signed in, else with those who left
     /// (`LeftAccounts.keep`). Signed out the queue is emptied for the next one.
-    /// Without a noted sign-in the turn of the server decides.
-    private func keepMark(_ mark: Bool?, of itemId: String, for account: AccountStamp?, turn: Int) {
+    /// Without a noted sign-in the turn of the server decides. In the queue a
+    /// mark set after this one stays, by its `moment`.
+    private func keepMark(_ mark: Bool?, of itemId: String, moment: ABSPlayedWriteRetry.Moment, for account: AccountStamp?, turn: Int) {
         guard let account else {
-            if turn == serverTurn { pendingPlayedWrites[itemId] = mark }
+            if turn == serverTurn { queueMark(itemId, played: mark, moment: moment) }
             return
         }
         // An access that cannot be read now is no sign-out.
         if account.isCurrent(), client.holdsAccess || client.accessUnknown {
-            pendingPlayedWrites[itemId] = mark
+            queueMark(itemId, played: mark, moment: moment)
         } else {
-            LeftAccounts(defaults: AppStorageKeys.store).keep(mark, of: itemId, for: account)
+            LeftAccounts(defaults: AppStorageKeys.store).keep(mark, of: itemId, for: account, moment: moment.stored)
         }
     }
 
@@ -911,12 +1010,15 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         let queue = standQueue()
         let queuedBefore = queue.pendingUpdate(itemId: item.id)
         func dropOlderPlace() async { await queue.remove(itemId: item.id, ifStill: queuedBefore) }
+        let moment = momentOfAMark(item.id)
+        marksOnTheirWay[item.id] = played
+        defer { markIsThrough(item.id, played) }
         do {
             try await client.updateEpisodeProgress(
                 libraryItemId: showId, episodeId: episodeId,
                 currentTime: played ? duration : 0, duration: duration, isFinished: played
             )
-            keepMark(nil, of: item.id, for: account, turn: turn)
+            keepMark(nil, of: item.id, moment: moment, for: account, turn: turn)
             await dropOlderPlace()
             placesBefore[item.id] = nil
         } catch {
@@ -926,7 +1028,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             // on this device either way.
             let keeps = ABSPlayedWriteRetry.keeps(status: Self.refusalStatus(error))
             if keeps {
-                keepMark(played, of: item.id, for: account, turn: turn)
+                keepMark(played, of: item.id, moment: moment, for: account, turn: turn)
                 // The older place would reach the server before the mark that
                 // waits and look like the later word.
                 if let queuedBefore, turn == serverTurn { placesBefore[item.id] = queuedBefore }

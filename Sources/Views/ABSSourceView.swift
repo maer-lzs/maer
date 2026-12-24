@@ -79,7 +79,10 @@ struct ABSSourceView: View {
                             // The whole pass, which asks first who is signed in
                             // where that is open, and the played marks.
                             await AppHousekeeping.flushQueues(provider: coordinator.provider)
-                            await AppSession.shared.absPodcastProvider.flushPendingPlayedWrites()
+                            // The marks wait until the shows are read, and
+                            // the read sends them at its end.
+                            let podcasts = AppSession.shared.absPodcastProvider
+                            if podcasts.showsRead { await podcasts.flushPendingPlayedWrites() } else { await podcasts.refresh() }
                             pendingSyncCount = SyncQueue.shared.sendableCount(where: ItemNamespace.isAudiobookshelf) + authViewModel.waitingBesideStands
                             isSyncing = false
                         }
