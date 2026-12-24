@@ -653,7 +653,11 @@ struct FailedLoadTests {
         }
         func coverURL(forItemId itemId: String) -> URL? { nil }
         func streamURL(forContentPath contentPath: String) -> URL? {
-            contentPath == "second" ? second : URL(fileURLWithPath: contentPath)
+            switch contentPath {
+            case "second": second
+            case "nowhere": nil
+            default: URL(fileURLWithPath: contentPath)
+            }
         }
         func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
         func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {
@@ -1304,7 +1308,7 @@ struct FailedLoadTests {
         if !byAPress { #expect(model.currentTime < 20, "the jump did not stand: \(model.currentTime)") }
     }
 
-    /// What a tap on a chapter does (`BookDetailScreen.play`).
+    /// What a tap on a chapter of the book in the player does.
     @Test("a tap on a chapter of a paused book plays at once, while the server still takes the jump", .needsAudio)
     func aChapterTapDoesNotWaitForTheServer() async throws {
         let file = try tone(seconds: 60)
@@ -1315,9 +1319,7 @@ struct FailedLoadTests {
         defer { model.stop() }
         source.holdsWrites = true
         defer { source.holdsWrites = false }
-        #expect(await model.readyForAJump())
-        model.jumpToChapter(ABSChapter(id: 1, start: 30, end: 60, title: "Two"))
-        model.play()
+        await model.play(from: 30, caller: "witness")
         await waitFor { model.currentTime >= 30 }
         #expect(model.isPlaying && model.currentTime >= 30, "stands at \(model.currentTime)")
         #expect(!source.written.contains { $0 >= 30 }, "the precondition: the server has not taken the jump yet")

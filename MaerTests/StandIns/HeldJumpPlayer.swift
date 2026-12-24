@@ -34,11 +34,13 @@ nonisolated final class HeldJumpPlayer: AVQueuePlayer {
     }
 
     override func seek(to time: CMTime, completionHandler: @escaping @Sendable (Bool) -> Void) {
-        let waits = held.withLock { state in
-            guard state.isNext else { return false }
-            state = Held(landing: completionHandler)
-            return true
+        let (waits, before) = held.withLock { state -> (Bool, (@Sendable (Bool) -> Void)?) in
+            guard state.isNext else { return (false, nil) }
+            defer { state = Held(landing: completionHandler) }
+            return (true, state.landing)
         }
+        // Held again: the one held before ends unfinished, as with the system.
+        before?(false)
         if !waits { completionHandler(true) }
     }
 

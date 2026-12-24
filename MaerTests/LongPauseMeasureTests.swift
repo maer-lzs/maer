@@ -51,7 +51,7 @@ struct LongPauseMeasureTests {
 
     /// A title of files of ten minutes, on the device or at a host with a
     /// sign-in, whose server answers about it at once.
-    private final class LongTitle: AudioProvider {
+    final class LongTitle: AudioProvider {
         let id = "chosen-\(UUID().uuidString)"
         let files: Int
         let file: URL?
@@ -81,11 +81,33 @@ struct LongPauseMeasureTests {
         var streamAuthHeaders: [String: String] { file == nil ? ["Authorization": "Bearer a1"] : [:] }
         func fetchLibraries() async throws -> [ABSLibrary] { [] }
         func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] { [] }
-        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail { detail }
+        nonisolated enum Server: String, CaseIterable, Sendable { case answers, refuses, silent }
+        /// What the server does with every question and every write.
+        private(set) var server = Server.answers
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        /// Answers again whatever still waits, when it is not silent any more.
+        func becomes(_ server: Server) {
+            self.server = server
+            guard server != .silent else { return }
+            let released = waiting
+            waiting = []
+            for wait in released { wait.resume() }
+        }
+        private func reach() async throws {
+            switch server {
+            case .answers: return
+            case .refuses: throw URLError(.notConnectedToInternet)
+            case .silent: await withCheckedContinuation { waiting.append($0) }
+            }
+        }
+        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
+            try await reach()
+            return detail
+        }
         func coverURL(forItemId itemId: String) -> URL? { nil }
         func streamURL(forContentPath contentPath: String) -> URL? { file ?? URL(string: "http://127.0.0.1:\(port)\(contentPath)") }
         func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
-        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
+        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws { try await reach() }
         func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
         func createBookmark(itemId: String, time: Double, title: String) async throws {}
         func deleteBookmark(itemId: String, time: Double) async throws {}
@@ -109,8 +131,9 @@ struct LongPauseMeasureTests {
     }
 
     /// Follows the player from the tap until it has played for a while in one
-    /// piece with no jump on its way.
-    private static func listens(_ model: PlayerViewModel, _ tap: () -> Task<Void, Never>) async -> Heard {
+    /// piece with no jump on its way. `meanwhile` runs once it has, before the
+    /// end of the tap is waited for.
+    private static func listens(_ model: PlayerViewModel, meanwhile: () -> Void = {}, _ tap: () -> Task<Void, Never>) async -> Heard {
         let clock = ContinuousClock(), began = clock.now
         func since() -> Double { (clock.now - began) / .seconds(1) }
         var heard = Heard(), last = place(model)
@@ -134,6 +157,7 @@ struct LongPauseMeasureTests {
                 break
             }
         }
+        meanwhile()
         await tapped.value
         return heard
     }
@@ -194,6 +218,53 @@ struct LongPauseMeasureTests {
             + "files=\(combination.target.files) target=\(combination.target) pause=\(combination.pause) lost=\(lost)/\(taps.count) "
             + "wanted=\(short(wanted)) landed=\(landed) after_s=\(after) sounded_first=\(first)")
         #expect(lost == 0, "\(lost) of \(taps.count) taps are lost, the title plays at \(landed)")
+    }
+
+    /// The time from the tap until the place sounds, for a title on the
+    /// device; to be read beside the same lines of another state of the app.
+    @Test("Measurement: how soon a tapped place sounds without a network", .needsAudio,
+          arguments: Way.allCases, LongTitle.Server.allCases)
+    func withoutANetwork(_ way: Way, _ server: LongTitle.Server) async throws {
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let file = try folder.write(SilentAudio.wav(seconds: Self.seconds), to: "part.wav")
+        let title = LongTitle(files: 1, file: file, port: 0)
+        let coordinator = CoordinatorRig.make(provider: title)
+        coordinator.route = { _ in title }
+        coordinator.choiceStamps = { nil }
+        let item = title.item
+        await Reachability.$assumed.withValue(true) { await coordinator.open(item: item, autoplay: false, origin: .mirror) }
+        let model = try #require(coordinator.viewModel, "the precondition: the title stands in the player")
+        defer {
+            title.becomes(.answers)
+            model.stop()
+        }
+        model.answerInOwnSettings()
+        model.takesTheSession = {}
+        model.foreignClaim = { (nil, nil) }
+        var taps: [Heard] = []
+        for _ in 0..<10 {
+            await model.seek(to: Self.left)
+            await eventually("the title stands ready at the place left", within: .seconds(20)) {
+                Self.place(model).map { abs($0 - Self.left) < 1 } == true && !model._testJumps
+            }
+            model._testPaused(minutesAgo: 1)
+            title.becomes(server)
+            taps.append(await Self.listens(model, meanwhile: { title.becomes(.answers) }) {
+                Task {
+                    switch way {
+                    case .page: await model.play(from: 400, caller: "witness")
+                    case .open: await Reachability.$assumed.withValue(true) { await coordinator.open(item: item, thenSeekTo: 400) }
+                    }
+                }
+            })
+            model.pause()
+        }
+        let after = taps.map { $0.landed == nil ? "-" : String(format: "%.2f", $0.after) }.joined(separator: ",")
+        let first = taps.map { String(format: "%.2f", $0.before.reduce(0) { $0 + $1.seconds }) }.joined(separator: ",")
+        let system = ProcessInfo.processInfo.operatingSystemVersion
+        print("TAPWITHOUTNETWORK ios=\(system.majorVersion).\(system.minorVersion) way=\(way) server=\(server) after_s=\(after) sounded_first_s=\(first)")
+        #expect(taps.allSatisfy { $0.landed.map { abs($0 - 400) <= 1.5 } ?? false }, "a tap did not land")
     }
 }
 #endif

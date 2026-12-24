@@ -395,7 +395,7 @@ struct PlayWaitsForTheJumpTests {
 
     /// A title of six parts at a host with a sign-in, paused in the first;
     /// the parts behind the third are asked for only by a jump there.
-    private static func inParts(_ host: StreamAccessTests.ExpiringHost, _ id: String, from source: StreamAccessTests.ExpiringSource? = nil,
+    static func inParts(_ host: StreamAccessTests.ExpiringHost, _ id: String, from source: StreamAccessTests.ExpiringSource? = nil,
                                 at place: Double? = nil) async throws -> PlayerViewModel {
         let model = PlayerViewModel(provider: source ?? StreamAccessTests.ExpiringSource(host), localTracks: { _ in [:] }, isOnline: { true },
                                     stats: OwnStats.make())

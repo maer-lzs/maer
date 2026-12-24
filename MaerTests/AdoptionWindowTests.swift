@@ -19,7 +19,7 @@ struct AdoptionWindowTests {
     enum Begins: CaseIterable, Sendable { case atAnOpenStart, inTheMiddle }
 
     /// A progress server with a title of two silent files of a minute each.
-    private final class Server: AudioProvider {
+    final class Server: AudioProvider {
         let file: String
         /// How long each of the two files is said to be.
         var fileSeconds = 60.0
@@ -87,7 +87,13 @@ struct AdoptionWindowTests {
             position = currentTime
             lastUpdate = max(Date().timeIntervalSince1970 * 1000, lastUpdate + 1)
             writes.append(currentTime)
+            if holdsNextReply {
+                holdsNextReply = false
+                await withCheckedContinuation { onItsWay = $0 }
+            }
         }
+        /// The next write is taken, and its reply waits as a held write does.
+        var holdsNextReply = false
         var refusesWrites = false
         func letTheWriteLand() {
             onItsWay?.resume()
