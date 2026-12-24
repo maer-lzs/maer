@@ -2554,7 +2554,7 @@ final class PodcastSubscriptions: ObservableObject {
         let round = AccountRound(.audiobookshelf, stock: self)
         for key in uncheckedFeedKeys().sorted() {
             // Asked per show: the hand-over of a show before awaits the server.
-            let stock = stockRead
+            let stock: ServerHolding.StockRead = stockRead
             let show = shows.first(where: { PodcastIdentity.feedKey($0.feedURL) == key })
             let holding = serverHolding(feedKey: key)
             var bridged = true
