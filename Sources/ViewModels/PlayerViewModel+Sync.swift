@@ -18,9 +18,12 @@ extension PlayerViewModel {
     /// A silent, loaded player follows a stand of its title that another
     /// device wrote later (`SyncRules.silentFollow`): the jump writes
     /// nothing, claims nothing and sends nothing to the pot, and the own
-    /// stand takes that stand's stamp. A running or loading player and every
-    /// other stand leave it where it is.
+    /// stand takes that stand's stamp. A running or loading player, a jump of
+    /// the person on its way and every other stand leave it where it is.
     func followStoredStand() {
+        // A jump of the person on its way decides. Asked before the stamp is
+        // taken: the stand is offered again.
+        guard personsJump == nil else { return }
         guard let item, let mark = ListeningStore.mark(item.id) else { return }
         guard let target = SyncRules.silentFollow(isPlaying: isPlaying, isLoaded: player != nil && !isStopped && duration > 0,
                                                   position: mark.position, atMs: mark.updatedAtMs,

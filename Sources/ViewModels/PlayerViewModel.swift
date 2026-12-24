@@ -356,9 +356,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
     var needsLoadAgain: Bool { unbuiltLoad != nil && player == nil && !isStopped }
     /// The load that runs again for an unbuilt title; all who need it wait for this one.
     private var loadingAgain: Task<Void, Never>?
-    /// A start waits for that load, and what the last press meanwhile
-    /// remembered: it is the same start, and outlasts a pause before it.
-    private var startWaitsForLoad = false
+    /// A start waits for that load or for a jump of the person, and what the
+    /// last press meanwhile remembered: it is the same start, and outlasts a
+    /// pause before it.
+    private var startWaits = false
     private var pressedMeanwhile: WaitWindow?
     /// The time of the last tick while the title had not progressed yet.
     private var progressWatchTime: Double?
@@ -580,9 +581,15 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// nobody heard, and not on the way to another device's place.
     private var namesAPlace: Bool { !startsOverUnheard && adoptionOnTheWay == nil }
     /// The jump of the person that has not landed yet, by its number.
-    private(set) var personsJump: Int?
+    private(set) var personsJump: Int? {
+        didSet { if personsJump == nil { wakesWhoWaitsForTheJump() } }
+    }
     /// The number of the last one that landed.
     private var personsLanding = 0
+    /// The number of the last one that was refused, with its sentence.
+    private var personsRefusal = 0
+    /// Who waits for the end of the person's jump.
+    private var jumpEndWaits: [CheckedContinuation<Void, Never>] = []
     /// How long a play waits for the end of that jump: as long as the end of
     /// a stream is asked. A witness hands in its own.
     var jumpWaitLimit: Duration = .seconds(ServerHeaders.endAskLimit)
@@ -895,6 +902,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         lastOwnStampMs = 0
         openStandMs = nil
         adoptionOnTheWay = nil
+        // A jump of the title before holds no start of this one.
+        personsJump = nil
         missedPlace = nil
         openStandKind = !restart ? .restored : restartIsConcluded ? .concluded : .chosen
         lastLandedTime = nil
@@ -2037,28 +2046,43 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
     /// A play after the end: from the beginning, which `play` holds already,
     /// or from the place chosen since. It is a jump there, which builds the
-    /// queue anew; when that cannot be built, nothing says it plays.
+    /// queue anew; when that cannot be built, nothing says it plays. A jump
+    /// of the person made with this play (a chapter tapped) names the place
+    /// instead: it begins before the task here and builds the queue itself.
     private func playAgainAfterTheEnd() {
         let fromStart = startsOverAfterTheEnd
         let target = fromStart ? 0 : currentTime
         let wasFinished = isFinished
         Logger.player.notice("PLAY after the end, the queue is built anew at=\(WholeNumber.logged(target))")
         if fromStart { isFinished = false }
+        let (landings, refusals, title) = (personsLanding, personsRefusal, item?.id)
         Task {
-            await seek(to: target, userInitiated: false)
-            guard queueRanOut, isPlaying, !isStopped, jumpTarget == nil else {
+            let ended = personsJump == nil ? true : await waitsForTheJump()
+            guard personsLanding == landings, !isStopped, item?.id == title else { return }
+            // Not to the place left when the jump was refused or still
+            // waits, nor after a pause.
+            let goesThere = ended && personsRefusal == refusals && isPlaying
+            if goesThere { await seek(to: target, userInitiated: false) }
+            guard !goesThere || (queueRanOut && isPlaying && !isStopped && jumpTarget == nil) else {
                 // The beginning stands, and the person asked for it.
                 if fromStart, startsOverUnheard, currentTime < 1 { endsTheWayWithTheirWord() }
                 return
             }
             // Still held here: nothing was heard, so the rows learn nothing.
-            notePlayback("stopped", from: "nothing could be built after the end")
+            let wasPlaying = isPlaying
+            if wasPlaying { notePlayback("stopped", from: "nothing could be built after the end") }
             startOverHeard = nil
             isFinished = wasFinished
             isPlaying = false
+            if waitsOnTheStream { waitsOnTheStream = false }
             updateNowPlayingInfo()
             updateWidgetSnapshot()
-            cannotPlay(refusedJumpSentence(at: trackIndex(for: target)))
+            if goesThere {
+                cannotPlay(refusedJumpSentence(at: trackIndex(for: target)))
+            } else if !ended, wasPlaying {
+                // A refused jump said its sentence, and a pause needs none.
+                cannotPlay(String(localized: "Could not load. Tap play to try again."))
+            }
         }
     }
 
@@ -2099,17 +2123,25 @@ final class PlayerViewModel: NSObject, ObservableObject {
         var before = waitWindow
         // A load that built no queue left nothing to play: the title is
         // loaded again, and says its sentence again when that builds none.
-        if startWaitsForLoad {
+        if startWaits {
             pressedMeanwhile = before
             return
         }
         if needsLoadAgain || loadingAgain != nil {
-            startWaitsForLoad = true
+            startWaits = true
             await loadAgainIfUnbuilt(by: caller)
-            startWaitsForLoad = false
+            startWaits = false
             before = pressedMeanwhile ?? before
             pressedMeanwhile = nil
             guard player != nil else { return }
+        }
+        // A jump of the person names the place. Every move below would end
+        // it, so it comes first; once it landed, no older stand is asked.
+        var jumped = false
+        if personsJump != nil {
+            guard let after = await outlastsTheJump(before, by: caller) else { return }
+            before = after.window
+            jumped = after.landed
         }
         // Every start asks anew: until its own reconcile answers, nothing
         // this device hears goes to the server, only into the queue
@@ -2129,14 +2161,15 @@ final class PlayerViewModel: NSObject, ObservableObject {
             // For EVERY class whose stand lives in the pot: a catalogue book
             // used to start at the mark of the last full reconcile.
             PodcastCloudSync.shared.reconcile(changedId: item.id, pushing: false)
-            if let target = storedStandTarget() {
+            if !jumped, let target = storedStandTarget() {
                 await seek(to: target, userInitiated: false)
             }
         }
         // The takeover start for every source: the other device's claim
         // carries where it stood, refreshed every few seconds, and that is
-        // fresher than any pot. Newer than the local mark wins.
-        if let item {
+        // fresher than any pot. Newer than the local mark wins. A jump begun
+        // since is waited for below.
+        if let item, !jumped, personsJump == nil {
             let nowMs = Date().timeIntervalSince1970 * 1000
             let (claim, receivedMs) = foreignClaim()
             // A start over is newer than the stand in the store, and the
@@ -2159,6 +2192,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // later adopt then jumps during playback.
         let reconcile = Task { await self.reconcileWithServer() }
         await WaitLimit.wait(for: reconcile, atMost: Self.reconcileWaitLimit)
+        // A jump of the person began meanwhile.
+        if personsJump != nil {
+            guard let after = await outlastsTheJump(before, by: caller) else { return }
+            before = after.window
+        }
         guard WaitWindow.stillStands(before, waitWindow) else {
             Logger.player.notice("PLAY dropped after the wait from=\(caller, privacy: .public): a pause, a stop or another title came meanwhile")
             return
@@ -2166,6 +2204,77 @@ final class PlayerViewModel: NSObject, ObservableObject {
         guard await startsOverAtItsEnd(before) else { return }
         play(caller: caller)
         if asksTheServer { keepAskingUntilAnswered(after: reconcile) }
+    }
+
+    /// A start waits until the jump of the person on its way has ended, and
+    /// says what it goes on with: its window, and whether the jump landed.
+    /// Nil when nothing may play. A pause, a stop or another title came. Or
+    /// the jump was refused, which said its sentence, or it still waits past
+    /// the limit, which says it here: the place left is not what the person
+    /// asked to hear. A jump that only gave way to a move of the app leaves
+    /// the start as it was.
+    private func outlastsTheJump(_ before: WaitWindow, by caller: String) async -> (window: WaitWindow, landed: Bool)? {
+        let (landings, refusals) = (personsLanding, personsRefusal)
+        Logger.player.notice("PLAY waits for the jump on its way from=\(caller, privacy: .public)")
+        startWaits = true
+        let ended = await waitsForTheJump()
+        startWaits = false
+        let window = pressedMeanwhile ?? before
+        pressedMeanwhile = nil
+        guard WaitWindow.stillStands(window, waitWindow) else {
+            Logger.player.notice("PLAY dropped after the jump from=\(caller, privacy: .public): a pause, a stop or another title came meanwhile")
+            return nil
+        }
+        guard ended, personsRefusal == refusals else {
+            Logger.player.notice("PLAY dropped from=\(caller, privacy: .public), the jump \(ended ? "was refused" : "still waits", privacy: .public)")
+            if !ended, !isPlaying {
+                givesUpTheSilentQueue()
+                cannotPlay(String(localized: "Could not load. Tap play to try again."))
+            }
+            return nil
+        }
+        return (window, personsLanding != landings)
+    }
+
+    /// A jump inside the file still waits at the limit: only the player
+    /// could end it, and the next press would wait again. The queue goes as
+    /// after a load failure, so the jump comes back and names the place, no
+    /// clock of the old queue takes it back, and the next play builds anew
+    /// there. A jump that waits for a plan ends with that and builds its own;
+    /// a queue that ran out holds no jump, and marked as failed the title
+    /// would not start over.
+    private func givesUpTheSilentQueue() {
+        guard player?.currentItem != nil, let place = jumpTarget, trackIndex(for: place) == currentTrackIndex else { return }
+        loadFailureNoted = true
+        player?.currentItem?.cancelPendingSeeks()
+        cutQueue(from: currentTrackIndex)
+    }
+
+    /// Waits until no jump of the person is on its way, `jumpWaitLimit` at
+    /// most, and shows the wait. Says whether none is on its way any more.
+    private func waitsForTheJump() async -> Bool {
+        // While it plays, the player itself says whether it waits; one that
+        // ran out says nothing.
+        if !waitsOnTheStream, !isPlaying || queueRanOut { waitsOnTheStream = true }
+        let clock = ContinuousClock()
+        let end = clock.now + jumpWaitLimit
+        while personsJump != nil, !isStopped, clock.now < end {
+            await WaitLimit.wait(for: Task { await theJumpEnds() }, atMost: clock.now.duration(to: end))
+        }
+        if !isPlaying, waitsOnTheStream { waitsOnTheStream = false }
+        return personsJump == nil
+    }
+
+    private func theJumpEnds() async {
+        guard personsJump != nil, !isStopped else { return }
+        await withCheckedContinuation { jumpEndWaits.append($0) }
+    }
+
+    /// The jump ended, or the model stopped and nobody waits any longer.
+    private func wakesWhoWaitsForTheJump() {
+        let waits = jumpEndWaits
+        jumpEndWaits = []
+        for wait in waits { wait.resume() }
     }
 
     /// A title that stands at its true end has nothing left to play: a play
@@ -2468,7 +2577,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
             // Jump stays within the currently loaded track. An end told
             // before does not count: the track plays on from the new place.
             endedTrack = nil
-            await player.seek(to: CMTime(seconds: offsetWithinTrack, preferredTimescale: 1000))
+            // A queue without an item has nothing to move, and nobody knows
+            // whether it gives a jump back: the next play builds it there.
+            if player.currentItem != nil {
+                await player.seek(to: CMTime(seconds: offsetWithinTrack, preferredTimescale: 1000))
+            }
             // A later jump into another file built its own queue meanwhile:
             // the place is its, and this one writes nothing. A later move
             // inside the same queue leaves this jump its write.
@@ -2480,6 +2593,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
             guard userInitiated || max(personsJump ?? 0, personsLanding) <= jump else {
                 Logger.player.notice("SEEK gives way to a jump of the person to=\(WholeNumber.logged(clamped))")
                 return
+            }
+            // The queue was built anew under the jump, at the place before it.
+            if self.player !== player {
+                guard currentTrackIndex == targetIndex else {
+                    Logger.player.notice("SEEK dropped, the queue was built anew in another file to=\(WholeNumber.logged(clamped))")
+                    return
+                }
+                moveQueue(to: offsetWithinTrack)
             }
         } else {
             // Jump across a track boundary. Rebuild the queue; a track whose
@@ -2501,6 +2622,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             // built leaves the place, the stand and what plays as they are.
             guard canBuild(trackAt: targetIndex) else {
                 Logger.player.notice("SEEK refused, its track cannot be built now: track=\(targetIndex) stays at=\(WholeNumber.logged(self.currentTime))")
+                if userInitiated { personsRefusal = jump }
                 if userInitiated || saysRefusal { cannotPlay(refusedJumpSentence(at: targetIndex)) }
                 return
             }
@@ -2562,6 +2684,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 await syncProgress(.seek)
             }
         }
+    }
+
+    /// Moves the queue inside its file without waiting for it.
+    private func moveQueue(to seconds: Double) {
+        player?.seek(to: CMTime(seconds: seconds, preferredTimescale: 1000))
     }
 
     /// Whether the server keeps the place of the loaded title, so that it is
@@ -3681,6 +3808,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         resolvedWatch?.cancel()
         resolvedWatch = nil
         isStopped = true
+        wakesWhoWaitsForTheJump()
         isPlaying = false
         // The widget learns of the stop: a snapshot with steps kept showing
         // the title as playing.
