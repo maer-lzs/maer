@@ -2001,7 +2001,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if !rebuildIfLoadFailed() {
             if ranOut {
                 playAgainAfterTheEnd()
-            } else if !rewinds, playingAccessChanged {
+            } else if !rewinds, playingAccessChanged, personsJump == nil {
+                // A waiting jump of the person builds the stream anew itself.
                 Task { await seek(to: currentTime, userInitiated: false, settles: false) }
             }
         }
@@ -2067,6 +2068,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
         guard let pausedAt else { return false }
         self.pausedAt = nil
         guard AppStorageKeys.smartRewindValue else { return false }
+        // A jump of the person still waits for its stream: it names the
+        // place, and a move around the old one would end it.
+        guard personsJump == nil else { return false }
         let gap = Date().timeIntervalSince(pausedAt)
         let rewind: Double
         switch gap {

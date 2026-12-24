@@ -27,13 +27,15 @@ while it still loads no longer shows 0 % in your library, and one you start
 over right after its end no longer counts as finished without a network. An
 episode you finished of a podcast you no longer follow does not return to an
 older place on your other devices. Two quick jumps on a slow connection end at
-the second one. While Mär moves to a newer place from another device, it no
-longer sends the older place from here, also when that place cannot be loaded
-at once. If it still cannot be loaded once you have listened here for a
-minute, Mär stays where you are, and your place counts. If you quit the app
-before that, the next start begins at the newer place. When your network
-returns and another device went further meanwhile, Mär goes to that place and
-no longer writes the older one from here over it.
+the second one. A jump into another part of a book, made after a longer pause,
+is no longer lost when you press play before that part has loaded. While Mär
+moves to a newer place from another device, it no longer sends the older place
+from here, also when that place cannot be loaded at once. If it still cannot be
+loaded once you have listened here for a minute, Mär stays where you are, and
+your place counts. If you quit the app before that, the next start begins at
+the newer place. When your network returns and another device went further
+meanwhile, Mär goes to that place and no longer writes the older one from here
+over it.
 
 **A title of unknown length keeps its place.** Some podcast feeds name no
 length for an episode, or too short a one, and some files name none either.
