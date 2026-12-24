@@ -125,10 +125,58 @@ struct GPodderPushRulesTests {
         }
     }
 
+    nonisolated enum Sender: CaseIterable, Sendable { case whilePlaying, theBatch }
+
+    /// A feed that names too short a length, and an episode heard past it:
+    /// with the feed's length beside it another device reads it as finished.
+    @Test("a place past the feed's length goes out without a length, and the length a stand names itself comes first",
+          .ownStores, arguments: Sender.allCases)
+    @MainActor
+    func theFeedsLengthOnlyWhileThePlaceIsWithin(_ sender: Sender) async throws {
+        let server = try await OwnPodcastStore.gpodder()
+        defer { server.stop() }
+        OwnPodcastStore.signIn(to: server)
+        try #require(GPodderSync.followsTheSubscriptions(on: MaerDatabase.restingShelf, quietly: true),
+                     "gpodder rests in this host, so nothing goes out")
+        try await OwnPodcastStore.run { subs in
+            let feed = "https://short.example/feed.xml"
+            // Position, the length known of it, and the total that goes out.
+            let stands: [(at: Double, length: Double, total: Int)] = [(600, 0, 0), (700, 700, 700), (50, 0, 60)]
+            var show = OwnPodcastStore.show(feed)
+            show.episodes = stands.indices.map { index in
+                PodcastEpisode(guid: "rss:\(PodcastIdentity.feedKey(feed)):\(index)", title: "Ep \(index)", audioURL: "\(feed)-\(index).mp3",
+                               pubDate: 1_700_000_000_000 - Double(index), duration: 60)
+            }
+            let fetched = show
+            subs._testFeedFetcher = { _ in .show(fetched) }
+            let subscribed = await subs.subscribe(urlString: feed, notesCloud: false)
+            try #require(subscribed)
+            let sync = GPodderSync()
+            for (episode, stand) in zip(fetched.episodes, stands) {
+                switch sender {
+                case .whilePlaying:
+                    sync.notePlayback(itemId: episode.guid, position: stand.at, duration: stand.length)
+                case .theBatch:
+                    let entry = ProgressMark.entry(position: stand.at, duration: stand.length, nowMs: Date().timeIntervalSince1970 * 1000)
+                    ListeningStore.store(episode.guid, entry: entry, epoch: nil)
+                }
+            }
+            if sender == .theBatch { _ = await sync.reconcile() }
+            func sent() throws -> [Sent] {
+                try server.requests.filter { $0.method == "POST" && $0.path.contains("/episodes/") }
+                    .flatMap { try JSONDecoder().decode([Sent].self, from: $0.body) }
+            }
+            await eventually("the three stands went out") { (try? sent().count) == 3 }
+            let totals = Dictionary(try sent().map { ($0.position, $0.total) }, uniquingKeysWith: { first, _ in first })
+            #expect(totals == [600: 0, 700: 700, 50: 60])
+        }
+    }
+
     /// What of an episode action the witness reads.
     private struct Sent: Decodable {
         let podcast: String
         let position: Int
+        let total: Int
     }
 }
 #endif

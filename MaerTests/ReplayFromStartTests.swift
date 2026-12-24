@@ -111,6 +111,20 @@ struct ReplayFromStartTests {
         }
     }
 
+    @Test("an episode finished elsewhere, whose file is longer than its feed says, begins at its beginning", .needsAudio)
+    func anImportedEndPastTheFeedsLengthStartsOver() async throws {
+        try await Self.with(stand: 30, length: 80) { id, coordinator in
+            let foreign = ForeignListeningState(feedURL: nil, position: 80, finished: true, stampedAt: Self.ago(1))
+            let taken = try #require(ForeignStateMerge.adoption(local: nil, foreign: foreign, duration: 60))
+            try #require(taken.entry[0] == 80 && ProgressMark.markedDuration(taken.entry) == 60,
+                         "the precondition: the stand lies past the length it names")
+            ListeningStore.store(id, entry: taken.entry, epoch: nil)
+            try await Self.play(id, by: .opened, on: coordinator)
+            #expect(coordinator.activeItem?.id == id, "another title plays")
+            #expect((coordinator.viewModel?.currentTime ?? 80) < 20, "it began at \(coordinator.viewModel?.currentTime ?? -1)")
+        }
+    }
+
     // MARK: A title that lies open at its end
 
     /// How a title that was restored without playing is played.
