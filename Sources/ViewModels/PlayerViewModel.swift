@@ -3477,6 +3477,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
     }
     /// For witnesses: a jump waits for the player or for its stream.
     var _testJumps: Bool { jumpTarget != nil }
+    /// Witness only: the title was paused so many minutes ago.
+    func _testPaused(minutesAgo: Double) { pausedAt = Date().addingTimeInterval(-minutesAgo * 60) }
     /// Witness only: a jump to that place is on its way; nil ends it.
     func _testJumpOnItsWay(to place: Double?) { jumpTarget = place }
     /// For witnesses: the playing item failed mid-play for the first time.
