@@ -42,6 +42,8 @@ struct StreamAccessTests {
         /// is. The player looks at the end of a file before it is ready; that
         /// is answered.
         private let holdsLaterFiles: Bool
+        /// The time before every answer begins, as at a slow server.
+        private let delay: Double
         private let listener: NWListener
         private let lock = NSLock()
         private var accepted = "a1"
@@ -53,11 +55,13 @@ struct StreamAccessTests {
         private let connections = OpenConnections()
         private(set) var port: UInt16 = 0
 
-        init(seconds: Int, bytesPerSecond: Int, cutsAtExpiry: Bool = false, holdsLaterFiles: Bool = false) throws {
+        init(seconds: Int, bytesPerSecond: Int, cutsAtExpiry: Bool = false, holdsLaterFiles: Bool = false,
+             delay: Double = 0) throws {
             self.seconds = seconds
             self.bytesPerSecond = bytesPerSecond
             self.cutsAtExpiry = cutsAtExpiry
             self.holdsLaterFiles = holdsLaterFiles
+            self.delay = delay
             listener = try LoopbackListener.make()
         }
 
@@ -169,10 +173,13 @@ struct StreamAccessTests {
                     return
                 }
                 let answer = "HTTP/1.1 206 Partial Content\r\nContent-Type: audio/wav\r\nAccept-Ranges: bytes\r\nContent-Range: bytes \(from)-\(to)/\(size)\r\nContent-Length: \(to - from + 1)\r\nConnection: close\r\n\r\n"
-                connection.send(content: Data(answer.utf8), completion: .contentProcessed { [self] error in
-                    let held = holdsLaterFiles && access == "a1" && !path.hasSuffix("-0.wav") && from < Self.heldAt
-                    if error == nil { send(connection, from: from, to: to, holdAt: held ? Self.heldAt : nil) }
-                })
+                let begins: @Sendable () -> Void = { [self] in
+                    connection.send(content: Data(answer.utf8), completion: .contentProcessed { [self] error in
+                        let held = holdsLaterFiles && access == "a1" && !path.hasSuffix("-0.wav") && from < Self.heldAt
+                        if error == nil { send(connection, from: from, to: to, holdAt: held ? Self.heldAt : nil) }
+                    })
+                }
+                if delay > 0 { DispatchQueue.global().asyncAfter(deadline: .now() + delay, execute: begins) } else { begins() }
             }
         }
 

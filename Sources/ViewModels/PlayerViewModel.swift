@@ -2817,6 +2817,16 @@ final class PlayerViewModel: NSObject, ObservableObject {
         skip(by: seconds)
     }
 
+    /// Plays the loaded title from a place the person chose.
+    func play(from place: Double, caller: String = #function) async {
+        // Only a load that has to come first is waited for; a pause
+        // meanwhile wins.
+        let before = waitWindow
+        guard await readyForAJump(), WaitWindow.stillStands(before, waitWindow) else { return }
+        Task { await seek(to: place) }
+        play(caller: caller)
+    }
+
     func jumpToChapter(_ chapter: ABSChapter) {
         Task { await seek(to: chapter.start) }
     }

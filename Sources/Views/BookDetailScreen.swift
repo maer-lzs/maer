@@ -1093,12 +1093,7 @@ private struct DetailChapterList: View {
         // A title that waits for its first second is opened at the place: a
         // second tap keeps it waiting.
         if isActiveBook, let vm = coordinator.viewModel, !vm.startsOverUnheard {
-            // Only a load that has to come first is waited for; a pause
-            // meanwhile wins.
-            let before = vm.waitWindow
-            guard await vm.readyForAJump(), WaitWindow.stillStands(before, vm.waitWindow) else { return }
-            vm.jumpToChapter(chapter)
-            vm.play()
+            await vm.play(from: chapter.start, caller: "chapter")
         } else {
             await coordinator.open(item: entry.item, thenSeekTo: chapter.start)
         }
