@@ -146,10 +146,10 @@ enum BookFinishMark {
         var reason: String?
         // The latest entry of the server this mark was set in sight of.
         var seenMs = progress?.lastUpdate ?? 0
-        /// The moment a mark taken back waits with: past what was seen, also
-        /// where the clock of this device is behind the server's.
-        func wishMs() -> Double? {
-            target ? nil : SyncRules.hybridStamp(nowMs: Date().timeIntervalSince1970 * 1000, seenMs: seenMs)
+        /// The moment a mark waits with, set or taken back: past what was
+        /// seen, also where the clock of this device is behind the server's.
+        func wishMs() -> Double {
+            SyncRules.hybridStamp(nowMs: Date().timeIntervalSince1970 * 1000, seenMs: seenMs)
         }
         if !keptHere {
             // A fresh state instead of the possibly stale one on screen.

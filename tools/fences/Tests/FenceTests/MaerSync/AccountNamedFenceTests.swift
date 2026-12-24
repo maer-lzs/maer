@@ -112,7 +112,6 @@ extension SourceFences {
             "SubsonicProvider.swift removeSongs": (1, "The client it began with is the account."),
             "SubsonicProvider.swift write": (2, "The client it began with is the account."),
             "SubsonicSourceView.swift loadLibraries": (1, "The page that changes the account empties the choice itself, and that one wins over what was loaded."),
-            "SyncQueue.swift flush": (2, "The waits since the questions stand in branches that go on to the next entry; what was sent is noted only while the account of the request is signed in."),
             "SyncQueue.swift settleOwedForgets": (1, "Takes out only the forgets it read before the wait; one owed meanwhile stays owed."),
             "SyncQueue.swift settleStrandedHolds": (1, "Asks right before that the hold is still the one it found."),
         ]

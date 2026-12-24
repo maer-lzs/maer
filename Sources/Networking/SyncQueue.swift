@@ -819,6 +819,27 @@ final class SyncQueue {
         sent.removeValue(forKey: itemId).flatMap { isTheirs(itemId, $0) ? $0 : nil }
     }
 
+    /// What becomes of `update` against the server's entry (`SyncRules.queuedFate`),
+    /// asked by the flush and by an open player that has its answer first.
+    func fate(of itemId: String, _ update: PendingUpdate, against server: BookProgress?, serverKnown: Bool = true,
+              by client: any ProgressSyncAPI) -> SyncRules.QueuedFate {
+        let ownPlace = update.isFinished ? client.sentPlace(itemId: itemId) : nil
+        return SyncRules.queuedFate(
+            queuedTime: update.currentTime,
+            queuedIsFinished: update.isFinished,
+            duration: update.duration,
+            server: server,
+            serverKnown: serverKnown,
+            queuedAtMs: update.queuedAt,
+            sent: SyncRules.DeviceStand(ListeningStore.flushed(itemId, in: defaults))
+                ?? ownPlace.map { SyncRules.DeviceStand(position: $0, atMs: 0) },
+            overFinished: update.overFinished == true,
+            goesOver: update.goesOver,
+            beforeMove: isFromBeforeMove(itemId, update),
+            tolerance: reconcileThreshold
+        )
+    }
+
     /// True while a flush is running. App start and reconnect could otherwise
     /// flush in parallel (duplicate/overtaking writes).
     private var flushInFlight = false
@@ -914,23 +935,12 @@ final class SyncQueue {
             // status decision, not a lagging state: it gives way only to a
             // place made there after it. A server entry without a known
             // position holds the update.
-            let ownPlace = update.isFinished ? apiClient.sentPlace(itemId: itemId) : nil
-            switch SyncRules.queuedFate(
-                queuedTime: update.currentTime,
-                queuedIsFinished: update.isFinished,
-                duration: update.duration,
-                server: serverProgress[itemId],
-                serverKnown: serverKnown,
-                queuedAtMs: update.queuedAt,
-                sent: SyncRules.DeviceStand(ListeningStore.flushed(itemId, in: defaults))
-                    ?? ownPlace.map { SyncRules.DeviceStand(position: $0, atMs: 0) },
-                overFinished: update.overFinished == true,
-                goesOver: update.goesOver,
-                beforeMove: isFromBeforeMove(itemId, update),
-                tolerance: reconcileThreshold
-            ) {
+            switch fate(of: itemId, update, against: serverProgress[itemId], serverKnown: serverKnown, by: apiClient) {
             case .drop:
                 await remove(itemId: itemId, ifStill: update)
+                continue
+            case .hold where !serverKnown:
+                Logger.library.notice("SYNCQUEUE held, the server's stands were not read item=\(itemId, privacy: .private(mask: .hash))")
                 continue
             case .hold:
                 Logger.library.notice("SYNCQUEUE held, the server position is unknown item=\(itemId, privacy: .private(mask: .hash))")

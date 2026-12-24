@@ -663,7 +663,7 @@ extension PlayerViewModel {
                 isFinished: target,
                 account: account,
                 after: error,
-                atMs: target ? nil : ownStampMs(item.id),
+                atMs: ownStampMs(item.id),
                 overFinished: !target
             ) else {
                 finishedMarkTravels = false
@@ -1046,7 +1046,17 @@ extension PlayerViewModel {
             let flushedTime = sent?.position ?? lastLandedTime
             let queue = syncQueue
             let queuedNow = queue.pendingUpdate(itemId: item.id)
-            let queuedTime = queuedNow?.currentTime
+            // What the queue would drop against this answer is owed no more:
+            // the entry is another device's, also where it lies behind. A
+            // finished one names no place to go on at, and moves nobody back.
+            let entry = fresh.userMediaProgress.map {
+                BookProgress(fraction: duration > 0 ? min(serverTime / duration, 1) : 0, isFinished: $0.isFinished == true,
+                             lastUpdate: serverUpdate, currentTime: $0.currentTime)
+            }
+            let losing = queuedNow.flatMap {
+                entry?.isFinished != true && queue.fate(of: item.id, $0, against: entry, by: provider) == .drop ? $0 : nil
+            }
+            let queuedTime = losing == nil ? queuedNow?.currentTime : nil
             // The person's later word over a finish this device knew waits:
             // the answer neither moves the player to the end nor takes it.
             let goesOverTheFinish = queuedNow?.overFinished == true && serverUpdate > 0
@@ -1125,11 +1135,12 @@ extension PlayerViewModel {
             // What waited here lost with the verdict, also where the other
             // device went back: the queue sends a place that lies ahead. What
             // was heard without a network further than the entry never comes
-            // here, it is our echo. A finished title is a word of its own.
+            // here, it is our echo. A finished title is a word of its own and
+            // goes only where the queue would drop it.
             if let waiting = queue.pendingUpdate(itemId: item.id) {
                 let isOlder = SyncRules.writeRetiresQueued(queuedAtMs: waiting.queuedAt, queuedTime: waiting.currentTime,
                                                            writtenAtMs: serverUpdate, writtenTime: serverTime)
-                if (adopt && !waiting.isFinished) || (start == .server && isOlder) {
+                if (adopt && (!waiting.isFinished || waiting == losing)) || (start == .server && isOlder) {
                     await queue.remove(itemId: item.id, ifStill: waiting)
                     guard goesOn() else { return }
                 }

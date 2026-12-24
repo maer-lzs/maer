@@ -433,6 +433,27 @@ struct RestoreAsksFirstTests {
         }
     }
 
+    @Test("a finish from another device takes the open player to no earlier place: it stays where it is and shows finished", .needsAudio,
+          arguments: [true, false])
+    func aFinishMovesNobodyBack(episode: Bool) async throws {
+        try await Self.with(position: 20, minutesAgo: 30, backup: nil, episode: episode) { server, model in
+            await model.load(item: server.detail(position: 20, lastUpdate: server.lastUpdate))
+            try #require(model.startSourceResolved, "the precondition: the start is answered")
+            server.offline = true
+            await model.seek(to: 25)
+            try #require(Self.waiting(server)?.isFinished == false, "the precondition: the place waits")
+            server.position = 10
+            server.finished = true
+            server.lastUpdate = Self.ago(-2)
+            server.offline = false
+            await model.reconcileWithServer()
+            #expect(model.currentTime == 25 && model.isFinished, "the title stands at \(model.currentTime)")
+            await Self.sendsTheQueue(server)
+            #expect(server.finished && server.writes.isEmpty, "written over the finish: \(server.writes)")
+            #expect(Self.waiting(server) == nil)
+        }
+    }
+
     @Test("a finished mark taken back without a network goes out, though the end lies ahead", .needsAudio, arguments: Back.allCases, [true, false])
     func aMarkTakenBackGoesOut(first: Back, episode: Bool) async throws {
         try await Self.with(position: 60, minutesAgo: 30, backup: nil, episode: episode) { server, model in
