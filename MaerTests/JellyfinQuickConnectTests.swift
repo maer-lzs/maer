@@ -170,6 +170,34 @@ struct JellyfinQuickConnectTests {
         #expect(!defaults.contains(JellyfinLoopback.token), "the token lies in the settings")
     }
 
+    /// The answer is there already when the person cancels, so the request
+    /// itself no longer fails.
+    @Test("a cancel while the approved sign-in is answered keeps nothing of it", .ownStores)
+    func aCancelKeepsNothing() async throws {
+        let server = try await JellyfinLoopback.start()
+        defer { server.stop() }
+        defer { MusicSignInUnreadTests.sourcesReadTheAppAgain() }
+        AppStorageKeys.jellyfinEnabledValue = false
+        AppStorageKeys.jellyfinServerURLValue = "https://jf.other.example"
+        AppStorageKeys.jellyfinUsernameValue = "someone-else"
+        try #require(AppStorageKeys.setJellyfinToken("token-before"))
+        let client = try #require(JellyfinProvider.quickConnectClient(address: server.address))
+        let start = try await client.quickConnectStart()
+        _ = await client.quickConnectAnswer(secret: start.secret)
+        let late = Task {
+            await JellyfinProvider.finishQuickConnect(client: client, secret: start.secret, trade: { client, secret in
+                let signed = try await client.signIn(quickConnectSecret: secret)
+                withUnsafeCurrentTask { $0?.cancel() }
+                return signed
+            }, keep: { user in
+                JellyfinSourceView.keep(serverURL: server.address, username: user, password: "")
+            })
+        }
+        #expect(await late.value != nil, "a sign-in that was cancelled counts as kept")
+        #expect(AppStorageKeys.jellyfinServerURLValue == "https://jf.other.example", "the cancelled sign-in stands")
+        #expect(KeychainStore.load(forKey: KeychainKey.jellyfinToken) == "token-before", "the cancelled sign-in stores its token")
+    }
+
     @Test("an approved sign-in whose account the page could not store keeps no token", .ownStores)
     func aTokenWithoutItsAccountIsNotKept() async throws {
         let server = try await JellyfinLoopback.start()

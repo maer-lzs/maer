@@ -132,9 +132,9 @@ struct HideLastShowTests {
         try await OwnPodcastStore.run { subs in
             let feed = "https://mirror.example/only.xml"
             subs._testFeedFetcher = { _ in .show(OwnPodcastStore.show(feed)) }
-            let subscribed = await subs.subscribe(urlString: feed, notesCloud: false)
-            try #require(subscribed)
-            subs.setOrigin("pinchflat:mirror.example", forFeedURL: feed)
+            let answer = await subs.subscribeUnlessOnServer(urlString: feed, notesCloud: false, isSingleUserAct: false,
+                                                            mirror: .init(origin: "pinchflat:mirror.example") { true })
+            try #require(answer == .subscribed && subs.isMirrored(feedURL: feed))
             await subs.awaitPendingWrites()
             let before = await subs._testRowCounts()
             try #require(before?.shows == 1, "the precondition: the show stands in the rows")
@@ -163,9 +163,9 @@ struct HideLastShowTests {
             PinchflatClient.setServer(url: server.url(), routeToken: nil, user: nil, password: nil)
             let feed = "https://mirror.example/only.xml"
             subs._testFeedFetcher = { _ in .show(OwnPodcastStore.show(feed)) }
-            let subscribed = await subs.subscribe(urlString: feed, notesCloud: false)
-            try #require(subscribed)
-            subs.setOrigin(PinchflatMirror.originTag(host: "127.0.0.1"), forFeedURL: feed)
+            let answer = await subs.subscribeUnlessOnServer(urlString: feed, notesCloud: false, isSingleUserAct: false,
+                                                            mirror: .init(origin: PinchflatMirror.originTag(host: "127.0.0.1")) { true })
+            try #require(answer == .subscribed && subs.isMirrored(feedURL: feed))
             PinchflatSync.hide(feedURL: hidden)
             await subs.awaitPendingWrites()
             try await PinchflatSync.mirror()

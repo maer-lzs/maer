@@ -58,10 +58,12 @@ struct AdoptionWindowTests {
                 holdsNextWrite = false
                 await withCheckedContinuation { onItsWay = $0 }
             }
+            if refusesWrites { throw URLError(.networkConnectionLost) }
             position = currentTime
             lastUpdate = max(Date().timeIntervalSince1970 * 1000, lastUpdate + 1)
             writes.append(currentTime)
         }
+        var refusesWrites = false
         func letTheWriteLand() {
             onItsWay?.resume()
             onItsWay = nil
@@ -114,6 +116,29 @@ struct AdoptionWindowTests {
             model.isPlaying = false
         }
 
+        /// The place lies behind, in the first file, whose address cannot be
+        /// named now; the next try can.
+        func missesTheWayBack() async throws {
+            server.namesAddresses = false
+            await model.reconcileWithServer()
+            try #require(model.currentTime == 90 && !model.startSourceResolved, "the precondition: the place could not be built")
+            server.namesAddresses = true
+        }
+
+        /// The mark of the player for a book, through the door of the pages.
+        func marksTheBook() async {
+            let book = LibraryItem(id: id, media: model.item?.media, addedAt: nil)
+            _ = await model.markWithTheBookDoor(book, coordinator: CoordinatorRig.make(provider: server), libraryViewModel: nil)
+        }
+
+        /// The title plays on, and the clock keeps its place on the device.
+        func playsOn(to place: Double) async {
+            await ticks(at: place)
+            model.isPlaying = true
+            model.saveLocalStand(id)
+            model.pause()
+        }
+
         /// Asked right after the task of the answer was made, before it runs:
         /// the jump of that task waits until `lands`.
         func untilItJumps() async throws {
@@ -148,11 +173,12 @@ struct AdoptionWindowTests {
 
     /// Another device wrote `place`, five minutes ago; this one asks next. It
     /// began at `own`, else near the beginning.
-    private static func with(_ begins: Begins, own: Double? = nil, other place: Double = 45, _ body: (Rig) async throws -> Void) async throws {
+    private static func with(_ begins: Begins, own: Double? = nil, other place: Double = 45, namespace: String = "",
+                             _ body: (Rig) async throws -> Void) async throws {
         let file = FileManager.default.temporaryDirectory.appendingPathComponent("adoption-\(UUID().uuidString).wav")
         try SilentAudio.wav(seconds: 60).write(to: file)
         defer { try? FileManager.default.removeItem(at: file) } // bearable, because the system clears its temporary folder
-        let id = "adoption-\(UUID().uuidString)"
+        let id = "\(namespace)adoption-\(UUID().uuidString)"
         let server = Server(file: file.path)
         server.itemId = id
         if let own { server.position = own }
@@ -336,13 +362,165 @@ struct AdoptionWindowTests {
             rig.server.namesAddresses = false
             await rig.model.reconcileWithServer()
             try #require(rig.model.currentTime == 90 && !rig.model.startSourceResolved, "the precondition: the place could not be built")
-            await rig.ticks(at: 97)
-            #expect(rig.waits == 97, "what is heard after the miss waits nowhere")
+            await rig.playsOn(to: 97)
+            #expect(rig.waits == nil && rig.kept != 97, "what is heard after the miss is kept for the next flush or start")
             rig.server.namesAddresses = true
             await rig.model.reconcileWithServer()
             await rig.flush()
             #expect(rig.model.currentTime == 30 && rig.model.startSourceResolved, "the title stands at \(rig.model.currentTime)")
             #expect(rig.waits == nil && rig.server.position == 30 && rig.server.writes.isEmpty, "the server holds \(rig.server.position)")
+        }
+    }
+
+    /// The network returns: the app flushes before the player asks again.
+    @Test("the general flush after a missed way back sends nothing over the earlier place", arguments: Begins.allCases)
+    func theFlushComesFirst(_ begins: Begins) async throws {
+        try await Self.with(begins, own: 90, other: 30) { rig in
+            try await rig.missesTheWayBack()
+            await rig.ticks(at: 97)
+            await rig.flush()
+            #expect(rig.server.position == 30 && rig.server.writes.isEmpty, "the flush sent \(rig.server.writes)")
+            await rig.model.reconcileWithServer()
+            #expect(rig.model.currentTime == 30 && rig.model.startSourceResolved, "the title stands at \(rig.model.currentTime)")
+        }
+    }
+
+    @Test("the status line after a flush leaves an open start to the answer", arguments: Begins.allCases)
+    func theStatusLineAsks(_ begins: Begins) async throws {
+        try await Self.with(begins, own: 90, other: 30) { rig in
+            try await rig.missesTheWayBack()
+            rig.model.isPlaying = true
+            rig.model.markConnectionLostWhilePlaying()
+            try #require(rig.model.syncStatus == .offline, "the precondition: the status line says offline")
+            await rig.ticks(at: 97)
+            await rig.flush()
+            await rig.model.updateSyncStatusFromQueue()
+            #expect(rig.model.currentTime == 30 && rig.model.startSourceResolved, "the title stands at \(rig.model.currentTime)")
+            #expect(rig.model.syncStatus == .synced && rig.server.writes.isEmpty, "the server took \(rig.server.writes)")
+        }
+    }
+
+    /// The queue notes no sent stand of an episode, so only the moment of
+    /// the entry says that the place is this device's.
+    @Test("the status line after a flush does not take the sent place of an episode for another device's")
+    func theFlushSentOurPlace() async throws {
+        try await Self.with(.atAnOpenStart, other: 2, namespace: "abspod:") { rig in
+            // The engine's clock would set its own time over the place this case
+            // says was heard.
+            rig.model.player = nil
+            rig.model.isPlaying = true
+            rig.model.markConnectionLostWhilePlaying()
+            await rig.ticks(at: 50)
+            await rig.flush()
+            try #require(rig.server.position == 50 && rig.waits == nil, "the precondition: the flush sent the place")
+            rig.model.currentTime = 58
+            try #require(rig.model.syncStatus != .synced && !rig.model.startSourceResolved, "the precondition: the start is open")
+            await rig.model.updateSyncStatusFromQueue()
+            #expect(rig.model.currentTime == 58, "the player went back to \(rig.model.currentTime)")
+            #expect(rig.server.position == 50 && rig.model.syncStatus == .synced)
+        }
+    }
+
+    @Test("a jump of the person after a missed way back is their word and is written", arguments: Begins.allCases)
+    func aJumpAfterTheMiss(_ begins: Begins) async throws {
+        try await Self.with(begins, own: 90, other: 30) { rig in
+            try await rig.missesTheWayBack()
+            await rig.model.seek(to: 100)
+            #expect(rig.waits == nil && rig.server.writes == [100], "the jump is not written at once: \(rig.server.writes)")
+            await rig.model.reconcileWithServer()
+            #expect(rig.model.currentTime == 100 && rig.server.position == 100, "the jump is lost: \(rig.model.currentTime)")
+        }
+    }
+
+    /// The tick of 97 left before the answer came and fails after the miss.
+    @Test("a write that fails after a missed way back leaves nothing the queue would send")
+    func aFailedWriteAfterTheMiss() async throws {
+        try await Self.with(.inTheMiddle, own: 90, other: 30) { rig in
+            // The engine's clock would set its own time over the place this case
+            // says was heard. The jump back builds a queue.
+            rig.model.player = nil
+            rig.server.holdsNextWrite = true
+            let tick = Task { await rig.ticks(at: 97) }
+            try #require(await eventually("the write is on its way") { rig.server.holdsAWrite })
+            rig.server.namesAddresses = false
+            await rig.model.reconcileWithServer()
+            try #require(rig.model.currentTime == 97 && !rig.model.startSourceResolved, "the precondition: the place could not be built")
+            rig.server.refusesWrites = true
+            rig.server.letTheWriteLand()
+            await tick.value
+            rig.server.refusesWrites = false
+            rig.server.namesAddresses = true
+            await rig.flush()
+            #expect(rig.waits == nil && rig.server.position == 30, "the flush sent \(rig.server.writes)")
+            await rig.model.reconcileWithServer()
+            #expect(rig.model.currentTime == 30 && rig.server.writes.allSatisfy { $0 == 30 }, "the title stands at \(rig.model.currentTime)")
+        }
+    }
+
+    @Test("another title after a missed way back: the next start begins at the earlier place", arguments: Begins.allCases)
+    func anotherTitleAfterTheMiss(_ begins: Begins) async throws {
+        try await Self.with(begins, own: 90, other: 30) { rig in
+            try await rig.missesTheWayBack()
+            await rig.playsOn(to: 97)
+            rig.model.isPlaying = true
+            rig.model.stop()
+            try await TaskWait.required(rig.model.stopRound, "the stop's round")
+            let next = Self.player(rig.server, rig.storage)
+            defer { next.stop() }
+            await next.load(item: try await rig.server.fetchItemDetail(itemId: rig.id))
+            await rig.flush()
+            #expect(next.currentTime == 30, "the next start begins at \(next.currentTime)")
+            #expect(rig.server.position == 30 && rig.server.writes.isEmpty, "\(rig.server.writes)")
+        }
+    }
+
+    /// The stock of an episode travels to the other devices without a queue.
+    @Test("an episode after a missed way back names the later place in no stock", arguments: Begins.allCases)
+    func anEpisodeAfterTheMiss(_ begins: Begins) async throws {
+        try await Self.with(begins, own: 90, other: 30, namespace: "abspod:") { rig in
+            try await rig.missesTheWayBack()
+            await rig.playsOn(to: 97)
+            #expect(rig.kept != 97, "the stock carries the place that lost to the other device")
+            await rig.model.reconcileWithServer()
+            #expect(rig.model.currentTime == 30 && rig.server.writes.isEmpty, "the title stands at \(rig.model.currentTime)")
+        }
+    }
+
+    enum Word: CaseIterable, Sendable { case finished, bookFinished }
+
+    /// The older waiting stand goes first, and that is a write to the disk.
+    @Test("a finished mark between the verdict and the jump is the person's word", arguments: Word.allCases)
+    func aWordBeforeTheJump(_ word: Word) async throws {
+        try await Self.with(.atAnOpenStart) { rig in
+            rig.model.openStandMs = RestoreAsksFirstTests.ago(20)
+            rig.storage.entries[rig.id] = SyncQueue.PendingUpdate(currentTime: 20, duration: 120, isFinished: false,
+                                                                  queuedAt: RestoreAsksFirstTests.ago(20))
+            rig.storage.holdsNextWrite = true
+            let answer = Task { await rig.model.reconcileWithServer() }
+            try #require(await eventually("the removal is on its way to the disk") { rig.storage.holds })
+            switch word {
+            case .finished: await rig.model.toggleFinished()
+            case .bookFinished: await rig.marksTheBook()
+            }
+            // The door of a book writes the end and leaves the player to the
+            // one that holds it.
+            let stands = word == .bookFinished ? rig.model.currentTime : 120
+            try #require(rig.model.currentTime == stands && stands != 45, "the precondition: the word is through")
+            rig.storage.letGo()
+            await answer.value
+            #expect(rig.model.currentTime == stands && rig.model.startSourceResolved, "the title stands at \(rig.model.currentTime)")
+            #expect(rig.server.writes.allSatisfy { $0 == 120 }, "\(rig.server.writes)")
+        }
+    }
+
+    @Test("a book marked as finished after a missed way back does not go to the earlier place", arguments: Begins.allCases)
+    func aBookMarkAfterTheMiss(_ begins: Begins) async throws {
+        try await Self.with(begins, own: 90, other: 30) { rig in
+            try await rig.missesTheWayBack()
+            await rig.marksTheBook()
+            #expect(rig.model.startSourceResolved && rig.server.writes == [120], "the mark did not decide: \(rig.server.writes)")
+            await rig.model.reconcileWithServer()
+            #expect(rig.model.currentTime == 90 && rig.server.position == 120, "the title stands at \(rig.model.currentTime)")
         }
     }
 

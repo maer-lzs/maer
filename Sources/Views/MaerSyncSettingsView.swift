@@ -507,11 +507,11 @@ struct MaerSyncSettingsView: View {
     /// address the question went to.
     private func show(_ outcome: MaerSyncSignIn.Outcome, asked: String) {
         switch outcome {
-        case .signedIn(let access, let account):
+        case .signedIn(let access, let account, let feed):
             newPassword = ""
             repeatedPassword = ""
             settingNewPassword = false
-            if !MaerSyncSignIn.store(access, owner: account) {
+            if !MaerSyncSignIn.store(access, owner: account, feed: feed) {
                 // The service took the sign-in, the keychain not its token:
                 // the session holds no access, and the page says why
                 // instead of „Signed in.“.

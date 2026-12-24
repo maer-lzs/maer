@@ -1771,6 +1771,12 @@ final class PlayerCoordinator: ObservableObject {
     private(set) var ownOpenedAtMs: Double?
     /// The title of that opening.
     private var ownOpenedId: String?
+    /// The title in the player where the person chose it in this run: opened
+    /// it, or lets it play. None for one the start only put there again.
+    var ownTitle: String? {
+        guard let held = activeItem?.id, held == ownOpenedId || viewModel?.isPlaying == true else { return nil }
+        return held
+    }
 
     /// The standby pointer, kept and sent in one move: a value kept here and
     /// not sent leaves the other devices on the old title, a value sent and

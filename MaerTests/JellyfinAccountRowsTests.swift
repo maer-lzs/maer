@@ -152,6 +152,22 @@ struct JellyfinAccountRowsTests {
         })
     }
 
+    @Test("the same user under another spelling of the name keeps the titles met in this run")
+    func anotherSpellingKeepsTheRows() async throws {
+        let stand = try await JellyfinStand.start()
+        defer { stand.stop() }
+        Self.answer(stand, name: "own")
+        Self.signIn(to: stand, as: "hoerer")
+        let provider = stand.provider
+        provider.reloadConfig()
+        _ = try await provider.fetchLibraryItems(libraryId: JellyfinProvider.libraryId(booksViewId: "v"))
+        _ = try await provider.fetchItemDetail(itemId: Self.book)
+        try #require(provider.libraryItem(forId: Self.book) != nil, "the precondition")
+        AppStorageKeys.jellyfinUsernameValue = "Hoerer"
+        provider.reloadConfig()
+        #expect(provider.libraryItem(forId: Self.book) != nil, "the titles of the account went with its spelling")
+    }
+
     @Test("a removal asked for on one account's list takes out that song, and leaves the next one's list alone")
     func aLateRemovalHoldsItsOwnRows() async throws {
         try await acrossAChange(holding: "GET /Playlists/p/Items", before: {

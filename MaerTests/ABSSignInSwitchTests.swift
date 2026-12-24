@@ -676,8 +676,10 @@ struct ABSSignInSwitchTests {
         #expect(auth.contains("sourcesChanged() Task { await Self.forgetFormerServer(keepsMarks: keepsMarks) } }"),
                 "the sign out does not forget the former server")
         #expect(auth.contains("func leaveFormerAccount(keepsMarks: Bool = false) async { await Self.forgetFormerServer(keepsMarks: keepsMarks, replaced: true) }"))
-        #expect(auth.contains("if another { await leaveFormerAccount(keepsMarks: !switched || leftAddress != nil) } if switched, !serverSwitched { await queue.forgetPending(onServer: formerAddress) queue.release(server: formerAddress) } if verdict != .same, leftAddress == nil { BookmarkQueue.shared.forgetLists(of: ItemNamespace.isAudiobookshelf) await DownloadManager.shared.forgetPlaces(of: ItemNamespace.isAudiobookshelf) } if !serverSwitched || leftAddress != nil { await queue.normalizeServers() } sourcesChanged() } catch {"),
+        #expect(auth.contains("if another { await leaveFormerAccount(keepsMarks: !switched || goesOn) } if switched, !serverSwitched { await queue.forgetPending(onServer: formerAddress) queue.release(server: formerAddress) } if verdict != .same, leftAddress == nil { await forgetWhatTheServerNamed() } if !serverSwitched || goesOn { await queue.normalizeServers() } sourcesChanged() } catch {"),
                 "the switch does not forget the former server before the sources change")
+        #expect(auth.contains("Task { [weak self] in await self?.forgetWhatTheServerNamed() await self?.leaveFormerAccount(keepsMarks: true)"),
+                "a sign-in put back keeps what the server named for the next person")
     }
 
     @Test("the same address, only another scheme: the sign-in adopts only after success, as with every address")

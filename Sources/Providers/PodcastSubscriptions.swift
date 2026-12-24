@@ -1327,6 +1327,21 @@ final class PodcastSubscriptions: ObservableObject {
         case failed
     }
 
+    /// A follow a server's mirror makes, tagged once the show is here.
+    struct MirrorMembership {
+        let origin: String
+        let stillRuns: () -> Bool
+    }
+
+    /// Whether the person follows this feed themselves: held here, and in
+    /// no mirrored group.
+    func isFollowedByHand(feedURL: String) -> Bool {
+        let normalized = PodcastIdentity.normalizeFeedURL(feedURL)
+        return shows.contains {
+            $0.origin == nil && PodcastIdentity.normalizeFeedURL($0.feedURL) == normalized
+        }
+    }
+
     /// Tag a mirrored feed's provenance.
     func setOrigin(_ origin: String?, forFeedURL feedURL: String) {
         guard let index = shows.firstIndex(where: { $0.feedURL == feedURL }) else { return }
@@ -2456,7 +2471,8 @@ final class PodcastSubscriptions: ObservableObject {
     /// and `turn` as in `follow`.
     func subscribeUnlessOnServer(urlString: String, notesCloud: Bool = true, adopting: Bool = false,
                                  isSingleUserAct: Bool = true,
-                                 statementT: Double? = nil, turn: Int? = nil) async -> LocalSubscription {
+                                 statementT: Double? = nil, turn: Int? = nil,
+                                 mirror: MirrorMembership? = nil) async -> LocalSubscription {
         let turn = turn ?? stockTurn
         let key = PodcastIdentity.feedKey(urlString)
         var noted = false
@@ -2485,6 +2501,7 @@ final class PodcastSubscriptions: ObservableObject {
         if case .keptApart(let title) = outcome { return .keptApart(title: title) }
         if case .notAsked = outcome, !mayLand(turn) { return .accountChanged }
         guard outcome.isHeld else { return .notSubscribed }
+        if let mirror { setOrigin(mirror.origin, forFeedURL: urlString) }
         guard noted else { return .subscribed }
         noteUnchecked(key, true)
         Logger.rss.notice("SUBSCRIBE here, Audiobookshelf unread, noted: \(key, privacy: .private(mask: .hash))")

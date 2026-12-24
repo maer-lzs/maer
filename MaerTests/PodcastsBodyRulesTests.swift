@@ -93,12 +93,12 @@ struct PodcastsBodyRulesTests {
             let feed = "https://mirror.example/one.xml"
             let show = OwnPodcastStore.show(feed)
             subs._testFeedFetcher = { _ in .show(show) }
-            let subscribed = await subs.subscribe(urlString: feed, notesCloud: false)
-            try #require(subscribed)
             #expect(subs.mirroredEpisodeGuids().isEmpty)
-            subs.setOrigin("pinchflat:mirror.example", forFeedURL: feed)
+            let answer = await subs.subscribeUnlessOnServer(urlString: feed, notesCloud: false, isSingleUserAct: false,
+                                                            mirror: .init(origin: "pinchflat:mirror.example") { true })
+            try #require(answer == .subscribed)
             #expect(subs.mirroredEpisodeGuids() == Set(show.episodes.map(\.guid)))
-            subs.setOrigin(nil, forFeedURL: feed)
+            subs.removeMirrored(feedURL: feed)
             #expect(subs.mirroredEpisodeGuids().isEmpty)
         }
     }

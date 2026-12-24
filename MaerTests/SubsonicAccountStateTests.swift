@@ -133,5 +133,17 @@ struct SubsonicAccountStateTests {
         #expect(provider.trackPlayCounts(forItemId: Self.album) == [7, 7], "the answer of the same account is lost")
         #expect(Set(provider.cachedAlbumItems.map(\.id)) == ["sub:album:own-album", Self.album], "the titles of the account went with a reload")
     }
+
+    @Test("the same account under another scheme or spelling keeps the titles met in this run; another user, port or folder of the address does not",
+          arguments: [("http://music.example/sub", "hoerer", true), ("https://Music.example:443/Sub/", " Hoerer", true),
+                      ("https://music.example/sub", "andere", false), ("https://music.example:8443/sub", "hoerer", false),
+                      ("https://music.example/other", "hoerer", false)])
+    func anotherSpellingIsTheSameAccount(address: String, user: String, isSame: Bool) throws {
+        let client = try #require(SubsonicClient(serverURL: "https://music.example/sub", username: "hoerer", password: "geheim-42"))
+        let provider = SubsonicProvider(client: client)
+        provider._seedForUITest([LibraryItem(id: Self.album, media: nil, addedAt: nil)])
+        provider.takeAccount(server: address, user: user)
+        #expect((provider.libraryItem(forId: Self.album) != nil) == isSame)
+    }
 }
 #endif

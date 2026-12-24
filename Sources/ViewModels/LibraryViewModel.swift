@@ -1591,7 +1591,10 @@ final class LibraryViewModel: ObservableObject {
     /// mark set here. Only a real answer asks this, so the set kept across
     /// starts moves with the server's answers alone, never with a rebuild
     /// from the cache, from known progress or without a source.
-    func noteServerAnswer(_ progress: [String: BookProgress]) {
+    /// `ownTitle` and `titleLeft` are handed in and not asked yet.
+    func noteServerAnswer(_ progress: [String: BookProgress],
+                          ownTitle: () -> String? = { AppSession.shared.playerCoordinator.ownTitle },
+                          titleLeft: () -> Void = {}) {
         HeldStands(defaults: AppStorageKeys.store).judgeOld(answer: progress)
         let finished = heldUnfinished?.adopt(before: answeredProgress, after: progress)
             ?? HeardElsewhere.newlyFinished(before: answeredProgress, after: progress)

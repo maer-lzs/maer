@@ -90,13 +90,14 @@ struct MaerSyncSignOutReadBackTests {
         #expect(readBack.access == .stands, "an item the keychain kept read back as gone")
     }
 
-    @Test("a sign-out asks the seam for the one item of the access, the token and the feed key once each, and for nothing else")
+    @Test("a sign-out asks the seam for the one item of the access, the token, the feed key and its mark once each, and for nothing else")
     func aSignOutDeletesEachKeyOnce() throws {
         signIn()
         defer { Self.sessionReadsTheAppAgain() }
         let asked = Asked()
         MaerSyncSignIn.signOut(delete: seam(keeping: nil, asked: asked))
-        #expect(asked.keys.sorted() == [KeychainKey.maerSyncAccess, KeychainKey.maerSyncToken, feedAccount].sorted(), "\(asked.keys)")
+        let mark = try #require(FeedKeyStore.markAccount(for: base))
+        #expect(asked.keys.sorted() == [KeychainKey.maerSyncAccess, KeychainKey.maerSyncToken, feedAccount, mark].sorted(), "\(asked.keys)")
         #expect(AppStorageKeys.maerSyncURLValue == base.absoluteString, "the address stays for the next sign-in")
         #expect(AppStorageKeys.maerSyncOwnerValue == owner, "the account stays for the next sign-in")
     }

@@ -23,9 +23,9 @@ import Security
 @MainActor
 enum MaerSyncSignIn {
     enum Outcome: Equatable {
-        /// The access the service granted, and the account name as it
-        /// goes into the settings.
-        case signedIn(MaerSyncAccess, account: String)
+        /// The access the service granted, the account name as it goes into
+        /// the settings, and the key of the private feeds.
+        case signedIn(MaerSyncAccess, account: String, feed: Data)
         case missing
         case badAddress
         case refused
@@ -221,7 +221,7 @@ enum MaerSyncSignIn {
             let token = try await transport.token(owner: account, proof: Secret(keys.proofBase64), device: device, at: base)
             FeedKeyStore.keep(keys.feed, for: base)
             Logger.library.notice("MAERSYNC signed in host=\(base.host ?? "-", privacy: .public)")
-            return .signedIn(MaerSyncAccess(baseURL: base, token: token), account: account)
+            return .signedIn(MaerSyncAccess(baseURL: base, token: token), account: account, feed: keys.feed)
         } catch {
             return Self.outcome(forSignInError: error, host: base.host, step: .signInToken)
         }
@@ -288,7 +288,7 @@ enum MaerSyncSignIn {
                 at: base)
             FeedKeyStore.keep(fresh.feed, for: base)
             Logger.library.notice("MAERSYNC password changed host=\(base.host ?? "-", privacy: .public) form=\(salt.form.rawValue, privacy: .public)")
-            return .signedIn(MaerSyncAccess(baseURL: base, token: token), account: account)
+            return .signedIn(MaerSyncAccess(baseURL: base, token: token), account: account, feed: fresh.feed)
         } catch {
             return Self.outcome(forSignInError: error, host: base.host, step: .change)
         }
@@ -433,9 +433,10 @@ enum MaerSyncSignIn {
     /// `keepAccess` and `keepToken` are the writes themselves, handed in so
     /// a witness can let either fail; the app passes nothing.
     @discardableResult
-    static func store(_ access: MaerSyncAccess, owner: String,
+    static func store(_ access: MaerSyncAccess, owner: String, feed: Data? = nil,
                       keepAccess: (MaerSyncStoredAccess?) -> Bool = { AppStorageKeys.setMaerSyncAccess($0) },
                       keepToken: (String) -> Bool = { AppStorageKeys.setMaerSyncToken($0) }) -> Bool {
+        if let feed { FeedKeyStore.keep(feed, for: access.baseURL) }
         // The one item first, in one write: what is read from here on.
         let before = MaerSyncStoredAccess.of(AppStorageKeys.maerSyncAccessRead)
         let itemKept = keepAccess(MaerSyncStoredAccess(url: access.baseURL.absoluteString, owner: owner, token: access.token))

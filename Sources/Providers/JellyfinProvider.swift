@@ -212,12 +212,15 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     /// page's one way to store an account, so another account than the
     /// stored one goes the way of any account switch, its password with
     /// it; then the token goes to the keychain and the user id is kept.
-    /// nil when it is kept, else the sentence.
+    /// nil when it is kept, else the sentence. `trade` is a seam for the
+    /// witness of an answer that comes after a cancel.
     static func finishQuickConnect(client: JellyfinClient, secret: Secret,
+                                   trade: (JellyfinClient, Secret) async throws -> (token: Secret, userId: String, userName: String)
+                                       = { try await $0.signIn(quickConnectSecret: $1) },
                                    keep: (_ userName: String) -> Void) async -> String? {
         let signed: (token: Secret, userId: String, userName: String)
         do {
-            signed = try await client.signIn(quickConnectSecret: secret)
+            signed = try await trade(client, secret)
         } catch {
             return ErrorSentence.of(error)
         }

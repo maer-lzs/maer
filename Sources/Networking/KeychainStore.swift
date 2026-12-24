@@ -335,6 +335,8 @@ nonisolated enum KeychainKey {
     /// The renewal token of an expiring `apiToken`; read and written only
     /// by its door (`TokenRenewal.Door`).
     static let apiRefreshToken = "apiRefreshToken"
+    /// The one item of the Audiobookshelf sign-in, not written yet.
+    static let apiAccess = "apiAccess"
     static let podcastIndexSecret = "podcastIndexSecret"
     static let gpodderPassword = "gpodderPassword"
     static let subsonicPassword = "subsonicPassword"
@@ -384,6 +386,8 @@ nonisolated struct MaerSyncStoredAccess: Codable, Equatable, Sendable {
     var url: String
     var owner: String
     var token: Secret
+    /// Which feed key belongs to this sign-in, not written yet.
+    var feedMark: String?
 
     init(url: String, owner: String, token: Secret) {
         self.url = url

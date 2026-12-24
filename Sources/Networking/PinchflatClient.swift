@@ -280,7 +280,7 @@ enum PinchflatSync {
         await subs.ensureLoaded()
         let mirrored = Set(subs.shows.filter { $0.origin == tag }.map(\.feedURL))
         let diff = PinchflatMirror.diff(serverFeeds: serverFeeds,
-                                        mirrored: mirrored, hidden: hiddenFeeds())
+                                        mirrored: mirrored, own: [], hidden: hiddenFeeds())
         // The feeds authenticate via Basic Auth (verified at the stand). A
         // feed of the group on the server's own host INHERITS the server
         // login before the fetch, the ones mirrored before too, so a changed

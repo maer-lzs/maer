@@ -20,12 +20,14 @@ nonisolated enum PinchflatMirror {
         /// Group members the server no longer lists. Unsubscribe (progress
         /// stays; the row simply leaves the group).
         var toUnsubscribe: [String] = []
+        /// Server channels the person follows by hand, not told apart yet.
+        var leftAlone: [String] = []
     }
 
     /// `serverFeeds`: xmlUrls from the OPML. `mirrored`: feed URLs currently
     /// carrying this server's origin. `hidden`: the user's opt-outs (persist
     /// across runs. A hidden channel is NEVER re-subscribed).
-    static func diff(serverFeeds: [String], mirrored: Set<String>,
+    static func diff(serverFeeds: [String], mirrored: Set<String>, own: Set<String>,
                      hidden: Set<String>) -> Diff {
         // By the feed's own name: a feed is stored under the address that
         // answered, so the server's `http` one names the `https` one here.

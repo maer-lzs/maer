@@ -223,7 +223,7 @@ struct MaerSyncBusyServiceTests {
                 == ErrorSentence.with(String(localized: "The service answered with an error."), code: 503))
 
         busy.letGo()
-        #expect(await signIn() == .signedIn(MaerSyncAccess(baseURL: base, token: "t-1"), account: "owner-a"))
+        #expect(await signIn().signsIn(MaerSyncAccess(baseURL: base, token: "t-1"), account: "owner-a"))
     }
 }
 #endif

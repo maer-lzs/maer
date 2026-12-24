@@ -18,10 +18,20 @@ struct PinchflatReadmitTests {
         let own = "https://pinchflat.home.example"
         let server = ["\(own)/a.xml", "\(own)/b.xml", "\(own)/c.xml", "https://elsewhere.example/d.xml"]
         let diff = PinchflatMirror.diff(serverFeeds: server, mirrored: ["\(own)/a.xml", "\(own)/b.xml", "\(own)/gone.xml"],
-                                        hidden: ["\(own)/b.xml"])
+                                        own: [], hidden: ["\(own)/b.xml"])
         let taking = PinchflatMirror.feedsTakingLogin(serverFeeds: server, diff: diff) { $0.hasPrefix(own + "/") }
         #expect(taking == ["\(own)/a.xml", "\(own)/b.xml", "\(own)/c.xml"],
                 "mirrored and new on the own host, not another host, not a feed that leaves the group")
+    }
+
+    @Test("a channel followed by hand is left alone: not subscribed, not removed and without the server's login")
+    func theOwnChannelIsLeftAlone() {
+        let own = "https://p/a.xml", asListed = "http://p/a.xml"
+        let diff = PinchflatMirror.diff(serverFeeds: [asListed, "https://p/b.xml"], mirrored: [], own: [own], hidden: [])
+        #expect(diff == PinchflatMirror.Diff(toSubscribe: ["https://p/b.xml"], leftAlone: [asListed]))
+        #expect(PinchflatMirror.feedsTakingLogin(serverFeeds: [asListed, "https://p/b.xml"], diff: diff) { _ in true } == ["https://p/b.xml"])
+        #expect(PinchflatMirror.diff(serverFeeds: ["https://p/b.xml"], mirrored: ["https://p/b.xml"], own: [own], hidden: [])
+            == PinchflatMirror.Diff(), "dropped by the server it is no channel that leaves the group")
     }
 
     @Test("a channel the server no longer carries is in no set after the mirror")
@@ -30,7 +40,7 @@ struct PinchflatReadmitTests {
         // unhidden: the diff neither subscribes nor unsubscribes X, so the
         // group ends with two members and X is not among them.
         let diff = PinchflatMirror.diff(serverFeeds: ["https://p/a.xml", "https://p/b.xml"],
-                                        mirrored: ["https://p/a.xml", "https://p/b.xml"], hidden: [])
+                                        mirrored: ["https://p/a.xml", "https://p/b.xml"], own: [], hidden: [])
         #expect(diff.toSubscribe.isEmpty && diff.toUnsubscribe.isEmpty)
         let members = Set(["https://p/a.xml", "https://p/b.xml"]).union(diff.toSubscribe).subtracting(diff.toUnsubscribe)
         #expect(members.count == 2, "the group's size says nothing about X")

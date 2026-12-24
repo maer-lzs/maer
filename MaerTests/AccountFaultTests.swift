@@ -172,6 +172,33 @@ struct AccountFaultTests {
         #expect(auth.errorMessage == ErrorSentence.notRemoved(status: errSecInteractionNotAllowed))
     }
 
+    @Test("a sign-in that ends signed out says so where the keychain keeps the access, instead of calling it signed out")
+    func aKeptAccessOfAFailedSignInIsSaid() async throws {
+        let stand = ABSSignInSwitchTests.Stand()
+        defer { stand.restore() }
+        try #require(KeychainStore.save("https://abs.a.example", forKey: KeychainKey.serverURL) && KeychainStore.save("t", forKey: KeychainKey.apiToken))
+        let server = try await ABSLoopback.start(login: .accept("token-of-b"), libraries: .accept)
+        defer { server.stop() }
+        var saves = 0
+        // The new address holds, the one before does not go back.
+        let auth = AuthViewModel(saveAddress: { address in
+            saves += 1
+            return saves == 1 && KeychainStore.save(address, forKey: KeychainKey.serverURL)
+        }, storeToken: { _ in .old })
+        auth.serverURLString = server.address
+        auth.username = "listener"
+        auth.password = "word-7"
+        let before = KeychainCalls.current
+        var calls = before
+        calls.delete = { query in
+            (query as NSDictionary)[kSecAttrAccount as String] as? String == KeychainKey.apiToken
+                ? errSecInteractionNotAllowed : before.delete(query)
+        }
+        await KeychainCalls.$own.withValue(calls) { await auth.connect() }
+        try #require(saves == 2 && !auth.isLoggedIn, "the precondition: the sign-in ends signed out \(server.diagnosis)")
+        #expect(auth.errorMessage == ErrorSentence.notRemoved(status: errSecInteractionNotAllowed), "\(auth.errorMessage ?? "-")")
+    }
+
     @Test("a form stores no other account while the keychain keeps the access of the one before, and says it",
           arguments: ["gpodder", "Jellyfin", "Subsonic"])
     func aKeptAccessKeepsItsAccount(source: String) throws {
@@ -415,7 +442,7 @@ struct AccountFaultTests {
     func theMirrorKnowsTheLiftedAddress() {
         let diff = PinchflatMirror.diff(serverFeeds: ["http://tube.example/a.xml", "http://tube.example/b.xml", "http://tube.example/c.xml"],
                                         mirrored: ["https://tube.example/a.xml", "https://tube.example/gone.xml"],
-                                        hidden: ["https://tube.example/b.xml"])
+                                        own: [], hidden: ["https://tube.example/b.xml"])
         #expect(diff == PinchflatMirror.Diff(toSubscribe: ["http://tube.example/c.xml"],
                                              toUnsubscribe: ["https://tube.example/gone.xml"]))
     }

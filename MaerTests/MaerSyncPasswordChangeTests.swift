@@ -33,7 +33,7 @@ struct MaerSyncPasswordChangeTests {
         let transport = MaerSyncCarrierTests.FakeTransport()
         transport.saltForm = .secret
         let outcome = await change(transport)
-        #expect(outcome == .signedIn(MaerSyncAccess(baseURL: base, token: "a-token"), account: "owner-a"))
+        #expect(outcome.signsIn(MaerSyncAccess(baseURL: base, token: "a-token"), account: "owner-a"), "\(outcome)")
         try #require(transport.passwordChanges.count == 1)
         let sent = transport.passwordChanges[0]
         #expect(sent.current == .secret("das alte passwort"), "the move is the one time the old password travels")
@@ -41,16 +41,17 @@ struct MaerSyncPasswordChangeTests {
         #expect(sent.new == MaerSyncNewPassword(proof: Secret(fresh.proofBase64), salt: pickedSalt, rounds: 600_000))
         #expect(transport.tokenRequests == 0, "no sign-in way at all")
         // Invariant 3: feed comes from the NEW password only.
-        #expect(FeedKeyStore.held(for: base) == fresh.feed)
+        #expect(outcome.feedKey == fresh.feed)
         let old = try SignInDerivation.derive(password: "das alte passwort", salt: serviceSalt, rounds: 600_000)
-        #expect(FeedKeyStore.held(for: base) != old.feed, "never from the password that reached the service")
+        #expect(outcome.feedKey != old.feed, "never from the password that reached the service")
+        #expect(FeedKeyStore.held(for: base) == nil, "kept before the access is")
     }
 
     @Test("change (form proof): the current password too travels only as proof")
     func anOrdinaryChangeSendsOnlyProofs() async throws {
         let transport = MaerSyncCarrierTests.FakeTransport()
         let outcome = await change(transport)
-        #expect(outcome == .signedIn(MaerSyncAccess(baseURL: base, token: "a-token"), account: "owner-a"))
+        #expect(outcome.signsIn(MaerSyncAccess(baseURL: base, token: "a-token"), account: "owner-a"), "\(outcome)")
         let current = try SignInDerivation.derive(password: "das alte passwort", salt: serviceSalt, rounds: 600_000)
         #expect(transport.passwordChanges.first?.current == .proof(Secret(current.proofBase64)))
     }
@@ -68,17 +69,18 @@ struct MaerSyncPasswordChangeTests {
         #expect(FeedKeyStore.held(for: base) == nil)
     }
 
-    @Test("sign-in: feed from the password that travelled only as proof stays on this device")
-    func theSignInKeepsFeed() async throws {
+    @Test("sign-in: the answer brings feed from the password that travelled only as proof, and keeps nothing itself")
+    func theSignInBringsFeed() async throws {
         let transport = MaerSyncCarrierTests.FakeTransport()
-        _ = await MaerSyncSignIn.perform(address: address, owner: "owner-a", password: "ein langes passwort",
-                                         device: "dev-a", transport: transport)
+        let outcome = await MaerSyncSignIn.perform(address: address, owner: "owner-a", password: "ein langes passwort",
+                                                   device: "dev-a", transport: transport)
         let keys = try SignInDerivation.derive(password: "ein langes passwort", salt: serviceSalt, rounds: 600_000)
-        #expect(FeedKeyStore.held(for: base) == keys.feed)
+        #expect(outcome.feedKey == keys.feed)
+        #expect(FeedKeyStore.held(for: base) == nil, "kept before the access is")
         transport.refuseToken = true
-        KeychainStore.delete(forKey: try #require(FeedKeyStore.account(for: base)))
-        _ = await MaerSyncSignIn.perform(address: address, owner: "owner-a", password: "ein langes passwort",
-                                         device: "dev-a", transport: transport)
+        let refused = await MaerSyncSignIn.perform(address: address, owner: "owner-a", password: "ein langes passwort",
+                                                   device: "dev-a", transport: transport)
+        #expect(refused.feedKey == nil, "a refused sign-in brings one")
         #expect(FeedKeyStore.held(for: base) == nil, "a refused sign-in keeps nothing")
     }
 

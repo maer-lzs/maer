@@ -106,7 +106,7 @@ struct FeedSignInHostTests {
         let own = "https://pinchflat.example.org/sources/1/feed.xml"
         let foreign = "https://other.example.org/feed.xml"
         let feeds = [own, foreign]
-        let diff = PinchflatMirror.diff(serverFeeds: feeds, mirrored: [], hidden: [])
+        let diff = PinchflatMirror.diff(serverFeeds: feeds, mirrored: [], own: [], hidden: [])
         let taking = PinchflatMirror.feedsTakingLogin(serverFeeds: feeds, diff: diff) { feed in
             URL(string: feed).map { SignInReach.mayCarry(own: server, target: $0) } ?? false
         }

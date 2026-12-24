@@ -1,0 +1,133 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+#if canImport(Testing)
+import Foundation
+import Testing
+@testable import Maer
+
+/// A mark "heard" takes the older place of an episode of Audiobookshelf out
+/// of the queue. When the server refuses the mark for good, that place is
+/// not lost with it.
+@MainActor
+@Suite(.serialized, .ownStores)
+struct MarkAndPlaceTests {
+    private struct Write: Equatable { let place: Double?; let finished: Bool? }
+
+    /// One episode of 600 seconds, its provider and the queue of the places.
+    @MainActor
+    private struct Device {
+        let server: PodcastServerStandIn
+        let provider: ABSPodcastProvider
+        let queue: SyncQueue
+        let item: LibraryItem
+        static let episode = PodcastServerStandIn.episode(1, of: "one")
+
+        init(_ server: PodcastServerStandIn) async throws {
+            self.server = server
+            let queue = SyncQueue(storage: RewindStartTests.Waiting(), defaults: AppStorageKeys.store)
+            self.queue = queue
+            provider = Self.provider(server, queue)
+            await provider.refresh()
+            item = try #require(provider.libraryItem(forEpisodeId: Self.episode), "the precondition: the episode was read")
+        }
+
+        static func provider(_ server: PodcastServerStandIn, _ queue: SyncQueue) -> ABSPodcastProvider {
+            let provider = server.provider()
+            provider.standQueue = { queue }
+            return provider
+        }
+
+        var writes: [Write] {
+            server.bodies("PATCH", "/api/me/progress/one/ep1").map {
+                Write(place: $0["currentTime"] as? Double, finished: $0["isFinished"] as? Bool)
+            }
+        }
+        var marks: [String: Bool] { AppStorageKeys.dictionary(AppStorageKeys.absPendingPlayedWrites) as? [String: Bool] ?? [:] }
+
+        func offline(_ isOffline: Bool) {
+            server.change { $0.failing = isOffline ? [.write] : []; $0.refusal = 500 }
+        }
+        func sendPlaces(through provider: ABSPodcastProvider) async {
+            await queue.flush(targetFor: { _ in ProgressTarget(key: "abs", client: provider) })
+        }
+    }
+
+    /// When the server refuses the mark for good.
+    nonisolated enum Refused: CaseIterable, Sendable { case atOnce, afterItWaited }
+
+    @Test("a mark the server refuses for good gives the place back that waited before it, and that place goes out",
+          .timeLimit(.minutes(1)), arguments: Refused.allCases)
+    func aRefusedMarkGivesThePlaceBack(_ refused: Refused) async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["one"])
+        defer { server.stop() }
+        let device = try await Device(server)
+        await device.queue.enqueue(itemId: Device.episode, currentTime: 300, duration: 600, isFinished: false,
+                                   atMs: RestoreAsksFirstTests.ago(5))
+        func refuse() { server.change { $0.failing = [.write]; $0.refusal = 400 } }
+        if refused == .atOnce { refuse() } else { device.offline(true) }
+        await device.provider.setPlayed(device.item, true)
+        if refused == .afterItWaited {
+            try #require(device.marks == [Device.episode: true], "the precondition: the mark waits")
+            #expect(!device.queue.hasPendingUpdate(itemId: Device.episode), "the place would reach the server before the mark and look later")
+            refuse()
+            await device.provider.refresh()
+        }
+        #expect(device.marks.isEmpty, "a refusal for good leaves the mark waiting")
+
+        device.offline(false)
+        await device.sendPlaces(through: device.provider)
+        #expect(device.writes.last == Write(place: 300, finished: false), "the place is lost with the refused mark: \(device.writes)")
+        #expect(!device.queue.hasPendingUpdate(itemId: Device.episode))
+    }
+
+    @Test("a place that reached the server while the mark waited is the later word: a mark refused after it brings no older place back",
+          .timeLimit(.minutes(1)))
+    func aLandedPlaceIsTheLaterWord() async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["one"])
+        defer { server.stop() }
+        let device = try await Device(server)
+        await device.queue.enqueue(itemId: Device.episode, currentTime: 300, duration: 600, isFinished: false,
+                                   atMs: RestoreAsksFirstTests.ago(5))
+        device.offline(true)
+        await device.provider.setPlayed(device.item, true)
+        try #require(!device.queue.hasPendingUpdate(itemId: Device.episode), "the precondition: the mark took the place out")
+        // Played again with the network back: the player writes at once.
+        device.offline(false)
+        try await device.provider.updateProgress(itemId: Device.episode, currentTime: 40, duration: 600, isFinished: false)
+        try #require(device.marks == [Device.episode: true], "the precondition: the mark still waits")
+        server.change { $0.failing = [.write]; $0.refusal = 400 }
+        await device.provider.refresh()
+        #expect(!device.queue.hasPendingUpdate(itemId: Device.episode), "the older place waits to go over the newer one")
+        device.offline(false)
+        let before = device.writes.count
+        await device.sendPlaces(through: device.provider)
+        #expect(device.writes.count == before && device.marks.isEmpty, "\(device.writes)")
+    }
+
+    @Test("the place a mark took out does not come back over one heard later, nor once the mark landed",
+          .timeLimit(.minutes(1)), arguments: [true, false])
+    func nothingOldComesBack(lands: Bool) async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["one"])
+        defer { server.stop() }
+        let device = try await Device(server)
+        await device.queue.enqueue(itemId: Device.episode, currentTime: 300, duration: 600, isFinished: false,
+                                   atMs: RestoreAsksFirstTests.ago(5))
+        device.offline(true)
+        await device.provider.setPlayed(device.item, true)
+        if lands {
+            device.offline(false)
+            await device.provider.refresh()
+        } else {
+            await device.queue.enqueue(itemId: Device.episode, currentTime: 420, duration: 600, isFinished: false)
+        }
+        server.change { $0.failing = [.write]; $0.refusal = 400 }
+        // Landed, the next mark is refused; else the one that waits is.
+        if lands { await device.provider.setPlayed(device.item, false) } else { await device.provider.refresh() }
+        #expect(device.queue.pendingUpdate(itemId: Device.episode)?.currentTime == (lands ? nil : 420))
+        #expect(device.marks.isEmpty)
+    }
+}
+#endif

@@ -71,7 +71,7 @@ extension SourceFences {
                  "another address forgets the access of the former one before it is stored"),
             Wire("Sources/Views/SubsonicSourceView.swift", "SubsonicProvider.forgetKeyChoiceOnDrop(to: address) SubsonicProvider.forgetAccessOnSwitch(to: address, user: newUser) if !trimmedURL.isEmpty { AppStorageKeys.subsonicServerURLValue = trimmedURL }",
                  "another address forgets the access of the former one before it is stored"),
-            Wire("Sources/ViewModels/AuthViewModel.swift", "if another { await leaveFormerAccount(keepsMarks: !switched || leftAddress != nil) }",
+            Wire("Sources/ViewModels/AuthViewModel.swift", "if another { await leaveFormerAccount(keepsMarks: !switched || goesOn) }",
                  "only another person's sign-in forgets the former account"),
             Wire("Sources/Views/PodcastSourceView.swift", "if !AppStorageKeys.setPodcastIndexSecret(newValue)",
                  "a secret that was not stored is said"),

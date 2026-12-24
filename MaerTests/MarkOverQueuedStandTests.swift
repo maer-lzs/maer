@@ -182,5 +182,31 @@ struct MarkOverQueuedStandTests {
         await mark.value
         #expect(device.queued == [Self.episode: true], "the mark of the next one is gone")
     }
+
+    /// `newer`: the note holds another word about the episode than the one
+    /// that landed.
+    @Test("marks out of the queue that landed while their person left do not go out again once they are back; what was not sent, or says something else, does",
+          .timeLimit(.minutes(1)), arguments: [Next.another, .signedOut], [false, true])
+    func aLandedMarkGoesOutOnce(_ next: Next, newer: Bool) async throws {
+        let server = try await LoopbackServer.start(Self.answers(.json("{}")))
+        defer { server.stop() }
+        let device = Device(at: server)
+        let both = [Self.episode: true, "abspod:show:second": true]
+        AppStorageKeys.set(both, for: AppStorageKeys.absPendingPlayedWrites)
+        let pass = Task { await device.provider.flushPendingPlayedWrites() }
+        try #require(await eventually("the first mark is on its way") { device.sent(as: "anna") == 1 })
+        let first = try #require(server.requests.first { $0.method == "PATCH" }).path.hasSuffix("left") ? Self.episode : "abspod:show:second"
+        if newer { AppStorageKeys.set(both.merging([first: false]) { $1 }, for: AppStorageKeys.absPendingPlayedWrites) }
+        device.noteAnna(answered: next == .another)
+        if next == .another { device.signIn("ben") } else { device.client.clearToken() }
+        device.provider.forgetServerSets()
+        await pass.value
+        #expect(device.sent(as: "anna") == 1, "a mark went out after its person left")
+
+        device.signIn("anna")
+        await device.provider.flushPendingPlayedWrites()
+        #expect(device.sent(as: "anna") == (newer ? 3 : 2), "the mark that landed goes out again, or one that waits does not")
+        #expect(device.queued.isEmpty)
+    }
 }
 #endif

@@ -1119,19 +1119,19 @@ struct CatalogGenreAxisTests {
         let diff = PinchflatMirror.diff(
             serverFeeds: server,
             mirrored: ["https://s/b.xml", "https://s/d.xml"],
-            hidden: ["https://s/c.xml"])
+            own: [], hidden: ["https://s/c.xml"])
         #expect(diff.toSubscribe == ["https://s/a.xml"])
         #expect(diff.toUnsubscribe == ["https://s/d.xml"])
         // A hidden channel is NEVER re-subscribed. Even if the
         // server keeps listing it (the opt-out exception of the tightening).
         let again = PinchflatMirror.diff(serverFeeds: server,
                                          mirrored: ["https://s/a.xml", "https://s/b.xml"],
-                                         hidden: ["https://s/c.xml"])
+                                         own: [], hidden: ["https://s/c.xml"])
         #expect(again.toSubscribe.isEmpty)
         #expect(again.toUnsubscribe.isEmpty)
         // Empty server ⇒ everything orphaned (progress stays, rule as for
         // unsubscribing). But ONLY the group, hidden untouched.
-        let empty = PinchflatMirror.diff(serverFeeds: [], mirrored: ["https://s/a.xml"], hidden: [])
+        let empty = PinchflatMirror.diff(serverFeeds: [], mirrored: ["https://s/a.xml"], own: [], hidden: [])
         #expect(empty.toUnsubscribe == ["https://s/a.xml"])
     }
 

@@ -8,6 +8,22 @@ import Testing
 import Foundation
 @testable import Maer
 
+extension MaerSyncSignIn.Outcome {
+    /// Whether the service took the sign-in, with this access for this
+    /// account; which feed key came with it is `feedKey`.
+    @MainActor
+    func signsIn(_ access: MaerSyncAccess, account: String) -> Bool {
+        guard case .signedIn(let granted, let name, _) = self else { return false }
+        return granted == access && name == account
+    }
+
+    /// The feed key the answer brought along; nil without a sign-in.
+    @MainActor
+    var feedKey: Data? {
+        if case .signedIn(_, _, let feed) = self { feed } else { nil }
+    }
+}
+
 /// The Mär sync service as carrier, over a fake transport that keeps the
 /// service's gates: a write names the version it read or is stale, an
 /// empty state never replaces a full one, a pot that shrank below half is
@@ -161,11 +177,21 @@ struct MaerSyncCarrierTests {
                 .sorted { $0.scope < $1.scope }
         }
 
+        /// Runs once before the token of a sign-in or of a new password is
+        /// handed back: the person goes on while the answer is on its way.
+        var beforeTheToken: (() async -> Void)?
+        private func runBeforeTheToken() async {
+            let run = beforeTheToken
+            beforeTheToken = nil
+            await run?()
+        }
+
         func token(owner: String, proof: Secret, device: String, at baseURL: URL) async throws -> Secret {
             try gate()
             tokenRequests += 1
             lastTokenDevice = device
             lastProof = proof
+            await runBeforeTheToken()
             if refuseToken { throw MaerSyncFailure.unauthorized }
             if blockToken { throw MaerSyncFailure.status(403) }
             if let wait = tooManyAttempts { throw MaerSyncFailure.tooManyAttempts(retryAfter: wait) }
@@ -190,6 +216,7 @@ struct MaerSyncCarrierTests {
                             new: MaerSyncNewPassword, at baseURL: URL) async throws -> Secret {
             try gate()
             passwordChanges.append((current, new))
+            await runBeforeTheToken()
             return "a-token"
         }
 
@@ -1110,7 +1137,7 @@ struct MaerSyncCarrierTests {
         transport.offline = false
 
         let outcome = await MaerSyncSignIn.perform(address: " https://sync.example.test/ ", owner: " owner-a ", password: "s", device: "dev-a", transport: transport)
-        #expect(outcome == .signedIn(MaerSyncAccess(baseURL: URL(string: "https://sync.example.test")!, token: "a-token"), account: "owner-a"))
+        #expect(outcome.signsIn(MaerSyncAccess(baseURL: URL(string: "https://sync.example.test")!, token: "a-token"), account: "owner-a"), "\(outcome)")
         // Two requests reached the service (the refused one and this
         // one); the offline attempt never did.
         #expect(transport.tokenRequests == 2)

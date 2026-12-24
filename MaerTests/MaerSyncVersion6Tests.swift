@@ -71,7 +71,7 @@ struct MaerSyncVersion6Tests {
     func signInSendsOnlyTheProof() async throws {
         let transport = MaerSyncCarrierTests.FakeTransport()
         let outcome = await signIn(transport)
-        #expect(outcome == .signedIn(MaerSyncAccess(baseURL: URL(string: "https://v6.example.test")!, token: "a-token"), account: "owner-a"))
+        #expect(outcome.signsIn(MaerSyncAccess(baseURL: URL(string: "https://v6.example.test")!, token: "a-token"), account: "owner-a"), "\(outcome)")
         let expected = try SignInDerivation.derive(password: "ein langes passwort", salt: Data(repeating: 1, count: 16),
                                                    rounds: 600_000).proofBase64
         #expect(transport.lastProof == Secret(expected), "the token way carried the proof of this password and this salt")

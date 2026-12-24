@@ -309,6 +309,8 @@ extension SourceFences {
             "guard let item else { return false }",
             "if raise {",
             "guard await queue.enqueue(",
+            // Another device's place won while the write was on its way.
+            "if lostMeanwhile {",
             "if let ms = try? await provider.serverMoment(itemId: item.id) {",
             "guard !isOfAnotherAccount else { break }",
             "if syncStatus != .synced {",

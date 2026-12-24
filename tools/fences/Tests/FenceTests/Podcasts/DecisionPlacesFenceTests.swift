@@ -198,7 +198,7 @@ extension SourceFences {
             ]),
             // a sign-in is stored through its one door
             OneDecision("MaerSyncSignIn.store(", in: "Sources/Networking/MaerSyncSignIn.swift", askedIn: [
-                "Sources/Views/MaerSyncSettingsView.swift": ["MaerSyncSignIn.store(access, owner: account)"],
+                "Sources/Views/MaerSyncSettingsView.swift": ["MaerSyncSignIn.store(access, owner: account, feed: feed)"],
             ]),
             // all unheard is the rule's answer
             OneDecision("PodcastFolderPlay.allUnheard(", in: "Sources/Models/PodcastFolderSettings.swift", askedIn: [
@@ -547,7 +547,7 @@ extension SourceFences {
                   after: "private var newPasswordSection: some View {", first: "CredentialField.secret(\"Password in force\"",
                   then: "CredentialField.secret(\"New password\""),
             Order(name: "a sign-in is stored before the page reads the session", path: "Sources/Views/MaerSyncSettingsView.swift",
-                  after: "case .signedIn(let access, let account):", first: "MaerSyncSignIn.store(", then: "refreshFromSession()"),
+                  after: "case .signedIn(let access, let account, let feed):", first: "MaerSyncSignIn.store(", then: "refreshFromSession()"),
         ]
 
         static func finding(_ order: Order, in text: String) -> String? {

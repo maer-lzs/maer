@@ -25,7 +25,13 @@ nonisolated enum FeedKeyStore {
         return "maerSyncFeed:\(host)\(port)"
     }
 
-    static func keep(_ feed: Data, for baseURL: URL) {
+    /// Where the mark of the sign-in will lie that brought the key.
+    static func markAccount(for baseURL: URL) -> String? {
+        account(for: baseURL).map { "mark." + $0 }
+    }
+
+    /// `mark` is not kept yet.
+    static func keep(_ feed: Data, for baseURL: URL, mark: String? = nil) {
         guard let account = account(for: baseURL), feed.count == 32 else { return }
         let saved = KeychainStore.save(feed.base64EncodedString(), forKey: account,
                                        accessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly)

@@ -112,11 +112,11 @@ struct ServiceKeyTrustTests {
 
         transport.refuseToken = false
         let outcome = await signIn(transport, at: host)
-        #expect(outcome == .signedIn(MaerSyncAccess(baseURL: host, token: "a-token"), account: "owner-a"))
+        #expect(outcome.signsIn(MaerSyncAccess(baseURL: host, token: "a-token"), account: "owner-a"), "\(outcome)")
         #expect(ServiceKeyPin.read(for: host).held == transport.serviceFingerprint)
 
         // The ordinary case: the same key, nothing said, nothing rewritten.
-        #expect(await signIn(transport, at: host) == .signedIn(MaerSyncAccess(baseURL: host, token: "a-token"), account: "owner-a"))
+        #expect(await signIn(transport, at: host).signsIn(MaerSyncAccess(baseURL: host, token: "a-token"), account: "owner-a"))
         #expect(ServiceKeyPin.read(for: host).held == transport.serviceFingerprint)
     }
 
@@ -142,7 +142,7 @@ struct ServiceKeyTrustTests {
         // which is no change at all, because the label decides nothing.
         transport.serviceKeyBytes = Data(repeating: 7, count: 32)
         transport.serviceLabel = "ZZZZ-YYYY"
-        #expect(await signIn(transport, at: host) == .signedIn(MaerSyncAccess(baseURL: host, token: "a-token"), account: "owner-a"))
+        #expect(await signIn(transport, at: host).signsIn(MaerSyncAccess(baseURL: host, token: "a-token"), account: "owner-a"))
         #expect(ServiceKeyPin.read(for: host).held == "9ER6-Z3JE-79VH-BMG1-TNSX-1AJ2")
     }
 
@@ -156,7 +156,7 @@ struct ServiceKeyTrustTests {
 
         // Accepting the offered key signs in and holds it.
         #expect(await signIn(transport, at: host, accepting: second)
-                == .signedIn(MaerSyncAccess(baseURL: host, token: "a-token"), account: "owner-a"))
+                .signsIn(MaerSyncAccess(baseURL: host, token: "a-token"), account: "owner-a"))
         #expect(ServiceKeyPin.read(for: host).held == second)
         #expect(transport.tokenRequests == 2)
 

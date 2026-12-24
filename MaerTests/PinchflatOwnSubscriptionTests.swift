@@ -1,0 +1,190 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+#if canImport(Testing)
+import Foundation
+import Testing
+@testable import Maer
+
+/// A pass of the Pinchflat mirror moves its own group and nothing else: a
+/// channel the person follows by hand stays theirs, with its sign-in, and a
+/// pass whose server was disconnected ends.
+@MainActor
+@Suite(.serialized, .ownStores)
+struct PinchflatOwnSubscriptionTests {
+    private static let own = "https://tube.example/sources/1/feed.xml"
+    private static let new = "https://tube.example/sources/2/feed.xml"
+    private static let other = "https://tube.example/sources/3/feed.xml"
+    private static let tag = PinchflatMirror.originTag(host: "127.0.0.1")
+
+    /// The channel list as the server gives it.
+    nonisolated private static func list(_ feeds: [String]) -> LoopbackServer.Reply {
+        let outlines = feeds.map { #"<outline type="rss" text="Channel" xmlUrl="\#($0)"/>"# }.joined()
+        return .answer(.file(Data(#"<?xml version="1.0"?><opml version="2.0"><body>\#(outlines)</body></opml>"#.utf8), type: "text/xml"))
+    }
+
+    /// Fetches of feeds that wait until the case opens them.
+    @MainActor private final class HeldFeeds {
+        private(set) var asked: [String] = []
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        private var isOpen = false
+        func fetch(_ url: URL) async -> FeedFetchOutcome {
+            asked.append(url.absoluteString)
+            if !isOpen { await withCheckedContinuation { waiting.append($0) } }
+            return .show(OwnPodcastStore.show(url.absoluteString))
+        }
+        func open() {
+            isOpen = true
+            waiting.forEach { $0.resume() }
+            waiting = []
+        }
+    }
+
+    /// Holds the answer of a server until the case opens it.
+    nonisolated private final class Gate: Sendable {
+        private let closed = DispatchSemaphore(value: 0)
+        func open() { closed.signal() }
+        /// A case that fails before it opens ends all the same.
+        func pass() {
+            _ = closed.wait(timeout: .now() + 30)
+            closed.signal()
+        }
+    }
+
+    /// A store of the case's own, connected to `server`; every feed answers.
+    private static func with(_ server: LoopbackServer, user: String? = nil, password: String? = nil,
+                             _ body: (PodcastSubscriptions) async throws -> Void) async throws {
+        defer { server.stop() }
+        try await OwnPodcastStore.run { subs in
+            AppStorageKeys.set(true, for: AppStorageKeys.pinchflatEnabled)
+            try #require(PinchflatClient.setServer(url: server.url(), routeToken: nil, user: user, password: password))
+            subs._testFeedFetcher = { .show(OwnPodcastStore.show($0.absoluteString)) }
+            try await body(subs)
+        }
+    }
+
+    private static func followByHand(_ feed: String, in subs: PodcastSubscriptions) async throws {
+        try #require(await subs.subscribeUnlessOnServer(urlString: feed, notesCloud: false) == .subscribed)
+        try #require(subs.shows.contains { $0.origin == nil && $0.feedURL == feed }, "the precondition: it is followed by hand")
+    }
+
+    private static func group(_ subs: PodcastSubscriptions) -> [String] {
+        subs.shows.filter { $0.origin == tag }.map(\.feedURL)
+    }
+
+    @Test("a channel followed by hand stays the person's, under either spelling of its address, also when the server drops it; a new one comes and goes with the server",
+          arguments: [own, own.replacingOccurrences(of: "https://", with: "http://")])
+    func theOwnChannelStays(asTheServerSpellsIt: String) async throws {
+        let server = try await LoopbackServer.start { _ in Self.list([asTheServerSpellsIt, Self.new]) }
+        try await Self.with(server) { subs in
+            try await Self.followByHand(Self.own, in: subs)
+            #expect(try await PinchflatSync.mirror() == 1, "the group counts the channel followed by hand")
+            #expect(Self.group(subs) == [Self.new], "\(Self.group(subs))")
+            #expect(subs.shows.contains { $0.feedURL == Self.own && $0.origin == nil }, "the mirror took the channel over")
+            server.reply { _ in Self.list([Self.other]) }
+            #expect(try await PinchflatSync.mirror() == 1)
+            #expect(Self.group(subs) == [Self.other], "\(Self.group(subs))")
+            #expect(subs.shows.contains { $0.feedURL == Self.own }, "the server's list took a subscription of the person")
+        }
+    }
+
+    @Test("the group moves with its server to a new address and goes on leaving when the server drops a channel; one followed by hand stays")
+    func theGroupMovesWithTheServer() async throws {
+        let server = try await LoopbackServer.start { _ in Self.list([Self.own, Self.new, Self.other]) }
+        try await Self.with(server) { subs in
+            try await Self.followByHand(Self.own, in: subs)
+            try #require(try await PinchflatSync.mirror() == 2, "the precondition: the group stands under the first address")
+            PinchflatClient.disconnect()
+            try #require(PinchflatClient.setServer(url: server.url(host: "localhost"), routeToken: nil, user: nil, password: nil))
+            let moved = PinchflatMirror.originTag(host: "localhost")
+            #expect(try await PinchflatSync.mirror() == 2, "the channels stay with the address before")
+            #expect(Set(subs.shows.filter { $0.origin == moved }.map(\.feedURL)) == [Self.new, Self.other])
+            server.reply { _ in Self.list([Self.other]) }
+            #expect(try await PinchflatSync.mirror() == 1)
+            #expect(Set(subs.shows.map(\.feedURL)) == [Self.own, Self.other], "\(subs.shows.map(\.feedURL))")
+            #expect(subs.isFollowedByHand(feedURL: Self.own), "the move took the person's channel along")
+        }
+    }
+
+    @Test("a channel the person follows while the pass still fetches it is theirs")
+    func aTapDuringThePassWins() async throws {
+        let server = try await LoopbackServer.start { _ in Self.list([Self.own]) }
+        try await Self.with(server) { subs in
+            let feeds = HeldFeeds()
+            defer { feeds.open() }
+            subs._testFeedFetcher = { await feeds.fetch($0) }
+            let pass = Task { try await PinchflatSync.mirror() }
+            await eventually("the pass fetches the channel") { feeds.asked.count == 1 }
+            subs._testFeedFetcher = { .show(OwnPodcastStore.show($0.absoluteString)) }
+            try await Self.followByHand(Self.own, in: subs)
+            feeds.open()
+            #expect(try await pass.value == 0)
+            #expect(Self.group(subs).isEmpty, "the pass took the channel over")
+        }
+    }
+
+    @Test("the sign-in the person gave a feed of the server stays; a new channel takes the server's")
+    func theOwnSignInStays() async throws {
+        let server = try await LoopbackServer.start { _ in .answer(.status(404)) }
+        let own = server.url("/sources/1/feed.xml").absoluteString, new = server.url("/sources/2/feed.xml").absoluteString
+        server.reply { _ in Self.list([own, new]) }
+        try await Self.with(server, user: "anna", password: "pf-value-1") { subs in
+            try #require(PodcastFeedAuth.set(feedKey: PodcastIdentity.feedKey(own), user: "bert", password: "pf-value-2"))
+            try await Self.followByHand(own, in: subs)
+            try await PinchflatSync.mirror()
+            #expect(PodcastFeedAuth.access(feedKey: PodcastIdentity.feedKey(own)) == .present(user: "bert", password: "pf-value-2"),
+                    "the server's login went over the person's")
+            #expect(PodcastFeedAuth.access(feedKey: PodcastIdentity.feedKey(new)) == .present(user: "anna", password: "pf-value-1"))
+        }
+    }
+
+    @Test("hiding a channel again takes no subscription the person has by hand")
+    func aHideLeavesTheOwnChannel() async throws {
+        let server = try await LoopbackServer.start { _ in Self.list([Self.new]) }
+        try await Self.with(server) { subs in
+            try await Self.followByHand(Self.own, in: subs)
+            PinchflatSync.hide(feedURL: Self.own, title: "Channel")
+            #expect(subs.shows.map(\.feedURL) == [Self.own], "the hide took a subscription of the person")
+            #expect(PinchflatSync.hiddenFeeds() == [Self.own])
+            #expect(subs.isFollowedByHand(feedURL: Self.own), "the page would send the channel back to the hidden list")
+        }
+    }
+
+    @Test("while the subscriptions here are not read, the pass follows nothing: one of the person's may be among them")
+    func unreadSubscriptionsAreNotNone() async throws {
+        let server = try await LoopbackServer.start { _ in Self.list([Self.new]) }
+        try await Self.with(server) { subs in
+            subs._testRowsUnread()
+            #expect(try await PinchflatSync.mirror() == 0)
+            #expect(subs.shows.isEmpty, "a channel came in beside rows nobody read")
+        }
+    }
+
+    nonisolated enum Moment: CaseIterable, Sendable { case list, feed }
+
+    @Test("a pass whose server is disconnected while it waits follows nothing more and ends as a cancel", arguments: Moment.allCases)
+    func aDisconnectEndsThePass(whileAsking moment: Moment) async throws {
+        let gate = Gate()
+        if moment == .feed { gate.open() }
+        let server = try await LoopbackServer.start { _ in
+            gate.pass()
+            return Self.list([Self.new, Self.other])
+        }
+        try await Self.with(server) { subs in
+            let feeds = HeldFeeds()
+            defer { gate.open(); feeds.open() }
+            subs._testFeedFetcher = { await feeds.fetch($0) }
+            let pass = Task { try await PinchflatSync.mirror() }
+            await eventually("the pass waits") { moment == .list ? !server.requests.isEmpty : !feeds.asked.isEmpty }
+            PinchflatClient.disconnect()
+            gate.open()
+            feeds.open()
+            await #expect(throws: CancellationError.self) { _ = try await pass.value }
+            #expect(subs.shows.isEmpty, "channels of a server that is gone came in: \(subs.shows.map(\.feedURL))")
+            #expect(feeds.asked.count == (moment == .list ? 0 : 1), "it went on asking: \(feeds.asked)")
+        }
+    }
+}
+#endif

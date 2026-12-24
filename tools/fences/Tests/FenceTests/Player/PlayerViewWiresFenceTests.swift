@@ -156,7 +156,7 @@ extension SourceFences {
             // Lines a report from a device is read by, and nothing else shows.
             Wire(ask: "Logger.player.notice(\"OPEN unresolved", places: ["PlayerCoordinator.swift": 1]),
             Wire(ask: "if !error.isCancellation { Logger.player.notice(\"RESOLVE detail failed", places: ["AppSession.swift": 1]),
-            Wire(ask: "noteHeld(origin, item.id, because: \"", places: ["PlayerViewModel+Sync.swift": 6]),
+            Wire(ask: "noteHeld(origin, item.id, because: \"", places: ["PlayerViewModel+Sync.swift": 7]),
             Wire(ask: "Logger.player.notice(\"SYNC held origin=\\(origin.rawValue, privacy: .public) item=\\(itemId, privacy: .private(mask: .hash)): \\(reason, privacy: .public)\")",
                  places: ["PlayerViewModel+Sync.swift": 1]),
             Wire(ask: "self.noteRemoteCommand(\"skipForward\")", places: ["PlayerViewModel+NowPlaying.swift": 1]),

@@ -112,6 +112,12 @@ extension SourceFences {
                 askedIn: ["Sources/ViewModels/SearchDoor.swift": ["PodcastSubscriptions.shared.isMirrored(feedURL: feedURL)"],
                           "Sources/Views/PodcastSourceView.swift": ["PodcastSubscriptions.shared.isMirrored(feedURL: entry.feedURL)"]],
                 beside: [(#"mirror\(\) > 0"#, "let back = await mirror() > 0")]),
+            // Followed by hand it leaves the hidden list, and the mirror
+            // writes no sign-in over the person's.
+            "whether a channel is followed by hand": OneDecision(
+                "subs.isFollowedByHand(", in: "Sources/Providers/PodcastSubscriptions.swift",
+                askedIn: ["Sources/Networking/PinchflatClient.swift": ["subs.isFollowedByHand(feedURL: feedURL)"],
+                          "Sources/Views/PodcastSourceView.swift": ["subs.isFollowedByHand(feedURL: entry.feedURL)"]]),
             "whether a hit of the search is mirrored": OneDecision(
                 "SearchDoor.isMirrored(", in: "Sources/ViewModels/SearchDoor.swift",
                 askedIn: ["Sources/Views/SearchScreen.swift": ["SearchDoor.isMirrored(feedURL: result.id)"]]),

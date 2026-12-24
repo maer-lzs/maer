@@ -91,7 +91,6 @@ extension SourceFences {
             "MaerSyncCarriers.swift sendWhole": (1, "Writes what is in memory now under the name of the account signed in now."),
             "MetricReceiver.swift write": (1, "The measurements of the system: a document of the device, whose is not asked."),
             "NavidromeRekeyRun.swift runIfDue": (1, "The server is in the key, and the pass moves ids only."),
-            "PinchflatClient.swift signIn": (1, "The sign-in itself: this is where the account is kept."),
             "PlaybackNotices.swift queueSave": (1, "The notices keep their own shelf; the document and what it holds were taken before the wait."),
             "PlayerCoordinator.swift beginOwnSession": (1, "The wait stands in a closure for the cover, which runs on its own."),
             "PlayerViewModel+NowPlaying.swift setupRemoteCommandCenter": (1, "The way to repeat, a setting of this device."),

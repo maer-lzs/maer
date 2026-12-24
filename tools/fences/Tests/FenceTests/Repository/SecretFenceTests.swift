@@ -71,6 +71,7 @@ extension SourceFences {
         /// stock may rise with a door that lowers them. A value taken out by
         /// reflection or an unsafe cast passes this.
         static let revealStock: [String: (count: Int, reason: String)] = [
+                "ABSStoredAccess.swift": (4, "the Audiobookshelf sign-in into the one item of the keychain and out of it, and the stored address read twice"),
                 "APIClient.swift": (2, "the Audiobookshelf token in the Bearer header and in the media addresses"),
                 "AppStorageKeys+Identity.swift": (1, "a device id or the stock owner read back from the keychain, which hands every item out as a secret"),
                 "AudiobookshelfModels.swift": (1, "the user an access of a sign-in names, read from its payload to compare two sign-ins"),
