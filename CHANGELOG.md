@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app
 starts, the last one you heard no longer moves in front of it. A playlist,
