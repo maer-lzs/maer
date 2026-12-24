@@ -261,6 +261,7 @@ extension SourceFences {
                 "ProviderStateTests.swift": (1, "L 1 (a library that answers only when it is cancelled)"),
                 "ResumeStandTests.swift": (2, "P 2"),
                 "RowKeeperTests.swift": (1, "justified 1"),
+                "ScrolledReturnJourney.swift": (1, "T 1 (the book is heard for a few seconds; no element says the seconds)"),
                 "ServerConflictWordsTests.swift": (1, "justified 1"),
                 "ServerHeaderStandIns.swift": (1, "P 1 (until, the asking with a limit)"),
                 "ServerHeadersTests.swift": (8, "justified 8"),
@@ -474,6 +475,7 @@ extension SourceFences {
             "RowLabelAccessibilityJourney.swift": (1, "one journey in the largest text size"),
             "SubsonicChoiceJourney.swift": (1, "one journey with a stand-in server"),
             "ListeningRowsJourneys.swift": (1, "the start of the listening rows"),
+            "ScrolledReturnJourney.swift": (1, "one start per return, with nothing heard"),
         ]
 
         @Test("the journeys search, start and go back through their shared ways")

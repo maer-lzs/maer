@@ -43,6 +43,30 @@ extension SourceFences {
         }
     }
 
+    /// The root of every tab is one container that places all its sections.
+    /// A lazy root on iOS 18 can place its rows over and over once a row
+    /// arises above the visible part, and the app takes no touch any more.
+    @Suite struct TabRootFenceTests {
+        private static let home = "Sources/Views/TabContentLayout.swift"
+        private static let tabs = ["Sources/Views/HomeView.swift", "Sources/Views/LibraryView.swift", "Sources/Views/PodcastsView.swift",
+                                   "Sources/Views/Music/MusicView.swift", "Sources/Views/Radio/RadioView.swift"]
+
+        @Test("every tab stands in the one container of its sections, and that one is not lazy")
+        func everyTabNamesTheSharedRoot() throws {
+            let files = try Tree.shared.files([Self.home] + Self.tabs)
+            let name = "TabSectionStack {", container = "        VStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing, content: content)"
+            let root = try #require(files.first { $0.path == Self.home })
+            Fence.wholeSet(files, offenders: Self.tabs.map { path in
+                TreeFile(path: path, text: "ScrollView { LazyVStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing) { a } }")
+            } + [root.replacing(container, with: container.replacingOccurrences(of: "VStack", with: "LazyVStack"))]) { files in
+                files.flatMap { file -> [String] in
+                    if file.path == Self.home { return file.lines.contains(container) ? [] : ["\(file.path): the shared root places its sections another way"] }
+                    return file.code.contains(name) ? [] : ["\(file.path): the tab does not stand in TabSectionStack"]
+                }
+            }
+        }
+    }
+
     /// The tab bar, the side column and the edges they share.
     @Suite struct TabBarFenceTests {
         /// The sizing engine of SwiftUI calls its candidates off the main
