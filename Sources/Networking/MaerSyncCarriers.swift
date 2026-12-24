@@ -392,7 +392,7 @@ final class MaerSyncSession {
     private(set) var failing = MaerSyncFailing() {
         didSet {
             if oldValue.failing?.status != failing.failing?.status || oldValue.failing?.since != failing.failing?.since
-                || oldValue.everyWayFails != failing.everyWayFails { onRefusalChange?() }
+                || oldValue.everyWayFails != failing.everyWayFails || oldValue.isSilent != failing.isSilent { onRefusalChange?() }
         }
     }
 

@@ -12,7 +12,8 @@ import Foundation
 /// fails is not hidden by the others that carry. A way fails once the same
 /// status came `repeats` times in a row; another status begins the row
 /// anew, an answer ends it, and a failure without a status (a lost line, an
-/// answer that did not read) neither counts nor breaks the row. The rounds
+/// answer that did not read) neither counts nor breaks the row. A service
+/// that gives no answer at all is counted apart (`isSilent`). The rounds
 /// keep running; this only says what they meet.
 ///
 /// Pure, and held only in memory: a new start begins with nothing, which
@@ -42,10 +43,17 @@ nonisolated struct MaerSyncFailing: Equatable {
 
     /// Every way that asked, with its row; nil once it answered.
     private var ways: [String: Row?] = [:]
+    /// How often each way got no answer since the service last gave one.
+    private var silences: [String: Int] = [:]
 
     init() {}
 
     mutating func record(_ outcome: Outcome, on way: String, at time: Date) {
+        switch outcome {
+        case .silent: silences[way, default: 0] += 1
+        case .status, .answered: silences = [:]
+        case .other: break
+        }
         switch outcome {
         case .answered:
             ways[way] = .some(nil)
@@ -70,8 +78,9 @@ nonisolated struct MaerSyncFailing: Equatable {
         ways.values.compactMap { $0 }.filter { $0.count >= Self.repeats }
     }
 
-    /// Whether the service does not answer at all.
-    var isSilent: Bool { false }
+    /// Whether the service does not answer at all: no answer `repeats`
+    /// times on a way, and none on any other way in between.
+    var isSilent: Bool { silences.values.contains { $0 >= Self.repeats } }
 
     /// The status that fails, and since when, of the way failing longest.
     var failing: (status: Int, since: Date)? {

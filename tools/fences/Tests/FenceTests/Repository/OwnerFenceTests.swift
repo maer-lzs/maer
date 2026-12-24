@@ -396,7 +396,7 @@ extension SourceFences {
         ]
 
         static let keyedStock: [String: (count: Int, reason: String)] = [
-            "ListeningStats.swift": (13, "the totals came before the keeper and read their two tables one by one, so one that cannot be read leaves the other standing"),
+            "ListeningStats.swift": (15, "the totals came before the keeper and read their two tables one by one, so one that cannot be read leaves the other standing"),
         ]
 
         /// Rows stand in `Sources/Storage`: the module of the database, its

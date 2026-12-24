@@ -51,6 +51,8 @@ nonisolated enum MaerSyncStanding: Equatable {
     /// `everyWay`: nothing travels at all.
     case failing(status: Int, since: Date, everyWay: Bool)
     /// **The service does not answer at all** (`MaerSyncFailing.isSilent`).
+    /// The rounds keep running and what is new waits here; signed in with
+    /// the switch on read as carrying meanwhile.
     case silent
     /// **The keychain did not take the service's key at a first meeting**
     /// of the rounds, with the status it reported. No handshake opens
@@ -82,6 +84,8 @@ nonisolated enum MaerSyncStanding: Equatable {
         // Above a failing way: no way opens while the key is not held, and
         // the sentence says why instead of a status.
         if let keyNotStored { return .keyNotStored(status: keyNotStored.status) }
+        // The later news than a status: any answer ends the silence.
+        if failing.isSilent { return .silent }
         if let failed = failing.failing {
             return .failing(status: failed.status, since: failed.since, everyWay: failing.everyWayFails)
         }

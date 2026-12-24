@@ -41,6 +41,12 @@ finished, Mär starts at the beginning and asks the server before it writes
 that. If you went on listening on another device meanwhile, playback
 continues there; before, that place was lost.
 
+**Downloads from Jellyfin and Subsonic leave another device its place.** A
+downloaded Jellyfin book, or a downloaded Subsonic album or playlist, sent
+its old place to the server as soon as you opened it, also when you had gone
+on listening on another device. Now Mär asks the server first, as it does
+for Audiobookshelf. Without a network your place waits and goes out later.
+
 **A book no longer leaves out a part.** When one file of a book could not be
 loaded and the message came late, playback could go on with the next file
 without a word. Mär now goes back to that file, and stops with a hint if it
@@ -152,10 +158,19 @@ deleted. When the service gets a new key, your listening history, playlists,
 subscriptions and settings stay on this device and go up again. A damaged
 document at the service is replaced by the last readable one, never by a
 smaller state. The Mär Sync page shows the account you are signed in with
-and says at once when syncing stops. When your iCloud storage is full, the
-sync history says so. Deleted search terms no longer come back in another
-spelling. When you hide a show you do not follow on two devices, both stay
-hidden, and the row leaves it out at once.
+and says at once when syncing stops, also when the service gives no answer.
+When your iCloud storage is full, the sync history says so. Deleted search
+terms no longer come back in another spelling. When you hide a show you do
+not follow on two devices, both stay hidden, and the row leaves it out at
+once.
+
+**Listening statistics from before a new install stay.** When iCloud or the
+Mär Sync service did not answer for two minutes after a new install, or the
+app ended before that, this device's statistics there were replaced by the
+little it had counted since. Mär now waits for the answer and adds both. The
+same holds when you sign in to another Mär Sync account, when you go back
+from it to iCloud, and when a part of the statistics cannot be read on this
+device: what iCloud or the service still holds of it takes its place.
 
 **gpodder keeps your podcasts.** Mär no longer removes podcasts from your
 gpodder server because of an unsubscribe from long ago, and a feed you

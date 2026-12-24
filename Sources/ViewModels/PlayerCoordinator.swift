@@ -451,11 +451,11 @@ final class PlayerCoordinator: ObservableObject {
 
     /// The server's word on a finished title, or nil where the device's own
     /// unsent stand is younger than it: the player starts from that stand,
-    /// so the question of its end is asked of the same one. Only a source
-    /// with a progress server has two stands to compare.
+    /// so the question of its end is asked of the same one. Only a title
+    /// whose server keeps its place has two stands to compare.
     nonisolated static func serverWord(_ progress: MediaProgress?, backup: [Double]?, serverPlace: ServerPlace) -> Bool? {
         guard let progress else { return nil }
-        if serverPlace == .kept, let backup, backup.count >= 2, backup[1] > (progress.lastUpdate ?? 0) { return nil }
+        if serverPlace.isAsked, let backup, backup.count >= 2, backup[1] > (progress.lastUpdate ?? 0) { return nil }
         return progress.isFinished
     }
 
@@ -799,7 +799,7 @@ final class PlayerCoordinator: ObservableObject {
             // may be nil: a file of this device belongs to no account
             let account = AccountStamp.now(of: item.id)
             if cached.userMediaProgress == nil,
-               itemProvider.capabilities.contains(.progressSync),
+               Self.asksBeforeItOpens(itemId: item.id, autoplay: autoplay, place: itemProvider.serverPlace(itemId: item.id)),
                let fresh = await Self.boundedDetail(provider: itemProvider, itemId: item.id) {
                 detail = fresh
                 detailIsKept = false
@@ -887,8 +887,12 @@ final class PlayerCoordinator: ObservableObject {
     }
 
     /// Whether a downloaded title whose kept detail names no place asks its
-    /// server before it opens.
-    nonisolated static func asksBeforeItOpens(itemId: String, autoplay: Bool, place: ServerPlace) -> Bool { place == .kept }
+    /// server before it opens. Music that plays at once does not: its play
+    /// asks the same question before the first sound, and two waits would
+    /// stand one behind the other.
+    nonisolated static func asksBeforeItOpens(itemId: String, autoplay: Bool, place: ServerPlace) -> Bool {
+        place.isAsked && !(autoplay && MusicSourceRule.isServerMusic(itemId))
+    }
 
     /// The ONE start path for both routes (server detail and local detail).
     /// It was duplicated before, which is why the generation check would have
@@ -915,7 +919,7 @@ final class PlayerCoordinator: ObservableObject {
             explicitRestart: restart, autoplay: autoplay,
             isFinished: Self.isFinishedAtOpen(
                 serverFinished: Self.serverWord(detail.userMediaProgress, backup: ListeningStore.backup(item.id),
-                                                serverPlace: provider.capabilities.contains(.progressSync) ? .kept : .notKept),
+                                                serverPlace: provider.serverPlace(itemId: item.id)),
                 localMark: ListeningStore.storedEntry(item.id),
                 duration: detail.media.duration ?? 0))
         loadingModel = newViewModel

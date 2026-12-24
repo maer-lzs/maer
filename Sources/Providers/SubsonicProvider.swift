@@ -16,8 +16,6 @@ import OSLog
 @MainActor
 final class SubsonicProvider: AudioProvider, MusicProvider {
     static let shared = SubsonicProvider()
-    /// When a server refused its bookmarks; a case moves it on.
-    var bookmarkClock: () -> ContinuousClock.Instant = { ContinuousClock.now }
     private init() { reloadConfig() }
     #if DEBUG
     /// For witnesses: a provider of their own over a client of their own,
@@ -40,6 +38,8 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// server takes the state before the first wait and writes the answer
     /// there, so a late answer stands with the account it was asked for.
     private var state = SubsonicAccountState(account: nil)
+    /// When a server refused its bookmarks; a case moves it on.
+    var bookmarkClock: () -> ContinuousClock.Instant = { ContinuousClock.now }
     var itemsById: [String: LibraryItem] {
         get { state.itemsById }
         set { state.itemsById = newValue }
@@ -79,6 +79,15 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// downloaded for offline. Marks stay with the server: "played" is a
     /// scrobble per track, the position of a playlist or album a bookmark.
     var keepsMarksOnDevice: Bool { false }
+    /// The place of an album or a playlist is a bookmark, and not every
+    /// server has them: unknown until they were read once. One that says it
+    /// has none answers every question with that, so nothing waits for good.
+    /// Switched off, nothing is asked and nothing is owed.
+    func serverPlace(itemId: String) -> ServerPlace {
+        guard Self.continueScope(itemId: itemId) else { return .notKept }
+        if accessUnknown { return .unknown }
+        return client == nil ? .notKept : state.bookmarks.wereRead ? .kept : .unknown
+    }
     var capabilities: ProviderCapabilities { [.passwordLogin, .remoteSearch, .downloadable] }
     var streamAuthHeaders: [String: String] { [:] }
 
@@ -519,11 +528,11 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         // Remember this item too, so a song played from an artist page
         // (never in the album grid) still resolves in the Up-Next queue.
         state.itemsById[itemId] = LibraryItem(id: itemId, media: media, addedAt: nil)
-        // Package 3: a playlist resumes from its server bookmark (cross-device).
-        // Same-device resume is also covered by the player's local backup, so a
-        // bookmark-API failure just leaves this nil. No hard dependency.
-        let progress = await playlistResumeProgress(itemId: itemId, total: total, in: state, with: client)
-        return LibraryItemDetail(id: itemId, media: media, userMediaProgress: progress)
+        // A playlist resumes from its server bookmark (cross-device). Without
+        // it the title still plays from the place of this device, and the
+        // detail says whether the server has none or did not answer.
+        let resume = await playlistResumeProgress(itemId: itemId, total: total, in: state, with: client)
+        return LibraryItemDetail(id: itemId, media: media, userMediaProgress: resume.progress, progressIsUnread: resume.isUnread)
     }
 
     /// The most-recent bookmark for a playlist, as a `MediaProgress` the player
@@ -538,27 +547,28 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     }
 
     private func playlistResumeProgress(itemId: String, total: Double, in state: SubsonicAccountState,
-                                        with client: SubsonicClient) async -> MediaProgress? {
-        guard Self.continueScope(itemId: itemId), total > 0 else { return nil }
+                                        with client: SubsonicClient) async -> (progress: MediaProgress?, isUnread: Bool) {
+        guard Self.continueScope(itemId: itemId), total > 0 else { return (nil, false) }
         let bookmarks: [SubsonicBookmark]
         do {
-            bookmarks = try await loadBookmarks(with: client)
+            bookmarks = try await loadBookmarks(in: state, with: client)
             state.bookmarksUnread.remove(itemId)
         } catch {
             state.bookmarksUnread.insert(itemId)
             Logger.music.error("BOOKMARK read failed item=\(itemId, privacy: .private(mask: .hash)) by=open reason=\(FailureReason.of(error), privacy: .public): no bookmark is written for it until a read succeeds")
-            return nil
+            // "I do not know bookmarks" is an answer: there is no place.
+            return (nil, !state.bookmarks.hasNone)
         }
         guard let songs = state.lists.songs[itemId],
               let pick = BookmarkProgressMath.resume(bookmarks: bookmarks, itemId: itemId,
                                                     songs: songs, stamp: Self.bookmarkStamp,
-                                                    key: { Self.canonicalItemId($0) }) else { return nil }
+                                                    key: { Self.canonicalItemId($0) }) else { return (nil, false) }
         Logger.music.notice("BOOKMARK read item=\(itemId, privacy: .private(mask: .hash)) bookmarks=\(bookmarks.count) time=\(WholeNumber.logged(pick.time))s by=open")
-        return MediaProgress(
+        return (MediaProgress(
             currentTime: pick.time, duration: total,
             progress: min(max(pick.time / total, 0), 1),
             isFinished: ProgressMark.reachedEnd(position: pick.time, duration: total),
-            lastUpdate: pick.stamp)
+            lastUpdate: pick.stamp), false)
     }
 
     /// The moment a bookmark speaks for: changed, else created, else zero.
@@ -1425,18 +1435,38 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         // The mixed-continue journey needs a seeded music entry.
         if UITestSeed.isActive { return UITestSeed.seedMusicContinue }
         #endif
-        guard let client else { return [:] }
+        guard let client else {
+            self.state.standsAnswered = false
+            self.state.standsUnread = []
+            return [:]
+        }
         let state = self.state
         do {
-            let bookmarks = try await loadBookmarks(with: client)
-            if !bookmarks.isEmpty {
-                let byPlaylist = await playlistProgress(from: bookmarks, in: state, with: client)
-                if !byPlaylist.isEmpty { return byPlaylist }
-            }
+            let bookmarks = try await loadBookmarks(in: state, with: client)
+            let read = await playlistProgress(from: bookmarks, in: state, with: client)
+            state.standsUnread = read.unread
+            state.standsAnswered = true
+            // Who asked for all of them compares each with its own place.
+            state.bookmarksUnread = state.bookmarksUnread.filter { read.unread.contains(Self.canonicalItemId($0)) }
+            if !read.stands.isEmpty { return read.stands }
         } catch {
             Logger.music.error("BOOKMARK read failed by=progress reason=\(FailureReason.of(error), privacy: .public): the local positions answer")
+            // Before the next wait: another read may answer meanwhile.
+            state.standsAnswered = state.bookmarks.hasNone
+            state.standsUnread = []
         }
         return await localPlaylistProgress()
+    }
+
+    /// Whether the last `fetchAllProgress` says what the server holds of
+    /// `itemId`: no for an item with a bookmark whose songs did not come.
+    /// While the bookmarks did not read at all, right after the start of the
+    /// app too, no place of an album or playlist is known; a server that has
+    /// none ends that wait (`BookmarkAnswer`), a source switched off too,
+    /// but not one whose sign-in cannot be read.
+    func progressKnown(itemId: String) async -> Bool {
+        if client != nil || accessUnknown, Self.continueScope(itemId: itemId), !state.standsAnswered { return false }
+        return !state.standsUnread.contains(Self.canonicalItemId(itemId))
     }
 
     /// Scrobble each song as it starts (play counts) AND, for playlists, bookmark
@@ -1488,15 +1518,23 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         // the item id rides in the comment as context.
         guard Self.continueScope(itemId: itemId) else { return }
         // Opened while the bookmarks did not read: the stand of another
-        // device was never seen, so nothing is written until they read.
+        // device was never seen, so nothing is written until they read. A
+        // place they name then was compared by nobody, unless this device
+        // sent it: the new one waits in the queue, which compares.
         if state.bookmarksUnread.contains(itemId) {
             do {
-                _ = try await loadBookmarks(with: client)
+                let place = BookmarkProgressMath.resume(
+                    bookmarks: try await loadBookmarks(in: state, with: client), itemId: itemId,
+                    songs: state.lists.songs[itemId] ?? songs, stamp: Self.bookmarkStamp, key: { Self.canonicalItemId($0) })
+                let sent = SyncRules.DeviceStand(ListeningStore.flushed(itemId))
+                if let place, !SyncRules.entryIsOurs(serverTime: place.time, sent: sent, standMs: .infinity, markedElsewhere: false) {
+                    throw SubsonicClient.SubsonicError.network
+                }
                 state.bookmarksUnread.remove(itemId)
             } catch {
-                Logger.music.error("BOOKMARK write held item=\(itemId, privacy: .private(mask: .hash)): the bookmarks still do not read reason=\(FailureReason.of(error), privacy: .public)")
+                Logger.music.error("BOOKMARK write held item=\(itemId, privacy: .private(mask: .hash)): the bookmarks do not read or name a place nobody compared reason=\(FailureReason.of(error), privacy: .public)")
                 // A server that answers it knows no bookmarks owes none.
-                if Self.hasNoBookmarks(error) { return }
+                if state.bookmarks.hasNone { return }
                 throw error
             }
         }
@@ -1558,30 +1596,36 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         return Self.tracksAndChapters(from: songs).0.map { ($0.contentUrl, $0.startOffset ?? 0) }
     }
 
-    /// Whether a failed read says that the server has no bookmarks at all:
-    /// it answered in the protocol, or that the address is not there. No
-    /// answer, a fault of the server and a door in front of it say nothing.
-    nonisolated static func hasNoBookmarks(_ error: Error) -> Bool {
-        guard let error = error as? SubsonicClient.SubsonicError else { return false }
-        switch error {
-        case .api: return true
-        case .http(let code): return code == 501 || StatusMeaning.from(status: code).isAbsence
-        default: return false
+    /// What a failed read says about the bookmarks (`BookmarkAnswer`): an
+    /// answer in the protocol, or that the address is not there, can say
+    /// that the server has none; a refused sign-in says nothing about them.
+    nonisolated static func bookmarkFailure(_ error: Error) -> BookmarkAnswer.Failure {
+        if error.isCancellation { return .takenBack }
+        switch error as? SubsonicClient.SubsonicError {
+        case .api(let code, _):
+            if code == 0 { return .generalError }
+            return SubsonicSignIn.refusal(forCode: code) == nil ? .refused : .saysNothing
+        case .http(let code):
+            return code == 501 || StatusMeaning.from(status: code).isAbsence ? .refused : .saysNothing
+        default: return .saysNothing
         }
     }
 
-    /// What a failed read says about the bookmarks (`BookmarkAnswer`).
-    nonisolated static func bookmarkFailure(_ error: Error) -> BookmarkAnswer.Failure {
-        hasNoBookmarks(error) ? .refused : .saysNothing
-    }
-
     /// The server's bookmarks, asked each time: a list kept for the process
-    /// would hide a stand another device wrote since. Without a client
-    /// nothing was read, which is no answer of the server, so it throws
-    /// instead of saying none.
-    private func loadBookmarks(with client: SubsonicClient?) async throws -> [SubsonicBookmark] {
-        guard let client else { throw SubsonicClient.SubsonicError.network }
-        return try await client.getBookmarks()
+    /// would hide a stand another device wrote since.
+    /// What the answer says about them stands with the account it was asked
+    /// for (`BookmarkAnswer`).
+    private func loadBookmarks(in state: SubsonicAccountState, with client: SubsonicClient) async throws -> [SubsonicBookmark] {
+        let account = Self.account(of: client)
+        do {
+            let bookmarks = try await client.getBookmarks()
+            state.bookmarks.read()
+            BookmarkAnswer.noteGiven(account)
+            return bookmarks
+        } catch {
+            state.bookmarks.failed(Self.bookmarkFailure(error), at: bookmarkClock(), gaveThem: BookmarkAnswer.gave(account))
+            throw error
+        }
     }
 
     /// Reconstruct per-item continue progress from bookmarks: group by the
@@ -1589,9 +1633,11 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// fetch the item's songs once so a device that never opened it can
     /// put the bookmark back on its time line, keep the most recent per
     /// item through the ONE rule `BookmarkProgressMath.resume`. A bookmark
-    /// whose song is no longer in the item is cleanly dropped.
+    /// whose song is no longer in the item is cleanly dropped. `unread` are
+    /// the items whose songs did not come.
     private func playlistProgress(from bookmarks: [SubsonicBookmark], in state: SubsonicAccountState,
-                                  with client: SubsonicClient) async -> [String: BookProgress] {
+                                  with client: SubsonicClient) async
+        -> (stands: [String: BookProgress], unread: Set<String>) {
         // Read once for the whole pass: a server report landing between two
         // awaits below must not give one item two forms.
         let canonical = Self.idsAreCanonical
@@ -1602,10 +1648,19 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
             byItem[Self.canonicalItemId(comment, canonical: canonical), default: []].append(bm)
         }
         var result: [String: BookProgress] = [:]
+        var unread: Set<String> = []
         for (itemId, bms) in byItem {
             // A read for the progress, not a load for playing (`songDetail`).
-            guard let detail = try? await songDetail(itemId: itemId, in: state, with: client),
-                  let songs = state.lists.songs[itemId],
+            let detail: LibraryItemDetail
+            do {
+                detail = try await songDetail(itemId: itemId, in: state, with: client)
+            } catch {
+                // A list the server no longer has owes no stand.
+                if !SubsonicClient.saysNotThere(error) { unread.insert(itemId) }
+                Logger.music.notice("BOOKMARK item not read item=\(itemId, privacy: .private(mask: .hash)) by=library reason=\(FailureReason.of(error), privacy: .public)")
+                continue
+            }
+            guard let songs = state.lists.songs[itemId],
                   let duration = detail.media.duration, duration > 0,
                   let pick = BookmarkProgressMath.resume(bookmarks: bms, itemId: itemId,
                                                         songs: songs, stamp: Self.bookmarkStamp,
@@ -1614,7 +1669,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
             result[itemId] = BookmarkProgressMath.progress(
                 currentTime: pick.time, duration: duration, lastUpdate: pick.stamp)
         }
-        return result
+        return (result, unread)
     }
 
     /// Fallback for servers without a usable bookmark API: continue progress from

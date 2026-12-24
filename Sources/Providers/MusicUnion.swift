@@ -413,6 +413,7 @@ final class MusicUnion: MusicProvider {
     /// What only one source can do is not offered for the lists; the
     /// door per item still reaches it.
     var keepsMarksOnDevice: Bool { false }
+    func serverPlace(itemId: String) -> ServerPlace { source(for: itemId).serverPlace(itemId: itemId) }
     var capabilities: ProviderCapabilities {
         sources.dropFirst().reduce(sources[0].capabilities) { $0.intersection($1.capabilities) }
     }

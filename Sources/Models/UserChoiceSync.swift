@@ -406,6 +406,8 @@ nonisolated enum UserChoiceCatalog {
         "subsonicKeyOffered.": .machine,
         "subsonicType.": .machine,
         "subsonicServerVersion.": .machine,
+        // Whether it gave this user bookmarks once.
+        "subsonicBookmarks.": .machine,
         "navidromeRekeyed.": .machine,
         // The automatism per show: on or off and the count stay on the
         // device, like their values for all shows; the direction travels;

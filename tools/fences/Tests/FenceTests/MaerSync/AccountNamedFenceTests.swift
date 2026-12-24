@@ -228,6 +228,7 @@ extension SourceFences {
             "HeldNotes.swift Waiting": "Its scope is the account.",
             "HeldUnfinished.swift HeldUnfinished": "What the last answer held; forgotten when the server leaves.",
             "ListeningStats.swift RowsHeld": "An error, nothing that waits.",
+            "ListeningStats.swift statsOwed": "Kept per identity of the account.",
             "ListeningStore.swift HeldWrite": "Held per stock, until the stock reads.",
             "MaerSyncCarriers.swift maerSyncChoicesPending": "Kept per identity of the account.",
             "MaerSyncCarriers.swift maerSyncPlaylistsPending": "Kept per identity of the account.",

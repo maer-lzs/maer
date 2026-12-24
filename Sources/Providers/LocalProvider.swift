@@ -36,6 +36,7 @@ final class LocalProvider: AudioProvider {
     /// No capabilities: no server sync, no server bookmarks, no remote search,
     /// no password login.
     var keepsMarksOnDevice: Bool { true }
+    func serverPlace(itemId: String) -> ServerPlace { .notKept }
     var capabilities: ProviderCapabilities { [.alwaysLocal] }
     var streamAuthHeaders: [String: String] { [:] }
 

@@ -339,12 +339,21 @@ final class ListeningStatsStore: ObservableObject {
         carrier.start(onChange: generation.guarded({ [weak self] in self?.generation }) { [weak self] in
             self?.cloudChanged()
         })
-        if ListeningStatsSync.waitsForFirstStand(takesBack: ListeningStatsSync.takesOwnPotBack(rowBase),
+        // What the limit let out was never read against this carrier.
+        if endedAtLimit {
+            endedAtLimit = false
+            potMet = false
+        }
+        if ListeningStatsSync.waitsForFirstStand(takesBack: ListeningStatsSync.takesOwnPotBack(rowBase) || owesPot,
                                                  delivered: carrier.hasDeliveredFirst)
             || lastingDeviceId() == nil {
             holdForFirstStand()
         } else {
-            adoptOwnPot(asFreshStart: false)
+            // A hold begun for the carrier before ends here: left standing,
+            // the publish below would end it and take the pot a second time.
+            firstStandUntil = nil
+            heldStartAddsPot = false
+            adoptOwnPot(asFreshStart: addsOwedPot)
         }
         publish()
         cloudChanged()
@@ -381,11 +390,151 @@ final class ListeningStatsStore: ObservableObject {
     }
 
     /// Whether the held start may end now: the lasting id is held, and the
-    /// carrier delivered or the limit passed. The limit never ends a hold
-    /// for the id.
+    /// carrier delivered. The limit counts only over a carrier that cannot
+    /// say whether it read (`StatsCarrier.saysFirstRead`); over any other a
+    /// missing answer means the own pot there is unread, and a pot sent
+    /// then would replace it. The limit never ends a hold for the id.
     private func firstStandMayEnd() -> Bool {
         guard let until = firstStandUntil, lastingDeviceId() != nil else { return false }
-        return carrier.hasDeliveredFirst || firstStandLimitCame || ContinuousClock.now >= until
+        if carrier.hasDeliveredFirst { return true }
+        return !carrier.saysFirstRead && (firstStandLimitCame || ContinuousClock.now >= until)
+    }
+
+    // MARK: - The pot this device owes
+
+    /// Whether this device's pot from before may stand unread at the far
+    /// side while the rows know nothing of it, per owner. Laid down before
+    /// the first rows of a fresh file land, and when an account comes that
+    /// nothing rests for here: from then on the rows read as known, and the
+    /// next start would publish them over the unread pot.
+    nonisolated struct OwedPot: Codable, Equatable {
+        var owed = false
+    }
+    private static let owedFamily = "statsOwed"
+    private var owedOwner: String { identity() ?? Self.ledgerOwner }
+    /// The mark as last read or laid, with its owner.
+    private var owedHere: (owner: String, mark: OwedPot)?
+    /// A title in the form the server set up here answers to now, once this
+    /// device's stores moved to it; a witness sets its own.
+    var titleNow: (String) -> String = {
+        SubsonicProvider.canonicalItemId($0, canonical: SubsonicProvider.idsAreCanonical && !NavidromeRekeyRun.isPending())
+    }
+    /// Whether this run took the far side's own pot in, or found none.
+    private var potMet = false
+    /// The hold ended by the limit: the own pot is still unread, and is taken
+    /// in when the carrier delivers after all (`takeLatePot`).
+    private var endedAtLimit = false
+
+    /// A mark that cannot be read counts as owed: the larger value per key
+    /// loses nothing and counts nothing twice.
+    private func owedPot() -> OwedPot {
+        let owner = owedOwner
+        if let owedHere, owedHere.owner == owner { return owedHere.mark }
+        do {
+            let mark = try shelf?.rest(OwedPot.self, of: Self.owedFamily, owner: owner) ?? OwedPot()
+            owedHere = (owner, mark)
+            return mark
+        } catch {
+            Logger.library.error("STATS owed pot mark unreadable reason=\(FailureReason.of(error), privacy: .public)")
+            return OwedPot(owed: true)
+        }
+    }
+
+    private func note(_ mark: OwedPot) {
+        owedHere = (owedOwner, mark)
+        do {
+            try shelf?.lay(mark, of: Self.owedFamily, owner: owedOwner)
+        } catch {
+            Logger.library.error("STATS owed pot mark not laid reason=\(FailureReason.of(error), privacy: .public)")
+        }
+    }
+
+    /// Whether the rows are this device's own counting alone: born in a
+    /// fresh file, published nowhere, no pot taken in. Only then a pot from
+    /// before and the rows add up; else the larger value per key counts. It
+    /// says something of the rows, so it stands once for the device and
+    /// under no account.
+    nonisolated struct RowsMark: Codable, Equatable {
+        var ownCountingAlone = false
+    }
+    private static let rowsMarkFamily = "statsRows"
+    /// The mark as it lies on the shelf, once read.
+    private var rowsMarkHere: RowsMark?
+
+    /// An unreadable mark counts as none: the larger value doubles nothing.
+    private var rowsAreOwnCountingAlone: Bool {
+        if let rowsMarkHere { return rowsMarkHere.ownCountingAlone }
+        do {
+            let mark = try shelf?.rest(RowsMark.self, of: Self.rowsMarkFamily, owner: Self.ledgerOwner) ?? RowsMark()
+            rowsMarkHere = mark
+            return mark.ownCountingAlone
+        } catch {
+            Logger.library.error("STATS rows mark unreadable reason=\(FailureReason.of(error), privacy: .public)")
+            return false
+        }
+    }
+
+    /// Lays the mark; false when it did not land, and then what lies there
+    /// still counts. Before the rows meet any pot, either way, the mark has
+    /// to be gone: left standing, the next start would add a pot twice.
+    private func laysRowsMark(ownCountingAlone: Bool) -> Bool {
+        // An unreadable mark is laid anew: it may read again at the next start.
+        _ = rowsAreOwnCountingAlone
+        guard rowsMarkHere?.ownCountingAlone != ownCountingAlone else { return true }
+        do {
+            let mark = RowsMark(ownCountingAlone: ownCountingAlone)
+            try shelf?.lay(mark, of: Self.rowsMarkFamily, owner: Self.ledgerOwner)
+            rowsMarkHere = mark
+            return true
+        } catch {
+            Logger.library.error("STATS rows mark not laid reason=\(FailureReason.of(error), privacy: .public)")
+            return false
+        }
+    }
+
+    /// Whether a pot from before may be unread: then nothing is published.
+    /// Rows that did not decode count too: the pot still holds what they
+    /// held, and once it is taken in the stock is no part any more. A table
+    /// that did not read holds the publish by itself (`holdsPartOfTheRows`).
+    private var owesPot: Bool {
+        guard !potMet else { return false }
+        return ListeningStatsSync.takesOwnPotBack(rowBase) || (tablesRead && (startMissedRows || owedPot().owed))
+    }
+
+    private var tablesRead: Bool { !unreadDays && !unreadItems }
+
+    /// The own pot at a carrier without an account, where the rows are held
+    /// by an account that came after others (the ledger parts them): it is
+    /// not this account's, so the rows and what is shown take none of it. It
+    /// goes out again beside the account's totals, per key the larger value,
+    /// so it does not shrink; the mark stays, every start reads it first.
+    private var potBeside: (owner: String, pot: ListeningStatsData)?
+    private var potIsBeside: Bool {
+        identity() == nil && ledger != Ledger() && !ListeningStatsSync.takesOwnPotBack(rowBase)
+    }
+
+    /// Whether the pot from before is added to what the rows hold.
+    private var addsOwedPot: Bool {
+        guard !publishedOrAddedPot else { return false }
+        if case .fresh = rowBase { return true }
+        return tablesRead && owedPot().owed && rowsAreOwnCountingAlone
+    }
+
+    /// The rows hold the pot from before, or there was none.
+    private func settleOwedPot() {
+        guard owedPot().owed, potBeside?.owner != owedOwner else { return }
+        note(OwedPot(owed: endedAtLimit))
+    }
+
+    /// The carrier delivered after the limit had ended the hold: its own pot
+    /// from before is taken in, per key the larger value, since this run
+    /// published meanwhile.
+    private func takeLatePot() {
+        guard endedAtLimit, carrier.hasDeliveredFirst, tablesRead,
+              lastingDeviceId() != nil, rereadLedgerIfUnread() else { return }
+        endedAtLimit = false
+        adoptOwnPot(asFreshStart: false, late: true)
+        publish()
     }
 
     /// Set when the planned limit came; the hold ends then by itself, with
@@ -401,17 +550,17 @@ final class ListeningStatsStore: ObservableObject {
         if firstStandMayEnd() { endFirstStandHold(by: "limit") }
     }
 
-    /// How long a start without rows holds its pot for a carrier that does
-    /// not deliver (no account, no network). Chosen, not measured: what
-    /// the far side delivers after it can be replaced by this device's pot.
+    /// How long a start holds its pot for a carrier that cannot say whether
+    /// it read (the key-value store of iCloud: with nothing new there, no
+    /// notice ever comes). Chosen, not measured; what such a carrier delivers
+    /// after it is taken in then (`takeLatePot`).
     nonisolated static let firstStandLimit: Duration = .seconds(120)
     private let firstStandWait: Duration
     private let planLimit: LimitPlanner
 
     /// Until when a start without rows holds its pot for the carrier's
-    /// first state; nil while nothing is held. The limit is asked at the
-    /// next publish, so a carrier that never delivers holds nothing past
-    /// the first pause after it.
+    /// first state; nil while nothing is held. A carrier that says when it
+    /// read is waited for without a limit: the rows keep the listening.
     private var firstStandUntil: ContinuousClock.Instant?
     /// Whether the held start adds the pot to what this run counted
     /// (`addedHeldPot`): it found the rows fresh, and this process has
@@ -424,8 +573,8 @@ final class ListeningStatsStore: ObservableObject {
     /// second one would count again, and no hold adds a pot any more.
     private var publishedOrAddedPot = false
 
-    /// Nothing is published until the carrier delivered the far side once
-    /// or the limit passed; then the own pot is taken back as at a start.
+    /// Nothing is published until the hold may end (`firstStandMayEnd`);
+    /// then the own pot is taken back as at a start.
     private func holdForFirstStand() {
         firstStandUntil = ContinuousClock.now + firstStandWait
         firstStandLimitCame = false
@@ -434,15 +583,18 @@ final class ListeningStatsStore: ObservableObject {
         firstStandHoldNumber += 1
         let hold = firstStandHoldNumber
         planLimit(firstStandWait) { [weak self] in self?.firstStandLimitArrived(hold: hold) }
-        if case .fresh = rowBase, !publishedOrAddedPot { heldStartAddsPot = true } else { heldStartAddsPot = false }
+        heldStartAddsPot = addsOwedPot
         Logger.library.notice("STATS publish held: the carrier=\(self.carrier.name, privacy: .public) has not delivered its first state")
     }
 
     private func endFirstStandHold(by caller: String) {
         guard firstStandUntil != nil else { return }
         firstStandUntil = nil
+        endedAtLimit = !carrier.hasDeliveredFirst
         Logger.library.notice("STATS first state by=\(caller, privacy: .public) carrier=\(self.carrier.name, privacy: .public)")
-        adoptOwnPot(asFreshStart: heldStartAddsPot)
+        // Asked again at the end: a pot added since the hold began is in the
+        // rows, whatever the hold found at its start.
+        adoptOwnPot(asFreshStart: heldStartAddsPot && !publishedOrAddedPot)
         publish()
         recompose()
     }
@@ -453,32 +605,47 @@ final class ListeningStatsStore: ObservableObject {
     /// apart, so the read that comes later can tell the pot from what this
     /// run counted (`rowsReadForWrite`). `asFreshStart` is a fresh start
     /// that held for the first state before this process published or
-    /// added a pot: it may have counted and written since, and the pot is
-    /// added to that and written.
-    private func adoptOwnPot(asFreshStart: Bool) {
+    /// added a pot, in this run or one before (`OwedPot`): it may have
+    /// counted and written since, and the pot is added to that and written.
+    /// `late`: the pot arrived after the limit.
+    private func adoptOwnPot(asFreshStart: Bool, late: Bool = false) {
         // Taken back under the lasting id only: under an id for this
         // process the carrier holds nothing of this device.
         guard let lasting = lastingDeviceId() else { return }
-        let ownPot = carrier.pots()[lasting]
+        // Under the titles of now, or a pot from before the Navidrome move
+        // would count its titles beside the moved ones.
+        let ownPot = carrier.pots()[lasting].map {
+            ListeningStatsData(secondsPerDay: $0.secondsPerDay, secondsPerItem: NavidromeRekey.summed($0.secondsPerItem, titleNow))
+        }
         // The published pot is the account's (`ownerPot`); the rows are the
         // device's. Without the ledger the two cannot be told apart.
         guard rereadLedgerIfUnread() else {
             Logger.library.notice("listening stats: own pot not taken back, the ledger is unread")
             return
         }
+        guard !potIsBeside else {
+            potBeside = ownPot.map { (owedOwner, $0) }
+            potMet = true
+            return
+        }
+        // Without the mark gone nothing is taken in, and the publish waits.
+        guard ownPot == nil || laysRowsMark(ownCountingAlone: false) else { return }
         let devicePot = ownPot.map { ListeningStatsSync.deviceSpace(pot: $0, carried: ledger.carried, since: ledger.since) }
         // A fresh start that held its publish before this process published
         // or added a pot adds the pot to what it counted since
         // (`addedHeldPot`); every other start takes the larger value per key.
         let taken = asFreshStart
             ? ListeningStatsSync.addedHeldPot(own: ownData, pot: devicePot)
-            : ListeningStatsSync.adoptedOwnPot(takesBack: ListeningStatsSync.takesOwnPotBack(rowBase),
+            : ListeningStatsSync.adoptedOwnPot(takesBack: ListeningStatsSync.takesOwnPotBack(rowBase) || owesPot || late,
                                                own: ownData, pot: devicePot)
+        potMet = true
         // The stock holds the pot now, whether the publish after goes or
         // waits (an owner not followed yet): a second sum would count it again.
         if asFreshStart, taken != nil { publishedOrAddedPot = true }
         if let adopted = taken {
-            let writes = asFreshStart || ListeningStatsSync.adoptionWrites(rowBase)
+            // Rows that did not decode were read: the pot's value takes their
+            // place once their bytes lie aside (`setUnreadAside`).
+            let writes = asFreshStart || tablesRead || ListeningStatsSync.adoptionWrites(rowBase)
             Logger.library.notice("listening stats: local rows not read (plan=\(String(describing: self.rowBase.plan), privacy: .public)), merging this device's own published pot (days=\(ownPot?.secondsPerDay.count ?? 0) items=\(ownPot?.secondsPerItem.count ?? 0)) \(writes ? "written" : "held until the rows are read", privacy: .public)")
             if writes {
                 ownData = adopted
@@ -491,6 +658,10 @@ final class ListeningStatsStore: ObservableObject {
                     secondsPerItem: held.secondsPerItem.merging(added.secondsPerItem, uniquingKeysWith: +))
                 ownData = adopted
             }
+        } else if owedPot().owed {
+            // Nothing to take in: over known rows the mark goes once they
+            // landed whole, an adoption before may still be on its way.
+            if case .known = rowBase { save() } else { settleOwedPot() }
         }
     }
 
@@ -538,6 +709,7 @@ final class ListeningStatsStore: ObservableObject {
             return false
         }
         rowsHeld = false
+        let publishWaited = holdsPartOfTheRows
         ownData = ListeningStatsSync.rebuilt(own: ownData, held: potHeld,
                                              readDays: unreadDays ? days.rows : nil,
                                              readItems: unreadItems ? items.rows : nil)
@@ -550,7 +722,10 @@ final class ListeningStatsStore: ObservableObject {
         unreadDays = false
         unreadItems = false
         readAtStart = (nil, nil)
+        // The rebuilt stock left the held pot out; an owed one is asked again.
+        potMet = false
         recompose()
+        if publishWaited { publish() }
         return true
     }
 
@@ -641,15 +816,27 @@ final class ListeningStatsStore: ObservableObject {
             current: { ownerPot },
             replace: { rest, _, _ in
                 let next = Ledger(carried: rest ?? ListeningStatsData(), since: ownData)
+                // Nothing rests here for the account: its pot at the far side
+                // may hold what this device heard under it before.
+                if rest == nil || owedPot().owed { note(OwedPot(owed: true)) }
+                guard laysRowsMark(ownCountingAlone: false) else { throw RowsHeld() }
                 try shelf.lay(next, of: Self.ledgerFamily, owner: Self.ledgerOwner)
                 ledger = next
             }) else { return false }
         switch step {
-        case .kept, .first: break
+        case .kept: break
+        case .first:
+            potMet = false
+            if !owedPot().owed { note(OwedPot(owed: true)) }
         case .unread:
             Logger.library.notice("STATS owner held: rows or ledger unread")
             return false
         case .moved:
+            // The ledger counts from the device's totals of now: a pot taken
+            // back brings them along, and a sum would count them twice.
+            potMet = false
+            publishedOrAddedPot = true
+            heldStartAddsPot = false
             Logger.library.notice("STATS owner moved days=\(self.ownerPot.secondsPerDay.count)")
             recompose()
         }
@@ -662,6 +849,13 @@ final class ListeningStatsStore: ObservableObject {
         let held = carrier
         guard CarrierFollow.change(&carrier, to: next, name: held.name, stop: { held.stop() },
                                    generation: &generation, signedIn: signedIn, identityChanged: identityChanged) else { return }
+        // What another carrier answered says nothing about the own pot at
+        // this one: where a mark stands, it is asked here.
+        potMet = false
+        // Back from the service: the own pot at the other carrier stood
+        // still meanwhile and is read before it is written. Never as a sum,
+        // the rows may hold it.
+        if !signedIn, identity() == nil { note(OwedPot(owed: true)) }
         guard didStart else { return }
         startCarrier(by: caller)
     }
@@ -674,9 +868,18 @@ final class ListeningStatsStore: ObservableObject {
     /// Re-read the other devices and recompose the totals.
     func cloudChanged() {
         if firstStandMayEnd() { endFirstStandHold(by: carrier.hasDeliveredFirst ? "delivered" : "limit") }
+        takeLatePot()
         foreign = carrier.pots()
         noteOwnPot(foreign)
         recompose()
+    }
+
+    /// Whether one table read and the other did not: the stock is then a
+    /// part of this device, and as its pot it would replace the whole one
+    /// the other devices read. A start that read no row at all takes its
+    /// pot back instead (`takesOwnPotBack`) and publishes that.
+    private var holdsPartOfTheRows: Bool {
+        !tablesRead && !ListeningStatsSync.takesOwnPotBack(rowBase)
     }
 
     /// This device's pot to the carrier, as it stands right now. On a
@@ -695,6 +898,10 @@ final class ListeningStatsStore: ObservableObject {
             endFirstStandHold(by: carrier.hasDeliveredFirst ? "delivered" : "limit")
             return
         }
+        guard !holdsPartOfTheRows else {
+            Logger.library.notice("STATS publish held: rows unread days=\(self.unreadDays) items=\(self.unreadItems)")
+            return
+        }
         guard let lasting = lastingDeviceId() else {
             Logger.library.notice("STATS publish held: no lasting device id")
             return
@@ -709,10 +916,27 @@ final class ListeningStatsStore: ObservableObject {
             Logger.library.notice("STATS publish held: the ledger is unread")
             return
         }
-        let owned = ownerPot
+        // A pot whose predecessor was not read is not written.
+        if owesPot {
+            guard carrier.hasDeliveredFirst else {
+                holdForFirstStand()
+                return
+            }
+            adoptOwnPot(asFreshStart: addsOwedPot)
+            guard !owesPot else { return }
+        }
+        var owned = ownerPot
+        if let potBeside, potBeside.owner == owedOwner {
+            owned = ListeningStatsSync.adoptedOwnPot(takesBack: true, own: owned, pot: potBeside.pot) ?? owned
+        }
         let pot = carrier.hasRoomLimit
             ? ListeningStatsSync.publishable(owned, itemCap: ListeningStatsSync.itemPotCap)
             : owned
+        // From here a pot may hold these rows: no later start adds one to them.
+        guard laysRowsMark(ownCountingAlone: false) else {
+            Logger.library.notice("STATS publish held: the mark of the rows does not go")
+            return
+        }
         carrier.publish(pot, deviceId: lasting, by: "stats")
         publishedOrAddedPot = true
     }
@@ -787,6 +1011,11 @@ final class ListeningStatsStore: ObservableObject {
         // The ledger and the totals resting for other accounts name titles
         // too; they move first, and a move that does not land holds the step.
         guard rereadLedgerIfUnread(), moveResting(map) else { return nil }
+        // The pot kept beside the totals goes out with them.
+        if let beside = potBeside {
+            potBeside = (beside.owner, ListeningStatsData(secondsPerDay: beside.pot.secondsPerDay,
+                                                          secondsPerItem: NavidromeRekey.summed(beside.pot.secondsPerItem, map)))
+        }
         let total = ownData.secondsPerItem.count
         let changed = NavidromeRekey.changedCount(ownData.secondsPerItem.keys, map)
         guard changed > 0 else { return (0, total) }
@@ -901,7 +1130,16 @@ final class ListeningStatsStore: ObservableObject {
             guard let self, await self.rowsReadForWrite() else { throw RowsHeld() }
             return Self.load(of: self.rowBase)
         }, take: { [weak self] in self?.ownData }, apply: { [weak self] snapshot, base, _ in
-            guard let self, let (days, items) = await self.openRows() else { return .skipped }
+            guard let self else { return .skipped }
+            // Asked before the first wait, in the turn that took the snapshot.
+            // A pot the limit let out is unread too.
+            let holdsPot = self.potMet, owner = self.owedOwner
+            if case .fresh = base {
+                if !holdsPot || self.endedAtLimit, !self.owedPot().owed { self.note(OwedPot(owed: true)) }
+                // Not laid, a later start takes the larger value.
+                if !self.publishedOrAddedPot { _ = self.laysRowsMark(ownCountingAlone: true) }
+            }
+            guard let (days, items) = await self.openRows() else { return .skipped }
             let dayBase = base.map(\.secondsPerDay)
             let itemBase = base.map(\.secondsPerItem)
             // The totals only grow or change their keys, never empty: an
@@ -910,23 +1148,63 @@ final class ListeningStatsStore: ObservableObject {
                 Logger.library.error("STATS wipe REFUSED: empty table over days=\(dayBase.removable?.count ?? 0) items=\(itemBase.removable?.count ?? 0) plan=\(String(describing: base.plan), privacy: .public)")
                 return .refused(.suspected)
             }
-            let d = try await days.apply(previous: dayBase.previous(for: snapshot.secondsPerDay), current: snapshot.secondsPerDay)
-            let i = try await items.apply(previous: itemBase.previous(for: snapshot.secondsPerItem), current: snapshot.secondsPerItem)
+            // The bytes of a row that did not decode go aside before its
+            // value is replaced. While they cannot, the row is neither
+            // written nor removed; once they lie aside, it counts as never
+            // written, whatever a save before took for landed.
+            let (unread, aside) = try self.setUnreadAside()
+            let dayValues = aside ? snapshot.secondsPerDay : Self.leaving(unread.days, out: snapshot.secondsPerDay)
+            let itemValues = aside ? snapshot.secondsPerItem : Self.leaving(unread.items, out: snapshot.secondsPerItem)
+            let d = try await days.apply(previous: Self.leaving(unread.days, out: dayBase.previous(for: snapshot.secondsPerDay)), current: dayValues)
+            let i = try await items.apply(previous: Self.leaving(unread.items, out: itemBase.previous(for: snapshot.secondsPerItem)), current: itemValues)
+            // Only now: a write that threw asks for them again.
+            if aside { self.unreadLieAside = true }
             if base.plan != .diff || d.upserted + d.removed + i.upserted + i.removed > 0 {
                 Logger.library.notice("STATS save: days=\(d.upserted)/-\(d.removed) items=\(i.upserted)/-\(i.removed) plan=\(String(describing: base.plan), privacy: .public)")
             }
+            if holdsPot, self.potMet, self.owedOwner == owner { self.settleOwedPot() }
             return .landed
         })
     }
 
-    /// The rows this build does not decode, as they lay in the tables.
+    /// The rows this build does not decode, as they lay in the tables, set
+    /// aside before a write takes their place. Nobody reads them back here;
+    /// they stay for a build that can.
     nonisolated struct UnreadRows: Codable, Equatable {
         var days: [String: Data] = [:]
         var items: [String: Data] = [:]
     }
     nonisolated static let unreadFamily = "statsUnread"
-    /// A title in the form the server set up here answers to now.
-    var titleNow: (String) -> String = { $0 }
+    /// The bytes of this start's unread rows lie aside, and a write over
+    /// them landed.
+    private var unreadLieAside = false
+
+    /// The unread rows and whether they lie aside: only then may a write
+    /// take their place. An earlier copy keeps its other rows; of the same
+    /// row the last one stays. Throws when the rows cannot be read again:
+    /// nobody knows then which ones a write must leave.
+    private func setUnreadAside() throws -> (rows: UnreadRows, aside: Bool) {
+        guard startMissedRows, !unreadLieAside, let reader = try database.readerNow() else { return (UnreadRows(), true) }
+        let rows = UnreadRows(days: try StatsTable.undecodedNow(table: .statsDay, reader: reader),
+                              items: try StatsTable.undecodedNow(table: .statsItem, reader: reader))
+        do {
+            guard let place = database.restingShelf else { throw RowsHeld() }
+            var laid = try place.rest(UnreadRows.self, of: Self.unreadFamily, owner: Self.ledgerOwner) ?? UnreadRows()
+            laid.days.merge(rows.days) { _, last in last }
+            laid.items.merge(rows.items) { _, last in last }
+            try place.lay(laid, of: Self.unreadFamily, owner: Self.ledgerOwner)
+            Logger.library.error("STATS unread rows set aside days=\(rows.days.count) items=\(rows.items.count)")
+            return (rows, true)
+        } catch {
+            Logger.library.error("STATS unread rows not set aside, they stay as they lie days=\(rows.days.count) items=\(rows.items.count) reason=\(FailureReason.of(error), privacy: .public)")
+            return (rows, false)
+        }
+    }
+
+    /// `values` without the rows that did not decode.
+    private static func leaving(_ unread: [String: Data], out values: [String: Int]) -> [String: Int] {
+        unread.isEmpty ? values : values.filter { unread[$0.key] == nil }
+    }
 
     /// A table stays unread: the save holds.
     private struct RowsHeld: Error {}

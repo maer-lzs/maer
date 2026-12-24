@@ -998,11 +998,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
             startTime = EstimatedPlace.position(of: place, tracks: sortedTracks)
             Logger.player.notice("PLAY starts at the kept place track=\(place.track) offset=\(WholeNumber.logged(place.offset))s")
         }
-        // At a source with a progress server the device's backup answers
-        // nothing: the server is asked before it is written.
-        let hasProgressServer = provider.capabilities.contains(.progressSync)
+        // Where a server keeps the place the device's backup answers nothing:
+        // the server is asked before it is written.
+        let serverPlace = provider.serverPlace(itemId: item.id)
         startSourceResolved = SyncRules.startAnswered(
-            serverPlace: hasProgressServer ? .kept : .notKept, restart: restart && !restartIsConcluded,
+            serverPlace: serverPlace, restart: restart && !restartIsConcluded,
             detailHasProgress: item.userMediaProgress != nil, detailIsKept: detailIsKept,
             fromBackup: restoredFromLocal, fromFlushed: restoredFromFlushed)
         // Over a kept detail the sent stand began, so the answer decides alone
@@ -1028,8 +1028,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // stand in the store does not move the player back to where it was,
         // and one another device writes later does.
         if restart { ownStandMs = ownStampMs(item.id) }
-        let restartWaits = restart && hasProgressServer && !startSourceResolved
-        if hasProgressServer {
+        let restartWaits = restart && serverPlace.isAsked && !startSourceResolved
+        if serverPlace.isAsked {
             if restartWaits {
                 // As in `startsOverAtItsEnd`: the moment of the finished
                 // mark meets the answer, and a place another device went on
@@ -2067,7 +2067,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // (`SyncPlan.Gate.queueOnly`). A title that stood in the mini
         // player since an earlier load used to count as answered, and its
         // old place went out over another device's newer one.
-        let asksTheServer = provider.capabilities.contains(.progressSync)
+        let asksTheServer = asksTheServerFirst
         if asksTheServer { startSourceResolved = false }
         // Podcast/KVS half of the device switch: the freshest state of a
         // podcast episode lives in the iCloud blob, not behind
@@ -2163,7 +2163,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if let loadingAgain { return await loadingAgain.value }
         guard needsLoadAgain, let item, let unbuilt = unbuiltLoad else { return }
         Logger.player.notice("PLAY loads the title again, its load built no queue from=\(caller, privacy: .public) item=\(item.id, privacy: .private(mask: .hash))")
-        let kept = unbuilt.isOfflineFallback || provider.capabilities.contains(.progressSync)
+        let kept = unbuilt.isOfflineFallback || asksTheServerFirst
         let concluded = openStandKind == .concluded
         let loading = Task {
             await load(item: item, isOfflineFallback: kept, restart: unbuilt.restart, restartIsConcluded: concluded)
@@ -2495,8 +2495,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
             // The other device learns the jump at once, not at the next
             // heartbeat.
             if isPlaying { refreshClaim(forced: true) }
-            let hasProgressServer = provider.capabilities.contains(.progressSync)
-            if hasProgressServer, !startSourceResolved {
+            let asksFirst = asksTheServerFirst
+            if asksFirst, !startSourceResolved {
                 await holdJumpUntilAnswered()
             } else {
                 // A jump in a paused title is the person's newest place. It
@@ -2504,7 +2504,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 // without network takes the older stand of the pause. While
                 // the jump waited for the player another person may have
                 // signed in: the stock is theirs then.
-                if hasProgressServer, !isPlaying, !personIsLeft() {
+                if asksFirst, !isPlaying, !personIsLeft() {
                     ownStandMs = ownStampMs(item?.id)
                     recordHaltStand()
                 }
@@ -2512,6 +2512,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
             }
         }
     }
+
+    /// Whether the server keeps the place of the loaded title, so that it is
+    /// asked before this device writes (`ServerPlace`).
+    var asksTheServerFirst: Bool { item.map { provider.serverPlace(itemId: $0.id).isAsked } ?? false }
 
     /// Whether a jump can be made: a title whose load built no queue is
     /// loaded again first. No press asks the server here about a start that
@@ -2521,7 +2525,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         guard needsLoadAgain || loadingAgain != nil else { return true }
         await loadAgainIfUnbuilt()
         guard player != nil, !isStopped else { return false }
-        if !startSourceResolved, provider.capabilities.contains(.progressSync) {
+        if !startSourceResolved, asksTheServerFirst {
             await WaitLimit.wait(for: Task { await reconcileWithServer() }, atMost: Self.reconcileWaitLimit)
         }
         return !isStopped

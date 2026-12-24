@@ -65,7 +65,6 @@ extension SourceFences {
             "SubsonicProvider.swift client.playlist": (1, "the artists under a playlist's name stay away, and the failure is not kept"),
             "SubsonicProvider.swift client.randomSongs": (1, "no songs from the library's shuffle are said as not loaded (`ShufflePool.fetched`)"),
             "SubsonicProvider.swift client.topSongs": (1, "the row of an artist's top songs stays away"),
-            "SubsonicProvider.swift songDetail": (1, "Open: a playlist whose detail did not arrive leaves Continue until the next read"),
         ]
 
         @Test("a fetch whose failure becomes a missing value stands in the stock by its name, with what the failure costs")

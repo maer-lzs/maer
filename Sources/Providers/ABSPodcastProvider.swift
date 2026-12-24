@@ -162,6 +162,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     var providerId: String { "abspod" }
     var mediaTypes: Set<MediaType> { [.podcasts] }
     var keepsMarksOnDevice: Bool { false }
+    func serverPlace(itemId: String) -> ServerPlace { .kept }
     var capabilities: ProviderCapabilities { [.progressSync, .downloadable, .downloadsTheOriginalFile] }
     var streamAuthHeaders: [String: String] { client.streamAuthHeaders }
     func streamAuthHeaders(forItemId itemId: String, to url: URL) -> [String: String]? {

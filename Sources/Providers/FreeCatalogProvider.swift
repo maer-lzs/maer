@@ -141,6 +141,7 @@ final class FreeCatalogProvider: AudioProvider {
     var providerId: String { "freecatalog" }
     var mediaTypes: Set<MediaType> { [.audiobooks] }
     var keepsMarksOnDevice: Bool { true }
+    func serverPlace(itemId: String) -> ServerPlace { .notKept }
     /// It downloads title by title: `mayKeep(itemId:)` asks the rights.
     var capabilities: ProviderCapabilities { [.downloadable] }
     var streamAuthHeaders: [String: String] { [:] }

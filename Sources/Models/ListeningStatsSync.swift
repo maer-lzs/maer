@@ -185,14 +185,16 @@ nonisolated enum ListeningStatsSync {
     }
 
     /// Whether the start may WRITE an adopted pot. After a fresh start yes:
-    /// the table was read and is empty, nothing on disk is covered. While
+    /// the table was read and is empty, nothing on disk is covered. Over
+    /// known rows too (a pot taken in after them, `OwedPot`): the stock holds
+    /// every one of them, and an adoption lowers none. While
     /// the rows could not be read no: they still stand on disk and may hold
     /// more than the pot, which lags them by every save since the last
     /// publish. Then the pot is only shown and published, and the store
     /// writes nothing until the rows are read (`rebuilt`).
     static func adoptionWrites(_ base: RowBase<ListeningStatsData>) -> Bool {
-        if case .fresh = base { return true }
-        return false
+        if case .unknown = base { return false }
+        return true
     }
 
     /// The stock once a table the start could not read has been read: per

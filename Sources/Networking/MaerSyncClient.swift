@@ -241,6 +241,8 @@ extension MaerSyncFailure: ReportedCode {
 extension MaerSyncFailing {
     nonisolated static func outcome(of error: Error) -> Outcome {
         if case .status(let status)? = error as? MaerSyncFailure { return .status(status) }
+        // The line without an answer; a request called off asked nobody.
+        if let line = error as? URLError, line.code != .cancelled, line.code != .badServerResponse { return .silent }
         return .other
     }
 }

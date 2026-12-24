@@ -280,6 +280,9 @@ final class CloudKitStatsCarrier: StatsCarrier {
 
     var hasDeliveredFirst: Bool { fellBack ? fallback.hasDeliveredFirst : fetchedOnce }
 
+    /// A whole fetch says that the zone was read; the key-value pot does not.
+    var saysFirstRead: Bool { fellBack ? fallback.saysFirstRead : true }
+
     // MARK: - The door
 
     /// The mirror and the queue in the rows as `device → [moment, payload

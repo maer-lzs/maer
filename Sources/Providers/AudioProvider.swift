@@ -14,8 +14,9 @@ import Foundation
 nonisolated struct ProviderCapabilities: OptionSet {
     let rawValue: Int
 
-    /// Listening position lives server-side and is reconciled (SyncQueue,
-    /// conflict detection, device switch).
+    /// Audiobookshelf's own reconcile: the moment is read after every write,
+    /// and a finished mark goes to the server alone. Whether a server keeps
+    /// the place of a title is another question (`serverPlace(itemId:)`).
     static let progressSync = ProviderCapabilities(rawValue: 1 << 0)
     /// Server-side bookmarks (position + title).
     static let bookmarks = ProviderCapabilities(rawValue: 1 << 1)
@@ -191,13 +192,12 @@ protocol AudioProvider: AnyObject, Sendable, ProgressSyncAPI {
 }
 
 extension AudioProvider {
-    /// For the sources of the tests; a source of the app names its answer.
-    func serverPlace(itemId: String) -> ServerPlace { capabilities.contains(.progressSync) ? .kept : .notKept }
-
     /// Most sources know every duration.
     func estimatesDurations(itemId: String, beforeTrack index: Int) -> Bool { false }
     func resolveDurations(itemId: String) async -> Bool { true }
     func confirmAccess() async {}
+    /// For the sources of the tests; a source of the app names its answer.
+    func serverPlace(itemId: String) -> ServerPlace { capabilities.contains(.progressSync) ? .kept : .notKept }
 
     /// Default: the detail names it.
     func serverMoment(itemId: String) async throws -> Double? {

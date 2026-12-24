@@ -25,6 +25,7 @@ final class RSSProvider: AudioProvider {
     /// Episodes can be downloaded for offline; no server sync, no server
     /// bookmarks.
     var keepsMarksOnDevice: Bool { true }
+    func serverPlace(itemId: String) -> ServerPlace { .notKept }
     var capabilities: ProviderCapabilities { [.downloadable] }
     var streamAuthHeaders: [String: String] { [:] }
     /// Whether the sign-in of the item's feed can be read now: nil while it

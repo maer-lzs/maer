@@ -37,7 +37,7 @@ extension SourceFences {
             "FreeTwin.swift": 1,
             "LibraryRowDiff.swift": 1,
             // The totals write on the one row chain.
-            "ListeningStats.swift": 31,
+            "ListeningStats.swift": 32,
             "ListeningStatsSync.swift": 2,
             "MediaDownloadOffer.swift": 1,
             "PlaylistDestination.swift": 1,

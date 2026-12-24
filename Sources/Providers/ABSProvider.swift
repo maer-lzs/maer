@@ -13,6 +13,7 @@ extension APIClient: AudioProvider {
     var providerId: String { "abs" }
 
     var keepsMarksOnDevice: Bool { false }
+    func serverPlace(itemId: String) -> ServerPlace { .kept }
     var capabilities: ProviderCapabilities {
         [.progressSync, .bookmarks, .passwordLogin, .downloadable, .downloadsTheOriginalFile]
     }

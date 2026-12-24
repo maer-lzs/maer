@@ -17,7 +17,8 @@ nonisolated struct SyncState: Equatable, Sendable {
     var suspiciousDropThreshold: Double
     var suppressConflict: Bool
     var conflictPending: Bool
-    /// The source keeps a server progress (books); scrobblers and radio do not.
+    /// The source is Audiobookshelf, whose write is followed by a read of the
+    /// moment and which takes the crash backup of a book over.
     var progressSync: Bool
     /// Whether the server keeps the title's place, and is asked first.
     var serverPlace: ServerPlace
@@ -163,15 +164,15 @@ nonisolated extension SyncRules {
         let deliberate = origin.isDeliberate
         let answered = mayPushProgress(startSourceResolved: state.startSourceResolved)
         var gate: SyncPlan.Gate
-        // Only a source with a progress server has a queue to wait in; any
-        // other unanswered start writes nothing, as before.
+        // Only a title whose server keeps its place has a queue to wait in;
+        // any other unanswered start writes nothing, as before.
         if state.accountReplaced {
             gate = .accountReplaced
         } else if state.startOverUnheard {
             gate = .unheardStartOver
         } else if state.placeIsUnnamed {
             gate = .unnamedPlace
-        } else if !answered, !(origin.queuesUntilAnswered && state.progressSync) {
+        } else if !answered, !(origin.queuesUntilAnswered && state.serverPlace.isAsked) {
             gate = .unresolvedStart
         } else if state.durationsEstimated {
             gate = .estimatedDurations
@@ -200,7 +201,7 @@ nonisolated extension SyncRules {
                         noteServerWrite: state.progressSync,
                         noteLibrary: !state.potCarries,
                         flushesBackup: state.progressSync && !state.podcastEpisode,
-                        notesSent: state.progressSync && !state.podcastEpisode,
+                        notesSent: state.serverPlace.isAsked && !state.podcastEpisode,
                         gpodder: state.podcastEpisode,
                         potDeliberate: deliberate)
     }

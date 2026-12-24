@@ -80,6 +80,12 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         type == .audiobooks ? AppStorageKeys.jellyfinBooksViewIdValue : ""
     }
     var keepsMarksOnDevice: Bool { false }
+    /// A book has its place at the server; music is played again, not
+    /// resumed. Switched off, nothing is asked and nothing is owed.
+    func serverPlace(itemId: String) -> ServerPlace {
+        guard Self.id(itemId, kind: "book") != nil else { return .notKept }
+        return accessUnknown ? .unknown : client == nil ? .notKept : .kept
+    }
     var capabilities: ProviderCapabilities { [.passwordLogin, .remoteSearch, .downloadable] }
     var streamAuthHeaders: [String: String] { [:] }
 
@@ -1154,7 +1160,12 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     }
 
     func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {
-        guard let client else { return }
+        guard let client else {
+            // Switched off, nothing is owed; a sign-in that cannot be read
+            // yet owes the place its server keeps.
+            if accessUnknown, serverPlace(itemId: itemId).isAsked { throw JellyfinClient.JellyfinError.network }
+            return
+        }
         do {
             try await write(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: isFinished, with: client)
         } catch {

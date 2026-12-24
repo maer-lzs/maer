@@ -113,13 +113,13 @@ nonisolated enum SyncRules {
     }
 
     /// Whether the start of a load is answered, so that its first write may
-    /// go to the server. At a source with a progress server nothing that lies
+    /// go to the server. Where a server keeps the place nothing that lies
     /// on the device is an answer, neither its stands nor a detail kept with
     /// a download: only a detail the server gave now is, or the person who
     /// starts over. Every other source has no server to ask.
     static func startAnswered(serverPlace: ServerPlace, restart: Bool, detailHasProgress: Bool, detailIsKept: Bool,
                               fromBackup: Bool, fromFlushed: Bool) -> Bool {
-        guard serverPlace == .kept else { return fromBackup || fromFlushed || detailHasProgress }
+        guard serverPlace.isAsked else { return fromBackup || fromFlushed || detailHasProgress }
         if restart { return true }
         return detailHasProgress && !detailIsKept
     }
@@ -417,7 +417,8 @@ nonisolated enum SyncRules {
         let countingSent = sent.flatMap {
             sentStandCounts($0, serverTime: serverTime, serverUpdateMs: serverUpdateMs, detailIsKept: detailIsKept) ? $0 : nil
         }
-        if let countingSaved, countingSaved.atMs >= (countingSent?.atMs ?? 0) {
+        // The very stand the server took is no saved one that still waits.
+        if let countingSaved, countingSaved != countingSent, countingSaved.atMs >= (countingSent?.atMs ?? 0) {
             return start(.saved, at: countingSaved.position, countingSaved.atMs)
         }
         if let countingSent { return start(.sent, at: countingSent.position, countingSent.atMs) }

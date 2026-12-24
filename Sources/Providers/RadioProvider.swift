@@ -24,6 +24,7 @@ final class RadioProvider: AudioProvider {
     var providerId: String { "radio" }
     var mediaTypes: Set<MediaType> { [.radio] }
     var keepsMarksOnDevice: Bool { true }
+    func serverPlace(itemId: String) -> ServerPlace { .notKept }
     var capabilities: ProviderCapabilities { [.remoteSearch] }
     var streamAuthHeaders: [String: String] { [:] }
 

@@ -295,22 +295,22 @@ extension PlayerViewModel {
             // sync basis. Including ABS podcasts, so iCloud reconciles them
             // across devices. Only for books (server = store of record) is
             // the local crash backup removed after a successful sync.
+            // WHAT we pushed and WHEN stays, for a book of a music server
+            // too: its server dates the entry by its own clock, and the next
+            // start knows it by this. Under the account it was played in: a
+            // switch during the round's waits leaves the new account's stock
+            // alone, of the sync account and of the server.
+            if plan.notesSent, !isOfAnotherAccount {
+                ListeningStore.noteFlushed(item.id, position: written.position, atMs: written.atMs, epoch: standEpoch)
+            }
             switch plan.local(eventSinceLoad: eventSinceLoad) {
             case .flushBackup:
-                // The crash backup has done its job and goes.
-                // But WHAT we pushed and WHEN stays. A deleted witness is
-                // not a fact; that is the same lesson as the `[0, now]`
-                // tombstone further down, one level further. Without this
-                // a downloaded book has no local source at all (the cached
-                // detail keeps the download-time state forever) and starts
-                // at 0 whenever the server is missing, late or empty.
-                // Under the account it was played in: a switch during the
-                // round's waits leaves the new account's stock alone, of the
-                // sync account and of the server.
+                // The crash backup has done its job and goes; the sent stand
+                // noted above stays. Without that one a downloaded book has
+                // no local source at all (the cached detail keeps the
+                // download-time state forever) and starts at 0 whenever the
+                // server is missing, late or empty.
                 guard !isOfAnotherAccount else { break }
-                ListeningStore.noteFlushed(
-                    item.id, position: written.position,
-                    atMs: written.atMs, epoch: standEpoch)
                 clearBackup(of: item.id, writtenAtMs: written.atMs)
             case .recordEpisode:
                 // Only after an EVENT since the load. Restoring is loading,
@@ -439,7 +439,7 @@ extension PlayerViewModel {
     /// Call after a flush of the offline queue: if our own entry was sent
     /// successfully, move the visible status from .queued to .synced. Otherwise
     /// the "will be sent" hint would stay until the next sync tick, though long
-    /// since synced. A server with progress is asked, whatever the queue sent:
+    /// since synced. A server that keeps places is asked, whatever the queue sent:
     /// its word tells which place came from here, not whose the entry is now.
     /// Another device can have gone on since, and the queue can have dropped
     /// the entry behind its place.
@@ -449,7 +449,7 @@ extension PlayerViewModel {
         if !syncQueue.hasPendingUpdate(itemId: item.id) {
             // Another device's place won and is not reached: a moment noted as
             // known here would hide it. Every other open start goes on below.
-            if adoptionOnTheWay != nil || provider.capabilities.contains(.progressSync) {
+            if adoptionOnTheWay != nil || asksTheServerFirst {
                 let (waited, ways) = (syncStatus == .queued || syncStatus == .failed, adoptions)
                 await reconcileWithServer()
                 if wasSent, waited, syncStatus == .synced, adoptions == ways { showSourceHint(.saved) }
@@ -804,7 +804,7 @@ extension PlayerViewModel {
     /// not play: a title restored at the start of the app, whose play may
     /// come much later. Without an answer a stand held back waits in the queue.
     func askAboutHeldStart() async {
-        guard provider.capabilities.contains(.progressSync), !startSourceResolved else { return }
+        guard asksTheServerFirst, !startSourceResolved else { return }
         await reconcileWithServer()
     }
 

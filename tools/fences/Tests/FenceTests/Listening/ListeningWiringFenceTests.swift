@@ -251,6 +251,7 @@ extension SourceFences {
             "Sources/ViewModels/PlayerViewModel.swift": "the start of the player weighs the flushed entry against the server",
             "Sources/ViewModels/PlayerViewModel+Sync.swift": "the guard against its own echo knows the flushed time",
             "Sources/Networking/SyncQueue.swift": "a flush tells the stand it sent itself from another device's",
+            "Sources/Providers/SubsonicProvider.swift": "a write held at the open tells the bookmark this device sent itself from another device's",
             "Sources/Views/BookProgressReport.swift": "the report names the backup and the flushed entry apart",
             "Sources/Storage/OldStands.swift": "the moment of an old place is the later one of the place kept and the place sent",
         ]

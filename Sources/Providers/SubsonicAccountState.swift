@@ -54,4 +54,13 @@ final class SubsonicAccountState {
     /// bookmark is written for them until a read succeeds, so a stand of
     /// another device this one never saw is not overwritten by an older one.
     var bookmarksUnread: Set<String> = []
+    /// What the server said about its bookmarks, kept by the one read.
+    var bookmarks = BookmarkAnswer()
+    /// Whether the last `fetchAllProgress` had the server's word on the
+    /// bookmarks: they read, or it has none. The queue compares with that
+    /// answer, so a read of one page beside it does not count.
+    var standsAnswered = false
+    /// The items with a bookmark whose songs the last `fetchAllProgress`
+    /// did not get: their place is not known.
+    var standsUnread: Set<String> = []
 }

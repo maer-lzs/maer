@@ -1006,10 +1006,10 @@ final class SyncQueue {
     /// A stand of the queue the server took is this device's last sent
     /// stand from then on, as after a write of the player: the next start
     /// weighs it, and a reconcile knows it for its own. Only for the titles
-    /// whose sent stand the player keeps (`SyncPlan.flushesBackup`), and
+    /// whose sent stand the player keeps (`SyncPlan.notesSent`), and
     /// never over a later one.
     private func noteSent(_ itemId: String, _ update: PendingUpdate, by client: any ProgressSyncAPI, epoch: Int) {
-        guard let source = client as? any AudioProvider, source.capabilities.contains(.progressSync),
+        guard let source = client as? any AudioProvider, source.serverPlace(itemId: itemId).isAsked,
               !ItemNamespace.isPodcastEpisode(itemId), let atMs = update.queuedAt,
               atMs > SyncRules.DeviceStand(ListeningStore.flushed(itemId, in: defaults))?.atMs ?? 0 else { return }
         ListeningStore.noteFlushed(itemId, position: update.currentTime, atMs: atMs, epoch: epoch, in: defaults)

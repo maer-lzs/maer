@@ -31,6 +31,7 @@ final class UnknownSourceProvider: AudioProvider {
 
     var providerId: String { "unknown" }
     var keepsMarksOnDevice: Bool { false }
+    func serverPlace(itemId: String) -> ServerPlace { .unknown }
     var capabilities: ProviderCapabilities { [] }
     /// Never offer this source anywhere in the UI.
     var isAvailable: Bool { false }
