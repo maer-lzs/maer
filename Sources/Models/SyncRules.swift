@@ -155,7 +155,7 @@ nonisolated enum SyncRules {
         guard serverUpdateMs > 0 else { return kind == .chosen ? .own : .usual }
         if entryIsOurs { return .own }
         let goesOver = switch kind {
-        case .chosen, .jumpedRestored, .concluded: true
+        case .chosen, .jumpedRestored, .concluded, .tapped: true
         case .jumped: entrySeen
         case .restored: listenedApart(ownTime: ownTime, ownMs: standMs, serverTime: serverTime,
                                       serverUpdateMs: serverUpdateMs, way: .restored) == .own
@@ -173,6 +173,9 @@ nonisolated enum SyncRules {
         /// A jump in a start that shows a stand kept before the app ended.
         /// That place is meant.
         case jumpedRestored
+        /// A place tapped to play from there. It goes over what is older
+        /// than the tap; a later jump does not renew its moment.
+        case tapped
         /// The player began a title at its end anew by itself. A jump after
         /// it does not make it the person's word against another device.
         case concluded

@@ -372,6 +372,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// pause before it.
     private var startWaits = false
     private var pressedMeanwhile: WaitWindow?
+    /// The same for a place tapped meanwhile: its jump, and whether it had
+    /// landed. The start that waits goes on for it.
+    private var tappedMeanwhile: (jump: Task<Void, Never>, landed: Bool)?
     /// The time of the last tick while the title had not progressed yet.
     private var progressWatchTime: Double?
 
@@ -2150,8 +2153,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// on the iPad seconds later, the iPad jumps to the newer server state before
     /// playing. Instead of starting from the old local state and overwriting the
     /// fresh progress. Every way to play on goes through here (a fence
-    /// counts the callers of `play`); only a deliberate jump plays at once.
-    func playWithServerCheck(caller: String = #function) async {
+    /// counts the callers of `play`); only a start over plays at once.
+    ///
+    /// `jump` is the jump of the person this start was made for, `landed`
+    /// whether it has already. Where it landed the title plays at once and
+    /// the server is asked beside: the person has just named the place.
+    func playWithServerCheck(caller: String = #function, after jump: Task<Void, Never>? = nil, landed: Bool = false) async {
+        var (jump, jumped) = (jump, landed)
         // A pause, a stop or another title while this start waits wins
         // over it: remembered here, asked again before it plays.
         var before = waitWindow
@@ -2159,6 +2167,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // loaded again, and says its sentence again when that builds none.
         if startWaits {
             pressedMeanwhile = before
+            if let jump { tappedMeanwhile = (jump, landed) }
             return
         }
         if needsLoadAgain || loadingAgain != nil {
@@ -2167,15 +2176,17 @@ final class PlayerViewModel: NSObject, ObservableObject {
             startWaits = false
             before = pressedMeanwhile ?? before
             pressedMeanwhile = nil
+            if let tap = tappedMeanwhile { (jump, jumped) = (tap.jump, tap.landed) }
+            tappedMeanwhile = nil
             guard player != nil else { return }
         }
         // A jump of the person names the place. Every move below would end
         // it, so it comes first; once it landed, no older stand is asked.
-        var jumped = false
         if personsJump != nil {
             guard let after = await outlastsTheJump(before, by: caller) else { return }
             before = after.window
             jumped = after.landed
+            jump = after.tap ?? jump
         }
         // Every start asks anew: until its own reconcile answers, nothing
         // this device hears goes to the server, only into the queue
@@ -2183,7 +2194,17 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // player since an earlier load used to count as answered, and its
         // old place went out over another device's newer one.
         let asksTheServer = asksTheServerFirst
-        if asksTheServer { startSourceResolved = false }
+        let asksBeside = jump != nil && jumped
+        if asksTheServer {
+            startSourceResolved = false
+            // The place was named on purpose: an entry from before it does
+            // not move the title away while it plays, a later one does. A
+            // start over and a place that was missed keep their own word.
+            if asksBeside, missedPlace == nil, openStandMs == nil || openStandKind == .jumped || openStandKind == .tapped {
+                openStandMs = ownStandMs
+                openStandKind = .tapped
+            }
+        }
         // Podcast/KVS half of the device switch: the freshest state of a
         // podcast episode lives in the iCloud blob, not behind
         // `reconcileWithServer`. One targeted pull, then adopt a newer mark
@@ -2224,8 +2245,19 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // offline error) the play button must not hang until the URLSession
         // timeout. If the reconcile takes longer, playback starts at once; a
         // later adopt then jumps during playback.
-        let reconcile = Task { await self.reconcileWithServer() }
-        await WaitLimit.wait(for: reconcile, atMost: Self.reconcileWaitLimit)
+        let reconcile = Task { [jump] in
+            if asksBeside {
+                // The write of the jump first, and one before it that is still
+                // on its way (a pause): an answer beside them would name the
+                // place left while the title plays at the new one.
+                // may be nil: a press on play brings no jump
+                await jump?.value
+                await self.waitForTheRunningWrite()
+                guard !self.isStopped else { return }
+            }
+            await self.reconcileWithServer()
+        }
+        if !asksBeside { await WaitLimit.wait(for: reconcile, atMost: Self.reconcileWaitLimit) }
         // A jump of the person began meanwhile.
         if personsJump != nil {
             guard let after = await outlastsTheJump(before, by: caller) else { return }
@@ -2246,15 +2278,17 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// the jump was refused, which said its sentence, or it still waits past
     /// the limit, which says it here: the place left is not what the person
     /// asked to hear. A jump that only gave way to a move of the app leaves
-    /// the start as it was.
-    private func outlastsTheJump(_ before: WaitWindow, by caller: String) async -> (window: WaitWindow, landed: Bool)? {
+    /// the start as it was. `tap` is the jump of a place tapped meanwhile.
+    private func outlastsTheJump(_ before: WaitWindow, by caller: String) async
+        -> (window: WaitWindow, landed: Bool, tap: Task<Void, Never>?)? {
         let (landings, refusals) = (personsLanding, personsRefusal)
         Logger.player.notice("PLAY waits for the jump on its way from=\(caller, privacy: .public)")
         startWaits = true
         let ended = await waitsForTheJump()
         startWaits = false
-        let window = pressedMeanwhile ?? before
+        let (window, tap) = (pressedMeanwhile ?? before, tappedMeanwhile?.jump)
         pressedMeanwhile = nil
+        tappedMeanwhile = nil
         guard WaitWindow.stillStands(window, waitWindow) else {
             Logger.player.notice("PLAY dropped after the jump from=\(caller, privacy: .public): a pause, a stop or another title came meanwhile")
             return nil
@@ -2267,7 +2301,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             }
             return nil
         }
-        return (window, personsLanding != landings)
+        return (window, personsLanding != landings, tap)
     }
 
     /// A jump inside the file still waits at the limit: only the player
@@ -2285,14 +2319,17 @@ final class PlayerViewModel: NSObject, ObservableObject {
     }
 
     /// Waits until no jump of the person is on its way, `jumpWaitLimit` at
-    /// most, and shows the wait. Says whether none is on its way any more.
+    /// most, and shows the wait. A later jump that is on its way at the limit
+    /// gets the time anew. Says whether none is on its way any more.
     private func waitsForTheJump() async -> Bool {
         // While it plays, the player itself says whether it waits; one that
         // ran out says nothing.
         if !waitsOnTheStream, !isPlaying || queueRanOut { waitsOnTheStream = true }
         let clock = ContinuousClock()
-        let end = clock.now + jumpWaitLimit
-        while personsJump != nil, !isStopped, clock.now < end {
+        var (waited, end) = (personsJump, clock.now + jumpWaitLimit)
+        while let jump = personsJump, !isStopped {
+            if jump != waited { (waited, end) = (jump, clock.now + jumpWaitLimit) }
+            guard clock.now < end else { break }
             await WaitLimit.wait(for: Task { await theJumpEnds() }, atMost: clock.now.duration(to: end))
         }
         if !isPlaying, waitsOnTheStream { waitsOnTheStream = false }
@@ -2817,14 +2854,25 @@ final class PlayerViewModel: NSObject, ObservableObject {
         skip(by: seconds)
     }
 
-    /// Plays the loaded title from a place the person chose.
+    /// Plays the loaded title from a place the person chose. The jump begins
+    /// first and the start waits for it, so the place left is not heard, also
+    /// when the jump is refused. Comes back once the start has ended, not
+    /// after the write of the jump, which a slow server holds up. A title
+    /// that plays only jumps.
     func play(from place: Double, caller: String = #function) async {
         // Only a load that has to come first is waited for; a pause
         // meanwhile wins.
         let before = waitWindow
         guard await readyForAJump(), WaitWindow.stillStands(before, waitWindow) else { return }
-        Task { await seek(to: place) }
-        play(caller: caller)
+        let (landings, refusals) = (personsLanding, personsRefusal)
+        let jump = Task { await seek(to: place) }
+        guard !isPlaying else { return }
+        // Behind the jump in the line of the main actor: that one is on its
+        // way by then, or has already landed or been refused.
+        await Task {
+            guard personsRefusal == refusals, WaitWindow.stillStands(before, waitWindow) else { return }
+            await playWithServerCheck(caller: caller, after: jump, landed: personsLanding != landings)
+        }.value
     }
 
     func jumpToChapter(_ chapter: ABSChapter) {

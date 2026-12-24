@@ -616,6 +616,15 @@ final class PlayerCoordinator: ObservableObject {
             await open(item: item)
             return
         }
+        // A title that stands here paused: the open takes over the lists,
+        // and the jump comes before the start.
+        if wasOpen, !waited, let model = viewModel, !model.isPlaying {
+            chosenPlace = nil
+            await open(item: item, autoplay: false)
+            guard viewModel === model else { return }
+            await model.play(from: position, caller: "open with a jump")
+            return
+        }
         await open(item: item)
         guard Self.jumpStands(opened: item.id, active: activeItem?.id, loaded: viewModel?.item?.id),
               let model = viewModel else {

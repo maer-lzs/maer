@@ -93,7 +93,7 @@ extension SourceFences {
         /// The calls that may start at once, with the reason: every other
         /// way to play on asks the sync first.
         static let playStock: [String: (count: Int, reason: String)] = [
-            "PlayerViewModel.swift": (2, "the end of playWithServerCheck, after the check, and a place the person chose"),
+            "PlayerViewModel.swift": (1, "the end of playWithServerCheck, after the check"),
             "BookDetailScreen.swift": (1, "the deliberate jump to the start"),
             "BookmarkMeasure.swift": (1, "an AVAudioPlayer of a measuring surface, not the player"),
         ]
@@ -108,7 +108,7 @@ extension SourceFences {
             return count
         }
 
-        @Test("every way to play on asks the sync first; only a deliberate jump starts at once")
+        @Test("every way to play on asks the sync first; only a start over starts at once")
         func everyWayToPlayOnAsksFirst() throws {
             try Fence.wholeSet(try Tree.shared.shipped(), offenders: [
                 Self.planted("model.play()"),
@@ -441,7 +441,8 @@ extension SourceFences {
             Caller(path: "Sources/Views/BookDetailScreen.swift", head: "private func play(_ chapter: ABSChapter) async {",
                    asks: ["!vm.startsOverUnheard", "await vm.play(from: chapter.start"], leaves: ["await vm.seek("]),
             Caller(path: player, head: "func play(from place: Double, caller: String = #function) async {",
-                   asks: ["await readyForAJump()", "Task { await seek(to: place) }", "play(caller: caller)"], leaves: ["await Task { await seek("]),
+                   asks: ["await readyForAJump()", "Task { await seek(to: place) }", "personsRefusal == refusals", "await playWithServerCheck(caller: caller, after: jump"],
+                   leaves: ["await Task { await seek(", "await jump.value"]),
             Caller(path: player, head: "func seek(to time: Double, userInitiated: Bool = true, settles: Bool = true, saysRefusal: Bool = false, by kind: SyncRules.PersonsJump = .chosen) async {",
                    asks: ["dropPlansOfChangedAccess()", "buildQueue(startingAtTrackIndex: targetIndex"], leaves: []),
             Caller(path: player, head: "private func queueAgain(from index: Int) {", asks: ["dropPlansOfChangedAccess()", "planWindow(from: index)"], leaves: []),

@@ -29,15 +29,17 @@ episode you finished of a podcast you no longer follow does not return to an
 older place on your other devices. Two quick jumps on a slow connection end at
 the second one. A jump into a part that has not loaded yet is no longer lost
 when you press play meanwhile: playback waits and begins there, or Mär says
-that it could not be loaded. While Mär moves to a newer place from another
-device, it no longer sends the older place from here, also when that place
-cannot be loaded at once. If it still cannot be loaded once you have listened
-here for a minute, Mär stays where you are, and your place counts. If you quit
-the app before that, the next start begins at the newer place. When your
-network returns and another device went further meanwhile, Mär goes to that
-place and no longer writes the older one from here over it. When you jump while
-a title plays and leave it before a slow stream has followed, that place is
-kept too.
+that it could not be loaded. A chapter or song you tap in a paused title
+begins at its place. Before, a moment of the old place could sound first, and
+after a pause of some minutes the title went back there. While Mär moves
+to a newer place from another device, it no longer sends the older place from
+here, also when that place cannot be loaded at once. If it still cannot be
+loaded once you have listened here for a minute, Mär stays where you are, and
+your place counts. If you quit the app before that, the next start begins at
+the newer place. When your network returns and another device went further
+meanwhile, Mär goes to that place and no longer writes the older one from here
+over it. When you jump while a title plays and leave it before a slow stream
+has followed, that place is kept too.
 
 **Titles you leave no longer hold up the next one.** When a server stops
 answering, titles you opened there and left kept waiting for it. After enough

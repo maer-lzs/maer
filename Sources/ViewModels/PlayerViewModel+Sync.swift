@@ -541,7 +541,7 @@ extension PlayerViewModel {
 
     /// Respect the same in-flight guard as `syncProgress`: a mark must not
     /// overtake a running position write on the network.
-    private func waitForTheRunningWrite() async {
+    func waitForTheRunningWrite() async {
         while syncInFlight {
             try? await Task.sleep(nanoseconds: 100_000_000)
         }
@@ -817,7 +817,7 @@ extension PlayerViewModel {
         } else if openStandKind == .restored {
             openStandKind = .jumpedRestored
         }
-        if openStandKind != .concluded { openStandMs = nowMs }
+        if openStandKind != .concluded, openStandKind != .tapped { openStandMs = nowMs }
         ownStandMs = nowMs
         recordHaltStand()
         guard !isOfAnotherAccount, StandWrite.allowed(itemId: id, provider: provider) else {
