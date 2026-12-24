@@ -21,6 +21,8 @@ nonisolated final class PodcastServerStandIn: Sendable {
     struct State: Sendable {
         var shows: [String]
         var failing: Set<Endpoint> = []
+        /// Shows the library names and whose detail is refused.
+        var failingShows: Set<String> = []
         /// What a failing endpoint answers.
         var refusal = 400
         /// A server whose podcast library was taken away.
@@ -112,6 +114,7 @@ nonisolated final class PodcastServerStandIn: Sendable {
         case .detail:
             let show = request.path.split(separator: "/").last.map(String.init) ?? ""
             guard state.shows.contains(show) else { return .answer(.status(404)) }
+            guard !state.failingShows.contains(show) else { return .answer(.status(state.refusal)) }
             let episodes = (1...2).map {
                 #"{"id":"ep\#($0)","title":"Episode \#($0)","publishedAt":\#($0)000,"duration":600,"guid":"guid-\#(show)-\#($0)","enclosure":{"url":"https://media.example.com/\#(show)-\#($0).mp3"}}"#
             }.joined(separator: ",")

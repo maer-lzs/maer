@@ -10,7 +10,7 @@ import Testing
 
 /// A pass of the Pinchflat mirror moves its own group and nothing else: a
 /// channel the person follows by hand stays theirs, with its sign-in, and a
-/// pass whose server was disconnected ends.
+/// pass whose server or account was left ends.
 @MainActor
 @Suite(.serialized, .ownStores)
 struct PinchflatOwnSubscriptionTests {
@@ -163,28 +163,64 @@ struct PinchflatOwnSubscriptionTests {
         }
     }
 
-    nonisolated enum Moment: CaseIterable, Sendable { case list, feed }
+    @Test("while a hand-over is held a pass asks nothing, signs in no feed and ends as a cancel; the silent one of the session runs once the shows are handed over")
+    func aPassWaitsForTheHandOver() async throws {
+        let server = try await LoopbackServer.start { _ in .answer(.status(404)) }
+        let channel = server.url("/sources/1/feed.xml").absoluteString
+        server.reply { _ in Self.list([channel]) }
+        try await Self.with(server, user: "anna", password: "pf-value-1") { subs in
+            PinchflatSync.didRunThisSession = false
+            defer { PinchflatSync.didRunThisSession = false }
+            try #require(subs.follow(owner: "account-a"))
+            subs._testSetLoaded(false)
+            defer { subs._testSetLoaded(true) }
+            try #require(!subs.follow(owner: "account-b", previous: "account-a"), "the precondition: the hand-over is held")
+            await #expect(throws: CancellationError.self) { _ = try await PinchflatSync.mirror() }
+            await PinchflatSync.mirrorSilentlyOnce()
+            #expect(server.requests.isEmpty, "the server was asked for the account before")
+            #expect(PodcastFeedAuth.access(feedKey: PodcastIdentity.feedKey(channel)) == .absent, "a feed got the sign-in of the server")
+            subs._testSetLoaded(true)
+            await PinchflatSync.mirrorSilentlyOnce()
+            #expect(!subs.awaitsHandOver, "the pass did not try the hand-over")
+            #expect(Self.group(subs) == [channel], "the one silent pass of the session was spent on the hold")
+        }
+    }
 
-    @Test("a pass whose server is disconnected while it waits follows nothing more and ends as a cancel", arguments: Moment.allCases)
-    func aDisconnectEndsThePass(whileAsking moment: Moment) async throws {
+    nonisolated enum Moment: CaseIterable, Sendable { case list, feed }
+    nonisolated enum Change: CaseIterable, Sendable { case disconnected, anotherServer, anotherAccount }
+
+    @Test("a pass whose server is disconnected or replaced, or whose account changes, while it waits follows nothing more, signs in no feed and ends as a cancel",
+          arguments: Moment.allCases, Change.allCases)
+    func aChangeEndsThePass(whileAsking moment: Moment, change: Change) async throws {
         let gate = Gate()
         if moment == .feed { gate.open() }
-        let server = try await LoopbackServer.start { _ in
+        let server = try await LoopbackServer.start { _ in .answer(.status(404)) }
+        let first = server.url("/sources/1/feed.xml").absoluteString, second = server.url("/sources/2/feed.xml").absoluteString
+        server.reply { _ in
             gate.pass()
-            return Self.list([Self.new, Self.other])
+            return Self.list([first, second])
         }
-        try await Self.with(server) { subs in
+        try await Self.with(server, user: "anna", password: "pf-value-1") { subs in
             let feeds = HeldFeeds()
             defer { gate.open(); feeds.open() }
             subs._testFeedFetcher = { await feeds.fetch($0) }
+            try #require(subs.follow(owner: "account-a"))
             let pass = Task { try await PinchflatSync.mirror() }
             await eventually("the pass waits") { moment == .list ? !server.requests.isEmpty : !feeds.asked.isEmpty }
-            PinchflatClient.disconnect()
+            switch change {
+            case .disconnected: PinchflatClient.disconnect()
+            case .anotherServer:
+                try #require(PinchflatClient.setServer(url: server.url(host: "localhost"), routeToken: nil, user: nil, password: nil))
+            case .anotherAccount: try #require(subs.follow(owner: "account-b"))
+            }
             gate.open()
             feeds.open()
             await #expect(throws: CancellationError.self) { _ = try await pass.value }
-            #expect(subs.shows.isEmpty, "channels of a server that is gone came in: \(subs.shows.map(\.feedURL))")
+            #expect(subs.shows.isEmpty, "channels of the pass before came in: \(subs.shows.map(\.feedURL))")
             #expect(feeds.asked.count == (moment == .list ? 0 : 1), "it went on asking: \(feeds.asked)")
+            if moment == .list {
+                #expect(PodcastFeedAuth.access(feedKey: PodcastIdentity.feedKey(first)) == .absent, "a feed got the sign-in of the server")
+            }
         }
     }
 }

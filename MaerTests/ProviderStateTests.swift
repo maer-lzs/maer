@@ -22,6 +22,13 @@ struct ProviderStateTests {
 
         static let rssId = "rss:\(PodcastIdentity.feedKey("https://feeds.example/state.xml")):g1"
 
+        static let episode = "abspod:i:e"
+
+        /// The server's progress of the episode.
+        static func progress(at position: Double, _ lastUpdate: Double, finished: Bool = false) -> String {
+            #"{"mediaProgress": [{"libraryItemId": "i", "episodeId": "e", "currentTime": \#(position), "duration": 600, "progress": \#(position / 600), "isFinished": \#(finished), "lastUpdate": \#(lastUpdate)}]}"#
+        }
+
         /// `me` answers the progress: nil refuses it.
         static func start(me: String?, onWrite: @escaping @Sendable () -> Void = {}) async throws -> Shelf {
             let shelf = Shelf(server: try await LoopbackServer.start { _ in .hangUp })
@@ -29,7 +36,8 @@ struct ProviderStateTests {
             return shelf
         }
 
-        func answer(me: String?, onWrite: @escaping @Sendable () -> Void = {}) {
+        /// `write` answers a write; without it the server takes every one.
+        func answer(me: String?, write: LoopbackServer.Reply = .answer(.json("{}")), onWrite: @escaping @Sendable () -> Void = {}) {
             server.reply { request in
                 switch request.path {
                 case "/api/me": return .answer(me.map { .json($0) } ?? .status(404))
@@ -39,7 +47,7 @@ struct ProviderStateTests {
                     return .answer(.json(#"{"id": "i", "media": {"metadata": {"title": "Show", "feedUrl": "https://feeds.example/state.xml"}, "episodes": [{"id": "e", "title": "E", "duration": 600, "guid": "g1"}]}}"#))
                 case let path where path.hasPrefix("/api/me/progress/") && request.method == "PATCH":
                     onWrite()
-                    return .answer(.json("{}"))
+                    return write
                 default: return .answer(.status(404))
                 }
             }
@@ -71,6 +79,7 @@ struct ProviderStateTests {
     @Test("a mark set while the flush waits for the server stays queued")
     @MainActor
     func theFlushAsksTheQueueRule() async throws {
+        AppStorageKeys.absPodcastsEnabledValue = true
         let own = try #require(OwnStores.current)
         let key = AppStorageKeys.absPendingPlayedWrites
         AppStorageKeys.set(["abspod:i:sent": true], for: AppStorageKeys.absPendingPlayedWrites)
@@ -78,19 +87,314 @@ struct ProviderStateTests {
             own.defaults.set(["abspod:i:sent": true, "abspod:i:late": true], forKey: key)
         })
         defer { shelf.server.stop() }
-        await shelf.provider.flushPendingPlayedWrites()
+        await shelf.provider.refresh()
         #expect(shelf.writes.map(\.path) == ["/api/me/progress/i/sent"])
         #expect(Self.queuedMarks == ["abspod:i:late": true], "the flush wrote back what it read before it waited: \(Self.queuedMarks)")
+    }
+
+    /// What happened to the episode after a mark the server did not take.
+    nonisolated enum After: CaseIterable, Sendable { case nothing, heardOnHere, heardOnElsewhere }
+
+    @Test("a mark that waited goes to the server only while it is the last word about the episode",
+          .timeLimit(.minutes(1)), arguments: After.allCases, [true, false])
+    @MainActor
+    func aQueuedMarkIsNotOlderThanTheStand(after: After, played: Bool) async throws {
+        AppStorageKeys.absPodcastsEnabledValue = true
+        let marked = 1_800_000_000_000.0
+        let onServer = after == .heardOnElsewhere ? marked + 60_000 : marked - 60_000
+        let shelf = try await Shelf.start(me: #"{"mediaProgress": [{"libraryItemId": "i", "episodeId": "e", "currentTime": 30, "duration": 600, "progress": 0.05, "isFinished": false, "lastUpdate": \#(Int(onServer))}]}"#)
+        defer { shelf.server.stop() }
+        AppStorageKeys.set(["abspod:i:e": played], for: AppStorageKeys.absPendingPlayedWrites)
+        ListeningStore.store("abspod:i:e", entry: after == .heardOnHere ? [120, marked + 60_000, 600] : [played ? 600 : 0, marked, 600], epoch: nil)
+        await shelf.provider.refresh()
+        #expect(shelf.writes.count == (after == .nothing ? 1 : 0), "the server's stand was overwritten")
+        #expect(Self.queuedMarks.isEmpty, "a mark that is settled stays: \(Self.queuedMarks)")
+    }
+
+    /// A mark on the feed's copy, queued with its moment, and the app
+    /// started again: nothing of the server is read yet.
+    @MainActor
+    private static func markOnTheFeedsCopy(at marked: Double) {
+        AppStorageKeys.absPodcastsEnabledValue = true
+        ListeningStore.store(Shelf.rssId, entry: [600, marked, 600], epoch: nil)
+        AppStorageKeys.set([Shelf.episode: true], for: AppStorageKeys.absPendingPlayedWrites)
+        AppStorageKeys.set([Shelf.episode: [marked, -1]], for: AppStorageKeys.absPendingPlayedMoments)
+    }
+
+    @Test("after a restart a mark waits until the shows are read, then goes out with the length of the episode", .timeLimit(.minutes(1)))
+    @MainActor
+    func aMarkWaitsForTheShows() async throws {
+        let marked = 1_800_000_000_000.0
+        let shelf = try await Shelf.start(me: Shelf.progress(at: 30, marked - 3_600_000))
+        defer { shelf.server.stop() }
+        Self.markOnTheFeedsCopy(at: marked)
+        // Heard to the half through the server's copy, before the mark.
+        ListeningStore.store(Shelf.episode, entry: [120, marked - 3_600_000, 600], epoch: nil)
+        let provider = shelf.provider
+        await provider.flushPendingPlayedWrites()
+        #expect(shelf.writes.isEmpty && Self.queuedMarks == [Shelf.episode: true],
+                "the mark was judged by the older stand of the other id: \(Self.queuedMarks)")
+        await provider.refresh()
+        let sent = try #require(shelf.writes.first, "the mark never went out")
+        let body = try #require(try JSONSerialization.jsonObject(with: sent.body) as? [String: Any])
+        #expect(body["currentTime"] as? Double == 600 && body["isFinished"] as? Bool == true, "\(body)")
+        #expect(shelf.writes.count == 1 && Self.queuedMarks.isEmpty)
+    }
+
+    @Test("after a restart a mark without a stand under the server's id goes over no newer stand of the server", .timeLimit(.minutes(1)))
+    @MainActor
+    func aMarkWithoutAStandUnderTheServersId() async throws {
+        let marked = 1_800_000_000_000.0
+        let shelf = try await Shelf.start(me: Shelf.progress(at: 30, marked + 600_000))
+        defer { shelf.server.stop() }
+        Self.markOnTheFeedsCopy(at: marked)
+        await shelf.provider.refresh()
+        #expect(shelf.writes.isEmpty, "the mark went over what was heard elsewhere after it")
+        #expect(Self.queuedMarks.isEmpty)
+    }
+
+    /// How the server came to the stand it holds when a mark set offline
+    /// reaches it.
+    nonisolated enum Held: CaseIterable, Sendable {
+        /// The stand this device knew when the mark was set, its clock ahead.
+        case known
+        /// This device's own, sent just before the mark, the clock ahead.
+        case sentBefore
+        /// This device's own, out of the queue after the mark.
+        case sentAfter
+        /// Another device's, stamped seconds after the mark.
+        case elsewhereSecondsLater
+        /// Another device's, stamped minutes after the mark.
+        case elsewhereLater
+        /// Another device's at a position this one sent once, and finished.
+        case finishedElsewhereLater
+
+        var isNewer: Bool { self == .elsewhereLater || self == .finishedElsewhereLater }
+    }
+
+    @Test("a mark set offline goes over every stand from before it, whatever the server's clock says, and over none made elsewhere after it",
+          .timeLimit(.minutes(1)), arguments: Held.allCases)
+    @MainActor
+    func aMarkAndTheStandOfTheServer(_ held: Held) async throws {
+        AppStorageKeys.absPodcastsEnabledValue = true
+        let now = Date().timeIntervalSince1970 * 1000
+        let refused = LoopbackServer.Reply.answer(.status(403))
+        let known = Shelf.progress(at: 30, held == .known ? now + 3_600_000 : now - 3_600_000)
+        let shelf = try await Shelf.start(me: known)
+        defer { shelf.server.stop() }
+        let provider = shelf.provider
+        await provider.refresh()
+        let item = try #require(provider.libraryItem(forEpisodeId: Shelf.episode), "the precondition: the episode was read")
+        if held == .sentBefore || held == .finishedElsewhereLater {
+            try await provider.updateProgress(itemId: Shelf.episode, currentTime: 300, duration: 600, isFinished: false)
+        }
+        // Marked on the feed's copy while the server takes nothing.
+        ListeningStore.store(Shelf.rssId, entry: [600, now, 600], epoch: nil)
+        shelf.answer(me: known, write: refused)
+        await provider.setPlayed(item, true)
+        try #require(Self.queuedMarks == [Shelf.episode: true], "the precondition: the mark waits")
+
+        let stand: String = switch held {
+        case .known: known
+        case .sentBefore, .sentAfter: Shelf.progress(at: 300, now + 3_600_000)
+        case .elsewhereSecondsLater: Shelf.progress(at: 42, now + 10_000)
+        case .elsewhereLater: Shelf.progress(at: 42, now + 600_000)
+        case .finishedElsewhereLater: Shelf.progress(at: 300, now + 600_000, finished: true)
+        }
+        shelf.answer(me: stand)
+        if held == .sentAfter {
+            try await provider.updateProgress(itemId: Shelf.episode, currentTime: 300, duration: 600, isFinished: false)
+        }
+        let before = shelf.writes.count
+        await provider.refresh()
+        #expect(shelf.writes.count - before == (held.isNewer ? 0 : 1))
+        #expect(Self.queuedMarks.isEmpty)
+    }
+
+    /// How a mark that was noted at a sign-in comes back into the queue.
+    nonisolated enum Return: CaseIterable, Sendable { case samePerson, signInFailed }
+
+    @Test("a mark that waited for the person comes back with its moment: it goes over the stand it knew, whatever the server's clock says, and over none heard elsewhere after it",
+          .timeLimit(.minutes(1)), arguments: Return.allCases, [true, false])
+    @MainActor
+    func aNotedMarkKeepsItsMoment(_ way: Return, heardElsewhere: Bool) async throws {
+        AppStorageKeys.absPodcastsEnabledValue = true
+        let now = Date().timeIntervalSince1970 * 1000, server = "https://abs.example"
+        AppStorageKeys.set(server, for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set("anna", for: AppStorageKeys.absSignedInUser)
+        AppStorageKeys.set([Shelf.episode: true], for: AppStorageKeys.absPendingPlayedWrites)
+        AppStorageKeys.set([Shelf.episode: [now, now + 3_600_000]], for: AppStorageKeys.absPendingPlayedMoments)
+        // Without a stand of this device only the moment tells the order.
+        if !heardElsewhere { ListeningStore.store(Shelf.episode, entry: [600, now, 600], epoch: nil) }
+        let left = LeftAccounts(defaults: AppStorageKeys.store)
+        left.note(.init(id: "anna"), server: server, change: nil, takesMarks: true)
+        try #require(Self.queuedMarks.isEmpty && left.waitingMarks() == 1, "the precondition: the mark is noted")
+        if way == .signInFailed { left.takeBack(server: server) }
+
+        let shelf = try await Shelf.start(me: Shelf.progress(at: 30, now + (heardElsewhere ? 7_200_000 : 3_600_000)))
+        defer { shelf.server.stop() }
+        await shelf.provider.refresh()
+        #expect(shelf.writes.count == (heardElsewhere ? 0 : 1))
+        #expect(Self.queuedMarks.isEmpty && left.waitingMarks() == 0)
+    }
+
+    @Test("a mark set after the sign-in keeps its own moment when the noted ones come back")
+    @MainActor
+    func aNewerMarkKeepsItsOwnMoment() {
+        let server = "https://abs.example"
+        AppStorageKeys.set(server, for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set("anna", for: AppStorageKeys.absSignedInUser)
+        AppStorageKeys.set(["a": true, "b": true, "c": true], for: AppStorageKeys.absPendingPlayedWrites)
+        AppStorageKeys.set(["a": [1.0, -1], "b": [2.0, -1], "c": [3.0, -1]], for: AppStorageKeys.absPendingPlayedMoments)
+        let left = LeftAccounts(defaults: AppStorageKeys.store)
+        left.note(.init(id: "anna"), server: server, change: nil, takesMarks: true)
+        AppStorageKeys.set(["a": false, "c": false], for: AppStorageKeys.absPendingPlayedWrites)
+        AppStorageKeys.set(["a": [9.0, -1]], for: AppStorageKeys.absPendingPlayedMoments)
+        left.settleMarks()
+        #expect(Self.queuedMarks == ["a": false, "b": true, "c": false])
+        let moments = AppStorageKeys.dictionary(AppStorageKeys.absPendingPlayedMoments) as? [String: [Double]]
+        #expect(moments == ["a": [9, -1], "b": [2, -1]], "a mark carries the moment of another one")
+    }
+
+    @Test("the late end of an earlier mark, taken by the server or not, leaves the later one of a person who left, and that one goes back into the queue",
+          arguments: [true, false])
+    @MainActor
+    func aLateEndLeavesTheLaterMarkNoted(landed: Bool) throws {
+        let server = "https://abs.example", store = AppStorageKeys.store
+        AppStorageKeys.set(server, for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set("anna", for: AppStorageKeys.absSignedInUser)
+        let anna = try #require(AccountStamp.now(.audiobookshelf))
+        AppStorageKeys.set([Shelf.episode: false], for: AppStorageKeys.absPendingPlayedWrites)
+        AppStorageKeys.set([Shelf.episode: [2.0, -1]], for: AppStorageKeys.absPendingPlayedMoments)
+        let left = LeftAccounts(defaults: store)
+        left.note(.init(id: "anna"), server: server, change: nil, takesMarks: true)
+        left.keep(landed ? nil : true, of: Shelf.episode, for: anna, moment: [1.0, -1])
+        left.settleMarks()
+        #expect(Self.queuedMarks == [Shelf.episode: false], "the last word is gone: \(Self.queuedMarks)")
+    }
+
+    @Test("a mark of a show the read missed waits for the read that names it", .timeLimit(.minutes(1)))
+    @MainActor
+    func aMarkWaitsForItsShow() async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["one", "two"])
+        defer { server.stop() }
+        let provider = server.provider()
+        let episode = PodcastServerStandIn.episode(1, of: "two")
+        AppStorageKeys.set([episode: true], for: AppStorageKeys.absPendingPlayedWrites)
+        func writes() -> Int { server.server.requests.filter { $0.method == "PATCH" }.count }
+        server.change { $0.failingShows = ["two"] }
+        await provider.refresh()
+        #expect(writes() == 0 && Self.queuedMarks == [episode: true], "the mark went out without the length of its episode")
+        server.change { $0.failingShows = [] }
+        await provider.refresh()
+        #expect(writes() == 1 && Self.queuedMarks.isEmpty)
+    }
+
+    /// The marks the server was sent, in their order.
+    private static func sentMarks(_ shelf: Shelf) throws -> [Bool] {
+        try shelf.writes.map {
+            try #require(try JSONSerialization.jsonObject(with: $0.body) as? [String: Any])["isFinished"] as? Bool ?? false
+        }
+    }
+
+    @Test("the last wish goes out after a restart, though the mark before it reached the server long after it was made; a mark of another device two days later stays",
+          .timeLimit(.minutes(1)), arguments: [60_000.0, 172_800_000])
+    @MainActor
+    func theLastWishOutlivesTheApp(landedAfter: Double) async throws {
+        AppStorageKeys.absPodcastsEnabledValue = true
+        let empty = #"{"mediaProgress": []}"#
+        let shelf = try await Shelf.start(me: empty)
+        defer { shelf.server.stop() }
+        let provider = shelf.provider
+        await provider.refresh()
+        let item = try #require(provider.libraryItem(forEpisodeId: Shelf.episode))
+        shelf.answer(me: empty, write: .silence)
+        let first = Task { await provider.setPlayed(item, true) }
+        try #require(await eventually("the first mark is on its way") { shelf.writes.count == 1 })
+        shelf.answer(me: empty, write: .answer(.status(403)))
+        await provider.setPlayed(item, false)
+        try #require(Self.queuedMarks == [Shelf.episode: false], "the precondition: the second mark waits")
+        // Positions the player sends meanwhile do not push the note out.
+        shelf.answer(me: empty)
+        for position in 1...10 {
+            try await provider.updateProgress(itemId: Shelf.episode, currentTime: Double(position) * 30, duration: 600, isFinished: false)
+        }
+        let now = Date().timeIntervalSince1970 * 1000
+        ListeningStore.store(Shelf.episode, entry: [0, now, 600], epoch: nil)
+        // The app starts again.
+        shelf.answer(me: Shelf.progress(at: 600, now + landedAfter, finished: true))
+        let before = shelf.writes.count
+        await shelf.provider.refresh()
+        let sent = try Self.sentMarks(shelf).dropFirst(before)
+        let isOwn = landedAfter < SyncRules.ownMarkMayLandMs
+        #expect(sent == (isOwn ? [false] : []), "the wrong mark counts as the last word: \(sent)")
+        shelf.server.dropConnections()
+        await first.value
+    }
+
+    @Test("an own mark that was on its way explains the server's stand only while it can still arrive", arguments: [true, false])
+    func anOwnMarkHasItsTime(earlier: Bool) {
+        let wish = ABSPlayedWriteRetry.Moment(at: 1_000_000, sent: [ABSPlayedWriteRetry.ownMark(earlier)])
+        func isMeant(_ finished: Bool, after wait: Double) -> Bool {
+            ABSPlayedWriteRetry.stillMeant(!earlier, moment: wish, stand: nil, readsPlayed: !earlier,
+                                           server: BookProgress(fraction: finished ? 1 : 0, isFinished: finished,
+                                                                lastUpdate: 1_000_000 + wait, currentTime: finished ? 600 : 0))
+        }
+        #expect(isMeant(earlier, after: SyncRules.ownMarkMayLandMs))
+        #expect(!isMeant(earlier, after: SyncRules.ownMarkMayLandMs + 1), "another device's later mark is undone")
+        #expect(!isMeant(!earlier, after: 60_000), "a stand the earlier mark did not make counts as its own")
+    }
+
+    @Test("a flush takes only the wishes it read out of the queue, not a later one that says the same", .timeLimit(.minutes(1)))
+    @MainActor
+    func aLaterWishOfTheSameValueStays() async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["one"])
+        defer { server.stop() }
+        let provider = server.provider()
+        await provider.refresh()
+        let ids = [PodcastServerStandIn.episode(1, of: "one"), PodcastServerStandIn.episode(2, of: "one")]
+        AppStorageKeys.set([ids[0]: true, ids[1]: true], for: AppStorageKeys.absPendingPlayedWrites)
+        func sent() -> [String] { server.server.requests.filter { $0.method == "PATCH" }.map(\.path) }
+        /// Answers a write; the progress stays empty.
+        func answer(_ write: @escaping @Sendable (String) -> LoopbackServer.Reply) {
+            server.server.reply { request in
+                request.method == "PATCH" ? write(request.path) : .answer(.json(#"{"id": "u", "username": "u", "mediaProgress": []}"#))
+            }
+        }
+        // The write of one episode lands, the one of the other hangs.
+        let landed = OSAllocatedUnfairLock<String?>(initialState: nil)
+        answer { path in
+            let isFirst = landed.withLock { held in
+                if held == nil { held = path }
+                return held == path
+            }
+            return isFirst ? .answer(.json("{}")) : .silence
+        }
+        let flush = Task { await provider.flushPendingPlayedWrites() }
+        await eventually("one mark landed, the other hangs") { sent().count == 2 }
+        let path = try #require(landed.withLock { $0 })
+        let id = try #require(ids.first { path.hasSuffix($0.split(separator: ":")[2]) })
+        let item = try #require(provider.libraryItem(forEpisodeId: id))
+        answer { _ in .answer(.json("{}")) }
+        await provider.setPlayed(item, false)
+        answer { _ in .answer(.status(403)) }
+        await provider.setPlayed(item, true)
+        try #require(Self.queuedMarks[id] == true, "the precondition: the last wish waits")
+        server.server.dropConnections()
+        await flush.value
+        #expect(Self.queuedMarks[id] == true, "the flush took a wish it never sent: the server stays at unplayed")
     }
 
     @Test("the queued played marks leave with the server")
     @MainActor
     func theQueuedMarksLeaveWithTheServer() async throws {
         AppStorageKeys.set(["abspod:i:e": true], for: AppStorageKeys.absPendingPlayedWrites)
+        AppStorageKeys.set(["abspod:i:e": [1.0, -1]], for: AppStorageKeys.absPendingPlayedMoments)
         let shelf = try await Shelf.start(me: nil)
         defer { shelf.server.stop() }
         shelf.provider.forgetServerSets()
         #expect(Self.queuedMarks.isEmpty, "the played marks of the server before go to the next one")
+        #expect((AppStorageKeys.dictionary(AppStorageKeys.absPendingPlayedMoments) ?? [:]).isEmpty, "their moments stay")
     }
 
     @Test("the history push sends only over a progress read just before")

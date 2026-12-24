@@ -121,13 +121,15 @@ nonisolated enum PinchflatMirror {
         /// name a list nobody read.
         case noServer
         case notListed
+        /// Nobody returns it yet.
+        case notAsked
     }
 
     /// `sourceOn` is the switch on the page, `active` the composed answer
     /// the mirror hangs on. Only their difference tells the two apart, and
     /// only the one that really holds may be named. `serverKnown` says
     /// whether a server is set up at all.
-    static func readmitOutcome(sourceOn: Bool, active: Bool, serverKnown: Bool, member: Bool) -> ReadmitOutcome {
+    static func readmitOutcome(sourceOn: Bool, active: Bool, serverKnown: Bool, member: Bool, passEnded: Bool = false) -> ReadmitOutcome {
         guard sourceOn else { return .switchedOff }
         guard active else { return .areaOff }
         guard serverKnown else { return .noServer }

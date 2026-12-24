@@ -196,6 +196,7 @@ extension SourceFences {
 
         /// Who waits without a stamp, and whose it is all the same.
         static let waitingStock: [String: String] = [
+            "AppStorageKeys.swift absPendingPlayedMoments": "The moments of the marks in `absPendingPlayedWrites`: they rest, come back and go with them.",
             "AppStorageKeys.swift absPendingPlayedWrites": "Rests with the account at a sign-in; the flush and a late mark ask by its stamp.",
             "AppStorageKeys.swift gpodderPendingRemoveLocal": "Cleared at another gpodder account.",
             "AppStorageKeys.swift gpodderPendingRemoveServer": "Cleared at another gpodder account.",

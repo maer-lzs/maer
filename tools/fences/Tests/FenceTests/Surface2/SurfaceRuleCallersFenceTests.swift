@@ -191,7 +191,7 @@ extension SourceFences {
             ]),
             OneDecision("PinchflatClient.signIn(", in: "Sources/Networking/PinchflatClient.swift", askedIn: [
                 "Sources/Views/PodcastSourceView.swift": [
-                    "PinchflatClient.signIn(url: url, typedToken: SourcePageWrite.typed(pinchflatToken), typedUser: SourcePageWrite.typed(pinchflatUser), password: pinchflatPassword, passwordToStore: { pinchflatPassword })",
+                    "PinchflatClient.signIn(url: url, typedToken: SourcePageWrite.typed(token), typedUser: SourcePageWrite.typed(pinchflatUser), password: password)",
                 ],
             ]),
             OneDecision("PodcastAutoDownloadRules.stillOwned(", in: "Sources/Models/ViewWriteRules.swift", askedIn: [

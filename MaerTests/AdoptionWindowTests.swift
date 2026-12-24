@@ -488,6 +488,45 @@ struct AdoptionWindowTests {
         }
     }
 
+    /// The title plays on until its mark is through, and is paused; both
+    /// come later than the tap.
+    @Test("the app ends while the finished mark of an episode travels after a missed way back: the next start begins at the earlier place",
+          arguments: Begins.allCases)
+    func theAppEndsWhileTheMarkTravels(_ begins: Begins) async throws {
+        try await Self.with(begins, own: 90, other: 30, namespace: "abspod:") { rig in
+            try await rig.missesTheWayBack()
+            rig.server.holdsNextWrite = true
+            let mark = Task { await rig.model.toggleFinished() }
+            try #require(await eventually("the mark is on its way") { rig.server.holdsAWrite })
+            await rig.playsOn(to: 97)
+
+            let storage = Held()
+            storage.entries = rig.storage.entries
+            let next = Self.player(rig.server, storage)
+            defer { next.stop() }
+            await next.load(item: try await rig.server.fetchItemDetail(itemId: rig.id))
+            #expect(next.currentTime == 30, "the next start begins at \(next.currentTime)")
+            rig.server.letTheWriteLand()
+            _ = await mark.value
+            #expect(!rig.server.writes.isEmpty && rig.server.writes.allSatisfy { $0 == 120 }, "\(rig.server.writes)")
+            #expect(!rig.model.finishedMarkTravels, "nothing is kept on the device any more")
+        }
+    }
+
+    @Test("while the title is still on its way to its end after the mark, the clock keeps no place")
+    func theClockAfterTheMarkLanded() async throws {
+        try await Self.with(.inTheMiddle, own: 90, namespace: "abspod:") { rig in
+            let mark = Task { await rig.model.toggleFinished() }
+            try await rig.untilItJumps()
+            try #require(rig.server.writes == [120], "the precondition: the server has the mark")
+            rig.model.currentTime = 97
+            rig.model.saveLocalStand(rig.id)
+            #expect(rig.kept != 97, "the place before the mark is the later word at the next start")
+            await rig.lands(mark)
+            #expect(!rig.model.finishedMarkTravels && rig.model.currentTime == 120, "the title stands at \(rig.model.currentTime)")
+        }
+    }
+
     enum Word: CaseIterable, Sendable { case finished, bookFinished }
 
     /// The older waiting stand goes first, and that is a write to the disk.

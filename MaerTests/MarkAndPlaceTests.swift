@@ -8,9 +8,9 @@ import Foundation
 import Testing
 @testable import Maer
 
-/// A mark "heard" takes the older place of an episode of Audiobookshelf out
-/// of the queue. When the server refuses the mark for good, that place is
-/// not lost with it.
+/// A mark "heard" and a place of an episode of Audiobookshelf reach the same
+/// address of the server: what the person did last stands there in the end,
+/// and neither is lost behind the other.
 @MainActor
 @Suite(.serialized, .ownStores)
 struct MarkAndPlaceTests {
@@ -53,6 +53,42 @@ struct MarkAndPlaceTests {
         func sendPlaces(through provider: ABSPodcastProvider) async {
             await queue.flush(targetFor: { _ in ProgressTarget(key: "abs", client: provider) })
         }
+    }
+
+    /// What goes first once the network is back: the queue of the places, or
+    /// the read of the shows with the marks behind it.
+    nonisolated enum First: CaseIterable, Sendable { case place, mark }
+
+    @Test("marked heard without a network and heard anew: the new place reaches the server and the mark does not go over it, whichever goes first",
+          .timeLimit(.minutes(1)), arguments: First.allCases, [true, false])
+    func heardAnewAfterAMark(first: First, startsOver: Bool) async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["one"])
+        defer { server.stop() }
+        let device = try await Device(server)
+        device.offline(true)
+        ListeningStore.record(Device.episode, position: 600, duration: 600, atMs: Date().timeIntervalSince1970 * 1000)
+        await device.provider.setPlayed(device.item, true)
+        try #require(device.marks == [Device.episode: true], "the precondition: the mark waits")
+
+        // A finished episode begins anew with its mark taken back; from its
+        // page it can also go on at a place chosen there.
+        if startsOver {
+            ListeningStore.record(Device.episode, position: 0, duration: 600, atMs: Date().timeIntervalSince1970 * 1000)
+            await device.provider.setPlayed(device.item, false)
+        }
+        let heardAt = Date().timeIntervalSince1970 * 1000 + 1_000
+        ListeningStore.record(Device.episode, position: 300, duration: 600, atMs: heardAt)
+        await device.queue.enqueue(itemId: Device.episode, currentTime: 300, duration: 600, isFinished: false, atMs: heardAt)
+
+        // The app is started again, and the network is back.
+        device.offline(false)
+        let before = device.writes.count
+        let provider = Device.provider(server, device.queue)
+        if first == .place { await device.sendPlaces(through: provider) }
+        await provider.refresh()
+        if first == .mark { await device.sendPlaces(through: provider) }
+        #expect(Array(device.writes.dropFirst(before)) == [Write(place: 300, finished: false)], "\(device.writes)")
+        #expect(device.marks.isEmpty && !device.queue.hasPendingUpdate(itemId: Device.episode), "something waits to go over it later")
     }
 
     /// When the server refuses the mark for good.

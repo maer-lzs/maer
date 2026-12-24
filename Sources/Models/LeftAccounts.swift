@@ -230,7 +230,7 @@ nonisolated struct LeftAccounts {
     /// its person, over an older one of theirs; nil once it landed. Where no
     /// note names them any more it gets one that covers no stand and stands
     /// before the others, so it is never the last who left.
-    func keep(_ mark: Bool?, of itemId: String, for stamp: AccountStamp) {
+    func keep(_ mark: Bool?, of itemId: String, for stamp: AccountStamp, moment: [Double]? = nil) {
         var servers = byServer
         let server = servers.keys.first { !ServerAddressSwitch.isSwitch(from: $0, to: stamp.server) } ?? stamp.server
         var list = servers[server] ?? []

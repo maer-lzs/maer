@@ -49,11 +49,14 @@ struct PinchflatReadmitTests {
 
     @Test("the result of the readmission: member, otherwise the reason (switch, list)")
     func theOutcomeIsMembershipOrTheReason() {
-        func outcome(_ sourceOn: Bool, _ active: Bool, server: Bool = true, _ member: Bool) -> PinchflatMirror.ReadmitOutcome {
-            PinchflatMirror.readmitOutcome(sourceOn: sourceOn, active: active, serverKnown: server, member: member)
+        func outcome(_ sourceOn: Bool, _ active: Bool, server: Bool = true, _ member: Bool, ended: Bool = false) -> PinchflatMirror.ReadmitOutcome {
+            PinchflatMirror.readmitOutcome(sourceOn: sourceOn, active: active, serverKnown: server, member: member, passEnded: ended)
         }
         #expect(outcome(true, true, true) == .joined)
         #expect(outcome(true, true, false) == .notListed)
+        #expect(outcome(true, true, false, ended: true) == .notAsked, "a pass that was broken off names a list nobody read")
+        #expect(outcome(true, true, true, ended: true) == .joined)
+        #expect(outcome(true, true, server: false, false, ended: true) == .noServer)
         #expect(outcome(false, false, false) == .switchedOff)
         #expect(outcome(false, false, true) == .switchedOff,
                 "with the source off nothing joined, whatever the store still holds")

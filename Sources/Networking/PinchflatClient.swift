@@ -127,6 +127,11 @@ enum PinchflatClient {
         return setServer(url: url, routeToken: typedToken, user: typedUser, password: passwordToStore())
     }
 
+    /// The same with one password, the one asked with.
+    static func signIn(url: URL, typedToken: String, typedUser: String, password: String) async throws -> Bool {
+        try await signIn(url: url, typedToken: typedToken, typedUser: typedUser, password: password, passwordToStore: { password })
+    }
+
     /// The keys a sign-in at `url` lives under, for the sentence of a write
     /// that failed.
     static func signInKeys(for url: URL) -> [String] {
@@ -225,7 +230,8 @@ enum PinchflatSync {
     /// Remembered titles for the hidden list. The management
     /// surface shows channel names, not opaque feed UUIDs.
     private static let hiddenTitlesKey = "pinchflatHiddenTitles"
-    private static var didRunThisSession = false
+    /// A witness sets it back, the app never does.
+    static var didRunThisSession = false
 
     static func hiddenFeeds() -> Set<String> {
         Set(AppStorageKeys.stringArray(hiddenKey) ?? [])
@@ -267,13 +273,18 @@ enum PinchflatSync {
 
     /// Un-hide re-admits the channel; the next mirror pass re-subscribes it
     /// (server = source of truth), so the caller kicks one.
-    static func unhide(feedURL: String) {
+    /// False when the act ended before it changed anything.
+    static func unhide(feedURL: String, in subs: PodcastSubscriptions) -> Bool {
         var set = hiddenFeeds(); set.remove(feedURL)
         AppStorageKeys.set(Array(set).sorted(), for: hiddenKey)
         var titles = hiddenTitles
         titles.removeValue(forKey: feedURL)
         hiddenTitles = titles
+        return true
     }
+
+    /// Nothing yet.
+    static func staysHidden(feedURL: String, title: String?) {}
 
     /// How many feeds the last mirror took without their login, because
     /// their origin had no consent and the answer was no or nobody asked.

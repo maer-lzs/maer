@@ -633,6 +633,8 @@ nonisolated enum AppStorageKeys {
     static let absPodcastsEnabled = "absPodcastsEnabled"
     /// Queued ABS played-writes that failed offline (itemId → played).
     static let absPendingPlayedWrites = "absPendingPlayedWrites"
+    /// What stood when each of them was queued (itemId → numbers).
+    static let absPendingPlayedMoments = "absPendingPlayedMoments"
     static var absPodcastsEnabledValue: Bool {
         get { store.bool(forKey: absPodcastsEnabled) }
         set { store.set(newValue, forKey: absPodcastsEnabled) }

@@ -169,8 +169,8 @@ extension SourceFences {
             // What a surface shows
             Wire("Sources/Views/ABSSourceView.swift", "pendingSyncCount = SyncQueue.shared.sendableCount(where: ItemNamespace.isAudiobookshelf) + authViewModel.waitingBesideStands", times: 2,
                  "the page counts the marks and bookmarks that wait beside the stands"),
-            Wire("Sources/Views/ABSSourceView.swift", "await AppHousekeeping.flushQueues(provider: coordinator.provider) await AppSession.shared.absPodcastProvider.flushPendingPlayedWrites()",
-                 "the page's button runs the pass that asks who signed in, and sends the marks"),
+            Wire("Sources/Views/ABSSourceView.swift", "await AppHousekeeping.flushQueues(provider: coordinator.provider) let podcasts = AppSession.shared.absPodcastProvider if podcasts.showsRead { await podcasts.flushPendingPlayedWrites() } else { await podcasts.refresh() }",
+                 "the page's button runs the pass that asks who signed in, and sends the marks, after a read of the shows where none came yet"),
             Wire("Sources/Providers/ServerLeaving.swift", "Artwork.forgetServerCovers(of: covers) (downloads ?? DownloadManager.shared).forgetHeld(ownedBy: owns) (player ?? AppSession.shared.playerCoordinator).endPlayback(ownedBy: owns, replaced: replaced) await ContinueRowsWriter.forgetServer(owns, allRows: allRows)",
                  "a server that leaves takes its covers and held downloads before the first wait, and its player ends before the rows forget"),
             Wire("Sources/Views/BookDetailScreen.swift", ".contextMenu { coverDownloadMenu }", times: 4,

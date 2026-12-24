@@ -909,18 +909,25 @@ struct SubscriptionOwnerTests {
         await subs.awaitPendingWrites()
     }
 
-    @Test("a channel hidden and a show left on the page while a hand-over is held: neither the hidden list nor the shows change", .ownStores)
+    @Test("a channel hidden, a hidden one shown again and a show left on the page while a hand-over is held: neither the hidden list nor the shows change", .ownStores)
     func aGestureUnderAHoldEnds() async throws {
         try await OwnPodcastStore.run { subs in
             subs._testFeedFetcher = { _ in .show(Self.show("moor", episodes: 1)) }
             #expect(subs.follow(owner: "account-a"))
             #expect(await subs.subscribeUnlessOnServer(urlString: Self.feed("moor"), notesCloud: false) == .subscribed)
             let show = try #require(subs.shows.first)
+            PinchflatSync.hide(feedURL: Self.feed("hafen"), title: "hafen")
             subs._testSetLoaded(false)
             defer { subs._testSetLoaded(true) }
             #expect(!subs.follow(owner: "account-b", previous: "account-a"), "the precondition: the hand-over is held")
             PinchflatSync.hide(feedURL: show.feedURL, title: show.title)
-            #expect(PinchflatSync.hiddenFeeds().isEmpty, "the channel is hidden and still in the group")
+            #expect(PinchflatSync.hiddenFeeds() == [Self.feed("hafen")], "the channel is hidden and still in the group")
+            #expect(!PinchflatSync.unhide(feedURL: Self.feed("hafen"), in: subs))
+            #expect(PinchflatSync.hiddenFeeds() == [Self.feed("hafen")], "the channel left the list, and no pass brings it back")
+            // Shown again before the hold, and the pass for it ended by it.
+            PinchflatSync.staysHidden(feedURL: Self.feed("watt"), title: "watt")
+            #expect(PinchflatSync.hiddenEntries().contains { $0.feedURL == Self.feed("watt") && $0.title == "watt" },
+                    "the next pass brings a channel back that the page says stays hidden")
             podcastUnsubscribe(show)
             #expect(subs.shows.map(\.id) == [show.id])
         }

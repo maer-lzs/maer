@@ -477,6 +477,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
     /// True while a write to the server is in flight.
     var syncInFlight = false
+    /// Whether the finished mark of an episode is on its way.
+    var finishedMarkTravels = false
     /// A deliberate sync arrived while one was running. Re-run once
     /// afterwards, under the last occasion that asked.
     var syncFollowUpOrigin: SyncOrigin?

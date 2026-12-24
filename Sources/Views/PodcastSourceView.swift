@@ -550,7 +550,7 @@ struct PodcastSourceView: View {
                 // kicks one mirror pass. Server = source of truth.
                 ForEach(hiddenChannels, id: \.feedURL) { entry in
                     Button {
-                        PinchflatSync.unhide(feedURL: entry.feedURL)
+                        _ = PinchflatSync.unhide(feedURL: entry.feedURL, in: subs)
                         hiddenRevision += 1
                         Task { await readmit(entry) }
                     } label: {
@@ -615,6 +615,8 @@ struct PodcastSourceView: View {
                 pinchflatStatus = String(localized: "The channel stays hidden: this source is on, but the Podcasts tab is off.")
             case .noServer:
                 pinchflatStatus = String(localized: "The channel stays hidden: no server is set up. Connect one above.")
+            case .notAsked:
+                break
             case .notListed:
                 pinchflatStatus = String(localized: "The channel stays hidden: the server no longer lists it.")
             }

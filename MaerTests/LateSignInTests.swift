@@ -281,7 +281,7 @@ struct LateSignInTests {
 
     private func signIn(at server: LoopbackServer, token: String) -> Task<Bool, any Error> {
         Task {
-            try await PinchflatClient.signIn(url: server.url(), typedToken: token, typedUser: "", password: "", passwordToStore: { "" })
+            try await PinchflatClient.signIn(url: server.url(), typedToken: token, typedUser: "", password: "")
         }
     }
 

@@ -281,6 +281,7 @@ nonisolated enum UserChoiceCatalog {
         "unreadableBookmarkOps": .machine,
         "rescuedBookmarkAside": .machine,
         "absPendingPlayedWrites": .machine,
+        "absPendingPlayedMoments": .machine,
         "gpodderEpisodeSince": .machine,
         "gpodderLastEpisodePush": .machine,
         "gpodderLastSyncedFeeds": .machine,

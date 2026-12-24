@@ -47,8 +47,7 @@ struct ViewWritesTests {
         let url = server.url()
         let host = try #require(url.host)
         do {
-            _ = try await PinchflatClient.signIn(url: url, typedToken: "typed-token", typedUser: "anna", password: "typed-password",
-                                                 passwordToStore: { "typed-password" })
+            _ = try await PinchflatClient.signIn(url: url, typedToken: "typed-token", typedUser: "anna", password: "typed-password")
             Issue.record("a refused sign-in passed")
         } catch PinchflatClient.FetchError.unauthorized {
             // The server's no, as the form says it.
@@ -60,12 +59,14 @@ struct ViewWritesTests {
         server.reply { _ in
             .answer(.json(#"<opml version="2.0"><body><outline type="rss" text="Channel" xmlUrl="https://tube.example/sources/1/feed.xml"/></body></opml>"#))
         }
-        let kept = try await PinchflatClient.signIn(url: url, typedToken: "typed-token", typedUser: "anna", password: "typed-password",
-                                                    passwordToStore: { "typed-password" })
+        let kept = try await PinchflatClient.signIn(url: url, typedToken: "typed-token", typedUser: "anna", password: "typed-password")
         #expect(kept)
         #expect(PinchflatClient.serverURL == url)
         #expect(PinchflatClient.routeToken(host: host) == "typed-token")
         #expect(PinchflatClient.credentials(host: host)?.password == "typed-password")
+
+        #expect(try await PinchflatClient.signIn(url: url, typedToken: "", typedUser: "anna", password: ""))
+        #expect(PinchflatClient.credentials(host: host)?.password == "typed-password", "a name typed alone emptied the kept password")
     }
 
     @Test("point 5 and others: an answer belongs only to what was asked")

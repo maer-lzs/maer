@@ -235,6 +235,12 @@ nonisolated enum SyncRules {
         case hold
     }
 
+    /// How long after a wish an own mark sent before it may still reach the
+    /// server, in milliseconds: the bounded tries of a request, and some
+    /// difference of the clocks. A stand of a later moment is another
+    /// device's.
+    static let ownMarkMayLandMs: Double = 600_000
+
     /// The server's position is its `currentTime`; only without one the
     /// fraction over the queued duration. The fraction alone can be stale: a
     /// write without a known duration sends no fraction, so the server keeps

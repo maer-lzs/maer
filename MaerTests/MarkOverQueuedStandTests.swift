@@ -71,7 +71,11 @@ struct MarkOverQueuedStandTests {
         let answer = late
         return { request in
             if request.method == "PATCH" { return .answer(answer) }
-            return .answer(request.path == "/api/me" ? .json(#"{"mediaProgress":[]}"#) : .status(404))
+            switch request.path {
+            case "/api/me": return .answer(.json(#"{"mediaProgress":[]}"#))
+            case "/api/libraries": return .answer(.json(#"{"libraries":[]}"#))
+            default: return .answer(.status(404))
+            }
         }
     }
 
@@ -86,6 +90,7 @@ struct MarkOverQueuedStandTests {
 
         init(at server: LoopbackServer) {
             self.server = server
+            AppStorageKeys.absPodcastsEnabledValue = true
             client = APIClient(baseURL: server.url(), token: "token-anna")
             provider = ABSPodcastProvider.witness(client: client)
             let queue = SyncQueue(storage: RewindStartTests.Waiting(), defaults: AppStorageKeys.store)
@@ -106,6 +111,14 @@ struct MarkOverQueuedStandTests {
             AppStorageKeys.set(user == nil ? true : nil, for: AppStorageKeys.absUserUnanswered)
             AppStorageKeys.noteABSAccountChange(at: address)
             client.updateToken(Secret("token-\(user ?? "open")"))
+        }
+
+        /// One pass over the queue, as the app makes it: marks go out only
+        /// once the shows of the server are read.
+        func pass() async throws {
+            await provider.refresh()
+            try #require(provider.showsRead, "the precondition: the shows were read")
+            await provider.flushPendingPlayedWrites()
         }
 
         func mark() async { await provider.setPlayed(LibraryItem(id: MarkOverQueuedStandTests.episode, media: nil, addedAt: nil), true) }
@@ -136,11 +149,11 @@ struct MarkOverQueuedStandTests {
         #expect(device.queued.isEmpty, "the mark lies in the queue of the next one")
         server.reply(Self.answers(.json("{}")))
         if next == .notKnownYet || next == .signedOut { device.signIn("ben") }
-        await device.provider.flushPendingPlayedWrites()
+        try await device.pass()
         #expect(device.sent(as: "ben") == 0, "the mark went to another person")
         let before = device.sent(as: "anna")
         device.signIn("anna")
-        await device.provider.flushPendingPlayedWrites()
+        try await device.pass()
         #expect(device.sent(as: "anna") == before + 1, "the mark is lost for the one who made it")
     }
 
@@ -160,7 +173,7 @@ struct MarkOverQueuedStandTests {
         await mark.value
         #expect(device.queued == [Self.episode: true])
         server.reply(Self.answers(.json("{}")))
-        await device.provider.flushPendingPlayedWrites()
+        try await device.pass()
         #expect(device.sent(as: "again") == 1)
     }
 
@@ -172,40 +185,80 @@ struct MarkOverQueuedStandTests {
         let device = Device(at: server)
         if outOfTheQueue { AppStorageKeys.set([Self.episode: true], for: AppStorageKeys.absPendingPlayedWrites) }
         let mark = Task {
-            if outOfTheQueue { await device.provider.flushPendingPlayedWrites() } else { await device.mark() }
+            if outOfTheQueue { try await device.pass() } else { await device.mark() }
         }
         try #require(await eventually("the mark is on its way") { device.sent(as: "anna") > 0 })
         device.noteAnna(answered: true)
         device.signIn("ben")
         // The next one marks the same episode and gets no answer.
         AppStorageKeys.set([Self.episode: true], for: AppStorageKeys.absPendingPlayedWrites)
-        await mark.value
+        try await mark.value
         #expect(device.queued == [Self.episode: true], "the mark of the next one is gone")
     }
 
-    /// `newer`: the note holds another word about the episode than the one
-    /// that landed.
-    @Test("marks out of the queue that landed while their person left do not go out again once they are back; what was not sent, or says something else, does",
-          .timeLimit(.minutes(1)), arguments: [Next.another, .signedOut], [false, true])
-    func aLandedMarkGoesOutOnce(_ next: Next, newer: Bool) async throws {
+    @Test("a place sent for the person before does not carry the mark of the next one over a later place of theirs; one sent for the same person does",
+          .timeLimit(.minutes(1)), arguments: [true, false])
+    func aSentPlaceIsOfItsPerson(another: Bool) async throws {
+        let server = try await LoopbackServer.start(Self.answers(.json("{}")))
+        defer { server.stop() }
+        let device = Device(at: server)
+        try await device.provider.updateProgress(itemId: Self.episode, currentTime: 300, duration: 600, isFinished: false)
+        if another {
+            device.noteAnna(answered: true)
+            device.signIn("ben")
+            device.provider.forgetServerSets(keepsMarks: true)
+        }
+        server.reply(Self.answers(.status(500)))
+        await device.mark()
+        try #require(device.queued == [Self.episode: true], "the precondition: the mark waits")
+        // The server holds the same place with a moment after the mark: of
+        // another device, or this device's own that came late.
+        let after = Int(Date().timeIntervalSince1970 * 1000) + 60_000
+        server.reply { request in
+            switch request.path {
+            case "/api/me":
+                .answer(.json(#"{"mediaProgress":[{"libraryItemId":"show","episodeId":"left","currentTime":300,"duration":600,"isFinished":false,"lastUpdate":\#(after)}]}"#))
+            case "/api/libraries": .answer(.json(#"{"libraries":[]}"#))
+            default: .answer(.json("{}"))
+            }
+        }
+        let before = server.requests.filter { $0.method == "PATCH" }.count
+        try await device.pass()
+        #expect(server.requests.filter { $0.method == "PATCH" }.count == before + (another ? 0 : 1),
+                "the mark went over a later place, or lost to this device's own")
+        #expect(device.queued.isEmpty)
+    }
+
+    /// What the person said about the episode while its mark was on its way.
+    nonisolated enum Meanwhile: CaseIterable, Sendable { case nothing, anotherWord, theSameAgain }
+
+    @Test("marks out of the queue that landed while their person left do not go out again once they are back; what was not sent, or was said since, does",
+          .timeLimit(.minutes(1)), arguments: [Next.another, .signedOut], Meanwhile.allCases)
+    func aLandedMarkGoesOutOnce(_ next: Next, meanwhile: Meanwhile) async throws {
         let server = try await LoopbackServer.start(Self.answers(.json("{}")))
         defer { server.stop() }
         let device = Device(at: server)
         let both = [Self.episode: true, "abspod:show:second": true]
         AppStorageKeys.set(both, for: AppStorageKeys.absPendingPlayedWrites)
-        let pass = Task { await device.provider.flushPendingPlayedWrites() }
+        let pass = Task { try await device.pass() }
         try #require(await eventually("the first mark is on its way") { device.sent(as: "anna") == 1 })
         let first = try #require(server.requests.first { $0.method == "PATCH" }).path.hasSuffix("left") ? Self.episode : "abspod:show:second"
-        if newer { AppStorageKeys.set(both.merging([first: false]) { $1 }, for: AppStorageKeys.absPendingPlayedWrites) }
+        switch meanwhile {
+        case .nothing: break
+        case .anotherWord: AppStorageKeys.set(both.merging([first: false]) { $1 }, for: AppStorageKeys.absPendingPlayedWrites)
+        case .theSameAgain:
+            let again = ABSPlayedWriteRetry.Moment(at: Date().timeIntervalSince1970 * 1000)
+            AppStorageKeys.set([first: again.stored], for: AppStorageKeys.absPendingPlayedMoments)
+        }
         device.noteAnna(answered: next == .another)
         if next == .another { device.signIn("ben") } else { device.client.clearToken() }
         device.provider.forgetServerSets()
-        await pass.value
+        try await pass.value
         #expect(device.sent(as: "anna") == 1, "a mark went out after its person left")
 
         device.signIn("anna")
-        await device.provider.flushPendingPlayedWrites()
-        #expect(device.sent(as: "anna") == (newer ? 3 : 2), "the mark that landed goes out again, or one that waits does not")
+        try await device.pass()
+        #expect(device.sent(as: "anna") == (meanwhile == .nothing ? 2 : 3), "the mark that landed goes out again, or one that waits does not")
         #expect(device.queued.isEmpty)
     }
 }
