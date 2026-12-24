@@ -201,13 +201,17 @@ struct PlayFromAChosenPlaceTests {
         var starts: [Double] = []
         let hearing = model.playbackStarts.sink { starts.append(model.currentTime) }
         defer { hearing.cancel() }
-        // Nobody answers for the part any more.
+        var said: [PlaybackNotice.Kind] = []
+        let saying = model.$sourceHint.compactMap { $0?.kind }.sink { said.append($0) }
+        defer { saying.cancel() }
+        // Nobody answers for any part now: the loaded one fails as well, and
+        // its own sentence may follow the one of the jump.
         host.stop()
         await model.play(from: 2_500, caller: "witness")
         await eventually("the jump has ended", within: .seconds(20)) { model.personsJump == nil && model.sourceHint != nil }
         await Self.settles()
         #expect(starts.isEmpty && !model.isPlaying && model.currentTime == 100, "it sounds at \(starts), stands at \(model.currentTime)")
-        #expect(model.sourceHint?.kind == .cannotPlay, "nothing says why it does not play")
+        #expect(said.contains(.cannotPlay), "nothing says why it does not play, only \(said)")
     }
 
     @Test("a place tapped that is refused in the same step does not sound the place left either")

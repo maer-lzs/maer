@@ -2868,9 +2868,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let jump = Task { await seek(to: place) }
         guard !isPlaying else { return }
         // Behind the jump in the line of the main actor: that one is on its
-        // way by then, or has already landed or been refused.
+        // way by then, or has already landed or been refused. A start of an
+        // earlier tap plays it already when the title plays by then.
         await Task {
-            guard personsRefusal == refusals, WaitWindow.stillStands(before, waitWindow) else { return }
+            guard personsRefusal == refusals, !isPlaying, WaitWindow.stillStands(before, waitWindow) else { return }
             await playWithServerCheck(caller: caller, after: jump, landed: personsLanding != landings)
         }.value
     }
