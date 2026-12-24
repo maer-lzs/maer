@@ -135,7 +135,15 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// Called once when a start over was heard, before its stand is written:
     /// whoever keeps a finished mark of the title takes it back.
     var onStartOverHeard: (@MainActor () -> Void)?
+    /// What the player shows as the length; it grows with the place where
+    /// nobody names one (`TitleLength`). Whoever asks for the end of the
+    /// title, or hands its length on, reads `knownDuration`.
     @Published var duration: Double = 0
+    /// Whether `duration` only followed the place.
+    private(set) var lengthOnlyGrew = false
+    /// Whether the person's mark made the place the end of a title without a
+    /// known length: taken back, the length is unknown again.
+    private(set) var markNamedTheEnd = false
     @Published var chapters: [ABSChapter] = []
     @Published var currentChapter: ABSChapter?
     /// True when `chapters` is a track/rest fallback (the server's chapters
@@ -904,6 +912,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let sortedTracks = ChapterModel.ordered(item.media.tracks ?? [])
         tracks = sortedTracks
         duration = ChapterModel.duration(of: item.media, ordered: sortedTracks)
+        lengthOnlyGrew = false
+        markNamedTheEnd = false
         watchResolvedDurations(of: item, trackCount: sortedTracks.count)
 
         // Resolve the chapter list once. Validated chapters if they
@@ -1830,6 +1840,36 @@ final class PlayerViewModel: NSObject, ObservableObject {
         }
     }
 
+    /// The length of the title, 0 where nobody knows it (`TitleLength`): the
+    /// one for its end and for everything that leaves the player.
+    var knownDuration: Double {
+        TitleLength(shown: duration, onlyGrew: lengthOnlyGrew).known(at: currentTime, isLive: isLiveStream)
+    }
+
+    /// The title ends at `place`: it was heard to its end, or the person said
+    /// so. Without a known length that place is the length from here on.
+    func endIsNamed(at place: Double, byAMark: Bool) {
+        if knownDuration <= 0 {
+            duration = max(duration, place)
+            if byAMark { markNamedTheEnd = true }
+        }
+        if !byAMark { markNamedTheEnd = false }
+        lengthOnlyGrew = false
+    }
+
+    /// The person took the mark back that named the end.
+    func endIsOpenAgain() {
+        guard markNamedTheEnd else { return }
+        markNamedTheEnd = false
+        lengthOnlyGrew = true
+    }
+
+    /// Where a jump to `time` lands: within the title, and past what it knows
+    /// where its length is unknown. A live stream holds no place ahead.
+    func landing(of time: Double) -> Double {
+        isLiveStream ? max(0, min(time, max(duration, 0))) : SkipTarget.next(from: time, by: 0, duration: knownDuration)
+    }
+
     /// The book played to its last byte: the position stands at its end, the
     /// stand is written, and what follows the book starts.
     func finishBook() async {
@@ -1843,6 +1883,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         bookEndedAsEntry = keepsBookOpen
         // The end is the word on the title, also when hardly a second sounded.
         startOverHeard = nil
+        endIsNamed(at: currentTime, byAMark: false)
         currentTime = duration
         notePlayback("stopped", from: "item ended")
         isPlaying = false
@@ -1891,6 +1932,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// ACTIVE item as played, mirroring a natural end.
     func finalizeAsFinished() {
         startOverHeard = nil
+        endIsNamed(at: currentTime, byAMark: true)
         currentTime = duration
         isFinished = true
         knewFinished = true
@@ -1912,7 +1954,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if !awaitsPlace, !startsOverUnheard, !isOfAnotherAccount,
            let id = item?.id, !PodcastCloudSync.potCarries(id), !ItemNamespace.isRadio(id) {
             bookLibrary.noteLocalProgress(
-                itemId: id, currentTime: currentTime, duration: duration, isFinished: false)
+                itemId: id, currentTime: currentTime, duration: knownDuration, isFinished: false)
         }
         ListeningRevision.shared.bump("player \(what)")
     }
@@ -2127,7 +2169,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// beginning cannot be built, or something else came meanwhile.
     private func startsOverAtItsEnd(_ before: WaitWindow) async -> Bool {
         guard player != nil, !isPlaying, !queueRanOut, !durationsEstimated, let id = item?.id,
-              SyncRules.standsAtItsEnd(position: currentTime, duration: duration,
+              SyncRules.standsAtItsEnd(position: currentTime, duration: knownDuration,
                                        markedDuration: ListeningStore.mark(id)?.duration) else { return true }
         Logger.player.notice("PLAY at the end, the title starts over")
         await seek(to: 0, userInitiated: false)
@@ -2199,7 +2241,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // store delivers only the latest value of the key, so a flag on
         // the play write alone was gone before it arrived.
         PlaybackClaimSync.shared.claimIfDue(itemId: item.id, from: self,
-                                            position: namesAPlace ? currentTime : nil, duration: duration,
+                                            position: namesAPlace ? currentTime : nil, duration: knownDuration,
                                             title: nowPlayingTitle, playAt: playbackStartedAtMs,
                                             epoch: standEpoch, forced: forced)
     }
@@ -2274,7 +2316,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 Logger.player.notice("STAND halt not written: a newer stand of item=\(id, privacy: .private(mask: .hash)) stays")
                 return
             }
-            ListeningStore.record(id, position: currentTime, duration: duration,
+            ListeningStore.record(id, position: currentTime, duration: knownDuration,
                                   atMs: stampMs, epoch: standEpoch)
         } else if let id = item?.id {
             Logger.player.notice("STAND not written: durations of item=\(id, privacy: .private(mask: .hash)) are estimated, the place in the part is kept")
@@ -2330,7 +2372,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             PlaybackClaimSync.shared.release(
                 itemId: item.id,
                 position: PlaybackClaimRules.releasePosition(wasPlaying: wasPlaying && namesAPlace, currentTime: currentTime),
-                duration: duration, epoch: standEpoch)
+                duration: knownDuration, epoch: standEpoch)
         }
         updateNowPlayingInfo()
         updateWidgetSnapshot()
@@ -2374,7 +2416,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         }
         seekCount += 1
         let jump = seekCount
-        let clamped = max(0, min(time, max(duration, 0)))
+        let clamped = landing(of: time)
         let targetIndex = trackIndex(for: clamped)
         let offsetWithinTrack = max(0, clamped - trackAbsoluteStart(targetIndex))
         jumpTarget = clamped
@@ -2555,7 +2597,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// only after the player's seek, and two fast taps on +30 both counted
     /// from the same place.
     func skip(by seconds: Double) {
-        let target = SkipTarget.next(from: pendingSkipTarget ?? currentTime, by: seconds, duration: duration)
+        let target = SkipTarget.next(from: pendingSkipTarget ?? currentTime, by: seconds, duration: isLiveStream ? duration : knownDuration)
         pendingSkipTarget = target
         Task {
             await seek(to: target, by: .skip)
@@ -2838,10 +2880,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // Multi-track audiobooks keep their reliable summed duration.
         if self.tracks.count == 1 {
             let assetSeconds = currentItem.duration.seconds
-            let real = assetSeconds.isFinite && assetSeconds > 0 ? assetSeconds : self.duration
-            let corrected = max(real, newTime)
-            if abs(corrected - self.duration) > 0.5 {
-                self.duration = corrected
+            let length = TitleLength(shown: self.duration, onlyGrew: self.lengthOnlyGrew)
+                .heard(to: newTime, file: assetSeconds)
+            if abs(length.shown - self.duration) <= 0.5 {
+                // Too little to show anew, and the file named its length.
+                if self.lengthOnlyGrew, !length.onlyGrew { self.lengthOnlyGrew = false }
+            } else {
+                self.duration = length.shown
+                self.lengthOnlyGrew = length.onlyGrew
                 // Persist the real duration into the episode model.
                 // Feeds without/with wrong itunes:duration otherwise
                 // never get a working played/remaining state in lists.
@@ -2933,7 +2979,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let phaseBefore = storedPhase(id)
         let stampMs = self.ownStampMs(id)
         ListeningStore.record(id, position: self.currentTime,
-                              duration: self.duration, atMs: stampMs, epoch: self.standEpoch)
+                              duration: self.knownDuration, atMs: stampMs, epoch: self.standEpoch)
         self.ownStandMs = stampMs
         let phaseAfter = storedPhase(id)
         self.noteListeningHistory(id: id, phaseBefore: phaseBefore, phaseAfter: phaseAfter)
@@ -2947,13 +2993,16 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
     /// What the stand kept on this device says of the title.
     private func storedPhase(_ id: String) -> ProgressMark.PlayState.Phase {
-        ProgressMark.state(stored: ListeningStore.backup(id), currentDuration: duration, tail: PlayedTail.seconds(forItemId: id)).phase
+        ProgressMark.state(stored: ListeningStore.backup(id), currentDuration: knownDuration, tail: PlayedTail.seconds(forItemId: id)).phase
     }
 
     /// An episode whose kept stand says played enters the history of the
     /// podcasts, whatever its show; once, and the log asks the threshold.
     private func noteEpisodeHeard() {
-        guard let detail = item, ItemNamespace.isPodcastEpisode(detail.id) else { return }
+        // Past the end the feed names, while no file names another, the end
+        // is not known: the feed's length says nothing about it.
+        guard let detail = item, ItemNamespace.isPodcastEpisode(detail.id),
+              knownDuration > 0 || duration <= 0 else { return }
         PodcastListenLog.shared.noteIfPlayed(
             guid: detail.id, duration: detail.media.duration ?? 0,
             episodeTitle: detail.media.metadata?.title ?? "",
@@ -3030,6 +3079,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             ? max(0, currentTime - (tracks[currentTrackIndex].startOffset ?? 0)) : nil
         tracks = resolved
         duration = ChapterModel.duration(of: detail.media, ordered: resolved)
+        lengthOnlyGrew = false
         // The time in the part now is fresher than the kept place, which a
         // tick writes every five seconds; the place counts when no part stands.
         if let inPart {
@@ -3581,8 +3631,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
     /// Only offer "until end of track" when it differs from the book end
     /// (single-file books: track end == book end, the option adds nothing).
+    /// Of one file the track names the feed's length, and one too short lies
+    /// behind the place already.
     var canSleepUntilTrackEnd: Bool {
-        guard let end = currentTrackEndTime() else { return false }
+        guard tracks.count > 1, let end = currentTrackEndTime() else { return false }
         return end < duration - 1
     }
 
@@ -3614,7 +3666,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if isPlaying, let item {
             recordHaltStand()
             PlaybackClaimSync.shared.release(itemId: item.id, position: namesAPlace ? currentTime : nil,
-                                             duration: duration, epoch: standEpoch)
+                                             duration: knownDuration, epoch: standEpoch)
             pauseRecordPending = true
         }
         resolvedWatch?.cancel()

@@ -124,7 +124,7 @@ extension PlayerViewModel {
             let beganPending = pauseRecordPending
             let wrote = await performSync(runOrigin, restoredAt: runRestoredAt)
             if wrote, let item {
-                serverSave.standWritten(itemId: item.id, duration: duration)
+                serverSave.standWritten(itemId: item.id, duration: knownDuration)
             }
             if AccountSwitchHold.clearsPauseMark(roundBeganPending: beganPending, roundWrote: wrote) {
                 coversPause = true
@@ -221,6 +221,7 @@ extension PlayerViewModel {
         // Read once, before the write: the position moves on while it is on
         // the way, and only what was handed over is what the server took.
         let reportsFinishedNow = self.reportsFinishedNow
+        let length = knownDuration
         let written = SyncRules.DeviceStand(position: currentTime, atMs: restoredAt ?? ownStampMs(item.id))
         // The leave to write a lower stand is this write's. A jump made
         // while it is on the way gives the next one its own.
@@ -239,7 +240,7 @@ extension PlayerViewModel {
             try await provider.updateProgress(
                 itemId: item.id,
                 currentTime: written.position,
-                duration: duration,
+                duration: length,
                 isFinished: reportsFinishedNow
             )
             // What the queue sent before is not the last word any more.
@@ -289,7 +290,7 @@ extension PlayerViewModel {
             // the next one's list.
             if plan.noteLibrary, !isOfAnotherAccount {
                 bookLibrary.noteLocalProgress(
-                    itemId: item.id, currentTime: written.position, duration: duration, isFinished: reportsFinishedNow)
+                    itemId: item.id, currentTime: written.position, duration: length, isFinished: reportsFinishedNow)
             }
             // Podcasts (rss:/abspod:) keep `localPosition` as the iCloud
             // sync basis. Including ABS podcasts, so iCloud reconciles them
@@ -332,7 +333,7 @@ extension PlayerViewModel {
                 guard !isOfAnotherAccount else { break }
                 let kept = laterStand(of: item.id, than: written)
                 ListeningStore.record(item.id, position: kept.position,
-                                      duration: duration,
+                                      duration: knownDuration,
                                       atMs: kept.atMs, epoch: standEpoch)
                 ownStandMs = max(ownStandMs ?? 0, written.atMs)
                 // gpodder: push the podcast position too (periodically + on
@@ -340,7 +341,7 @@ extension PlayerViewModel {
                 // via the feed-guid bridge.
                 if plan.gpodder {
                     GPodderSync.shared.notePlayback(itemId: item.id,
-                                                    position: written.position, duration: duration)
+                                                    position: written.position, duration: length)
                 }
                 // The pot: a deliberate sync (pause, stop, seek) sends at
                 // once, the timer tick only within the cadence.
@@ -371,7 +372,7 @@ extension PlayerViewModel {
             guard await queue.enqueue(
                 itemId: item.id,
                 currentTime: waiting.position,
-                duration: duration,
+                duration: knownDuration,
                 isFinished: waitsFinished,
                 account: account,
                 after: error,
@@ -589,7 +590,8 @@ extension PlayerViewModel {
             }
             let target = !isFinished
             let place = currentTime
-            let progress = BookProgress(fraction: duration > 0 ? min(place / duration, 1) : 0,
+            let length = knownDuration
+            let progress = BookProgress(fraction: length > 0 ? min(place / length, 1) : 0,
                                         isFinished: isFinished,
                                         lastUpdate: ownStampMs(item.id),
                                         currentTime: place)
@@ -601,6 +603,7 @@ extension PlayerViewModel {
             if let reason = outcome.reason { return (reason, false) }
             // What the queue sent before is not the last word any more.
             noteWhatTheQueueSent()
+            if target { endIsNamed(at: place, byAMark: true) } else { endIsOpenAgain() }
             isFinished = target
             knewFinished = target
             if target { startOverHeard = nil }
@@ -636,8 +639,13 @@ extension PlayerViewModel {
         }
         let target = !isFinished
         // Marking as finished sets the progress explicitly to the book end;
-        // undoing keeps the current state and only flips the flag.
-        let writeTime = target ? duration : currentTime
+        // undoing keeps the current state and only flips the flag. Without a
+        // known length the place is the end the person means, and taking the
+        // mark back makes it unknown again.
+        let wasOpen = target && knownDuration <= 0
+        let end = wasOpen ? max(duration, currentTime) : duration
+        let writeTime = target ? end : currentTime
+        let length = target ? end : (markNamedTheEnd ? 0 : knownDuration)
         // Invariant "heard = flies out": marking finished drops it from the
         // global Up-Next queue, whether the server write succeeds now or queues.
         if target { PlayQueue.shared.markedPlayed(item.id) }
@@ -650,7 +658,7 @@ extension PlayerViewModel {
             try await provider.updateProgress(
                 itemId: item.id,
                 currentTime: writeTime,
-                duration: duration,
+                duration: length,
                 isFinished: target
             )
             await queue.remove(itemId: item.id, ifStill: queuedBefore)
@@ -660,7 +668,7 @@ extension PlayerViewModel {
             guard await queue.enqueue(
                 itemId: item.id,
                 currentTime: writeTime,
-                duration: duration,
+                duration: length,
                 isFinished: target,
                 account: account,
                 after: error,
@@ -681,6 +689,7 @@ extension PlayerViewModel {
         }
         // What the queue sent before is not the last word any more.
         noteWhatTheQueueSent()
+        if target { endIsNamed(at: end, byAMark: true) } else { endIsOpenAgain() }
         isFinished = target
         knewFinished = target
         if target { startOverHeard = nil }
@@ -718,11 +727,12 @@ extension PlayerViewModel {
             finishedMarkTravels = false
             // A last track that cannot be built now leaves the player where
             // it was; the mark is the person's, so the title stands at its
-            // end all the same and nothing plays on from the old place.
-            if currentTime < duration - 1 {
-                currentTime = duration
-                if isPlaying { pause(caller: "marked as finished") }
-            }
+            // end all the same and nothing plays on from the old place. A
+            // title without a known length plays on past the end the person
+            // named, so it stops there.
+            let stoodShort = currentTime < duration - 1
+            if stoodShort { currentTime = duration }
+            if stoodShort || (wasOpen && duration > 0), isPlaying { pause(caller: "marked as finished") }
             lastSyncedTime = duration
         } else {
             lastSyncedTime = writeTime
@@ -734,10 +744,11 @@ extension PlayerViewModel {
     /// its end, unless a chapter entry holds the book open. One rule for the
     /// write and the queue, so an end heard without an answer keeps it.
     var reportsFinishedNow: Bool {
+        let length = knownDuration
         let inEntry = ChapterEntryRules.entryHoldsStand(playsEntry: entryKeepsBookOpen, endedAsEntry: bookEndedAsEntry,
-                                                        currentTime: currentTime, duration: duration,
+                                                        currentTime: currentTime, duration: length,
                                                         isFinished: isFinished)
-        return ChapterEntryRules.reportsFinished(currentTime: currentTime, duration: duration, inChapterEntry: inEntry)
+        return ChapterEntryRules.reportsFinished(currentTime: currentTime, duration: length, inChapterEntry: inEntry)
     }
 
     /// The line of a write the plan held back: the occasion and the reason,
@@ -763,7 +774,7 @@ extension PlayerViewModel {
             return
         }
         // Asked here: both callers come in one step from the gate of the account.
-        await queue.enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: reportsFinishedNow,
+        await queue.enqueue(itemId: itemId, currentTime: currentTime, duration: knownDuration, isFinished: reportsFinishedNow,
                             account: queue.stamp(of: itemId), atMs: restoredAt ?? ownStampMs(itemId), overFinished: knewFinished,
                             goesOver: missedPlace?.goesOver)
         Logger.player.notice("SYNC queued origin=\(origin.rawValue, privacy: .public) item=\(itemId, privacy: .private(mask: .hash)): the start has no answer yet")
@@ -859,7 +870,7 @@ extension PlayerViewModel {
     private func retireLostStand(_ lost: SyncRules.DeviceStand?, place: Double, updatedAtMs: Double) {
         guard let item, let lost, lost.atMs > updatedAtMs else { return }
         guard ItemNamespace.isPodcastEpisode(item.id) else { return clearBackup(of: item.id, writtenAtMs: lost.atMs) }
-        let entry = ProgressMark.entry(position: place, duration: duration, nowMs: lost.atMs + 1)
+        let entry = ProgressMark.entry(position: place, duration: knownDuration, nowMs: lost.atMs + 1)
         let taken = ListeningStore.merge(item.id, epoch: standEpoch) { SyncRules.DeviceStand($0) == lost ? entry : nil }
         if taken != nil { ownStandMs = max(ownStandMs ?? 0, lost.atMs + 1) }
     }
@@ -1013,12 +1024,12 @@ extension PlayerViewModel {
             let sent = SyncRules.DeviceStand(ListeningStore.flushed(item.id))
             let entryIsOurs = SyncRules.entryIsOurs(
                 serverTime: serverTime, sent: sent, standMs: openStandMs ?? 0,
-                markedElsewhere: SyncRules.markedElsewhere(finished: fresh.userMediaProgress?.isFinished == true, sent: sent, duration: duration))
+                markedElsewhere: SyncRules.markedElsewhere(finished: fresh.userMediaProgress?.isFinished == true, sent: sent, duration: knownDuration))
             // A start over that waits meets every answer, and one that names
             // the end is no place to go to: that is what the tap answered,
             // whoever's the stand it began at.
             let atItsEnd = fresh.userMediaProgress?.isFinished == true
-                || SyncRules.standsAtItsEnd(position: serverTime, duration: duration, markedDuration: nil)
+                || SyncRules.standsAtItsEnd(position: serverTime, duration: knownDuration, markedDuration: nil)
             let start: SyncRules.OpenStart = startsOverUnheard && atItsEnd ? .own
                 : beganAtNobodys ? .server : closesAStart || startsOverUnheard
                 ? SyncRules.openStart(standMs: openStandMs, serverUpdateMs: serverUpdate, playedOn: eventSinceLoad, entryIsOurs: entryIsOurs,
@@ -1050,8 +1061,9 @@ extension PlayerViewModel {
             // What the queue would drop against this answer is owed no more:
             // the entry is another device's, also where it lies behind. A
             // finished one names no place to go on at, and moves nobody back.
+            let length = knownDuration
             let entry = fresh.userMediaProgress.map {
-                BookProgress(fraction: duration > 0 ? min(serverTime / duration, 1) : 0, isFinished: $0.isFinished == true,
+                BookProgress(fraction: length > 0 ? min(serverTime / length, 1) : 0, isFinished: $0.isFinished == true,
                              lastUpdate: serverUpdate, currentTime: $0.currentTime)
             }
             let losing = queuedNow.flatMap {
@@ -1164,7 +1176,7 @@ extension PlayerViewModel {
                     adoptionOnTheWay?.waitsForTheJump = true
                     return
                 }
-                guard !isOfAnotherAccount, abs(currentTime - min(serverTime, max(duration, 0))) <= 5 else {
+                guard !isOfAnotherAccount, abs(currentTime - landing(of: serverTime)) <= 5 else {
                     // The place could not be built. The same when another
                     // person signed in on the way: what lies under the title
                     // is theirs, and nothing of it goes.

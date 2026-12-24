@@ -61,7 +61,7 @@ extension PlayerViewModel {
     /// over and was not heard yet: that is what the tap answered, and no
     /// place to go to.
     func endsTheStartOver(_ position: Double, markedDuration: Double?) -> Bool {
-        startsOverUnheard && SyncRules.standsAtItsEnd(position: position, duration: duration, markedDuration: markedDuration)
+        startsOverUnheard && SyncRules.standsAtItsEnd(position: position, duration: knownDuration, markedDuration: markedDuration)
     }
 
     /// The title that starts over begins at a place the person chose with the
@@ -72,7 +72,7 @@ extension PlayerViewModel {
         // A stop, or a jump of the person, came meanwhile and decides.
         guard !isStopped, startsOverUnheard else { return }
         // The place could not be built: the title stays where it was.
-        guard abs(currentTime - min(max(place, 0), max(duration, 0))) <= 5 else { return }
+        guard abs(currentTime - landing(of: place)) <= 5 else { return }
         endsTheWayWithTheirWord()
         startOverHeard = 0
         ownStandMs = ownStampMs(item?.id)

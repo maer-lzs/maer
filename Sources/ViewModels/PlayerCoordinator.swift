@@ -446,7 +446,13 @@ final class PlayerCoordinator: ObservableObject {
         guard let localMark else { return false }
         // The TRUE end: a title that only counts as played by the person's
         // tail resumes where it stood, so the last minute can be heard.
-        return ProgressMark.reachedEnd(stored: localMark, currentDuration: duration)
+        // A length the stand names itself is believed: an end taken from
+        // elsewhere can lie past it. Today's length is not, once the place
+        // is past it: a feed can name too short a one.
+        if let own = ProgressMark.markedDuration(localMark) {
+            return ProgressMark.reachedEnd(stored: localMark, currentDuration: own)
+        }
+        return SyncRules.standsAtItsEnd(position: localMark.first ?? 0, duration: duration, markedDuration: nil)
     }
 
     /// The server's word on a finished title, or nil where the device's own

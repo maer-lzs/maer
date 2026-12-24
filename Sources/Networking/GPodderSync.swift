@@ -1032,7 +1032,7 @@ final class GPodderSync {
             Logger.library.notice("GPODDER action not sent: the audio address stays home")
             return
         }
-        let total = duration > 0 ? duration : found.episode.duration
+        let total = GPodderPushRules.length(at: position, own: duration, feed: found.episode.duration)
         // The action carries the EVENT's timestamp (the stored
         // entry's), not the push moment. The batch push further down has
         // always done it this way; this single push was the exception. And a
@@ -1237,7 +1237,8 @@ final class GPodderSync {
                 guard let arr = ListeningStore.backup(c.guid, in: settings()), arr.count >= 2,
                       GPodderPushRules.isAfterCursor(entryMs: arr[1], cursorSeconds: lastPush),
                       !GPodderVisibleSubscriptions.holdsBack(c.audioURL, premiumOptIn: premiumOptIn) else { return nil }
-                return (c.feed, c.audioURL, arr[0], arr[1], c.duration)
+                return (c.feed, c.audioURL, arr[0], arr[1],
+                        GPodderPushRules.length(at: arr[0], own: ProgressMark.markedDuration(arr) ?? 0, feed: c.duration))
             }
         }.value
         var out: [[String: Any]] = []

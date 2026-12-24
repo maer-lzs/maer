@@ -88,12 +88,22 @@ nonisolated enum ProgressMark {
                           duration: Double,
                           nowMs: Double,
                           form: StartedForm? = nil) -> [Double] {
-        let known = duration > 0 ? duration : (existing.flatMap { markedDuration($0) } ?? 0)
+        // A length the position ran past was none: carried on, it would call
+        // a title heard whose end nobody knows.
+        let carriedOn = existing.flatMap { markedDuration($0) }
+            .flatMap { holds($0, at: position) ? $0 : nil }
+        let known = duration > 0 ? duration : (carriedOn ?? 0)
         // The form is carried exactly like the duration, and for the same
         // reason: this runs on every position write (once a second while
         // playing), so anything it does not carry is gone within a second.
         let carried = form ?? existing.flatMap { markedForm($0) }
         return entry(position: position, duration: known, nowMs: nowMs, form: carried)
+    }
+
+    /// Whether a length can be the one of a title that stands at `position`:
+    /// one the position ran past was none. The sentinel is no position.
+    static func holds(_ length: Double, at position: Double) -> Bool {
+        position <= length + trueEndTolerance || position >= playedSentinel
     }
 
     /// **Supplementing:** add ONLY the missing reference point to an entry
@@ -108,6 +118,8 @@ nonisolated enum ProgressMark {
     /// merge guards against with its mass-deletion check.
     static func supplementing(_ existing: [Double], duration: Double) -> [Double]? {
         guard duration > 0, existing.count >= 2, markedDuration(existing) == nil else { return nil }
+        // As in `advancing`: a length the position ran past is none.
+        guard holds(duration, at: existing[0]) else { return nil }
         if let form = markedForm(existing) {
             return [existing[0], existing[1], duration, form.rawValue]
         }

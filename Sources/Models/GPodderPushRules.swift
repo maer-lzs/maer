@@ -68,6 +68,15 @@ nonisolated enum GPodderPushRules {
         gatheredAtSeconds
     }
 
+    /// The length an action names beside `position`, 0 for none: the one known
+    /// of the stand (`own`, 0 for none), else the feed's while the position
+    /// is within it. Beside too short a one every reader takes the episode
+    /// for finished.
+    static func length(at position: Double, own: Double, feed: Double) -> Double {
+        if own > 0 { return own }
+        return ProgressMark.holds(feed, at: position) ? feed : 0
+    }
+
     /// The episode's duration as the action's `total`, whole seconds; one
     /// the device cannot count is 0. Before, `Int(duration)` stopped the
     /// app at an infinite duration.
