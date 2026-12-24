@@ -412,6 +412,27 @@ struct RestoreAsksFirstTests {
     /// Who meets the server first once the network is back.
     nonisolated enum Back: CaseIterable, Sendable { case theQueue, theOpenPlayer }
 
+    @Test("the player left open at the end goes to the place another device began anew at, whoever meets the server first", .needsAudio,
+          arguments: Back.allCases, [true, false])
+    func theOpenPlayerGoesToTheLaterPlace(first: Back, episode: Bool) async throws {
+        try await Self.with(position: 30, minutesAgo: 30, backup: nil, episode: episode) { server, model in
+            await model.load(item: server.detail(position: 30, lastUpdate: server.lastUpdate))
+            try #require(model.startSourceResolved, "the precondition: the start is answered")
+            server.offline = true
+            await model.finishBook()
+            try #require(Self.waiting(server)?.isFinished == true, "the precondition: the end waits")
+            server.position = 20
+            server.lastUpdate = Self.ago(-2)
+            server.offline = false
+            if first == .theOpenPlayer { await model.reconcileWithServer() }
+            await Self.sendsTheQueue(server)
+            await model.reconcileWithServer()
+            #expect(model.currentTime == 20 && !model.isFinished, "the title stands at \(model.currentTime)")
+            #expect(server.position == 20 && !server.finished && server.writes.isEmpty, "written over the later place: \(server.writes)")
+            #expect(Self.waiting(server) == nil)
+        }
+    }
+
     @Test("a finished mark taken back without a network goes out, though the end lies ahead", .needsAudio, arguments: Back.allCases, [true, false])
     func aMarkTakenBackGoesOut(first: Back, episode: Bool) async throws {
         try await Self.with(position: 60, minutesAgo: 30, backup: nil, episode: episode) { server, model in
@@ -513,7 +534,27 @@ struct RestoreAsksFirstTests {
         }
     }
 
-    /// The way a finished mark is taken back.
+    @Test("a title marked finished without a network over a place seen here stays finished, also where the device's clock is behind the server's",
+          .needsAudio, arguments: TakesBack.allCases)
+    func aMarkOverASeenPlace(by way: TakesBack) async throws {
+        try await Self.with(position: 30, minutesAgo: -2, backup: nil, episode: way == .episode) { server, model in
+            let detail = server.detail(position: 30, lastUpdate: server.lastUpdate)
+            await model.load(item: detail)
+            server.offline = true
+            if way == .bookDoor {
+                _ = await model.markWithTheBookDoor(LibraryItem(id: server.id, media: detail.media, addedAt: nil),
+                                                    coordinator: CoordinatorRig.make(provider: server), libraryViewModel: nil)
+            } else {
+                await model.toggleFinished()
+            }
+            try #require(Self.waiting(server)?.isFinished == true, "the precondition: the mark waits")
+            await Self.sendsTheQueue(server)
+            #expect(server.finished, "the mark is lost behind the place it was set over: \(server.writes)")
+            #expect(Self.waiting(server) == nil)
+        }
+    }
+
+    /// The way a finished mark is set or taken back.
     nonisolated enum TakesBack: CaseIterable, Sendable { case book, episode, bookDoor }
 
     @Test("a finished mark taken back at a kept place goes out by itself, also where the device's clock is behind the server's",
