@@ -75,7 +75,10 @@ enum CatalogSourceLoader {
         async -> SourceRows {
         var rows = SourceRows()
         #if DEBUG
-        if UITestSeed.isActive { return rows }
+        if UITestSeed.isActive {
+            if UITestSeed.seedsNothingHeard { onRow?({ $0.librivoxPopular = UITestSeed.freeBooks }) }
+            return rows
+        }
         #endif
         let provider = FreeCatalogProvider.shared
         let codes = gates.languages

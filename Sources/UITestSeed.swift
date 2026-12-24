@@ -81,6 +81,25 @@ enum UITestSeed {
     /// launch (the shape of a takeover or a pot adoption): the journeys
     /// prove that the rows follow it without a tab switch or a pull.
     static var seedsLateEntry: Bool { ProcessInfo.processInfo.arguments.contains("-uitest-late-entry") }
+    /// A library in which nothing was heard yet (`-uitest-nothing-heard`,
+    /// only beside `-uitest`): eight books without a place and a filled Browse
+    /// row, for the journey whose first listen puts rows above the visible part.
+    static var seedsNothingHeard: Bool { isActive && ProcessInfo.processInfo.arguments.contains("-uitest-nothing-heard") }
+    /// The free audiobooks beside a library in which nothing was heard, so the
+    /// Browse row of the audiobook tab is filled as it is with a network.
+    static let freeBooks: [LibraryItem] = (1...12).map { number in
+        bookEntry(id: "lv:seed-free-\(number)", title: "Free Book \(number)", author: "Seed Reader", chapters: nil).item
+    }
+    /// The address the seeded books name for their audio
+    /// (`-uitest-book-audio <address>`): a server of the test process, so a
+    /// journey can save a book. Without it every book is a file on the device,
+    /// which a background download does not take.
+    static var seedBookAudioURL: String {
+        let arguments = ProcessInfo.processInfo.arguments
+        guard let place = arguments.firstIndex(of: "-uitest-book-audio"), arguments.indices.contains(place + 1)
+        else { return silentBookURL }
+        return arguments[place + 1]
+    }
     /// Shows with the topics of their feeds, nine subscriptions in all, so
     /// the folders row offers its suggestion (`-uitest-topics`, only beside
     /// `-uitest`). Throwaway feeds under `seed.example`.
@@ -204,7 +223,7 @@ enum UITestSeed {
         }
 
         // Audiobooks. One with chapters, one without.
-        let books = [
+        var books = [
             bookEntry(id: "seed-book-1", title: "Seed Book One", author: "Ada Author",
                       chapters: [chapter(0, 0, 1800, "Chapter 1"), chapter(1, 1800, 3600, "Chapter 2")]),
             bookEntry(id: "seed-book-2", title: "Seed Book Two", author: "Ben Author", chapters: nil),
@@ -241,6 +260,15 @@ enum UITestSeed {
         ]
         + (9...24).map {
             bookEntry(id: "seed-book-\($0)", title: "Filler Book \($0)", author: "Ada Author", chapters: nil)
+        }
+        if seedsNothingHeard {
+            // What an earlier start heard stays on the simulator, so every
+            // start brings the books under ids of its own.
+            let start = UUID().uuidString
+            books = books.filter { $0.item.media?.tracks != nil }.prefix(8).map { book in
+                LibraryEntry(item: LibraryItem(id: "\(book.item.id)-\(start)", media: book.item.media,
+                                               addedAt: book.item.addedAt), progress: nil)
+            }
         }
         // Through the library's one harness door: the books become the
         // server copy and the lists (Continue, Recently Added) come out of
@@ -635,8 +663,8 @@ enum UITestSeed {
     /// seeded position has somewhere to land and the player starts where
     /// Continue says. Written on the device at the first seed, a low sample
     /// rate keeps the hour small.
-    static let seedBookAudioURL = silenceFixture(named: "maer-uitest-book.wav",
-                                                 seconds: seedBookDuration, sampleRate: 2_000)
+    static let silentBookURL = silenceFixture(named: "maer-uitest-book.wav",
+                                              seconds: seedBookDuration, sampleRate: 2_000)
 
     /// The audio of every seed STATION: five minutes of silence, longer
     /// than any journey. A station must not end. The seeded stations
