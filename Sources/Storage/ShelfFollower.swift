@@ -69,10 +69,14 @@ final class ShelfFollower {
     }
 
     /// Whose stock stands in the family now, asked while a hand-over cannot
-    /// happen. Nil when nobody is named.
+    /// happen. A replacement this run made stands in memory before its rows
+    /// land: the stock is the new owner's. One of an earlier run counts as
+    /// not landed: the stock is still of the one before. Nil when nobody is
+    /// named.
     func stockHolder() throws -> String? {
         guard let holding = try shelf.holding(of: family) else { return nil }
-        return holding.replacing ? holding.from : holding.owner
+        let begunHere = holding.replacement.map(issued.contains) ?? false
+        return holding.replacing && !begunHere ? holding.from : holding.owner
     }
 
     /// Whether the family's stock belongs to `scope`, handing it over first.

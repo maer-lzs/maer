@@ -2354,6 +2354,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
             // before does not count: the track plays on from the new place.
             endedTrack = nil
             await player.seek(to: CMTime(seconds: offsetWithinTrack, preferredTimescale: 1000))
+            // A later jump into another file built its own queue meanwhile:
+            // the place is its, and this one writes nothing. A later move
+            // inside the same queue leaves this jump its write.
+            guard seekCount == jump || self.player === player else {
+                Logger.player.notice("SEEK superseded by a jump into another file to=\(WholeNumber.logged(clamped))")
+                return
+            }
             // A move of the app gives way to a jump the person made after it.
             guard userInitiated || max(personsJump ?? 0, personsLanding) <= jump else {
                 Logger.player.notice("SEEK gives way to a jump of the person to=\(WholeNumber.logged(clamped))")

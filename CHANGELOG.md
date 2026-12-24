@@ -15,8 +15,9 @@ longer jumps back a few seconds after a restart of the app. A book you leave
 while it still loads no longer shows 0 % in your library, and one you start
 over right after its end no longer counts as finished without a network. An
 episode you finished of a podcast you no longer follow does not return to an
-older place on your other devices. While Mär moves to a newer place from
-another device, it no longer sends the older place from here.
+older place on your other devices. Two quick jumps on a slow connection end at
+the second one. While Mär moves to a newer place from another device, it no
+longer sends the older place from here.
 
 **A finished download played again leaves another device its place.** When
 you play a downloaded book or episode again that this device knows as
