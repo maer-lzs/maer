@@ -445,24 +445,34 @@ struct RadioLogoRefusalTests {
     @Test("two tiles of one station that stand at once run one chain", .ownStores)
     @MainActor func twoTilesOfOneStationRunOneChain() async throws {
         try #require(AppStorageKeys.radioLogoChainEnabledValue, "the precondition: the chain is switched on")
-        // One tile alone, outside any stay: what one chain asks. Without an
-        // address nothing is booked, so the second leg asks for itself.
+        let homepage = "https://www.radio.test/"
+        // One tile alone, outside any stay: what one chain asks.
         let alone = Host(status: 404)
         let one = RadioLogoService(wire: { await alone.answer($0) })
-        _ = await one.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: nil, stream: nil)
+        _ = await one.logoURL(stationID: "alone", name: "Zzzunknownwave", homepage: homepage, stream: nil)
         let once = await alone.asked
         try #require(once > 0, "the precondition: the chain asks the host")
-        // Two tiles of the same station that appeared together and have
-        // nearly stood their moment: both wait out the rest of it at once.
-        let both = Host(status: 404)
+        // Two tiles of one station wait out their stay on a clock the case
+        // moves, and the host answers only once a chain stands at it. The
+        // station has an address, so its "none" is kept: a second tile that
+        // wakes only after the first chain finds the answer, as in the app.
+        let both = TwoTilesAskOnceTests.HeldHost(status: 404), pace = TileDwellTests.HandPace()
         let shared = RadioLogoService(wire: { await both.answer($0) })
-        let stay = TileDwell.Stay(began: ContinuousClock.now - TileDwell.lookup + .milliseconds(100))
-        await TileDwell.$stay.withValue(stay) {
-            async let first = shared.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: nil, stream: nil)
-            async let second = shared.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: nil, stream: nil)
-            _ = await (first, second)
+        let tiles = (0..<2).map { _ in
+            Task {
+                await TileDwell.standing(pace: pace.pace) {
+                    _ = await shared.logoURL(stationID: "twice", name: "Zzzunknownwave", homepage: homepage, stream: nil)
+                }
+            }
         }
-        let asked = await both.asked
+        await eventually("both tiles stand at once") { pace.waits.count == 2 }
+        #expect(both.asked == 0, "a tile asked before its stay")
+        pace.advance(to: TileDwell.lookup)
+        await eventually("a chain stands at the host") { both.asked > 0 }
+        for _ in 0..<100 { await Task.yield() }
+        both.open()
+        for tile in tiles { await tile.value }
+        let asked = both.asked
         #expect(asked == once, "two tiles ran two chains: \(asked) questions, one chain asks \(once)")
     }
 
