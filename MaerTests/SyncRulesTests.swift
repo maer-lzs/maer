@@ -285,6 +285,17 @@ struct SyncRulesTests {
         #expect(start.source == .beginning && start.position == 0 && start.atMs == nil)
     }
 
+    /// Music keeps the stand on the device after the server took it, so the
+    /// same one lies there twice: it waits for nobody.
+    @Test("the stand the server took, kept on the device as well, is the sent one; one heard after it is the saved one",
+          arguments: [(2_000.0, SyncRules.StartStand.Source.sent), (2_001.0, .saved)])
+    func theSentStandKeptAsWell(keptAtMs: Double, source: SyncRules.StartStand.Source) {
+        let start = SyncRules.startStand(serverTime: 5, serverUpdateMs: 1_000, detailIsKept: true,
+                                         saved: SyncRules.DeviceStand(position: 40, atMs: keptAtMs),
+                                         sent: SyncRules.DeviceStand(position: 40, atMs: 2_000))
+        #expect(start.source == source && start.position == 40)
+    }
+
     @Test("an entry of the store without its moment is no stand")
     func anEntryWithoutItsMoment() {
         #expect(SyncRules.DeviceStand([40]) == nil && SyncRules.DeviceStand(nil) == nil)

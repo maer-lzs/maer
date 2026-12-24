@@ -41,7 +41,15 @@ struct RestoreAsksFirstTests {
         }
         var providerId: String { "restore-asks" }
         var keepsMarksOnDevice: Bool { false }
-        var capabilities: ProviderCapabilities { [.progressSync] }
+        var capabilities: ProviderCapabilities = [.progressSync]
+        /// What it says of places; nil follows the capability.
+        var place: ServerPlace?
+        func serverPlace(itemId: String) -> ServerPlace { place ?? (capabilities.contains(.progressSync) ? .kept : .notKept) }
+        /// A source without the reconcile of Audiobookshelf.
+        func isMusic(_ place: ServerPlace) {
+            capabilities = [.downloadable]
+            self.place = place
+        }
         var streamAuthHeaders: [String: String] { [:] }
         private func reach() throws { if offline { throw URLError(.notConnectedToInternet) } }
         func fetchLibraries() async throws -> [ABSLibrary] { [] }
@@ -119,6 +127,98 @@ struct RestoreAsksFirstTests {
             #expect(model.currentTime == 45, "the player stands at \(model.currentTime)")
             #expect(server.position == 45 && server.writes.isEmpty, "the server's younger stand was written over: \(server.writes)")
             #expect(SyncQueue.shared.pendingUpdate(itemId: server.id) == nil, "the older stand still waits to go out")
+        }
+    }
+
+    // MARK: A music server
+
+    @Test("a music server that keeps a stand is asked first too: a downloaded title does not write its old place over a younger one",
+          .needsAudio, arguments: [ServerPlace.kept, .unknown])
+    func aMusicServerIsAskedFirst(_ place: ServerPlace) async throws {
+        try await Self.with(position: 45, minutesAgo: 1, backup: 25) { server, model in
+            server.isMusic(place)
+            await model.load(item: server.kept, isOfflineFallback: true)
+            #expect(model.currentTime == 25, "the precondition: the start stands on the backup")
+            #expect(server.writes.isEmpty, "the backup went out before the server was asked: \(server.writes)")
+            await model.reconcileWithServer()
+            #expect(model.currentTime == 45, "the player stands at \(model.currentTime)")
+            #expect(server.position == 45 && server.writes.isEmpty, "the server's younger stand was written over: \(server.writes)")
+            #expect(SyncQueue.shared.pendingUpdate(itemId: server.id) == nil, "the older stand still waits to go out")
+        }
+    }
+
+    @Test("a music server out of reach, or one whose place does not read: the stand waits with its own moment and goes out with the answer",
+          .needsAudio, arguments: [true, false])
+    func aMusicServerOutOfReach(offline: Bool) async throws {
+        try await Self.with(position: 25, minutesAgo: 60, backup: 40) { server, model in
+            server.isMusic(.kept)
+            server.offline = offline
+            server.progressIsUnread = !offline
+            await model.load(item: server.kept, isOfflineFallback: true)
+            await model.reconcileWithServer()
+            #expect(model.currentTime == 40 && server.writes.isEmpty, "\(model.currentTime) \(server.writes)")
+            let waiting = try #require(SyncQueue.shared.pendingUpdate(itemId: server.id), "nothing waits")
+            #expect(waiting.currentTime == 40 && (waiting.queuedAt ?? .infinity) < Self.ago(9), "the stand was stamped anew")
+            server.offline = false
+            server.progressIsUnread = false
+            await model.reconcileWithServer()
+            #expect(server.position == 40, "what the device heard did not go out: \(server.position)")
+            #expect(SyncQueue.shared.pendingUpdate(itemId: server.id) == nil)
+        }
+    }
+
+    @Test("a source whose server keeps no places writes the stand of the device in the load, and nothing waits", .needsAudio)
+    func aSourceWithoutPlacesWritesAtOnce() async throws {
+        try await Self.with(position: 45, minutesAgo: 1, backup: 25) { server, model in
+            server.isMusic(.notKept)
+            await model.load(item: server.kept, isOfflineFallback: true)
+            #expect(server.writes == [25], "what was heard waits for an answer nobody gives: \(server.writes)")
+            #expect(model.startSourceResolved)
+            #expect(SyncQueue.shared.pendingUpdate(itemId: server.id) == nil)
+        }
+    }
+
+    @Test("a title of a music server that is not downloaded: its detail is the answer, the younger stand goes out in the load", .needsAudio)
+    func aFreshMusicDetailAnswers() async throws {
+        try await Self.with(position: 25, minutesAgo: 60, backup: 40) { server, model in
+            server.isMusic(.kept)
+            await model.load(item: try await server.fetchItemDetail(itemId: server.id))
+            #expect(server.writes == [40], "\(server.writes)")
+        }
+    }
+
+    @Test("a stand the music server took is noted as sent and stays on the device, for its rows and for a server clock that runs ahead", .needsAudio)
+    func aStandTheMusicServerTookIsNoted() async throws {
+        try await Self.with(position: 25, minutesAgo: 60, backup: 25) { server, model in
+            server.isMusic(.kept)
+            await model.load(item: try await server.fetchItemDetail(itemId: server.id))
+            model.player = nil
+            model.isPlaying = true
+            model.eventSinceLoad = true
+            model.currentTime = 40
+            await model.syncProgress(.pause)
+            #expect(server.writes == [40], "the precondition: the stand landed")
+            #expect(ListeningStore.flushed(server.id)?.first == 40, "nobody knows that the server's entry is this device's own")
+            #expect(ListeningStore.backup(server.id)?.first == 40, "the rows of what was heard lost it")
+            #expect(server.momentReads == 0, "every write costs a whole detail")
+        }
+    }
+
+    @Test("the queue dropped a place behind another device's at a music server: the player asks and goes there, and does not note that entry as known",
+          .needsAudio)
+    func theStatusLineAsksAMusicServer() async throws {
+        try await Self.with(position: 25, minutesAgo: 60, backup: nil) { server, model in
+            server.isMusic(.kept)
+            await model.load(item: try await server.fetchItemDetail(itemId: server.id))
+            server.offline = true
+            await model.seek(to: 40)
+            try #require(await eventually("the place waits") { Self.waiting(server)?.currentTime == 40 })
+            server.position = 55
+            server.lastUpdate = Self.ago(-1)
+            await Self.sendsTheQueue(server)
+            try #require(Self.waiting(server) == nil && server.writes.isEmpty, "the precondition: the queue dropped the place: \(server.writes)")
+            await model.updateSyncStatusFromQueue()
+            #expect(model.currentTime == 55, "the player stands at \(model.currentTime), and its next write goes over the other device's place")
         }
     }
 
@@ -701,9 +801,9 @@ struct RestoreAsksFirstTests {
 
     @Test("the rule: who answers a start, and whose stand it takes")
     func theRules() {
-        func answered(_ progressSync: Bool, restart: Bool = false, detail: Bool, kept: Bool = false,
+        func answered(_ asked: Bool, restart: Bool = false, detail: Bool, kept: Bool = false,
                       backup: Bool = false, flushed: Bool = false) -> Bool {
-            SyncRules.startAnswered(progressSync: progressSync, restart: restart, detailHasProgress: detail, detailIsKept: kept,
+            SyncRules.startAnswered(serverPlace: asked ? .kept : .notKept, restart: restart, detailHasProgress: detail, detailIsKept: kept,
                                     fromBackup: backup, fromFlushed: flushed)
         }
         #expect(!answered(true, detail: false, backup: true), "an episode without the server's stand")
@@ -715,8 +815,10 @@ struct RestoreAsksFirstTests {
         #expect(answered(true, detail: true) && answered(true, detail: true, flushed: true))
         for detail in [true, false] { for backup in [true, false] { for flushed in [true, false] { for restart in [true, false] {
             #expect(answered(false, restart: restart, detail: detail, kept: true, backup: backup, flushed: flushed)
-                    == (detail || backup || flushed), "a source without a progress server changed")
+                    == (detail || backup || flushed), "a source whose server keeps no places changed")
         } } } }
+        #expect(!SyncRules.startAnswered(serverPlace: .unknown, restart: false, detailHasProgress: true, detailIsKept: true,
+                                         fromBackup: true, fromFlushed: true), "a place nobody can speak for is written over")
         #expect(SyncRules.openStart(standMs: nil, serverUpdateMs: 5, playedOn: false) == .usual)
         #expect(SyncRules.openStart(standMs: 9, serverUpdateMs: 0, playedOn: false) == .usual, "an answer without a moment")
         #expect(SyncRules.openStart(standMs: 9, serverUpdateMs: 5, playedOn: true) == .own)
@@ -735,11 +837,11 @@ struct RestoreAsksFirstTests {
     @Test("whether an opened title is finished is asked of the younger stand")
     func finishedAtOpenAsksTheYounger() {
         let server = MediaProgress(currentTime: 10, duration: 60, progress: nil, isFinished: false, lastUpdate: 1_000)
-        #expect(PlayerCoordinator.serverWord(server, backup: [60, 2_000, 60], progressSync: true) == nil)
-        #expect(PlayerCoordinator.serverWord(server, backup: [60, 500, 60], progressSync: true) == false)
-        #expect(PlayerCoordinator.serverWord(server, backup: nil, progressSync: true) == false)
-        #expect(PlayerCoordinator.serverWord(server, backup: [60, 2_000, 60], progressSync: false) == false, "other sources as before")
-        #expect(PlayerCoordinator.serverWord(nil, backup: nil, progressSync: true) == nil)
+        #expect(PlayerCoordinator.serverWord(server, backup: [60, 2_000, 60], serverPlace: .kept) == nil)
+        #expect(PlayerCoordinator.serverWord(server, backup: [60, 500, 60], serverPlace: .kept) == false)
+        #expect(PlayerCoordinator.serverWord(server, backup: nil, serverPlace: .kept) == false)
+        #expect(PlayerCoordinator.serverWord(server, backup: [60, 2_000, 60], serverPlace: .notKept) == false, "other sources as before")
+        #expect(PlayerCoordinator.serverWord(nil, backup: nil, serverPlace: .kept) == nil)
     }
 
     @Test("a title opened silently asks the server about the stand it holds back", .needsAudio)
@@ -895,6 +997,17 @@ struct RestoreAsksFirstTests {
         server.progressIsUnread = unread
         let answer = await PlayerCoordinator.boundedDetail(provider: server, itemId: server.id, limit: 60)
         #expect((answer == nil) == unread)
+    }
+
+    @Test("a downloaded music title without a place that plays at once asks once, with its play, not before it opens too")
+    func musicAsksWithItsPlay() {
+        let asks = PlayerCoordinator.asksBeforeItOpens
+        #expect(!asks("sub:album:a", true, .kept) && !asks("sub:playlist:p", true, .unknown), "two waits stand one behind the other")
+        #expect(asks("sub:album:a", false, .kept), "a paused title shows 00:00")
+        for book in ["li_book", "abspod:show:ep", "jf:book:b1"] {
+            #expect(asks(book, true, .kept) && asks(book, false, .kept), "\(book)")
+        }
+        #expect(!asks("rss:feed:e1", false, .notKept))
     }
 
     @Test("after a write the player asks for the moment alone, not for the whole detail", .needsAudio)

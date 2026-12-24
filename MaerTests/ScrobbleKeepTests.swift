@@ -225,10 +225,13 @@ struct ScrobbleKeepTests {
         _ = try await provider.fetchItemDetail(itemId: Self.album)
         await #expect(throws: (any Error).self) { try await Self.write(provider, at: 40) }
         #expect(host.positions().isEmpty, "written over bookmarks nobody read")
-        #expect(SubsonicProvider.hasNoBookmarks(SubsonicClient.SubsonicError.api(code: 0, message: nil)))
-        #expect(SubsonicProvider.hasNoBookmarks(SubsonicClient.SubsonicError.http(404)))
-        #expect(!SubsonicProvider.hasNoBookmarks(SubsonicClient.SubsonicError.http(503)))
-        #expect(!SubsonicProvider.hasNoBookmarks(SubsonicClient.SubsonicError.network))
+        #expect(SubsonicProvider.bookmarkFailure(SubsonicClient.SubsonicError.api(code: 0, message: nil)) == .generalError)
+        #expect(SubsonicProvider.bookmarkFailure(SubsonicClient.SubsonicError.api(code: 70, message: nil)) == .refused)
+        #expect(SubsonicProvider.bookmarkFailure(SubsonicClient.SubsonicError.http(404)) == .refused)
+        #expect(SubsonicProvider.bookmarkFailure(SubsonicClient.SubsonicError.api(code: 40, message: nil)) == .saysNothing, "a refused sign-in says nothing about them")
+        #expect(SubsonicProvider.bookmarkFailure(SubsonicClient.SubsonicError.http(503)) == .saysNothing)
+        #expect(SubsonicProvider.bookmarkFailure(SubsonicClient.SubsonicError.network) == .saysNothing)
+        #expect(SubsonicProvider.bookmarkFailure(CancellationError()) == .takenBack)
     }
 
     @Test("a stand out of the queue whose title nobody asked for finds its song, and counts no play")

@@ -100,6 +100,10 @@ protocol AudioProvider: AnyObject, Sendable, ProgressSyncAPI {
     /// answers for itself; `.progressSync` names the Audiobookshelf
     /// reconcile, not this question.
     var keepsMarksOnDevice: Bool { get }
+    /// Whether the server of this source keeps the place of the title
+    /// (`ServerPlace`): then it is asked before anything is written. Every
+    /// source of the app answers for itself (`PlayerDoorsFenceTests`).
+    func serverPlace(itemId: String) -> ServerPlace
     /// Whether the source currently has content (drives tab visibility and the
     /// search fan-out). MUST be a protocol REQUIREMENT: the callers hold
     /// `[any AudioProvider]`, and an extension-only property on the existential
@@ -187,6 +191,9 @@ protocol AudioProvider: AnyObject, Sendable, ProgressSyncAPI {
 }
 
 extension AudioProvider {
+    /// For the sources of the tests; a source of the app names its answer.
+    func serverPlace(itemId: String) -> ServerPlace { capabilities.contains(.progressSync) ? .kept : .notKept }
+
     /// Most sources know every duration.
     func estimatesDurations(itemId: String, beforeTrack index: Int) -> Bool { false }
     func resolveDurations(itemId: String) async -> Bool { true }

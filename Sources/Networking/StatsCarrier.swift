@@ -43,6 +43,15 @@ protocol StatsCarrier: AnyObject {
     /// pot written first would replace it unread. `onChange` fires when
     /// it turns true.
     var hasDeliveredFirst: Bool { get }
+    /// Whether `hasDeliveredFirst` turns true once the far side was read,
+    /// also when it holds nothing. While such a carrier has not delivered,
+    /// the own pot there is unread. The key-value store of iCloud speaks
+    /// only when something changed, so its silence says nothing.
+    var saysFirstRead: Bool { get }
+}
+
+extension StatsCarrier {
+    var saysFirstRead: Bool { true }
 }
 
 /// Which carrier the statistics run on: the Mär sync service when the
@@ -166,4 +175,5 @@ final class KeyValueStatsCarrier: StatsCarrier {
     /// store that is not iCloud's has no far side to wait for.
     var hasDeliveredFirst: Bool { deliveredExternally || !(store is NSUbiquitousKeyValueStore) }
     private var deliveredExternally = false
+    var saysFirstRead: Bool { false }
 }

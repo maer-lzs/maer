@@ -167,6 +167,51 @@ struct MaerSyncFailingTests {
         #expect(rings > begun, "the end rang")
     }
 
+    @Test("the rule: three times no answer on a way is silence, any answer on any way ends it; an unread answer is none")
+    func noAnswerIsSilence() {
+        var rule = MaerSyncFailing()
+        for second in [0.0, 30] {
+            for way in ["stands fetch", "choices fetch", "stats listing"] { rule.record(.silent, on: way, at: at(second)) }
+        }
+        #expect(!rule.isSilent, "two rounds are not yet, however many ways they asked")
+        rule.record(.other, on: "stands fetch", at: at(60))
+        #expect(!rule.isSilent, "an answer that did not read counts as silence")
+        rule.record(.silent, on: "stands fetch", at: at(90))
+        #expect(rule.isSilent)
+        #expect(rule.failing == nil, "silence has no status")
+        rule.record(.answered, on: "choices fetch", at: at(120))
+        #expect(!rule.isSilent, "the service answered")
+        for second in [150.0, 180, 210] { rule.record(.silent, on: "stands fetch", at: at(second)) }
+        rule.record(.status(502), on: "stands fetch", at: at(240))
+        #expect(!rule.isSilent, "a status is an answer")
+    }
+
+    @Test("a service that does not answer: the standing, the page's ring and the card say so, until it answers", .ownStores)
+    func theStandingHearsTheSilentService() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        try #require(AppStorageKeys.setMaerSyncToken("token-of-a"))
+        try #require(AppStorageKeys.setMaerSyncAccess(MaerSyncStoredAccess(url: "https://sync.example.test", owner: "owner-a", token: "token-of-a")))
+        AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
+        let transport = FakeTransport()
+        let s = session(transport, defaults: defaults)
+        var rings = 0
+        s.onRefusalChange = { rings += 1 }
+        transport.noAnswer = true
+        for _ in 0..<3 { await s.refresh(by: "witness") }
+        let standing = MaerSyncStandingReader.current(session: s).standing
+        #expect(standing == .silent, "the page says that it carries")
+        #expect(MaerSyncStanding.footer(standing: standing, signedIn: true) == .serviceStands)
+        let line = SourceMapSyncLine.of(standing, host: "sync.example.test")
+        #expect(line.text == String(localized: "The service did not answer.") && !line.connected)
+        let begun = rings
+        #expect(begun > 0, "an open page does not hear it")
+        transport.noAnswer = false
+        await s.refresh(by: "witness")
+        #expect(MaerSyncStandingReader.current(session: s).standing == .carrying)
+        #expect(rings > begun, "the end rang")
+    }
+
     /// The settings row and the sources card both read here.
     @Test("the standing the settings and the sources card read says that the service fails, since when, and that it answers again", .ownStores)
     func theStandingHearsTheFailingService() async throws {

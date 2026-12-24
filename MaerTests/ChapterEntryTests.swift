@@ -94,7 +94,7 @@ struct ChapterEntryRuleTests {
     func thePlanMeetsTheGuard() {
         let state = SyncState(startSourceResolved: true, currentTime: 0, lastSyncedTime: 500,
                               suspiciousDropThreshold: 60, suppressConflict: false, conflictPending: false,
-                              progressSync: true, podcastEpisode: false, potCarries: false)
+                              progressSync: true, serverPlace: .kept, podcastEpisode: false, potCarries: false)
         #expect(SyncOrigin.chapterEntry.isDeliberate && !SyncOrigin.chapterEntry.needsOwnStand)
         #expect(SyncRules.plan(origin: .chapterEntry, state: state).gate == .conflict(raise: true))
         var shown = state

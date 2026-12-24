@@ -1002,7 +1002,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // nothing: the server is asked before it is written.
         let hasProgressServer = provider.capabilities.contains(.progressSync)
         startSourceResolved = SyncRules.startAnswered(
-            progressSync: hasProgressServer, restart: restart && !restartIsConcluded,
+            serverPlace: hasProgressServer ? .kept : .notKept, restart: restart && !restartIsConcluded,
             detailHasProgress: item.userMediaProgress != nil, detailIsKept: detailIsKept,
             fromBackup: restoredFromLocal, fromFlushed: restoredFromFlushed)
         // Over a kept detail the sent stand began, so the answer decides alone

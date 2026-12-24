@@ -239,6 +239,23 @@ struct MusicSignInUnreadTests {
         #expect(!AppSession.shared.musicAccessUnknown)
     }
 
+    /// The guard answers before any wait, so no other case sees the shared
+    /// provider in between.
+    @Test("while the sign-in of a music server cannot be read, a place its server keeps is owed and not reported as written",
+          .ownStores, arguments: [MusicSourceRule.Server.subsonic, .jellyfin])
+    @MainActor func aPlaceIsOwedWhileTheSignInIsUnread(_ server: MusicSourceRule.Server) async throws {
+        let own = try #require(OwnStores.current)
+        setUp(server)
+        defer { Self.sourcesReadTheAppAgain() }
+        own.keychain.lock()
+        shared(server).reload()
+        let provider: any AudioProvider = server == .subsonic ? SubsonicProvider.shared : JellyfinProvider.shared
+        let id = server == .subsonic ? "sub:album:a" : "jf:book:b1"
+        await #expect(throws: (any Error).self, "the place counts as sent, and the next start does not send it") {
+            try await provider.updateProgress(itemId: id, currentTime: 40, duration: 100, isFinished: false)
+        }
+    }
+
     @Test("a music server that is switched off is not unknown, whatever the keychain says",
           .ownStores, arguments: [MusicSourceRule.Server.subsonic, .jellyfin])
     @MainActor func aServerSwitchedOffIsNotUnknown(_ server: MusicSourceRule.Server) throws {

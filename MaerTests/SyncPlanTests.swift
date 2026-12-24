@@ -15,11 +15,12 @@ struct SyncPlanTests {
     static let deliberate = SyncOrigin.allCases.filter(\.isDeliberate)
 
     static func state(resolved: Bool = true, at currentTime: Double = 110, last: Double = 100,
-                      suppress: Bool = false, pending: Bool = false, progressSync: Bool = true,
+                      suppress: Bool = false, pending: Bool = false, progressSync: Bool = true, serverPlace: ServerPlace? = nil,
                       podcast: Bool = false, pot: Bool = false, owes: Bool = true) -> SyncState {
         var state = SyncState(startSourceResolved: resolved, currentTime: currentTime, lastSyncedTime: last,
                   suspiciousDropThreshold: 120, suppressConflict: suppress, conflictPending: pending,
-                  progressSync: progressSync, podcastEpisode: podcast, potCarries: pot)
+                  progressSync: progressSync, serverPlace: serverPlace ?? (progressSync ? .kept : .notKept),
+                  podcastEpisode: podcast, potCarries: pot)
         state.owesStand = owes
         return state
     }
@@ -67,6 +68,7 @@ struct SyncPlanTests {
         }
         return SyncPlan(gate: gate, logWrite: force, noteServerWrite: s.progressSync,
                         noteLibrary: !s.potCarries, flushesBackup: s.progressSync && !s.podcastEpisode,
+                        notesSent: s.progressSync && !s.podcastEpisode,
                         gpodder: s.podcastEpisode, potDeliberate: force)
     }
 
@@ -86,7 +88,7 @@ struct SyncPlanTests {
     static func queued(_ plan: SyncPlan) -> SyncPlan {
         guard plan.gate == .write else { return plan }
         return SyncPlan(gate: .queueOnly, logWrite: plan.logWrite, noteServerWrite: plan.noteServerWrite,
-                        noteLibrary: plan.noteLibrary, flushesBackup: plan.flushesBackup,
+                        noteLibrary: plan.noteLibrary, flushesBackup: plan.flushesBackup, notesSent: plan.notesSent,
                         gpodder: plan.gpodder, potDeliberate: plan.potDeliberate)
     }
 
@@ -288,6 +290,18 @@ struct SyncPlanTests {
         await SyncQueue.shared.remove(itemId: id, ifStill: SyncQueue.shared.pendingUpdate(itemId: id))
         ListeningStore.clearBackup(id)
         ListeningStore.forgetUserDeleted(id)
+    }
+
+    @Test("a music server that keeps places, or may: an open start waits in the queue, and a landed stand is noted and stays on the device",
+          arguments: [ServerPlace.kept, .unknown])
+    func aMusicServerWaitsToo(_ place: ServerPlace) {
+        let open = SyncRules.plan(origin: .pause, state: Self.state(resolved: false, progressSync: false, serverPlace: place))
+        #expect(open.gate == .queueOnly)
+        let landed = SyncRules.plan(origin: .pause, state: Self.state(progressSync: false, serverPlace: place))
+        #expect(landed.gate == .write && landed.notesSent)
+        #expect(!landed.flushesBackup && !landed.noteServerWrite, "the parts of Audiobookshelf alone")
+        let without = SyncRules.plan(origin: .pause, state: Self.state(resolved: false, progressSync: false))
+        #expect(without.gate == .unresolvedStart && !without.notesSent)
     }
 
     @Test("a source without a progress server gets the stand of a pause as well, and a tick below the threshold gets nothing there either", .ownStores)

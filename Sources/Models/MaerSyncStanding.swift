@@ -50,6 +50,8 @@ nonisolated enum MaerSyncStanding: Equatable {
     /// switch on read as carrying while a way, or every way, failed.
     /// `everyWay`: nothing travels at all.
     case failing(status: Int, since: Date, everyWay: Bool)
+    /// **The service does not answer at all** (`MaerSyncFailing.isSilent`).
+    case silent
     /// **The keychain did not take the service's key at a first meeting**
     /// of the rounds, with the status it reported. No handshake opens
     /// against a key never held; the rounds keep running and ask again,

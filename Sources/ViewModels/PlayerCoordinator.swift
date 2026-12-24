@@ -453,9 +453,9 @@ final class PlayerCoordinator: ObservableObject {
     /// unsent stand is younger than it: the player starts from that stand,
     /// so the question of its end is asked of the same one. Only a source
     /// with a progress server has two stands to compare.
-    nonisolated static func serverWord(_ progress: MediaProgress?, backup: [Double]?, progressSync: Bool) -> Bool? {
+    nonisolated static func serverWord(_ progress: MediaProgress?, backup: [Double]?, serverPlace: ServerPlace) -> Bool? {
         guard let progress else { return nil }
-        if progressSync, let backup, backup.count >= 2, backup[1] > (progress.lastUpdate ?? 0) { return nil }
+        if serverPlace == .kept, let backup, backup.count >= 2, backup[1] > (progress.lastUpdate ?? 0) { return nil }
         return progress.isFinished
     }
 
@@ -886,6 +886,10 @@ final class PlayerCoordinator: ObservableObject {
         }
     }
 
+    /// Whether a downloaded title whose kept detail names no place asks its
+    /// server before it opens.
+    nonisolated static func asksBeforeItOpens(itemId: String, autoplay: Bool, place: ServerPlace) -> Bool { place == .kept }
+
     /// The ONE start path for both routes (server detail and local detail).
     /// It was duplicated before, which is why the generation check would have
     /// had to be written twice. Every await is followed by the generation
@@ -911,7 +915,7 @@ final class PlayerCoordinator: ObservableObject {
             explicitRestart: restart, autoplay: autoplay,
             isFinished: Self.isFinishedAtOpen(
                 serverFinished: Self.serverWord(detail.userMediaProgress, backup: ListeningStore.backup(item.id),
-                                                progressSync: provider.capabilities.contains(.progressSync)),
+                                                serverPlace: provider.capabilities.contains(.progressSync) ? .kept : .notKept),
                 localMark: ListeningStore.storedEntry(item.id),
                 duration: detail.media.duration ?? 0))
         loadingModel = newViewModel

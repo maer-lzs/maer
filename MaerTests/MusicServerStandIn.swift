@@ -12,13 +12,13 @@ import Testing
 /// A Subsonic server of a test's own on the loopback, with the app's own
 /// client and provider before it. Every endpoint answers the inner part a
 /// test gives it, an endpoint without one answers an empty success, one a
-/// test refuses answers the protocol's error 70, and one it blocks answers
+/// test refuses answers an error of the protocol, 70 by itself, and one it blocks answers
 /// 403 as a door before the server does.
 @MainActor
 struct SubsonicStand {
     private final class Book: Sendable {
         let answers = Mutex<[String: String]>([:])
-        let refused = Mutex<Set<String>>([])
+        let refused = Mutex<[String: Int]>([:])
         let blocked = Mutex<Set<String>>([])
     }
 
@@ -32,8 +32,8 @@ struct SubsonicStand {
         let server = try await LoopbackServer.start { request in
             let endpoint = Self.endpoint(request)
             if book.blocked.withLock({ $0.contains(endpoint) }) { return .answer(.status(403)) }
-            if book.refused.withLock({ $0.contains(endpoint) }) {
-                return .answer(.json(#"{"subsonic-response": {"status": "failed", "version": "1.16.1", "error": {"code": 70, "message": "refused"}}}"#))
+            if let code = book.refused.withLock({ $0[endpoint] }) {
+                return .answer(.json(#"{"subsonic-response": {"status": "failed", "version": "1.16.1", "error": {"code": \#(code), "message": "refused"}}}"#))
             }
             let inner = book.answers.withLock { $0[endpoint] }.map { ", " + $0 } ?? ""
             return .answer(.json(#"{"subsonic-response": {"status": "ok", "version": "1.16.1"\#(inner)}}"#))
@@ -48,10 +48,8 @@ struct SubsonicStand {
     }
 
     func answer(_ endpoint: String, _ inner: String) { book.answers.withLock { $0[endpoint] = inner } }
-    func refuse(_ endpoint: String, _ on: Bool = true) {
-        book.refused.withLock { refused in
-            if on { _ = refused.insert(endpoint) } else { _ = refused.remove(endpoint) }
-        }
+    func refuse(_ endpoint: String, _ on: Bool = true, code: Int = 70) {
+        book.refused.withLock { $0[endpoint] = on ? code : nil }
     }
 
     func block(_ endpoint: String, _ on: Bool = true) {

@@ -146,6 +146,7 @@ extension PlayerViewModel {
                   suppressConflict: suppressConflictForNextSync,
                   conflictPending: pendingServerConflict != nil,
                   progressSync: provider.capabilities.contains(.progressSync),
+                  serverPlace: provider.serverPlace(itemId: item.id),
                   podcastEpisode: ItemNamespace.isPodcastEpisode(item.id),
                   potCarries: PodcastCloudSync.potCarries(item.id),
                   owesStand: isPlaying || pauseRecordPending,

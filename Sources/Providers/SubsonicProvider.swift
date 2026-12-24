@@ -16,6 +16,8 @@ import OSLog
 @MainActor
 final class SubsonicProvider: AudioProvider, MusicProvider {
     static let shared = SubsonicProvider()
+    /// When a server refused its bookmarks; a case moves it on.
+    var bookmarkClock: () -> ContinuousClock.Instant = { ContinuousClock.now }
     private init() { reloadConfig() }
     #if DEBUG
     /// For witnesses: a provider of their own over a client of their own,
@@ -1566,6 +1568,11 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         case .http(let code): return code == 501 || StatusMeaning.from(status: code).isAbsence
         default: return false
         }
+    }
+
+    /// What a failed read says about the bookmarks (`BookmarkAnswer`).
+    nonisolated static func bookmarkFailure(_ error: Error) -> BookmarkAnswer.Failure {
+        hasNoBookmarks(error) ? .refused : .saysNothing
     }
 
     /// The server's bookmarks, asked each time: a list kept for the process

@@ -117,9 +117,9 @@ nonisolated enum SyncRules {
     /// on the device is an answer, neither its stands nor a detail kept with
     /// a download: only a detail the server gave now is, or the person who
     /// starts over. Every other source has no server to ask.
-    static func startAnswered(progressSync: Bool, restart: Bool, detailHasProgress: Bool, detailIsKept: Bool,
+    static func startAnswered(serverPlace: ServerPlace, restart: Bool, detailHasProgress: Bool, detailIsKept: Bool,
                               fromBackup: Bool, fromFlushed: Bool) -> Bool {
-        guard progressSync else { return fromBackup || fromFlushed || detailHasProgress }
+        guard serverPlace == .kept else { return fromBackup || fromFlushed || detailHasProgress }
         if restart { return true }
         return detailHasProgress && !detailIsKept
     }

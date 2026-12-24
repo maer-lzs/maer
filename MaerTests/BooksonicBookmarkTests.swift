@@ -118,5 +118,25 @@ struct BooksonicBookmarkTests {
         #expect(written.first?.query("position") == "10000")
         #expect(written.first?.query("comment") == "sub:album:al-1")
     }
+
+    @Test("Subsonic: bookmarks that do not read are no answer about the place; none, or a server that knows none, is one")
+    @MainActor func unreadBookmarksAreNoAnswer() async throws {
+        let stand = try await SubsonicStand.start(["getAlbum": Self.album])
+        defer { stand.stop() }
+        #expect(stand.provider.serverPlace(itemId: "sub:album:al-1") == .unknown, "nothing was read yet")
+        stand.block("getBookmarks")
+        #expect(try await stand.provider.fetchItemDetail(itemId: "sub:album:al-1").progressIsUnread, "a failed read counts as no place")
+        #expect(stand.provider.serverPlace(itemId: "sub:album:al-1") == .unknown)
+        stand.block("getBookmarks", false)
+        stand.refuse("getBookmarks")
+        _ = try await stand.provider.fetchItemDetail(itemId: "sub:album:al-1")
+        stand.provider.bookmarkClock = { ContinuousClock.now + .seconds(3) }
+        let without = try await stand.provider.fetchItemDetail(itemId: "sub:album:al-1")
+        #expect(!without.progressIsUnread && without.userMediaProgress == nil, "a server without bookmarks lets the title wait for good")
+        stand.refuse("getBookmarks", false)
+        let none = try await stand.provider.fetchItemDetail(itemId: "sub:album:al-1")
+        #expect(!none.progressIsUnread && none.userMediaProgress == nil)
+        #expect(stand.provider.serverPlace(itemId: "sub:album:al-1") == .kept)
+    }
 }
 #endif

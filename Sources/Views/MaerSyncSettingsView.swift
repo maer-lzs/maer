@@ -193,6 +193,12 @@ struct MaerSyncSettingsView: View {
                         Text(MaerSyncSignIn.sentence(failingWith: status, since: since))
                     }
                     .accessibilityIdentifier("maer-sync-failing")
+                case .silent:
+                    // The rounds keep asking; the line goes with the next answer.
+                    HintLine(systemImage: "exclamationmark.arrow.triangle.2.circlepath") {
+                        Text("The service did not answer.")
+                    }
+                    .accessibilityIdentifier("maer-sync-silent")
                 case .keyNotStored(let status):
                     // The rounds keep asking; the line stands until a
                     // handshake holds the key.

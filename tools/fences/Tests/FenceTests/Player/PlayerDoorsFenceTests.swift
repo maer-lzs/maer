@@ -68,6 +68,8 @@ extension SourceFences {
             Door(rule: "the prefix of a flushed place is spelled where it is defined or classified", form: "\"flushedPosition.",
                  holders: ["AppStorageKeys.swift": 1, "UserChoiceSync.swift": 1]),
             Door(rule: "a bare song id names no server and asks none", form: "musicProvider(for: songId)", holders: [:]),
+            Door(rule: "whether a server keeps the place is asked of serverPlace, the capability names Audiobookshelf's own reconcile",
+                 form: ".contains(.progressSync)", holders: ["PlayerViewModel+Sync.swift": 3, "AudioProvider.swift": 1]),
             Door(rule: "the bar does not dip away while a title changes", form: "miniPlayerSwapOffset", holders: [:]),
             Door(rule: "a hanging open leaves the bar alive", form: ".takesInput(miniContent", holders: [:]),
             Door(rule: "a link reaches the door checked", form: "pendingItemId = ResumeLink.itemId(in: url)", holders: [:]),
@@ -338,6 +340,22 @@ extension SourceFences {
                     ["if ", "guard ", "switch ", "} else if ", "else if ", "while "].contains { line.hasPrefix($0) } || line.contains(" ? ")
                 }.filter { !$0.contains("plan.") && !Self.outcomeBranches.contains($0) }.map { "decides itself: \($0)" }
                 return out
+            }
+        }
+
+        /// The default of the protocol answers for the sources of the tests;
+        /// a source of the app that left it out would write over a place its
+        /// server holds.
+        @Test("every source of the app says itself whether its server keeps places")
+        func everySourceNamesItsPlace() throws {
+            let sources = try Tree.shared.files(in: ["Sources"]).filter {
+                $0.code.contains(#/(?:class|extension) \w+: [^{]*\b(?:Audio|Music)Provider\b[^{]*\{/#)
+            }
+            #expect(sources.count == 10, "the sources of the app: \(sources.map(\.name))")
+            Fence.eachFile(sources, offenders: [
+                Self.planted("final class PlantedProvider: AudioProvider {\n    var providerId: String { \"planted\" }\n}"),
+            ]) { file in
+                file.squeezed.contains("func serverPlace(itemId: String) -> ServerPlace {") ? [] : ["leaves the answer to the default"]
             }
         }
 

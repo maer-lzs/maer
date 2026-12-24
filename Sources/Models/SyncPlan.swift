@@ -19,6 +19,8 @@ nonisolated struct SyncState: Equatable, Sendable {
     var conflictPending: Bool
     /// The source keeps a server progress (books); scrobblers and radio do not.
     var progressSync: Bool
+    /// Whether the server keeps the title's place, and is asked first.
+    var serverPlace: ServerPlace
     var podcastEpisode: Bool
     var potCarries: Bool
     /// The device plays, or it stopped a running piece and the write of
@@ -100,6 +102,9 @@ nonisolated struct SyncPlan: Equatable, Sendable {
     /// After a landed write: the library model learns the position.
     var noteLibrary: Bool
     var flushesBackup: Bool
+    /// After a landed write: the stand is this device's last sent one, so a
+    /// later start knows the server's entry for its own.
+    var notesSent: Bool
     /// When the episode state is recorded, gpodder hears it too.
     var gpodder: Bool
     /// When the episode state is recorded, the pot is sent at once rather
@@ -195,6 +200,7 @@ nonisolated extension SyncRules {
                         noteServerWrite: state.progressSync,
                         noteLibrary: !state.potCarries,
                         flushesBackup: state.progressSync && !state.podcastEpisode,
+                        notesSent: state.progressSync && !state.podcastEpisode,
                         gpodder: state.podcastEpisode,
                         potDeliberate: deliberate)
     }

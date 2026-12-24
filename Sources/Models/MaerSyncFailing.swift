@@ -24,7 +24,9 @@ nonisolated struct MaerSyncFailing: Equatable {
         case status(Int)
         /// The service answered and the request went through.
         case answered
-        /// Anything without a status: the line, an answer that did not read.
+        /// No answer came: the line, a time that ran out.
+        case silent
+        /// Anything else without a status, an answer that did not read.
         case other
     }
 
@@ -47,7 +49,7 @@ nonisolated struct MaerSyncFailing: Equatable {
         switch outcome {
         case .answered:
             ways[way] = .some(nil)
-        case .other:
+        case .silent, .other:
             if ways[way] == nil { ways[way] = .some(nil) }
         case .status(let status):
             if let row = ways[way] ?? nil, row.status == status {
@@ -67,6 +69,9 @@ nonisolated struct MaerSyncFailing: Equatable {
     private var failingRows: [Row] {
         ways.values.compactMap { $0 }.filter { $0.count >= Self.repeats }
     }
+
+    /// Whether the service does not answer at all.
+    var isSilent: Bool { false }
 
     /// The status that fails, and since when, of the way failing longest.
     var failing: (status: Int, since: Date)? {

@@ -919,6 +919,15 @@ final class ListeningStatsStore: ObservableObject {
         })
     }
 
+    /// The rows this build does not decode, as they lay in the tables.
+    nonisolated struct UnreadRows: Codable, Equatable {
+        var days: [String: Data] = [:]
+        var items: [String: Data] = [:]
+    }
+    nonisolated static let unreadFamily = "statsUnread"
+    /// A title in the form the server set up here answers to now.
+    var titleNow: (String) -> String = { $0 }
+
     /// A table stays unread: the save holds.
     private struct RowsHeld: Error {}
 
