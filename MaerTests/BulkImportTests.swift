@@ -296,17 +296,18 @@ struct BulkImportTests {
 
     @Test("a large living feed that delivers slowly but steadily gets through the short silence")
     func aSlowSteadyFeedArrives() async throws {
-        let stand = try await Stand.start(.trickle(bytes: 12, gapMs: 200))
+        let stand = try await Stand.start(.trickle(bytes: 32, gapMs: 200))
         defer { stand.stop() }
         let session = URLSession(configuration: .ephemeral)
-        // Twelve bytes over 2.4 s, never more than 0.2 s apart, against a
-        // silence limit of one second: the whole transfer is longer than the
-        // limit, no gap comes near it. A gap of 0.4 s under a loaded machine
-        // once reached the limit and measured the load, not the path.
-        let (data, answer) = try await RequestRetryPolicy.fetch(try Self.request(stand, silence: 1),
+        // Thirty-two bytes over more than 6 s, never more than 0.2 s apart,
+        // against a silence limit of five seconds: the whole transfer is
+        // longer than the limit, no gap comes near it. Under a limit of one
+        // second a machine that stands still for a moment reaches it, and the
+        // case measures the load, not the path.
+        let (data, answer) = try await RequestRetryPolicy.fetch(try Self.request(stand, silence: 5),
                                                                 session: session, once: true)
         #expect(answer?.statusCode == 200)
-        #expect(data.count == 12, "the whole body arrived: \(data.count)")
+        #expect(data.count == 32, "the whole body arrived: \(data.count)")
     }
 
     @Test("every reader names the show as the source names it")
