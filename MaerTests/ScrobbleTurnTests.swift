@@ -67,6 +67,21 @@ struct ScrobbleTurnTests {
         #expect(server.sent == ["a", "b", "b", "a", "b"], "an item started anew counts its song again")
     }
 
+    @Test("a refusal that arrives after the next song was counted leaves that song booked")
+    @MainActor
+    func aLateRefusalTakesBackOnlyItsOwn() async {
+        var sent: [String] = []
+        let book = ScrobbleBook()
+        let refused = await book.count(ScrobbleTurn.song(at: 10, in: songs), in: "album") { id in
+            sent.append(id)
+            _ = await book.count(ScrobbleTurn.song(at: 200, in: songs), in: "album", send: { sent.append($0) })
+            throw URLError(.timedOut)
+        }
+        #expect(refused?.song == "a")
+        _ = await book.count(ScrobbleTurn.song(at: 230, in: songs), offset: 50, length: 220, in: "album", send: { sent.append($0) })
+        #expect(sent == ["a", "b"], "the running song counted twice")
+    }
+
     @Test("both music providers ask the one rule and no longer count a song themselves", .needsTheSources)
     func bothProvidersAskTheOneRule() throws {
         // Where each keeps its book and the songs of a title.

@@ -146,6 +146,11 @@ protocol AudioProvider: AnyObject, Sendable, ProgressSyncAPI {
     /// stays ignorant of what any of them count. Called once per deliberate
     /// start, never on a restore, a refresh or a bounded server check.
     func notePlaybackStarted(itemId: String)
+    /// The title was heard up to here, and its place waits because the server
+    /// did not answer for it yet. A source that counts plays counts the song
+    /// now: a count goes over nothing. It returns at once, and what it sends
+    /// belongs to the account of this moment.
+    func countPlay(itemId: String, currentTime: Double, duration: Double)
 
     // MARK: Medien
     func coverURL(forItemId itemId: String) -> URL?
@@ -243,6 +248,10 @@ extension AudioProvider {
     /// their own history there; only a source with a LOCAL play statistic
     /// (radio, which has no position to remember) needs this.
     func notePlaybackStarted(itemId: String) {}
+
+    /// Default: nothing to count. Only an album or a playlist of Subsonic
+    /// has both, a place the server keeps and songs it counts.
+    func countPlay(itemId: String, currentTime: Double, duration: Double) {}
 
     /// Default: one library, so the type does not narrow anything. Only a
     /// source that really has several libraries overrides this.
