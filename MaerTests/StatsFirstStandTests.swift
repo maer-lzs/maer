@@ -434,6 +434,44 @@ struct StatsFirstStandTests {
         #expect(!again.startMissedRows && again.ownData.secondsPerItem["rss:first-stand:old"] == 900, "the row stays unread")
     }
 
+    /// The title whose row does not decode is heard before the answer: the
+    /// seconds take the row's place, and the next start reads every row. It
+    /// still has to know that the pot from before holds more.
+    @Test("a row that does not decode is heard on before the answer: the next start waits too, and the pot's value counts")
+    func aSkippedRowHeardOnWaitsOverTheRestart() async throws {
+        let (database, directory, _) = try await skippedRow("first-stand-skipped-heard")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let shelf = try #require(database.restingShelf)
+        let title = "rss:first-stand:old"
+        func store(_ carrier: LateCarrier) -> ListeningStatsStore {
+            ListeningStatsStore(carrier: carrier, database: database,
+                                history: ListeningStatsSyncTests.RecordingHistory(), shelf: shelf, planLimit: { _, _ in })
+        }
+        let silent = LateCarrier()
+        let first = store(silent)
+        #expect(first.startMissedRows, "the precondition: a row was missed")
+        first.start()
+        first.addSeconds(30, itemId: title)
+        first.flush()
+        await first.awaitPendingWrites()
+        #expect(silent.published.isEmpty, "the precondition: nothing went out")
+        #expect(try await titleRow(database) == JSONEncoder().encode(30), "the precondition: the seconds took the row's place")
+
+        let carrier = LateCarrier()
+        let second = store(carrier)
+        #expect(!second.startMissedRows, "the precondition: every row decodes now")
+        second.start()
+        second.flush()
+        await second.awaitPendingWrites()
+        #expect(carrier.published.isEmpty, "a few seconds went out over an unread pot: \(carrier.published)")
+        carrier.held[SyncHistoryStore.deviceId] = Self.old
+        carrier.hasDeliveredFirst = true
+        carrier.onChange?()
+        await second.awaitPendingWrites()
+        #expect(carrier.published.last?.secondsPerItem[title] == 900, "\(carrier.published)")
+        #expect(try await titleRow(database) == JSONEncoder().encode(900), "the value does not land")
+    }
+
     /// A database whose one title row does not decode, and its bytes.
     private func skippedRow(_ name: String) async throws -> (MaerDatabase, URL, Data) {
         let (database, directory) = try Self.freshDatabase(name)
@@ -884,6 +922,69 @@ struct StatsFirstStandTests {
         let sent = try #require(carrier.published.last, "the pot stays back after the days read")
         #expect(sent.secondsPerDay["2026-01-02"] == 900 && sent.secondsPerItem["rss:first-stand:old"] == 900)
         #expect(sent.secondsPerItem["rss:first-stand:new"] == 30, "what this run counted is missing")
+    }
+
+    /// A fresh install ends before the answer, and at the next start the days
+    /// do not read. No pot can be taken in then, so the start still owes it
+    /// once the days read, whether the answer came before or comes after.
+    @Test("a half read start keeps the pot from before owed: after the read it is waited for and added", arguments: [false, true])
+    func aHalfReadStartStillOwesThePot(answeredAtStart: Bool) async throws {
+        let (database, directory) = try Self.freshDatabase("first-stand-half-owed")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let shelf = try #require(database.restingShelf)
+        let title = "rss:first-stand:new"
+        func store(_ carrier: LateCarrier) -> ListeningStatsStore {
+            ListeningStatsStore(carrier: carrier, database: database,
+                                history: ListeningStatsSyncTests.RecordingHistory(), shelf: shelf, planLimit: { _, _ in },
+                                deviceIds: StatsDeviceIds(lasting: { "dev-own" }, leave: { true }))
+        }
+        let silent = LateCarrier()
+        let first = store(silent)
+        first.start()
+        first.addSeconds(30, itemId: title)
+        first.flush()
+        await first.awaitPendingWrites()
+        #expect(silent.published.isEmpty, "the precondition: nothing went out")
+        let days = first.ownData.secondsPerDay
+
+        let connection = try database.connection()
+        try await connection.execute("DROP TABLE stats_day")
+        try await connection.execute("CREATE TABLE stats_day (other TEXT)")
+        try await connection.execute("INSERT INTO stats_day (other) VALUES ('x')")
+        _ = try await connection.checkpoint()
+        let before = ListeningStatsData(secondsPerDay: ["2026-01-02": 1800],
+                                        secondsPerItem: ["rss:first-stand:old": 900, title: 900])
+        let carrier = LateCarrier()
+        if answeredAtStart {
+            carrier.held["dev-own"] = before
+            carrier.hasDeliveredFirst = true
+        }
+        let second = store(carrier)
+        #expect(second.ownData == ListeningStatsData(secondsPerDay: [:], secondsPerItem: [title: 30]),
+                "the precondition: the titles read, the days did not")
+        second.start()
+        second.addSeconds(30, itemId: title)
+        second.flush()
+        await second.awaitPendingWrites()
+        #expect(carrier.published.isEmpty, "a part of this device went out as its whole pot: \(carrier.published)")
+
+        try await connection.execute("DROP TABLE stats_day")
+        _ = try await KeyedRowStore<Int>(connection: connection, table: .statsDay).replaceAll(days)
+        second.flush()
+        await second.awaitPendingWrites()
+        if !answeredAtStart {
+            #expect(carrier.published.isEmpty, "the small pot went out over an unread one: \(carrier.published)")
+            carrier.held["dev-own"] = before
+            carrier.hasDeliveredFirst = true
+            carrier.onChange?()
+            await second.awaitPendingWrites()
+        }
+        let sent = try #require(carrier.published.last, "the pot stays back after the days read")
+        #expect(sent.secondsPerDay["2026-01-02"] == 1800 && sent.secondsPerItem["rss:first-stand:old"] == 900,
+                "the pot from before was replaced: \(sent)")
+        #expect(sent.secondsPerItem[title] == 960, "the rows held this device's own counting alone, so both add up")
+        #expect(carrier.published.allSatisfy { $0.secondsPerItem["rss:first-stand:old"] == 900 },
+                "a smaller pot went out in between: \(carrier.published)")
     }
 }
 #endif

@@ -826,6 +826,38 @@ struct AdoptionWindowTests {
         }
     }
 
+    /// The entry of the missed place lies five minutes ahead of this
+    /// device's clock, and the place here has not landed when the app ends.
+    @Test("after the minute the next start begins at the place here also where the server's clock runs ahead", arguments: [true, false])
+    func theMinuteUnderAClockAhead(withNetwork: Bool) async throws {
+        try await Self.with(.inTheMiddle, own: 20, other: 630, fileSeconds: 600) { rig in
+            rig.server.anotherDevice(at: 630, minutesAgo: -5)
+            try await rig.missesThePlace()
+            // No answer comes, or the entry would be known from then on.
+            rig.server.refusesReads = true
+            rig.hears(61)
+            try #require(await eventually("the place waits") { (rig.waits ?? 0) >= 80 })
+            for _ in 0..<1_000 { await Task.yield() }
+            try #require((rig.kept ?? 0) >= 80, "the precondition: the device keeps the place")
+            let storage = Held()
+            storage.entries = rig.storage.entries
+            rig.server.refusesReads = false
+            rig.server.namesAddresses = true
+            let next = Self.player(rig.server, storage)
+            defer { next.stop() }
+            if withNetwork {
+                await next.load(item: try await rig.server.fetchItemDetail(itemId: rig.id))
+            } else {
+                // The answer comes only after the start.
+                await next.load(item: rig.server.detail(position: 20, lastUpdate: RestoreAsksFirstTests.ago(600)), isOfflineFallback: true)
+                await next.reconcileWithServer()
+            }
+            #expect((80...81).contains(next.currentTime), "the next start stands at \(next.currentTime)")
+            await next.syncQueue.flush(targetFor: { _ in ProgressTarget(key: "adoption-window", client: rig.server) })
+            await eventually("the server gets the place here") { (80...81).contains(rig.server.position) }
+        }
+    }
+
     /// The last answer is as old as the miss when the minute is full.
     @Test("a place another device went on to during the minute is not written over while the server does not answer, and is gone to after")
     func aLaterEntryDuringTheMinute() async throws {
