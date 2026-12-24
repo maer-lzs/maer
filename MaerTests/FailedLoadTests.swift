@@ -594,8 +594,14 @@ struct FailedLoadTests {
         words.hold(on: model)
         await model.load(item: detail([(first.path, 30), ("dead.mp3", 1)]))
         defer { model.stop() }
+        let heard = try #require(model.player?.currentItem, "the precondition: the first file is in the queue")
         model.play()
         await waitFor { !words.isEmpty && model.currentTime > 0 }
+        // A file leaves the queue once it has played to its end. An empty
+        // queue without that end is one whose files all failed: no hold.
+        NotificationCenter.default.post(name: .AVPlayerItemDidPlayToEndTime, object: heard)
+        await waitFor { model._testEndedTrack == 0 }
+        try #require(model._testEndedTrack == 0, "the precondition: the end of the first file was told")
         model.player?.removeAllItems()
         try #require(!words.isEmpty && model.isPlaying && model.placeTrackIndex == 0,
                      "the precondition: the word is held, and the book plays its first file")

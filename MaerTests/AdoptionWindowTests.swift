@@ -102,6 +102,7 @@ struct AdoptionWindowTests {
         let storage: Held
         let model: PlayerViewModel
         let id: String
+        private let engine = HeldJumpPlayer()
         var waits: Double? { storage.entries[id]?.currentTime }
         var kept: Double? { ListeningStore.backup(id)?.first }
 
@@ -113,9 +114,19 @@ struct AdoptionWindowTests {
             model.isPlaying = false
         }
 
+        /// Asked right after the task of the answer was made, before it runs:
+        /// the jump of that task waits until `lands`.
         func untilItJumps() async throws {
+            engine.holdNextJump()
+            model.player = engine
             for _ in 0..<100_000 where !model._testJumps { await Task.yield() }
             try #require(model._testJumps, "the precondition: the player is on its way")
+        }
+
+        /// The held jump arrives, and the answer goes on to its end.
+        func lands(_ answer: Task<Void, Never>) async {
+            engine.letItLand()
+            await answer.value
         }
 
         func flush() async {
@@ -168,7 +179,7 @@ struct AdoptionWindowTests {
             await rig.ticks(at: 31)
             #expect(rig.server.writes.isEmpty, "written on the way: \(rig.server.writes)")
             #expect(rig.waits == nil, "the place that lost waits for the server")
-            await answer.value
+            await rig.lands(answer)
             #expect(rig.model.currentTime == 45 && rig.model.startSourceResolved, "the title stands at \(rig.model.currentTime)")
             #expect(rig.model.lastSyncedTime == 45)
             #expect(rig.waits == nil, "the place that lost still waits")
@@ -214,7 +225,7 @@ struct AdoptionWindowTests {
             }
             #expect(rig.kept != 31, "the next start would begin at the place that lost")
             try await TaskWait.required(halt == .pause ? rig.model.pauseRound : rig.model.stopRound, "the round of the halt")
-            await answer.value
+            await rig.lands(answer)
             #expect(rig.model.currentTime == 45, "the title stands at \(rig.model.currentTime)")
             #expect(rig.server.position == 45 && rig.server.writes.allSatisfy { $0 == 45 }, "\(rig.server.writes)")
             #expect(rig.waits != 31 && rig.kept != 31, "the place that lost is still here")
@@ -232,7 +243,7 @@ struct AdoptionWindowTests {
             #expect(rig.kept != 31, "the device still keeps the place that lost")
             await rig.ticks(at: 31)
             let left = rig.storage.entries
-            await answer.value
+            await rig.lands(answer)
 
             let storage = Held()
             storage.entries = left
@@ -252,7 +263,7 @@ struct AdoptionWindowTests {
             let answer = Task { await rig.model.reconcileWithServer() }
             try await rig.untilItJumps()
             await rig.model.seek(to: place)
-            await answer.value
+            await rig.lands(answer)
             #expect(rig.model.currentTime == place, "the title stands at \(rig.model.currentTime)")
             #expect(rig.server.position == place && rig.model.startSourceResolved, "the server holds \(rig.server.position)")
             await rig.model.reconcileWithServer()
@@ -269,7 +280,7 @@ struct AdoptionWindowTests {
             try await rig.untilItJumps()
             rig.model.currentTime = 10
             rig.model.skip(by: 15)
-            await answer.value
+            await rig.lands(answer)
             await eventually("the skip is written") { rig.server.position == 25 }
             #expect(rig.model.currentTime == 25 && rig.server.writes == [25], "the title stands at \(rig.model.currentTime)")
         }
@@ -284,7 +295,7 @@ struct AdoptionWindowTests {
             try await rig.untilItJumps()
             await rig.ticks(at: 31)
             let left = rig.storage.entries
-            await answer.value
+            await rig.lands(answer)
 
             let storage = Held()
             storage.entries = left
@@ -360,7 +371,7 @@ struct AdoptionWindowTests {
             await rig.ticks(at: 31)
             rig.server.anotherDevice(at: 2, minutesAgo: 1)
             await rig.model.reconcileWithServer()
-            await first.value
+            await rig.lands(first)
             await rig.flush()
             #expect(rig.model.currentTime == 2 && rig.model.startSourceResolved, "the title stands at \(rig.model.currentTime)")
             #expect(rig.waits == nil && rig.server.position == 2 && rig.server.writes.isEmpty, "the server holds \(rig.server.position)")
@@ -374,7 +385,7 @@ struct AdoptionWindowTests {
             try await rig.untilItJumps()
             rig.server.namesAddresses = false
             await rig.model.seek(to: 90)
-            await answer.value
+            await rig.lands(answer)
             #expect(rig.model.currentTime == 45 && rig.model.startSourceResolved, "the title stands at \(rig.model.currentTime)")
             #expect(rig.server.writes.isEmpty, "\(rig.server.writes)")
         }
@@ -389,8 +400,9 @@ struct AdoptionWindowTests {
         let id = "adoption-\(UUID().uuidString)"
         let book = folder.appendingPathComponent("Downloads", isDirectory: true).appendingPathComponent(id, isDirectory: true)
         try FileManager.default.createDirectory(at: book, withIntermediateDirectories: true)
+        // Both files of the book, or the scan takes it for an unfinished one.
         let file = book.appendingPathComponent("0.wav")
-        try SilentAudio.wav(seconds: 60).write(to: file)
+        for index in 0..<2 { try SilentAudio.wav(seconds: 60).write(to: book.appendingPathComponent("\(index).wav")) }
         let server = Server(file: file.path)
         server.itemId = id
         let database = MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path)
@@ -427,7 +439,7 @@ struct AdoptionWindowTests {
             let answer = Task { await rig.model.reconcileWithServer() }
             try await rig.untilItJumps()
             rig.server.letTheWriteLand()
-            await answer.value
+            await rig.lands(answer)
             await tick.value
             #expect(rig.model.currentTime == 45, "the title stands at \(rig.model.currentTime)")
             #expect(rig.server.writes == [31, 45] && rig.server.position == 45, "the server holds \(rig.server.position)")
@@ -464,6 +476,7 @@ struct AdoptionWindowTests {
         }
     }
 
+    /// The first jump arrives last, in an engine the second one replaced.
     @Test("a second answer on the way decides alone, and is asked again when its place is not reached")
     func aSecondAnswerOnTheWay() async throws {
         try await Self.with(.inTheMiddle) { rig in
@@ -474,8 +487,9 @@ struct AdoptionWindowTests {
             rig.server.anotherDevice(at: 90, minutesAgo: 1)
             rig.server.namesAddresses = false
             await rig.model.reconcileWithServer()
-            await first.value
             try await TaskWait.required(rig.model.reconcileRetry, "the loop of tries")
+            try #require(rig.model.currentTime == 90, "the precondition: the second place was reached first")
+            await rig.lands(first)
             #expect(rig.model.currentTime == 90 && rig.model.startSourceResolved, "the title stands at \(rig.model.currentTime)")
             #expect(rig.server.writes.allSatisfy { $0 >= 90 }, "\(rig.server.writes)")
         }

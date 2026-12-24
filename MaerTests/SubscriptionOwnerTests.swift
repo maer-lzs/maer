@@ -977,6 +977,7 @@ struct SubscriptionOwnerTests {
         if held {
             subs._testSetLoaded(false)
             #expect(!subs.follow(owner: "account-b", previous: "account-a"), "the precondition: the hand-over is held")
+            #expect(subs.awaitsHandOver, "B is signed in over A's shows and nothing waits for the hand-over")
             subs._testSetLoaded(true)
         }
         await subs.settleUnchecked()
@@ -1005,6 +1006,7 @@ struct SubscriptionOwnerTests {
             if held {
                 subs._testSetLoaded(false)
                 #expect(!subs.follow(owner: "account-b", previous: "account-a"), "the precondition: the hand-over is held")
+                #expect(subs.awaitsHandOver, "B is signed in over A's shows and nothing waits for the hand-over")
                 subs._testSetLoaded(true)
             }
             var asked: [String] = []
@@ -1072,6 +1074,8 @@ struct SubscriptionOwnerTests {
         let (subs, _) = await account(rig)
         var stated: [String] = []
         subs.notesSubscription = { feed, _ in stated.append(feed) }
+        // The first account takes the stock that is here; only the next one is a switch.
+        #expect(subs.follow(owner: "account-a"))
         let turn = subs.stockTurn
         if switches { #expect(subs.follow(owner: "account-b")) }
         subs.stateRetired([(loser: Self.feed("old"), survivor: Self.feed("new"))], turn: turn)

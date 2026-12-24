@@ -119,5 +119,19 @@ struct ShelfFollowerTests {
         #expect(marked.live == Stock(items: ["b", "b-later"]), "a landed replacement was done again over B's writes")
         #expect(try shelf.holding(of: "made-up") == .init(owner: "account-b"))
     }
+
+    @Test("whose stock stands while a replacement is open: the new owner's when this run made it, the one's before when an earlier run did")
+    func theStockHolderOfAnOpenReplacement() throws {
+        let (shelf, cleanup) = try shelf()
+        defer { cleanup() }
+        let family = Family(shelf: shelf)
+        #expect(try family.follower.stockHolder() == nil)
+        #expect(family.follow("account-a") == .first)
+        #expect(try family.follower.stockHolder() == "account-a")
+        #expect(family.follow("account-b", landing: .marked) == .moved)
+        #expect(try shelf.holding(of: "made-up")?.replacing == true, "the precondition: its rows did not land yet")
+        #expect(try family.follower.stockHolder() == "account-b", "B's stock stands and counts as A's")
+        #expect(try Family(shelf: shelf).follower.stockHolder() == "account-a", "the rows of the earlier run are still A's")
+    }
 }
 #endif

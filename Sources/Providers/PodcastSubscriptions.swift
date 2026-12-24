@@ -1859,9 +1859,7 @@ final class PodcastSubscriptions: ObservableObject {
         guard heldFor?.scope != scope else { return }
         var before = previous
         do {
-            if let holding = try follower?.shelf.holding(of: Self.shelfFamily) {
-                before = holding.replacing ? holding.from ?? previous : holding.owner
-            }
+            before = try follower?.stockHolder() ?? previous
         } catch {
             Logger.rss.notice("SUBSTORE holder not read while held reason=\(FailureReason.of(error), privacy: .public)")
         }

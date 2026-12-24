@@ -162,6 +162,9 @@ struct RewindStartTests {
             first.pause()
             try await TaskWait.required(first.pauseRound, "the first pause's round")
             try #require(!first.startSourceResolved, "the precondition: the start has no answer")
+            // The engine played, and its clock would set its own time over the
+            // place this case says was heard. The jump back builds a queue.
+            first.player = nil
             first.isPlaying = true
             first.currentTime = 40
             first.pause()

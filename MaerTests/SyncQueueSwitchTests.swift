@@ -819,8 +819,8 @@ struct SyncQueueSignInTests {
         #expect(source.created == [30])
     }
 
-    @Test("over another server and back: what a person nobody ever named left goes to whoever signs in there by name, where no other person is noted; while nobody has a name it waits and is counted",
-          arguments: [("", "", Self.ben, nil, true), ("", "", nil, nil, false), ("anna", "", nil, "anna", true), ("", Self.anna, Self.anna, nil, true)]
+    @Test("over another server and back: what a person nobody ever named left goes into no account by itself, it waits and is counted; a person known by name or id sends theirs",
+          arguments: [("", "", Self.ben, nil, false), ("", "", nil, nil, false), ("anna", "", nil, "anna", true), ("", Self.anna, Self.anna, nil, true)]
               as [(String, String, String?, String?, Bool)])
     func aDetourHandsNothingOn(noted: String, given: String, back: String?, typed: String?, same: Bool) async throws {
         let search = ABSSignInSwitchTests.Stand()
@@ -1244,8 +1244,10 @@ struct SyncQueueSignInTests {
         #expect(ListeningStore.position(id) == 44 && AppStorageKeys.string(AppStorageKeys.lastPlayedItemId) == id, "they are lost for their user")
     }
 
-    @Test("a write of the queue that lands after the account was replaced notes no sent position", .timeLimit(.minutes(1)))
-    func aLateWriteOfTheQueueNotesNothing() async {
+    @Test("a write of the queue that lands after the account was replaced notes no sent position; one that lands for its own account does",
+          .timeLimit(.minutes(1)), arguments: [true, false])
+    func aLateWriteOfTheQueueNotesNothing(isReplaced: Bool) async {
+        AbsSignIn.hold()
         let storage = SyncQueueSwitchTests.Storage()
         let queue = SyncQueue(storage: storage, defaults: AppStorageKeys.store)
         let id = "li_\(UUID().uuidString)"
@@ -1254,11 +1256,11 @@ struct SyncQueueSignInTests {
         books.holdsNextWrite = true
         let pass = Task { await queue.flush { _ in ProgressTarget(key: "main", client: books) } }
         await books.untilHolding()
-        MusicAccountSwitch.noteAudiobookshelfSwitch()
+        if isReplaced { AbsSignIn.replace() }
         books.release()
         await pass.value
         #expect(books.position == 20, "the precondition: the write landed")
-        #expect(ListeningStore.flushed(id) == nil, "the sent place of the user before begins the next one's book")
+        #expect(ListeningStore.flushed(id)?.first == (isReplaced ? nil : 20), "the sent place of the user before begins the next one's book, or the own one is not noted")
     }
 
     // MARK: Nothing is deleted at a change

@@ -320,20 +320,26 @@ struct ServiceKeyPinHoldTests {
         let history = ListenHistory(database: database, identity: now)
         let lists = MaerPlaylists(database: database, defaults: defaults)
         let notices = PlaybackNotices(ablage: Ablage(directory: folder.file("documents")), shelf: shelf, identity: now)
+        let stands = PodcastCloudSync(carrier: QuietStands(), defaults: defaults, identity: now, shelf: shelf, standsMarked: { _ in false })
         let families: [any AccessFollower] = [
             choices, history, PodcastListenLog(database: database, identity: now), notices,
             MaerPlaylistCloudSync(carrier: QuietLists(), playlists: lists, identity: now,
                                   idFormSettled: { true }, syncEnabled: { syncOn }),
             ListeningStatsStore(carrier: QuietStats(), database: database,
                                 history: ListeningStatsSyncTests.RecordingHistory(), identity: now, shelf: shelf),
-            PodcastCloudSync(carrier: QuietStands(), defaults: defaults, identity: now, shelf: shelf, standsMarked: { _ in false }),
+            stands,
             FeedAuthSync(syncEnabled: { syncOn }, keys: keychain.keys, identity: now, shelf: shelf),
         ]
         let names = ["choices", "subscriptions", "listen-history", "listen-log", "playback-notices", "playlists",
                      "stats", "stands", "feedAuth"]
+        // gpodder asks the subscriptions and the stands of this case: the
+        // app's follow whichever account an earlier case signed in.
+        @MainActor func gpodderRest() -> GPodderRest {
+            OwnSubscriptionStore.$current.withValue(subs) { GPodderSync.rest(on: shelf, quietly: true, stands: stands) }
+        }
         for family in families { family.followOwner(previous: nil) }
         for name in names { #expect(try shelf.holding(of: name)?.owner == account, "the precondition: \(name) has its holder") }
-        #expect(GPodderSync.rest(on: shelf, quietly: true) == .runs, "the precondition: gpodder runs for the holder")
+        #expect(gpodderRest() == .runs, "the precondition: gpodder runs for the holder")
         history.noteHeard(id: "sub:song:a", family: .music, title: "A", subtitle: "X", at: 1_700_000_000_000)
         notices.show(.saved, title: "said")
         _ = lists.create(name: "evening")
@@ -377,7 +383,7 @@ struct ServiceKeyPinHoldTests {
             #expect(try shelf.holding(of: name)?.owner == account, "\(name) changed hands")
             #expect(try shelf.owners(of: name).isEmpty, "\(name) was laid aside")
         }
-        #expect(GPodderSync.rest(on: shelf, quietly: true) == .runs, "gpodder rests as after a change of account")
+        #expect(gpodderRest() == .runs, "gpodder rests as after a change of account")
         #expect(history.history(.music).map(\.id) == ["sub:song:a"], "what was heard is out of sight")
         #expect(notices.log.compactMap(\.title) == ["said"], "a notice is out of sight")
         #expect(lists.playlists.map(\.name) == ["evening"], "a playlist is out of sight")

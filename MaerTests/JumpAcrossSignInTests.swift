@@ -19,11 +19,21 @@ struct JumpAcrossSignInTests {
         let queue: SyncQueue
         let model: PlayerViewModel
         let id: String
+        private let engine = HeldJumpPlayer()
 
-        /// Returns with the jump of `work` on its way.
+        /// Returns with the jump on its way. Asked right after its task was
+        /// made, before it runs: the jump waits until `lands`.
         func untilItJumps() async throws {
+            engine.holdNextJump()
+            model.player = engine
             for _ in 0..<100_000 where !model._testJumps { await Task.yield() }
             try #require(model._testJumps, "the precondition: the jump is on its way")
+        }
+
+        /// The held jump arrives, and its task goes on to its end.
+        func lands(_ work: Task<Void, Never>) async {
+            engine.letItLand()
+            await work.value
         }
 
         /// What a sign-in of another person does to the title and its stock:
@@ -59,7 +69,7 @@ struct JumpAcrossSignInTests {
             let jump = Task { await model.seek(to: 30) }
             try await rig.untilItJumps()
             if changes { rig.anotherPersonSignsIn() }
-            await jump.value
+            await rig.lands(jump)
             #expect(ListeningStore.position(rig.id) == (changes ? 12 : 30),
                     "the stock holds \(String(describing: ListeningStore.position(rig.id)))")
             if changes {
@@ -101,7 +111,7 @@ struct JumpAcrossSignInTests {
             model.stop()
             turn = 1_000_000
             ListeningStore.record(rig.id, position: 12, duration: 60, atMs: RestoreAsksFirstTests.ago(30))
-            await jump.value
+            await rig.lands(jump)
             #expect(ListeningStore.position(rig.id) == 12, "the stock holds \(String(describing: ListeningStore.position(rig.id)))")
         }
     }
@@ -122,7 +132,7 @@ struct JumpAcrossSignInTests {
             let answer = Task { await model.reconcileWithServer() }
             try await rig.untilItJumps()
             if changes { rig.anotherPersonSignsIn() }
-            await answer.value
+            await rig.lands(answer)
             #expect(ListeningStore.backup(rig.id)?.first == (changes ? 12 : nil),
                     "the stock holds \(String(describing: ListeningStore.backup(rig.id)))")
             #expect(model.startSourceResolved != changes, "the start counts as answered for the wrong person")

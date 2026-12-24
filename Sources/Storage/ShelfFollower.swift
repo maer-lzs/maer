@@ -68,6 +68,13 @@ final class ShelfFollower {
         return holding.owner != scope || holding.replacing
     }
 
+    /// Whose stock stands in the family now, asked while a hand-over cannot
+    /// happen. Nil when nobody is named.
+    func stockHolder() throws -> String? {
+        guard let holding = try shelf.holding(of: family) else { return nil }
+        return holding.replacing ? holding.from : holding.owner
+    }
+
     /// Whether the family's stock belongs to `scope`, handing it over first.
     /// Nil while it cannot (unread, a rest not laid, the shelf not
     /// writable); the family then holds what would carry one account's
