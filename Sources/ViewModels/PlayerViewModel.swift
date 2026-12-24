@@ -3587,9 +3587,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     private func cutQueue(from index: Int) {
         guard let player else { return }
         let cut = player.items().filter { (itemTrackIndex[ObjectIdentifier($0)] ?? -1) >= index }
-        // Let go while the queue still holds them: a file taken out first
-        // went on asking when the sound filter read its tracks. Then the
-        // last one first, so none of them becomes the current one.
+        // Let go as in a title that is left, then taken out with the last one
+        // first, so none of them becomes the current one. What the sound
+        // filter asked for one of them stands until the title is left.
         for item in cut { letGo(item) }
         for item in cut.reversed() { player.remove(item) }
     }

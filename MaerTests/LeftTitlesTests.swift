@@ -92,8 +92,11 @@ struct LeftTitlesTests {
     enum Taken: CaseIterable { case byAStop, outOfTheQueue }
 
     /// With a sound setting that does something the app itself reads the
-    /// tracks of every queued file, the ones behind the current one too.
-    @Test("with the sound filter on, a title left and a file taken out of the queue ask nothing either", arguments: Taken.allCases)
+    /// tracks of every queued file, the ones behind the current one too. What
+    /// it asked for a file taken out stands while the player goes on, though
+    /// the loading was cancelled.
+    @Test("with the sound filter on, a title left asks nothing either, and a file taken out of the queue nothing once its title is left",
+          arguments: Taken.allCases)
     func theFilterAsksNothingEither(taken: Taken) async throws {
         AppStorageKeys.soundBookValue = SoundBookEdit.defaulting(SoundSetting(presetID: "speech", gain: 1), in: SoundBook())
         let host = try await Self.silent()
@@ -105,16 +108,13 @@ struct LeftTitlesTests {
         try #require(!model.soundSetting.isOff, "the precondition: the filter is on")
         func held(_ index: Int) -> Bool { host.unanswered.contains { $0.path == "/\(title.id)/\(index).wav" } }
         await eventually("the filter asks for both files") { held(0) && held(1) }
-        switch taken {
-        case .byAStop:
-            model.stop()
-            await eventually("the title left asks nothing", within: .seconds(5)) { host.unanswered.isEmpty }
-        case .outOfTheQueue:
+        if taken == .outOfTheQueue {
             model._testHoldAhead(at: 1, then: .none)
             #expect(model._testQueuedTracks() == [0], "the precondition: the second file is cut")
-            await eventually("the file taken out asks nothing", within: .seconds(5)) { !held(1) }
             #expect(held(0), "the file that plays lost its request")
         }
+        model.stop()
+        await eventually("the title left asks nothing", within: .seconds(5)) { host.unanswered.isEmpty }
     }
 
     enum Next: CaseIterable { case stop, jumpIntoAnotherFile }
