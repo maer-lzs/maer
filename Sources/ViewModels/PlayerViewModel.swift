@@ -308,6 +308,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// The place a jump on its way goes to: a queue built meanwhile starts
     /// there, not at the place before the jump.
     private(set) var jumpTarget: Double?
+    /// The same place while the person chose it: it becomes the title's place
+    /// when the title is left before the player answers.
+    /// A finished mark, and a later move of the player's own, end it.
+    var jumpToKeep: Double?
     /// Another account holds the source of this title now: no round of this
     /// model writes to the server or into the queue any more.
     var accountReplaced = false

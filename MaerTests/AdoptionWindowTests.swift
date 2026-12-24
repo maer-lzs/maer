@@ -329,10 +329,29 @@ struct AdoptionWindowTests {
             }
             #expect(rig.kept != 31, "the next start would begin at the place that lost")
             try await TaskWait.required(halt == .pause ? rig.model.pauseRound : rig.model.stopRound, "the round of the halt")
+            let written = rig.model.widgetWrites
             await rig.lands(answer)
+            if halt == .stop { #expect(rig.model.widgetWrites == written, "the title that was left wrote the widget") }
             #expect(rig.model.currentTime == 45, "the title stands at \(rig.model.currentTime)")
             #expect(rig.server.position == 45 && rig.server.writes.allSatisfy { $0 == 45 }, "\(rig.server.writes)")
             #expect(rig.waits != 31 && rig.kept != 31, "the place that lost is still here")
+        }
+    }
+
+    /// The jump was made before the answer came, so the way waits for it.
+    @Test("a jump of the person that still waits when the title is left wins over the way to another device's place", arguments: Begins.allCases)
+    func aStopWhileTheWayWaitsForAJump(_ begins: Begins) async throws {
+        try await Self.with(begins) { rig in
+            let jump = Task { await rig.model.seek(to: 8) }
+            try await rig.untilItJumps()
+            await rig.model.reconcileWithServer()
+            try #require(rig.model.adoptionOnTheWay?.waitsForTheJump == true, "the precondition: the way waits for the jump")
+            rig.model.stop()
+            #expect(rig.kept == 8, "the device keeps \(String(describing: rig.kept))")
+            try await TaskWait.required(rig.model.stopRound, "the stop's round")
+            #expect(rig.server.position == 8 && rig.server.writes == [8], "the server took \(rig.server.writes)")
+            await rig.lands(jump)
+            #expect(rig.model.currentTime == 8 && rig.server.position == 8, "the title stands at \(rig.model.currentTime)")
         }
     }
 

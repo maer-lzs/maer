@@ -265,6 +265,8 @@ final class CutOffServer: AudioProvider {
     var lastUpdate: Double
     var refuses = false
     var writes = 0
+    /// The address its title streams from, where a witness names one.
+    var stream: URL?
     init(file: String, position: Double) {
         self.file = file
         self.position = position
@@ -287,7 +289,7 @@ final class CutOffServer: AudioProvider {
     }
     func coverURL(forItemId itemId: String) -> URL? { nil }
     func streamURL(forContentPath contentPath: String) -> URL? {
-        contentPath.hasPrefix("http") ? URL(string: contentPath) : URL(fileURLWithPath: contentPath)
+        stream ?? (contentPath.hasPrefix("http") ? URL(string: contentPath) : URL(fileURLWithPath: contentPath))
     }
     func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
     /// The next write waits until `release()`, so a round stays in flight.

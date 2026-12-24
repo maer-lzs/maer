@@ -80,6 +80,33 @@ struct JumpAcrossSignInTests {
         }
     }
 
+    /// The title is left before the player answers: the place chosen goes to
+    /// the device and to the server, or into the queue without an answer.
+    @Test("a jump still waiting when its title is left is kept as the title's place, not once the title went to another person",
+          arguments: [true, false], [true, false])
+    func aJumpLeftWaitingIsKept(answered: Bool, changes: Bool) async throws {
+        try await Self.with(position: 5, minutesAgo: 60) { rig in
+            let model = rig.model
+            await model.load(item: try await rig.server.fetchItemDetail(itemId: rig.id))
+            model.startSourceResolved = answered
+            let before = ListeningStore.position(rig.id)
+            let jump = Task { await model.seek(to: 30) }
+            try await rig.untilItJumps()
+            if changes { model.accountReplaced = true }
+            model.stop()
+            #expect(ListeningStore.position(rig.id) == (changes ? before : 30), "the device holds \(String(describing: ListeningStore.position(rig.id)))")
+            await rig.lands(jump)
+            // may be nil: only a stop that ran has a round
+            await model.stopRound?.value
+            let waiting = rig.queue.pendingUpdate(itemId: rig.id)?.currentTime
+            if changes {
+                #expect(rig.server.writes.isEmpty && waiting == nil, "the jump went to the next person")
+            } else {
+                #expect(answered ? rig.server.position == 30 : waiting == 30, "server=\(rig.server.position) waiting=\(String(describing: waiting))")
+            }
+        }
+    }
+
     @Test("while nobody knows who signed in, a jump in a paused title is kept on the device and sent nowhere", arguments: [true, false])
     func aJumpDuringAnOpenQuestion(answered: Bool) async throws {
         try await Self.with(position: 5, minutesAgo: 60) { rig in
