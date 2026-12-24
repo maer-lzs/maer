@@ -72,13 +72,20 @@ struct TrackEndPublishTests {
                                      media: LibraryItemMedia(metadata: nil, duration: 3, chapters: nil, tracks: tracks),
                                      userMediaProgress: nil)
         let provider = TrackFileSizeTests.SizedProvider(original: true)
-        let run = Task { await manager.download(item: book, provider: provider, kind: nil) }
-        var waited = 0
-        while host.ranges.withLock({ $0.count }) < 2, waited < 300 {
-            try await Task.sleep(for: .milliseconds(50))
-            waited += 1
+        let ended = OSAllocatedUnfairLock(initialState: false)
+        let run = Task {
+            await manager.download(item: book, provider: provider, kind: nil)
+            ended.withLock { $0 = true }
         }
-        try #require(host.ranges.withLock { $0.count } >= 2, "the second track was not asked for")
+        // Whatever the case ends with, no transfer goes on after it.
+        defer { manager.cancelDownload(itemId: itemId) }
+        // No time of its own: the system's process loads the file and can
+        // stand still for a while. A download that gets nothing more ends by
+        // itself (`DownloadSilence`), and the wait with it.
+        while host.ranges.withLock({ $0.count }) < 2, !ended.withLock({ $0 }) {
+            try await Task.sleep(for: .milliseconds(50))
+        }
+        try #require(host.ranges.withLock { $0.count } >= 2, "the download ended before the second track was asked for: \(String(describing: manager.phase[itemId]))")
         let shown = manager.phase[itemId]
         manager.cancelDownload(itemId: itemId)
         await run.value
