@@ -18,6 +18,7 @@ nonisolated enum LeftTitleMarker {
         .deletingLastPathComponent().deletingLastPathComponent()
         .deletingLastPathComponent().deletingLastPathComponent()
     static let gate = hostHome.appendingPathComponent(".maer-left-titles").path
+    static var isThere: Bool { FileManager.default.fileExists(atPath: gate) }
     static let out = hostHome.appendingPathComponent(".maer-left-titles-out.txt")
 }
 
@@ -29,8 +30,7 @@ nonisolated enum LeftTitleMarker {
 /// alone and only on request, with the marker file `LeftTitleMarker.gate` on the host. Each
 /// line `LEFTTITLES` goes to the output and to `LeftTitleMarker.out` beside the marker.
 @MainActor
-@Suite(.serialized, .ownStores, .ownWidgetFiles, .timeLimit(.minutes(20)),
-       .enabled(if: FileManager.default.fileExists(atPath: LeftTitleMarker.gate), "the marker for this measurement is not on the host"))
+@Suite(.serialized, .ownStores, .ownWidgetFiles, .timeLimit(.minutes(20)), .enabled(if: LeftTitleMarker.isThere, "the marker for this measurement is not on the host"))
 struct LeftTitleMeasureTests {
     private static func emit(_ line: String) throws {
         let line = "LEFTTITLES ios=\(ProcessInfo.processInfo.operatingSystemVersionString) \(line)\n"
