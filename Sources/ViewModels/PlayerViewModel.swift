@@ -2287,12 +2287,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// device has seen of it, else the clock (`SyncRules.hybridStamp`). The
     /// server's moment counts as seen, so a server whose clock runs ahead
     /// does not date its entry after a later stand of this device; and no
-    /// two stands of one load carry the same moment.
+    /// two stands of one load carry the same moment. The entry of a missed
+    /// place counts from the heard minute on (`MissedPlace.goesOver`): the
+    /// place here is the later word then, before any answer noted that entry.
     func ownStampMs(_ itemId: String?) -> Double {
         guard let itemId else { return Date().timeIntervalSince1970 * 1000 }
         let stamp = PlaybackClaimSync.shared.stampMs(itemId)
         guard itemId == item?.id else { return stamp }
-        lastOwnStampMs = SyncRules.hybridStamp(nowMs: stamp, seenMs: max(lastKnownServerUpdate, lastOwnStampMs))
+        lastOwnStampMs = SyncRules.hybridStamp(nowMs: stamp, seenMs: max(lastKnownServerUpdate, lastOwnStampMs, missedPlace?.goesOver?.atMs ?? 0))
         return lastOwnStampMs
     }
 

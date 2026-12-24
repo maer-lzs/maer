@@ -404,8 +404,9 @@ final class ListeningStatsStore: ObservableObject {
 
     /// Whether this device's pot from before may stand unread at the far
     /// side while the rows know nothing of it, per owner. Laid down before
-    /// the first rows of a fresh file land, and when an account comes that
-    /// nothing rests for here: from then on the rows read as known, and the
+    /// the first rows of a fresh file land, before a write over rows that did
+    /// not decode, and when an account comes that nothing rests for here:
+    /// from then on the rows read as known, and the
     /// next start would publish them over the unread pot.
     nonisolated struct OwedPot: Codable, Equatable {
         var owed = false
@@ -628,6 +629,10 @@ final class ListeningStatsStore: ObservableObject {
             potMet = true
             return
         }
+        // One table read and the other did not: no pot is taken in over a
+        // part, so both marks stay, and the pot is asked for after the read
+        // (`rowsReadForWrite`).
+        guard !holdsPartOfTheRows else { return }
         // Without the mark gone nothing is taken in, and the publish waits.
         guard ownPot == nil || laysRowsMark(ownCountingAlone: false) else { return }
         let devicePot = ownPot.map { ListeningStatsSync.deviceSpace(pot: $0, carried: ledger.carried, since: ledger.since) }
@@ -1134,11 +1139,16 @@ final class ListeningStatsStore: ObservableObject {
             // Asked before the first wait, in the turn that took the snapshot.
             // A pot the limit let out is unread too.
             let holdsPot = self.potMet, owner = self.owedOwner
-            if case .fresh = base {
-                if !holdsPot || self.endedAtLimit, !self.owedPot().owed { self.note(OwedPot(owed: true)) }
-                // Not laid, a later start takes the larger value.
-                if !self.publishedOrAddedPot { _ = self.laysRowsMark(ownCountingAlone: true) }
+            var fresh = false
+            if case .fresh = base { fresh = true }
+            // Over a row that did not decode too: this write may put a few
+            // seconds in its place, and the next start would read them as
+            // the whole.
+            if fresh || self.startMissedRows, !holdsPot || self.endedAtLimit, !self.owedPot().owed {
+                self.note(OwedPot(owed: true))
             }
+            // Not laid, a later start takes the larger value.
+            if fresh, !self.publishedOrAddedPot { _ = self.laysRowsMark(ownCountingAlone: true) }
             guard let (days, items) = await self.openRows() else { return .skipped }
             let dayBase = base.map(\.secondsPerDay)
             let itemBase = base.map(\.secondsPerItem)

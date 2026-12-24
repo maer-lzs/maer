@@ -167,10 +167,11 @@ once.
 **Listening statistics from before a new install stay.** When iCloud or the
 Mär Sync service did not answer for two minutes after a new install, or the
 app ended before that, this device's statistics there were replaced by the
-little it had counted since. Mär now waits for the answer and adds both. The
-same holds when you sign in to another Mär Sync account, when you go back
-from it to iCloud, and when a part of the statistics cannot be read on this
-device: what iCloud or the service still holds of it takes its place.
+little it had counted since. Mär now waits for the answer and adds both. It
+also waits when you sign in to another Mär Sync account or go back from it to
+iCloud, and then keeps the larger number for each day and title. When a part
+of the statistics cannot be read on this device, what iCloud or the service
+still holds of it takes its place.
 
 **gpodder keeps your podcasts.** Mär no longer removes podcasts from your
 gpodder server because of an unsubscribe from long ago, and a feed you
