@@ -74,7 +74,8 @@ nonisolated final class LoopbackServer: Sendable {
 
     enum Reply: Sendable {
         case answer(Answer)
-        /// Takes the request and never answers; the connection stays open.
+        /// Takes the request and never answers; the connection stays open
+        /// until the client gives it up (`unanswered`).
         case silence
         /// Closes the connection without an answer.
         case hangUp
@@ -83,6 +84,7 @@ nonisolated final class LoopbackServer: Sendable {
     private struct State {
         var port: UInt16 = 0
         var requests: [Request] = []
+        var unanswered: [ObjectIdentifier: Request] = [:]
         var reply: @Sendable (Request) -> Reply
     }
 
@@ -107,6 +109,9 @@ nonisolated final class LoopbackServer: Sendable {
     /// What it was asked so far, in the order the requests were complete.
     var requests: [Request] { state.withLock { $0.requests } }
 
+    /// The requests taken in silence whose client still waits.
+    var unanswered: [Request] { state.withLock { Array($0.unanswered.values) } }
+
     var port: UInt16 { state.withLock { $0.port } }
 
     /// The address of a path here. `localhost` is a second host at the same
@@ -120,10 +125,14 @@ nonisolated final class LoopbackServer: Sendable {
 
     /// Ends every connection under way, as a server that goes down does; the
     /// port stays its own, so no other process answers in its place.
-    func dropConnections() { open.drop() }
+    func dropConnections() {
+        state.withLock { $0.unanswered = [:] }
+        open.drop()
+    }
 
     func stop() {
         listener.cancel()
+        state.withLock { $0.unanswered = [:] }
         open.end()
     }
 
@@ -164,6 +173,7 @@ nonisolated final class LoopbackServer: Sendable {
     }
 
     private func end(_ connection: NWConnection) {
+        state.withLock { $0.unanswered[ObjectIdentifier(connection)] = nil }
         open.release(connection)
         connection.cancel()
     }
@@ -181,7 +191,9 @@ nonisolated final class LoopbackServer: Sendable {
                 }
                 switch reply(request) {
                 case .answer(let answer): send(answer, to: request, over: connection)
-                case .silence: break
+                case .silence:
+                    state.withLock { $0.unanswered[ObjectIdentifier(connection)] = request }
+                    untilGivenUp(connection)
                 case .hangUp: end(connection)
                 }
             } else if done || error != nil {
@@ -189,6 +201,13 @@ nonisolated final class LoopbackServer: Sendable {
             } else {
                 receive(connection, buffer)
             }
+        }
+    }
+
+    /// Reads on without a use for it: a client that closes its side ends the read.
+    private func untilGivenUp(_ connection: NWConnection) {
+        connection.receive(minimumIncompleteLength: 1, maximumLength: 65_536) { [self] _, _, done, error in
+            if done || error != nil { end(connection) } else { untilGivenUp(connection) }
         }
     }
 

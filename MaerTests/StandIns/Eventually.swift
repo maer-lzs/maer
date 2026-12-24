@@ -16,13 +16,19 @@ import Testing
 nonisolated func eventually(_ what: String, within limit: Duration = .seconds(10),
                             sourceLocation: SourceLocation = #_sourceLocation,
                             _ condition: () async -> Bool) async -> Bool {
+    let held = await holds(within: limit, condition)
+    if !held { Issue.record("not within \(limit): \(what)", sourceLocation: sourceLocation) }
+    return held
+}
+
+/// The same wait for a measurement, whose question the condition is: it
+/// answers and records nothing.
+@discardableResult
+nonisolated func holds(within limit: Duration, _ condition: () async -> Bool) async -> Bool {
     let clock = ContinuousClock()
     let end = clock.now + limit
     while !(await condition()) {
-        guard clock.now < end, !Task.isCancelled else {
-            Issue.record("not within \(limit): \(what)", sourceLocation: sourceLocation)
-            return false
-        }
+        guard clock.now < end, !Task.isCancelled else { return false }
         // bearable, because a cancelled wait ends the loop above
         try? await Task.sleep(for: .milliseconds(5))
     }

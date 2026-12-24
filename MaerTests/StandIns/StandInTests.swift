@@ -169,6 +169,17 @@ import Testing
         #expect("\(HeldTrack.NoHost())".contains(".heldTrack"))
     }
 
+    @Test("a request taken in silence counts as unanswered until its client gives up")
+    func aClientThatGivesUp() async throws {
+        let server = try await LoopbackServer.start { _ in .silence }
+        defer { server.stop() }
+        let silent = Task { try await ask(URLRequest(url: server.url("/silent"))) }
+        await eventually("the request is held") { server.unanswered.map(\.path) == ["/silent"] }
+        silent.cancel()
+        await eventually("the client that gave up is let go") { server.unanswered.isEmpty }
+        await #expect(throws: (any Error).self) { try await silent.value }
+    }
+
     @Test("the clock stands until the test moves it, and its three forms agree")
     func theClock() {
         let clock = HandClock(Date(timeIntervalSince1970: 1_000))
