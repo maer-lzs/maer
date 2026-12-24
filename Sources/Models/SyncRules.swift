@@ -139,19 +139,20 @@ nonisolated enum SyncRules {
 
     /// `standMs` is the moment of the stand the start was held back with (a
     /// restored backup, a start over, a jump of the person meanwhile), nil
-    /// without one. A server entry without a moment decides nothing here.
+    /// without one. A server entry without a moment decides nothing here,
+    /// except that a start over the person chose stays.
     /// `entryIsOurs`: the entry is what this device sent before that stand.
     /// `entrySeen`: the start knew the entry already.
     /// `serverAtItsEnd`: the entry is finished or stands at the end. For a
-    /// start over the player concluded that is no place to go on to, however
-    /// late the server dates it: this device's own end arrives there after
-    /// the mark it set here.
+    /// start over, chosen or concluded, that is no place to go on to, however
+    /// late the server dates it: this device's own end can arrive there after
+    /// the start over set here.
     static func openStart(standMs: Double?, serverUpdateMs: Double, playedOn: Bool, entryIsOurs: Bool = false,
                           kind: OpenStandKind = .restored, entrySeen: Bool = false,
                           ownTime: Double = 0, serverTime: Double = 0, serverAtItsEnd: Bool = false) -> OpenStart {
         guard let standMs else { return .usual }
-        if kind == .concluded, serverAtItsEnd { return .own }
-        guard serverUpdateMs > 0 else { return .usual }
+        if kind == .chosen || kind == .concluded, serverAtItsEnd { return .own }
+        guard serverUpdateMs > 0 else { return kind == .chosen ? .own : .usual }
         if entryIsOurs { return .own }
         let goesOver = switch kind {
         case .chosen, .jumpedRestored, .concluded: true
@@ -167,10 +168,10 @@ nonisolated enum SyncRules {
     enum OpenStandKind: Equatable, Sendable {
         /// A stand kept on the device before the app ended.
         case restored
-        /// The person starts over, or jumps in a start that shows a stand
-        /// held back: that place is meant.
+        /// The person starts over.
         case chosen
         /// A jump in a start that shows a stand kept before the app ended.
+        /// That place is meant.
         case jumpedRestored
         /// The player began a title at its end anew by itself. A jump after
         /// it does not make it the person's word against another device.
@@ -247,18 +248,26 @@ nonisolated enum SyncRules {
     /// fraction over the queued duration. The fraction alone can be stale: a
     /// write without a known duration sends no fraction, so the server keeps
     /// the old one while its time moves on. A finished update is a status
-    /// decision and always goes out; without a server entry there is nothing
-    /// to overwrite. A stand whose server entry was not read now
+    /// decision: it goes out however far ahead the server lies, and gives way
+    /// only to a later place there (`finishedFate`); without a server entry
+    /// there is nothing to overwrite. A stand whose server entry was not read now
     /// (`serverKnown` false: an entry from an earlier listing, or none
     /// because the listing did not read) holds; before, it was sent over a
     /// server nobody asked. A title the server marked finished after the
     /// stand was queued stays finished: the mark is the younger word, and its
-    /// position may lie anywhere.
+    /// position may lie anywhere. A stand queued after the mark goes out,
+    /// however far the end lies ahead, when this device knew the title
+    /// finished (`overFinished`): it was begun anew, or its mark taken back.
     ///
     /// `sent` is the last stand the server took from this device. A server
     /// that still holds it was not moved on by anyone else, so a stand
     /// queued after it goes out also when it lies behind: the person jumped
-    /// back without network.
+    /// back without network. So does a start over behind the end this device
+    /// sent, whatever moment the server gave that end (`entryIsOurs`).
+    ///
+    /// `goesOver` is the entry of another device a stand goes over, however
+    /// far ahead that one lies: a minute was heard here since its place could
+    /// not be reached (`MissedPlace`). Any later entry decides as ever.
     ///
     /// `beforeMove`: queued before its user went on under this address
     /// (`AddressMoves`). It may be another server, set up from a backup, so
@@ -271,6 +280,7 @@ nonisolated enum SyncRules {
         serverKnown: Bool = true,
         queuedAtMs: Double? = nil,
         sent: DeviceStand? = nil,
+        overFinished: Bool = false,
         goesOver: DeviceStand? = nil,
         beforeMove: Bool = false,
         tolerance: Double = 5
@@ -279,12 +289,21 @@ nonisolated enum SyncRules {
             guard serverKnown else { return .hold }
             if let server, server.lastUpdate > queuedAtMs ?? 0 { return .drop }
         }
-        if queuedIsFinished { return .send }
         guard serverKnown else { return .hold }
         guard let server else { return .send }
-        if server.isFinished, let queuedAtMs, server.lastUpdate > queuedAtMs { return .drop }
-        guard let serverTime = server.currentTime ?? (duration > 0 ? server.fraction * duration : nil)
-        else { return .hold }
+        let place = server.currentTime ?? (duration > 0 ? server.fraction * duration : nil)
+        if queuedIsFinished {
+            return finishedFate(server: server, place: place, queuedAtMs: queuedAtMs, sent: sent, goesOver: goesOver, tolerance: tolerance)
+        }
+        if server.isFinished, let queuedAtMs, server.lastUpdate > queuedAtMs {
+            let isOwnEnd = entryIsOurs(serverTime: place ?? -1, sent: sent, standMs: queuedAtMs,
+                                       markedElsewhere: markedElsewhere(finished: true, sent: sent, duration: duration))
+            return isOwnEnd ? .send : .drop
+        }
+        if server.isFinished, overFinished, let queuedAtMs, server.lastUpdate > 0, queuedAtMs > server.lastUpdate { return .send }
+        // No missed place is an end, so a finished entry is another one.
+        if let goesOver, !server.isFinished, goesOver.isNotOlder(thanEntryAt: place, updatedAtMs: server.lastUpdate, tolerance: tolerance) { return .send }
+        guard let serverTime = place else { return .hold }
         guard serverTime > queuedTime + tolerance else { return .send }
         if let sent, let queuedAtMs, sent.atMs <= queuedAtMs, abs(serverTime - sent.position) <= tolerance { return .send }
         switch listenedApart(ownTime: queuedTime, ownMs: queuedAtMs ?? 0, serverTime: serverTime,
@@ -292,6 +311,20 @@ nonisolated enum SyncRules {
         case .own: return .send
         case .server: return .drop
         }
+    }
+
+    /// A waiting finish gives way to a place the server got after it: the
+    /// title was begun anew on another device. The moment has the slack a
+    /// waiting mark of an episode has (`ABSPlayedWriteRetry.clockTolerance`).
+    /// No later place are a finish there, the place this device sent last,
+    /// however late the server dates it, and the entry it goes over.
+    private static func finishedFate(server: BookProgress, place: Double?, queuedAtMs: Double?, sent: DeviceStand?,
+                                     goesOver: DeviceStand?, tolerance: Double) -> QueuedFate {
+        guard !server.isFinished, let queuedAtMs,
+              server.lastUpdate > queuedAtMs + ABSPlayedWriteRetry.clockTolerance else { return .send }
+        if let place, let sent, sent.atMs <= queuedAtMs, abs(place - sent.position) <= tolerance { return .send }
+        if goesOver?.isNotOlder(thanEntryAt: place, updatedAtMs: server.lastUpdate, tolerance: tolerance) == true { return .send }
+        return .drop
     }
 
     /// A landed write retires the queued stand of the same title only when
@@ -314,6 +347,14 @@ nonisolated enum SyncRules {
         init(position: Double, atMs: Double) {
             self.position = position
             self.atMs = atMs
+        }
+
+        /// Whether an entry of the server is this one or an earlier one. Of
+        /// the same moment, or of none, its place tells: a server can move
+        /// the place and leave the moment.
+        func isNotOlder(thanEntryAt place: Double?, updatedAtMs: Double, tolerance: Double = 5) -> Bool {
+            if updatedAtMs != atMs { return updatedAtMs < atMs }
+            return place.map { abs($0 - position) <= tolerance } ?? false
         }
 
         /// From an entry of the store; nil without one that carries its moment.

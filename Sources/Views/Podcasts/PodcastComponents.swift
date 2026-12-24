@@ -581,9 +581,8 @@ struct EpisodeRowPlayButton: View {
         case .nothing:
             return
         case .restart:
-            // Replay a finished episode from the beginning + mark unplayed.
-            // `restart` writes 0 through on every source (server + iCloud/gpodder).
-            podcastSetPlayed(item, false)
+            // Replay a finished episode from the beginning. Its first heard
+            // second marks it as unheard (`PlayerViewModel+StartOver`).
             await playerCoordinator.open(item: item, restart: true)
         case .open:
             await playerCoordinator.open(item: item)

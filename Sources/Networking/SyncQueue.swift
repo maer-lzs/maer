@@ -38,10 +38,14 @@ protocol ProgressSyncAPI {
     /// whose answer for a kind comes from an earlier listing says no while
     /// that listing did not read.
     func progressKnown(itemId: String) async -> Bool
+    /// The last place of `itemId` sent for the account of now, from a source
+    /// whose sent places the store does not keep (`ListeningStore.flushed`).
+    func sentPlace(itemId: String) -> Double?
 }
 
 extension ProgressSyncAPI {
     func progressKnown(itemId: String) async -> Bool { true }
+    func sentPlace(itemId: String) -> Double? { nil }
 }
 
 /// Which server answers for ONE queued title, and under which name.
@@ -138,6 +142,10 @@ final class SyncQueue {
         /// The account the stand was queued under. Optional: one from before
         /// stands named it is told apart by its moment (`LeftAccounts`).
         var account: AccountStamp? = nil
+        /// This device knew the title finished, and the person began it anew
+        /// or took the mark back. Optional: an entry of an older build does
+        /// not say it, and none counts as not known.
+        var overFinished: Bool? = nil
         /// The entry of another device this stand goes over, however far ahead
         /// that one lies (`MissedPlace`). Optional: an entry of an older build
         /// does not say it.
@@ -550,25 +558,32 @@ final class SyncQueue {
     /// the next person by then. A stand of an account that was replaced waits
     /// for that one (`HeldStands`). `atMs` is the moment of a stand restored
     /// from the device, which keeps its own; every other one is of now.
+    /// `overFinished` says that whoever hands it in knew the title finished.
+    /// `goesOver` names the entry the stand goes over; what waits already
+    /// says it for the stand that takes its place.
     @discardableResult
     func enqueue(itemId: String, currentTime: Double, duration: Double, isFinished: Bool, account: AccountStamp?,
-                 atMs: Double? = nil, goesOver: SyncRules.DeviceStand? = nil) async -> Bool {
+                 atMs: Double? = nil, overFinished: Bool = false,
+                 goesOver: SyncRules.DeviceStand? = nil) async -> Bool {
         await enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: isFinished, account: account,
-                      after: nil, atMs: atMs)
+                      after: nil, atMs: atMs, overFinished: overFinished, goesOver: goesOver)
     }
 
     /// The same for a stand whose write failed with `error`. After the end
     /// of a sign-in (`SignInLeft`) it waits for its account, also while the
     /// next one is not noted yet.
     func enqueue(itemId: String, currentTime: Double, duration: Double, isFinished: Bool, account: AccountStamp?, after error: Error?,
-                 atMs: Double? = nil) async -> Bool {
-        let update = PendingUpdate(
+                 atMs: Double? = nil, overFinished: Bool = false,
+                 goesOver: SyncRules.DeviceStand? = nil) async -> Bool {
+        var update = PendingUpdate(
             currentTime: currentTime,
             duration: duration,
             isFinished: isFinished,
             queuedAt: atMs ?? Date().timeIntervalSince1970 * 1000,
             server: ABSServerScope.server(of: itemId, in: queueServers()).map { account?.server ?? $0 },
-            account: account
+            account: account,
+            overFinished: !isFinished && (overFinished || knowsFinished(itemId: itemId)) ? true : nil,
+            goesOver: goesOver
         )
         if error is SignInLeft || account?.isCurrent(in: defaults) == false {
             // may be nil: a title of no server has no account to wait for
@@ -579,7 +594,9 @@ final class SyncQueue {
         var pending = loadAll()
         // One place per title: the stand of another person waits elsewhere.
         if let before = pending[itemId], whose(itemId, before) != .same { moveOut([itemId], from: &pending) }
+        update.goesOver = goesOver ?? pending[itemId]?.goesOver
         pending[itemId] = update
+        sent[itemId] = nil
         save(pending)
         await storage.awaitPendingWrites()
         return true
@@ -783,8 +800,24 @@ final class SyncQueue {
         loadAll()[itemId].flatMap { isTheirs(itemId, $0) ? $0 : nil }
     }
 
-    /// The last stand of a title a server took from this queue, once.
-    func takeSent(itemId: String) -> PendingUpdate? { nil }
+    /// Whether what waits here says that this device knew the title finished:
+    /// its own finished stand, a stand queued over one, or a mark of an
+    /// episode, also one taken back.
+    func knowsFinished(itemId: String) -> Bool {
+        let waiting = pendingUpdate(itemId: itemId)
+        let marks = defaults.dictionary(forKey: AppStorageKeys.absPendingPlayedWrites)
+        return waiting?.isFinished == true || waiting?.overFinished == true || marks?[itemId] != nil
+    }
+
+    /// The last stand of a title a server took from this queue, until its
+    /// player hears of it or a newer one waits. An entry that is gone alone
+    /// does not say it: another device's place can have made it drop.
+    private var sent: [String: PendingUpdate] = [:]
+
+    /// That stand, once: nil when nothing of the title was sent since.
+    func takeSent(itemId: String) -> PendingUpdate? {
+        sent.removeValue(forKey: itemId).flatMap { isTheirs(itemId, $0) ? $0 : nil }
+    }
 
     /// True while a flush is running. App start and reconnect could otherwise
     /// flush in parallel (duplicate/overtaking writes).
@@ -877,9 +910,11 @@ final class SyncQueue {
             // Server wins: if a further-ahead state is now there. E.g. because
             // another device kept listening while this one was offline. The
             // stale offline state must not overwrite it. The pending entry is
-            // then dropped. A deliberate "finished" update (isFinished) is
-            // exempt, since it is a status decision, not a lagging state. A
-            // server entry without a known position holds the update.
+            // then dropped. A deliberate "finished" update (isFinished) is a
+            // status decision, not a lagging state: it gives way only to a
+            // place made there after it. A server entry without a known
+            // position holds the update.
+            let ownPlace = update.isFinished ? apiClient.sentPlace(itemId: itemId) : nil
             switch SyncRules.queuedFate(
                 queuedTime: update.currentTime,
                 queuedIsFinished: update.isFinished,
@@ -887,7 +922,10 @@ final class SyncQueue {
                 server: serverProgress[itemId],
                 serverKnown: serverKnown,
                 queuedAtMs: update.queuedAt,
-                sent: SyncRules.DeviceStand(ListeningStore.flushed(itemId, in: defaults)),
+                sent: SyncRules.DeviceStand(ListeningStore.flushed(itemId, in: defaults))
+                    ?? ownPlace.map { SyncRules.DeviceStand(position: $0, atMs: 0) },
+                overFinished: update.overFinished == true,
+                goesOver: update.goesOver,
                 beforeMove: isFromBeforeMove(itemId, update),
                 tolerance: reconcileThreshold
             ) {
@@ -909,7 +947,10 @@ final class SyncQueue {
                     isFinished: update.isFinished
                 )
                 // Landed after another sign-in it is no stand of the next user.
-                if account?.isCurrent(in: defaults) ?? true { noteSent(itemId, update, by: apiClient, epoch: epoch) }
+                if account?.isCurrent(in: defaults) ?? true {
+                    sent[itemId] = update
+                    noteSent(itemId, update, by: apiClient, epoch: epoch)
+                }
                 await remove(itemId: itemId, ifStill: update)
                 sentPerTarget[target.key, default: 0] += 1
             } catch {

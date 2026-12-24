@@ -127,9 +127,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// the player (`SyncRules.storedStand`).
     var ownStandMs: Double?
     /// The seconds heard of a title that starts over; nil without a start
-    /// over that waits.
+    /// over that waits (`PlayerViewModel+StartOver`).
     var startOverHeard: Double?
-    /// Called once when a start over was heard.
+    /// The place those seconds are counted from: the clock's last one, or
+    /// the target of a jump since.
+    var startOverPlace: Double = 0
+    /// Called once when a start over was heard, before its stand is written:
+    /// whoever keeps a finished mark of the title takes it back.
     var onStartOverHeard: (@MainActor () -> Void)?
     @Published var duration: Double = 0
     @Published var chapters: [ABSChapter] = []
@@ -166,7 +170,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// Mirrors whether the book counts as finished (for the "mark as played"
     /// button, which then changes to "mark as unplayed").
     @Published var isFinished = false
-    /// Whether this device knew the title finished when what it plays began.
+    /// Whether this device knew the title finished when what it plays began:
+    /// a stand that waits then goes over that mark
+    /// (`SyncQueue.PendingUpdate.overFinished`). Over once the server took a
+    /// stand or says that the title is not finished.
     var knewFinished = false
 
     /// AVQueuePlayer instead of AVPlayer so multi-file books (several audio files
@@ -292,7 +299,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     private var placeWatch: Task<Void, Never>?
     /// The place a jump on its way goes to: a queue built meanwhile starts
     /// there, not at the place before the jump.
-    private var jumpTarget: Double?
+    private(set) var jumpTarget: Double?
     /// Another account holds the source of this title now: no round of this
     /// model writes to the server or into the queue any more.
     var accountReplaced = false
@@ -489,6 +496,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// place kept on the device then would look like a later word at the
     /// next start.
     var finishedMarkTravels = false
+    /// The marks of the player's own button that are not through. The first
+    /// second of a start over is not told while one is.
+    var marksUnderWay = 0
     /// A deliberate sync arrived while one was running. Re-run once
     /// afterwards, under the last occasion that asked.
     var syncFollowUpOrigin: SyncOrigin?
@@ -513,6 +523,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// (`SyncRules.isOwnServerEcho`). A source without a flushed witness has
     /// no other trace of it.
     var lastLandedTime: Double?
+    /// How many stands of the title the queue sent since the player was
+    /// built, as far as it heard (`noteWhatTheQueueSent`).
+    var queueSends = 0
     /// Has ANY source answered where this book starts? A fresh
     /// session that found nothing (no witness, no backup, no server answer)
     /// must not push. At 00:00 it would overwrite a server that is hours
@@ -543,6 +556,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let overlapsAWrite: Bool
         /// Whether the place lay behind the player at the verdict.
         let leadsBack: Bool
+        /// The place, for the count of what is heard when it is not reached;
+        /// nil for a title finished elsewhere, which a heard minute does not
+        /// take back.
+        let place: MissedPlace?
         /// The place could not be reached. A way back does not end with
         /// that: the other place still won, and the player asks again.
         var isMissed = false
@@ -551,6 +568,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     }
     var adoptions = 0
     var adoptionOnTheWay: Adoption?
+    /// Whether the claim names a place to other devices: not of a start over
+    /// nobody heard, and not on the way to another device's place.
+    private var namesAPlace: Bool { !startsOverUnheard && adoptionOnTheWay == nil }
     /// The jump of the person that has not landed yet, by its number.
     private(set) var personsJump: Int?
     /// The number of the last one that landed.
@@ -845,10 +865,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     ///   response. Only controls the brief "Resumed from …" hint, otherwise
     ///   identical behaviour.
     /// - Parameter restart: replay from the beginning. Ignore any saved/server
-    ///   position, clear the finished flag, and write `0` through immediately
-    ///   (server + iCloud/gpodder) without the conflict guard blocking the
-    ///   intended backward jump. Makes "replay a finished episode" reliable for
-    ///   every source, not just feeds without server progress.
+    ///   position. Told everywhere with its first heard second, without the
+    ///   conflict guard blocking the intended backward jump; until then the
+    ///   title stays as it was (`PlayerViewModel+StartOver`).
     /// - Parameter detailIsKept: whether `item` is the detail kept with a
     ///   download and no answer of now; nil takes `isOfflineFallback`.
     /// - Parameter restartIsConcluded: the player concluded the restart from
@@ -860,12 +879,16 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // A fresh load starts with NO event. Restoring is loading,
         // not listening. A deliberate restart is the user acting, so it counts.
         eventSinceLoad = restart
+        if restart { holdStartOver() } else { startOverHeard = nil }
         ownStandMs = nil
         lastOwnStampMs = 0
         openStandMs = nil
         adoptionOnTheWay = nil
+        missedPlace = nil
         openStandKind = !restart ? .restored : restartIsConcluded ? .concluded : .chosen
         lastLandedTime = nil
+        // Sent before this load: the detail or the next answer knows it.
+        _ = syncQueue.takeSent(itemId: item.id)
         progressedSinceLoad = false
         // A conflict belongs to its title: another title does not inherit
         // the question, nor the hold on its writes.
@@ -986,6 +1009,20 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // whether another device wrote: its entry may be the very one the
         // kept detail names, and look older than ours by its clock.
         lastKnownServerUpdate = restoredFromFlushed && detailIsKept ? 0 : serverUpdateMs
+        // Whether the title is known as finished is a question to the newest
+        // word: a kept detail that says so is over once this device had a
+        // later stand, and an end of its own once the detail names a later
+        // place. A kept place is not known to be heard over the mark; where
+        // it was, the queue says so.
+        let own = [ListeningStore.backup(item.id).flatMap { ListeningStore.mark(from: $0, source: .backup) },
+                   ListeningStore.flushed(item.id).flatMap { ListeningStore.mark(from: $0, source: .flushed) }]
+            .compactMap { $0 }.max { $0.updatedAtMs < $1.updatedAtMs }
+        let detailIsNewest = serverUpdateMs >= own?.updatedAtMs ?? 0
+        let detailSaysFinished = item.userMediaProgress?.isFinished == true
+        let ownEnd = SyncRules.standsAtItsEnd(position: own?.position ?? 0, duration: duration, markedDuration: own?.duration)
+        knewFinished = syncQueue.knowsFinished(itemId: item.id)
+            || (detailSaysFinished && (detailIsKept ? detailIsNewest : !restoredFromLocal))
+            || (ownEnd && (detailSaysFinished || !detailIsNewest))
         // A start over is a stand of its own moment, though nothing is
         // written of it before the server or the clock takes it: the old
         // stand in the store does not move the player back to where it was,
@@ -999,7 +1036,6 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 // to since is taken. Nothing is heard yet.
                 openStandMs = max(ListeningStore.mark(item.id)?.updatedAtMs ?? 0, serverUpdateMs)
                 eventSinceLoad = false
-                suppressConflictForNextSync = true
             } else if restart {
                 openStandMs = ownStandMs
             } else if !startSourceResolved, restoredFromLocal {
@@ -1090,20 +1126,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
             showSourceHint(hint)
         }
         if sendsRestored { await flushRestoredStand(restoredAtMs) }
-        if restart, !restartWaits { await writeTheStartOver() }
 
         // Load the cover for lock screen / Dynamic Island. The system shows both
         // automatically once MPNowPlayingInfoCenter has an artwork. No own Live
         // Activity needed.
         loadNowPlayingArtwork()
-    }
-
-    /// Deliberate replay from 0: written through immediately (server +
-    /// iCloud/gpodder), and the conflict guard does not flag the backward
-    /// jump. Starting over is intended, on every source.
-    private func writeTheStartOver() async {
-        suppressConflictForNextSync = true
-        await syncProgress(.restart)
     }
 
     /// Writes the stand the device kept, at its own moment: at the load when
@@ -1814,6 +1841,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let asEntry = playsChapterEntry
         let keepsBookOpen = entryKeepsBookOpen
         bookEndedAsEntry = keepsBookOpen
+        // The end is the word on the title, also when hardly a second sounded.
+        startOverHeard = nil
         currentTime = duration
         notePlayback("stopped", from: "item ended")
         isPlaying = false
@@ -1823,6 +1852,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // of a chain does. Either way the entry's range watch starts what
         // follows, not the book's end.
         isFinished = !keepsBookOpen
+        if isFinished { knewFinished = true }
         updateNowPlayingInfo()
         updateWidgetSnapshot()
         // The rating prompt is only marked as due here; it is shown later,
@@ -1860,8 +1890,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// "finished" rather than the current position. Used when the user marks the
     /// ACTIVE item as played, mirroring a natural end.
     func finalizeAsFinished() {
+        startOverHeard = nil
         currentTime = duration
         isFinished = true
+        knewFinished = true
     }
 
     // MARK: - Playback
@@ -1873,10 +1905,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
         Logger.player.notice("PLAYER \(what, privacy: .public) from=\(caller, privacy: .public) item=\(self.item?.id ?? "-", privacy: .private(mask: .hash)) at=\(WholeNumber.logged(self.currentTime))")
         // Play, pause and stop are the events that create or move a
         // listening entry; the rows follow them on the next frame. A book's
-        // moment is held by the library model, so it learns it first. The
+        // moment is held by the library model, so it learns it first. Not of
+        // a start over nobody heard: the book stays finished there too. The
         // rows are those of the one signed in now, so a title of an account
         // that was replaced names no place there.
-        if !awaitsPlace, !isOfAnotherAccount, let id = item?.id, !PodcastCloudSync.potCarries(id), !ItemNamespace.isRadio(id) {
+        if !awaitsPlace, !startsOverUnheard, !isOfAnotherAccount,
+           let id = item?.id, !PodcastCloudSync.potCarries(id), !ItemNamespace.isRadio(id) {
             bookLibrary.noteLocalProgress(
                 itemId: id, currentTime: currentTime, duration: duration, isFinished: false)
         }
@@ -1901,6 +1935,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
         }
         // Without the system's sound nothing plays: no claim, no start.
         guard activateAudioSession() else { return }
+        // Held before the rows and the claim learn of the play: both would
+        // name the end as a place of the title that starts over.
+        if startsOverAfterTheEnd { holdStartOver() }
         notePlayback("play", from: caller)
         playbackStarts.send()
         // Playback is an EVENT. From here on the sync path may
@@ -1946,20 +1983,32 @@ final class PlayerViewModel: NSObject, ObservableObject {
         player != nil && player?.currentItem == nil && !waitsForPlannedTrack
     }
 
-    /// A play after the end: from the beginning, or from the place chosen
-    /// since. It is a jump there, which builds the queue anew; when that
-    /// cannot be built, nothing says it plays.
+    /// Whether a play now begins the title anew, because its queue ran out at
+    /// the end. A noted load failure is built at its place instead.
+    private var startsOverAfterTheEnd: Bool {
+        queueRanOut && !loadFailureNoted && ProgressMark.reachedEnd(position: currentTime, duration: duration)
+    }
+
+    /// A play after the end: from the beginning, which `play` holds already,
+    /// or from the place chosen since. It is a jump there, which builds the
+    /// queue anew; when that cannot be built, nothing says it plays.
     private func playAgainAfterTheEnd() {
-        let fromStart = ProgressMark.reachedEnd(position: currentTime, duration: duration)
+        let fromStart = startsOverAfterTheEnd
         let target = fromStart ? 0 : currentTime
         let wasFinished = isFinished
         Logger.player.notice("PLAY after the end, the queue is built anew at=\(WholeNumber.logged(target))")
         if fromStart { isFinished = false }
         Task {
-            await seek(to: target, userInitiated: fromStart)
-            guard queueRanOut, isPlaying, !isStopped, jumpTarget == nil else { return }
-            isFinished = wasFinished
+            await seek(to: target, userInitiated: false)
+            guard queueRanOut, isPlaying, !isStopped, jumpTarget == nil else {
+                // The beginning stands, and the person asked for it.
+                if fromStart, startsOverUnheard, currentTime < 1 { endsTheWayWithTheirWord() }
+                return
+            }
+            // Still held here: nothing was heard, so the rows learn nothing.
             notePlayback("stopped", from: "nothing could be built after the end")
+            startOverHeard = nil
+            isFinished = wasFinished
             isPlaying = false
             updateNowPlayingInfo()
             updateWidgetSnapshot()
@@ -2049,6 +2098,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
                     ownDeviceId: SyncHistoryStore.deviceId, nowMs: nowMs,
                     receivedMs: receivedMs),
                (claim?.t ?? 0) >= heldMs,
+               !endsTheStartOver(claimed, markedDuration: claim?.duration),
                abs(claimed - currentTime) > 2 {
                 Logger.player.notice("CLAIM start-at item=\(item.id, privacy: .private(mask: .hash)) position=\(WholeNumber.logged(claimed))")
                 await seek(to: claimed, userInitiated: false)
@@ -2090,23 +2140,17 @@ final class PlayerViewModel: NSObject, ObservableObject {
             return false
         }
         isFinished = false
+        holdStartOver()
+        knewFinished = true
         pausedAt = nil
         eventSinceLoad = true
         // Nobody asked for the beginning, the player concluded it from the
-        // stand at the end. While the server has not answered, that stand's
-        // moment is the one the answer is compared with, and nothing is
-        // written: another device may have gone on since.
+        // stand at the end. That stand's moment is the one an answer is
+        // compared with: another device may have gone on since.
         let endedMs = ownStandMs ?? ListeningStore.mark(id)?.updatedAtMs ?? (lastKnownServerUpdate > 0 ? lastKnownServerUpdate : nil)
         ownStandMs = ownStampMs(id)
-        if startSourceResolved {
-            Task { await writeTheStartOver() }
-        } else {
-            openStandMs = endedMs
-            openStandKind = .concluded
-            // The step from the end to the beginning is no lost place to ask
-            // about: what is heard waits in the queue until the answer.
-            suppressConflictForNextSync = true
-        }
+        openStandMs = endedMs
+        openStandKind = .concluded
         return true
     }
 
@@ -2142,7 +2186,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         Logger.player.notice("RESUME stand item=\(item.id, privacy: .private(mask: .hash)) stand=\(WholeNumber.logged(mark.position)) standMs=\(WholeNumber.logged(mark.updatedAtMs)) local=\(WholeNumber.logged(self.currentTime)) ownMs=\(WholeNumber.logged(self.ownStandMs ?? -1)) moves=\(verdict == .newer)")
         guard verdict == .newer else { return nil }
         ownStandMs = mark.updatedAtMs
-        return mark.position
+        return endsTheStartOver(mark.position, markedDuration: mark.duration) ? nil : mark.position
     }
 
     /// The claim with the current stand: on the carrier's heartbeat while
@@ -2155,7 +2199,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // store delivers only the latest value of the key, so a flag on
         // the play write alone was gone before it arrived.
         PlaybackClaimSync.shared.claimIfDue(itemId: item.id, from: self,
-                                            position: adoptionOnTheWay == nil ? currentTime : nil, duration: duration,
+                                            position: namesAPlace ? currentTime : nil, duration: duration,
                                             title: nowPlayingTitle, playAt: playbackStartedAtMs,
                                             epoch: standEpoch, forced: forced)
     }
@@ -2219,7 +2263,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
     ///
     /// On the way to another device's place the one here has lost already.
     func recordHaltStand() {
-        guard adoptionOnTheWay == nil, !finishedMarkTravels else { return }
+        // Nothing was heard since the title started over: it stays as it was.
+        guard !startsOverUnheard, adoptionOnTheWay == nil, !givesWayToAMissedPlace, !finishedMarkTravels else { return }
         let stampMs = AccountSwitchHold.haltStampMs(isPlaying: isPlaying, ownStandMs: ownStandMs,
                                                     freshMs: ownStampMs(item?.id))
         // No stand from estimated durations (`StandWrite`), also when the
@@ -2282,7 +2327,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if let item {
             PlaybackClaimSync.shared.release(
                 itemId: item.id,
-                position: PlaybackClaimRules.releasePosition(wasPlaying: wasPlaying && adoptionOnTheWay == nil, currentTime: currentTime),
+                position: PlaybackClaimRules.releasePosition(wasPlaying: wasPlaying && namesAPlace, currentTime: currentTime),
                 duration: duration, epoch: standEpoch)
         }
         updateNowPlayingInfo()
@@ -2309,9 +2354,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// - Parameter settles: whether the jump chooses the place; only a move
     ///   around the place playback stands at (a smart rewind, a stream asked
     ///   anew) does not.
+    /// - Parameter saysRefusal: whether a jump that cannot be built says so
+    ///   though it writes nothing; a jump of the person always does.
     /// - Parameter kind: what kind of jump of the person it is; on the way to
     ///   another device's place it decides whether the jump wins.
-    func seek(to time: Double, userInitiated: Bool = true, settles: Bool = true, by kind: SyncRules.PersonsJump = .chosen) async {
+    func seek(to time: Double, userInitiated: Bool = true, settles: Bool = true, saysRefusal: Bool = false,
+              by kind: SyncRules.PersonsJump = .chosen) async {
         if isStopped {
             Logger.player.notice("PLAYER seek on a stopped model, nothing moves to=\(WholeNumber.logged(time))")
             return
@@ -2402,7 +2450,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             // built leaves the place, the stand and what plays as they are.
             guard canBuild(trackAt: targetIndex) else {
                 Logger.player.notice("SEEK refused, its track cannot be built now: track=\(targetIndex) stays at=\(WholeNumber.logged(self.currentTime))")
-                if userInitiated { cannotPlay(refusedJumpSentence(at: targetIndex)) }
+                if userInitiated || saysRefusal { cannotPlay(refusedJumpSentence(at: targetIndex)) }
                 return
             }
             buildQueue(startingAtTrackIndex: targetIndex, seekWithin: offsetWithinTrack)
@@ -2413,6 +2461,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
             return
         }
         currentTime = clamped
+        startOverPlace = clamped
+        missedPlace?.moved(to: clamped)
+        // The place of a start over is chosen: no smart rewind pulls away from it.
+        if startsOverUnheard { pausedAt = nil }
         // No late word of a file before a chosen place goes back over it.
         if settles { settledTracks.formUnion(0..<currentTrackIndex) }
         // The place stands from here; the write below can take its time.
@@ -2424,6 +2476,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // The widget runs on from the last snapshot: a jump writes a new one.
         updateWidgetSnapshot()
         if userInitiated {
+            // The person chose a place in a title that starts over: that is
+            // its stand, without a second heard. A mark on its way decides
+            // first; refused, the next second tells it.
+            if marksUnderWay == 0 { concludeStartOver() }
             // A DELIBERATE jump picks a new position. Smart Rewind must not
             // pull away from it when playback resumes after a long pause.
             pausedAt = nil
@@ -2791,6 +2847,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         }
         // The first progress lets an order of Up Next go.
         self.noteProgress()
+        self.startOverSounds(to: newTime)
+        self.missedPlaceSounds(to: newTime)
         // Crash safety: keep the position locally. Throttled to every
         // 5s (UserDefaults writes aren't free). The loss window on crash
         // is thus at most ~5s instead of 30s.
@@ -2847,6 +2905,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// The five-second write of the clock: its own function, so a skip
     /// (estimated durations) returns from here and never ends the clock.
     func saveLocalStand(_ id: String) {
+        guard !startsOverUnheard else { return }
         // The stock decides what a local state IS for this class:
         // a live stream has no end to be at, so it gets no growing
         // number that a later surface would read as progress.
@@ -2859,7 +2918,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // the position and differs on every tick, which had the
         // whole podcast tab recompute every five seconds.
         // On the way to another device's place the one here has lost already.
-        guard adoptionOnTheWay == nil, !finishedMarkTravels else { return }
+        guard adoptionOnTheWay == nil, !givesWayToAMissedPlace, !finishedMarkTravels else { return }
         // No stand from estimated durations (`StandWrite`).
         guard !durationsEstimated, StandWrite.allowed(itemId: id, provider: provider) else {
             self.keepEstimatedPlace(id)
@@ -3548,7 +3607,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // Session end withdraws the claim like a pause does.
         if isPlaying, let item {
             recordHaltStand()
-            PlaybackClaimSync.shared.release(itemId: item.id, position: adoptionOnTheWay == nil ? currentTime : nil,
+            PlaybackClaimSync.shared.release(itemId: item.id, position: namesAPlace ? currentTime : nil,
                                              duration: duration, epoch: standEpoch)
             pauseRecordPending = true
         }

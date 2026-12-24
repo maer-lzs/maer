@@ -7,7 +7,18 @@ starts, the last one you heard no longer moves in front of it. A playlist,
 routine or shuffle that loads slowly no longer replaces what you started in
 the meantime, and one slow podcast feed no longer keeps a routine on old
 episodes. An episode you heard to the end starts from the beginning, also
-from the car, the widget, with Siri and from Up Next.
+from the car, the widget, with Siri and from Up Next. A title that could not
+be opened no longer clears the one you tapped right after it, and when you
+lose the network while a title loads and tap another one, the mini player no
+longer names a title that never played.
+
+**A tap by mistake keeps a title finished.** Tapping a finished title starts
+it over, and that took "finished" away on all your devices before you heard
+anything. Now it counts from the first second you hear. If you leave the
+title before that, it stays finished everywhere, and a book or episode you
+start from the beginning keeps its old place. The same holds when you open
+a finished book at one of its chapters, also with a double tap. Marking a
+title as unheard still counts at once.
 
 **Your place stays.** A jump back without a network is kept, also after you
 quit the app, and reaches the server later. With a poor network, playback no
@@ -18,7 +29,11 @@ episode you finished of a podcast you no longer follow does not return to an
 older place on your other devices. Two quick jumps on a slow connection end at
 the second one. While Mär moves to a newer place from another device, it no
 longer sends the older place from here, also when that place cannot be loaded
-at once.
+at once. If it still cannot be loaded once you have listened here for a
+minute, Mär stays where you are, and your place counts. If you quit the app
+before that, the next start begins at the newer place. When your network
+returns and another device went further meanwhile, Mär goes to that place and
+no longer writes the older one from here over it.
 
 **A finished download played again leaves another device its place.** When
 you play a downloaded book or episode again that this device knows as
@@ -107,12 +122,18 @@ dropped it. It now stays your subscription, with the sign-in you gave it.
 Channels that are in the group already stay there. When you disconnect the
 server or change the Mär Sync account while its channels are still being
 added, no more come in, and the password kept is the one the server was
-asked with.
+asked with. After a change of the account the channels come in when you open
+Podcasts, once what the new account follows itself has arrived; before, that
+took a restart or Connect.
 
 **An episode you play again does not jump back to heard.** When you marked an
 episode from Audiobookshelf as heard without a network and then listened to it
 again, here or on another device, the waiting mark went over the newer place
-once the network was back. Now the later of the two counts.
+once the network was back. Now the later of the two counts. The same holds for
+a book, when your server already had the title as finished, and for a title
+you mark as unheard without a network: neither is lost behind that mark. And
+a book or episode you finish without a network no longer goes back to
+finished when you began it again on another device in the meantime.
 
 **A change of the Mär Sync account keeps its order.** A paused title, and
 one you open right after the change, stay in the player, and a title that

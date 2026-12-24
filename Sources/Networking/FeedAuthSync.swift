@@ -362,6 +362,20 @@ final class FeedAuthSync: ObservableObject {
         }
     }
 
+    /// Returns once the choices and the feed sign-ins of the account signed
+    /// in now were read and the sign-ins laid down here; for a pass that must
+    /// not go before them. At once with the switch off, without a sign-in,
+    /// and where no account came in this run. False when the account left
+    /// first. `read` is the session's own wait; a witness hands in its own.
+    func accountIsRead(
+        by read: @MainActor (_ needed: () -> Bool) async -> Bool = { await MaerSyncCarriers.session.accountIsRead(needed: $0) }
+    ) async -> Bool {
+        guard syncEnabled() else { return true }
+        guard await read(syncEnabled) else { return false }
+        await settled()
+        return true
+    }
+
     /// Whether a round still counts after a wait: no newer one overtook it,
     /// and the account it began for is signed in. The number alone does not
     /// say the second: the round of the next account can end before it takes

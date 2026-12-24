@@ -72,16 +72,18 @@ struct PinchflatOwnSubscriptionTests {
     }
 
     /// The silent pass of the session has not run yet.
-    private static func forgetSilentPass() { PinchflatSync.didRunThisSession = false }
+    private static func forgetSilentPass() { PinchflatSync.silentPassTurn = nil }
 
     /// The silent pass of an account whose own shows and sign-ins are read.
-    private static func silentPass() async { await PinchflatSync.mirrorSilentlyOnce() }
+    private static func silentPass() async { await PinchflatSync.mirrorSilentlyOnce { true } }
 
     /// The silent pass of the account signed in; it notes when it asks
     /// whether that one is read.
     private static func silentPass(of signed: Signed) async {
-        signed.isAsked = true
-        await PinchflatSync.mirrorSilentlyOnce()
+        await PinchflatSync.mirrorSilentlyOnce {
+            signed.isAsked = true
+            return await FeedAuthSync.shared.accountIsRead { await signed.session.accountIsRead(needed: $0) }
+        }
     }
 
     /// The Mär Sync account of a case, changed as a sign-in changes it. The
@@ -425,6 +427,9 @@ struct PinchflatOwnSubscriptionTests {
             // may be nil: the second case makes no attempt
             await attempt?.value
             #expect(subs.isFollowedByHand(feedURL: own) == theNextAttemptRuns)
+            #expect(subs.standsAsNotFollowed(feedURL: own) != theNextAttemptRuns)
+            subs.removeNotFollowed(feedKey: key)
+            #expect(!subs.standsAsNotFollowed(feedURL: own), "a dismissed one is shown nowhere")
         }
     }
 

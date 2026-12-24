@@ -294,8 +294,8 @@ struct PodcastEpisodeDetailView: View {
                          systemImage: "play.fill") {
             Task {
                 if podcastRestartsOnPlay(item) {
-                    // Replay a finished episode from the beginning + mark unplayed.
-                    podcastSetPlayed(item, false)
+                    // Replay a finished episode from the beginning. Its first
+                    // heard second marks it as unheard.
                     await playerCoordinator.open(item: item, restart: true)
                 } else {
                     await playerCoordinator.open(item: item)

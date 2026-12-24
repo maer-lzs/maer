@@ -211,8 +211,9 @@ final class PlayerCoordinator: ObservableObject {
     /// next setting when a book finishes.
     var nextInSeriesProvider: ((String) -> LibraryItem?)?
 
-    /// Set by the library screen. Called when an item is (re)started from
-    /// the beginning so the library can clear its local 'finished' flag.
+    /// Set by the library screen. Called when an item was started over and
+    /// its first second was heard, so the library can clear its local
+    /// 'finished' flag.
     var onItemRestarted: ((String) -> Void)?
 
     /// Remembers the last played item id across app restarts so the book is
@@ -586,8 +587,29 @@ final class PlayerCoordinator: ObservableObject {
     /// Opens a title and jumps inside it. The jump belongs to the open: it
     /// hits only the title that was opened. An open that is refused,
     /// overtaken or folded into one already on its way leaves another title
-    /// as the session's; that title is neither moved nor written.
+    /// as the session's; that title is neither moved nor written. A finished
+    /// title this open starts over is told with the first heard second of
+    /// that place; in a title that was open before the jump counts at once,
+    /// unless that title still waits for its first second: a second tap only
+    /// moves the place, and of two taps the later one counts.
     func open(item: LibraryItem, thenSeekTo position: Double) async {
+        chosenPlace = (item.id, position)
+        let wasOpen = activeItem?.id == item.id && viewModel != nil
+        let waited = wasOpen && viewModel?.startsOverUnheard == true
+        // The place first, or the old one plays on while the server is asked.
+        if waited, let model = viewModel, !model.needsLoadAgain {
+            chosenPlace = nil
+            let before = model.waitWindow
+            // Another title tapped while the place moves is the later wish.
+            let mark = askToStart()
+            await model.startOver(at: position)
+            #if DEBUG
+            await _testAfterChosenPlace?()
+            #endif
+            guard WaitWindow.stillStands(before, model.waitWindow), isNewestAsk(mark) else { return }
+            await open(item: item)
+            return
+        }
         await open(item: item)
         guard Self.jumpStands(opened: item.id, active: activeItem?.id, loaded: viewModel?.item?.id),
               let model = viewModel else {
@@ -596,7 +618,33 @@ final class PlayerCoordinator: ObservableObject {
         }
         // The load built nothing and said so: a jump would load it once more.
         guard !model.needsLoadAgain else { return }
-        await model.seek(to: position)
+        // A later tap already went to its own place.
+        guard let place = chosenPlace, place.itemId == item.id else {
+            Logger.player.notice("OPEN jump dropped, a later one went: item=\(item.id, privacy: .private(mask: .hash))")
+            return
+        }
+        chosenPlace = nil
+        if !wasOpen || waited, model.startsOverUnheard {
+            await model.startOver(at: place.position)
+        } else {
+            await model.seek(to: place.position)
+        }
+    }
+
+    /// The place the last open with a jump asked for, until one goes there.
+    /// A tap folded into an open on its way leaves its place to that one.
+    private var chosenPlace: (itemId: String, position: Double)?
+
+    /// Opens a title from its beginning, wherever it stands.
+    func startOver(_ item: LibraryItem) async { await open(item: item, restart: true) }
+
+    /// A title that started over was heard: the library takes its finished
+    /// mark back, and an episode at its true end is marked as unheard, with
+    /// its copies at the server and in the feed. Asked before the new stand
+    /// is written, whichever button, list or device key began it.
+    private func startOverWasHeard(_ item: LibraryItem) {
+        onItemRestarted?(item.id)
+        if ItemNamespace.isPodcastEpisode(item.id), podcastRestartsOnPlay(item) { podcastSetPlayed(item, false) }
     }
 
     /// Whether a jump that belongs to an open may happen: the opened title
@@ -697,8 +745,16 @@ final class PlayerCoordinator: ObservableObject {
             isDownloaded: downloads.isDownloaded(itemId: item.id)) {
             openFailed(String(localized: "Offline. This title is not downloaded."),
                        reason: "offlineNotDownloaded", item: item, origin: origin, cause: .network)
-            // Without a session nothing is left for a timer to end.
-            if viewModel == nil { sleepOnItsWay = nil }
+            // Without a player nothing is left for a timer to end, and a
+            // title still named is the one this open overtook while it
+            // loaded: it builds nothing any more, as after a failed fetch.
+            if viewModel == nil {
+                sleepOnItsWay = nil
+                if activeItem != nil {
+                    activeItem = nil
+                    withdrawOwnSession()
+                }
+            }
             return
         }
         // The lists are taken over only where the open stands (`start`): a
@@ -787,16 +843,18 @@ final class PlayerCoordinator: ObservableObject {
             // downloaded, continue with the book details saved at download time
             // instead of failing entirely. Without this even a long-downloaded
             // book would need a working server connection just to open.
+            // Asked before the generation: an open overtaken during the
+            // question says nothing and takes nothing from the newer one.
+            let online = await Reachability.isConnected()
+            #if DEBUG
+            await _testAfterFailureQuestion?()
+            #endif
             guard generation == openGeneration else { return }
             if let cached = downloads.loadCachedDetail(forItemId: item.id) {
                 await start(detail: cached, item: item, provider: itemProvider,
                             offlineFallback: true, detailIsKept: true, autoplay: autoplay, restart: restart,
                             carriedSleep: carriedSleep, preservesContext: preservesContext, generation: generation)
             } else {
-                let online = await Reachability.isConnected()
-                #if DEBUG
-                await _testAfterFailureQuestion?()
-                #endif
                 openFailed(ErrorSentence.of(error),
                            reason: FailureReason.of(error), item: item, origin: origin,
                            cause: NoticeCause.of(error, online: online))
@@ -857,6 +915,7 @@ final class PlayerCoordinator: ObservableObject {
                 localMark: ListeningStore.storedEntry(item.id),
                 duration: detail.media.duration ?? 0))
         loadingModel = newViewModel
+        newViewModel.onStartOverHeard = { [weak self] in self?.startOverWasHeard(item) }
         await newViewModel.load(item: detail, isOfflineFallback: offlineFallback, detailIsKept: detailIsKept,
                                 restart: effectiveRestart, restartIsConcluded: !restart)
         if loadingModel === newViewModel { loadingModel = nil }
@@ -864,7 +923,6 @@ final class PlayerCoordinator: ObservableObject {
         // The one point where the open stands: only here are the lists
         // taken over (`takeOver`), never before a refusal or a failed fetch.
         takeOver(item.id, preservesContext: preservesContext)
-        if effectiveRestart { onItemRestarted?(item.id) }   // clear the local finished flag
         attachBookEndHandler(to: newViewModel)
         viewModel = newViewModel
         watchForSoundWithoutBar(newViewModel)
@@ -1302,11 +1360,15 @@ final class PlayerCoordinator: ObservableObject {
         defer { isAdvancing = false }
         await Self.advance(from: first, limit: Self.unstartedSkipLimit,
                            open: { item in
-                               let before = self.activeItem?.id
+                               let before = self.activeItem?.id, asked = self.asks
                                let title = ItemNamespace.bookOrSelf(item.id)
                                self.advancingTo = title
                                await self.open(item: item, preservesContext: true)
                                if self.advancingTo == title { self.advancingTo = nil }
+                               // The person asked for another title meanwhile:
+                               // this one did not fail, it keeps its place in
+                               // the lists, and nothing follows it by itself.
+                               if self.asks != asked { return true }
                                // Started, or a newer open owns the session.
                                return Self.started(item.id, activeBefore: before, activeAfter: self.activeItem?.id,
                                                    loading: self.isLoading, running: self.orders.running)

@@ -276,7 +276,12 @@ struct PodcastsView: View {
         // The app-start mirror pass. SILENT on
         // every failure (a mesh-only server being away is normal); visible
         // errors live at the manual gesture in the source management.
-        .task { await PinchflatSync.mirrorSilentlyOnce() }
+        // Asked each time the tab is chosen, when the shows change hands and
+        // once a held hand-over is done: the tab stays mounted over all
+        // three. That it runs once is the pass's own rule.
+        .task(id: "\(isActive) \(subs.awaitsHandOver) \(subs.stockTurn)") {
+            if isActive { await PinchflatSync.mirrorSilentlyOnce() }
+        }
         // Return promptly (stuck indicator otherwise) AND survive the
         // gesture's cancellation. The full refresh (feeds + ABS catalog incl.
         // detail fetches) keeps running as a background task; the sections

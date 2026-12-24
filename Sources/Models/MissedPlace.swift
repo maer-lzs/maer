@@ -6,18 +6,53 @@
 import Foundation
 
 /// Another device's place the player could not reach, and how long this
-/// device was heard since.
+/// device was heard since. After a heard minute the place here is the later
+/// word: nothing goes to the other one any more, and nobody is asked. Heard
+/// is what sounded, in seconds of listening at any speed: no jump, no wait
+/// for the network and no pause.
 nonisolated struct MissedPlace: Sendable {
     /// So much heard here makes the place here the later word.
     static let givesUpAfter: Double = 60
 
+    /// The server's entry that names the place; its moment is 0 without one.
     let entry: SyncRules.DeviceStand
     private(set) var heard: Double = 0
+    /// The place here is the later word since.
     private(set) var isOver = false
+    /// Where the clock stood last, and when.
+    private var last: (place: Double, now: Double)?
+
+    var isHeardOut: Bool { heard >= Self.givesUpAfter }
+
+    /// The entry a stand of this device goes over since; nil before.
+    var goesOver: SyncRules.DeviceStand? { isOver ? entry : nil }
 
     init(_ entry: SyncRules.DeviceStand) { self.entry = entry }
 
-    mutating func clock(at place: Double, now: Double, rate: Double, sounds: Bool) {}
+    /// The player's clock names `place` at `now`. A step counts for no more
+    /// than the time that went by, so a place that leaps counts no more than
+    /// the moment it took.
+    mutating func clock(at place: Double, now: Double, rate: Double, sounds: Bool) {
+        guard place.isFinite, now.isFinite else { return }
+        defer { last = (place, now) }
+        guard sounds, let last, place > last.place, now > last.now else { return }
+        heard += min((place - last.place) / (rate > 0 ? rate : 1), now - last.now)
+    }
 
-    mutating func moved(to place: Double) {}
+    /// A jump to `place` is not heard.
+    mutating func moved(to place: Double) {
+        guard let last else { return }
+        self.last = (place, last.now)
+    }
+
+    mutating func giveUp() { isOver = true }
+
+    /// Whether an answer names an entry the place here is the later word to.
+    func settles(position: Double, updatedAtMs: Double) -> Bool {
+        isOver && entry.isNotOlder(thanEntryAt: position, updatedAtMs: updatedAtMs)
+    }
+
+    /// Whether the title at `place` still gives way to the missed one: it
+    /// lies further ahead, and the minute is not full.
+    func holdsBack(_ place: Double) -> Bool { !isOver && place < entry.position }
 }

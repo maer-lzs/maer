@@ -225,8 +225,11 @@ enum PinchflatSync {
     /// Remembered titles for the hidden list. The management
     /// surface shows channel names, not opaque feed UUIDs.
     private static let hiddenTitlesKey = "pinchflatHiddenTitles"
-    /// A witness sets it back, the app never does.
-    static var didRunThisSession = false
+    private static var subscriptions: PodcastSubscriptions { PodcastSubscriptions.shared }
+
+    /// The shows the silent pass of this session ran for, by their turn
+    /// (`PodcastSubscriptions.stockTurn`). A witness sets it back.
+    static var silentPassTurn: Int?
 
     static func hiddenFeeds() -> Set<String> {
         Set(AppStorageKeys.stringArray(hiddenKey) ?? [])
@@ -251,7 +254,7 @@ enum PinchflatSync {
     /// The visible GESTURE calls this from the context menu on the
     /// group tile / grid cell.
     static func hide(feedURL: String, title: String? = nil) {
-        let subs = PodcastSubscriptions.shared
+        let subs = subscriptions
         guard subs.takesActs() else { return }
         staysHidden(feedURL: feedURL, title: title)
         // The person's act: it may empty the list, the pass may not. A
@@ -326,7 +329,10 @@ enum PinchflatSync {
         let mirrored = Set(subs.shows.filter { $0.origin == tag }.map(\.feedURL))
         // A channel mirrored under a former address of the server is not
         // among them: it joins the group of this one.
+        // One the person follows that could not be followed here yet is
+        // theirs too: its own sign-in may be on its way.
         let own = Set(subs.shows.filter { $0.origin == nil }.map(\.feedURL))
+            .union(subs.feedsNotFollowed.values.map(\.feedURL).filter { subs.waitsToBeFollowed(feedURL: $0) })
         var diff = PinchflatMirror.diff(serverFeeds: serverFeeds, mirrored: mirrored, own: own, hidden: hiddenFeeds())
         if subs.stockRead != .whole, !diff.toSubscribe.isEmpty {
             // One of the person's may be among the rows not read: nothing
@@ -360,9 +366,9 @@ enum PinchflatSync {
             // Read after the questions: the login of now.
             for feedURL in settled.withLogin {
                 guard let login = PinchflatClient.credentials(host: host) else { break }
-                // Followed by hand while a question was open: it keeps the
-                // sign-in the person gave it.
-                if subs.isFollowedByHand(feedURL: feedURL) { continue }
+                // Followed by hand while a question was open, or waiting to
+                // be: it keeps the sign-in the person gave it.
+                if subs.isFollowedByHand(feedURL: feedURL) || subs.waitsToBeFollowed(feedURL: feedURL) { continue }
                 let key = PodcastIdentity.feedKey(feedURL)
                 switch PodcastFeedAuth.access(feedKey: key) {
                 case .present(login.user, login.password):
@@ -398,23 +404,43 @@ enum PinchflatSync {
         return subs.shows.filter { $0.origin == tag }.count
     }
 
-    /// App-start pass: once per session, SILENT on every failure.
-    static func mirrorSilentlyOnce() async {
-        guard AppStorageKeys.pinchflatActive else { return }
-        guard !didRunThisSession, PinchflatClient.isConfigured else { return }
-        didRunThisSession = true
-        guard await settledStock() != nil else {
-            // The next opening of the tab asks again.
-            didRunThisSession = false
-            return
-        }
-        _ = try? await mirror()
+    /// App-start pass: once each time the shows here change hands, and once
+    /// before; an account that comes back gets another. SILENT on every
+    /// failure. After a change of the account it waits until what that one
+    /// follows elsewhere and its sign-ins of feeds are here (`account`; a
+    /// witness hands in its own): a pass before that would take a channel it
+    /// follows by hand into the group and write the server's login for it. A
+    /// pass that ends as a cancel is not spent: the tab asks again the next
+    /// time it is chosen.
+    static func mirrorSilentlyOnce(whenRead account: @escaping @MainActor () async -> Bool = { await FeedAuthSync.shared.accountIsRead() }) async {
+        guard AppStorageKeys.pinchflatActive, PinchflatClient.isConfigured else { return }
+        // Under a held hand-over nothing is spent either.
+        guard let subs = await settledStock(), silentPassTurn != subs.stockTurn else { return }
+        let turn = subs.stockTurn
+        silentPassTurn = turn
+        // In a task of its own: the tab asks anew when the shows change
+        // hands, and its task before goes with that, as it does with the page.
+        await Task {
+            do {
+                guard await account() else { throw CancellationError() }
+                await subs.adoptionsSettled()
+                // Nothing for the account that came while it waited.
+                guard subs.stockTurn == turn, AppStorageKeys.pinchflatActive else { throw CancellationError() }
+                try await mirror()
+            } catch is CancellationError {
+                // bearable, because the pass is not spent. The next
+                // account's mark may stand here by now.
+                if silentPassTurn == turn { silentPassTurn = nil }
+            } catch {
+                // bearable, because this pass is silent; the mirror wrote its line.
+            }
+        }.value
     }
 
     /// The subscriptions once they are read and no hand-over is held; nil
     /// while one is, they are the account's before then.
     private static func settledStock() async -> PodcastSubscriptions? {
-        let subs = PodcastSubscriptions.shared
+        let subs = subscriptions
         await subs.ensureLoaded()
         if subs.settledTurn() != nil { return subs }
         Logger.rss.notice("PINCHFLAT mirror not begun: the hand-over of the subscriptions is held")

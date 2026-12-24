@@ -144,12 +144,20 @@ enum BookFinishMark {
         }
         var fetch = Fetch.failed
         var reason: String?
+        // The latest entry of the server this mark was set in sight of.
+        var seenMs = progress?.lastUpdate ?? 0
+        /// The moment a mark taken back waits with: past what was seen, also
+        /// where the clock of this device is behind the server's.
+        func wishMs() -> Double? {
+            target ? nil : SyncRules.hybridStamp(nowMs: Date().timeIntervalSince1970 * 1000, seenMs: seenMs)
+        }
         if !keptHere {
             // A fresh state instead of the possibly stale one on screen.
             do {
                 let fresh = try await provider.fetchItemDetail(itemId: entry.id)
                 fetch = .fresh(duration: fresh.media.duration ?? 0,
                                currentTime: fresh.userMediaProgress?.currentTime ?? 0)
+                seenMs = max(seenMs, fresh.userMediaProgress?.lastUpdate ?? 0)
             } catch {
                 fetch = NetworkStatus.isOfflineError(error) ? .offline : .failed
                 if fetch == .failed {
@@ -191,14 +199,15 @@ enum BookFinishMark {
                     return Outcome(step: .refuse, reason: ErrorSentence.of(error))
                 }
                 guard await sync.enqueue(itemId: entry.id, currentTime: currentTime,
-                                         duration: duration, isFinished: target, account: stamp, after: error) else {
+                                         duration: duration, isFinished: target, account: stamp, after: error,
+                                         atMs: wishMs(), overFinished: !target) else {
                     return Outcome(step: .refuse, reason: ErrorSentence.of(error))
                 }
             }
             noteInTheList(currentTime, duration)
         case .queue(let currentTime, let duration):
             await sync.enqueue(itemId: entry.id, currentTime: currentTime,
-                               duration: duration, isFinished: target, account: stamp)
+                               duration: duration, isFinished: target, account: stamp, atMs: wishMs(), overFinished: !target)
             noteInTheList(currentTime, duration)
         case .refuse:
             return Outcome(step: step, reason: reason)

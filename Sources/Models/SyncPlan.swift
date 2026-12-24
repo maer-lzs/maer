@@ -50,7 +50,8 @@ nonisolated struct SyncPlan: Equatable, Sendable {
         /// Another account holds the source: nothing of this title goes to
         /// the server or into the queue, the device keeps its stand.
         case accountReplaced
-        /// The title starts over and nothing of it was heard.
+        /// The title starts over and nothing of it was heard: it stays as it
+        /// was, on the device, in the queue and everywhere else.
         case unheardStartOver
         /// A place of a person nobody ever named, not heard on yet: it is
         /// usable here and goes into nobody's account by itself, also not
@@ -68,7 +69,8 @@ nonisolated struct SyncPlan: Equatable, Sendable {
         /// Another device's place won and is not reached yet. Queued, the
         /// one here would go out over an earlier place.
         case onTheWay
-        /// A tick, less than five seconds from the last written position.
+        /// A tick, less than five seconds from the last written position, or
+        /// of a still player whose start has no answer.
         case belowThreshold
         /// A backward jump the user did not ask for is never written
         /// silently. `raise` is false while a conflict is already shown.
@@ -90,7 +92,8 @@ nonisolated struct SyncPlan: Equatable, Sendable {
     }
 
     var gate: Gate
-    /// One log line per deliberate write, never per tick.
+    /// One log line per deliberate write, or per one held before the first
+    /// second of a start over; never per tick.
     var logWrite: Bool
     /// After a landed write: the history stamp and the server's moment.
     var noteServerWrite: Bool
@@ -159,6 +162,8 @@ nonisolated extension SyncRules {
         // other unanswered start writes nothing, as before.
         if state.accountReplaced {
             gate = .accountReplaced
+        } else if state.startOverUnheard {
+            gate = .unheardStartOver
         } else if state.placeIsUnnamed {
             gate = .unnamedPlace
         } else if !answered, !(origin.queuesUntilAnswered && state.progressSync) {
@@ -167,7 +172,11 @@ nonisolated extension SyncRules {
             gate = .estimatedDurations
         } else if origin.needsOwnStand, !state.owesStand {
             gate = .noOwnStand
-        } else if !(deliberate || abs(state.currentTime - state.lastSyncedTime) >= 5) {
+        } else if !(deliberate || abs(state.currentTime - state.lastSyncedTime) >= 5)
+                    || (origin == .tick && !answered && !state.owesStand) {
+            // The timer runs while nothing plays. Queued by such a tick, a
+            // place nobody hears would carry the moment of now, and the
+            // queue would take it for the later word.
             // In the former form on purpose: `< 5` is the same for every
             // number but not for NaN, where a tick used to stop and would
             // then write.

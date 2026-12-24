@@ -249,6 +249,11 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// the account it was sent for (nil where none is noted).
     private var sentPositions: [String: (position: Double, account: AccountStamp?)] = [:]
 
+    /// One sent for somebody else is no place of this account.
+    func sentPlace(itemId: String) -> Double? {
+        sentPositions[itemId].flatMap { $0.account?.isCurrent() != false ? $0.position : nil }
+    }
+
     /// Notes a position before it goes out (the player and the sync queue
     /// both send through `updateProgress`), with a waiting mark too: the
     /// server's stamp on it is no later word than that mark.
@@ -657,10 +662,8 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// later word.
     private func momentOfAMark(_ itemId: String) -> ABSPlayedWriteRetry.Moment {
         let onItsWay = marksOnTheirWay[itemId].map(ABSPlayedWriteRetry.ownMark)
-        // One sent for somebody else explains no stand of this account.
-        let sent = sentPositions[itemId].flatMap { $0.account?.isCurrent() != false ? $0.position : nil }
         return ABSPlayedWriteRetry.Moment(at: Date().timeIntervalSince1970 * 1000, knownServerMs: episodeProgress[itemId]?.lastUpdate,
-                                          sent: [sent, onItsWay].compactMap { $0 })
+                                          sent: [sentPlace(itemId: itemId), onItsWay].compactMap { $0 })
     }
 
     /// The place that waited when a mark took its turn in the queue. In

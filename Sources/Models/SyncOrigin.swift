@@ -22,7 +22,7 @@ nonisolated enum SyncOrigin: String, CaseIterable, Sendable {
     case wentBack
     /// The state restored after a crash is flushed on load.
     case restoreFlush
-    /// The item is started over from the beginning.
+    /// The item was started over, and its first second was heard.
     case restart
     /// The book reached its end.
     case bookEnd
@@ -41,6 +41,9 @@ nonisolated enum SyncOrigin: String, CaseIterable, Sendable {
     /// The player reached another device's place while an older write of this
     /// one was on its way: the server gets that place back. Nothing was heard.
     case arrival
+    /// A minute was heard here since another device's place could not be
+    /// reached: the place here is the later word, also when it lies behind.
+    case heardOn
 
     /// A deliberate occasion forces the write: past the five-second
     /// threshold, and as a follow-up round when a write is in flight.
@@ -59,7 +62,8 @@ nonisolated enum SyncOrigin: String, CaseIterable, Sendable {
     /// The occasions that carry what the device heard while no source has
     /// answered its start yet: the tick, the occasions of its own stand, the
     /// stand restored from the device's backup and the end of the book, which
-    /// carries finished. They queue instead of writing
+    /// carries finished, the first second of a start over, and the minute
+    /// after a missed place. They queue instead of writing
     /// (`SyncPlan.Gate.queueOnly`); the person's own jumps keep their gate.
-    var queuesUntilAnswered: Bool { self == .tick || self == .bookEnd || self == .restoreFlush || needsOwnStand }
+    var queuesUntilAnswered: Bool { self == .tick || self == .bookEnd || self == .restoreFlush || self == .restart || self == .heardOn || needsOwnStand }
 }

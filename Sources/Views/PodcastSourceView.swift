@@ -591,7 +591,8 @@ struct PodcastSourceView: View {
     /// question is the membership of this one channel, never the size of
     /// the group (that said "joined" as long as any other channel stood).
     /// A channel the person follows by hand is here as well, outside the
-    /// group, and needs no line in the hidden list.
+    /// group, and needs no line in the hidden list; neither does one that
+    /// stands under "Not followed yet".
     private func readmit(_ entry: (feedURL: String, title: String)) async {
         pinchflatBusy = true
         defer { pinchflatBusy = false }
@@ -607,7 +608,8 @@ struct PodcastSourceView: View {
                                                   active: AppStorageKeys.pinchflatActive,
                                                   serverKnown: PinchflatClient.isConfigured,
                                                   member: PodcastSubscriptions.shared.isMirrored(feedURL: entry.feedURL)
-                                                      || subs.isFollowedByHand(feedURL: entry.feedURL),
+                                                      || subs.isFollowedByHand(feedURL: entry.feedURL)
+                                                      || subs.standsAsNotFollowed(feedURL: entry.feedURL),
                                                   passEnded: passEnded) {
             case .joined:
                 return

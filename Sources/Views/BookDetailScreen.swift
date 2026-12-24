@@ -598,11 +598,11 @@ struct BookDetailScreen: View {
     private func restartFromBeginning() async {
         if coordinator.activeItem?.id == entry.id, let vm = coordinator.viewModel {
             let before = vm.waitWindow
-            await vm.seek(to: 0)
+            await vm.startOver()
             guard WaitWindow.stillStands(before, vm.waitWindow) else { return }
             vm.play()
         } else {
-            await coordinator.open(item: entry.item, thenSeekTo: 0)
+            await coordinator.startOver(entry.item)
         }
     }
 
@@ -1090,7 +1090,9 @@ private struct DetailChapterList: View {
     }
 
     private func play(_ chapter: ABSChapter) async {
-        if isActiveBook, let vm = coordinator.viewModel {
+        // A title that waits for its first second is opened at the place: a
+        // second tap keeps it waiting.
+        if isActiveBook, let vm = coordinator.viewModel, !vm.startsOverUnheard {
             // Only a load that has to come first is waited for; a pause
             // meanwhile wins.
             let before = vm.waitWindow

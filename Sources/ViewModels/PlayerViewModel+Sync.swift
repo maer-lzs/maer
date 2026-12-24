@@ -26,6 +26,7 @@ extension PlayerViewModel {
                                                   position: mark.position, atMs: mark.updatedAtMs,
                                                   ownStandMs: ownStandMs, currentTime: currentTime) else { return }
         ownStandMs = mark.updatedAtMs
+        guard !endsTheStartOver(target, markedDuration: mark.duration) else { return }
         Logger.player.notice("STANDBY follows stand item=\(item.id, privacy: .private(mask: .hash)) to=\(WholeNumber.logged(target)) from=\(WholeNumber.logged(self.currentTime))")
         Task { await seek(to: target, userInitiated: false) }
     }
@@ -152,6 +153,7 @@ extension PlayerViewModel {
                   // seconds over every track before it.
                   durationsEstimated: !StandWrite.allowed(itemId: item.id, provider: provider) || durationsEstimated,
                   accountReplaced: isOfAnotherAccount,
+                  startOverUnheard: startsOverUnheard,
                   isOnTheWay: adoptionOnTheWay != nil && !reportsFinishedNow,
                   placeIsUnnamed: !eventSinceLoad && HeldStands(defaults: AppStorageKeys.store).isUnnamed(item.id))
     }
@@ -171,6 +173,7 @@ extension PlayerViewModel {
             noteHeld(origin, item.id, because: "its account was replaced")
             return false
         case .unheardStartOver:
+            if plan.logWrite { noteHeld(origin, item.id, because: "nothing was heard since the title started over") }
             return false
         case .unnamedPlace:
             // No line per tick: the timer runs while nothing plays.
@@ -238,8 +241,13 @@ extension PlayerViewModel {
                 duration: duration,
                 isFinished: reportsFinishedNow
             )
+            // What the queue sent before is not the last word any more.
+            noteWhatTheQueueSent()
             lastSyncedTime = written.position
             lastLandedTime = written.position
+            // The server says now what this write said.
+            knewFinished = reportsFinishedNow
+            forgetTheGivenUpPlace()
             // A real ABS progress write happened. Keep the "last
             // checked" stamp current (throttled to disk in the store). Only for
             // progress-sync sources (books); Subsonic scrobbles, radio no-ops.
@@ -366,7 +374,9 @@ extension PlayerViewModel {
                 isFinished: waitsFinished,
                 account: account,
                 after: error,
-                atMs: waiting.atMs
+                atMs: waiting.atMs,
+                overFinished: knewFinished,
+                goesOver: missedPlace?.goesOver
             ) else { return false }
             if NetworkStatus.isOfflineError(error) {
                 // Expected, not a real error: no network right now, e.g. while
@@ -428,13 +438,22 @@ extension PlayerViewModel {
     /// Call after a flush of the offline queue: if our own entry was sent
     /// successfully, move the visible status from .queued to .synced. Otherwise
     /// the "will be sent" hint would stay until the next sync tick, though long
-    /// since synced.
+    /// since synced. A server with progress is asked, whatever the queue sent:
+    /// its word tells which place came from here, not whose the entry is now.
+    /// Another device can have gone on since, and the queue can have dropped
+    /// the entry behind its place.
     func updateSyncStatusFromQueue() async {
+        let wasSent = noteWhatTheQueueSent() != nil
         guard let item, syncStatus != .synced else { return }
         if !syncQueue.hasPendingUpdate(itemId: item.id) {
             // Another device's place won and is not reached: a moment noted as
             // known here would hide it. Every other open start goes on below.
-            guard adoptionOnTheWay == nil else { return await reconcileWithServer() }
+            if adoptionOnTheWay != nil || provider.capabilities.contains(.progressSync) {
+                let (waited, ways) = (syncStatus == .queued || syncStatus == .failed, adoptions)
+                await reconcileWithServer()
+                if wasSent, waited, syncStatus == .synced, adoptions == ways { showSourceHint(.saved) }
+                return
+            }
             if syncStatus == .queued || syncStatus == .failed { showSourceHint(.saved) }
             syncStatus = .synced
             // Adopt the server timestamp of OUR own flushed write without
@@ -448,6 +467,22 @@ extension PlayerViewModel {
                 Logger.player.notice("SYNC queue-drained refresh failed item=\(item.id, privacy: .private(mask: .hash)) knownMs kept=\(WholeNumber.logged(self.lastKnownServerUpdate))")
             }
         }
+    }
+
+    /// Takes the place the queue sent of this title for the last one the
+    /// server has from here, and returns it. The queue notes no sent stand of
+    /// an episode, so an answer that names the place would look like another
+    /// device's. Counted, so an answer given before the send is known for old
+    /// (`reconcileWithServer`).
+    @discardableResult
+    private func noteWhatTheQueueSent() -> Double? {
+        guard let item, let sent = syncQueue.takeSent(itemId: item.id) else { return nil }
+        queueSends += 1
+        lastLandedTime = sent.currentTime
+        // The server says now what that stand said.
+        knewFinished = sent.isFinished
+        forgetTheGivenUpPlace()
+        return sent.currentTime
     }
 
     /// User confirmed in the dialog: really write the lower state.
@@ -512,6 +547,8 @@ extension PlayerViewModel {
     /// the mark wrote the title finished (`MarkFollowUp`); before, it was
     /// noted and never run, and the pause's position was not written.
     private func underTheMarkGuard<Result>(_ mark: () async -> (result: Result, markedFinished: Bool)) async -> Result {
+        marksUnderWay += 1
+        defer { marksUnderWay -= 1 }
         await waitForTheRunningWrite()
         syncInFlight = true
         let outcome = await mark()
@@ -553,7 +590,7 @@ extension PlayerViewModel {
             let place = currentTime
             let progress = BookProgress(fraction: duration > 0 ? min(place / duration, 1) : 0,
                                         isFinished: isFinished,
-                                        lastUpdate: Date().timeIntervalSince1970 * 1000,
+                                        lastUpdate: ownStampMs(item.id),
                                         currentTime: place)
             let outcome = await BookFinishMark.apply(LibraryEntry(item: entryItem, progress: progress), target: target,
                                                      progress: progress, provider: provider,
@@ -561,7 +598,11 @@ extension PlayerViewModel {
             if outcome.step != .refuse { endsTheWayWithTheirWord() }
             // Every refusal carries its sentence, as on the detail page.
             if let reason = outcome.reason { return (reason, false) }
+            // What the queue sent before is not the last word any more.
+            noteWhatTheQueueSent()
             isFinished = target
+            knewFinished = target
+            if target { startOverHeard = nil }
             lastSyncedTime = target ? duration : place
             return (nil, target)
         }
@@ -621,7 +662,9 @@ extension PlayerViewModel {
                 duration: duration,
                 isFinished: target,
                 account: account,
-                after: error
+                after: error,
+                atMs: target ? nil : ownStampMs(item.id),
+                overFinished: !target
             ) else {
                 finishedMarkTravels = false
                 return false
@@ -635,7 +678,11 @@ extension PlayerViewModel {
                 syncStatus = .failed
             }
         }
+        // What the queue sent before is not the last word any more.
+        noteWhatTheQueueSent()
         isFinished = target
+        knewFinished = target
+        if target { startOverHeard = nil }
         // Providers without server sync (RSS/local): the played state lives in
         // `localPosition`. Set or remove it directly here.
         // The write was a wait: the stock can be the next person's by now.
@@ -716,7 +763,8 @@ extension PlayerViewModel {
         }
         // Asked here: both callers come in one step from the gate of the account.
         await queue.enqueue(itemId: itemId, currentTime: currentTime, duration: duration, isFinished: reportsFinishedNow,
-                            account: queue.stamp(of: itemId), atMs: restoredAt ?? ownStampMs(itemId))
+                            account: queue.stamp(of: itemId), atMs: restoredAt ?? ownStampMs(itemId), overFinished: knewFinished,
+                            goesOver: missedPlace?.goesOver)
         Logger.player.notice("SYNC queued origin=\(origin.rawValue, privacy: .public) item=\(itemId, privacy: .private(mask: .hash)): the start has no answer yet")
     }
 
@@ -726,7 +774,9 @@ extension PlayerViewModel {
     /// is weaker (`SyncRules.OpenStandKind`). Nothing waits of a title whose
     /// account was replaced or whose durations are estimated.
     func holdJumpUntilAnswered() async {
-        guard let id = item?.id else { return }
+        // Unheard still after the jump: a finished mark is on its way, and a
+        // place that waits would be the later word.
+        guard !startsOverUnheard, let id = item?.id else { return }
         // Before anything is kept: the jump waited for the player, and the
         // stock may be the next person's by now.
         guard !personIsLeft() else {
@@ -737,7 +787,7 @@ extension PlayerViewModel {
         if openStandMs == nil {
             openStandKind = .jumped
         } else if openStandKind == .restored {
-            openStandKind = .chosen
+            openStandKind = .jumpedRestored
         }
         if openStandKind != .concluded { openStandMs = nowMs }
         ownStandMs = nowMs
@@ -824,11 +874,18 @@ extension PlayerViewModel {
     /// The player does not stand at the place it set out for: the older one
     /// here must not go over the server's, so the start counts as unanswered
     /// and is asked again. A way back stays set, and nothing of what is heard
-    /// on is kept until the place is reached or the person decides. A way
-    /// ahead ends: the title can play on past that place.
+    /// on is kept until the place is reached, the person decides or a minute
+    /// was heard here (`missedPlaceSounds`). A way ahead ends: the title can
+    /// play on past that place. The minute counts from the first miss of an
+    /// entry; a later entry counts anew.
     func placeWasMissed() {
         guard let way = adoptionOnTheWay else { return }
         Logger.player.notice("RECONCILE the server's place was not reached or the account was replaced item=\(LogId.of(self.item?.id ?? "-"), privacy: .public) back=\(way.leadsBack)")
+        let missedBefore = way.place != nil && missedPlace?.entry == way.place?.entry
+        if !missedBefore {
+            missedPlace = way.place
+            missedPlace?.clock(at: currentTime, now: listeningClock(), rate: 1, sounds: false)
+        }
         if way.leadsBack {
             adoptionOnTheWay?.isMissed = true
             adoptionOnTheWay?.waitsForTheJump = false
@@ -849,6 +906,7 @@ extension PlayerViewModel {
     func endsTheWayWithTheirWord() {
         guard let way = adoptionOnTheWay else { return }
         adoptionOnTheWay = nil
+        missedPlace = nil
         startSourceResolved = true
         openStandMs = nil
         lastKnownServerUpdate = max(lastKnownServerUpdate, way.updatedAtMs)
@@ -856,7 +914,42 @@ extension PlayerViewModel {
     }
 
     /// The clock played on to `place` while another device's place is missed.
-    func missedPlaceSounds(to place: Double) {}
+    /// With the heard minute the place here is the later word than that one,
+    /// also when it lies further ahead: no answer goes there again, the
+    /// device keeps the place here, and it waits for the server as the stand
+    /// that goes over that entry. The minute does not answer the start: the
+    /// last answer can be hours old, and another device can have gone on
+    /// since. So the server is asked at once, and its answer sends the place
+    /// here or goes to a later one. A way that is being tried, a jump, a mark
+    /// on its way and a start over nobody heard decide first.
+    func missedPlaceSounds(to place: Double) {
+        missedPlace?.clock(at: place, now: listeningClock(), rate: Double(playbackRate), sounds: isPlaying)
+        guard let missed = missedPlace, missed.isHeardOut, !missed.isOver, isPlaying, jumpTarget == nil,
+              marksUnderWay == 0, !finishedMarkTravels, !startsOverUnheard, adoptionOnTheWay?.isMissed != false,
+              !isOfAnotherAccount, let id = item?.id else { return }
+        missedPlace?.giveUp()
+        adoptionOnTheWay = nil
+        openStandMs = nil
+        Logger.player.notice("RECONCILE a minute was heard since the server's place was missed, the place here counts item=\(LogId.of(id), privacy: .public)")
+        saveLocalStand(id)
+        refreshClaim(forced: true)
+        // The place here is meant, however low: it asks no question.
+        suppressConflictForNextSync = true
+        Task {
+            await syncProgress(.heardOn)
+            await reconcileWithServer()
+        }
+    }
+
+    /// Whether the place here is not kept for the next start: a missed place
+    /// further ahead is still the later word. A way back holds it by itself
+    /// (`adoptionOnTheWay`).
+    var givesWayToAMissedPlace: Bool { missedPlace?.holdsBack(currentTime) == true }
+
+    /// The server has the place here: the one given up says nothing any more.
+    private func forgetTheGivenUpPlace() {
+        if missedPlace?.isOver == true { missedPlace = nil }
+    }
 
     /// Called when the app comes back to the foreground. Covers the case that
     /// another device kept listening in the meantime while this app instance was
@@ -865,6 +958,8 @@ extension PlayerViewModel {
     /// discard own progress.
     func reconcileWithServer() async {
         guard let item else { return }
+        noteWhatTheQueueSent()
+        let sendsBefore = queueSends
         do {
             let fresh = try await provider.fetchItemDetail(itemId: item.id)
             // The answer travelled. A model stopped meanwhile, or one that
@@ -874,6 +969,15 @@ extension PlayerViewModel {
             guard !isStopped, self.item?.id == item.id else {
                 Logger.player.notice("RECONCILE stale answer dropped item=\(item.id, privacy: .private(mask: .hash)) stopped=\(self.isStopped)")
                 return
+            }
+            // The queue sent a place of the title while the server was asked:
+            // the answer can be from before it, and would set the player back.
+            // Before the question of the account, which has to follow the last
+            // wait.
+            noteWhatTheQueueSent()
+            guard queueSends == sendsBefore else {
+                Logger.player.notice("RECONCILE asks again item=\(item.id, privacy: .private(mask: .hash)), the queue sent a place meanwhile")
+                return await reconcileWithServer()
             }
             // Asked with the access of another sign-in, also of one nobody
             // knows yet: the answer is that account's. It neither moves this
@@ -909,12 +1013,17 @@ extension PlayerViewModel {
             let entryIsOurs = SyncRules.entryIsOurs(
                 serverTime: serverTime, sent: sent, standMs: openStandMs ?? 0,
                 markedElsewhere: SyncRules.markedElsewhere(finished: fresh.userMediaProgress?.isFinished == true, sent: sent, duration: duration))
-            let start: SyncRules.OpenStart = beganAtNobodys ? .server : closesAStart
+            // A start over that waits meets every answer, and one that names
+            // the end is no place to go to: that is what the tap answered,
+            // whoever's the stand it began at.
+            let atItsEnd = fresh.userMediaProgress?.isFinished == true
+                || SyncRules.standsAtItsEnd(position: serverTime, duration: duration, markedDuration: nil)
+            let start: SyncRules.OpenStart = startsOverUnheard && atItsEnd ? .own
+                : beganAtNobodys ? .server : closesAStart || startsOverUnheard
                 ? SyncRules.openStart(standMs: openStandMs, serverUpdateMs: serverUpdate, playedOn: eventSinceLoad, entryIsOurs: entryIsOurs,
                                       kind: openStandKind, entrySeen: serverUpdate <= lastKnownServerUpdate,
                                       ownTime: currentTime, serverTime: serverTime,
-                                      serverAtItsEnd: fresh.userMediaProgress?.isFinished == true
-                                          || SyncRules.standsAtItsEnd(position: serverTime, duration: duration, markedDuration: nil))
+                                      serverAtItsEnd: atItsEnd)
                 : .usual
             let heldMs = openStandMs
             let heldKind = openStandKind
@@ -924,6 +1033,10 @@ extension PlayerViewModel {
             // no jump. Fallback without lastUpdate (old servers): forward only as
             // before.
             let isNewer = serverUpdate > lastKnownServerUpdate
+            // After a heard minute the entry of a missed place says nothing
+            // any more, also one without a moment.
+            let isSettled = fresh.userMediaProgress?.isFinished != true
+                && missedPlace?.settles(position: serverTime, updatedAtMs: serverUpdate) == true
             // Own-echo guard: if the server holds a state WE gave it (the
             // last synced position, the flushed witness) or one we still
             // owe it (a queued update), it is not a foreign device.
@@ -932,16 +1045,22 @@ extension PlayerViewModel {
             // after a write fails in a dead spot).
             let flushedTime = sent?.position ?? lastLandedTime
             let queue = syncQueue
-            let queuedTime = queue.pendingUpdate(itemId: item.id)?.currentTime
+            let queuedNow = queue.pendingUpdate(itemId: item.id)
+            let queuedTime = queuedNow?.currentTime
+            // The person's later word over a finish this device knew waits:
+            // the answer neither moves the player to the end nor takes it.
+            let goesOverTheFinish = queuedNow?.overFinished == true && serverUpdate > 0
+                && fresh.userMediaProgress?.isFinished == true && (queuedNow?.queuedAt ?? 0) > serverUpdate
+            if fresh.userMediaProgress?.isFinished == false { knewFinished = false }
             let ownEcho = SyncRules.isOwnServerEcho(serverTime: serverTime, lastSyncedTime: lastSyncedTime,
                                                     flushedTime: flushedTime, queuedTime: queuedTime)
             let differs = abs(serverTime - currentTime) > 5
             let adopt: Bool
             switch start {
             case .own: adopt = false
-            case .server: adopt = differs
+            case .server: adopt = differs && !goesOverTheFinish
             case .usual:
-                adopt = !ownEcho && SyncRules.shouldAdoptServerState(
+                adopt = !ownEcho && !goesOverTheFinish && !isSettled && SyncRules.shouldAdoptServerState(
                     serverTime: serverTime,
                     serverUpdateMs: serverUpdate,
                     lastKnownServerUpdateMs: lastKnownServerUpdate,
@@ -960,7 +1079,8 @@ extension PlayerViewModel {
                                             hasNoAsker: !closesAStart || wasOnTheWay?.hasNoAsker == true,
                                             heldMs: heldMs, heldKind: heldKind,
                                             overlapsAWrite: syncInFlight || wasOnTheWay?.overlapsAWrite == true,
-                                            leadsBack: serverTime < currentTime)
+                                            leadsBack: serverTime < currentTime,
+                                            place: atItsEnd ? nil : MissedPlace(SyncRules.DeviceStand(position: serverTime, atMs: serverUpdate)))
                 startSourceResolved = false
                 // Before the way: the app can end on it, and the next start
                 // would begin at the place that lost and send it.
@@ -968,6 +1088,7 @@ extension PlayerViewModel {
             } else if wasOnTheWay == nil {
                 startSourceResolved = true
                 adoptionOnTheWay = nil
+                if missedPlace?.isOver == false { missedPlace = nil }
                 if closesAStart { openStandMs = nil }
                 lastKnownServerUpdate = max(lastKnownServerUpdate, serverUpdate)
             }
@@ -1040,6 +1161,7 @@ extension PlayerViewModel {
                 }
                 let repairs = adoptionOnTheWay?.overlapsAWrite == true && !isFinished
                 adoptionOnTheWay = nil
+                missedPlace = nil
                 startSourceResolved = true
                 openStandMs = nil
                 lastSyncedTime = serverTime
@@ -1055,27 +1177,28 @@ extension PlayerViewModel {
                     guard !isOfAnotherAccount, self.item?.id == item.id else { return }
                 }
             }
-            if start == .own, differs {
+            if start == .own, differs, !startsOverUnheard {
                 // A beginning the player concluded is a stand of now, never
                 // of the moment it ended.
                 await flushRestoredStand(eventSinceLoad || heldKind == .concluded ? nil : heldMs)
             }
             // Also adopt the finished flag from the newer entry. E.g. marked
             // (un)played on another device.
-            if isNewer, start != .own, let serverFinished = fresh.userMediaProgress?.isFinished,
+            if isNewer, start != .own, !goesOverTheFinish, let serverFinished = fresh.userMediaProgress?.isFinished,
                serverFinished != isFinished {
                 isFinished = serverFinished
+                knewFinished = serverFinished
             }
             lastKnownServerUpdate = max(lastKnownServerUpdate, serverUpdate)
             // What waited for this answer goes now, through this player's
             // own server, asked against it (`SyncRules.queuedFate`): a stand
             // behind another device's is dropped, one ahead goes out and is
             // then this device's last written stand.
-            if closesAStart, let queued = queue.pendingUpdate(itemId: item.id) {
+            if closesAStart, queue.pendingUpdate(itemId: item.id) != nil {
                 let target = ProgressTarget(key: provider.providerId, client: provider)
                 await queue.flush(targetFor: { $0 == item.id ? target : nil })
-                if queue.pendingUpdate(itemId: item.id) == nil, queued.currentTime + 5 >= serverTime {
-                    lastSyncedTime = queued.currentTime
+                if let place = noteWhatTheQueueSent() {
+                    lastSyncedTime = place
                     if let ms = try? await provider.serverMoment(itemId: item.id) {
                         lastKnownServerUpdate = max(lastKnownServerUpdate, ms)
                     } else {

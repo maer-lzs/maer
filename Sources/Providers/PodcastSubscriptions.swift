@@ -1377,6 +1377,19 @@ final class PodcastSubscriptions: ObservableObject {
         }
     }
 
+    /// Whether the person follows this feed and it could not be followed
+    /// here yet (`feedsNotFollowed`). One in a mirrored group is the group's.
+    func waitsToBeFollowed(feedURL: String) -> Bool {
+        feedsNotFollowed[PodcastIdentity.feedKey(feedURL)] != nil && !isMirrored(feedURL: feedURL)
+    }
+
+    /// Whether "Not followed yet" shows this feed: it waits, and the person
+    /// did not dismiss it here.
+    func standsAsNotFollowed(feedURL: String) -> Bool {
+        waitsToBeFollowed(feedURL: feedURL)
+            && feedsNotFollowed[PodcastIdentity.feedKey(feedURL)]?.reason != .dismissed
+    }
+
     /// A SERVER-driven remove (channel left the mirror).
     /// Deliberately NOT the user-unsubscribe: it must not join the gpodder
     /// user-intent set. The mirrored group is no subscription set of the
@@ -1448,7 +1461,7 @@ final class PodcastSubscriptions: ObservableObject {
     func adoptCloudSubscriptions(added: [(feedURL: String, t: Double)], removed: [String]) -> Task<Void, Never> {
         let turn = stockTurn
         let removedAtOnce = isLoaded ? leaveAdopted(removed) : nil
-        return Task { [weak self] in
+        let run = Task { [weak self] in
             guard let self else { return }
             await self.ensureLoaded()
             guard self.stillHolds(turn, "adoption") else { return }
@@ -1520,7 +1533,18 @@ final class PodcastSubscriptions: ObservableObject {
                     deviceId: SyncHistoryStore.entryDeviceId))
             }
         }
+        adoptions = Task { [adoptions] in
+            await adoptions?.value
+            await run.value
+        }
+        return run
     }
+
+    /// Ends with the last adoption handed over so far.
+    private var adoptions: Task<Void, Never>?
+
+    /// Returns once every adoption handed over so far has ended.
+    func adoptionsSettled() async { await adoptions?.value }
 
     /// The shows of `removed` leave, the person's unsubscribe made on
     /// another device; the titles of those that did.
@@ -1866,6 +1890,9 @@ final class PodcastSubscriptions: ObservableObject {
     /// Every pass of the account before ends, and none of its fetches keeps
     /// this account from asking the same feed.
     private func leaveStock() {
+        // A hold begins and ends without a change of the shows, and the tab
+        // reads both (`stockTurn`, `awaitsHandOver`).
+        objectWillChange.send()
         stockTurn += 1
         adoptingFeedKeys = []
     }

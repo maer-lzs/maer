@@ -1354,7 +1354,9 @@ final class LibraryViewModel: ObservableObject {
         if let q = queued[item.id],
            SyncRules.queuedFate(queuedTime: q.currentTime, queuedIsFinished: q.isFinished,
                                 duration: q.duration, server: progress[item.id], queuedAtMs: q.queuedAt,
-                                sent: SyncRules.DeviceStand(ListeningStore.flushed(item.id))) != .drop {
+                                sent: SyncRules.DeviceStand(ListeningStore.flushed(item.id)),
+                                overFinished: q.overFinished == true,
+                                goesOver: q.goesOver) != .drop {
             let duration = q.duration > 0 ? q.duration : (item.media?.duration ?? 0)
             p = BookProgress(
                 fraction: duration > 0 ? min(max(q.currentTime / duration, 0), 1) : (p?.fraction ?? 0),

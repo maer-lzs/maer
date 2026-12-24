@@ -790,8 +790,41 @@ final class MaerSyncSession {
         awaited = [:]
         announced = [:]
         if broughtOver { beginAnewWithTheService() }
+        tellWhoWaitsForTheAccount()
         announcer.close()
         Logger.library.notice("MAERSYNC identity changed from=\(from, privacy: .public) to=\(next?.scope ?? "none", privacy: .public); its state is read before anything is written")
+    }
+
+    /// Who waits for `accountIsRead`; asked again after every round and at
+    /// every change of account.
+    private var waitingForTheAccount: [CheckedContinuation<Void, Never>] = []
+
+    private func tellWhoWaitsForTheAccount() {
+        let waiting = waitingForTheAccount
+        waitingForTheAccount = []
+        for one in waiting { one.resume() }
+    }
+
+    /// Returns once the choices of the account that came in this run were
+    /// read, the subscriptions among them, and its feed sign-ins listed; the
+    /// runners were woken by then. At once without an access, and for the
+    /// account this run began with. False when the account changed first.
+    /// `needed` is asked after every round: false ends the wait. The wait is
+    /// said when it begins and when the session halts or goes on.
+    func accountIsRead(needed: () -> Bool) async -> Bool {
+        let asked = identity
+        guard access != nil, identityGeneration > 0 else { return true }
+        var said: Bool?
+        while unreadKinds.contains(Self.choicesKind) || !feedAuthFamily.listed {
+            if said != halted {
+                said = halted
+                Logger.library.notice("MAERSYNC account not read yet, a pass waits choicesUnread=\(self.unreadKinds.contains(Self.choicesKind)) halted=\(self.halted)")
+            }
+            await withCheckedContinuation { waitingForTheAccount.append($0) }
+            guard access != nil, identity == asked else { return false }
+            guard needed() else { return true }
+        }
+        return true
     }
 
     /// Whether a kind waits to be read before anything of it is written.
@@ -1174,7 +1207,10 @@ final class MaerSyncSession {
         activeRounds += 1
         peakRounds = max(peakRounds, activeRounds)
         let run = Task {
-            defer { self.activeRounds -= 1 }
+            defer {
+                self.activeRounds -= 1
+                self.tellWhoWaitsForTheAccount()
+            }
             await previous?.value
             let joinedByOther = self.waitingRoundReadsAll
             self.waitingRoundReadsAll = false
