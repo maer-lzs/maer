@@ -249,7 +249,7 @@ extension SourceFences {
             "StandCarrier.swift: Self.blobKey": (2, "the name of a storage key, not a value"),
             "StandMirror.swift: removed <- unnamed > 0 ? 0 : try await store.remove(itemIds: held.subtracting(entries.keys))": (1, "a count"),
             "StatsCarrier.swift: key": (1, "the name of a storage key, not a value"),
-            "SyncQueue.swift: held <- account.map { HeldStands(defaults: defaults).keep([(itemId: itemId, update: update, account: $0)]) } ?? false": (1, "whether the stand was laid down, a yes or no"),
+            "SyncQueue.swift: held <- account.map { HeldStands(defaults: defaults).keep([(itemId: itemId, update: update, account: $0)]) } ?? false": (2, "whether the stand was laid down, a yes or no"),
             "SubsonicProvider.swift: AppStorageKeys.subsonicActive": (1, "the name of a setting"),
             "UserChoiceCloudSync.swift: LogId.of(key)": (9, "the name of a storage key, not a value; the ones that name a title or a station carry its id, which `LogId` writes without an address"),
             "UserChoiceCloudSync.swift: family <- UserChoiceCatalog.family(ofCloudKey: key) ?? \"none\"": (1, "the prefix of a family of choices, never what follows it (the line of a dropped seed named the whole key, a search term with it, until 07.12.2026)"),
