@@ -17,18 +17,21 @@ import XCTest
 /// main thread stayed busy and the app took no touch until it was ended.
 /// Whether it happens depends on how far the page is scrolled, so the way is
 /// gone several times, each time from another place.
-nonisolated final class ScrolledReturnJourney: XCTestCase {
-    override func setUp() { continueAfterFailure = false }
-
+///
+/// A journey on request: it needs a simulator on which nothing was heard, and
+/// only iOS 18 can fail it. Once before a large build:
+/// `MAER_JOURNEY_ON_REQUEST=1 MAER_JOURNEY_TARGET=18.0` with the runtime of
+/// iOS 18 in `MAER_JOURNEY_RUNTIME`.
+extension OnRequestJourneys {
     /// How far each return is scrolled, in parts of the window's height. The
     /// lazy root hung at these four, in four of six returns, and not at 0.45,
     /// 0.50 and 0.65.
-    private let distances = [0.35, 0.55, 0.40, 0.60, 0.35, 0.55]
+    private static let distances = [0.35, 0.55, 0.40, 0.60, 0.35, 0.55]
 
     func testAudiobooksAnswerAfterTheFirstSavedBook() throws {
         let host = try SilentBookHost()
         defer { host.stop() }
-        for (round, distance) in distances.enumerated() {
+        for (round, distance) in Self.distances.enumerated() {
             let app = XCUIApplication()
             app.launchArguments += ["-uitest", "-uitest-nothing-heard", "-uitest-book-audio", host.address,
                                     "-AppleLanguages", "(en)", "-AppleLocale", "en_US"]
