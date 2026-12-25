@@ -8,6 +8,10 @@ at the service and this device has no copy of what was there, it sends nothing
 of them until another of your devices brings them back. The page Mär Sync now
 says so and names what is affected; before, it only said that sync is in use.
 
+**Downloaded music counts on Jellyfin.** When you played a downloaded album,
+playlist or song right after a start of the app, your Jellyfin server learned
+nothing of the plays. Now they count there while the server is in reach.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

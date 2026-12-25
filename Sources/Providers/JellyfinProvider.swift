@@ -1206,6 +1206,20 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
             return
         }
         // Music keeps no position. A song is not resumed, it is played again.
+        if scrobbles.songs(of: itemId, learned: songsByItemId[itemId]) == nil {
+            // A downloaded title starts from what the device keeps, so after
+            // a start of the app nobody asked for its songs yet. Without
+            // them there is no play to count; the next call asks again.
+            let account = rowsAccount
+            do {
+                let songs = try await Self.songsNow(of: itemId, with: client)
+                guard remembers(account) else { return }
+                songsByItemId[itemId] = songs
+            } catch {
+                Logger.music.error("JELLYFIN play not counted, the songs of the title did not come item=\(itemId, privacy: .private(mask: .hash)) reason=\(FailureReason.of(error), privacy: .public)")
+                return
+            }
+        }
         guard let songs = scrobbles.songs(of: itemId, learned: songsByItemId[itemId]),
               let song = ScrobbleTurn.song(at: currentTime, in: songs) else { return }
         let next = songs.first { $0.start > song.start }?.start ?? duration
@@ -1217,6 +1231,20 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
                                                send: { try await client.markPlayed(itemId: $0) }) {
             Logger.music.error("JELLYFIN play count failed song=\(refused.song, privacy: .private(mask: .hash)) reason=\(FailureReason.of(refused.error), privacy: .public)")
         }
+    }
+
+    /// The songs of a title with their starts, as its detail lays them out.
+    private static func songsNow(of itemId: String, with client: JellyfinClient) async throws -> [ScrobbleTurn.Song] {
+        if let songId = id(itemId, kind: "song") { return [(songId, 0)] }
+        let songs: [JFItem]
+        if let albumId = id(itemId, kind: "album") {
+            songs = try await client.albumSongs(albumId: albumId)
+        } else if let playlistId = id(itemId, kind: "playlist") {
+            songs = try await client.playlistSongs(playlistId: playlistId)
+        } else {
+            throw JellyfinClient.JellyfinError.decoding
+        }
+        return tracksAndChapters(from: songs).0.map { ($0.contentUrl, $0.startOffset ?? 0) }
     }
 
     // MARK: - Bookmarks (unsupported. No capability)

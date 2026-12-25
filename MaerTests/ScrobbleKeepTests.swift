@@ -266,6 +266,17 @@ struct ScrobbleKeepTests {
         #expect(stand.server.requests.filter { $0.method == "GET" }.count == 1, "the songs are asked for again")
     }
 
+    @Test("a single downloaded song counts without a question: its id names it")
+    func aSingleSongCounts() async throws {
+        let stand = try await JellyfinStand.start()
+        defer { stand.stop() }
+        for time in [5.0, 60] {
+            try await stand.provider.updateProgress(itemId: "jf:song:s7", currentTime: time, duration: 200, isFinished: false)
+        }
+        #expect(Self.played(stand) == ["s7"], "\(Self.played(stand))")
+        #expect(stand.server.requests.allSatisfy { $0.method == "POST" })
+    }
+
     @Test("a play Jellyfin cannot count now holds nothing up: the next call asks again, and a refused one waits nowhere")
     func anUncountedPlayHoldsNothingUp() async throws {
         let stand = try await JellyfinStand.start(["/Users/u/Items": Self.jellyfinSongs])
