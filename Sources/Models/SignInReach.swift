@@ -49,19 +49,34 @@ nonisolated enum SignInReach {
     /// keeps its songs at a storage service sends them on with an address of
     /// that service alone. Where another host is handed the query of the
     /// sign-in, it is asked without it; an address that holds a part of it
-    /// elsewhere is not followed.
+    /// elsewhere is not followed. The user name alone signs nobody in: only
+    /// its item of the query is left out, and it stops no redirect.
     ///
     /// It holds where the app follows a redirect itself (`RedirectGuard`:
     /// the covers and every request of its own sessions). The player and
     /// the background session of the downloads follow on their own and ask
     /// nobody, so there a server can hand the sign-in on.
     static func next(from asked: URL?, to target: URL) -> URL? {
-        guard let asked, rides(in: asked), !mayCarry(own: asked, target: target), holds(target, signInOf: asked) else { return target }
-        guard asked.scheme?.lowercased() != "https" || target.scheme?.lowercased() == "https",
-              var bare = URLComponents(url: target, resolvingAgainstBaseURL: false) else { return nil }
-        let kept = bare.queryItems?.filter { !signInNames.contains($0.name) } ?? []
+        guard let asked, rides(in: asked), !mayCarry(own: asked, target: target) else { return target }
+        guard holds(target, signInOf: asked) else { return without(target) { isName($0, of: asked) } }
+        guard asked.scheme?.lowercased() != "https" || target.scheme?.lowercased() == "https" else { return nil }
+        return without(target) { signInNames.contains($0.name) }.flatMap { holds($0, signInOf: asked) ? nil : $0 }
+    }
+
+    /// `target` without the items of its query that `leaves` names; as it is
+    /// where there is none.
+    private static func without(_ target: URL, _ leaves: (URLQueryItem) -> Bool) -> URL? {
+        guard var bare = URLComponents(url: target, resolvingAgainstBaseURL: false) else { return nil }
+        guard let items = bare.queryItems, items.contains(where: leaves) else { return target }
+        let kept = items.filter { !leaves($0) }
         bare.setQuery(kept.isEmpty ? nil : kept)
-        return bare.url.flatMap { holds($0, signInOf: asked) ? nil : $0 }
+        return bare.url
+    }
+
+    /// Whether an item is the user name of the sign-in in `asked`.
+    private static func isName(_ item: URLQueryItem, of asked: URL) -> Bool {
+        item.name == "u" && URLComponents(url: asked, resolvingAgainstBaseURL: false)?.queryItems?
+            .contains { $0.name == "u" && $0.value?.lowercased() == item.value?.lowercased() } == true
     }
 
     /// Whether the answer to an address with a sign-in came from another host,
@@ -70,24 +85,13 @@ nonisolated enum SignInReach {
         rides(in: asked) && answered?.host.map { $0.lowercased() != asked.host?.lowercased() } == true
     }
 
-    /// Whether `target` holds any part of the sign-in in the query of
+    /// Whether `target` holds a secret of the sign-in in the query of
     /// `asked`, under any name, in its path or inside an address it encodes.
-    /// The user name counts only as a whole word outside the host: a short
-    /// one is part of many words.
     private static func holds(_ target: URL, signInOf asked: URL) -> Bool {
-        let parts = (URLComponents(url: asked, resolvingAgainstBaseURL: false)?.queryItems ?? [])
-            .filter { signInNames.contains($0.name) && $0.value?.isEmpty == false }
-        let whole = target.absoluteString.lowercased()
-        guard var bare = URLComponents(url: target, resolvingAgainstBaseURL: false) else { return true }
-        bare.scheme = nil
-        bare.host = nil
-        bare.port = nil
-        let outside = (bare.string ?? whole).lowercased()
-        return parts.contains { part in
-            let value = (part.value ?? "").lowercased()
-            if part.name == "u" { return readings(of: outside).contains { holdsWord(value, in: $0) } }
-            return readings(of: whole).contains { $0.contains(value) }
-        }
+        let secrets = (URLComponents(url: asked, resolvingAgainstBaseURL: false)?.queryItems ?? [])
+            .filter { signInNames.contains($0.name) && $0.name != "u" && $0.value?.isEmpty == false }
+        let readings = readings(of: target.absoluteString.lowercased())
+        return secrets.contains { secret in readings.contains { $0.contains((secret.value ?? "").lowercased()) } }
     }
 
     /// A text as it stands and with its percent signs resolved, as often as
@@ -99,13 +103,5 @@ nonisolated enum SignInReach {
             readings.append(next)
         }
         return readings + readings.map { $0.replacingOccurrences(of: "+", with: " ") }
-    }
-
-    private static func holdsWord(_ word: String, in text: String) -> Bool {
-        text.ranges(of: word).contains { range in
-            let before = range.lowerBound > text.startIndex ? text[text.index(before: range.lowerBound)] : nil
-            let after = range.upperBound < text.endIndex ? text[range.upperBound] : nil
-            return ![before, after].contains { $0.map { $0.isLetter || $0.isNumber } ?? false }
-        }
     }
 }
