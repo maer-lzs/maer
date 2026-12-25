@@ -35,6 +35,14 @@ after a failed one they used to stand at the new address, and the server
 before had none. And an emptied value no longer deletes its header. Swipe the
 row to delete it.
 
+**Your place on Audiobookshelf stays near the end and after "finished".** When
+you paused twice in the last seconds of a book or episode, or began a finished
+one again in the middle and stopped soon after, your server could end up at the
+beginning. Now it keeps your place. Taking "finished" back in the middle of a
+book keeps the place there too, and just before the end it marks the book as
+unheard. And when another of your devices reports a place at the very moment
+this one does, Mär no longer passes over it.
+
 **gpodder learns what you hear through Audiobookshelf without a network.** An
 episode of a podcast you follow by its feed as well as on Audiobookshelf went
 to your gpodder server only while you were online. Now the next sync brings

@@ -112,6 +112,15 @@ nonisolated enum SyncRules {
         return max(nowMs, seenMs + 1)
     }
 
+    /// Whether the entry a server names after a write is that write: the
+    /// place that went out and the mark that went with it. A place close to
+    /// the end the server calls finished by itself (`MarkTakenBack`).
+    static func isOwnEcho(_ held: MediaProgress, wrote place: Double, finished: Bool, duration: Double) -> Bool {
+        guard abs((held.currentTime ?? 0) - place) < 1 else { return false }
+        let namedFinished = held.isFinished ?? false
+        return namedFinished == finished || (namedFinished && duration > 0 && duration - place < MarkTakenBack.finishesItself)
+    }
+
     /// Whether the start of a load is answered, so that its first write may
     /// go to the server. Where a server keeps the place nothing that lies
     /// on the device is an answer, neither its stands nor a detail kept with

@@ -191,10 +191,10 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         return try await Self.fetchEpisodeDetail(itemId: itemId, showId: showId, episodeId: episodeId, client: client)
     }
 
-    func serverMoment(itemId: String) async throws -> Double? {
+    func serverProgress(itemId: String) async throws -> MediaProgress? {
         let (showId, episodeId) = Self.split(itemId)
         guard let episodeId else { throw ItemNotHere.episodeNotOnServer }
-        return try await client.fetchEpisodeProgressMoment(libraryItemId: showId, episodeId: episodeId)
+        return try await client.fetchEpisodeProgress(libraryItemId: showId, episodeId: episodeId)
     }
 
     /// The episode with the stand its server holds. The show's answer names

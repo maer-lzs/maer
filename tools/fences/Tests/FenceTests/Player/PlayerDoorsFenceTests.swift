@@ -315,7 +315,7 @@ extension SourceFences {
             "guard await queue.enqueue(",
             // Another device's place won while the write was on its way.
             "if lostMeanwhile {",
-            "if let ms = try? await provider.serverMoment(itemId: item.id) {",
+            "if let held = try? await provider.serverProgress(itemId: item.id) {",
             "guard !isOfAnotherAccount else { break }",
             "if syncStatus != .synced {",
             "if NetworkStatus.isOfflineError(error) {",

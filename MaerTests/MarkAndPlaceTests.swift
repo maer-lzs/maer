@@ -87,7 +87,7 @@ struct MarkAndPlaceTests {
         if first == .place { await device.sendPlaces(through: provider) }
         await provider.refresh()
         if first == .mark { await device.sendPlaces(through: provider) }
-        #expect(Array(device.writes.dropFirst(before)) == [Write(place: 300, finished: false)], "\(device.writes)")
+        #expect(Array(device.writes.dropFirst(before)) == [Write(place: 300, finished: nil)], "\(device.writes)")
         #expect(device.marks.isEmpty && !device.queue.hasPendingUpdate(itemId: Device.episode), "something waits to go over it later")
     }
 
@@ -121,7 +121,7 @@ struct MarkAndPlaceTests {
         if first == .place { await device.sendPlaces(through: provider) }
         await provider.refresh()
         if first == .mark { await device.sendPlaces(through: provider) }
-        #expect(Array(device.writes.dropFirst(before)) == [Write(place: 300, finished: false)], "\(device.writes)")
+        #expect(Array(device.writes.dropFirst(before)) == [Write(place: 300, finished: nil)], "\(device.writes)")
         #expect(device.marks.isEmpty && !device.queue.hasPendingUpdate(itemId: Device.episode), "something waits to go over it later")
     }
 
@@ -149,7 +149,7 @@ struct MarkAndPlaceTests {
 
         device.offline(false)
         await device.sendPlaces(through: device.provider)
-        #expect(device.writes.last == Write(place: 300, finished: false), "the place is lost with the refused mark: \(device.writes)")
+        #expect(device.writes.last == Write(place: 300, finished: nil), "the place is lost with the refused mark: \(device.writes)")
         #expect(!device.queue.hasPendingUpdate(itemId: Device.episode))
     }
 

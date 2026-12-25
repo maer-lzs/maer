@@ -26,9 +26,9 @@ struct BookFinishMarkTests {
                 == .send(currentTime: 900, duration: 900), "the server's own numbers lead, the whole record goes")
         #expect(BookFinishMark.step(keptHere: false, target: false, fetch: .fresh(duration: 900, currentTime: 300),
                                     knownDuration: 800, knownFraction: 0.5)
-                == .send(currentTime: 300, duration: 900), "unmarking keeps the real position")
+                == .send(currentTime: 299, duration: 900), "unmarking keeps the real position, a second earlier")
         #expect(BookFinishMark.step(keptHere: false, target: false, fetch: .offline, knownDuration: 800, knownFraction: 0.5)
-                == .queue(currentTime: 400, duration: 800), "offline the decision is queued with the known values")
+                == .queue(currentTime: 399, duration: 800), "offline the decision is queued with the known values")
         #expect(BookFinishMark.step(keptHere: false, target: true, fetch: .failed, knownDuration: 800, knownFraction: 0.5)
                 == .refuse)
     }

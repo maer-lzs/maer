@@ -86,9 +86,9 @@ enum BookFinishMark {
         }
         switch fetch {
         case .fresh(let duration, let currentTime):
-            return .send(currentTime: target ? duration : currentTime, duration: duration)
+            return .send(currentTime: target ? duration : MarkTakenBack.place(from: currentTime, duration: duration), duration: duration)
         case .offline:
-            return .queue(currentTime: target ? knownDuration : knownFraction * knownDuration,
+            return .queue(currentTime: target ? knownDuration : MarkTakenBack.place(from: knownFraction * knownDuration, duration: knownDuration),
                           duration: knownDuration)
         case .failed:
             return .refuse

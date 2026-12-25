@@ -457,18 +457,8 @@ final class APIClient {
     // MARK: Progress
 
     func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {
-        var body: [String: Any] = [
-            "currentTime": currentTime,
-            "isFinished": isFinished
-        ]
-        // Only send duration/progress when we actually know the duration. An
-        // explicit progress: 0 would overwrite any existing server progress
-        // (multi-file books without a duration).
-        if duration > 0 {
-            body["duration"] = duration
-            body["progress"] = min(max(currentTime / duration, 0), 1)
-        }
-        _ = try await patch(path: "api/me/progress/\(itemId)", body: body)
+        let stand = AudiobookshelfStand(position: currentTime, isFinished: isFinished)
+        _ = try await patch(path: "api/me/progress/\(itemId)", body: stand.body(duration: duration))
     }
 
     // MARK: Podcast (episode level)
@@ -491,12 +481,12 @@ final class APIClient {
         return map
     }
 
-    /// When the server last changed the progress of one episode (ms, its own
-    /// clock); nil when it holds none, which it says with a 404.
-    func fetchEpisodeProgressMoment(libraryItemId: String, episodeId: String) async throws -> Double? {
+    /// The progress the server holds of one episode; nil when it holds none,
+    /// which it says with a 404.
+    func fetchEpisodeProgress(libraryItemId: String, episodeId: String) async throws -> MediaProgress? {
         do {
             let data = try await get(path: "api/me/progress/\(libraryItemId)/\(episodeId)")
-            return try await decode(MediaProgressEntry.self, from: data).lastUpdate
+            return try await decode(MediaProgress.self, from: data)
         } catch APIError.http(404, _) {
             // bearable, because a server without progress for the episode answers with a 404
             return nil
@@ -506,12 +496,8 @@ final class APIClient {
     /// Write episode progress (PATCH to the episode endpoint).
     func updateEpisodeProgress(libraryItemId: String, episodeId: String,
                                currentTime: Double, duration: Double, isFinished: Bool) async throws {
-        var body: [String: Any] = ["currentTime": currentTime, "isFinished": isFinished]
-        if duration > 0 {
-            body["duration"] = duration
-            body["progress"] = min(max(currentTime / duration, 0), 1)
-        }
-        _ = try await patch(path: "api/me/progress/\(libraryItemId)/\(episodeId)", body: body)
+        let stand = AudiobookshelfStand(position: currentTime, isFinished: isFinished)
+        _ = try await patch(path: "api/me/progress/\(libraryItemId)/\(episodeId)", body: stand.body(duration: duration))
     }
 
     // MARK: Podcast management (create/remove subscription)

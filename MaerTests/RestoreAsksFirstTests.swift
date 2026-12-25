@@ -72,10 +72,10 @@ struct RestoreAsksFirstTests {
             guard progressIsUnread else { return known }
             return LibraryItemDetail(id: id, media: known.media, userMediaProgress: nil, progressIsUnread: true)
         }
-        func serverMoment(itemId: String) async throws -> Double? {
+        func serverProgress(itemId: String) async throws -> MediaProgress? {
             try reach()
             momentReads += 1
-            return lastUpdate
+            return detail(position: position, lastUpdate: lastUpdate, finished: finished).userMediaProgress
         }
         func coverURL(forItemId itemId: String) -> URL? { nil }
         func streamURL(forContentPath contentPath: String) -> URL? {
@@ -1039,11 +1039,11 @@ struct RestoreAsksFirstTests {
         let provider = ABSPodcastProvider(upNext: nil, known: ABSKnownEpisodes(database: nil),
                                           heldUnfinished: HeldUnfinished(database: nil, kind: .absEpisodes),
                                           server: APIClient(baseURL: server.url(), token: "token-1"))
-        #expect(try await provider.serverMoment(itemId: "abspod:show:ep") == 7_000)
+        #expect(try await provider.serverProgress(itemId: "abspod:show:ep")?.lastUpdate == 7_000)
         #expect(server.requests.map(\.path) == ["/api/me/progress/show/ep"], "more than the one episode was asked: \(server.requests.map(\.path))")
-        #expect(try await provider.serverMoment(itemId: "abspod:show:new") == nil)
+        #expect(try await provider.serverProgress(itemId: "abspod:show:new") == nil)
         await #expect(throws: (any Error).self, "an answer that failed says there is none") {
-            _ = try await provider.serverMoment(itemId: "abspod:show:broken")
+            _ = try await provider.serverProgress(itemId: "abspod:show:broken")
         }
     }
 }

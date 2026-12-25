@@ -56,7 +56,7 @@ extension SourceFences {
             "LocalLibrary.swift titleItem.load": (1, "the title of a chapter, which is numbered then"),
             "MaerPlaylists.swift LookupOccasion.automatic": (1, "a title in a list is learned at the next occasion"),
             "MaerSyncClient.swift line.unseal": (1, "a missed notice only costs speed, the next round brings its content"),
-            "PlayerViewModel+Sync.swift provider.serverMoment": (3, "the moment known before stays, and a line says so"),
+            "PlayerViewModel+Sync.swift provider.serverProgress": (3, "the moment known before stays, and a line says so"),
             "PlayerViewModel.swift item.load": (1, "one title a station sends along its stream"),
             "PodcastDirectory.swift topPodcasts": (1, "one country of several; all failing throws"),
             "PodcastRecommendationsStore.swift it.topPodcasts": (1, "counted as a failed question, with a line"),

@@ -324,7 +324,7 @@ struct ABSPodcastRefreshTests {
         ListeningStore.store(PodcastServerStandIn.feedEpisode(2, of: "push"), entry: [ProgressMark.playedSentinel, 5000], epoch: nil)
         await provider.pushLocalHistoryToServer()
         let begun = try #require(server.bodies("PATCH", "/api/me/progress/push/ep1").first)
-        #expect(begun["currentTime"] as? Double == 120 && begun["isFinished"] as? Bool == false, "\(begun)")
+        #expect(begun["currentTime"] as? Double == 120 && begun["isFinished"] == nil, "\(begun)")
         let finished = try #require(server.bodies("PATCH", "/api/me/progress/push/ep2").first)
         #expect(finished["isFinished"] as? Bool == true, "a finished episode went out as begun: \(finished)")
 

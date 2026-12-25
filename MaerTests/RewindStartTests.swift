@@ -456,7 +456,7 @@ struct RewindStartTests {
             server.release()
             await mark.value
             #expect(!model.isFinished, "the precondition: the mark was taken back")
-            #expect(model.lastSyncedTime == 20, "the player takes \(model.lastSyncedTime) for sent")
+            #expect(model.lastSyncedTime == (byTheBookDoor ? 20 : 19), "the player takes \(model.lastSyncedTime) for sent")
             model.isPlaying = false
             model.stop()
         }

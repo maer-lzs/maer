@@ -71,7 +71,7 @@ struct AdoptionWindowTests {
             answerOnItsWay?.resume()
             answerOnItsWay = nil
         }
-        func serverMoment(itemId: String) async throws -> Double? { lastUpdate }
+        func serverProgress(itemId: String) async throws -> MediaProgress? { detail(position: position, lastUpdate: lastUpdate).userMediaProgress }
         func coverURL(forItemId itemId: String) -> URL? { nil }
         func streamURL(forContentPath contentPath: String) -> URL? { namesAddresses ? URL(fileURLWithPath: contentPath) : nil }
         func fetchAllProgress() async throws -> [String: BookProgress] {

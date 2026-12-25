@@ -366,7 +366,7 @@ struct SyncQueueFlushTests {
             model.isPlaying = true
             await model.syncProgress(.seek)
         }
-        #expect(written == [20], "the precondition: one write went out: \(written)")
+        #expect(written == [byTheMark ? 19 : 20], "the precondition: one write went out: \(written)")
         #expect(storage.dict[id] == (newerMeanwhile ? newer : nil),
                 newerMeanwhile ? "the write took a decision it never saw" : "the stand the write supersedes still waits")
         model.isPlaying = false

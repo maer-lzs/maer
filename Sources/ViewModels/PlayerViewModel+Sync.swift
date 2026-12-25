@@ -266,8 +266,8 @@ extension PlayerViewModel {
             // device and jumps back after an offline stretch. Only meaningful
             // (and affordable) for real progress-sync sources.
             if plan.noteServerWrite {
-                if let ms = try? await provider.serverMoment(itemId: item.id) {
-                    lastKnownServerUpdate = max(lastKnownServerUpdate, ms)
+                if let held = try? await provider.serverProgress(itemId: item.id) {
+                    learnTheOwnMoment(held, wrote: written.position, finished: reportsFinishedNow, duration: length, of: item.id)
                 } else {
                     // The write landed, the read after it did not (a dead
                     // spot closing in). The known server moment stays old,
@@ -464,14 +464,29 @@ extension PlayerViewModel {
             // Adopt the server timestamp of OUR own flushed write without
             // adopting the position. Otherwise the next reconcile mistakes our
             // (older) flush state for a foreign device and jumps back.
-            if let ms = try? await provider.serverMoment(itemId: item.id) {
-                lastKnownServerUpdate = max(lastKnownServerUpdate, ms)
+            if let held = try? await provider.serverProgress(itemId: item.id) {
+                learnTheOwnMoment(held, wrote: lastLandedTime, finished: knewFinished, duration: knownDuration, of: item.id)
             } else {
                 // The same case as after a flushed write: the echo guard
                 // holds by position, the known moment stays old.
                 Logger.player.notice("SYNC queue-drained refresh failed item=\(item.id, privacy: .private(mask: .hash)) knownMs kept=\(WholeNumber.logged(self.lastKnownServerUpdate))")
             }
         }
+    }
+
+    /// The server's entry after a write of this device: its moment is known
+    /// from here on, but only while the entry still says what was written.
+    /// Another device can have written between the write and the question
+    /// after it; its moment taken for the own one would hide its entry from
+    /// every later answer. Without a place to compare the moment counts.
+    private func learnTheOwnMoment(_ held: MediaProgress, wrote place: Double?, finished: Bool, duration: Double, of itemId: String) {
+        guard let place, !SyncRules.isOwnEcho(held, wrote: place, finished: finished, duration: duration) else {
+            lastKnownServerUpdate = max(lastKnownServerUpdate, held.lastUpdate ?? 0)
+            // Close to the end the server set it by itself.
+            if held.isFinished == true { knewFinished = true }
+            return
+        }
+        Logger.player.notice("SYNC the server holds another entry than the one written item=\(itemId, privacy: .private(mask: .hash)): the next answer decides")
     }
 
     /// Takes the place the queue sent of this title for the last one the
@@ -646,12 +661,13 @@ extension PlayerViewModel {
         }
         let target = !isFinished
         // Marking as finished sets the progress explicitly to the book end;
-        // undoing keeps the current state and only flips the flag. Without a
+        // undoing leaves the player where it is and sends the server the
+        // place `MarkTakenBack` names. Without a
         // known length the place is the end the person means, and taking the
         // mark back makes it unknown again.
         let wasOpen = target && knownDuration <= 0
         let end = wasOpen ? max(duration, currentTime) : duration
-        let writeTime = target ? end : currentTime
+        let writeTime = target ? end : MarkTakenBack.place(from: currentTime, duration: knownDuration, held: lastLandedTime)
         let length = target ? end : (markNamedTheEnd ? 0 : knownDuration)
         // Invariant "heard = flies out": marking finished drops it from the
         // global Up-Next queue, whether the server write succeeds now or queues.
@@ -668,6 +684,9 @@ extension PlayerViewModel {
                 duration: length,
                 isFinished: target
             )
+            // The server stands where this write put it: an answer that
+            // names the place is the own echo, no other device's.
+            lastLandedTime = writeTime
             await queue.remove(itemId: item.id, ifStill: queuedBefore)
         } catch {
             // Don't lose the user's status decision: queue it, apply locally
@@ -1239,8 +1258,8 @@ extension PlayerViewModel {
                 await queue.flush(targetFor: { $0 == item.id ? target : nil })
                 if let place = noteWhatTheQueueSent() {
                     lastSyncedTime = place
-                    if let ms = try? await provider.serverMoment(itemId: item.id) {
-                        lastKnownServerUpdate = max(lastKnownServerUpdate, ms)
+                    if let held = try? await provider.serverProgress(itemId: item.id) {
+                        learnTheOwnMoment(held, wrote: place, finished: knewFinished, duration: knownDuration, of: item.id)
                     } else {
                         // The same case as after a write: the echo guard
                         // holds by position, the known moment stays old.
