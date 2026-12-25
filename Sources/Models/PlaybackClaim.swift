@@ -62,6 +62,7 @@ nonisolated struct PlaybackClaim: Equatable {
         if let title { out["title"] = title }
         if let playAt { out["play"] = playAt }
         if let deviceName { out["name"] = deviceName }
+        if let person { out["person"] = person }
         return out
     }
 
@@ -76,7 +77,8 @@ nonisolated struct PlaybackClaim: Equatable {
                              duration: (dict["dur"] as? NSNumber)?.doubleValue,
                              title: dict["title"] as? String,
                              playAt: (dict["play"] as? NSNumber)?.doubleValue,
-                             deviceName: dict["name"] as? String)
+                             deviceName: dict["name"] as? String,
+                             person: (dict["person"] as? NSNumber)?.doubleValue)
     }
 }
 
@@ -126,10 +128,13 @@ nonisolated enum PlaybackClaimRules {
     /// The age counts from `receivedMs`, the moment this device first saw
     /// the claim, when it knows it: the claim's `t` is the other device's
     /// clock, which may run behind or ahead. Without it, from `t` as before.
+    /// A claim that names a person hands its place to that person alone
+    /// (`ownPerson`), also while nobody can say who listens here.
     static func takeoverPosition(claim: PlaybackClaim?, itemId: String,
                                  ownDeviceId: String, nowMs: Double, receivedMs: Double? = nil,
                                  ownPerson: Double? = nil) -> Double? {
         guard let claim, claim.deviceId != ownDeviceId, claim.itemId == itemId,
+              claim.person == nil || claim.person == ownPerson,
               let position = claim.position,
               nowMs - (receivedMs ?? claim.t) < positionValidSeconds * 1000 else { return nil }
         return position

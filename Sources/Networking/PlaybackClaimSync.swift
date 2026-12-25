@@ -225,7 +225,7 @@ final class PlaybackClaimSync: ObservableObject {
         defer { signpost.end() }
         let claim = PlaybackClaim(deviceId: lasting, itemId: itemId, t: stampMs(itemId),
                                   position: position, duration: duration, title: title,
-                                  playAt: playAt, deviceName: deviceName())
+                                  playAt: playAt, deviceName: deviceName(), person: person)
         // The write is the witness of the takeover chain: the other
         // device's log names the same item, or the chain broke here. The
         // writer's instance tag pairs with the one the coordinator's seen
@@ -265,7 +265,7 @@ final class PlaybackClaimSync: ObservableObject {
         // catches up to it when it arrives after playback started there.
         let claim = PlaybackClaim(deviceId: lasting, itemId: itemId,
                                   t: stampMs(itemId), released: true,
-                                  position: position, duration: duration)
+                                  position: position, duration: duration, person: person)
         current = claim
         refreshHint()
         carrier.write(claim)
@@ -309,8 +309,14 @@ final class PlaybackClaimSync: ObservableObject {
         if verdictHeld { saysHeld(false) }
         verdictHeld = false
         note(seen: claims, at: now())
-        let foreign = PlaybackClaimRules.dominantForeign(
-            claims: claims, ownDeviceId: own, nowMs: now())
+        // Another person at the same account hears for themselves: their
+        // claim stops nothing here, shows no title and hides no claim of the
+        // person's own other device.
+        let counted = claims.filter { !StandPerson.isAnothers($0.person) }
+        if counted.count < claims.count {
+            Logger.player.notice("CLAIM left out, of another person count=\(claims.count - counted.count)")
+        }
+        let foreign = PlaybackClaimRules.dominantForeign(claims: counted, ownDeviceId: own, nowMs: now())
         if let foreign, !PlaybackClaimRules.takesRelease(foreign, heldStandMs: ListeningStore.mark(foreign.itemId)?.updatedAtMs) {
             // An old release never moves this device back.
             Logger.player.notice("CLAIM release older than the held stand, not taken item=\(foreign.itemId, privacy: .private(mask: .hash))")

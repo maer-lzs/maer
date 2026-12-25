@@ -40,6 +40,15 @@ nonisolated enum StandPerson {
         return number(ofUser: AccountStamp.now(.audiobookshelf, in: defaults)?.user)
     }
 
+    /// Whether a claim that names `person` is somebody else's: the number is
+    /// not the one of the person signed in at Audiobookshelf, or the server
+    /// has not said yet who that is. A device without a sign-in there has no
+    /// second person: the claim counts as one that names nobody.
+    static func isAnothers(_ person: Double?, in defaults: UserDefaults = AppStorageKeys.store) -> Bool {
+        guard let person, let account = AccountStamp.now(.audiobookshelf, in: defaults) else { return false }
+        return number(ofUser: account.user) != person
+    }
+
     /// Whether this device takes a newer entry of the pot for `person`. One
     /// that names somebody is taken by that person alone. One that names
     /// nobody comes from a version before, and is taken once the server

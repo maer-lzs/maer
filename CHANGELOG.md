@@ -56,7 +56,11 @@ Mär Sync account and each has a user of their own on the same Audiobookshelf
 server, an episode could jump to the place of the other one. Now each device
 takes only what its own user heard. Places from a device with an older version
 say nothing about who heard them; they count once your Audiobookshelf server
-has answered and holds nothing later.
+has answered and holds nothing later. And when one of you starts an episode
+from Audiobookshelf, it no longer pauses an episode the other one is hearing,
+moves the place there or shows its title on the other device. This needs the new
+version on both devices. Music, radio and podcasts you follow by their feed
+still belong to the account: started on one device, they pause the other.
 
 **A mark you set holds.** If the clock of your device was behind that of
 another one, marking an episode or a book as played or unplayed could be undone

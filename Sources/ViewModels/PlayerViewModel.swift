@@ -2252,7 +2252,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             if let claimed = PlaybackClaimRules.takeoverPosition(
                     claim: claim, itemId: item.id,
                     ownDeviceId: SyncHistoryStore.deviceId, nowMs: nowMs,
-                    receivedMs: receivedMs),
+                    receivedMs: receivedMs, ownPerson: listenerNumber),
                (claim?.t ?? 0) >= heldMs,
                !endsTheStartOver(claimed, markedDuration: claim?.duration),
                abs(claimed - currentTime) > 2 {
