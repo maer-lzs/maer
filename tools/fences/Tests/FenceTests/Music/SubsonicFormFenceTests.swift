@@ -15,7 +15,7 @@ extension SourceFences {
         static let decisions: [OneDecision] = [
             // The key goes the way of the password at a switch of server.
             OneDecision("SubsonicProvider.apiKeyAfterAddress(", in: "Sources/Providers/SubsonicProvider.swift",
-                        askedIn: ["Sources/Views/SubsonicSourceView.swift": ["SubsonicProvider.apiKeyAfterAddress(address, user: newUser, typed: apiKey)"]]),
+                        askedIn: ["Sources/Views/SubsonicSourceView.swift": ["SubsonicProvider.apiKeyAfterAddress(address, user: newUser, typed: apiKey, isTyped: apiKeyTyped)"]]),
         ]
 
         @Test("the key's rules are asked where they belong and nowhere else", arguments: decisions.indices)
@@ -31,12 +31,16 @@ extension SourceFences {
             // The form keeps an address in one place, after its rules
             // (`storeAddress`); the seed of the interface tests is the other.
             "AppStorageKeys.subsonicServerURLValue =": ["Sources/Views/SubsonicSourceView.swift": 1, "Sources/UITestSeed.swift": 1],
-            "let stored = Self.storeAddress(serverURL: field, username: username, password: password, apiKey: apiKey)": ["Sources/Views/SubsonicSourceView.swift": 1],
+            "let stored = Self.storeAddress(serverURL: field, username: username, password: password.text, passwordTyped: password.isTyped, apiKey: apiKey.text, apiKeyTyped: apiKey.isTyped)": ["Sources/Views/SubsonicSourceView.swift": 1],
             // One line below the fields says what the key does here.
-            "if let note = Self.keyNote(address: serverURL, keyFilled: !apiKey.isEmpty) { Section { Text(Self.sentence(of: note))": ["Sources/Views/SubsonicSourceView.swift": 1],
+            "if let note = Self.keyNote(address: serverURL, keyFilled: !apiKey.text.isEmpty) { Section { Text(Self.sentence(of: note))": ["Sources/Views/SubsonicSourceView.swift": 1],
             // One secret field at a time: with two, the system lays its
             // password panel over the first instead of the keyboard.
-            "if signInChoice == .password { CredentialField.secret(\"Password\", text: $password, id: \"subsonic-password\") } else { CredentialField.secret(\"API key\", text: $apiKey, id: \"subsonic-api-key\", kind: .key) }": ["Sources/Views/SubsonicSourceView.swift": 1],
+            "if signInChoice == .password { CredentialField.secret(\"Password\", text: $password.typing, id: \"subsonic-password\") } else { CredentialField.secret(\"API key\", text: $apiKey.typing, id: \"subsonic-api-key\", kind: .key) }": ["Sources/Views/SubsonicSourceView.swift": 1],
+            // A page that empties a secret field says why, and hands on
+            // whether the person typed what stands in it.
+            "Text(SecretField.leftSentence)": ["Sources/Views/SubsonicSourceView.swift": 1, "Sources/Views/JellyfinSourceView.swift": 1, "Sources/Views/GPodderSettingsView.swift": 1],
+            "Self.keep(serverURL: serverURL, username: username, password: password.text, passwordTyped: password.isTyped)": ["Sources/Views/JellyfinSourceView.swift": 1, "Sources/Views/GPodderSettingsView.swift": 1],
             // Both moves run before anything else of a start outside a
             // test build, so before the first client reads what they move.
             "#endif SubsonicKeyMove.run() SubsonicApiKeyMove.run()": ["Sources/MaerApp.swift": 1],

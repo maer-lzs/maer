@@ -197,11 +197,11 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     /// Before a new address is stored: on a switch the stored password and
     /// token go with the stored server and are forgotten; the field's text is
     /// kept only when the person typed another one for the new server.
-    static func passwordAfterAddress(_ newURL: String, user newUser: String? = nil, typed: String) -> String {
+    static func passwordAfterAddress(_ newURL: String, user newUser: String? = nil, typed: String, isTyped: Bool = false) -> String {
         let storedUser = AppStorageKeys.jellyfinUsernameValue
         let after = ServerAddressSwitch.password(typed: typed, stored: AppStorageKeys.jellyfinStoredPassword,
                                                  from: AppStorageKeys.jellyfinServerURLValue, to: newURL,
-                                                 fromUser: storedUser, toUser: newUser ?? storedUser)
+                                                 fromUser: storedUser, toUser: newUser ?? storedUser, isTyped: isTyped)
         if after.forgetsStored {
             AppStorageKeys.setJellyfinPassword("")
             AppStorageKeys.setJellyfinToken("")

@@ -232,9 +232,7 @@ struct ForeignRedirectTests {
         #expect(KeychainStore.load(forKey: KeychainKey.jellyfinPassword) == "secret-7")
         #expect(ListeningStore.position(title) == 50)
 
-        // The password the field still shows is the one of the address before
-        // and goes with it; typed again, it is of the new one.
-        for _ in 0..<2 { JellyfinSourceView.keep(serverURL: new, username: "anna", password: "secret-7") }
+        JellyfinSourceView.keep(serverURL: new, username: "anna", password: "secret-7", passwordTyped: true)
         _ = try await #require(JellyfinProvider.storedClient()).authenticate()
         await eventually("the place goes on at the new address") { ListeningStore.position(title) == 50 }
         #expect(RedirectFindings.shared.movedSentences(of: [new]).isEmpty)
@@ -271,10 +269,8 @@ struct ForeignRedirectTests {
             draft.open(typed: old, saved: old)
             draft.addressTyped(new)
             draft.trying(at: new) {
-                for _ in 0..<2 {
-                    let kept = SubsonicSourceView.storeAddress(serverURL: new, username: "anna", password: "secret-7").password
-                    if !kept.isEmpty { AppStorageKeys.setSubsonicPassword(kept) }
-                }
+                let kept = SubsonicSourceView.storeAddress(serverURL: new, username: "anna", password: "secret-7", passwordTyped: true).password
+                if !kept.isEmpty { AppStorageKeys.setSubsonicPassword(kept) }
                 ServerHeaders.finishAttempt(signedIn: true)
             }
             try await #require(SubsonicProvider.storedClient()).ping()

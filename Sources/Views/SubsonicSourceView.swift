@@ -373,8 +373,8 @@ struct SubsonicSourceView: View {
     /// keeps the access of the account before, so nothing was stored. Its
     /// own step so a witness walks the form's one way without the view's
     /// state.
-    static func storeAddress(serverURL: String, username: String, password: String,
-                             apiKey: String = "") -> (password: String, apiKey: String, dropped: Bool, refused: Bool) {
+    static func storeAddress(serverURL: String, username: String, password: String, passwordTyped: Bool = false,
+                             apiKey: String = "", apiKeyTyped: Bool = false) -> (password: String, apiKey: String, dropped: Bool, refused: Bool) {
         // A transiently EMPTY field must never erase the stored value. An
         // unconditional save on disappear would clear the server URL, and
         // the Music tab reacts to that live and drops on the spot.
@@ -392,9 +392,9 @@ struct SubsonicSourceView: View {
         let address = trimmedURL.isEmpty ? AppStorageKeys.subsonicServerURLValue : trimmedURL
         let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.subsonicServerURLValue, to: SourcePageWrite.typed(serverURL))
         // The key goes the way of the password, by the same rule.
-        let apiKey = SubsonicProvider.apiKeyAfterAddress(address, user: newUser, typed: apiKey)
+        let apiKey = SubsonicProvider.apiKeyAfterAddress(address, user: newUser, typed: apiKey, isTyped: apiKeyTyped)
         var password = password
-        password = SubsonicProvider.passwordAfterAddress(address, user: newUser, typed: password)
+        password = SubsonicProvider.passwordAfterAddress(address, user: newUser, typed: password, isTyped: passwordTyped)
         guard !Self.secret.outlives(from: AppStorageKeys.subsonicServerURLValue, fromUser: AppStorageKeys.subsonicUsernameValue,
                                     to: address, toUser: newUser) else {
             Logger.music.error("SUBSONIC account not stored: the keychain keeps the access of the one before")

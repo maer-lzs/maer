@@ -584,10 +584,10 @@ final class GPodderSync {
     /// the `Basic` header in clear text. The rounds' state stays, it is the
     /// same server; every round builds from the stored config and finds no
     /// password until the person types one.
-    static func forgetAccessOnSwitch(to newURL: String, user newUser: String, typed: String) -> String {
+    static func forgetAccessOnSwitch(to newURL: String, user newUser: String, typed: String, isTyped: Bool = false) -> String {
         let after = ServerAddressSwitch.password(typed: typed, stored: AppStorageKeys.gpodderStoredPassword,
                                                  from: AppStorageKeys.gpodderServerURLValue, to: newURL,
-                                                 fromUser: AppStorageKeys.gpodderUsernameValue, toUser: newUser)
+                                                 fromUser: AppStorageKeys.gpodderUsernameValue, toUser: newUser, isTyped: isTyped)
         guard after.forgetsStored else { return after.field }
         // A keychain that keeps the password keeps the account: the page
         // stores no other address beside it (`FormSecret.outlives`).

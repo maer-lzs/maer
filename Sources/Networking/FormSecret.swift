@@ -40,3 +40,21 @@ nonisolated struct FormSecret: Sendable {
                                      stored: { AppStorageKeys.jellyfinStoredPassword })
     static let gpodder = FormSecret(keys: [KeychainKey.gpodderPassword], stored: { AppStorageKeys.gpodderStoredPassword })
 }
+
+/// A secret field of a form.
+nonisolated struct SecretField {
+    private(set) var text: String
+    private(set) var isTyped = false
+    private(set) var wasLeft = false
+
+    init(_ stored: String) { text = stored }
+
+    var typing: String {
+        get { text }
+        set { text = newValue }
+    }
+
+    mutating func fill(_ stored: String) { text = stored }
+
+    mutating func settle(_ kept: String, stored: String, saysWhy: Bool) { text = kept }
+}

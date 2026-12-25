@@ -164,7 +164,7 @@ nonisolated enum ServerAddressSwitch {
     /// only a password the person types again for the plain address goes.
     static func password(typed: String, stored: Secret?,
                          from storedAddress: String, to new: String,
-                         fromUser: String = "", toUser: String = "") -> (field: String, forgetsStored: Bool) {
+                         fromUser: String = "", toUser: String = "", isTyped: Bool = false) -> (field: String, forgetsStored: Bool) {
         guard isAccountSwitch(fromAddress: storedAddress, fromUser: fromUser, toAddress: new, toUser: toUser)
                 || dropsEncryption(from: storedAddress, to: new)
         else { return (typed, false) }

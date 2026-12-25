@@ -342,7 +342,8 @@ struct GPodderSettingsView: View {
     /// The one way an account is stored from the fields, as on the Jellyfin
     /// page. Answers the password that stays, whether the keychain refused
     /// it, and whether the encryption was dropped.
-    static func keep(serverURL: String, username: String, password: String) -> (password: String, refused: Bool, dropped: Bool) {
+    static func keep(serverURL: String, username: String, password: String,
+                     passwordTyped: Bool = false) -> (password: String, refused: Bool, dropped: Bool) {
         var password = password
         var refused = false
         // As on the music source page: a transiently EMPTY
@@ -359,7 +360,7 @@ struct GPodderSettingsView: View {
         let address = trimmedURL.isEmpty ? AppStorageKeys.gpodderServerURLValue : trimmedURL
         let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.gpodderServerURLValue, to: SourcePageWrite.typed(serverURL))
         let storedUser = AppStorageKeys.gpodderUsernameValue
-        password = GPodderSync.forgetAccessOnSwitch(to: address, user: newUser, typed: password)
+        password = GPodderSync.forgetAccessOnSwitch(to: address, user: newUser, typed: password, isTyped: passwordTyped)
         guard !Self.secret.outlives(from: AppStorageKeys.gpodderServerURLValue, fromUser: storedUser, to: address, toUser: newUser) else {
             return (password, true, false)
         }

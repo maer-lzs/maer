@@ -180,11 +180,11 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// with that server and is forgotten. The form fills the field with it,
     /// so the field's text is kept only when the person typed another one
     /// for the new server.
-    static func passwordAfterAddress(_ newURL: String, user newUser: String? = nil, typed: String) -> String {
+    static func passwordAfterAddress(_ newURL: String, user newUser: String? = nil, typed: String, isTyped: Bool = false) -> String {
         let storedUser = AppStorageKeys.subsonicUsernameValue
         let after = ServerAddressSwitch.password(typed: typed, stored: AppStorageKeys.subsonicStoredPassword,
                                                  from: AppStorageKeys.subsonicServerURLValue, to: newURL,
-                                                 fromUser: storedUser, toUser: newUser ?? storedUser)
+                                                 fromUser: storedUser, toUser: newUser ?? storedUser, isTyped: isTyped)
         if after.forgetsStored {
             AppStorageKeys.setSubsonicPassword("")
             Logger.music.notice("SUBSONIC address switch: the password of the stored server is forgotten")
@@ -195,11 +195,11 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// The person's own API key goes the way of the password: on a switch
     /// of server or user it is forgotten with the stored server, by the
     /// same rule.
-    static func apiKeyAfterAddress(_ newURL: String, user newUser: String? = nil, typed: String) -> String {
+    static func apiKeyAfterAddress(_ newURL: String, user newUser: String? = nil, typed: String, isTyped: Bool = false) -> String {
         let storedUser = AppStorageKeys.subsonicUsernameValue
         let after = ServerAddressSwitch.password(typed: typed, stored: AppStorageKeys.subsonicStoredApiKey,
                                                  from: AppStorageKeys.subsonicServerURLValue, to: newURL,
-                                                 fromUser: storedUser, toUser: newUser ?? storedUser)
+                                                 fromUser: storedUser, toUser: newUser ?? storedUser, isTyped: isTyped)
         if after.forgetsStored {
             AppStorageKeys.setSubsonicApiKey("")
             Logger.music.notice("SUBSONIC address switch: the API key of the stored server is forgotten")

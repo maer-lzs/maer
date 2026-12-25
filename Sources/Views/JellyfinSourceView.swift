@@ -250,7 +250,7 @@ struct JellyfinSourceView: View {
     /// source is done via the toggle, not by emptying a field. Answers the
     /// password that stays.
     @discardableResult
-    static func keep(serverURL: String, username: String, password: String) -> String {
+    static func keep(serverURL: String, username: String, password: String, passwordTyped: Bool = false) -> String {
         let trimmedURL = SourcePageWrite.typed(serverURL)
         // Another user is another account: its access and what the
         // stored account wrote go the way of another address.
@@ -261,7 +261,7 @@ struct JellyfinSourceView: View {
         // stored account was handed out, and its password, go to no other.
         let address = trimmedURL.isEmpty ? AppStorageKeys.jellyfinServerURLValue : trimmedURL
         var password = password
-        password = JellyfinProvider.passwordAfterAddress(address, user: newUser, typed: password)
+        password = JellyfinProvider.passwordAfterAddress(address, user: newUser, typed: password, isTyped: passwordTyped)
         guard !Self.secret.outlives(from: AppStorageKeys.jellyfinServerURLValue, fromUser: AppStorageKeys.jellyfinUsernameValue,
                                     to: address, toUser: newUser) else {
             Logger.music.error("JELLYFIN account not stored: the keychain keeps the access of the one before")
