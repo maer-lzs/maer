@@ -784,6 +784,32 @@ struct RestoreAsksFirstTests {
         }
     }
 
+    @Test("a start at the server's stand with nothing kept here: an older place that comes back later does not move the player, a later one does",
+          .needsAudio, arguments: [true, false])
+    func aPlaceThatComesBackLater(episode: Bool) async throws {
+        try await Self.with(position: 45, minutesAgo: 4, backup: nil, episode: episode) { server, model in
+            await model.load(item: try await server.fetchItemDetail(itemId: server.id))
+            try #require(model.currentTime == 45 && ListeningStore.mark(server.id) == nil, "the precondition: only the server named a place")
+            // As the places of a person who is back do (`HeldStands.settle`).
+            ListeningStore.record(server.id, position: 25, duration: 60, atMs: Self.ago(5))
+            #expect(model.storedStandTarget() == nil, "the older place moves the player back at play")
+            model.followStoredStand()
+            await Task.yield()
+            #expect(model.currentTime == 45, "the older place moves the silent player back to \(model.currentTime)")
+            ListeningStore.record(server.id, position: 55, duration: 60, atMs: Self.ago(1))
+            #expect(model.storedStandTarget() == 55, "a later place of another device is not taken")
+        }
+    }
+
+    @Test("a start with no word of anybody takes the place that comes later", .needsAudio)
+    func nobodyNamedAPlace() async throws {
+        try await Self.with(position: 0, minutesAgo: 0, backup: nil) { server, model in
+            await model.load(item: LibraryItemDetail(id: server.id, media: server.kept.media, userMediaProgress: nil))
+            ListeningStore.record(server.id, position: 25, duration: 60, atMs: Self.ago(5))
+            #expect(model.storedStandTarget() == 25)
+        }
+    }
+
     @Test("a title another device finished after a jump over a kept stand is finished: the jump does not take that back", .needsAudio)
     func aLaterEndWinsOverAJump() async throws {
         try await Self.with(position: 60, minutesAgo: -1, backup: 25) { server, model in
