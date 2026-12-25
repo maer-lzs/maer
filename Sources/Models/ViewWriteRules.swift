@@ -82,12 +82,48 @@ nonisolated enum SourceDraft {
     static func key(service: String) -> String { "sourceDraft.\(service)" }
 
     static func save(_ draft: Draft, service: String, defaults: UserDefaults = AppStorageKeys.store) {
-        defaults.set([draft.address, draft.user], forKey: key(service: service))
+        defaults.set([withoutAccess(draft.address), draft.user], forKey: key(service: service))
     }
 
+    /// The address without the user and password that may stand before its
+    /// host, with a scheme or without one: a draft lies in the settings,
+    /// where no access may.
+    private static func withoutAccess(_ address: String) -> String {
+        // Only letters before it make it a scheme; further back it belongs to a path.
+        let scheme = address.range(of: "://").flatMap { address[..<$0.lowerBound].allSatisfy(\.isLetter) ? $0.upperBound : nil }
+        let start = scheme ?? address.startIndex
+        let end = address[start...].firstIndex { "/?#".contains($0) } ?? address.endIndex
+        var at = address[start..<end].lastIndex(of: "@")
+        let host = address[(at.map(address.index(after:)) ?? start)..<end]
+        if endsInsideAPassword(host), let later = endOfPassword(in: address, from: end) { at = later }
+        guard let at else { return address }
+        return String(address[..<start] + address[address.index(after: at)...])
+    }
+
+    /// Whether what looks like host and port is a user and the begin of a
+    /// password with a slash, a question mark or a hash in it: a port is
+    /// digits only.
+    private static func endsInsideAPassword(_ host: Substring) -> Bool {
+        let name = host.hasPrefix("[") ? host.drop { $0 != "]" } : host
+        guard let colon = name.firstIndex(of: ":") else { return false }
+        let port = name[name.index(after: colon)...]
+        return port.isEmpty || !port.allSatisfy { ("0"..."9").contains($0) }
+    }
+
+    /// The first `@` after a slash, question mark or hash that can end a
+    /// password: one right behind a slash begins a part of a path. An
+    /// address half typed keeps its host this way.
+    private static func endOfPassword(in address: String, from end: String.Index) -> String.Index? {
+        address[end...].indices.first { $0 > end && address[$0] == "@" && address[address.index(before: $0)] != "/" }
+    }
+
+    /// The draft without an access: one that an older build stored with it is
+    /// cleaned where it lies.
     static func load(service: String, defaults: UserDefaults = AppStorageKeys.store) -> Draft? {
         guard let pair = AppStorageKeys.stringArray(key(service: service), defaults: defaults), pair.count == 2 else { return nil }
-        return Draft(address: pair[0], user: pair[1])
+        let draft = Draft(address: withoutAccess(pair[0]), user: pair[1])
+        if draft.address != pair[0] { save(draft, service: service, defaults: defaults) }
+        return draft
     }
 
     /// Gone once the address is stored, or once the fields say the stored

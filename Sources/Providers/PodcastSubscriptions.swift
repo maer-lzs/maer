@@ -324,7 +324,8 @@ final class PodcastSubscriptions: ObservableObject {
 
     /// The person's Yes: the free feed is followed past the twin skip, what
     /// was heard and downloaded goes over, the paid feed leaves the account,
-    /// and its address stays on this device for a way back.
+    /// and its address leaves the device with it: it may carry a login or a
+    /// token.
     func switchToFreeTwin(showId: String, notesCloud: Bool = true) async -> Bool {
         guard takesActs() else { return false }
         let turn = stockTurn
@@ -342,11 +343,6 @@ final class PodcastSubscriptions: ObservableObject {
             return false
         }
         let carried = carryOver(from: paid, to: free)
-        var paidTwins = defaults.dictionary(forKey: AppStorageKeys.podcastPaidTwin) as? [String: String] ?? [:]
-        paidTwins[free.id] = paid.feedURL
-        CorruptStore.setAsideUnlessTable(of: String.self, defaultsKey: AppStorageKeys.podcastPaidTwin,
-                                         defaults: defaults, label: "PODCAST paid twin")
-        defaults.set(paidTwins, forKey: AppStorageKeys.podcastPaidTwin)
         unsubscribe(id: paid.id, notesCloud: notesCloud)
         reloadProgress()
         Logger.rss.notice("SUBSCRIBE free twin for refused show: \(showId, privacy: .private(mask: .hash)) ok=true matched=\(carried.matched) moved=\(carried.moved) adopted=\(carried.adopted)")
@@ -463,6 +459,11 @@ final class PodcastSubscriptions: ObservableObject {
         self.upNext = upNext
         feedsNotFollowed = FeedAdoptionPending.pending(defaults: defaults)
         refusedFeedKeys = FeedRefusal.lasting(defaults: defaults)
+        // Addresses of paid feeds that left, some with their token: nothing
+        // reads them, and no login lies in the settings.
+        for key in [AppStorageKeys.podcastPaidTwin, CorruptStore.asideKey(AppStorageKeys.podcastPaidTwin)] {
+            defaults.removeObject(forKey: key)
+        }
         // The subscription family of the choice sync reads the list through
         // the store and hands adopted statements back to it.
         if isTheApp {

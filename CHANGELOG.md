@@ -147,6 +147,12 @@ stay. The same name at another port, and the way from http to https, go on as
 before. A sign-in page in front of your server, such as Authelia or Cloudflare
 Access, is not taken for a new address.
 
+**No password stays where it does not belong.** A server address you typed
+but did not sign in with is kept without the password in it. The address of a
+paid podcast you exchanged for its free feed is deleted from the settings.
+And a message about new episodes names a podcast without a title by its
+server instead of its whole address, which can hold a key.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

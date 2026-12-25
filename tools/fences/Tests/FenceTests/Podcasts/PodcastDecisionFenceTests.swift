@@ -278,7 +278,7 @@ extension SourceFences {
                 askedIn: ["Sources/AppShortcuts.swift": [
                     "OutwardShowTitle.of(title: $0.title, feedURL: $0.feedURL)",
                     "OutwardShowTitle.of(title: show.title, feedURL: show.feedURL)",
-                ]]),
+                ], "Sources/Networking/PodcastRefreshService.swift": ["OutwardShowTitle.of(title: show.title, feedURL: show.feedURL)"]]),
             "the id of an episode outside the app": OneDecision(
                 "OutwardEpisodeId.of(", in: "Sources/Models/OutwardPodcast.swift",
                 askedIn: ["Sources/AppShortcuts.swift": ["OutwardEpisodeId.of(itemId)"]],

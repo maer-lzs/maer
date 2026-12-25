@@ -748,8 +748,9 @@ nonisolated enum AppStorageKeys {
     nonisolated static let podcastFreeTwinSearched = "podcastFreeTwinSearched"
     /// Shows whose switch offer the person answered with No, on this device.
     nonisolated static let podcastFreeTwinDeclined = "podcastFreeTwinDeclined"
-    /// The paid address a show left for its free twin: free show id ⇒ paid
-    /// address. Device-class: the address carries the access token.
+    /// Where an earlier build kept the paid address a show left for its free
+    /// twin. Never written; removed at the start, since the address can carry
+    /// the access token.
     nonisolated static let podcastPaidTwin = "podcastPaidTwin"
 
     // MARK: - Free catalogs on and off

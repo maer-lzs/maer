@@ -154,7 +154,9 @@ enum PodcastRefreshService {
                 let news = Self.newEpisodes(in: show.episodes, seen: seen).sorted { $0.pubDate > $1.pubDate }
                 if !news.isEmpty {
                     perShow.append(NewEpisodeDigest.Show(
-                        title: show.title, feedURL: show.feedURL,
+                        // On the lock screen a show named by its address
+                        // is named by its host.
+                        title: OutwardShowTitle.of(title: show.title, feedURL: show.feedURL), feedURL: show.feedURL,
                         newCount: news.count,
                         newestEpisodeTitle: news.first?.title ?? ""))
                 }
