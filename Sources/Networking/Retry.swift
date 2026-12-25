@@ -148,7 +148,8 @@ nonisolated enum RequestRetryPolicy {
                     pauseMs = ms
                     continue
                 }
-                throw urlError
+                guard !repeatable, redirects.sentNothing else { throw urlError }
+                throw URLError(urlError.code, userInfo: urlError.userInfo.merging([Self.sentNothing: true]) { $1 })
             }
             let http = answered.1
             if let status = http?.statusCode, !(200...299).contains(status),
@@ -183,11 +184,19 @@ nonisolated enum RequestRetryPolicy {
         }
     }
 
+    /// The mark `fetch` sets on the error of a write that goes out once and
+    /// of which not a byte left.
+    private static let sentNothing = "MaerSentNothing"
+
     /// Whether a request that failed surely never reached its server: no
-    /// connection stood. A timeout or a lost connection says nothing.
+    /// connection stood. A timeout alone says nothing, so `fetch` marks the
+    /// one that ran out before the request began: a server at home, asked
+    /// from elsewhere, does not refuse.
     static func neverLeft(_ error: any Error) -> Bool {
         if error is ServerHeaders.Unreadable { return true }
-        guard let code = (error as? URLError)?.code else { return false }
+        guard let failure = error as? URLError else { return false }
+        if failure.userInfo[sentNothing] != nil { return true }
+        let code = failure.code
         return [.notConnectedToInternet, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .dataNotAllowed,
                 .internationalRoamingOff, .callIsActive, .appTransportSecurityRequiresSecureConnection,
                 .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
@@ -227,6 +236,8 @@ nonisolated enum RequestRetryPolicy {
 nonisolated final class RedirectGuard: NSObject, URLSessionTaskDelegate, Sendable {
     private let allows: @Sendable (URL) -> Bool
     private let refusals = Mutex(0)
+    /// Whether a byte of the last attempt left; nil until its metrics came.
+    private let began = Mutex<Bool?>(nil)
     private let serverHeaders: [ServerHeaderRule.Entry]?
 
     /// `carriesServerHeaders: false` reads no table: a redirect then sets
@@ -273,6 +284,13 @@ nonisolated final class RedirectGuard: NSObject, URLSessionTaskDelegate, Sendabl
     }
 
     var refused: Bool { refusals.withLock { $0 > 0 } }
+
+    /// The last attempt ended before its request began, redirects included.
+    var sentNothing: Bool { began.withLock { $0 == false } }
+
+    func urlSession(_ session: URLSession, task: URLSessionTask, didFinishCollecting metrics: URLSessionTaskMetrics) {
+        began.withLock { $0 = metrics.transactionMetrics.contains { $0.requestStartDate != nil } }
+    }
 
     // The completion-handler form on purpose: the async form of this
     // delegate method crashes the compiler (Swift 6.4) while it builds the
