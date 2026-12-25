@@ -283,7 +283,15 @@ final class PlaybackClaimSync: ObservableObject {
     func allClaims() -> [PlaybackClaim] {
         let nowMs = now()
         var claims: [PlaybackClaim] = []
-        for claim in carrier.claims() {
+        let held = carrier.claims()
+        // The title under the id of this device before anything is compared;
+        // one it does not know keeps the name.
+        let names = episodes.names(in: held.map(\.itemId), device: [lastOwnClaim?.itemId].compactMap { $0 }, family: "claim") { [weak self] in
+            self?.poll()
+        }
+        for stated in held {
+            var claim = stated
+            claim.itemId = names.own(stated.itemId)
             // Without the lasting id the own claim from before would look
             // foreign: nothing is removed then.
             if let own = deviceId(), claim.deviceId != own, nowMs - claim.t > Self.orphanSeconds * 1000 {

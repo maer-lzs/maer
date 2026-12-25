@@ -388,9 +388,10 @@ final class ListeningStatsStore: ObservableObject {
         let ownerNow = identity()
         let previous = ownPotSeen.flatMap { $0.carrier == carrierNow && $0.owner == ownerNow ? $0.pot : nil }
         defer { ownPotSeen = (observed, carrierNow, ownerNow) }
-        var own = ownerPot
+        var own = names.seconds(ownerPot)
         own.secondsPerItem.merge(secondsBeforeMove, uniquingKeysWith: max)
-        guard ListeningStatsSync.anotherDeviceWrites(observed: observed, previous: previous, own: own) else { return }
+        guard ListeningStatsSync.anotherDeviceWrites(observed: names.seconds(observed), previous: previous.map { names.seconds($0) },
+                                                     own: own) else { return }
         Logger.library.notice("STATS another device writes under this device's id, it is left")
         _ = deviceIds.leave()
     }
@@ -619,10 +620,10 @@ final class ListeningStatsStore: ObservableObject {
         // Taken back under the lasting id only: under an id for this
         // process the carrier holds nothing of this device.
         guard let lasting = lastingDeviceId() else { return }
-        // Under the titles of now, or a pot from before the Navidrome move
-        // would count its titles beside the moved ones.
-        let ownPot = carrier.pots()[lasting].map {
-            ListeningStatsData(secondsPerDay: $0.secondsPerDay, secondsPerItem: NavidromeRekey.summed($0.secondsPerItem, titleNow))
+        // Under the ids and titles of now, or a pot from before the Navidrome
+        // move or with outward names would count its titles beside the own.
+        let ownPot = readPots()[lasting].map {
+            ListeningStatsData(secondsPerDay: $0.secondsPerDay, secondsPerItem: NavidromeRekey.summed(names.seconds($0).secondsPerItem, titleNow))
         }
         // The published pot is the account's (`ownerPot`); the rows are the
         // device's. Without the ledger the two cannot be told apart.
@@ -879,13 +880,29 @@ final class ListeningStatsStore: ObservableObject {
     /// The episodes an outward name of a pot is matched against; a witness
     /// hands in its own.
     var episodes = KnownEpisodes.app
+    /// The outward names of the pots as they were read last.
+    private var names = EpisodeNames(document: [String](), known: { [] })
+
+    /// The carrier's pots as they stand there, and the names in them. Every
+    /// reader translates (`EpisodeNames.seconds`) before it compares or
+    /// adds: the own pot under other names would read as another device's.
+    private func readPots() -> [String: ListeningStatsData] {
+        let pots = carrier.pots()
+        let stated = Array(pots.values) + [ownPotSeen?.pot].compactMap { $0 }
+        names = episodes.names(in: stated.flatMap { Array($0.secondsPerItem.keys) },
+                               device: Array(ownData.secondsPerItem.keys), family: Self.shelfFamily) { [weak self] in
+            self?.cloudChanged()
+        }
+        return pots
+    }
 
     /// Re-read the other devices and recompose the totals.
     func cloudChanged() {
         if firstStandMayEnd() { endFirstStandHold(by: carrier.hasDeliveredFirst ? "delivered" : "limit") }
         takeLatePot()
-        foreign = carrier.pots()
-        noteOwnPot(foreign)
+        let pots = readPots()
+        foreign = pots.mapValues { names.seconds($0) }
+        noteOwnPot(pots)
         recompose()
     }
 
@@ -971,7 +988,7 @@ final class ListeningStatsStore: ObservableObject {
         let signpost = PerfSignpost.statsMerge()
         defer { signpost.end() }
         merges += 1
-        return ListeningStatsSync.merged(local: ownerPot, ownDeviceId: ownDeviceId, foreign: foreign)
+        return ListeningStatsSync.merged(local: names.seconds(ownerPot), ownDeviceId: ownDeviceId, foreign: foreign)
     }
 
     /// The day key is STORED data, so it must not depend on the device.

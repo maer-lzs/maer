@@ -11,6 +11,11 @@ nonisolated extension EpisodeNames {
     /// The sum stops at the largest number, as every sum over a pot that
     /// came from elsewhere. An unknown name stays a line of its own.
     func seconds(_ pot: ListeningStatsData) -> ListeningStatsData {
-        pot
+        guard knowsAny else { return pot }
+        var items: [String: Int] = [:]
+        for (id, seconds) in pot.secondsPerItem {
+            items[own(id)] = ListeningStatsSync.adding(items[own(id)] ?? 0, seconds)
+        }
+        return ListeningStatsData(secondsPerDay: pot.secondsPerDay, secondsPerItem: items)
     }
 }
