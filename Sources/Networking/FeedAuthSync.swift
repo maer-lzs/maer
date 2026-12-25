@@ -41,6 +41,14 @@ final class FeedAuthSync: ObservableObject {
     /// What the page shows, recomputed on every round; published, so the
     /// page observes the runner instead of mirroring one reading of it.
     @Published private(set) var block: FeedAuthStanding.Block = .none
+    /// Whether the choices hold sealed feed addresses and this device opens
+    /// none of them, told by their round.
+    @Published private(set) var sealedFeedsNeedPassword = false
+
+    func noteSealedFeeds(needPassword: Bool) {
+        // Only a change is published: a round of the choices runs often.
+        if sealedFeedsNeedPassword != needPassword { sealedFeedsNeedPassword = needPassword }
+    }
 
     /// Where the runner reads its keys and the credentials, and where it
     /// writes them back. The device's keychain in the app (`device`); a

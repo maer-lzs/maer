@@ -48,20 +48,35 @@ nonisolated enum FeedKeyStore {
         }
     }
 
+    /// What the keychain says about the key. A key that cannot be read now is
+    /// not a missing one: only the second is a reason to sign in again.
+    enum Answer: Equatable, Sendable {
+        case held(Data)
+        case missing
+        case unreadable
+    }
+
     /// The key of the sign-in that stands. When the item of the access
     /// carries a mark, the key counts only beside the same one: any other
     /// belongs to the sign-in before at the same service, and with it this
     /// device would seal the feeds of one account so that only the other
-    /// opens them. nil then, until the person signs in again. An access
-    /// without a mark is the old form, there the key counts.
-    static func held(for baseURL: URL) -> Data? {
-        guard let account = account(for: baseURL),
-              let stored = KeychainStore.load(forKey: account), !stored.isEmpty,
-              let feed = Data(base64Encoded: stored.reveal()) else { return nil }
+    /// opens them. It is missing then, until the person signs in again. An
+    /// access without a mark is the old form, there the key counts.
+    static func answer(for baseURL: URL) -> Answer {
+        guard let account = account(for: baseURL) else { return .missing }
+        let stored = KeychainStore.read(forKey: account)
+        guard let secret = stored.secret, !secret.isEmpty,
+              let feed = Data(base64Encoded: secret.reveal()) else { return .missing }
         let signedIn = MaerSyncStoredAccess.counting(AppStorageKeys.maerSyncAccessRead, beside: AppStorageKeys.maerSyncTokenRead)
         guard let item = signedIn, let mark = item.feedMark,
-              URL(string: item.url).flatMap(Self.account(for:)) == account else { return feed }
-        let beside = markAccount(for: baseURL).flatMap { KeychainStore.load(forKey: $0) }
-        return beside == Secret(mark) ? feed : nil
+              URL(string: item.url).flatMap(Self.account(for:)) == account else { return .held(feed) }
+        let beside = markAccount(for: baseURL).map { KeychainStore.read(forKey: $0) } ?? .missing
+        return beside.secret == Secret(mark) ? .held(feed) : .missing
+    }
+
+    /// The key alone; nil while it is missing or cannot be read.
+    static func held(for baseURL: URL) -> Data? {
+        if case .held(let feed) = answer(for: baseURL) { return feed }
+        return nil
     }
 }

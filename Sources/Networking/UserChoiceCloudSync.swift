@@ -40,7 +40,13 @@ final class UserChoiceCloudSync {
         carrier: ChoiceCarriers.make(),
         identity: { AccessFollowers.identity },
         serviceAddress: { MaerSyncCarriers.session.access?.baseURL.absoluteString },
-        shelf: MaerDatabase.restingShelf))
+        shelf: MaerDatabase.restingShelf,
+        feedKey: {
+            let session = MaerSyncCarriers.session
+            guard let access = session.access else { return session.accessUnknown ? .unreadable : .missing }
+            return FeedKeyStore.answer(for: access.baseURL)
+        },
+        sealedFeedsRead: { FeedAuthSync.shared.noteSealedFeeds(needPassword: $0) }))
 
     /// The blob's key belongs to the key-value carrier; kept here by name
     /// for the witnesses that read the fake store directly.
@@ -89,6 +95,12 @@ final class UserChoiceCloudSync {
     /// Whether statements that carry the music server's ids may travel
     /// (`SubsonicProvider.idFormSettled`).
     private let idFormSettled: () -> Bool
+    /// The feed key of the account signed in now, asked when the document
+    /// holds a sealed address (`SealedFeedAddress`).
+    private let feedKey: () -> FeedKeyStore.Answer
+    /// Hears after every round whether sealed addresses wait for the
+    /// password they were sealed with.
+    private let sealedFeedsRead: (Bool) -> Void
     private var didStart = false
     /// The keys with a login in them that this run took out of the document.
     /// A device on an earlier build puts its own back; each goes once per
@@ -137,6 +149,8 @@ final class UserChoiceCloudSync {
          shelf: RestingShelf? = nil,
          stamps: ChoiceStampRows? = nil,
          idFormSettled: @escaping () -> Bool = { SubsonicProvider.idFormSettled() },
+         feedKey: @escaping () -> FeedKeyStore.Answer = { .missing },
+         sealedFeedsRead: @escaping (Bool) -> Void = { _ in },
          alsoTravels: @escaping (String) -> Bool = { _ in false }) {
         self.defaults = defaults
         self.alsoTravels = alsoTravels
@@ -157,6 +171,8 @@ final class UserChoiceCloudSync {
             stampRows.set(ChoiceStampRows.legacyOwner, [:])
         }
         self.idFormSettled = idFormSettled
+        self.feedKey = feedKey
+        self.sealedFeedsRead = sealedFeedsRead
         // A carrier handed in wins. Else the store given (a test's dictionary
         // fake, or the door) becomes the key-value carrier, so every witness
         // that reads its fake directly keeps seeing the same blob.
@@ -473,7 +489,9 @@ final class UserChoiceCloudSync {
         let names = episodeNames(of: cloudKey, value, in: blob)
         let documentKey = names.written(choice: cloudKey)
         var said: [String: UserChoiceEntry] = [:]
-        for key in [cloudKey, documentKey] { said[key] = UserChoiceEntry.from(plist: blob[key]) }
+        // A sealed address is compared as what it opens to.
+        let sealed = SealedFeedAddress.document(blob.filter { $0.key == cloudKey }, key: feedKey).opened
+        for key in [cloudKey, documentKey] { said[key] = UserChoiceEntry.from(plist: sealed[key] ?? blob[key]) }
         let existing = names.choices(said) { $0 }[cloudKey]
         // An entry of an unknown kind is never "the same statement", also
         // not as a clear: the newer local statement replaces it.
@@ -760,11 +778,16 @@ final class UserChoiceCloudSync {
         var hiddenShowsTouched = joinHiddenShows(listedIn: blob)
         let localEntries = collectLocalEntries(stamps: stamps, domain: domain, notEncoded: &notEncoded)
             .filter { !names.isUnknown(choice: $0.key) }
+        // Sealed addresses are opened for the decisions alone; the document
+        // keeps every envelope as it came.
+        let sealed = SealedFeedAddress.document(blob, key: feedKey)
+        SealedFeedAddress.say(sealed)
+        sealedFeedsRead(sealed.needsPassword)
         // Counted as found, before the merge: whether a subscription is in
         // the document at all, whether this device follows it, and what the
         // merge decides for each one it does not follow.
         let count = UserChoiceMerge.subscriptionCount(local: localSubscriptions().map { Set($0.keys) },
-                                                      localEntries: localEntries, blob: blob)
+                                                      localEntries: localEntries, blob: sealed.over(blob))
         Logger.library.notice("CHOICE subscriptions local=\(count.local.map(String.init) ?? "unknown", privacy: .public) document=\(count.document) removed=\(count.removed) unheld=\(count.unheld.map(String.init) ?? "unknown", privacy: .public) adopt=\(count.adopt) push=\(count.push) stampOnly=\(count.stampOnly) none=\(count.none)")
 
         var blobChanged = false
@@ -805,7 +828,7 @@ final class UserChoiceCloudSync {
         // an old key stays in it untouched (see `NavidromeRekey.foldedChoices`).
         // An outward name is read as its episode, and one nobody knows here
         // is not seen (`EpisodeNames.choices`).
-        let cloud = names.choices(blob.compactMapValues(UserChoiceEntry.from(plist:)), form)
+        let cloud = names.choices(sealed.over(blob).compactMapValues(UserChoiceEntry.from(plist:)), form)
         let allKeys = Set(cloud.keys).union(localEntries.keys)
         // Only what travels is taken. A statement under a key of this
         // device or of the machine, or of a family this build does not know

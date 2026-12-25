@@ -11,7 +11,8 @@ import Foundation
 /// One rule for both, deliberately: the sentence the person reads and the
 /// permission to overwrite are the same question asked twice, and the way to
 /// lose a bought feed is to let them drift apart. Whoever changes the
-/// sentence changes the permission.
+/// sentence changes the permission. Sealed feed addresses that do not open
+/// bring the same sentence, and leave the permission as the block says.
 nonisolated enum FeedAuthStanding {
     /// What this device found at the far side.
     enum Block: Equatable {
@@ -41,7 +42,8 @@ nonisolated enum FeedAuthStanding {
 
     static func standing(syncAcrossDevices: Bool,
                          hasService: Bool,
-                         block: Block) -> Standing {
+                         block: Block,
+                         sealedFeedsNeedPassword: Bool = false) -> Standing {
         // The switch stands above everything, like everywhere else.
         guard syncAcrossDevices else { return .switchedOff }
         guard hasService else { return .noService }

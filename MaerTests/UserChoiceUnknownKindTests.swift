@@ -177,10 +177,12 @@ struct UserChoiceUnknownKindTests {
 
     // MARK: - The format
 
-    /// The service wire tags every kind of value; a new kind is a new tag
-    /// and an older build cannot read it, so it raises the format. The switch
+    /// The service wire tags every kind of value. A new kind is a new tag,
+    /// and it raises the format only if a version from 3.5 on does not hand
+    /// it back intact; an unknown tag is kept raw since then, so the sealed
+    /// address (`SealedFeedAddress.kind`) leaves the format at 1. The switch
     /// names every kind and has no default: a new kind does not build here
-    /// until it has its tag, and with it a new number of the format.
+    /// until it has its tag and an answer to that question.
     private static func tagOfFormatOne(_ value: UserChoiceValue) -> String {
         switch value {
         case .string: "s"
@@ -195,7 +197,7 @@ struct UserChoiceUnknownKindTests {
     @Test("format 1 has six kinds of value, each with its own tag, and reads each back as it was", arguments: [
         UserChoiceValue.string("title"), .bool(true), .int(3), .double(1.5), .stringList(["a", "b"]), .data(Data([1, 2])),
     ])
-    func aNewKindOfValueRaisesTheFormat(value: UserChoiceValue) throws {
+    func everyKindHasItsTag(value: UserChoiceValue) throws {
         #expect(MaerSyncChoiceWire.format == 1)
         let entry = UserChoiceEntry(value: value, t: 5000)
         let body = try MaerSyncChoiceWire.encode([key: entry.plist])
