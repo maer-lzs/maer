@@ -283,7 +283,7 @@ nonisolated enum UserChoiceCatalog {
         "absPendingPlayedWrites": .machine,
         "absPendingPlayedMoments": .machine,
         "gpodderEpisodeSince": .machine,
-        "gpodderLastEpisodePush": .machine,
+        "gpodderLastEpisodePush": .machine, "gpodderLastServerEpisodePush": .machine,
         "gpodderLastSyncedFeeds": .machine,
         // Keys a type holds under its own constant: the last gpodder report,
         // the owner of the stock on this device, the memo of resolved covers.

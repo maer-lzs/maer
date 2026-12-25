@@ -46,11 +46,13 @@ struct GPodderHistoryPointerTests {
     func signingOutForgetsThePointers() {
         AppStorageKeys.set(1_700_000_000, for: AppStorageKeys.gpodderEpisodeSince)
         AppStorageKeys.set(1_700_000_000.0, for: AppStorageKeys.gpodderLastEpisodePush)
+        AppStorageKeys.set(1_700_000_000.0, for: AppStorageKeys.gpodderLastServerEpisodePush)
         GPodderParking.save([play("https://cdn.example/e1.mp3", feed: "https://feed.example/show.xml")])
         #expect(GPodderParking.load().count == 1, "the precondition: one state is parked")
         GPodderSync().disconnect(shelf: nil)
         #expect(AppStorageKeys.int(AppStorageKeys.gpodderEpisodeSince) == nil, "the pull would ask from the old marker")
         #expect(AppStorageKeys.double(AppStorageKeys.gpodderLastEpisodePush) == nil, "stands before the old push marker would never go out")
+        #expect(AppStorageKeys.double(AppStorageKeys.gpodderLastServerEpisodePush) == nil, "nor would those heard through Audiobookshelf")
         #expect(GPodderParking.load().isEmpty)
     }
 }

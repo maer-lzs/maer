@@ -60,6 +60,17 @@ nonisolated enum GPodderPushRules {
         entryMs / 1000 > cursorSeconds
     }
 
+    /// The stand of an episode that belongs in the batch, and whether it was
+    /// heard through Audiobookshelf: the newer one of the feed's own and that
+    /// server's, when it is after the cursor of its kind (seconds).
+    static func due(feed: [Double]?, server: [Double]?, feedCursor: Double,
+                    serverCursor: Double) -> (stand: [Double], isTheServers: Bool)? {
+        let isTheServers = (ProgressMark.timestamp(server) ?? -1) > (ProgressMark.timestamp(feed) ?? -1)
+        guard let stand = isTheServers ? server : feed, let atMs = ProgressMark.timestamp(stand),
+              isAfterCursor(entryMs: atMs, cursorSeconds: isTheServers ? serverCursor : feedCursor) else { return nil }
+        return (stand, isTheServers)
+    }
+
     /// Where the cursor goes after a batch went out: to the moment the
     /// batch was GATHERED, never to the moment of writing the cursor. An
     /// entry written between the two is then still after the cursor and

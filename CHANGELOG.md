@@ -21,6 +21,12 @@ first one showed there and moved along with the sign-in. Now they stay with
 the server you entered them for. When you change the address of a server you
 are signed in to, they still move.
 
+**gpodder learns what you hear through Audiobookshelf without a network.** An
+episode of a podcast you follow by its feed as well as on Audiobookshelf went
+to your gpodder server only while you were online. Now the next sync brings
+the place you reached offline too, with the moment you heard it. The first
+sync after the update sends such places from earlier once.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

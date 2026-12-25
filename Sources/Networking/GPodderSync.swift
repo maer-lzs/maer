@@ -692,6 +692,7 @@ final class GPodderSync {
     /// device's own account changed start them again from zero.
     /// Parked actions that did not read and were set aside go too.
     static let historyPointerKeys = [AppStorageKeys.gpodderEpisodeSince, AppStorageKeys.gpodderLastEpisodePush,
+                                     AppStorageKeys.gpodderLastServerEpisodePush,
                                      AppStorageKeys.gpodderParkedActions,
                                      CorruptStore.asideKey(AppStorageKeys.gpodderParkedActions)]
 
@@ -980,6 +981,9 @@ final class GPodderSync {
     /// push can take its mark back instead of eating the next one's window.
     private var realtimeThrottle = GPodderPushRules.Throttle()
 
+    /// Knows which episode of a feed Audiobookshelf holds as well.
+    private var bridge: ABSPodcastProvider { ABSPodcastProvider.shared }
+
     /// Called by the player whenever a podcast episode writes progress
     /// (periodically + on pause/stop/seek). Pushes a single play action to the
     /// server. Best effort, does not block playback. `abspod:` episodes are
@@ -995,7 +999,7 @@ final class GPodderSync {
         if ItemNamespace.isRSS(itemId) {
             rssId = itemId
         } else if ItemNamespace.isABSPodcast(itemId) {
-            rssId = ABSPodcastProvider.shared.equivalentIds(itemId).first(where: ItemNamespace.isRSS)
+            rssId = bridge.equivalentIds(itemId).first(where: ItemNamespace.isRSS)
         } else {
             rssId = nil
         }
@@ -1012,10 +1016,11 @@ final class GPodderSync {
         guard realtimeThrottle.shouldPush(rssId, position: posInt, nowMs: nowMs) else { return }
         realtimeThrottle.noteAttempt(rssId, position: posInt, nowMs: nowMs)
         let round = AccountRound(.gpodder)
-        Task { await pushSingle(rssItemId: rssId, position: position, duration: duration, attemptedAtMs: nowMs, round: round) }
+        Task { await pushSingle(rssItemId: rssId, heardAs: itemId, position: position, duration: duration, attemptedAtMs: nowMs, round: round) }
     }
 
-    private func pushSingle(rssItemId: String, position: Double, duration: Double, attemptedAtMs: Double, round: AccountRound) async {
+    private func pushSingle(rssItemId: String, heardAs itemId: String, position: Double, duration: Double,
+                            attemptedAtMs: Double, round: AccountRound) async {
         guard round.holds else {
             Logger.library.notice("GPODDER action not sent: the account it was heard under was left")
             return
@@ -1039,8 +1044,10 @@ final class GPodderSync {
         // push-time stamp is how old knowledge travels dressed as new: any
         // re-push of an old position would outvote a younger finished mark on
         // every other device. During real playback the entry was written
-        // moments ago, so nothing changes there.
-        let entryTs = ListeningStore.backup(rssItemId).flatMap { $0.count >= 2 ? $0[1] : nil }
+        // moments ago, so nothing changes there. The entry is the one of the
+        // id that plays: beside an episode of Audiobookshelf the feed's own
+        // can be from long before.
+        let entryTs = ProgressMark.timestamp(ListeningStore.backup(itemId))
             ?? Date().timeIntervalSince1970 * 1000
         guard let wholePosition = WholeNumber.of(position) else {
             Logger.library.notice("GPODDER single push skipped: the position is no whole number")
@@ -1208,6 +1215,7 @@ final class GPodderSync {
 
         // --- Push: local → server (only changed since the last push) ---
         let lastPush = AppStorageKeys.double(AppStorageKeys.gpodderLastEpisodePush) ?? 0
+        let lastServerPush = AppStorageKeys.double(AppStorageKeys.gpodderLastServerEpisodePush) ?? 0
         // The moment the batch is GATHERED is where the cursor goes after
         // the push, not the moment of writing it: a position written while
         // the batch was on its way used to fall between the two and was
@@ -1222,23 +1230,27 @@ final class GPodderSync {
         // per show: the answer reads the keychain.
         let premiumOptIn = AppStorageKeys.gpodderSyncsPremiumFeedsEnabled
         let whyHome = GPodderVisibleSubscriptions.homeQuestion()
-        let candidates: [(feed: String, audioURL: String, guid: String, duration: Double)] =
+        let bridge = self.bridge
+        let candidates: [(feed: String, audioURL: String, guid: String, serverId: String?, duration: Double)] =
             subs.shows
                 .filter { show in
                     GPodderVisibleSubscriptions.mayCarryActions(feedURL: show.feedURL, premiumOptIn: premiumOptIn, reason: whyHome)
                 }
                 .flatMap { show in
-                    show.episodes.map { (feed: show.feedURL, audioURL: $0.audioURL, guid: $0.guid, duration: $0.duration) }
+                    show.episodes.map { (feed: show.feedURL, audioURL: $0.audioURL, guid: $0.guid,
+                                         serverId: bridge.bridgedABSId(forRSS: $0.guid), duration: $0.duration) }
                 }
         // detached because the match is CPU work off the MainActor
         let changed = await Task.detached(priority: .userInitiated) {
-            () -> [(feed: String, audioURL: String, pos: Double, tsMs: Double, duration: Double)] in
+            () -> [(feed: String, audioURL: String, pos: Double, tsMs: Double, duration: Double, isTheServers: Bool)] in
             return candidates.compactMap { c in
-                guard let arr = ListeningStore.backup(c.guid, in: settings()), arr.count >= 2,
-                      GPodderPushRules.isAfterCursor(entryMs: arr[1], cursorSeconds: lastPush),
+                guard let (arr, isTheServers) = GPodderPushRules.due(
+                          feed: ListeningStore.backup(c.guid, in: settings()),
+                          server: c.serverId.flatMap { ListeningStore.backup($0, in: settings()) },
+                          feedCursor: lastPush, serverCursor: lastServerPush),
                       !GPodderVisibleSubscriptions.holdsBack(c.audioURL, premiumOptIn: premiumOptIn) else { return nil }
                 return (c.feed, c.audioURL, arr[0], arr[1],
-                        GPodderPushRules.length(at: arr[0], own: ProgressMark.markedDuration(arr) ?? 0, feed: c.duration))
+                        GPodderPushRules.length(at: arr[0], own: ProgressMark.markedDuration(arr) ?? 0, feed: c.duration), isTheServers)
             }
         }.value
         var out: [[String: Any]] = []
@@ -1261,8 +1273,11 @@ final class GPodderSync {
             try round.check()
             _ = try await client.uploadEpisodeActions(out)
             try round.check()
-            AppStorageKeys.set(GPodderPushRules.cursorAfterPush(gatheredAtSeconds: gatheredAt),
-                               for: AppStorageKeys.gpodderLastEpisodePush)
+            let cursor = GPodderPushRules.cursorAfterPush(gatheredAtSeconds: gatheredAt)
+            AppStorageKeys.set(cursor, for: AppStorageKeys.gpodderLastEpisodePush)
+            if changed.contains(where: \.isTheServers) {
+                AppStorageKeys.set(cursor, for: AppStorageKeys.gpodderLastServerEpisodePush)
+            }
         }
         return (pulled, out.count)
     }
