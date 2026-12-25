@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**The token of your Pinchflat server stays with it.** When the server
+redirected to another host, Mär followed and handed the token in the address
+on. Now the request ends there. The page of the podcast sources says which
+name the server redirects to; your channels and the sign-in stay as they are.
+
 **Mär Sync says when something at the service cannot be read.** If your
 listening progress, your playlists or your favorites and settings are damaged
 at the service and this device has no copy of what was there, it sends nothing

@@ -65,7 +65,6 @@ extension SourceFences {
             "Sources/Views/LibraryView.swift": 1,
             "Sources/Views/LocalAddress.swift": 3,
             "Sources/Views/Music/MusicViewModel.swift": 2,
-            "Sources/Views/PodcastSourceView.swift": 1,
         ]
 
         @Test("a catch says what failed, hands it on, or carries its reason; the silent ones only get fewer")

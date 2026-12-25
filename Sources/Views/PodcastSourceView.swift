@@ -626,7 +626,8 @@ struct PodcastSourceView: View {
                 pinchflatStatus = String(localized: "The channel stays hidden: the server no longer lists it.")
             }
         } catch {
-            pinchflatStatus = String(localized: "The channel stays hidden: the server is not reachable right now.")
+            pinchflatStatus = (error as? any SaysForeignRedirect)?.foreignRedirect?.sentence
+                ?? String(localized: "The channel stays hidden: the server is not reachable right now.")
         }
         // The line first: under a held hand-over the act itself ends.
         PinchflatSync.staysHidden(feedURL: entry.feedURL, title: entry.title)
@@ -714,6 +715,8 @@ struct PodcastSourceView: View {
         case PinchflatClient.FetchError.badAnswer:
             return await AccessGuard.sentence(after: String(localized: "The server answered, but not with a channel list."),
                                               address: pinchflatURL)
+        case PinchflatClient.FetchError.redirected(let redirect):
+            return redirect.sentence
         default:
             // A mesh-only server being away is NORMAL, not an app defect.
             return String(localized: "Server not reachable right now. Try again in your home network.")

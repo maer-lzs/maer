@@ -157,13 +157,20 @@ enum PinchflatClient {
 
     // MARK: - OPML
 
-    enum FetchError: Error {
+    enum FetchError: Error, SaysForeignRedirect {
         /// 401. Token or login wrong. Its own case so the surface can say so.
         case unauthorized
         /// Anything transport-shaped. For a mesh-only server this is a NORMAL
         /// state (unterwegs), not an app defect. Surfaces word it that way.
         case unreachable
         case badAnswer
+        /// The server redirects to another host, which was not asked: the
+        /// token and the login stay with the server.
+        case redirected(ForeignRedirect)
+
+        nonisolated var foreignRedirect: ForeignRedirect? {
+            if case .redirected(let redirect) = self { redirect } else { nil }
+        }
     }
 
     /// The channel list. Verified shape: `<outline type="rss" text="…"
@@ -193,13 +200,18 @@ enum PinchflatClient {
             let raw = Data("\(login.user):\(login.password)".utf8).base64EncodedString()
             request.setValue("Basic \(raw)", forHTTPHeaderField: "Authorization")
         }
+        let redirects = RedirectGuard { SignInReach.mayCarry(own: base, target: $0) }
         let (data, response): (Data, HTTPURLResponse?)
         do {
-            (data, response) = try await HTTP.data(for: request, lane: .api)
+            (data, response) = try await HTTP.data(for: request, lane: .api, redirects: redirects)
         } catch {
             // Host only. Never the URL (it carries the token query).
             Logger.rss.notice("PINCHFLAT opml unreachable host=\(host, privacy: .public)")
             throw FetchError.unreachable
+        }
+        if let foreign = redirects.foreignRedirect(of: base) {
+            Logger.rss.notice("PINCHFLAT opml redirect to another host not followed host=\(host, privacy: .public)")
+            throw FetchError.redirected(foreign)
         }
         if let http = response, http.statusCode == 401 {
             Logger.rss.notice("PINCHFLAT opml 401 host=\(host, privacy: .public)")
