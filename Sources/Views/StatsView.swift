@@ -127,7 +127,7 @@ struct StatsView: View {
             } header: {
                 Text("Most Listened Stations")
             } footer: {
-                Text("Measured while playing, on all your devices.")
+                Text(ListeningByClass.stationsFooter(stationsTravel: stats.stationsTravel))
             }
         }
     }
@@ -176,8 +176,8 @@ struct StatsView: View {
                 VStack(spacing: 4) {
                     Capsule()
                         .fill(day.seconds > 0 ? AnyShapeStyle(AppTheme.accent) : AnyShapeStyle(.quaternary))
-                        .frame(height: max(4, CGFloat(day.seconds) / CGFloat(maxSeconds) * 90))
-                        .frame(maxHeight: 90, alignment: .bottom)
+                        .frame(height: Self.barHeight(day.seconds, of: maxSeconds, chart: chartHeight))
+                        .frame(maxHeight: Self.barHeight(maxSeconds, of: maxSeconds, chart: chartHeight), alignment: .bottom)
                     // The line's height, in the bar's width; the day lies
                     // over it in its own width, so the bars stay equal.
                     // Fixed 9pt ignored Dynamic Type entirely.
@@ -198,8 +198,10 @@ struct StatsView: View {
         }
     }
 
+    /// A bar's height: the longest takes three quarters of the chart, the
+    /// day labels the rest, at every text size.
     nonisolated static func barHeight(_ seconds: Int, of longest: Int, chart: CGFloat) -> CGFloat {
-        max(4, CGFloat(seconds) / CGFloat(longest) * 90)
+        max(4, CGFloat(seconds) / CGFloat(longest) * chart * 0.75)
     }
 
     /// The day under a bar: one line in its own width, however narrow the bar.

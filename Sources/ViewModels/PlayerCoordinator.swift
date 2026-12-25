@@ -2015,8 +2015,10 @@ final class PlayerCoordinator: ObservableObject {
     /// An open of one of its titles still on its way is withdrawn: after
     /// its next await it finds itself overtaken and builds nothing.
     /// `replaced`: another account holds the source now, so the title's stand
-    /// goes neither to the server nor into the queue.
-    func endPlayback(ownedBy owns: (String) -> Bool, replaced: Bool = false) {
+    /// goes neither to the server nor into the queue. `caller` names the end
+    /// in the log.
+    func endPlayback(ownedBy owns: (String) -> Bool, replaced: Bool = false,
+                     caller: String = "its server signed out") {
         if let opening = openGate.openingItemId, owns(opening) {
             openGate.withdraw()
             if replaced {
@@ -2031,7 +2033,7 @@ final class PlayerCoordinator: ObservableObject {
         }
         guard let id = activeItem?.id ?? viewModel?.item?.id, owns(id) else { return }
         if replaced { viewModel?.accountReplaced = true }
-        endSession(caller: "its server signed out")
+        endSession(caller: caller)
     }
 
     /// The end of a session with its mini bar: the player stops, and the

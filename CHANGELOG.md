@@ -95,6 +95,20 @@ to your gpodder server only while you were online. Now the next sync brings
 the place you reached offline too, with the moment you heard it. The first
 sync after the update sends such places from earlier once.
 
+**Downloads do what you tell them.** Cancel, pause and delete now hold at
+every moment, also between two files of a book. "Delete All Downloads" also
+ends running, paused and failed downloads. A book counts as downloaded only
+when every part of it is really there. Loading while you listen stays on
+Wi-Fi to the last byte, leaves downloads you started or paused yourself
+alone, and makes room when you choose less space.
+
+**Two music servers no longer mix.** After a change of the server, a song no
+longer plays the download of another server or shows its cover.
+
+**Local files reach the shelf.** An imported or deleted book shows on the
+shelf at once, files of the same name all arrive, and Mär tells you how many
+files it cannot play.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

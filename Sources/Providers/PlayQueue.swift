@@ -332,7 +332,11 @@ final class PlayQueue: ObservableObject {
         Self.reloadUpNextWidget()
         Task {
             let wrote = await WidgetCoverWriter.write(covered, into: .upNext) {
-                Set(PodcastQueueSnapshot.load()?.items.compactMap(\.cover) ?? [])
+                switch AppGroupFile.readFile(PodcastQueueSnapshot.self, at: PodcastQueueSnapshot.url, label: "up next") {
+                case .value(let stored): Set(stored.items.compactMap(\.cover))
+                case .absent: []
+                case .unreadable: nil
+                }
             }
             if wrote { Self.reloadUpNextWidget() }
         }

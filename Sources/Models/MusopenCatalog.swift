@@ -93,7 +93,7 @@ nonisolated enum MusopenCatalog {
 
     /// The artist field of a file page as text, its parts apart: an element
     /// the page hides goes (Commons writes "Unknown author" a second time in
-    /// a hidden span, and the two used to meet as "Unknown authorUnknown
+    /// a hidden span, and the two would meet as "Unknown authorUnknown
     /// author"), a link to a Commons user names the uploader, not an artist,
     /// and goes as well; line breaks and " / " part the names, "Unknown
     /// author" is no name. nil when nothing is left. `plain` makes text of

@@ -19,17 +19,41 @@ final class LocalProvider: AudioProvider {
     let library: LocalLibrary
     /// Where the stands of the titles are read.
     private let stands: UserDefaults
+    /// The player a removed title ends in.
+    private let player: () -> PlayerCoordinator
+    /// Tells the shelves that the titles changed.
+    private let titlesChanged: () -> Void
 
     init(library: LocalLibrary = .shared, stands: UserDefaults = .standard,
          player: @escaping () -> PlayerCoordinator = { AppSession.shared.playerCoordinator },
-         titlesChanged: @escaping () -> Void = {}) {
+         titlesChanged: @escaping () -> Void = { AppSession.shared.notifySourcesChanged() }) {
         self.library = library
         self.stands = stands
+        self.player = player
+        self.titlesChanged = titlesChanged
     }
 
-    func importFiles(_ urls: [URL]) async -> Int { await library.importFiles(urls) }
+    /// Imports the files as one title (`LocalLibrary.importFiles`); the
+    /// shelf hears of it.
+    func importFiles(_ urls: [URL]) async -> Int {
+        let left = await library.importFiles(urls)
+        titlesChanged()
+        return left
+    }
 
-    func remove(itemId: String) { library.delete(id: itemId) }
+    /// Removes an imported title. A player on it closes first: it would go
+    /// on over files that are gone and write the stand of the title anew.
+    func remove(itemId: String) {
+        player().endPlayback(ownedBy: { $0 == itemId }, caller: "its title was removed")
+        library.delete(id: itemId)
+        titlesChanged()
+    }
+
+    /// The titles are what this source serves: an import or a removal mixes
+    /// the shelf anew.
+    func servingSignature(for type: MediaType) -> String {
+        type == .audiobooks ? library.entries.map(\.id).sorted().joined(separator: "|") : ""
+    }
 
     var providerId: String { "local" }
     /// Like the RSS source, availability is CONTENT-driven. The local

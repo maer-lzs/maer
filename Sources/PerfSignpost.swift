@@ -7,7 +7,7 @@ import MetricKit
 import OSLog
 
 /// Every measuring point of the app, in one place. Behind the open gate
-/// (`MetricGate`, a build from Xcode and TestFlight) each category writes
+/// (`MetricReceiver`, a Debug build) each category writes
 /// to a log from `MXMetricManager.makeLogHandle(category:)`, the only logs
 /// whose signposts MetricKit keeps: their names come back in the daily
 /// payload with a count and a duration. While the gate is closed or

@@ -57,6 +57,8 @@ final class CoverColorLoader: ObservableObject {
     func load(from url: URL?) async {
         guard let url else { return }
         await Self.prewarm(url: url)   // ensures the color is in the cache
+        // The surface shows another cover by now: its color stands.
+        guard !Task.isCancelled else { return }
         if let cached = Self.colorCache[ImageCache.fileKey(for: url)] {
             accent = cached.accent
             topAccent = cached.top

@@ -25,13 +25,6 @@ nonisolated enum ListeningByClass {
     /// `excluding` names episodes whose position was imported from another
     /// app and never listened to here: they are a state, not listening
     /// time, and would otherwise turn an import into hundreds of hours.
-    static func shows(in defaults: [String: Any],
-                      showId: (String) -> String?,
-                      excluding imported: Set<String> = []) -> [String: Double] {
-        shows(positions: ListeningStore.positions(inDictionary: defaults), showId: showId, excluding: imported)
-    }
-
-    /// The same over the position entries by item id, as the store holds them.
     static func shows(positions: [String: [Double]],
                       showId: (String) -> String?,
                       excluding imported: Set<String> = []) -> [String: Double] {
@@ -103,7 +96,13 @@ nonisolated enum ListeningByClass {
             : String(localized: "Measured while you listen in Mär on this device, from when it began counting.")
     }
 
-    static func stationsFooter(stationsTravel: Bool) -> String { String(localized: "Measured while playing, on all your devices.") }
+    /// What stands below the stations: without the sync of the devices only
+    /// this one's listening counts.
+    static func stationsFooter(stationsTravel: Bool) -> String {
+        stationsTravel
+            ? String(localized: "Measured while playing, on all your devices.")
+            : String(localized: "Measured while you listen in Mär on this device, from when it began counting.")
+    }
 
     /// Top entries of a per-key second count, longest first. Ties resolve by
     /// key so two devices rank the same list identically. `atLeast` keeps

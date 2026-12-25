@@ -754,9 +754,7 @@ nonisolated enum AppGroupFile {
 
     /// The reading of the file at `url`: no file, a file that does not read
     /// (also one the system does not open, said with its domain and code,
-    /// which carry no path of the container), or its value. Before, two of
-    /// the three files of the widgets read a broken file as no file, in
-    /// silence.
+    /// which carry no path of the container), or its value.
     static func readFile<Value: Decodable>(_ type: Value.Type, at url: URL?, label: String) -> Read<Value> {
         guard let url, FileManager.default.fileExists(atPath: url.path) else { return .absent }
         do {
@@ -811,8 +809,18 @@ nonisolated struct WidgetCoverStore: Sendable {
     }
 
     func write(_ data: Data, named name: String) -> Bool {
-        guard let url = url(named: name) else { return false }
-        return (try? data.write(to: url, options: .atomic)) != nil
+        guard let url = url(named: name) else {
+            WidgetLog.logger.error("WIDGET cover not saved: no app group container")
+            return false
+        }
+        do {
+            try data.write(to: url, options: .atomic)
+            return true
+        } catch {
+            let failure = error as NSError
+            WidgetLog.logger.error("WIDGET cover not saved: \(failure.domain, privacy: .public) \(failure.code, privacy: .public)")
+            return false
+        }
     }
 }
 
@@ -849,7 +857,10 @@ nonisolated struct PodcastQueueSnapshot: Codable {
     }
 
     func save() {
-        guard let url = Self.url else { return }
+        guard let url = Self.url else {
+            WidgetLog.logger.error("WIDGET queue snapshot not saved: no app group container")
+            return
+        }
         // The step that failed, in fixed words: the widget has no FailureReason,
         // and the stock of free descriptions holds only the two lines above.
         let data: Data

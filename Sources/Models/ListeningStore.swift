@@ -53,12 +53,11 @@ nonisolated enum ListeningClasses {
 /// to work on travels as a parameter instead, which is also what lets a test
 /// use its own suite.
 ///
-/// **Readers ask memory; the table is the store.** Each position used to be
-/// its own defaults key, and on a domain of tens of thousands of them any
-/// read right after a write cost about 23 ms in the simulator. So the stock
-/// of a defaults object is loaded ONCE and held in memory; a write goes to
+/// **Readers ask memory; the table is the store.** One defaults key per
+/// position makes a read right after a write slow on a domain of tens of
+/// thousands of them. So the stock of a defaults object is loaded ONCE and held in memory; a write goes to
 /// memory and, through the stock's `Listener`, to the rows of the
-/// database. The defaults keys are no longer written.
+/// database. The defaults keys are not written.
 ///
 /// **Where the stock comes from.** The row copy installs a synchronous read
 /// of its tables (`installTable`). The first start with it finds the move
@@ -718,6 +717,7 @@ nonisolated enum ListeningStore {
     /// state has nothing left to belong to. Every other path replaces instead
     /// of removing. That is the invariant.
     static func forgetUserDeleted(_ itemId: String, in defaults: UserDefaults = AppStorageKeys.store) {
+        keepWhileUnread(defaults, .init(kind: .other, titles: [itemId])) { forgetUserDeleted(itemId, in: $0) }
         withStock(defaults) { stock in
             stock.backups[itemId] = nil
             stock.flushed[itemId] = nil
@@ -732,6 +732,9 @@ nonisolated enum ListeningStore {
     /// other, so the row copy follows.
     static func forgetBackups(where shouldForget: (String) -> Bool,
                               in defaults: UserDefaults = AppStorageKeys.store) {
+        for id in withStock(defaults, { $0.backups.keys.filter(shouldForget) }) {
+            keepWhileUnread(defaults, .init(kind: .other, titles: [id])) { clearBackup(id, epoch: nil, in: $0) }
+        }
         let gone: [String] = withStock(defaults) { stock in
             let ids = stock.backups.keys.filter(shouldForget)
             for id in ids {
@@ -786,6 +789,10 @@ nonisolated enum ListeningStore {
         /// Rows of `stand_flushed` that did not read, resting with this account.
         var rawFlushed: [RawStand] = []
 
+        private enum CodingKeys: String, CodingKey {
+            case backups, flushed, rawRows, rawFlushed
+        }
+
         init(backups: [String: [Double]] = [:], flushed: [String: [Double]] = [:], rawRows: [RawStand] = [],
              rawFlushed: [RawStand] = []) {
             self.backups = backups
@@ -798,8 +805,17 @@ nonisolated enum ListeningStore {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             backups = try container.decodeIfPresent([String: [Double]].self, forKey: .backups) ?? [:]
             flushed = try container.decodeIfPresent([String: [Double]].self, forKey: .flushed) ?? [:]
-            rawRows = (try? container.decodeIfPresent([RawStand].self, forKey: .rawRows)) ?? []
-            rawFlushed = (try? container.decodeIfPresent([RawStand].self, forKey: .rawFlushed)) ?? []
+            rawRows = Self.raw(container, .rawRows)
+            rawFlushed = Self.raw(container, .rawFlushed)
+        }
+
+        private static func raw(_ container: KeyedDecodingContainer<CodingKeys>, _ part: CodingKeys) -> [RawStand] {
+            do {
+                return try container.decodeIfPresent([RawStand].self, forKey: part) ?? []
+            } catch {
+                Logger.library.error("STAND rest: \(part.stringValue, privacy: .public) not read and skipped: \(FailureReason.of(error), privacy: .public)")
+                return []
+            }
         }
 
         /// This rest with what its account wrote into `stock` since
@@ -930,9 +946,9 @@ nonisolated enum ListeningStore {
         return readFailures.withLock { $0.contains(ObjectIdentifier(defaults)) }
     }
 
-    /// The part of the stock `travels` names, for the shelf.
-    /// The same for the stock of the defaults `owner` names, as far as it is
-    /// loaded; nil before it is (the rows' side, which holds no defaults).
+    /// The part `resting(where:in:)` gives, for the stock of the defaults
+    /// `owner` names, as far as it is loaded; nil before it is (the rows'
+    /// side, which holds no defaults).
     static func resting(where travels: (String) -> Bool, of owner: ObjectIdentifier) -> Resting? {
         stocks.withLock { all in
             all[owner].map { stock in
@@ -944,6 +960,7 @@ nonisolated enum ListeningStore {
         }
     }
 
+    /// The part of the stock `travels` names, for the shelf.
     static func resting(where travels: (String) -> Bool, in defaults: UserDefaults = AppStorageKeys.store) -> Resting {
         withStock(defaults) { stock in
             Resting(backups: stock.backups.filter { travels($0.key) },
@@ -953,13 +970,6 @@ nonisolated enum ListeningStore {
         }
     }
 
-    /// THE SECOND legitimate removal (see the invariant above): another
-    /// account owns the device. The part `travels` names leaves, after its
-    /// rest was laid and read back by the caller, and the new account's
-    /// rest takes its place (nil: none, its carrier fills it). The rows
-    /// follow, as one write with the replacement's mark where one is given
-    /// and the rows take it, else change by change; no side effect of
-    /// `store` runs, nothing here was heard. The epoch moves on.
     /// A replacement of the stock that must land as one with its mark
     /// (`OwnerMark`): the rows take the travelling part as it stands when
     /// their write runs, and `landed` hears that it landed with the mark.
@@ -970,6 +980,13 @@ nonisolated enum ListeningStore {
         let landed: @Sendable () -> Void
     }
 
+    /// THE SECOND legitimate removal (see the invariant above): another
+    /// account owns the device. The part `travels` names leaves, after its
+    /// rest was laid and read back by the caller, and the new account's
+    /// rest takes its place (nil: none, its carrier fills it). The rows
+    /// follow, as one write with the replacement's mark where one is given
+    /// and the rows take it, else change by change; no side effect of
+    /// `store` runs, nothing here was heard. The epoch moves on.
     static func replaceForNewOwner(with incoming: Resting?, where travels: (String) -> Bool,
                                    in defaults: UserDefaults = AppStorageKeys.store, replacement: Replacement? = nil) {
         let changes = withStock(defaults) { stock -> (backups: [(String, [Double]?)], flushed: [(String, [Double]?)]) in
@@ -1020,8 +1037,7 @@ nonisolated enum ListeningStore {
     // MARK: - Scanning
 
     /// Every id the stock holds a backup for, with its entry, for the
-    /// scanners that used to walk the whole defaults domain for the
-    /// `localPosition.` keys. The class filter belongs here, so no surface
+    /// scanners over all stands. The class filter belongs here, so no surface
     /// has to remember that a live stream writes nothing worth reading.
     static func positions(in defaults: UserDefaults = AppStorageKeys.store) -> [String: [Double]] {
         let held = withStock(defaults) { stock in

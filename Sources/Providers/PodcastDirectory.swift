@@ -262,7 +262,7 @@ struct ITunesDirectory: PodcastDirectory {
     }
 }
 
-// MARK: - PodcastIndex (optionaler Key)
+// MARK: - PodcastIndex (optional key)
 
 /// Open podcast catalog. Needs an API key + secret; requests are SHA1-signed
 /// (key+secret+timestamp).

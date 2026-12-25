@@ -67,7 +67,11 @@ enum ContinueRowsWriter {
         reload()
         let covered = rows.compactMap { row in row.cover.map { (id: row.itemId, name: $0) } }
         let wrote = await WidgetCoverWriter.write(covered, into: .continueRows) {
-            Set(ContinueRows.load()?.rows.compactMap(\.cover) ?? [])
+            switch ContinueRows.readFile() {
+            case .rows(let stored): Set(stored.rows.compactMap(\.cover))
+            case .absent: []
+            case .unreadable: nil
+            }
         }
         if wrote { reload() }
     }

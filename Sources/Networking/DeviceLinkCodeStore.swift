@@ -13,7 +13,7 @@ import OSLog
 /// it opens the blocks other devices sealed with the same code.
 ///
 /// **It never travelled through Apple**, and it still lies only in the
-/// device-local keychain; a fence holds that the reise parameter is never
+/// device-local keychain; a fence holds that the travel parameter is never
 /// passed from this file.
 nonisolated enum DeviceLinkCodeStore {
     static let keychainKey = "deviceLinkCode"

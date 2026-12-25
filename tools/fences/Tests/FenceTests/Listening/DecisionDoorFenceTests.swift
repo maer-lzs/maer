@@ -75,6 +75,7 @@ extension SourceFences {
                 // Alone before the next account's access is stored, and as the
                 // first step of the leaving.
                 "Sources/Providers/ServerLeaving.swift": [".endPlayback(ownedBy: owns, replaced: replaced)", ".endPlayback(ownedBy: owns, replaced: replaced)"],
+                "Sources/Providers/LocalProvider.swift": [".endPlayback(ownedBy: { $0 == itemId }, caller: \"its title was removed\")"],
             ]),
             OneDecision("ContinueRowsWriter.forgetServer(", in: "Sources/Providers/ContinueRowsWriter.swift", askedIn: [
                 "Sources/Providers/ServerLeaving.swift": ["ContinueRowsWriter.forgetServer(owns, allRows: allRows)"],

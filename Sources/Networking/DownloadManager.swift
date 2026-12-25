@@ -40,6 +40,11 @@ final class DownloadManager {
             case .failed: return nil
             }
         }
+
+        var isFailed: Bool {
+            if case .failed = self { return true }
+            return false
+        }
     }
 
     /// Live control state of a running/paused download (in-memory only.
@@ -63,10 +68,14 @@ final class DownloadManager {
         var resumeTrackIndex: Int?
         /// Whose title it is: the accounts signed in when it began.
         let accounts = Accounts()
+        /// Whether it asks over Wi-Fi only. Resume data carries the request
+        /// it was cut from, so it serves only a start of the same kind.
+        var wifiOnly = false
 
-        init(detail: LibraryItemDetail, provider: (any AudioProvider)? = nil) {
+        init(detail: LibraryItemDetail, provider: (any AudioProvider)? = nil, wifiOnly: Bool = false) {
             self.detail = detail
             self.provider = provider
+            self.wifiOnly = wifiOnly
         }
     }
 
@@ -136,6 +145,8 @@ final class DownloadManager {
     private let keeper: RowKeeper<LibraryItemDetail>
     /// Whether the start missed marks (`RowChain.startIncomplete`).
     var startIncomplete: Bool { keeper.startIncomplete }
+    /// Whether the start read no mark at all (`RowChain.startReadFailed`).
+    var marksUnread: Bool { keeper.startReadFailed }
     /// The details of every complete download, keyed by item id: the rows
     /// in memory, the mark of completion, and the offline start source.
     private var details: [String: LibraryItemDetail] = [:]
@@ -152,7 +163,7 @@ final class DownloadManager {
     /// knows of its downloads is then incomplete.
     private(set) var scanUnreadable = false
     /// The kinds are a document of the app, so they go through the seam.
-    private let kindsAblage: Ablage
+    private let kindsStore: Ablage
     nonisolated static let kindsDocument = "download-kinds.json"
     /// The cover addresses a download kept when it was stored, per item
     /// (`keptCoverURLs`). The addresses built now can name other ones: an
@@ -175,20 +186,29 @@ final class DownloadManager {
         self.ownDownloader = downloader
         self.downloadsDirectory = Self.prepareDownloadsDirectory(in: documents)
         self.keeper = RowKeeper(database: database, table: .downloadMeta, label: "DOWNLOADS")
-        self.kindsAblage = Ablage(directory: documents)
+        self.kindsStore = Ablage(directory: documents)
         loadDetails()
-        kinds = Self.readKinds(from: kindsAblage)
-        let readCovers = Self.readSessionCovers(from: kindsAblage)
+        kinds = Self.readKinds(from: kindsStore)
+        let readCovers = Self.readSessionCovers(from: kindsStore)
         sessionCovers = Self.keptForm(readCovers)
         // A document of an earlier build kept the sign-in parts of the
         // addresses: rewritten at once without them.
         if sessionCovers != readCovers { writeSessionCovers() }
-        // The full filesystem walk (every download folder + every file's size)
-        // used to run synchronously here. On the main actor, BEFORE first
-        // paint, scaling with the number of downloads. Scan off-main instead
-        // and publish the result one tick later.
+        scan()
+    }
+
+    /// Walks the download folders off the main actor and merges the whole
+    /// downloads: at the start, and again once marks the start could not read
+    /// were read (`loadDetails`), or those downloads stayed unknown until the
+    /// next start.
+    private func scan() {
+        // The walk grows with the number of downloads, so it runs off the
+        // main actor and publishes one tick later.
         let downloadsDir = downloadsDirectory
         let marked = Set(details.keys)
+        // Marks read while this walk runs are missing from `marked`: every
+        // download would look like a remnant. The walk after them clears.
+        let marksRead = !startIncomplete
         // A mark without tracks says nothing about the files: not counted.
         let expected = details.compactMapValues { $0.media.tracks?.count }.filter { $0.value > 0 }
         scanTask = Task { [weak self] in
@@ -211,7 +231,7 @@ final class DownloadManager {
             } else {
                 self.recalculateTotalSize()
             }
-            self.clearOldRemnants(scan.remnants, now: Date())
+            self.clearOldRemnants(scan.remnants, marksRead: marksRead, now: Date())
             self.hasScanned = true
         }
     }
@@ -267,7 +287,7 @@ final class DownloadManager {
     /// Written right away, like the kinds.
     private func writeSessionCovers() {
         do {
-            try kindsAblage.saveNow(Self.keptForm(sessionCovers).mapValues { $0.map(\.absoluteString) },
+            try kindsStore.saveNow(Self.keptForm(sessionCovers).mapValues { $0.map(\.absoluteString) },
                                     name: Self.sessionCoversDocument)
         } catch {
             // Dropping is bearable, because the seam has already logged the
@@ -290,7 +310,7 @@ final class DownloadManager {
     /// same folder reads it back at once.
     private func writeKinds() {
         do {
-            try kindsAblage.saveNow(kinds.mapValues(\.rawValue), name: Self.kindsDocument)
+            try kindsStore.saveNow(kinds.mapValues(\.rawValue), name: Self.kindsDocument)
         } catch {
             // Dropping is bearable, because the seam has already logged the
             // failure, and a kind that did not land only means the title
@@ -309,6 +329,7 @@ final class DownloadManager {
             guard let self else { return }
             self.details = RowKeeper.union(read: read.mapValues(FreeCatalog.gutenbergReadable), run: self.details)
             self.songIndexFor = nil
+            self.scan()
         }
         Logger.library.notice("DOWNLOADS start: marked=\(self.details.count)")
     }
@@ -430,10 +451,19 @@ final class DownloadManager {
     /// The files directly in a download folder with their sizes at hand;
     /// the hidden `.item-id` is no part of the download. One listing serves
     /// the count of the tracks and the bytes.
+    /// A folder that is not there holds none; one that cannot be listed
+    /// answers the same and says so: its title then streams, or counts as
+    /// not whole.
     nonisolated static func folderFiles(_ dir: URL) -> [URL] {
-        // bearable, because a folder that cannot be listed holds no track, and the title then counts as not whole
-        (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey],
-                                                      options: .skipsHiddenFiles)) ?? []
+        do {
+            return try FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: [.fileSizeKey],
+                                                               options: .skipsHiddenFiles)
+        } catch {
+            if FileManager.default.fileExists(atPath: dir.path) {
+                Logger.library.error("DOWNLOADS folder not listed: \(FailureReason.of(error), privacy: .public)")
+            }
+            return []
+        }
     }
 
     /// The track indices whose file lies in a folder, by name only
@@ -465,6 +495,7 @@ final class DownloadManager {
         var remnants: [String: Date] = [:]
         let known = knownFolders(of: marked)
         for dir in dirs
+        // bearable, because an entry that cannot be asked is taken for no folder and stays where it is
         where (try? dir.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
             guard let itemId = itemId(ofFolder: dir, known: known) else { continue }
             // The mark is written only after a complete download. A folder
@@ -648,6 +679,7 @@ final class DownloadManager {
     /// The number and bytes of a folder's files as `folderFiles` lists them.
     nonisolated static func contents(of files: [URL]) -> (files: Int, bytes: Int64) {
         let bytes = files.reduce(Int64(0)) { sum, url in
+            // bearable, because a size that cannot be read only makes the shown sum smaller
             sum + Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
         }
         return (files.count, bytes)
@@ -656,6 +688,7 @@ final class DownloadManager {
     /// When a download folder last changed, read from the disk now (a fresh
     /// URL, so no cached value); nil when it cannot be read.
     nonisolated static func lastChanged(_ dir: URL) -> Date? {
+        // bearable, because a missing age decides nothing (`remnantClears`)
         (try? URL(fileURLWithPath: dir.path).resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
     }
 
@@ -686,8 +719,9 @@ final class DownloadManager {
     /// count tell a complete download that lost its mark from a remnant.
     /// The scan's age only picks the candidates: a folder can change between
     /// the scan and now, so the age that decides is read when clearing.
-    private func clearOldRemnants(_ remnants: [String: Date], now: Date) {
-        let marksRead = !startIncomplete
+    /// `marksRead`: whether every mark was read when the walk began.
+    private func clearOldRemnants(_ remnants: [String: Date], marksRead: Bool, now: Date) {
+        let marksRead = marksRead && !startIncomplete
         var old: [String: Date] = [:]
         for (itemId, scanned) in remnants
         where Self.remnantClears(marksRead: marksRead, complete: false, active: false, changed: scanned, now: now) {
@@ -717,7 +751,9 @@ final class DownloadManager {
         controls[detail.id] = DownloadControl(detail: detail, provider: provider)
         phase[detail.id] = .paused(0)
     }
-    func _testClearRemnants(_ remnants: [String: Date], marksRead: Bool? = nil, now: Date) { clearOldRemnants(remnants, now: now) }
+    func _testClearRemnants(_ remnants: [String: Date], marksRead: Bool? = nil, now: Date) {
+        clearOldRemnants(remnants, marksRead: marksRead ?? !startIncomplete, now: now)
+    }
     /// For witnesses: whether the running transfer may go over cellular;
     /// nil without one.
     func _testAllowsCellular(_ itemId: String) -> Bool? {
@@ -750,6 +786,7 @@ final class DownloadManager {
     /// than plain free space. Includes purgeable caches). The download while
     /// listening keeps its reserve by it (`AudiobookPreloader`).
     func freeDiskBytes() -> Int64? {
+        // bearable, because nil says the space is unknown, and each caller decides for that
         let values = try? downloadsDirectory.resourceValues(
             forKeys: [.volumeAvailableCapacityForImportantUsageKey]
         )
@@ -783,9 +820,7 @@ final class DownloadManager {
         if MusicServerStampBook.isElsewhere(itemId, kind: .download) { return false }
         // A server song that lies here as a track of a downloaded album or
         // playlist is here too. The player and the tile both ask this line.
-        if let place = songPlace(itemId) {
-            return !MusicServerStampBook.isElsewhere(place.downloadId, kind: .download)
-        }
+        if songPlace(itemId) != nil { return true }
         return downloadedItemIds.contains(itemId)
     }
 
@@ -818,9 +853,7 @@ final class DownloadManager {
     /// A new download will only fetch the missing files.
     func hasPartialDownload(itemId: String) -> Bool {
         guard !downloadedItemIds.contains(itemId), let dir = itemDirectory(itemId) else { return false }
-        let files = (try? FileManager.default.contentsOfDirectory(
-            at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles)) ?? []
-        return !files.isEmpty
+        return !Self.folderFiles(dir).isEmpty
     }
 
     /// Downloads paused by hand. The phase lives in memory; this lasts a
@@ -871,6 +904,7 @@ final class DownloadManager {
         // Clear the paused phase so the isDownloading guard lets us restart.
         let paused = phase[itemId]
         phase[itemId] = nil
+        AudiobookPreloader.disown([itemId])
         // The kind recorded at the start carries over; resuming names none.
         return Task {
             // Another account by now: its server would be asked for the
@@ -923,12 +957,8 @@ final class DownloadManager {
     /// after a server rescan, hidden files). Track 0 became junk and
     /// playback failed silently.
     nonisolated private static func trackMap(in dir: URL) -> [Int: URL] {
-        let files = (try? FileManager.default.contentsOfDirectory(
-            at: dir, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey],
-            options: .skipsHiddenFiles
-        )) ?? []
         var map: [Int: URL] = [:]
-        for file in files {
+        for file in folderFiles(dir) {
             guard let index = Int(file.deletingPathExtension().lastPathComponent) else { continue }
             // Corruption guard + extension repair: reject non-audio garbage,
             // and rename files whose extension lies about the container.
@@ -936,9 +966,7 @@ final class DownloadManager {
             let file = playable
             // Duplicate variants (e.g. 3.mp3 + 3.m4b): keep the newest.
             if let existing = map[index] {
-                let newDate = (try? file.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-                let oldDate = (try? existing.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate ?? .distantPast
-                if newDate > oldDate { map[index] = file }
+                if (lastChanged(file) ?? .distantPast) > (lastChanged(existing) ?? .distantPast) { map[index] = file }
             } else {
                 map[index] = file
             }
@@ -975,6 +1003,7 @@ final class DownloadManager {
         } catch {
             return .unreadable
         }
+        // bearable, because the bytes are read and the handle ends with its owner
         defer { try? handle.close() }
         guard head.count >= 4 else { return .notAudio }
         let b = [UInt8](head)
@@ -985,20 +1014,28 @@ final class DownloadManager {
         if Array(b[0..<4]) == [0x52, 0x49, 0x46, 0x46] { return .audio("wav") }
         if Array(b[0..<4]) == [0x46, 0x4F, 0x52, 0x4D] { return .audio("aiff") }
         if Array(b[0..<4]) == [0x63, 0x61, 0x66, 0x66] { return .audio("caf") }
-        if b[0] == 0x49, b[1] == 0x44, b[2] == 0x33, head.count >= 10 {
-            // ID3v2: syncsafe tag size at bytes 6-9; frame header follows.
-            let tagSize = (Int(b[6]) << 21) | (Int(b[7]) << 14) | (Int(b[8]) << 7) | Int(b[9])
-            let frame: Data
+        // ID3v2 tags, some files carry more than one; the frame header follows
+        // the last. More than eight in a row are no tags.
+        var frame = b
+        var offset: UInt64 = 0
+        for _ in 0..<8 {
+            guard let size = id3TagSize(frame) else { break }
+            offset += UInt64(size)
             do {
-                try handle.seek(toOffset: UInt64(10 + tagSize))
-                frame = try handle.read(upToCount: 2) ?? Data()
+                try handle.seek(toOffset: offset)
+                frame = [UInt8](try handle.read(upToCount: 10) ?? Data())
             } catch {
                 return .unreadable
             }
-            guard frame.count == 2 else { return .notAudio }
-            return classifyFrameSync([UInt8](frame)).map { .audio($0) } ?? .notAudio
         }
-        return classifyFrameSync(b).map { .audio($0) } ?? .notAudio
+        return classifyFrameSync(frame).map { .audio($0) } ?? .notAudio
+    }
+
+    /// The bytes an ID3v2 tag at the start of `b` takes, its head included
+    /// (syncsafe size at bytes 6-9); nil without a tag there.
+    nonisolated private static func id3TagSize(_ b: [UInt8]) -> Int? {
+        guard b.count >= 10, b[0] == 0x49, b[1] == 0x44, b[2] == 0x33 else { return nil }
+        return 10 + ((Int(b[6]) << 21) | (Int(b[7]) << 14) | (Int(b[8]) << 7) | Int(b[9]))
     }
 
     /// 0xFFEx/Fx sync word: layer bits 00 → ADTS (AAC), else MPEG audio.
@@ -1030,6 +1067,7 @@ final class DownloadManager {
         if current == real || (mp4Family.contains(current) && real == "m4b") { return url }
         let target = url.deletingPathExtension().appendingPathExtension(real)
         if FileManager.default.fileExists(atPath: target.path) {
+            // bearable, because the move below then fails and says so
             try? FileManager.default.removeItem(at: target)
         }
         do {
@@ -1041,18 +1079,11 @@ final class DownloadManager {
         }
     }
 
-    nonisolated private static func repairFolder(_ dir: URL) {
-        let files = (try? FileManager.default.contentsOfDirectory(
-            at: dir, includingPropertiesForKeys: nil, options: .skipsHiddenFiles
-        )) ?? []
-        for file in files {
-            _ = Self.repairedAudioURL(file)
-        }
-    }
-
     /// Local audio files of a COMPLETE download, keyed by track index. A
     /// server song held in another download gets its one file as track 0.
+    /// The files of another music server's title are none of this one's.
     func localTrackMap(forItemId itemId: String) -> [Int: URL] {
+        if MusicServerStampBook.isElsewhere(itemId, kind: .download) { return [:] }
         if downloadedItemIds.contains(itemId) { return itemDirectory(itemId).map(Self.trackMap) ?? [:] }
         guard let place = songPlace(itemId), let dir = itemDirectory(place.downloadId),
               let file = Self.trackMap(in: dir)[place.trackIndex] else { return [:] }
@@ -1064,13 +1095,14 @@ final class DownloadManager {
     /// A server song held in another download gets its one-track detail cut
     /// from that download's.
     func loadCachedDetail(forItemId itemId: String) -> LibraryItemDetail? {
+        if MusicServerStampBook.isElsewhere(itemId, kind: .download) { return nil }
         if let own = details[itemId] { return own }
         guard let place = songPlace(itemId), let holder = details[place.downloadId] else { return nil }
         return SongInDownload.detail(songId: itemId, place: place, in: holder)
     }
 
-    /// Where a server song lies inside a complete download, if it does. The
-    /// index is rebuilt when the set of complete downloads changes, which is
+    /// Where a server song lies inside a complete download of today's music
+    /// server, if it does. The index is rebuilt when the set of complete downloads changes, which is
     /// also when a detail arrives or leaves (`saveDetail` precedes the mark),
     /// and when `rekey` rewrites the songs of a download that stays.
     private func songPlace(_ itemId: String) -> SongInDownload.Place? {
@@ -1080,7 +1112,9 @@ final class DownloadManager {
             songIndex = SongInDownload.index(details: details, downloaded: downloaded)
             songIndexFor = downloaded
         }
-        return songIndex[itemId]
+        return songIndex[itemId].flatMap {
+            MusicServerStampBook.isElsewhere($0.downloadId, kind: .download) ? nil : $0
+        }
     }
     private var songIndex: [String: SongInDownload.Place] = [:]
     private var songIndexFor: Set<String>?
@@ -1207,9 +1241,11 @@ final class DownloadManager {
         return began
     }
 
-    /// The one place a start by hand ends a pause by hand.
+    /// The one place a start by hand ends a pause by hand. What the person
+    /// starts is theirs from here on, also when an automatic run began it.
     func endPauseByHand(_ itemId: String) {
         Self.pausedByHand.remove(itemId)
+        AudiobookPreloader.disown([itemId])
     }
 
     /// After a way by hand: a failure leaves the mark for the automatic run.
@@ -1231,6 +1267,10 @@ final class DownloadManager {
     /// Returns whether this call began the download: true once it set the
     /// phase to downloading, also when the transfer fails afterwards; false
     /// on every return before that, where it began nothing.
+    ///
+    /// `wifiOnly` is for an automatism that promises Wi-Fi: its transfers
+    /// never go over cellular, also when the device leaves the Wi-Fi in the
+    /// middle, and one that stands still without Wi-Fi is held like a pause.
     @discardableResult
     func download(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?,
                   wifiOnly: Bool) async -> Bool {
@@ -1273,6 +1313,19 @@ final class DownloadManager {
             Logger.library.notice("DOWNLOAD waits, the sign-in cannot be read now: \(LogId.of(itemId), privacy: .public)")
             return false
         }
+        // Parts of the same id from another music server are another title's
+        // files: they go, or the title would mix two (`MusicServerStampBook`).
+        // A title with a mark, or while the marks are not read, is no part.
+        let isKept = downloadedItemIds.contains(itemId) || details[itemId] != nil || startIncomplete
+        if !isKept, MusicServerStampBook.isElsewhere(itemId, kind: .download),
+           FileManager.default.fileExists(atPath: dir.path) {
+            Logger.library.notice("DOWNLOAD parts of another music server go item=\(itemId, privacy: .private(mask: .hash))")
+            do { try FileManager.default.removeItem(at: dir) } catch {
+                Logger.library.error("DOWNLOADS folder not removed: \(FailureReason.of(error), privacy: .public)")
+                phase[itemId] = .failed(String(localized: "Download failed"))
+                return false
+            }
+        }
         // Fail fast when the disk clearly cannot hold the remaining tracks.
         // A mid-download abort would otherwise surface as a cryptic write
         // error. Tracks without size metadata are skipped in the sum; 200 MB
@@ -1311,7 +1364,7 @@ final class DownloadManager {
         if let held = controls[itemId], !held.pendingCancel, !held.accounts.hold(for: itemId) { controls[itemId] = nil }
         // Carry mid-file resume data over from a pause. Used once, and ONLY
         // for the exact track it was captured from (see resumeTrackIndex).
-        var carriedResumeData = controls[itemId]?.resumeData
+        var carriedResumeData = controls[itemId]?.wifiOnly == wifiOnly ? controls[itemId]?.resumeData : nil
         let carriedResumeIndex = controls[itemId]?.resumeTrackIndex
         // A cancel that met the control before any transfer (a server left
         // between a resume and this start) ends the download here; a fresh
@@ -1322,8 +1375,10 @@ final class DownloadManager {
             phase[itemId] = nil
             return false
         }
-        controls[itemId] = DownloadControl(detail: item, provider: provider)
+        controls[itemId] = DownloadControl(detail: item, provider: provider, wifiOnly: wifiOnly)
         phase[itemId] = .downloading(0)
+        // Its parts belong to this server from their first byte on.
+        if !isKept { MusicServerStampBook.stamp(itemId, kind: .download) }
         // A new start: an earlier failure by hand is over.
         Self.failedByHand.remove(itemId)
 
@@ -1373,6 +1428,7 @@ final class DownloadManager {
                 }
 
                 var request = URLRequest(url: remoteURL)
+                request.allowsCellularAccess = !wifiOnly
                 // The headers for THIS address: a sign-in bound to a host
                 // travels only there. A sign-in that stops being readable
                 // between two tracks holds the download like a pause: the
@@ -1409,9 +1465,7 @@ final class DownloadManager {
                         }
                     },
                     onTask: { [weak self] task in
-                        Task { @MainActor in
-                            self?.controls[itemId]?.currentTask = task
-                        }
+                        Task { @MainActor in self?.takeTask(task, for: itemId) }
                     }
                 )
                 controls[itemId]?.currentTask = nil
@@ -1423,11 +1477,13 @@ final class DownloadManager {
                 publishProgress(itemId: itemId, fraction: completedFraction, trackEnd: true)
             }
 
-            // Loaded means every track lies here as a file: a track the
-            // source gave no address for, or that did not land, makes the
-            // download fail, and the title does not count as offline.
-            let present = Self.presentIndices(in: dir)
-            guard Self.isComplete(trackCount: tracks.count, present: present) else {
+            // Loaded means every track lies here as audio under the ending of
+            // its container (`trackMap` sets it right): a track the source
+            // gave no address for, that did not land, or that is a page of
+            // text makes the download fail, and the title does not count as
+            // offline.
+            let present = Self.trackMap(in: dir)
+            guard Self.isComplete(trackCount: tracks.count, present: Set(present.keys)) else {
                 Logger.library.error("DOWNLOADS incomplete tracks=\(tracks.count) present=\(present.count), not marked")
                 throw URLError(.resourceUnavailable)
             }
@@ -1441,15 +1497,11 @@ final class DownloadManager {
             // runs; the cover persist can go to the network.
             await saveDetail(item)
 
-            // Fix extensions right away (ABS content URLs often carry no
-            // extension; the real container decides what AVFoundation can play).
-            Self.repairFolder(dir)
-
             // Self-heal the folder: drop duplicate-extension leftovers and
             // foreign files so the strict index mapping stays unambiguous.
-            let keep = Set(Self.trackMap(in: dir).values.map(\.lastPathComponent)).union([Self.idFileName])
-            let all = (try? FileManager.default.contentsOfDirectory(at: dir, includingPropertiesForKeys: nil)) ?? []
-            for file in all where !keep.contains(file.lastPathComponent) {
+            let keep = Set(present.values.map(\.lastPathComponent))
+            for file in Self.folderFiles(dir) where !keep.contains(file.lastPathComponent) {
+                // bearable, because the track map leaves a file it does not name out of the title
                 try? FileManager.default.removeItem(at: file)
             }
 
@@ -1503,6 +1555,10 @@ final class DownloadManager {
                 lastPublishedFraction[itemId] = nil
             }
         } catch {
+            // Without Wi-Fi a silent transfer over Wi-Fi only waits for the
+            // next run; with it the server fell silent, and that is a failure.
+            var holds = false
+            if wifiOnly, error is SilentHostError { holds = await !onWiFi() }
             // A cancel that met another failure of the transfer clears as a
             // cancel does: it showed failed, and its control with the cancel
             // stood, so the next tap on download did nothing once.
@@ -1520,11 +1576,23 @@ final class DownloadManager {
                 controls[itemId]?.resumeData = data
                 controls[itemId]?.resumeTrackIndex = inFlight
             }
-            phase[itemId] = .failed(Self.failureSentence(for: error))
+            phase[itemId] = holds
+                ? .paused(phase[itemId]?.progress ?? 0) : .failed(Self.failureSentence(for: error))
             controls[itemId]?.currentTask = nil
             lastPublishedFraction[itemId] = nil
         }
         return true
+    }
+
+    /// The task of a running transfer. A cancel or a pause that came before
+    /// it existed (the way out was still being asked) reaches it here.
+    private func takeTask(_ task: URLSessionDownloadTask, for itemId: String) {
+        controls[itemId]?.currentTask = task
+        if controls[itemId]?.pendingCancel == true {
+            task.cancel()
+        } else if controls[itemId]?.pendingPause == true {
+            task.cancel { _ in /* resume data arrives via delegate */ }
+        }
     }
 
     /// Whether a failure of a download clears it as a cancel does: when a
@@ -1555,20 +1623,17 @@ final class DownloadManager {
 
     /// Used storage of a book in bytes (0 if nothing is stored).
     func downloadSize(forItemId itemId: String) -> Int64 {
-        guard let dir = itemDirectory(itemId), let files = try? FileManager.default.contentsOfDirectory(
-            at: dir, includingPropertiesForKeys: [.fileSizeKey], options: .skipsHiddenFiles
-        ) else { return 0 }
-        return files.reduce(0) { sum, url in
-            sum + Int64((try? url.resourceValues(forKeys: [.fileSizeKey]))?.fileSize ?? 0)
-        }
+        itemDirectory(itemId).map { Self.folderContents($0).bytes } ?? 0
     }
 
-    func deleteAllDownloads() {
-        deleteDownloads(downloadedItemIds)
-        // A paused download is not among the downloaded ones; its record
-        // goes with everything else.
-        Self.pausedByHand = []
+    /// Every download of every kind: the finished ones, the ones that run,
+    /// stand paused or failed, and the ones a pause or a failure by hand of
+    /// an earlier start is recorded for.
+    var everyDownload: Set<String> {
+        downloadedItemIds.union(phase.keys).union(controls.keys).union(Self.pausedByHand).union(Self.failedByHand)
     }
+
+    func deleteAllDownloads() { deleteDownloads(everyDownload) }
 
     func deleteDownload(itemId: String) {
         deleteDownloads([itemId])
@@ -1582,15 +1647,17 @@ final class DownloadManager {
         // A transfer still running for a deleted download stops first, as
         // a cancel does: left alone it wrote and reported for a title that
         // is gone.
-        for itemId in itemIds where controls[itemId] != nil { cancelDownload(itemId: itemId) }
+        for itemId in itemIds where downloadHolds(itemId) { cancelDownload(itemId: itemId) }
         // A deleted download is no pause any more, also when the cleanup of
         // the automatic run deletes it: no record stays behind.
         Self.pausedByHand.subtract(itemIds)
         Self.failedByHand.subtract(itemIds)
+        // Loaded again after a delete it is the person's own.
+        AudiobookPreloader.disown(itemIds)
         var kindsChanged = false
         var sessionCoversChanged = false
         for itemId in itemIds {
-            if let dir = itemDirectory(itemId) {
+            if let dir = itemDirectory(itemId), FileManager.default.fileExists(atPath: dir.path) {
                 do {
                     try FileManager.default.removeItem(at: dir)
                 } catch {

@@ -234,6 +234,7 @@ extension SourceFences {
         /// The files that read the number themselves, each with why the
         /// shared meaning would be wrong there.
         static let ownStatusReaders: [String: String] = [
+                "ImageCache.swift": "a kept answer that is no picture says its number in the log line; the verdict on the picture is made elsewhere",
                 "Retry.swift": "the ladder: 401 means one probe, 429 and 5xx mean wait; a meaning here would sit before the ladder",
                 "JellyfinClient.swift": "403 is blockedHere, not the same as 401; the client's sentences are richer than the meaning",
                 "JellyfinQuickConnect.swift": "404 is a Quick Connect code that is gone, a meaning the rule has no word for; every other status goes to the client's sentence",
@@ -454,7 +455,7 @@ extension SourceFences {
         /// not, it was a move and nothing was decoupled. Both are written
         /// back as counted.
         static let sharedInViews = 381
-        static let sharedInSources = 818
+        static let sharedInSources = 820
 
         @Test("the lines that reach a singleton stand at their stock, in the views and in all sources")
         func singletonsStandAtTheirStock() throws {

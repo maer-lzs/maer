@@ -5,6 +5,7 @@
 
 
 import Foundation
+import OSLog
 
 /// Which folder of an Audiobookshelf library an import lands in.
 ///
@@ -18,7 +19,8 @@ nonisolated enum ImportFolder {
         case folder(String)
         /// The library names no folder, listed or looked up.
         case none
-        /// The lookup failed; the library may well have folders.
+        /// The lookup failed; the library may well have folders. Carries the
+        /// sentence for the person, with the code the server reported.
         case unreachable(String)
     }
 
@@ -28,7 +30,8 @@ nonisolated enum ImportFolder {
             guard let first = try await lookUp().first else { return .none }
             return .folder(first.id)
         } catch {
-            return .unreachable("")
+            Logger.library.error("IMPORT folder lookup failed: \(FailureReason.of(error), privacy: .public)")
+            return .unreachable(ErrorSentence.of(error))
         }
     }
 }

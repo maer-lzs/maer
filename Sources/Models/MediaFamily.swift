@@ -8,11 +8,10 @@ import Foundation
 /// Which media family an item id belongs to. The ONE place that maps a
 /// namespace to a kind.
 ///
-/// Every case is defined POSITIVELY. The book case used to be the leftover
-/// ("everything that is not podcast, music or radio"), so the four catalogue
-/// namespaces silently counted as books: tapping the player title sent a
-/// netlabel album to the audiobook tab and opened a detail page for an item
-/// the audiobook library does not know. No error, no log, an empty screen.
+/// Every case is defined POSITIVELY. As the leftover of the others the book
+/// case would take in the catalogue namespaces, and a tap on the player
+/// title of a netlabel album would open an audiobook page for an item the
+/// audiobook library does not know.
 ///
 /// A namespace that is not listed here is `.unknown`. That is deliberate and
 /// must stay visible: an unknown family gets no affordance that leads nowhere,
@@ -98,9 +97,8 @@ nonisolated enum MediaFamily: String, CaseIterable, Sendable {
     /// The cover placeholder of an id, by POSITIVE assignment: every family
     /// names its symbol, a catalogue item follows its form (a reading is a
     /// book, a Jamendo album or an archive track is music), and an id no
-    /// family knows gets the neutral waveform instead of a book. The rule
-    /// used to be "podcast? music? else book", so radio, Jellyfin music and
-    /// archive music all showed a book. The ONE place every surface asks.
+    /// family knows gets the neutral waveform instead of a book. The ONE
+    /// place every surface asks.
     static func placeholderSymbol(for id: String, markedForm: ProgressMark.StartedForm? = nil) -> String {
         kind(for: id, markedForm: markedForm)?.systemImage ?? "waveform"
     }

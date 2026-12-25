@@ -24,6 +24,8 @@ struct ListenHistoryScreen: View {
     @ObservedObject private var revision = ListeningRevision.shared
     /// The sentence of a row that could not open; the alert says it.
     @State private var openFailure: String?
+    /// The tap on its way: another tap or leaving the page ends it.
+    @State private var opening: Task<Void, Never>?
 
     var body: some View {
         Group {
@@ -41,7 +43,8 @@ struct ListenHistoryScreen: View {
                 // (`ListenHistoryOpen`); one that cannot says why.
                 List(entries, id: \.id) { entry in
                     Button {
-                        Task { await open(entry) }
+                        opening?.cancel()
+                        opening = Task { await open(entry) }
                     } label: {
                         HistoryRow(title: entry.title, subtitle: entry.subtitle, date: ListenHistory.shownDate(entry))
                     }
@@ -51,16 +54,19 @@ struct ListenHistoryScreen: View {
             }
         }
         .sentenceAlert($openFailure)
+        .onDisappear { opening?.cancel() }
         .navigationTitle(Text("Listening History"))
         .navigationBarTitleDisplayMode(.large)
         // Read and sorted off the main thread, at the opening and at every
         // listening event.
         .task(id: revision.value) {
             guard readAt != revision.value else { return }
-            readAt = revision.value
+            let asked = revision.value
             let history = ListenHistory.shared
             let read = await history.historyOffMain(family)
+            // A read cut off by a page above reads again on the return.
             guard !Task.isCancelled else { return }
+            readAt = asked
             entries = read
             unread = history.rowsUnread
             loaded = true

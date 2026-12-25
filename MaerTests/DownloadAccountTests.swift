@@ -116,7 +116,7 @@ struct DownloadAccountTests {
         AppStorageKeys.set(user, for: AppStorageKeys.absSignedInUser)
     }
 
-    @Test("an account left while the covers are stored takes its download along: no mark, no stamp of the next server, the tracks stay",
+    @Test("an account left while the covers are stored takes its download along: no mark, the tracks stay, under the stamp of their own server",
           arguments: Change.allCases)
     func theLastWaitsAskTheAccount(change: Change) async throws {
         let home = try await Home()
@@ -129,7 +129,9 @@ struct DownloadAccountTests {
         #expect(!home.manager.downloadedItemIds.contains(id), "the title counts as loaded under the next account")
         #expect(home.manager.loadCachedDetail(forItemId: id) == nil, "its mark stands")
         #expect(home.holdsTrack(id, 0), "a loaded track is the device's")
-        #expect(AppStorageKeys.dictionary(AppStorageKeys.musicServerStamps) == nil, "the title is stamped with the next server")
+        let stamps = AppStorageKeys.dictionary(AppStorageKeys.musicServerStamps) as? [String: [String: String]]
+        let own = change == .anotherMusicServer ? MusicServerStamps.key(of: "https://music-a.example") : nil
+        #expect(stamps?[MusicRowKind.download.rawValue]?[id] == own, "the tracks do not say which server they came from")
     }
 
     @Test("an account left between two tracks: the next account's server is not asked for the second one", arguments: Change.allCases)

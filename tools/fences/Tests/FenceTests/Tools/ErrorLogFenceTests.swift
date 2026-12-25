@@ -70,6 +70,7 @@ extension SourceFences {
         /// Where a cancelled question is answered with an empty value.
         static let emptied: [String: (count: Int, reason: String)] = [
             "RadioView.swift": (1, "the run that asked checks for its cancellation behind the call and applies nothing"),
+            "LocalFilesView.swift": (1, "the person closed the picker: no files and no failure"),
             "FetchHoldback.swift": (1, "the question whether the failure holds the next fetch back; a cancelled one does not"),
             "FreeCatalogProvider.swift": (1, "the songs of a release for a play that was called off; an empty list there means the title alone"),
         ]

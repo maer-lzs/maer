@@ -44,6 +44,8 @@ enum ListenHistoryOpen {
                     Logger.library.notice("HISTORY open song without album on the server")
                     return .unavailable(.notInLibrary)
                 }
+                // The page left while the server was asked: nothing moves.
+                guard !Task.isCancelled else { return .cancelled }
                 router.open(.musicAlbum(album))
             } catch {
                 if error.isCancellation { return .cancelled }

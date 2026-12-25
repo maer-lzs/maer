@@ -293,7 +293,7 @@ nonisolated enum AppStorageKeys {
     /// The values kept per Subsonic server moved to the key with the port.
     static let subsonicPortKeysMoved = "subsonicPortKeysMoved"
 
-    // Jellyfin music server (Etappe 2). Mirrors the Subsonic key family.
+    // Jellyfin music server. Mirrors the Subsonic key family.
     static let jellyfinServerURL = "jellyfinServerURL"
     static let jellyfinUsername = "jellyfinUsername"
     static let jellyfinEnabled = "jellyfinEnabled"
@@ -521,11 +521,8 @@ nonisolated enum AppStorageKeys {
     static let pinchflatMirroredFeedKeys = "pinchflatMirroredFeedKeys"
     /// Feed keys whose channel carries itunes:block/podcast:block.
     static let blockedFeedKeys = "blockedFeedKeys"
-    /// The bridge ferry of the bundle-id move: import ran (machine
-    /// marker), and the pending first-start notice (consumed by the UI).
     /// The "Free Audiobooks" AREA toggle. It lives at the "Free
-    /// Catalogs" area of the source map (it used to sit in the audiobooks
-    /// pill); the LibriVox service opt-out stays superior.
+    /// Catalogs" area of the source map; the LibriVox service opt-out stays superior.
     static let freeAudiobooksEnabled = "freeAudiobooksEnabled"
 
     // Source keys of the sources that had no switch of their own before
@@ -572,7 +569,7 @@ nonisolated enum AppStorageKeys {
     /// their lock) instead of in their own row. Off by default.
     static let podcastsPremiumInSubscriptions = "podcastsPremiumInSubscriptions"
 
-    // Radio-Picker-Kuratierung
+    // The regions of the radio picker
     /// ALL raw name variants of the chosen region (the by-state query runs
     /// against every one; [String] via UserDefaults array).
     static let radioRegionQueryNames = "radioRegionQueryNames"
@@ -667,13 +664,12 @@ nonisolated enum AppStorageKeys {
         return gpodderWasOn && !r.gpodder
     }
 
-    // MARK: - Library toggles (TF bib-toggles): two levels. Tab master + source
+    // MARK: - Library toggles: two levels, the tab and the source
 
     /// Tab masters (whole media type on/off). Default ON so existing installs
     /// keep every tab; `object ?? true` because `bool(forKey:)` defaults false.
-    /// Letzter-Tab (01.08): the app starts on the last selected tab again
-    /// (user expectation since the podcast-tab diagnosis; Home stays the
-    /// default for fresh installs).
+    /// The tab selected last: the app starts on it; Home is the default of
+    /// a fresh install.
     static let lastSelectedTab = "lastSelectedTab"
     static var lastSelectedTabValue: String? {
         get { store.string(forKey: lastSelectedTab) }
@@ -756,7 +752,7 @@ nonisolated enum AppStorageKeys {
     /// address. Device-class: the address carries the access token.
     nonisolated static let podcastPaidTwin = "podcastPaidTwin"
 
-    // MARK: - Katalog-Aktivierung
+    // MARK: - Free catalogs on and off
 
     /// The eight free catalog sources carried a SECOND, hand-written
     /// activation system in exactly the shape of the modelled one: master

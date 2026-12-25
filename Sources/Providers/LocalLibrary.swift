@@ -141,7 +141,7 @@ final class LocalLibrary: ObservableObject {
         load()
     }
 
-    // MARK: - Provider-Daten
+    // MARK: - For the provider
 
     /// All entries as `LibraryItem` (for the library list).
     func libraryItems() -> [LibraryItem] {
@@ -297,7 +297,14 @@ final class LocalLibrary: ObservableObject {
         let chosen = urls.filter { Self.isAudioFile($0) }
         let places = Dictionary(Self.playOrder(chosen.map(\.lastPathComponent)).enumerated().map { ($0.element, $0.offset) }) { first, _ in first }
         let audioURLs = chosen.sorted { (places[$0.lastPathComponent] ?? 0) < (places[$1.lastPathComponent] ?? 0) }
-        guard !audioURLs.isEmpty else { return 0 }
+        // The picker offers every audio type, the app plays the endings of
+        // `isAudioFile`: the others count as left behind.
+        let foreign = urls.filter { !Self.isAudioFile($0) }
+        for url in foreign {
+            let kind = url.pathExtension.lowercased()
+            Logger.library.notice("LOCALLIB import leaves a file, its type is not played ext=\(kind, privacy: .public)")
+        }
+        guard !audioURLs.isEmpty else { return foreign.count }
 
         let uuid = UUID().uuidString
         // An import is a copy, so it always writes into the container.
@@ -305,15 +312,16 @@ final class LocalLibrary: ObservableObject {
         try? FileManager.default.createDirectory(at: dir, withIntermediateDirectories: true)
 
         var trackFiles: [String] = []
-        var failed = 0
+        var failed = foreign.count
         for url in audioURLs {
             let needsStop = url.startAccessingSecurityScopedResource()
             defer { if needsStop { url.stopAccessingSecurityScopedResource() } }
-            let dest = dir.appendingPathComponent(url.lastPathComponent)
+            let name = Self.freeName(url.lastPathComponent, taken: trackFiles)
+            let dest = dir.appendingPathComponent(name)
             try? FileManager.default.removeItem(at: dest)
             do {
                 try FileManager.default.copyItem(at: url, to: dest)
-                trackFiles.append(url.lastPathComponent)
+                trackFiles.append(name)
             } catch {
                 failed += 1
                 // The extension only: a file name can be private.
@@ -363,12 +371,26 @@ final class LocalLibrary: ObservableObject {
         AppStorageKeys.remove(AppStorageKeys.playbackRate(id))
     }
 
+    /// `name`, or the next free one ("01 2.mp3") when a file of another
+    /// folder already took it: every chosen file keeps its place.
+    private static func freeName(_ name: String, taken: [String]) -> String {
+        let held = Set(taken.map { $0.lowercased() })
+        let file = name as NSString
+        var free = name
+        var number = 2
+        while held.contains(free.lowercased()) {
+            free = "\(file.deletingPathExtension) \(number).\(file.pathExtension)"
+            number += 1
+        }
+        return free
+    }
+
     private static func isAudioFile(_ url: URL) -> Bool {
         ["mp3", "m4a", "m4b", "aac", "flac", "wav", "aiff", "aif", "ogg", "opus", "caf"]
             .contains(url.pathExtension.lowercased())
     }
 
-    // MARK: - Metadaten-Extraktion
+    // MARK: - Metadata
 
     private struct ExtractedMetadata {
         var title: String?
@@ -439,7 +461,7 @@ final class LocalLibrary: ObservableObject {
                                  trackDurations: lengths.count == files.count ? lengths : nil)
     }
 
-    // MARK: - Persistenz
+    // MARK: - Rows
 
     /// The rows; a read that could not read every row leaves the base
     /// unknown, so a write removes only rows it read.

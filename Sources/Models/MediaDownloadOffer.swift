@@ -12,13 +12,9 @@ import Foundation
 /// nature. Only `.downloadable` sources can answer a download, and of the free
 /// catalogs only the titles their rights allow (`mayKeep`).
 ///
-/// The question had no place of its own, and the whole tree asked a different
-/// one instead: „is it already here?". That reads the same in the common case
-/// and differently in exactly the cases that matter. It also produced the
-/// regression this rule repairs: the delete gate learned to ask whether WE
-/// fetched something, so an imported local audiobook stopped offering „Delete
-/// Download" (right) and started offering „Save for Offline" instead (wrong,
-/// and with the library provider for a file that has none).
+/// Not the same question as "is it already here?": an imported local
+/// audiobook was not downloaded, so it offers no "Delete Download", and it
+/// offers no "Save for Offline" either.
 nonisolated enum MediaDownloadOffer {
     /// Only a source that can download may be offered a download. The
     /// capability lives on the item's OWN provider, never on the library's:

@@ -7,7 +7,7 @@ import Foundation
 
 /// Which kept write of the stand store a new one replaces while the table
 /// does not read. The player records every five seconds, so a lasting
-/// failure kept one write per tick without end. A tick sets the title's
+/// failure would keep one write per tick without end. A tick sets the title's
 /// position and a flush its pushed mark, each whole, so the last of either
 /// kind says what the earlier ones said; they are replaced as long as no
 /// other write of the same title stands between. A store, a move or a

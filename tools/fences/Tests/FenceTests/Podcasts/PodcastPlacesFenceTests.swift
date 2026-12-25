@@ -166,7 +166,7 @@ extension SourceFences {
                  "Sources/Networking/CloudKitStatsCarrier.swift": 1, "Sources/Networking/PodcastFeedAuth.swift": 1]),
             "who asks whether anything travels": Places(
                 #"(?<!var )\bsyncAcrossDevicesEnabled\b"#, sample: "guard AppStorageKeys.syncAcrossDevicesEnabled else { return }",
-                ["Sources/Models/ListeningStats.swift": 3, "Sources/Networking/FeedAuthSync.swift": 1,
+                ["Sources/Models/ListeningStats.swift": 4, "Sources/Networking/FeedAuthSync.swift": 1,
                  "Sources/Networking/MaerPlaylistCloudSync.swift": 1, "Sources/Networking/MaerSyncStandingReader.swift": 1,
                  "Sources/Networking/PlaybackClaimSync.swift": 4, "Sources/Networking/PodcastCloudSync.swift": 4,
                  "Sources/Networking/UserChoiceCloudSync.swift": 1, "Sources/Views/Radio/RadioView.swift": 1]),

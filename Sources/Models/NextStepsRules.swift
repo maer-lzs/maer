@@ -8,7 +8,7 @@ import Foundation
 /// What the Audiobookshelf row of the next-steps card leads to. The card
 /// stands in two hosts, the first-start sheet and the settings, and both
 /// must send a signed-in person to the source page, never to the empty
-/// login form; the sheet used to hand out the form unconditionally.
+/// login form.
 nonisolated enum NextStepsRules {
     enum ABSDestination: Equatable, Sendable {
         /// No session yet: the form that makes one.

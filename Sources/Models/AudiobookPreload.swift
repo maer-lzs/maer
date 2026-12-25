@@ -51,26 +51,35 @@ nonisolated enum AudiobookPreload {
     /// than it and never one that is wanted. Nothing downloads that would
     /// leave less than `reserveBytes` free on the device. `keep` names the
     /// books to have (`candidates`): held already, they are not in `wanted`
-    /// and never give way either.
+    /// and never give way either, nor go as finished: one of them was
+    /// started again.
     static func plan(wanted: [Book], held: [Book], keep: Set<String> = [],
                      budgetBytes: Int64, freeBytes: Int64, nowMs: Double) -> Plan {
         var plan = Plan()
-        let wantedIds = Set(wanted.map(\.id))
+        let staying = keep.union(wanted.map(\.id))
         var kept: [Book] = []
         for book in held {
-            if let finished = book.finishedAtMs, nowMs - finished >= keepAfterFinishMs {
+            if let finished = book.finishedAtMs, !keep.contains(book.id), nowMs - finished >= keepAfterFinishMs {
                 plan.remove.append(book.id)
             } else {
                 kept.append(book)
             }
         }
+        // A space made smaller than the books here: the ones heard longest
+        // ago go until they fit.
+        var over = kept.reduce(-budgetBytes) { $0 + $1.bytes }
+        for book in kept.sorted(by: { $0.lastHeardMs < $1.lastHeardMs }) where over > 0 && !staying.contains(book.id) {
+            plan.remove.append(book.id)
+            over -= book.bytes
+        }
+        kept.removeAll { plan.remove.contains($0.id) }
         var free = freeBytes + held.filter { plan.remove.contains($0.id) }.reduce(0) { $0 + $1.bytes }
         var used = kept.reduce(0) { $0 + $1.bytes }
         let heldIds = Set(held.map(\.id))
         for book in wanted where !heldIds.contains(book.id) && book.finishedAtMs == nil {
             guard book.bytes <= budgetBytes else { continue }
             // The automatic books that may give way, heard longest ago first.
-            let yielding = kept.filter { !wantedIds.contains($0.id) && $0.lastHeardMs < book.lastHeardMs }
+            let yielding = kept.filter { !staying.contains($0.id) && $0.lastHeardMs < book.lastHeardMs }
                 .sorted { $0.lastHeardMs < $1.lastHeardMs }
             var gone: [Book] = []
             var room = budgetBytes - used

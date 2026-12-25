@@ -238,7 +238,8 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
     /// Whether a file of www is tried once more through the mirror after
     /// this error.
     static func asksMirror(after error: Error) -> Bool {
-        !error.isCancellation
+        // A pause and a cancel are an answer of the person, not of www.
+        !error.isCancellation && !(error is DownloadCancelledError)
     }
 
     private func downloadOnce(

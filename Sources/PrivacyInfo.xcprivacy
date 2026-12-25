@@ -3,8 +3,9 @@
 <plist version="1.0">
 <dict>
 	<!-- Mär collects no data about the person and tracks nothing. Server
-	     addresses and logins stay in this device's keychain and go only to
-	     the servers the person sets up. -->
+	     addresses and user names stay in the app's settings, passwords and
+	     tokens in the keychain; they go only to the servers the person
+	     sets up. -->
 	<key>NSPrivacyTracking</key>
 	<false/>
 	<key>NSPrivacyTrackingDomains</key>

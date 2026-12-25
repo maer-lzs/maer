@@ -83,8 +83,8 @@ struct CardDownloadBadge: View {
 
 /// The marks of a FeaturedCard at its top right, in the one stack of the
 /// tiles: the kind in a mixed row (`stackedKind`), the lock of a feed, and
-/// what availability says (`CoverAvailability.of`: downloaded, or not
-/// available offline). The bottom right stays the download ring's alone, so
+/// what availability says (`CoverAvailability.of`: a failed download,
+/// downloaded, or not available offline). The bottom right stays the download ring's alone, so
 /// a tap there only ever reaches the ring. The one observing leaf of the
 /// card's download state at the top.
 struct CardMarks: View {
@@ -95,10 +95,12 @@ struct CardMarks: View {
     @Environment(\.isOnline) private var isOnline
     private let downloads = cardDownloads
     @ObservedObject private var downloadStock = DownloadManager.stock
+    @ObservedObject private var downloadProgress: ItemDownloadProgress
 
     init(itemId: String, lock: FeedLock?) {
         self.itemId = itemId
         self.lock = lock
+        _downloadProgress = ObservedObject(wrappedValue: DownloadManager.progress.item(itemId))
     }
 
     /// The padding around the stack: with the inset every mark carries, the
@@ -109,7 +111,7 @@ struct CardMarks: View {
     var body: some View {
         let downloaded = downloads.isDownloaded(itemId: itemId)
         let availability = CoverAvailability.of(
-            failed: false, downloaded: downloaded,
+            failed: downloads.phase[itemId]?.isFailed ?? false, downloaded: downloaded,
             unavailable: MediaAvailability.offlineUnavailable(isConnected: isOnline, isDownloaded: downloaded))
         StandardCoverMarks(kind: kind, lock: lock, availability: availability, coverSide: nil)
             .padding(Self.edgePadding)

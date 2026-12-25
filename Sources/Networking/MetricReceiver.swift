@@ -9,9 +9,9 @@ import OSLog
 import StoreKit
 
 /// Receives MetricKit's daily payloads and diagnostics and keeps a short
-/// record of each on this device. Nothing is sent anywhere. It subscribes
-/// only where `MetricGate` lets it: a build from Xcode and TestFlight, never
-/// the App Store. The iOS 27.0 SDK marks `MXMetricManager` as to be
+/// record of each on this device. Nothing is sent anywhere. The app starts
+/// it in a Debug build only (`AppHousekeeping`); `MetricGate` is the second
+/// lock, which a release build that started it would meet. The iOS 27.0 SDK marks `MXMetricManager` as to be
 /// deprecated in favour of `MetricManager`; this receiver stays on the
 /// older surface, which the app's minimum target (iOS 18) has.
 final class MetricReceiver: NSObject, MXMetricManagerSubscriber {

@@ -12,14 +12,22 @@ import UniformTypeIdentifiers
 /// title), list with delete. Playback itself goes through the normal library
 /// (LocalProvider mixes the entries in there).
 struct LocalFilesView: View {
-    @ObservedObject private var library = LocalLibrary.shared
-    var onImported: (() -> Void)?
+    private let source: LocalProvider
+    @ObservedObject private var library: LocalLibrary
 
     @State private var showImporter = false
     @State private var isImporting = false
     /// How many files of the last import could not be taken over; the page
     /// says so instead of showing fewer titles without a word.
     @State private var notTakenOver = 0
+
+    /// Why the picker gave no files; the alert says it.
+    @State private var pickerFailure: String?
+
+    init(source: LocalProvider = .shared) {
+        self.source = source
+        library = source.library
+    }
 
     /// What the page says after an import that left files behind; nil when
     /// every file was taken over.
@@ -58,8 +66,7 @@ struct LocalFilesView: View {
                     }
                     .onDelete { offsets in
                         let ids = offsets.map { library.entries[$0].id }
-                        for id in ids { library.delete(id: id) }
-                        onImported?()
+                        for id in ids { source.remove(itemId: id) }
                     }
                 }
             }
@@ -67,30 +74,33 @@ struct LocalFilesView: View {
         .navigationTitle("Local Files")
         .navigationBarTitleDisplayMode(.inline)
         .bottomBarClearance()
+        .sentenceAlert($pickerFailure)
         .fileImporter(
             isPresented: $showImporter,
             allowedContentTypes: [.audio],
             allowsMultipleSelection: true
         ) { result in
-            let urls = Self.picked(result).files
+            let (urls, failure) = Self.picked(result)
+            pickerFailure = failure
             guard !urls.isEmpty else { return }
             isImporting = true
             notTakenOver = 0
             Task {
-                notTakenOver = await library.importFiles(urls)
+                notTakenOver = await source.importFiles(urls)
                 isImporting = false
-                onImported?()
             }
         }
     }
 
-    /// The files the picker gave; nil when it failed, and that is said.
+    /// The files the picker gave, or the sentence of why it failed. A
+    /// picker the person closed is neither.
     static func picked(_ result: Result<[URL], Error>) -> (files: [URL], failure: String?) {
         switch result {
         case .success(let picked): return (picked, nil)
         case .failure(let error):
+            if error.isCancellation || (error as? CocoaError)?.code == .userCancelled { return ([], nil) }
             Logger.library.error("LOCAL import picker failed: \(FailureReason.of(error), privacy: .public)")
-            return ([], nil)
+            return ([], ErrorSentence.of(error))
         }
     }
 }

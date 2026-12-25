@@ -54,7 +54,7 @@ extension SourceFences {
         static let unaskedStock: [String: (count: Int, reason: String)] = [
             "ABSPodcastProvider.swift flushPendingPlayedWrites": (2, "The marks and their account are read in one step, behind the wait that asks who is signed in; that account is asked again before the write."),
             "ABSPodcastProvider.swift setPlayed": (1, "The call itself is the first wait, the one above it stands in a function of its own."),
-            "AudiobookPreloader.swift once": (2, "Which files on this device the run loaded, by title."),
+            "AudiobookPreloader.swift once": (3, "Which files on this device the run loaded, by title; a failure by hand comes back only where the phase stands, and a download whose account was left ends without one."),
             "BookFinishMark.swift apply": (1, "Only a title of the catalogue waits before the stamp is taken, and it has no account."),
             "BookmarkQueue.swift flush": (3, "Each operation carries its account, and the lists are written by what each holds, whoever is signed in."),
             "BookmarksSheet.swift create": (1, "The operation got its account before the request (`BookmarkQueue.named`)."),

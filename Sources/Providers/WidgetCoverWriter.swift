@@ -13,7 +13,8 @@ import UIKit
 enum WidgetCoverWriter {
     /// Says whether a thumbnail was written, so the widget reloads once
     /// more. `named` is asked at the end, so an earlier pass never removes
-    /// the covers of a later snapshot.
+    /// the covers of a later snapshot; nil while the snapshot does not read,
+    /// and then every thumbnail stays.
     static func write(_ covered: [(id: String, name: String)], into store: WidgetCoverStore,
                       named: () -> Set<String>?) async -> Bool {
         guard let folder = AppGroup.containerURL else { return false }
@@ -27,9 +28,10 @@ enum WidgetCoverWriter {
             else { continue }
             wrote = store.write(data, named: entry.name) || wrote
         }
+        guard let kept = named() else { return wrote }
         // bearable, because an unread folder only leaves old thumbnails for the next pass
         let present = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        for name in store.stale(in: present, keeping: named() ?? []) {
+        for name in store.stale(in: present, keeping: kept) {
             guard let url = store.url(named: name) else { continue }
             // bearable, because a thumbnail left behind is removed on the next pass
             try? FileManager.default.removeItem(at: url)

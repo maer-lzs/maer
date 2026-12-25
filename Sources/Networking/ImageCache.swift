@@ -64,6 +64,10 @@ final class ImageCache {
     /// when no invalidation came in between, so an answer to a request sent
     /// before the invalidation never becomes the new picture.
     private var invalidations: [String: Int] = [:]
+    /// How often a server of each kind left the device this session
+    /// (`forgetCovers`): an invalidation of every cover of the kind at once,
+    /// the ones a load is still on its way for included.
+    private var departures: [ServerImageKind: Int] = [:]
     /// The disk work of each address, one after the other in the order the
     /// main actor asked for it (`onDisk`). A write and an invalidation's
     /// removal were two unordered background tasks, and a write that landed
@@ -444,6 +448,14 @@ final class ImageCache {
         ServerImageKind.subsonic.names(fileKey) ? ItemNamespace.subsonicCoverStampId(fileKey: fileKey) : nil
     }
 
+    /// Whether the kept cover under this name belongs to a download of
+    /// another music server than today's (`MusicServerStampBook`): it is
+    /// another title's picture, never read, replaced or handed to the
+    /// purgeable tier, which both servers share.
+    nonisolated static func isKeptForAnotherServer(_ fileKey: String) -> Bool {
+        coverStamp(fileKey).map { MusicServerStampBook.isElsewhere($0, kind: .download) } ?? false
+    }
+
     /// The kinds of server a picture is named by, the first part of its name.
     nonisolated enum ServerImageKind: String, Sendable {
         case audiobookshelf = "abs"
@@ -603,7 +615,7 @@ final class ImageCache {
         }
         // A cover kept for a download of another music server is not read
         // under this one (`MusicServerStampBook`).
-        if let stamp = Self.coverStamp(fileKey), MusicServerStampBook.isElsewhere(stamp, kind: .download) {
+        if Self.isKeptForAnotherServer(fileKey) {
             tiers.removeAll { $0 == persistentDirectory }
         }
         var candidates = tiers.map { $0.appendingPathComponent(fileKey) }
@@ -675,7 +687,12 @@ final class ImageCache {
 
     /// The invalidation count of an address, taken by a load when it starts
     /// and handed to `set`.
-    func invalidationCount(for url: URL) -> Int { invalidations[key(for: url), default: 0] }
+    func invalidationCount(for url: URL) -> Int { invalidationCount(key(for: url)) }
+
+    /// The same by name: its own invalidations and those of its server's kind.
+    private func invalidationCount(_ fileKey: String) -> Int {
+        invalidations[fileKey, default: 0] + (departures.first { $0.key.names(fileKey) }?.value ?? 0)
+    }
 
     /// Decoded bytes as NSCache cost (pixels × 4).
     private func cost(of image: UIImage) -> Int {
@@ -794,7 +811,7 @@ final class ImageCache {
             PerfSignpost.thumbnailHit()
             return kept
         }
-        let startedAt = invalidations[fileKey, default: 0]
+        let startedAt = invalidationCount(fileKey)
         let candidates = readCandidates(fileKey, allowKept: allowKept, former: formerNames(for: url))
         guard let (thumb, source) = await diskThumbnail(candidates, maxPixelSize: maxPixelSize) else { return nil }
         #if DEBUG
@@ -819,7 +836,7 @@ final class ImageCache {
     private func memoryName(_ name: String, fileKey: String, waitingAtStart: Bool,
                             startedAt: Int, source: URL) -> NSString? {
         guard source.lastPathComponent == fileKey,
-              invalidations[fileKey, default: 0] == startedAt,
+              invalidationCount(fileKey) == startedAt,
               refreshing.contains(fileKey) == waitingAtStart else { return nil }
         guard waitingAtStart else { return name as NSString }
         return Self.stands(source, in: persistentDirectory) ? Self.waitingName(name) : nil
@@ -921,8 +938,8 @@ final class ImageCache {
     /// What ImageIO makes of these bytes. The door's second try when
     /// UIKit's reader says no: ImageIO reads formats UIKit does not,
     /// `.ico` among them, which is what a station's own site serves as its
-    /// icon. The same decoder the thumbnails use, at the ceiling of a full
-    /// cover, so this is one mechanic with a parameter, not a second one.
+    /// icon. The same decoder the thumbnails use, at the largest preview
+    /// size, so this is one mechanic with a parameter, not a second one.
     nonisolated static func decoded(_ data: Data) -> UIImage? {
         decodedThumbnail(data, maxPixelSize: thumbnailVariants.max() ?? defaultThumbnailPixel)
     }
@@ -960,7 +977,7 @@ final class ImageCache {
         if waiting, allowKept, let kept = memoryCache.object(forKey: Self.waitingName(cacheKey)) {
             return kept
         }
-        let startedAt = invalidations[cacheKey, default: 0]
+        let startedAt = invalidationCount(cacheKey)
         guard let (image, source) = await diskImage(readCandidates(cacheKey, allowKept: allowKept,
                                                                    former: formerNames(for: url))) else { return nil }
         if let name = memoryName(cacheKey, fileKey: cacheKey, waitingAtStart: waiting, startedAt: startedAt, source: source) {
@@ -997,7 +1014,7 @@ final class ImageCache {
     /// come after a finished write.
     func set(_ image: UIImage, data: Data, for url: URL, startedAt: Int) {
         let cacheKey = key(for: url)
-        guard invalidations[cacheKey, default: 0] == startedAt else {
+        guard invalidationCount(cacheKey) == startedAt else {
             Logger.library.notice("COVERCACHE answer older than its invalidation, not stored")
             return
         }
@@ -1009,6 +1026,8 @@ final class ImageCache {
                                          pixelHeight: Int(image.size.height * image.scale))
         let target = diskDirectory.appendingPathComponent(cacheKey)
         let kept = persistentDirectory.appendingPathComponent(cacheKey)
+        // Under the same name another server's download keeps its own picture.
+        let keptIsAnothers = Self.isKeptForAnotherServer(cacheKey)
         #if DEBUG
         let hold = testDiskHold
         #endif
@@ -1016,7 +1035,7 @@ final class ImageCache {
             // Already at display size, the bytes to write with it.
             let stored = (image, data)
             let stillCurrent = await MainActor.run {
-                self.invalidations[cacheKey, default: 0] == startedAt
+                self.invalidationCount(cacheKey) == startedAt
             }
             guard stillCurrent else {
                 Logger.library.notice("COVERCACHE answer overtaken by an invalidation, not written")
@@ -1037,7 +1056,7 @@ final class ImageCache {
             // the fresh cache file in one step, never deleted first: until
             // the replacement lands the old picture stays available offline.
             var keptReplaced = true
-            if FileManager.default.fileExists(atPath: kept.path) {
+            if !keptIsAnothers, FileManager.default.fileExists(atPath: kept.path) {
                 let fresh = kept.deletingLastPathComponent().appendingPathComponent(UUID().uuidString)
                 do {
                     try FileManager.default.copyItem(at: target, to: fresh)
@@ -1057,7 +1076,7 @@ final class ImageCache {
                 // An invalidation that came while this write ran keeps the
                 // address waiting and its memory empty; its removal of the
                 // cache file runs after this work.
-                guard cache.invalidations[cacheKey, default: 0] == startedAt else { return }
+                guard cache.invalidationCount(cacheKey) == startedAt else { return }
                 cache.memoryCache.setObject(stored.0, forKey: cacheKey as NSString, cost: cache.cost(of: stored.0))
                 if keptReplaced {
                     cache.refreshing.remove(cacheKey)
@@ -1070,15 +1089,6 @@ final class ImageCache {
         }
     }
 
-    /// Drop every cached representation (memory, thumbnails, cache file) of a
-    /// cover URL, and let a persistent copy wait for the network. Used when
-    /// the server may have replaced the artwork behind an UNCHANGED id (e.g.
-    /// a Navidrome re-tag). The URL then still matches the old bytes, so a
-    /// manual invalidation on refresh is the only way to pull the new cover.
-    /// The persistent copy of a downloaded item is not deleted: it becomes
-    /// the last candidate of every read path until `set` replaced it with the
-    /// server's picture, so a gate that goes to the network asks first, and
-    /// every other reader and a failed load still find it.
     /// Drops covers under addresses nothing asks for any more (a drawn cover
     /// under a former version of its drawing, `DrawnCover.formerURLs`):
     /// memory, thumbnails, waiting entries and the file, without marking a
@@ -1101,6 +1111,15 @@ final class ImageCache {
         }
     }
 
+    /// Drop every cached representation (memory, thumbnails, cache file) of a
+    /// cover URL, and let a persistent copy wait for the network. Used when
+    /// the server may have replaced the artwork behind an UNCHANGED id (e.g.
+    /// a Navidrome re-tag). The URL then still matches the old bytes, so a
+    /// manual invalidation on refresh is the only way to pull the new cover.
+    /// The persistent copy of a downloaded item is not deleted: it becomes
+    /// the last candidate of every read path until `set` replaced it with the
+    /// server's picture, so a gate that goes to the network asks first, and
+    /// every other reader and a failed load still find it.
     func invalidate(url: URL) {
         let cacheKey = key(for: url)
         refreshing.insert(cacheKey)
@@ -1118,9 +1137,14 @@ final class ImageCache {
         // The waiting entries may hold a copy an overtaken write replaced
         // on disk since; the next read takes the copy that stands there now.
         dropWaiting(cacheKey)
+        removeFromDisk(cacheKey)
+    }
+
+    /// Removes the cache file of an address behind a write that is still
+    /// running, so it removes what that write left instead of running
+    /// before it.
+    private func removeFromDisk(_ cacheKey: String) {
         let target = diskDirectory.appendingPathComponent(cacheKey)
-        // Behind a write that is still running, so it removes what that
-        // write left instead of running before it.
         onDisk(cacheKey) {
             // No file is the common case and no failure; a file that stays
             // would answer the network gate with the picture from before.
@@ -1133,8 +1157,6 @@ final class ImageCache {
         }
     }
 
-    /// Lift a downloaded book's cover into the persistent folder (move it out of
-    /// the cache or fetch it fresh).
     /// Keeps the cover of a downloaded item outside the purgeable cache,
     /// under the SAME name the read paths use. A cached copy is moved,
     /// otherwise the bytes are fetched once.
@@ -1144,8 +1166,7 @@ final class ImageCache {
         let target = persistentDirectory.appendingPathComponent(cacheKey)
         // A kept cover of another music server under the same name is
         // another title's picture: it gives way to this server's.
-        let stamp = Self.coverStamp(cacheKey)
-        if let stamp, MusicServerStampBook.isElsewhere(stamp, kind: .download),
+        if Self.isKeptForAnotherServer(cacheKey),
            FileManager.default.fileExists(atPath: target.path) {
             do {
                 try FileManager.default.removeItem(at: target)
@@ -1153,7 +1174,7 @@ final class ImageCache {
                 Logger.library.error("COVERCACHE other server's kept cover stays: \(FailureReason.of(error), privacy: .public)")
             }
         }
-        if let stamp { MusicServerStampBook.stamp(stamp, kind: .download) }
+        if let stamp = Self.coverStamp(cacheKey) { MusicServerStampBook.stamp(stamp, kind: .download) }
         guard !FileManager.default.fileExists(atPath: target.path) else { return }
         let cached = diskDirectory.appendingPathComponent(cacheKey)
         // A waiting address's cache file may be the picture from before its
@@ -1168,8 +1189,19 @@ final class ImageCache {
             }
         }
         let startedAt = invalidationCount(for: coverURL)
-        guard let (fetched, response) = try? await Artwork.bytes(from: coverURL),
-              let data = Artwork.accepted(data: fetched, response: response, url: coverURL) else { return }
+        let answer: (data: Data, response: HTTPURLResponse?)
+        do {
+            answer = try await Artwork.bytes(from: coverURL)
+        } catch {
+            if !error.isCancellation {
+                Logger.library.error("COVERCACHE persist fetch failed: \(FailureReason.of(error), privacy: .public)")
+            }
+            return
+        }
+        guard let data = Artwork.accepted(data: answer.data, response: answer.response, url: coverURL) else {
+            Logger.library.error("COVERCACHE persist answer is no cover: status=\(answer.response?.statusCode ?? 0)")
+            return
+        }
         await makePersistent(coverURL: coverURL, data: data, startedAt: startedAt)
     }
 
@@ -1190,7 +1222,10 @@ final class ImageCache {
         // relies on the cover being persistent afterwards).
         // detached because downsample and write are CPU and disk work off the MainActor and must finish once started
         await Task.detached(priority: .utility) {
-            guard let stored = Self.downsampled(data, maxPixelSize: maxSize) else { return }
+            guard let stored = Self.downsampled(data, maxPixelSize: maxSize) else {
+                Logger.library.error("COVERCACHE persist answer is no picture: bytes=\(data.count)")
+                return
+            }
             do {
                 try stored.1.write(to: target, options: .atomic)
             } catch {
@@ -1201,8 +1236,6 @@ final class ImageCache {
         }.value
     }
 
-    /// On deleting a download: move the persistent cover back into the purgeable
-    /// cache (stays visible, but is now reclaimable).
     /// The persistent copy goes back into the cache when the download
     /// goes; the picture stays available until the cache lets it go. The
     /// copy of an address that waits for the network stays where it is: in
@@ -1228,7 +1261,7 @@ final class ImageCache {
         }
         let target = diskDirectory.appendingPathComponent(cacheKey)
         do {
-            if !FileManager.default.fileExists(atPath: target.path) {
+            if !Self.isKeptForAnotherServer(cacheKey), !FileManager.default.fileExists(atPath: target.path) {
                 try FileManager.default.moveItem(at: source, to: target)
             } else {
                 try FileManager.default.removeItem(at: source)
@@ -1312,6 +1345,9 @@ final class ImageCache {
     /// holds the same name. Down only when the active set is complete
     /// (`knowsAll`): a sweep that could not name every download's cover
     /// cannot tell an orphan from a cover it must keep, so it only lifts.
+    /// The name of a cover kept for another music server (`isAnothers`) is
+    /// another picture in the cache: nothing goes up over it, and it goes
+    /// without passing through the cache.
     nonisolated enum TierMove: Equatable, Sendable {
         case promote(String)
         case demote(String)
@@ -1366,14 +1402,6 @@ final class ImageCache {
         }
     }
 
-    /// Runs the moves between the tiers. Neither way moves the name of an
-    /// address that waits for the network (`isWaiting`, asked per name at
-    /// the move): its cache file may be the picture from before its
-    /// invalidation with the removal still queued, so it stays down, and its
-    /// persistent copy stays up, because in the cache its network gate would
-    /// answer with it instead of asking the server. An invalidation after
-    /// the look ends as if it came after the move. Logged when anything
-    /// moved, waited or failed.
     /// What one pass between the folders did, in all four directions plus
     /// the waits. The line speaks as soon as any of them is not zero.
     /// A failure is counted and the first reason kept: a full disk fails
@@ -1406,6 +1434,14 @@ final class ImageCache {
         return "COVERCACHE \(what)=\(renamed) failed=\(failed) waiting=\(held)" + (firstFailure.map { " first=\($0)" } ?? "")
     }
 
+    /// Runs the moves between the tiers. Neither way moves the name of an
+    /// address that waits for the network (`isWaiting`, asked per name at
+    /// the move): its cache file may be the picture from before its
+    /// invalidation with the removal still queued, so it stays down, and its
+    /// persistent copy stays up, because in the cache its network gate would
+    /// answer with it instead of asking the server. An invalidation after
+    /// the look ends as if it came after the move. Logged when anything
+    /// moved, waited or failed.
     @discardableResult
     nonisolated static func applyTierMoves(_ moves: [TierMove], persistent: URL, cache: URL,
                                            isWaiting: (String) async -> Bool) async -> TierTally {
@@ -1463,10 +1499,11 @@ final class ImageCache {
     nonisolated static func tierMoves(persistent: Set<String>, cache: Set<String>,
                                       active: Set<String>, knowsAll: Bool,
                                       isAnothers: (String) -> Bool = { _ in false }) -> [TierMove] {
-        let up = active.intersection(cache).subtracting(persistent).sorted().map(TierMove.promote)
+        let up = active.intersection(cache).subtracting(persistent).filter { !isAnothers($0) }.sorted()
+            .map(TierMove.promote)
         guard knowsAll else { return up }
         let down = persistent.subtracting(active).sorted().map { name in
-            cache.contains(name) ? TierMove.drop(name) : TierMove.demote(name)
+            cache.contains(name) || isAnothers(name) ? TierMove.drop(name) : TierMove.demote(name)
         }
         return up + down
     }
@@ -1546,6 +1583,8 @@ final class ImageCache {
             if !former.isEmpty { formers[key(for: url)] = former }
         }
         let moves = Self.legacyMoves(for: activeCoverURLs, knowsAll: knowsAll) { key(for: $0) }
+        // Read here: the detached task reads no settings of its caller.
+        let anothers = MusicServerStampBook.elsewhere(kind: .download)
         let started = Date()
         // detached because the sweep is disk work off the MainActor and must not die with the caller
         return Task.detached(priority: .utility) {
@@ -1566,18 +1605,22 @@ final class ImageCache {
             let persistentNames = names(persistent)
             let active = activeNames.union(Self.keptFormerNames(formers, persistent: persistentNames))
             let moved = Self.tierMoves(persistent: persistentNames, cache: names(cache), active: active,
-                                       knowsAll: knowsAll)
+                                       knowsAll: knowsAll) { Self.coverStamp($0).map(anothers.contains) ?? false }
             await Self.applyTierMoves(moved, persistent: persistent, cache: cache) { name in
                 await MainActor.run { self.refreshing.contains(name) }
             }
 
             // 2) TTL + 3) size cap.
-            guard let files = try? fm.contentsOfDirectory(
-                at: cache,
-                includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey]
-            ) else { return }
+            let files: [URL]
+            do {
+                files = try fm.contentsOfDirectory(at: cache, includingPropertiesForKeys: [.contentModificationDateKey, .fileSizeKey])
+            } catch {
+                Logger.library.error("COVERCACHE sweep, the folder is not listed: \(FailureReason.of(error), privacy: .public)")
+                return
+            }
             var kept: [(url: URL, date: Date, size: Int)] = []
-            var sweptPlaceholders = 0
+            var placeholders: [URL] = []
+            var stale: [URL] = []
             for file in files {
                 let values = try? file.resourceValues(forKeys: [.contentModificationDateKey, .fileSizeKey])
                 let date = values?.contentModificationDate ?? .distantPast
@@ -1590,16 +1633,17 @@ final class ImageCache {
                 if file.lastPathComponent.contains("_services_img_"),
                    let data = try? Data(contentsOf: file),
                    ArchiveServicePlaceholder.isPlaceholderBody(data) {
-                    try? fm.removeItem(at: file)
-                    sweptPlaceholders += 1
+                    placeholders.append(file)
                     continue
                 }
                 if Date().timeIntervalSince(date) > ttl {
-                    try? fm.removeItem(at: file)
+                    stale.append(file)
                 } else {
                     kept.append((file, date, values?.fileSize ?? 0))
                 }
             }
+            let sweptPlaceholders = Self.remove(placeholders, what: "placeholders")
+            Self.remove(stale, what: "too old")
             if sweptPlaceholders > 0 {
                 Logger.library.notice("COVERCACHE swept \(sweptPlaceholders) service placeholder(s)")
             }
@@ -1649,8 +1693,12 @@ final class ImageCache {
     /// the same id for another picture, and a hit never loads again. The
     /// kept covers of downloads stay with their downloads. The memory tiers
     /// are emptied whole: they cannot be listed by name. The colors taken
-    /// from the covers are kept by name and go by kind.
+    /// from the covers are kept by name and go by kind. A load still on its
+    /// way stores nothing (`departures`), and a write that runs is followed
+    /// by the removal of its file.
     func forgetCovers(of kind: ServerImageKind) {
+        departures[kind, default: 0] += 1
+        for fileKey in diskTail.keys where kind.names(fileKey) { removeFromDisk(fileKey) }
         memoryCache.removeAllObjects()
         thumbCache.removeAllObjects()
         CoverColorLoader.forgetColors(of: kind)
@@ -1659,36 +1707,51 @@ final class ImageCache {
     }
 
     /// Removes every cover of the kind from one folder; answers how many went.
-    /// A folder that cannot be listed or a file that does not go is a line:
-    /// such a cover would still answer the next server of the kind.
+    /// One that stays would still answer the next server of the kind.
     nonisolated static func removeCovers(of kind: ServerImageKind, in directory: URL) -> Int {
+        removeCovers(in: directory, what: "server left") { kind.names($0) }
+    }
+
+    /// Removes the covers of one folder whose name `goes` takes; answers how
+    /// many went. A folder that cannot be listed is a line.
+    @discardableResult
+    nonisolated private static func removeCovers(in directory: URL, what: String,
+                                                 goes: (String) -> Bool = { _ in true }) -> Int {
         let files: [URL]
         do {
             files = try FileManager.default.contentsOfDirectory(at: directory, includingPropertiesForKeys: nil)
         } catch {
-            Logger.library.error("COVERCACHE server left, the folder is not listed: \(FailureReason.of(error), privacy: .public)")
+            Logger.library.error("COVERCACHE \(what, privacy: .public), the folder is not listed: \(FailureReason.of(error), privacy: .public)")
             return 0
         }
-        var removed = 0
+        return remove(files.filter { goes($0.lastPathComponent) }, what: what)
+    }
+
+    /// Removes cover files; answers how many went. Files that stay are one
+    /// line with their count and the first reason.
+    @discardableResult
+    nonisolated private static func remove(_ files: [URL], what: String) -> Int {
         var failed = 0
-        for file in files where kind.names(file.lastPathComponent) {
+        var firstFailure: String?
+        for file in files {
             do {
                 try FileManager.default.removeItem(at: file)
-                removed += 1
             } catch {
                 failed += 1
+                if firstFailure == nil { firstFailure = FailureReason.of(error) }
             }
         }
-        if failed > 0 { Logger.library.error("COVERCACHE server left, covers that stayed=\(failed)") }
-        return removed
+        if let firstFailure {
+            Logger.library.error("COVERCACHE \(what, privacy: .public), covers that stayed=\(failed) first=\(firstFailure, privacy: .public)")
+        }
+        return files.count - failed
     }
 
     /// Clears the purgeable cover cache (persistent download covers stay).
     func clearCache() {
         memoryCache.removeAllObjects()
         thumbCache.removeAllObjects()
-        guard let files = try? FileManager.default.contentsOfDirectory(at: diskDirectory, includingPropertiesForKeys: nil) else { return }
-        for file in files { try? FileManager.default.removeItem(at: file) }
+        Self.removeCovers(in: diskDirectory, what: "cleared")
     }
 
     /// Whether a cover exists in the memory cache or on disk (no decode).

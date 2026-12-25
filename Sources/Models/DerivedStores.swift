@@ -52,18 +52,22 @@ nonisolated enum DerivedStores {
     /// message.
     @discardableResult
     static func clear(defaults: UserDefaults = AppStorageKeys.store, stocks store: CatalogStockStore = .shared) -> [String] {
-        var geleert: [String] = []
+        var cleared: [String] = []
         for entry in all where defaults.object(forKey: entry.key) != nil {
             defaults.removeObject(forKey: entry.key)
-            geleert.append(entry.label)
+            cleared.append(entry.label)
         }
         // The kept catalogue stocks are derived too, but they live in FILES
         // rather than in the defaults. A lever that clears only keys would
         // leave the largest derived thing on the device and still report
         // success.
         let stocks = store.clear()
-        if stocks > 0 { geleert.append(stockLabel) }
-        return geleert
+        // The gap after failed runs goes with them: it would hold the
+        // surface back from the question the person asks for here.
+        let gaps = defaults.dictionaryRepresentation().keys.filter { $0.hasPrefix(CatalogStockRetry.key(surface: "")) }
+        for key in gaps { defaults.removeObject(forKey: key) }
+        if stocks > 0 || !gaps.isEmpty { cleared.append(stockLabel) }
+        return cleared
     }
 
     /// Named once, so the lever's message and the fence say the same thing.

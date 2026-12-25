@@ -18,14 +18,14 @@ nonisolated struct ArchiveMusicArea: Hashable, Sendable, Identifiable {
     /// The archive.org `q` parameter, verbatim.
     let query: String
     let title: String
-    /// The external-catalog line at the top of the page (Katalog ≠ Bibliothek).
+    /// The external-catalog line at the top of the page (a catalog is no library).
     let headerNote: String
     let placeholderSystemImage: String
     /// The archive.org `subject` a shelf is cut along (empty for whole-area
     /// catalogs). Kept as DATA so the UI can pick a glyph from the English
     /// term instead of the localised title.
     var subject: String = ""
-    /// R-Netlabels: does this area carry a GENRE AXIS? Only the undivided
+    /// Does this area carry a GENRE AXIS? Only the undivided
     /// collections do. A shelf area (Schellack) is already one genre, and a
     /// second cut inside it would be a shelf of a shelf.
     var hasGenreShelves: Bool = false

@@ -23,9 +23,8 @@ nonisolated enum AblageError: Error, Equatable {
 /// logs at this one place, and keeps an unreadable file aside as
 /// `.corrupt` so no save writes emptiness over recoverable data.
 ///
-/// JSON today, one file per name. The row backend for SQLite sits behind
-/// the same seam in the next slice; which store uses which is one table in
-/// `docs/components.md`.
+/// JSON, one file per name. Which store keeps its data here and which in
+/// rows is one table in `docs/components.md`.
 actor Ablage {
     /// What a load found. The same three states as `CorruptStore.Outcome`,
     /// with the value Sendable so it may cross the actor boundary.

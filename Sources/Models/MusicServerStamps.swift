@@ -130,6 +130,13 @@ nonisolated enum MusicServerStampBook {
         return withBook(defaults) { $0.isElsewhere(itemId, kind: kind, current: server) }
     }
 
+    /// Every id whose row was written under another server than today's, for
+    /// a pass that leaves the caller's task and asks no settings there.
+    static func elsewhere(kind: MusicRowKind, in defaults: UserDefaults = AppStorageKeys.store) -> Set<String> {
+        guard let server = current(defaults) else { return [] }
+        return withBook(defaults) { Set(($0.stamps[kind.rawValue] ?? [:]).filter { $0.value != server }.keys) }
+    }
+
     static func shown(_ ids: [String], kind: MusicRowKind, in defaults: UserDefaults = AppStorageKeys.store) -> [String] {
         guard ids.contains(where: MusicServerStamps.isStamped), let server = current(defaults) else { return ids }
         return withBook(defaults) { $0.shown(ids, kind: kind, current: server) }

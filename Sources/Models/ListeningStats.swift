@@ -303,8 +303,7 @@ final class ListeningStatsStore: ObservableObject {
         await rowChain.awaitPendingWrites()
     }
 
-    /// The MIGRATION the order asks for. And it is deliberately a no-op by
-    /// construction: the existing local file IS this device's pot, so nothing
+    /// Moves nothing: the existing local file IS this device's pot, so nothing
     /// has to move and nothing can be lost on the way. The one-time step is
     /// only that the file gets PUBLISHED, which `start()` does.
     ///
@@ -374,6 +373,11 @@ final class ListeningStatsStore: ObservableObject {
     /// after a change of either never counts as growth.
     private var ownPotSeen: (pot: ListeningStatsData, carrier: Int, owner: String?)?
 
+    /// The account's seconds per title under the ids the Navidrome move
+    /// replaced: an echo of an own pot from before the move names them, and
+    /// it is no other device's. Kept for this process, as `ownPotSeen` is.
+    private var secondsBeforeMove: [String: Int] = [:]
+
     /// Another device writes under this device's id
     /// (`ListeningStatsSync.anotherDeviceWrites`): this device takes a fresh
     /// id from the next start and writes nothing under the shared one
@@ -384,7 +388,9 @@ final class ListeningStatsStore: ObservableObject {
         let ownerNow = identity()
         let previous = ownPotSeen.flatMap { $0.carrier == carrierNow && $0.owner == ownerNow ? $0.pot : nil }
         defer { ownPotSeen = (observed, carrierNow, ownerNow) }
-        guard ListeningStatsSync.anotherDeviceWrites(observed: observed, previous: previous, own: ownerPot) else { return }
+        var own = ownerPot
+        own.secondsPerItem.merge(secondsBeforeMove, uniquingKeysWith: max)
+        guard ListeningStatsSync.anotherDeviceWrites(observed: observed, previous: previous, own: own) else { return }
         Logger.library.notice("STATS another device writes under this device's id, it is left")
         _ = deviceIds.leave()
     }
@@ -1015,7 +1021,10 @@ final class ListeningStatsStore: ObservableObject {
         guard await rowsReadForWrite() else { return nil }
         // The ledger and the totals resting for other accounts name titles
         // too; they move first, and a move that does not land holds the step.
-        guard rereadLedgerIfUnread(), moveResting(map) else { return nil }
+        guard rereadLedgerIfUnread() else { return nil }
+        // Read before the ledger moves, which the account's part is counted from.
+        let before = ownerPot.secondsPerItem.filter { map($0.key) != $0.key }
+        guard moveResting(map) else { return nil }
         // The pot kept beside the totals goes out with them.
         if let beside = potBeside {
             potBeside = (beside.owner, ListeningStatsData(secondsPerDay: beside.pot.secondsPerDay,
@@ -1024,6 +1033,7 @@ final class ListeningStatsStore: ObservableObject {
         let total = ownData.secondsPerItem.count
         let changed = NavidromeRekey.changedCount(ownData.secondsPerItem.keys, map)
         guard changed > 0 else { return (0, total) }
+        secondsBeforeMove.merge(before, uniquingKeysWith: max)
         ownData.secondsPerItem = NavidromeRekey.summed(ownData.secondsPerItem, map)
         // The held part moves with the keys, or the read that comes later
         // would count the pot as this run's listening under the new key.
@@ -1090,7 +1100,9 @@ final class ListeningStatsStore: ObservableObject {
         ListeningStatsSync.itemsTravel(hasRoomLimit: carrier.hasRoomLimit, syncOn: AppStorageKeys.syncAcrossDevicesEnabled)
     }
 
-    var stationsTravel: Bool { true }
+    /// Whether the stations' seconds of the other devices are in the sums:
+    /// they travel over every carrier, as long as the devices sync at all.
+    var stationsTravel: Bool { AppStorageKeys.syncAcrossDevicesEnabled }
 
     /// Seconds per title for the titles `isIncluded` keeps. Over Mär Sync
     /// every device's titles arrive, over iCloud only the stations'.
