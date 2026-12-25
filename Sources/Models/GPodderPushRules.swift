@@ -62,12 +62,13 @@ nonisolated enum GPodderPushRules {
 
     /// The stand of an episode that belongs in the batch, and whether it was
     /// heard through Audiobookshelf: the newer one of the feed's own and that
-    /// server's, when it is after the cursor of its kind (seconds).
+    /// server's. The feed's goes when it is after the cursor (seconds), the
+    /// server's when it is later than the one that went out (`sentMs`).
     static func due(feed: [Double]?, server: [Double]?, feedCursor: Double,
-                    serverCursor: Double) -> (stand: [Double], isTheServers: Bool)? {
+                    sentMs: Double?) -> (stand: [Double], isTheServers: Bool)? {
         let isTheServers = (ProgressMark.timestamp(server) ?? -1) > (ProgressMark.timestamp(feed) ?? -1)
         guard let stand = isTheServers ? server : feed, let atMs = ProgressMark.timestamp(stand),
-              isAfterCursor(entryMs: atMs, cursorSeconds: isTheServers ? serverCursor : feedCursor) else { return nil }
+              isTheServers ? atMs > sentMs ?? -1 : isAfterCursor(entryMs: atMs, cursorSeconds: feedCursor) else { return nil }
         return (stand, isTheServers)
     }
 

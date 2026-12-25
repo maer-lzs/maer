@@ -692,7 +692,7 @@ final class GPodderSync {
     /// device's own account changed start them again from zero.
     /// Parked actions that did not read and were set aside go too.
     static let historyPointerKeys = [AppStorageKeys.gpodderEpisodeSince, AppStorageKeys.gpodderLastEpisodePush,
-                                     AppStorageKeys.gpodderLastServerEpisodePush,
+                                     AppStorageKeys.gpodderSentServerStands,
                                      AppStorageKeys.gpodderParkedActions,
                                      CorruptStore.asideKey(AppStorageKeys.gpodderParkedActions)]
 
@@ -984,6 +984,18 @@ final class GPodderSync {
     /// Knows which episode of a feed Audiobookshelf holds as well.
     private var bridge: ABSPodcastProvider { ABSPodcastProvider.shared }
 
+    /// The moments of the stands heard through Audiobookshelf that went out.
+    private static var sentServerStands: [String: Double] {
+        AppStorageKeys.dictionary(AppStorageKeys.gpodderSentServerStands)?.compactMapValues { $0 as? Double } ?? [:]
+    }
+
+    private static func noteSentServerStands(_ sent: [String: Double]) {
+        guard !sent.isEmpty else { return }
+        CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: AppStorageKeys.gpodderSentServerStands,
+                                         defaults: AppStorageKeys.store, label: "GPODDER sent stands")
+        AppStorageKeys.set(sentServerStands.merging(sent, uniquingKeysWith: max), for: AppStorageKeys.gpodderSentServerStands)
+    }
+
     /// Called by the player whenever a podcast episode writes progress
     /// (periodically + on pause/stop/seek). Pushes a single play action to the
     /// server. Best effort, does not block playback. `abspod:` episodes are
@@ -1068,6 +1080,7 @@ final class GPodderSync {
         defer { Self.forgetLateCookies(of: config, begunIn: turn) }
         do {
             _ = try await GPodderClient(config: config).uploadEpisodeActions([action])
+            if ItemNamespace.isABSPodcast(itemId), round.holds { Self.noteSentServerStands([itemId: entryTs]) }
         } catch {
             // Not silent: the position is not lost (the batch push carries
             // it after the cursor), but a failure that leaves no line is how
@@ -1215,7 +1228,7 @@ final class GPodderSync {
 
         // --- Push: local → server (only changed since the last push) ---
         let lastPush = AppStorageKeys.double(AppStorageKeys.gpodderLastEpisodePush) ?? 0
-        let lastServerPush = AppStorageKeys.double(AppStorageKeys.gpodderLastServerEpisodePush) ?? 0
+        let sentServerStands = Self.sentServerStands
         // The moment the batch is GATHERED is where the cursor goes after
         // the push, not the moment of writing it: a position written while
         // the batch was on its way used to fall between the two and was
@@ -1242,15 +1255,15 @@ final class GPodderSync {
                 }
         // detached because the match is CPU work off the MainActor
         let changed = await Task.detached(priority: .userInitiated) {
-            () -> [(feed: String, audioURL: String, pos: Double, tsMs: Double, duration: Double, isTheServers: Bool)] in
+            () -> [(feed: String, audioURL: String, pos: Double, tsMs: Double, duration: Double, serverId: String?)] in
             return candidates.compactMap { c in
                 guard let (arr, isTheServers) = GPodderPushRules.due(
                           feed: ListeningStore.backup(c.guid, in: settings()),
                           server: c.serverId.flatMap { ListeningStore.backup($0, in: settings()) },
-                          feedCursor: lastPush, serverCursor: lastServerPush),
+                          feedCursor: lastPush, sentMs: c.serverId.flatMap { sentServerStands[$0] }),
                       !GPodderVisibleSubscriptions.holdsBack(c.audioURL, premiumOptIn: premiumOptIn) else { return nil }
                 return (c.feed, c.audioURL, arr[0], arr[1],
-                        GPodderPushRules.length(at: arr[0], own: ProgressMark.markedDuration(arr) ?? 0, feed: c.duration), isTheServers)
+                        GPodderPushRules.length(at: arr[0], own: ProgressMark.markedDuration(arr) ?? 0, feed: c.duration), isTheServers ? c.serverId : nil)
             }
         }.value
         var out: [[String: Any]] = []
@@ -1273,11 +1286,10 @@ final class GPodderSync {
             try round.check()
             _ = try await client.uploadEpisodeActions(out)
             try round.check()
-            let cursor = GPodderPushRules.cursorAfterPush(gatheredAtSeconds: gatheredAt)
-            AppStorageKeys.set(cursor, for: AppStorageKeys.gpodderLastEpisodePush)
-            if changed.contains(where: \.isTheServers) {
-                AppStorageKeys.set(cursor, for: AppStorageKeys.gpodderLastServerEpisodePush)
-            }
+            AppStorageKeys.set(GPodderPushRules.cursorAfterPush(gatheredAtSeconds: gatheredAt),
+                               for: AppStorageKeys.gpodderLastEpisodePush)
+            Self.noteSentServerStands(Dictionary(changed.compactMap { entry in entry.serverId.map { ($0, entry.tsMs) } },
+                                                 uniquingKeysWith: max))
         }
         return (pulled, out.count)
     }

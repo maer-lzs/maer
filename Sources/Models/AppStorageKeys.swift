@@ -172,9 +172,12 @@ nonisolated enum AppStorageKeys {
     static let gpodderEpisodeSince = "gpodderEpisodeSince"
     /// Time (s) up to which episode actions have already been pushed.
     static let gpodderLastEpisodePush = "gpodderLastEpisodePush"
-    /// The same for the stands heard through Audiobookshelf: a round that
-    /// could not match them to their feeds yet passes none of them.
-    static let gpodderLastServerEpisodePush = "gpodderLastServerEpisodePush"
+    /// The stands heard through Audiobookshelf that went out: its episode id
+    /// and the moment (ms) of the stand. No single time for all of them: a
+    /// show the server did not answer for, or one followed by its feed only
+    /// later, is matched after the others went out. It names no more episodes
+    /// than the stock of stands does.
+    static let gpodderSentServerStands = "gpodderSentServerStands"
     /// Play actions the pull fetched whose episode this device did not know
     /// yet, of a feed it follows (JSON): matched again at the next rounds
     /// instead of lost behind the advanced marker (`GPodderParking`).

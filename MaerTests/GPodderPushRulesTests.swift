@@ -172,10 +172,10 @@ struct GPodderPushRulesTests {
         }
     }
 
-    @Test("the newer stand of an episode goes out, each kind behind its own cursor, and of two at one moment the feed's")
+    @Test("the newer stand of an episode goes out, the feed's behind the cursor, the server's once, and of two at one moment the feed's")
     func theNewerStandGoesOut() {
-        func due(_ feed: [Double]?, _ server: [Double]?, _ feedCursor: Double = 0, _ serverCursor: Double = 0) -> [Double]? {
-            GPodderPushRules.due(feed: feed, server: server, feedCursor: feedCursor, serverCursor: serverCursor)
+        func due(_ feed: [Double]?, _ server: [Double]?, _ feedCursor: Double = 0, _ sentMs: Double? = nil) -> [Double]? {
+            GPodderPushRules.due(feed: feed, server: server, feedCursor: feedCursor, sentMs: sentMs)
                 .map { [$0.stand[0], $0.isTheServers ? 1 : 0] }
         }
         #expect(due([10, 5_000], [20, 6_000]) == [20, 1])
@@ -183,7 +183,8 @@ struct GPodderPushRulesTests {
         #expect(due([10, 5_000], [20, 5_000]) == [10, 0])
         #expect(due([10, 5_000], nil) == [10, 0])
         #expect(due(nil, [20, 5_000], 9) == [20, 1], "the cursor of the feeds holds a stand of the server")
-        #expect(due([10, 5_000], [20, 6_000], 0, 6) == nil, "a sent stand gives way to an older one")
+        #expect(due([10, 5_000], [20, 6_000], 0, 6_000) == nil, "a sent stand gives way to an older one")
+        #expect(due(nil, [20, 6_001], 0, 6_000) == [20, 1])
         #expect(due([10, 5_000], nil, 5) == nil)
         #expect(due([10], [20]) == nil && due(nil, nil) == nil, "a stand without a moment goes out")
     }
