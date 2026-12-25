@@ -138,8 +138,14 @@ nonisolated final class RunningPlay: Sendable {
 
     /// Whether `place` gives way to the held one.
     func holdsBack(at place: Double) -> Bool { state.withLock { $0.holds(at: place) } }
-    /// The moment of the held stand; nil while none is held.
-    var heldMs: Double? { state.withLock { $0.holds ? $0.held?.atMs : nil } }
+    /// The held stand; nil while none is held.
+    var heldStand: SyncRules.DeviceStand? { state.withLock { $0.holds ? $0.held : nil } }
+    /// Whether `held` is the place `position` names, some seconds aside.
+    static func isSamePlace(_ held: SyncRules.DeviceStand?, _ position: Double) -> Bool {
+        held.map { abs($0.position - position) <= tolerance } ?? false
+    }
+    /// The moment of the held stand.
+    var heldMs: Double? { heldStand?.atMs }
     /// The latest moment of another device's stand seen since the load.
     var seenMs: Double { state.withLock { $0.seenMs } }
 

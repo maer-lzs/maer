@@ -35,7 +35,7 @@ extension SourceFences.SurfacePlaceFenceTests {
         Passage(text: "SheetCorners(radius: cornerRadius)", places: [player: 1], otherwise: "the open corners are not drawn"),
         Passage(text: ".opacity(SheetCorners.opacity(dragProgress: dragProgress)) .ignoresSafeArea()", places: [player: 1],
                 otherwise: "the corners stand open at rest"),
-        Passage(text: "} message: { words in Text(words.message) } .tint(Self.decisionText(dark: colorScheme == .dark))", places: [player: 1],
+        Passage(text: "} message: { asked in Text(Self.words(of: asked).message) } .tint(Self.decisionText(dark: colorScheme == .dark))", places: [player: 1],
                 otherwise: "the question loses its tint"),
         Passage(text: "if sideBySide, foldLine.fold != nil { FoldColumns { column in", places: [player: 1], otherwise: "the player does not divide at the fold"),
         Passage(text: "onOpenPlayer: openFullPlayer,", places: [library: 1], otherwise: "the playback bar does not open the player by its one way"),

@@ -535,6 +535,10 @@ struct FurtherStandTests {
             rig.hears(to: 1_605)
             #expect(rig.model.shownConflict == nil, "the same place is asked about twice")
             #expect(rig.model.holdsAnothersPlace && rig.kept == 2_400 && rig.potPlace == 2_400, "closing lost the further place")
+            // The other device tells the same place again.
+            rig.arrives(2_401, minutesAgo: 3)
+            rig.hears(to: 1_610)
+            #expect(rig.model.holdsAnothersPlace && rig.model.shownConflict == nil, "the same place, told again, is asked about twice")
             _ = try isAsked(rig, place: 2_700, minutesAgo: 1)
         }
     }
@@ -546,6 +550,33 @@ struct FurtherStandTests {
             rig.model.dismissLowerProgressConflict()
             if goesThere { await rig.model.cancelAndRestoreServerPosition(of: asked).value } else { await rig.model.confirmLowerProgress(of: asked) }
             #expect(rig.model.currentTime == (goesThere ? 2_400 : 1_561) && !rig.model.holdsAnothersPlace)
+        }
+    }
+
+    @Test("how far it lies ahead counts when it is there: the question stays while the title closes in, and a key back raises none", .heldTrack)
+    func theDistanceCountsOnce() async throws {
+        try await with { rig in
+            _ = try isAsked(rig, place: 1_690)
+            for place in stride(from: 1_565.0, through: 1_685, by: 5) { rig.hears(to: place) }
+            #expect(rig.model.shownConflict?.serverTime == 1_690, "the question went while its place is still held")
+            #expect(rig.model.shownConflict?.localTime == 1_685, "the question names where the title was, not where it is")
+            rig.hears(to: 1_691)
+            rig.arrives(1_800, minutesAgo: 1)
+            rig.hears(to: 1_692)
+            await rig.model.seek(to: 1_640, by: .skip)
+            rig.hears(to: 1_641)
+            #expect(rig.model.holdsAnothersPlace && rig.model.shownConflict == nil, "a key back raises the question")
+        }
+    }
+
+    @Test("the same place is told again while the question stands: it stays", .heldTrack)
+    func theSamePlaceToldAgain() async throws {
+        try await with { rig in
+            _ = try isAsked(rig)
+            rig.arrives(2_401, minutesAgo: 1)
+            #expect(rig.model.shownConflict?.serverTime == 2_400)
+            rig.hears(to: 1_570)
+            #expect(rig.model.shownConflict?.serverTime == 2_400)
         }
     }
 

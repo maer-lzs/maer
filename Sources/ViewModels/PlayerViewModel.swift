@@ -186,6 +186,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     @Published var sleepUntilTrackEnd = false
     @Published var errorMessage: String?
     @Published var pendingServerConflict: ServerConflict?
+    /// The last held place that was looked at: each is asked about once, or
+    /// not at all.
+    var lookedAt: SyncRules.DeviceStand?
     @Published var suspiciousLockscreenJump: SuspiciousLockscreenJump?
     /// True while the player is rebuffering (e.g. after a brief signal drop).
     /// The view then shows a "Loading…" state instead of a rigid error.
@@ -955,7 +958,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         progressedSinceLoad = false
         // A conflict belongs to its title: another title does not inherit
         // the question, nor the hold on its writes.
-        if pendingServerConflict?.itemId != item.id { pendingServerConflict = nil }
+        if pendingServerConflict?.itemId != item.id || pendingServerConflict?.heldMs != nil { pendingServerConflict = nil }
+        lookedAt = nil
         if self.item?.id != item.id { awaitsPlace = true }
         progressWatchTime = nil
         unbuiltLoad = nil

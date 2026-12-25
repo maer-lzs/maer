@@ -147,7 +147,7 @@ extension PlayerViewModel {
                   lastSyncedTime: lastSyncedTime,
                   suspiciousDropThreshold: suspiciousDropThreshold,
                   suppressConflict: suppressConflictForNextSync,
-                  conflictPending: pendingServerConflict != nil,
+                  conflictPending: pendingServerConflict != nil && pendingServerConflict?.heldMs == nil,
                   progressSync: provider.capabilities.contains(.progressSync),
                   serverPlace: provider.serverPlace(itemId: item.id),
                   podcastEpisode: ItemNamespace.isPodcastEpisode(item.id),
@@ -509,10 +509,18 @@ extension PlayerViewModel {
         return sent.currentTime
     }
 
-    /// User confirmed in the dialog: really write the lower state.
+    /// User confirmed in the dialog: really write the lower state. The dialog
+    /// hands in the question it answers: it may have closed it already.
     func confirmLowerProgress(of answered: ServerConflict? = nil) async {
+        let isHeld = (answered ?? pendingServerConflict)?.heldMs != nil
         suppressConflictForNextSync = true
         pendingServerConflict = nil
+        if isHeld, let id = item?.id, !isOfAnotherAccount {
+            // The place here is the person's word from now on.
+            ownStandMs = ownStampMs(id)
+            runningPlay?.chooses(currentTime, atMs: ownStandMs ?? 0)
+            saveLocalStand(id)
+        }
         await syncProgress(.confirmLower)
     }
 
@@ -520,6 +528,11 @@ extension PlayerViewModel {
     /// is resolved and does not pop up again.
     @discardableResult
     func cancelAndRestoreServerPosition(of answered: ServerConflict? = nil) -> Task<Void, Never> {
+        if let asked = answered ?? pendingServerConflict, asked.heldMs != nil {
+            pendingServerConflict = nil
+            // The person chose that place: it counts, and is written.
+            return Task { await seek(to: asked.serverTime) }
+        }
         pendingServerConflict = nil
         return Task { await seek(to: lastSyncedTime, userInitiated: false) }
     }
@@ -978,6 +991,7 @@ extension PlayerViewModel {
     func missedPlaceSounds(to place: Double) {
         runningPlay?.goes(to: place, now: listeningClock(), rate: Double(playbackRate), sounds: isPlaying)
         missedPlace?.clock(at: place, now: listeningClock(), rate: Double(playbackRate), sounds: isPlaying)
+        asksAboutTheHeldPlace()
         guard let missed = missedPlace, missed.isHeardOut, !missed.isOver, isPlaying, jumpTarget == nil,
               marksUnderWay == 0, !finishedMarkTravels, !startsOverUnheard, adoptionOnTheWay?.isMissed != false,
               !isOfAnotherAccount, let id = item?.id else { return }
@@ -1000,8 +1014,33 @@ extension PlayerViewModel {
     /// (`adoptionOnTheWay`).
     var givesWayToAMissedPlace: Bool { missedPlace?.holdsBack(currentTime) == true || holdsAnothersPlace }
 
-    /// The question on the screen.
-    var shownConflict: ServerConflict? { pendingServerConflict }
+    /// The question on the screen. One about a held place is shown only while
+    /// that place is held (a jump, a mark, or another person ends it), and
+    /// names where the title is now: it plays on.
+    var shownConflict: ServerConflict? {
+        guard let asked = pendingServerConflict, asked.heldMs != nil else { return pendingServerConflict }
+        guard RunningPlay.isSamePlace(runningPlay?.heldStand, asked.serverTime) else { return nil }
+        return ServerConflict(itemId: asked.itemId, serverTime: asked.serverTime, localTime: currentTime, heldMs: asked.heldMs)
+    }
+
+    /// The person was further along elsewhere, and that place came after the
+    /// start: they are asked once for each such place, while the title plays
+    /// on. No answer changes nothing. How far it lies ahead is asked once
+    /// too, when it is there: the title closes in on it as it plays, and a
+    /// key back for some seconds asks nothing later.
+    private func asksAboutTheHeldPlace() {
+        let held = runningPlay?.heldStand
+        if let asked = pendingServerConflict, asked.heldMs != nil, !RunningPlay.isSamePlace(held, asked.serverTime) { pendingServerConflict = nil }
+        guard let held, held != lookedAt, pendingServerConflict?.heldMs != nil || pendingServerConflict == nil,
+              let id = item?.id, !isOfAnotherAccount else { return }
+        // The same place told again, with a later moment, is no new one.
+        let isKnown = lookedAt.map { RunningPlay.isSamePlace(held, $0.position) } ?? false
+        lookedAt = held
+        guard !isKnown, held.position - currentTime > suspiciousDropThreshold else { return }
+        pendingServerConflict = ServerConflict(itemId: id, serverTime: held.position, localTime: currentTime, heldMs: held.atMs)
+        Logger.player.notice("HELD another device's further place is asked about item=\(LogId.of(id), privacy: .public)")
+        showSourceHint(.conflict)
+    }
 
     /// Whether another device's further place is held while the title stands
     /// behind it (`RunningPlay`).

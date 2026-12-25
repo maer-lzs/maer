@@ -222,20 +222,21 @@ struct PlayerView: View {
                 get: { conflictWords != nil },
                 set: { if !$0 { viewModel.dismissLowerProgressConflict() } }
             ),
-            presenting: conflictWords
-        ) { words in
+            presenting: conflictWords == nil ? nil : viewModel.shownConflict
+        ) { asked in
+            let words = Self.words(of: asked)
             // The safe choice is the preferred one: back to the saved place.
             // iOS 27 draws a cancel button plain and sets apart only the
             // default action, filled blue, its text in the tint below.
             Button(words.keep, role: .cancel) {
-                viewModel.cancelAndRestoreServerPosition()
+                viewModel.cancelAndRestoreServerPosition(of: asked)
             }
             .keyboardShortcut(.defaultAction)
             Button(words.setBack, role: .destructive) {
-                Task { await viewModel.confirmLowerProgress() }
+                Task { await viewModel.confirmLowerProgress(of: asked) }
             }
-        } message: { words in
-            Text(words.message)
+        } message: { asked in
+            Text(Self.words(of: asked).message)
         }
         // The text on the fill, not the app's grey accent: white on the dark
         // blue of the light appearance, black on the light blue of the dark
@@ -1236,9 +1237,13 @@ struct PlayerView: View {
     /// The words of the lower progress question, for a conflict of the
     /// title on screen only; a conflict of another title shows nothing here.
     private var conflictWords: ServerConflictWords? {
-        guard ServerConflictWords.asks(conflictItemId: viewModel.pendingServerConflict?.itemId, shownItemId: viewModel.item?.id),
-              let conflict = viewModel.pendingServerConflict else { return nil }
-        return ServerConflictWords.of(saved: conflict.serverTime, current: conflict.localTime, clock: { ClockText.position($0) })
+        guard ServerConflictWords.asks(conflictItemId: viewModel.shownConflict?.itemId, shownItemId: viewModel.item?.id),
+              let conflict = viewModel.shownConflict else { return nil }
+        return Self.words(of: conflict)
+    }
+
+    private static func words(of conflict: PlayerViewModel.ServerConflict) -> ServerConflictWords {
+        ServerConflictWords.of(saved: conflict.serverTime, current: conflict.localTime, clock: { ClockText.position($0) })
     }
 
 }

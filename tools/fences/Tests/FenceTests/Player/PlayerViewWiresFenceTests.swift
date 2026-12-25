@@ -106,10 +106,10 @@ extension SourceFences {
             Wire(ask: "allowsShowNewest: true", places: ["PlayerCoordinator.swift": 1]),
             // The question about a lower progress: its words, its safe
             // choice as the default, its tint between the player and the sheets.
-            Wire(ask: "ServerConflictWords.asks(conflictItemId: viewModel.pendingServerConflict?.itemId, shownItemId: viewModel.item?.id)",
+            Wire(ask: "ServerConflictWords.asks(conflictItemId: viewModel.shownConflict?.itemId, shownItemId: viewModel.item?.id)",
                  places: ["PlayerView.swift": 1]),
             Wire(ask: "ServerConflictWords.of(saved: conflict.serverTime, current: conflict.localTime", places: ["PlayerView.swift": 1]),
-            Wire(ask: "Button(words.keep, role: .cancel) { viewModel.cancelAndRestoreServerPosition() } .keyboardShortcut(.defaultAction) Button(words.setBack, role: .destructive)",
+            Wire(ask: "Button(words.keep, role: .cancel) { viewModel.cancelAndRestoreServerPosition(of: asked) } .keyboardShortcut(.defaultAction) Button(words.setBack, role: .destructive)",
                  places: ["PlayerView.swift": 1]),
             Wire(ask: ".tint(playerTint) .alert(", places: ["PlayerView.swift": 1]),
             Wire(ask: ".tint(Self.decisionText(dark: colorScheme == .dark)) .task(id: shownCoverURL)", places: ["PlayerView.swift": 1]),
