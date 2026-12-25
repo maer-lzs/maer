@@ -487,7 +487,8 @@ nonisolated enum ListeningStore {
     /// entry that knows its reference point never loses it to a caller that
     /// does not.
     static func record(_ itemId: String, position: Double, duration: Double,
-                       atMs: Double, epoch: Int? = nil, in defaults: UserDefaults = AppStorageKeys.store) {
+                       atMs: Double, person: Double? = nil, epoch: Int? = nil,
+                       in defaults: UserDefaults = AppStorageKeys.store) {
         guard ListeningClasses.keepsPosition(itemId) else { return }
         // A playback that began under the account before writes nothing
         // into the stock of the account now (`ownerEpoch`).

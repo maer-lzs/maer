@@ -49,13 +49,17 @@ final class PodcastCloudSync {
          shelf: RestingShelf? = nil,
          standsMarked: @escaping (_ replacement: String) throws -> Bool = {
              try OwnerMark.stands(family: PodcastCloudSync.shelfFamily, replacement: $0, database: .shared)
-         }) {
+         },
+         serverWord: @escaping (String) -> StandPerson.ServerWord = { _ in .unanswered }) {
         self.carrier = carrier
         self.defaults = defaults
         self.identity = identity
         self.standsMarked = standsMarked
         self.follower = shelf.map { ShelfFollower(family: Self.shelfFamily, shelf: $0, label: "STAND") }
     }
+
+    /// Audiobookshelf answered.
+    func serverAnswered() {}
 
     static let shelfFamily = "stands"
 
