@@ -65,14 +65,6 @@ nonisolated struct MusicServerStamps: Equatable, Sendable {
 nonisolated enum MusicServerStampBook {
     private static let books = Mutex<[ObjectIdentifier: MusicServerStamps]>([:])
     static let storageKey = AppStorageKeys.musicServerStamps
-    /// A register stored in another form: nobody can read it, so no stamp
-    /// writes over it before it was read; it is said once per run.
-    static func isUnreadable(in defaults: UserDefaults = AppStorageKeys.store) -> Bool {
-        guard let stored = defaults.object(forKey: storageKey) else { return false }
-        return !(stored is [String: [String: String]])
-    }
-
-    private static let saidUnreadable = Mutex<Set<ObjectIdentifier>>([])
 
     private static func current(_ defaults: UserDefaults) -> String? {
         MusicServerStamps.key(of: defaults.string(forKey: AppStorageKeys.subsonicServerURL) ?? "")
@@ -82,7 +74,8 @@ nonisolated enum MusicServerStampBook {
         books.withLock { all in
             let id = ObjectIdentifier(defaults)
             if all[id] == nil {
-                // A register in another shape is no stamp: the rows read as before.
+                // A register in another shape is no stamp: the rows read as
+                // unstamped, and the next stamp sets it aside (`save`).
                 all[id] = MusicServerStamps(stamps: defaults.dictionary(forKey: storageKey) as? [String: [String: String]] ?? [:])
             }
             return body(&all[id]!)
@@ -102,14 +95,6 @@ nonisolated enum MusicServerStampBook {
     static func stamp(_ itemIds: [String], kind: MusicRowKind, in defaults: UserDefaults = AppStorageKeys.store) {
         let stamped = itemIds.filter(MusicServerStamps.isStamped)
         guard !stamped.isEmpty else { return }
-        // A register of another form is not overwritten: it stays for the
-        // build that can read it, and the rows read as unstamped meanwhile.
-        if isUnreadable(in: defaults) {
-            if saidUnreadable.withLock({ $0.insert(ObjectIdentifier(defaults)).inserted }) {
-                Logger.library.error("MUSICSTAMPS register unreadable: stored in another form, kept as it is, no stamp written")
-            }
-            return
-        }
         let server = current(defaults)
         let changed: MusicServerStamps? = withBook(defaults) { book in
             let before = book
