@@ -178,7 +178,7 @@ final class PlaybackNotices: ObservableObject {
 
     /// A notice happened. It goes into the log; the rule says whether and
     /// how it shows.
-    func show(_ notice: PlaybackNotice, title: String?) {
+    func show(_ notice: PlaybackNotice, title: String?, itemId: String? = nil) {
         append(notice, title: title)
         apply(.show(notice))
         guard shown == notice, NoticeRule.answer(notice.kind).pillExpires else { return }
@@ -193,13 +193,19 @@ final class PlaybackNotices: ObservableObject {
         }
     }
 
+    /// Another person signs in at Audiobookshelf.
+    func layDown(for account: AccountStamp) {}
+
+    /// Who is signed in now finds theirs.
+    func settle() {}
+
     /// Counts the showings of an expiring notice, see `show`.
     private var showing = 0
 
     /// The player waits on the stream, or no longer does. The model only
     /// says so; the hint comes from here once the wait has lasted the rule's
     /// time, and goes when the wait ends.
-    func streamWaits(_ waits: Bool, title: String?) {
+    func streamWaits(_ waits: Bool, title: String?, itemId: String? = nil) {
         guard waits else {
             stallSince = nil
             apply(.streamResumed)
@@ -219,8 +225,8 @@ final class PlaybackNotices: ObservableObject {
 
     /// Bookmarks the server refused for good: one line each in the log,
     /// with the book's title where this device knows it.
-    func bookmarksRefused(titles: [String?]) {
-        for title in titles { show(.bookmarkRefused, title: title) }
+    func bookmarksRefused(_ refused: [(itemId: String, title: String?)]) {
+        for one in refused { show(.bookmarkRefused, title: one.title) }
     }
 
     /// Playback started: a stopping error falls.

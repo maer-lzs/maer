@@ -71,7 +71,7 @@ final class HeldHistory {
     private var isSettling = false
 
     init(history: @autoclosure @escaping () -> ListenHistory, log: @autoclosure @escaping () -> PodcastListenLog,
-         ablage: Ablage = .documents, moved: @escaping () -> Void = {}) {
+         notices: @autoclosure @escaping () -> PlaybackNotices? = nil, ablage: Ablage = .documents, moved: @escaping () -> Void = {}) {
         self.history = history
         self.log = log
         self.ablage = ablage

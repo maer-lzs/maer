@@ -335,6 +335,12 @@ nonisolated struct NoticeLogEntry: Codable, Equatable, Sendable, Identifiable {
     let label: String
     let icon: String
     let title: String?
+    /// The title the line is about; nil for none, and in a line of a build
+    /// that did not note it.
+    var itemId: String?
+    /// The account at Audiobookshelf the line waits for: another person is
+    /// signed in there. Nil for a line that shows.
+    var heldFor: AccountStamp?
 
     /// The log keeps at most `limit` lines and none older than `maxAge`
     /// seconds, newest last.

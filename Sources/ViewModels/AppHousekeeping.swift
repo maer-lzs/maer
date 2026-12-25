@@ -58,8 +58,9 @@ enum AppHousekeeping {
         // with its book where this device knows it; the sync history that
         // says it as well shows only in builds from Xcode.
         marks.onRefused = { refused in
-            let titles = refused.map { session.libraryItem(forId: $0.itemId)?.media?.metadata?.title }
-            (notices ?? session.playerCoordinator.notices).bookmarksRefused(titles: titles)
+            (notices ?? session.playerCoordinator.notices).bookmarksRefused(refused.map {
+                (itemId: $0.itemId, title: session.libraryItem(forId: $0.itemId)?.media?.metadata?.title)
+            })
         }
         await marks.flush(provider: provider)
     }

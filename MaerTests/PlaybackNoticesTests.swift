@@ -209,7 +209,7 @@ struct PlaybackNoticesTests {
     func refusedBookmarksAreLines() {
         let (notices, folder) = channel()
         defer { try? FileManager.default.removeItem(at: folder) }
-        notices.bookmarksRefused(titles: ["Buch A", nil])
+        notices.bookmarksRefused([(itemId: "li_a", title: "Buch A"), (itemId: "li_b", title: nil)])
         #expect(notices.log.map(\.kind) == [.bookmarkRefused, .bookmarkRefused], "lines: \(notices.log.map(\.kind))")
         #expect(notices.log.map(\.title) == ["Buch A", nil])
         #expect(notices.log.first?.label == String(localized: "The server refused a bookmark made on this device. It stays on this device and is not sent again."))

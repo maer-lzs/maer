@@ -379,7 +379,7 @@ extension SourceFences {
                  stops: ["pause(", "stop(", ".rate = 0", "cannotPlay", "handleItemLoadFailure"]),
             Wait(path: "Sources/ViewModels/PlayerViewModel.swift", head: "private func watchThePlace() {",
                  stops: ["pause(", "stop(", ".rate = 0", "cannotPlay", "handleItemLoadFailure"]),
-            Wait(path: "Sources/ViewModels/PlaybackNotices.swift", head: "func streamWaits(_ waits: Bool, title: String?) {",
+            Wait(path: "Sources/ViewModels/PlaybackNotices.swift", head: "func streamWaits(_ waits: Bool, title: String?, itemId: String? = nil) {",
                  stops: ["pause(", "stop(", "halt", "cannotPlay", "loadFailed"]),
         ]
 
