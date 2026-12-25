@@ -51,6 +51,12 @@ nonisolated struct MusicServerStamps: Equatable, Sendable {
         ids.filter { !isElsewhere($0, kind: kind, current: current) }
     }
 
+    /// The rows written under `old` are of `new`: the same server under
+    /// another address.
+    mutating func move(from old: String, to new: String) {
+        stamps = stamps.mapValues { rows in rows.mapValues { $0 == old ? new : $0 } }
+    }
+
     /// The ids in the form `map` gives, with their stamps.
     mutating func rekey(_ map: (String) -> String) {
         stamps = stamps.mapValues { rows in
@@ -125,6 +131,17 @@ nonisolated enum MusicServerStampBook {
     static func shown(_ ids: [String], kind: MusicRowKind, in defaults: UserDefaults = AppStorageKeys.store) -> [String] {
         guard ids.contains(where: MusicServerStamps.isStamped), let server = current(defaults) else { return ids }
         return withBook(defaults) { $0.shown(ids, kind: kind, current: server) }
+    }
+
+    /// The server at `old` goes on at `new` (`AddressMoves.noteNamed`).
+    static func move(from old: String, to new: String, in defaults: UserDefaults = AppStorageKeys.store) {
+        guard let old = MusicServerStamps.key(of: old), let new = MusicServerStamps.key(of: new), old != new else { return }
+        let changed: MusicServerStamps? = withBook(defaults) { book in
+            let before = book
+            book.move(from: old, to: new)
+            return book == before ? nil : book
+        }
+        if let changed { save(changed, in: defaults) }
     }
 
     /// The stamps under the ids `map` gives; answers how many rows moved and

@@ -111,6 +111,16 @@ final class HeldPlays {
         }
     }
 
+    /// The plays of the accounts that go on as `account` are its own.
+    func follow(to account: String, where isBefore: (String) -> Bool) {
+        let theirs = plays.filter { $0.value.account != account && isBefore($0.value.account) }
+        guard !theirs.isEmpty else { return }
+        for (id, play) in theirs {
+            plays[id] = HeldPlay(song: play.song, account: account, heardMs: play.heardMs, isUnderway: play.isUnderway)
+        }
+        save()
+    }
+
     /// The sign-in at a service was deleted: its plays go with it.
     func forget(service: String) {
         forgets += 1

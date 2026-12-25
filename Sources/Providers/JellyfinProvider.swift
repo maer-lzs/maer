@@ -143,9 +143,10 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         guard ServerAddressSwitch.isAccountSwitch(fromAddress: AppStorageKeys.jellyfinServerURLValue, fromUser: storedUser,
                                                   toAddress: newURL, toUser: newUser ?? storedUser) else { return false }
         AppStorageKeys.setJellyfinToken("")
-        HeldPlays.app.forget(service: heldPlays)
         let leftUser = AppStorageKeys.jellyfinUserIdValue
         AppStorageKeys.jellyfinUserIdValue = ""
+        if NamedMove.begins(.jellyfin, to: newURL, user: newUser ?? storedUser, id: leftUser) { return true }
+        HeldPlays.app.forget(service: heldPlays)
         MusicAccountSwitch.generation += 1
         ServerLeaving.endPlayer(ItemNamespace.isJellyfin, replaced: true, player: player)
         // The places kept on the device wait for whoever leaves.
@@ -177,6 +178,11 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         }
         Logger.music.notice("JELLYFIN account switch: the access of the stored account is forgotten")
         return true
+    }
+
+    /// What was written under the address the server moved from is of now.
+    static func followNamedMove() {
+        NamedMove.follow(.jellyfin, address: AppStorageKeys.jellyfinServerURLValue, user: AppStorageKeys.jellyfinUsernameValue, plays: heldPlays)
     }
 
     /// Before a new address is stored: the same server, no longer encrypted
@@ -334,6 +340,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     /// Rebuild the client from the stored settings (TF bib-toggles: nil when
     /// the source is not effectively active, so ALL calls stop).
     func reloadConfig() {
+        Self.followNamedMove()
         let configured = AppStorageKeys.jellyfinActive && !AppStorageKeys.jellyfinServerURLValue.isEmpty
         // Unknown never becomes empty: a sign-in that cannot be read yet
         // holds the client instead of signing in with what is readable.
@@ -394,7 +401,9 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     /// What plays keeps its songs and its counts through a reload of the
     /// settings; only another account ends them.
     func takeAccount(server: String, user: String) {
-        scrobbles.take(account: ScrobbleBook.account(server: server, user: user))
+        let account = ScrobbleBook.account(server: server, user: user)
+        let goesOn = scrobbles.account.map { AddressMoves(defaults: AppStorageKeys.store).isGoneOn(from: $0, to: account) } ?? false
+        scrobbles.take(account: account, goesOn: goesOn)
     }
 
     func notePlaybackStarted(itemId: String) {

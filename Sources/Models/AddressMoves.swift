@@ -5,7 +5,10 @@
 
 import Foundation
 
-/// The addresses of Audiobookshelf and of Jellyfin under which one user went
+/// The addresses of a server under which one user went on at another one. It
+/// is so where the person entered the address the app named for their server
+/// (`NamedAddress`), at Subsonic too (`noteNamed`), and at Audiobookshelf and
+/// Jellyfin also where both servers prove it. There one user went
 /// on at another one: both servers named the same id for the one signed in,
 /// and it is one made by chance (`ServerAddressSwitch.isRandomId`). What
 /// waits under the address before goes on under the new one, also what is
@@ -34,6 +37,8 @@ nonisolated struct AddressMoves {
         var nameTo = ""
         /// The moment (ms) of the move.
         var at: Double
+        /// The person entered the address the app named.
+        var isNamed = false
     }
 
     private let defaults: UserDefaults
@@ -47,7 +52,8 @@ nonisolated struct AddressMoves {
             // An entry without a service is of the time before Jellyfin had any.
             let service = (fields["service"] as? String).flatMap(AccountStamp.Service.init(rawValue:)) ?? .audiobookshelf
             return Move(service: service, from: from, to: to, user: user, nameFrom: fields["nameFrom"] as? String ?? "",
-                        nameTo: fields["nameTo"] as? String ?? "", at: fields["at"] as? Double ?? 0)
+                        nameTo: fields["nameTo"] as? String ?? "", at: fields["at"] as? Double ?? 0,
+                        isNamed: fields["named"] as? Bool ?? false)
         }
     }
 
@@ -71,9 +77,43 @@ nonisolated struct AddressMoves {
         }
         let raw: [[String: Any]] = list.map {
             ["service": $0.service.rawValue, "from": $0.from, "to": $0.to, "user": $0.user,
-             "nameFrom": $0.nameFrom, "nameTo": $0.nameTo, "at": $0.at]
+             "nameFrom": $0.nameFrom, "nameTo": $0.nameTo, "at": $0.at, "named": $0.isNamed]
         }
         defaults.set(raw, forKey: AppStorageKeys.absAddressMoves)
+    }
+
+    // MARK: The address the app named
+
+    /// Whether the user of a music server goes on at the address named for it.
+    static func isNamed(_ new: String, user: String, for old: String, of former: String) -> Bool {
+        NamedAddress.isNamed(new, for: old)
+            && !ServerAddressSwitch.isAccountSwitch(fromAddress: old, fromUser: former, toAddress: old, toUser: user)
+    }
+
+    /// `account` goes on at `new`, before that address is stored: noted alone
+    /// it moves nothing. `id` is the one a Jellyfin server named, if any.
+    func noteNamed(_ account: AccountStamp, to new: String, id: String = "", atMs: Double = Date().timeIntervalSince1970 * 1000) {
+        guard let name = account.user else { return }
+        let user = account.service == .jellyfin ? Self.jellyfinUser(id) ?? "" : name.lowercased()
+        note([Move(service: account.service, from: account.server, to: ABSServerScope.identity(of: new), user: user,
+                   nameFrom: name, nameTo: name, at: atMs, isNamed: true)])
+        NamedAddress.taken(new, for: account.server, in: defaults)
+    }
+
+    /// The addresses named for the server of `service` stored now that were
+    /// left for it.
+    func namedBefore(_ service: AccountStamp.Service) -> [String] {
+        guard let now = AccountStamp.now(service, in: defaults)?.server else { return [] }
+        return moves.filter { $0.isNamed && $0.service == service && Self.isSame($0.to, now) }.map(\.from)
+    }
+
+    /// Whether two accounts at a music server, by their names
+    /// (`ServerAddressSwitch.accountName`), are one before and after such a move.
+    func isGoneOn(from old: String, to new: String) -> Bool {
+        moves.contains {
+            $0.isNamed && ServerAddressSwitch.accountName(address: $0.from, user: $0.nameFrom) == old
+                && ServerAddressSwitch.accountName(address: $0.to, user: $0.nameTo) == new
+        }
     }
 
     // MARK: Who left while somebody else signed in
@@ -167,11 +207,12 @@ nonisolated struct AddressMoves {
     /// Whether `move` is the one of `user`, as a stamp names them, who is
     /// `present` now.
     private func isOf(_ move: Move, _ user: String, present: String) -> Bool {
-        guard move.service == .jellyfin else { return move.user == user && present == user }
+        guard move.service != .audiobookshelf else { return move.user == user && present == user }
         func isSameName(_ one: String, _ other: String) -> Bool { one.caseInsensitiveCompare(other) == .orderedSame }
         // may be empty: the server did not name them yet at this sign-in, and the name decides
         let id = defaults.string(forKey: AppStorageKeys.jellyfinUserId) ?? ""
-        return isSameName(move.nameFrom, user) && isSameName(move.nameTo, present) && (id.isEmpty || Self.jellyfinUser(id) == move.user)
+        return isSameName(move.nameFrom, user) && isSameName(move.nameTo, present)
+            && (move.service == .subsonic || move.user.isEmpty || id.isEmpty || Self.jellyfinUser(id) == move.user)
     }
 
     /// The Audiobookshelf addresses the user signed in now left for the one

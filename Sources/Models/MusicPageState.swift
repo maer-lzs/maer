@@ -127,8 +127,14 @@ enum MusicAccountSwitch {
     static func isLeft(_ before: Account?, now: Account?) -> Bool {
         guard let before, let now else { return false }
         if person(of: before.turn) != person(of: now.turn) { return true }
-        return ServerAddressSwitch.isAccountSwitch(fromAddress: before.address, fromUser: before.user,
-                                                   toAddress: now.address, toUser: now.user)
+        return isOther((before.address, before.user), than: (now.address, now.user))
+    }
+
+    /// Another account, and not the same one at the address its server moved to.
+    private static func isOther(_ before: (address: String, user: String), than now: (address: String, user: String)) -> Bool {
+        ServerAddressSwitch.isAccountSwitch(fromAddress: before.address, fromUser: before.user, toAddress: now.address, toUser: now.user)
+            && !AddressMoves(defaults: AppStorageKeys.store).isGoneOn(from: ServerAddressSwitch.accountName(address: before.address, user: before.user),
+                                                                      to: ServerAddressSwitch.accountName(address: now.address, user: now.user))
     }
 
     /// What the failure of a stand's write is for its caller: the end of
@@ -137,7 +143,6 @@ enum MusicAccountSwitch {
     /// queue, under the next account's name, and go out with its access.
     static func failure(_ error: any Error, writing: (address: String, user: String),
                         stored: (address: String, user: String)) -> any Error {
-        ServerAddressSwitch.isAccountSwitch(fromAddress: writing.address, fromUser: writing.user,
-                                            toAddress: stored.address, toUser: stored.user) ? SignInLeft() : error
+        isOther(writing, than: stored) ? SignInLeft() : error
     }
 }

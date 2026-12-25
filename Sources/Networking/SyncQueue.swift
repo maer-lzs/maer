@@ -746,6 +746,13 @@ final class SyncQueue {
                !ServerAddressSwitch.isSwitch(from: name, to: signedIn) {
                 name = signedIn
             }
+            // One from before entries named their account, of a music server
+            // that goes on at the address it named.
+            if update.account == nil, !isHeld(itemId, update), let service = AccountStamp.service(of: itemId), service != .audiobookshelf,
+               let now = AccountStamp.now(service, in: defaults),
+               moves.namedBefore(service).contains(where: { !ServerAddressSwitch.isSwitch(from: $0, to: name) }) {
+                name = now.server
+            }
             if name != server {
                 pending[itemId]?.server = name
                 changed += 1

@@ -87,6 +87,7 @@ extension SourceFences {
             ]),
             // Another user at the same address is another account.
             OneDecision("ServerAddressSwitch.isAccountSwitch(", in: "Sources/Models/ServerAddressSwitch.swift", askedIn: [
+                "Sources/Models/AddressMoves.swift": ["ServerAddressSwitch.isAccountSwitch(fromAddress: old, fromUser: former, toAddress: old, toUser: user)"],
                 "Sources/Models/AccountStamp.swift": ["ServerAddressSwitch.isAccountSwitch(fromAddress: server, fromUser: user, toAddress: server, toUser: present)"],
                 "Sources/Networking/GPodderSync.swift": ["ServerAddressSwitch.isAccountSwitch(fromAddress: AppStorageKeys.gpodderServerURLValue, fromUser: AppStorageKeys.gpodderUsernameValue, toAddress: newURL, toUser: newUser)"],
                 "Sources/Providers/JellyfinProvider.swift": [
@@ -96,8 +97,7 @@ extension SourceFences {
                     "ServerAddressSwitch.isAccountSwitch(fromAddress: AppStorageKeys.jellyfinServerURLValue, fromUser: AppStorageKeys.jellyfinUsernameValue, toAddress: client.serverURL, toUser: signed.userName)",
                 ],
                 "Sources/Networking/FormSecret.swift": ["ServerAddressSwitch.isAccountSwitch(fromAddress: stored, fromUser: fromUser, toAddress: new, toUser: toUser)"],
-                "Sources/Models/MusicPageState.swift": ["ServerAddressSwitch.isAccountSwitch(fromAddress: writing.address, fromUser: writing.user, toAddress: stored.address, toUser: stored.user)",
-                                                         "ServerAddressSwitch.isAccountSwitch(fromAddress: before.address, fromUser: before.user, toAddress: now.address, toUser: now.user)"],
+                "Sources/Models/MusicPageState.swift": ["ServerAddressSwitch.isAccountSwitch(fromAddress: before.address, fromUser: before.user, toAddress: now.address, toUser: now.user)"],
                 "Sources/Providers/SubsonicProvider.swift": ["ServerAddressSwitch.isAccountSwitch(fromAddress: AppStorageKeys.subsonicServerURLValue, fromUser: storedUser, toAddress: newURL, toUser: newUser ?? storedUser)"],
             ]),
             // Every question about another device's claim names this device's own

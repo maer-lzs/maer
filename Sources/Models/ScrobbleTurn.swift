@@ -59,7 +59,7 @@ final class ScrobbleBook {
     /// Items the person started since their last call.
     private var startedAnew: Set<String> = []
     private var playing: [String: [ScrobbleTurn.Song]] = [:]
-    private var account: String?
+    private(set) var account: String?
     /// The songs a title was downloaded with, in the order it plays them;
     /// nil for one that is not on this device.
     private let kept: (String) -> [ScrobbleTurn.Song]?
@@ -130,9 +130,10 @@ final class ScrobbleBook {
 
     /// The account the ids belong to: another one starts an empty book, the
     /// same one keeps it, however often the source is configured anew.
-    func take(account now: String) {
+    /// `goesOn`: the same one under the address its server moved to.
+    func take(account now: String, goesOn: Bool = false) {
         defer { account = now }
-        guard let account, account != now else { return }
+        guard let account, account != now, !goesOn else { return }
         last = [:]
         reached = [:]
         startedAnew = []

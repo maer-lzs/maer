@@ -306,6 +306,7 @@ nonisolated enum UserChoiceCatalog {
         "absSignedInUser": .machine,
         "absUserByServer": .machine,
         "absAddressMoves": .machine,
+        "namedServerAddresses": .machine,
         "absLeftUsers": .machine,
         "absMovedMarks": .machine,
         "absAccountChanges": .machine,

@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+**A server that moved keeps everything on this device.** When your server
+redirects to a new address and you enter the one Mär names, your downloads,
+Up Next, history and positions stay and play, also without a network. Before,
+Mär took it for another server. Any other address is still another server.
+
 **The password you type for a new address counts at the first try.** When you
 entered the new address of a music server or a gpodder server and typed the
 same password again, Mär emptied the field without a word, and you had to type

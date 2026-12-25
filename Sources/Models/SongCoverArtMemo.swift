@@ -75,11 +75,23 @@ nonisolated struct SongCoverArtMemo: Codable, Equatable {
     /// The memory of `server`; empty when none is kept or the kept one
     /// belongs to another server.
     static func load(server: String, defaults: UserDefaults = AppStorageKeys.store) -> SongCoverArtMemo {
-        guard let data = defaults.data(forKey: storeKey),
-              // bearable, because an unreadable memory only asks each song's cover once more; the next write replaces it
-              let kept = try? JSONDecoder().decode(SongCoverArtMemo.self, from: data),
-              kept.server == server else { return SongCoverArtMemo(server: server) }
+        guard let kept = kept(defaults), kept.server == server else { return SongCoverArtMemo(server: server) }
         return kept
+    }
+
+    private static func kept(_ defaults: UserDefaults) -> SongCoverArtMemo? {
+        guard let data = defaults.data(forKey: storeKey) else { return nil }
+        // bearable, because an unreadable memory only asks each song's cover once more; the next write replaces it
+        return try? JSONDecoder().decode(SongCoverArtMemo.self, from: data)
+    }
+
+    /// The memory goes on as the one of `server`, where `isBefore` says that
+    /// the server it is of goes on there.
+    static func follow(to server: String, defaults: UserDefaults = AppStorageKeys.store, where isBefore: (String) -> Bool) {
+        guard let kept = kept(defaults), kept.server != server, isBefore(kept.server) else { return }
+        var moved = SongCoverArtMemo(server: server)
+        (moved.order, moved.coverArt) = (kept.order, kept.coverArt)
+        moved.save(defaults: defaults)
     }
 
     func save(defaults: UserDefaults = AppStorageKeys.store) {

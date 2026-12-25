@@ -20,6 +20,7 @@ final class RedirectFindings: ObservableObject {
         // Only a change is published: every request comes by here.
         guard let key = ServerHeaderRule.key(server), findings[key] != finding else { return }
         findings[key] = finding
+        NamedAddress.note(finding, server: server)
     }
 
     func finding(at address: String) -> ForeignRedirect? {

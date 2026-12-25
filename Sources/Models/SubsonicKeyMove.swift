@@ -37,6 +37,17 @@ nonisolated enum SubsonicKeyMove {
         return prefixes.map { Move(from: $0 + old, to: $0 + new) }
     }
 
+    /// The server at `old` goes on at `new`: what it said of itself goes along,
+    /// where nothing is kept there. Once, at the move.
+    static func follow(from old: String, to new: String, defaults: UserDefaults = AppStorageKeys.store) {
+        guard let old = ServerAddressSwitch.address(of: old).map({ ServerAddressSwitch.subsonicKey(of: $0) }),
+              let new = ServerAddressSwitch.address(of: new).map({ ServerAddressSwitch.subsonicKey(of: $0) }) else { return }
+        for prefix in prefixes where defaults.object(forKey: prefix + new) == nil {
+            // may be nil: the server never said it
+            AppStorageKeys.set(defaults.object(forKey: prefix + old), for: prefix + new, in: defaults)
+        }
+    }
+
     /// Copies each value whose new key is empty; the old key stays, it is
     /// also the key of the same host at its default port. Once: a mark ends
     /// it, or the next start would bring back from the old key a sign-in

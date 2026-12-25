@@ -284,6 +284,7 @@ struct JellyfinSourceView: View {
         JellyfinProvider.forgetAccessOnDrop(to: address)
         JellyfinProvider.forgetAccessOnSwitch(to: address, user: newUser)
         if !trimmedURL.isEmpty { AppStorageKeys.jellyfinServerURLValue = trimmedURL }
+        JellyfinProvider.followNamedMove()
         let trimmedUser = typedUser
         if !trimmedUser.isEmpty {
             AppStorageKeys.jellyfinUsernameValue = trimmedUser

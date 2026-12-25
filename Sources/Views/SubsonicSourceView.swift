@@ -416,6 +416,7 @@ struct SubsonicSourceView: View {
         SubsonicProvider.forgetKeyChoiceOnDrop(to: address)
         SubsonicProvider.forgetAccessOnSwitch(to: address, user: newUser)
         if !trimmedURL.isEmpty { AppStorageKeys.subsonicServerURLValue = trimmedURL }
+        SubsonicProvider.followNamedMove()
         return (password, apiKey, dropped, false)
     }
 

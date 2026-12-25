@@ -1027,6 +1027,8 @@ nonisolated enum AppStorageKeys {
     /// The addresses one user left for another one, of Jellyfin too
     /// (`AddressMoves`).
     static let absAddressMoves = "absAddressMoves"
+    /// The addresses the app named for servers that moved (`NamedAddress`).
+    static let namedServerAddresses = "namedServerAddresses"
     /// The users who left an Audiobookshelf address to somebody else, each
     /// with the id its server named, until they sign in again
     /// (`AddressMoves.signedIn`).

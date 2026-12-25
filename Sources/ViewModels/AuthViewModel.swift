@@ -553,14 +553,16 @@ final class AuthViewModel: ObservableObject {
                 ServerAddressSwitch.verdict(former: $0, answer: answer, name: name) == .another
             })
             // The same user under a new address: both servers named the same
-            // id after their sign-in, and it is one made by chance. For
+            // id after their sign-in, and it is one made by chance, or the
+            // person entered the address the app named for their server. For
             // everything here it is another server, only what waits goes on.
             // The note of an older build may be left over from a sign-in
             // before; an access that names somebody else says so.
             let accessNames = formerToken.map { SignInTokens.person(in: $0).id } ?? ""
             let leftAddress: String? = if !open, byServer, let userId, let formerServer, former.id == userId,
                 accessNames.isEmpty || accessNames == userId,
-                AppStorageKeys.string(AppStorageKeys.absUserByServer) == userId, ServerAddressSwitch.isRandomId(userId),
+                AppStorageKeys.string(AppStorageKeys.absUserByServer) == userId,
+                ServerAddressSwitch.isRandomId(userId) || NamedAddress.isNamed(url.absoluteString, for: formerServer),
                 ServerAddressSwitch.isSwitch(from: formerServer, to: url.absoluteString) { formerServer } else { nil }
             // Whose the waiting stands are is noted in the same step where a
             // later answer decides, or a later sign-in back at that server;

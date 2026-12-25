@@ -123,6 +123,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         let storedUser = AppStorageKeys.subsonicUsernameValue
         guard ServerAddressSwitch.isAccountSwitch(fromAddress: AppStorageKeys.subsonicServerURLValue, fromUser: storedUser,
                                                   toAddress: newURL, toUser: newUser ?? storedUser) else { return false }
+        if NamedMove.begins(.subsonic, to: newURL, user: newUser ?? storedUser) { return false }
         // Another user at the same address: the stands the user before
         // queued there stay theirs and are not written into the new account.
         let former = AppStorageKeys.subsonicServerURLValue
@@ -157,6 +158,11 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         }
         Logger.music.notice("SUBSONIC account switch: the titles of the stored account are forgotten")
         return true
+    }
+
+    /// What was written under the address the server moved from is of now.
+    static func followNamedMove() {
+        NamedMove.follow(.subsonic, address: AppStorageKeys.subsonicServerURLValue, user: AppStorageKeys.subsonicUsernameValue, plays: heldPlays)
     }
 
     /// Before a new address is stored: the same server no longer encrypted
@@ -226,6 +232,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
 
     /// Rebuild the client from the stored settings (call after a settings change).
     func reloadConfig() {
+        Self.followNamedMove()
         let withoutPassword = AppStorageKeys.subsonicStoredPassword?.isEmpty ?? true
         // TF bib-toggles: build the client ONLY when the source is effectively
         // active (music tab ∧ subsonic on). Otherwise nil, so the existing
@@ -276,7 +283,8 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     func takeAccount(server: String, user: String) {
         let account = ScrobbleBook.account(server: server, user: user)
         guard state.account != account else { return }
-        if state.account == nil { state.account = account } else { state = SubsonicAccountState(account: account) }
+        let goesOn = state.account.map { AddressMoves(defaults: AppStorageKeys.store).isGoneOn(from: $0, to: account) } ?? true
+        if goesOn { state.account = account } else { state = SubsonicAccountState(account: account) }
     }
 
     private static func account(of client: SubsonicClient) -> String {
@@ -1505,7 +1513,11 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
             _ = try await songDetail(itemId: itemId, in: state, with: client)
         }
         guard let songs = state.scrobbles.songs(of: itemId, learned: state.lists.songs[itemId]),
-              let song = ScrobbleTurn.song(at: currentTime, in: songs) else { return }
+              let song = ScrobbleTurn.song(at: currentTime, in: songs) else {
+            // Taken for sent, the place would be lost: it waits instead.
+            Logger.music.error("BOOKMARK write held item=\(itemId, privacy: .private(mask: .hash)): the server names no song for it")
+            throw SubsonicClient.SubsonicError.network
+        }
         // What was heard while the songs were unknown was heard before.
         countHeard(itemId: itemId, among: songs, in: state, with: client)
         // Scrobble once per song change (play counts), by the one rule.
