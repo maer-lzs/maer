@@ -65,8 +65,15 @@ final class PodcastProgressStore: ObservableObject {
     /// elsewhere does not read it straight back (a read right after a write
     /// is the expensive one on a large defaults domain).
     @discardableResult
-    func setPlayed(_ item: LibraryItem, _ played: Bool, defaults: UserDefaults = AppStorageKeys.store) -> [Double] {
-        let nowMs = Date().timeIntervalSince1970 * 1000
+    func setPlayed(_ item: LibraryItem, _ played: Bool, server: ABSPodcastProvider = .shared,
+                   defaults: UserDefaults = AppStorageKeys.store) -> [Double] {
+        // Past what the row shows: the episode's stands under both of its
+        // ids and the place its server holds (`podcastPlayState`).
+        let seenMs = server.equivalentIds(item.id)
+            .flatMap { [PlaybackClaimSync.shared.seenStampMs($0), ProgressMark.timestamp(ListeningStore.storedEntry($0, in: defaults)),
+                        server.episodeProgress[$0]?.lastUpdate] }
+            .compactMap { $0 }.max()
+        let nowMs = SyncRules.hybridStamp(nowMs: Date().timeIntervalSince1970 * 1000, seenMs: seenMs)
         let entry: [Double]
         if played {
             // With a known duration write the real end; without one the sentinel.
@@ -159,17 +166,18 @@ func podcastMarkGesture(_ item: LibraryItem) -> ProgressMark.MarkGesture {
 @MainActor
 func podcastSetPlayed(_ item: LibraryItem, _ played: Bool, syncCloud: Bool = true,
                       router: ItemRouter = .live) {
-    let written = PodcastProgressStore.shared.setPlayed(item, played)
+    let (log, server) = (PodcastListenLog.shared, ABSPodcastProvider.shared)
+    let written = PodcastProgressStore.shared.setPlayed(item, played, server: server)
     // Listen log (show-independent history): played → upsert via the ONE
     // threshold evaluation; unplayed → tombstone (survives reconciles).
     if played {
-        PodcastListenLog.shared.noteIfPlayed(
+        log.noteIfPlayed(
             guid: item.id, duration: item.media?.duration ?? 0,
             episodeTitle: item.title, showTitle: item.author ?? "",
             feedURL: PodcastSubscriptions.shared.feedURL(forEpisodeId: item.id) ?? "",
             written: written)
     } else {
-        PodcastListenLog.shared.markUnplayed(guid: item.id)
+        log.markUnplayed(guid: item.id, at: written[1])
     }
     // Invariant "heard = flies out": marking an episode played drops it (and its
     // rss/abspod twin) from the global Up-Next queue. Covers the episode menu,
@@ -185,9 +193,9 @@ func podcastSetPlayed(_ item: LibraryItem, _ played: Bool, syncCloud: Bool = tru
     // server episode bridged via the feed guid (rss item).
     let absId = ItemNamespace.isABSPodcast(item.id)
         ? item.id
-        : ABSPodcastProvider.shared.bridgedABSId(forRSS: item.id)
+        : server.bridgedABSId(forRSS: item.id)
     if let absId, let absItem = router.item(absId) {
-        Task { await ABSPodcastProvider.shared.setPlayed(absItem, played) }
+        Task { await server.setPlayed(absItem, played) }
     }
     // Targeted single-id merge. The full reconcile enumerates ALL UserDefaults
     // keys and is far too expensive per episode (see bulk callers).

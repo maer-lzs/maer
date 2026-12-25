@@ -51,6 +51,10 @@ the further place is kept: it is where the title begins the next time. If you
 pass it, choose a place yourself or listen here for ten minutes, your place
 here counts.
 
+**A mark you set holds.** If the clock of your device was behind that of
+another one, marking an episode or a book as played or unplayed could be undone
+by an older place from there. Now the mark always counts as the later word.
+
 **gpodder learns what you hear through Audiobookshelf without a network.** An
 episode of a podcast you follow by its feed as well as on Audiobookshelf went
 to your gpodder server only while you were online. Now the next sync brings

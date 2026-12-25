@@ -514,14 +514,16 @@ final class PodcastCloudSync {
             carrier.write(upserts: [id: value], removing: [], by: caller)
         case .pushTombstone:
             // Local delete (mark unplayed) wins only with a fresh timestamp we
-            // don't have. Write an explicit zero so other devices follow.
+            // don't have. Write an explicit zero, past the one it answers, so
+            // other devices follow.
             // A receive-only pass never writes: the play start of an item
             // this device holds no stand for yet would otherwise wipe the
             // other device's stand with a zero.
             guard pushing else { break }
             // Gone here because its user left, not because it was unmarked.
             if let cloudArr, HeldStands(defaults: defaults).withoutHeld([id: cloudArr]).isEmpty { break }
-            carrier.write(upserts: [id: [0.0, Date().timeIntervalSince1970 * 1000]], removing: [], by: caller)
+            let nowMs = SyncRules.hybridStamp(nowMs: Date().timeIntervalSince1970 * 1000, seenMs: ProgressMark.timestamp(cloudArr))
+            carrier.write(upserts: [id: [0.0, nowMs]], removing: [], by: caller)
         case .none:
             break
         }

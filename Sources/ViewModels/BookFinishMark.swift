@@ -185,7 +185,8 @@ enum BookFinishMark {
                 return Outcome(step: .refuse, reason: ErrorSentence.of(SignInLeft()))
             }
             ListeningStore.store(entry.id, entry: ProgressMark.entry(
-                position: position, duration: duration, nowMs: Date().timeIntervalSince1970 * 1000), epoch: owner.epoch)
+                position: position, duration: duration,
+                nowMs: SyncRules.hybridStamp(nowMs: wishMs(), seenMs: PlaybackClaimSync.shared.seenStampMs(entry.id))), epoch: owner.epoch)
         case .send(let currentTime, let duration):
             // What waited before this mark is what the mark supersedes.
             let queuedBefore = sync.pendingUpdate(itemId: entry.id)
