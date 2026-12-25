@@ -198,9 +198,9 @@ extension SourceFences {
         func formsCountThePassword() throws {
             let forms = try Tree.shared.files(in: ["Sources/Views"]).filter { $0.count(of: "savesOnLeaving(") > 0 }
             #expect(forms.count == 3, "the forms with a draft: \(forms.map(\.name))")
-            Fence.eachFile(forms, offenders: forms.map { $0.replacing("passwordField: password,", with: "") }) { file in
+            Fence.eachFile(forms, offenders: forms.map { $0.replacing("passwordField: password.text,", with: "") }) { file in
                 let asked = file.squeezed.components(separatedBy: "savesOnLeaving(").dropFirst()
-                return asked.filter { !$0.prefix(200).contains("passwordField: password") }.map { _ in "asks without its password" }
+                return asked.filter { !$0.prefix(200).contains("passwordField: password.text") }.map { _ in "asks without its password" }
             }
         }
     }

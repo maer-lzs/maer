@@ -39624,6 +39624,34 @@
         }
       }
     },
+    "The stored sign-in stays with the account before. Enter it again for this one." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die gespeicherte Anmeldung bleibt beim vorigen Konto. Gib sie für dieses neu ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El acceso guardado se queda con la cuenta anterior. Introdúcelo de nuevo para esta."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion enregistrée reste avec le compte précédent. Saisissez-la à nouveau pour celui-ci."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L’accesso salvato resta con l’account precedente. Inseriscilo di nuovo per questo."
+          }
+        }
+      }
+    },
     "The subscription guard blocked an implausible mass removal. This warning stays until the next clean sync." : {
       "localizations" : {
         "de" : {

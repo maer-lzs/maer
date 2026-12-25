@@ -12,7 +12,7 @@ import SwiftUI
 struct GPodderSettingsView: View {
     @State private var serverURL = AppStorageKeys.gpodderServerURLValue
     @State private var username = AppStorageKeys.gpodderUsernameValue
-    @State private var password = Self.secret.field
+    @State private var password = SecretField(Self.secret.field)
     @State private var enabled = AppStorageKeys.gpodderEnabledValue
     /// The switch as the page last read or wrote it: leaving writes it only
     /// when it changed on the page.
@@ -64,8 +64,14 @@ struct GPodderSettingsView: View {
                                           asksBeforeCleartext: true)
                 CredentialField.username("Username", text: $username,
                                          id: "gpodder-username")
-                CredentialField.secret("Password", text: $password,
+                CredentialField.secret("Password", text: $password.typing,
                                        id: "gpodder-password")
+                if password.wasLeft {
+                    Text(SecretField.leftSentence)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("gpodder-secret-left")
+                }
                 // Another address, user or password stays a draft until the
                 // person signs in; below the fields, since it may be any.
                 if hasDraft {
@@ -183,7 +189,7 @@ struct GPodderSettingsView: View {
             }
             if serverURL.isEmpty { serverURL = AppStorageKeys.gpodderServerURLValue }
             if username.isEmpty { username = AppStorageKeys.gpodderUsernameValue }
-            if password.isEmpty { password = Self.secret.field }
+            if password.text.isEmpty { password.fill(Self.secret.field) }
             // A round of the background or the conflict page may have
             // written another report since.
             storedReport = GPodderSync.shared.storedReport
@@ -204,6 +210,12 @@ struct GPodderSettingsView: View {
             SourceDraft.clear(service: Self.draftService)
         }
         if sayNotStored() { return }
+        // The note under the field says what is missing.
+        if password.wasLeft {
+            statusMessage = nil
+            ServerHeaders.finishAttempt(signedIn: false)
+            return
+        }
         isTesting = true
         Task {
             let answer = await SourceConnectionTest.run(
@@ -278,7 +290,7 @@ struct GPodderSettingsView: View {
                     storedReport = nil
                     serverURL = ""
                     username = ""
-                    password = ""
+                    password.fill("")
                     headers.signedOut(typed: serverURL)
                     SourceDraft.clear(service: Self.draftService)
                     rest = GPodderSync.rest(on: MaerDatabase.restingShelf, quietly: true)
@@ -292,7 +304,7 @@ struct GPodderSettingsView: View {
     /// fields.
     private var hasDraft: Bool {
         !SourcePageWrite.savesOnLeaving(addressField: serverURL, userField: username,
-                                        passwordField: password,
+                                        passwordField: password.text,
                                         storedAddress: AppStorageKeys.gpodderServerURLValue,
                                         storedUser: AppStorageKeys.gpodderUsernameValue,
                                         storedPassword: Self.secret.field)
@@ -329,8 +341,8 @@ struct GPodderSettingsView: View {
     }
 
     private func saveFields() -> Bool {
-        let kept = Self.keep(serverURL: serverURL, username: username, password: password)
-        password = kept.password
+        let kept = Self.keep(serverURL: serverURL, username: username, password: password.text, passwordTyped: password.isTyped)
+        password.settle(kept.password, stored: Self.secret.field, saysWhy: !kept.dropped)
         // The stored address stands without a login typed into it; the field
         // follows, or it would read as a draft.
         if !kept.refused, !SourcePageWrite.typed(serverURL).isEmpty { serverURL = AppStorageKeys.gpodderServerURLValue }

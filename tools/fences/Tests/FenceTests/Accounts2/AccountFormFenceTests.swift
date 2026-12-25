@@ -20,9 +20,9 @@ extension SourceFences {
         // MARK: Leaving a page
 
         static let leaving = OneDecision("SourcePageWrite.savesOnLeaving(", in: "Sources/Models/ViewWriteRules.swift", askedIn: [
-            "Sources/Views/GPodderSettingsView.swift": ["SourcePageWrite.savesOnLeaving(addressField: serverURL, userField: username, passwordField: password, storedAddress: AppStorageKeys.gpodderServerURLValue, storedUser: AppStorageKeys.gpodderUsernameValue, storedPassword: Self.secret.field)"],
-            "Sources/Views/JellyfinSourceView.swift": ["SourcePageWrite.savesOnLeaving(addressField: serverURL, userField: username, passwordField: password, storedAddress: AppStorageKeys.jellyfinServerURLValue, storedUser: AppStorageKeys.jellyfinUsernameValue, storedPassword: Self.secret.field)"],
-            "Sources/Views/SubsonicSourceView.swift": ["SourcePageWrite.savesOnLeaving(addressField: serverURL, userField: username, passwordField: password, keyField: apiKey, storedAddress: AppStorageKeys.subsonicServerURLValue, storedUser: AppStorageKeys.subsonicUsernameValue, storedPassword: Self.secret.field, storedKey: apiKeyAtOpen)"],
+            "Sources/Views/GPodderSettingsView.swift": ["SourcePageWrite.savesOnLeaving(addressField: serverURL, userField: username, passwordField: password.text, storedAddress: AppStorageKeys.gpodderServerURLValue, storedUser: AppStorageKeys.gpodderUsernameValue, storedPassword: Self.secret.field)"],
+            "Sources/Views/JellyfinSourceView.swift": ["SourcePageWrite.savesOnLeaving(addressField: serverURL, userField: username, passwordField: password.text, storedAddress: AppStorageKeys.jellyfinServerURLValue, storedUser: AppStorageKeys.jellyfinUsernameValue, storedPassword: Self.secret.field)"],
+            "Sources/Views/SubsonicSourceView.swift": ["SourcePageWrite.savesOnLeaving(addressField: serverURL, userField: username, passwordField: password.text, keyField: apiKey.text, storedAddress: AppStorageKeys.subsonicServerURLValue, storedUser: AppStorageKeys.subsonicUsernameValue, storedPassword: Self.secret.field, storedKey: apiKeyAtOpen)"],
         ])
 
         @Test("whether leaving a page stores its fields is decided in one function")
@@ -227,7 +227,7 @@ extension SourceFences {
 
         @Test("each page asks from the stored address to the typed one, before it stores, and says the sentence for a yes")
         func eachPageSaysTheDroppedEncryption() throws {
-            let store = "password = Self.keep("
+            let store = "let kept = Self.keep("
             for (path, passages) in Self.dropped.sorted(by: { $0.key < $1.key }) {
                 let page = try Tree.shared.file(path)
                 var offenders = passages.map { page.replacing($0, with: "_ = false") }
@@ -236,7 +236,7 @@ extension SourceFences {
                     .map { page.replacing($0, with: $0.replacingOccurrences(of: "if ", with: "if !")) }
                 // The one page whose view asks itself: stored first, the
                 // answer would always be no.
-                if page.code.contains(store) {
+                if page.name == "JellyfinSourceView.swift", page.code.contains(store) {
                     let head = "private func save(committed: Bool) {"
                     offenders.append(page.replacing(head, with: head + "\n        \(store)fields)"))
                 }
@@ -263,9 +263,9 @@ extension SourceFences {
         /// that stays, so the one of another server is not stored again, and
         /// a password not kept is said.
         static let answers: [(page: String, line: String)] = [
-            ("Sources/Views/SubsonicSourceView.swift", "password = stored.password"),
-            ("Sources/Views/JellyfinSourceView.swift", "password = Self.keep(serverURL: serverURL"),
-            ("Sources/Views/GPodderSettingsView.swift", "password = kept.password"),
+            ("Sources/Views/SubsonicSourceView.swift", "password.settle(stored.password, stored: Self.secret.field, saysWhy: !dropped)"),
+            ("Sources/Views/JellyfinSourceView.swift", "password.settle(kept, stored: Self.secret.field, saysWhy: !dropped)"),
+            ("Sources/Views/GPodderSettingsView.swift", "password.settle(kept.password, stored: Self.secret.field, saysWhy: !kept.dropped)"),
             ("Sources/Views/GPodderSettingsView.swift", "if kept.refused { sayNotStored() }"),
         ]
 

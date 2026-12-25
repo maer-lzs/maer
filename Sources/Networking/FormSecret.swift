@@ -41,20 +41,46 @@ nonisolated struct FormSecret: Sendable {
     static let gpodder = FormSecret(keys: [KeychainKey.gpodderPassword], stored: { AppStorageKeys.gpodderStoredPassword })
 }
 
-/// A secret field of a form.
+/// A secret field of a form: what stands in it, and whether the person typed
+/// it or the page filled it in from the keychain. What was only filled in
+/// belongs to the stored account and goes to no other; what the person typed
+/// goes where they sign in, also when it is the same word.
 nonisolated struct SecretField {
     private(set) var text: String
     private(set) var isTyped = false
+    /// The page emptied the field because its secret stayed with the account
+    /// before: it says so until the person types.
     private(set) var wasLeft = false
 
     init(_ stored: String) { text = stored }
 
+    /// What the field on the page is bound to. A field hands back what stands
+    /// in it when it loses the focus: that is no typing.
     var typing: String {
         get { text }
-        set { text = newValue }
+        set {
+            guard newValue != text else { return }
+            text = newValue
+            isTyped = true
+            wasLeft = false
+        }
     }
 
-    mutating func fill(_ stored: String) { text = stored }
+    mutating func fill(_ stored: String) {
+        text = stored
+        isTyped = false
+    }
 
-    mutating func settle(_ kept: String, stored: String, saysWhy: Bool) { text = kept }
+    /// After a save: `kept` is what the rule of a switch left of the field,
+    /// `stored` what the keychain holds now. A word it did not take is still
+    /// the person's. `saysWhy`: nothing else on the page says why it went.
+    mutating func settle(_ kept: String, stored: String, saysWhy: Bool) {
+        wasLeft = saysWhy && kept.isEmpty && !text.isEmpty
+        text = kept
+        isTyped = isTyped && !kept.isEmpty && kept != stored
+    }
+
+    static var leftSentence: String {
+        String(localized: "The stored sign-in stays with the account before. Enter it again for this one.")
+    }
 }

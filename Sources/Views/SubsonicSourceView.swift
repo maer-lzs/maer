@@ -13,7 +13,7 @@ import SwiftUI
 struct SubsonicSourceView: View {
     @State private var serverURL = AppStorageKeys.subsonicServerURLValue
     @State private var username = AppStorageKeys.subsonicUsernameValue
-    @State private var password = Self.secret.field
+    @State private var password = SecretField(Self.secret.field)
     @State private var enabled = AppStorageKeys.subsonicEnabledValue
     /// The switch as the page read it: only a change on the page is written.
     @State private var enabledAtOpen = AppStorageKeys.subsonicEnabledValue
@@ -38,7 +38,7 @@ struct SubsonicSourceView: View {
     /// The person's own API key, and the key as the page read it: an
     /// emptied field forgets the stored key, a field the keychain could not
     /// fill does not.
-    @State private var apiKey = Self.storedApiKey()
+    @State private var apiKey = SecretField(Self.storedApiKey())
     @State private var apiKeyAtOpen = Self.storedApiKey()
     /// Which of the two secret fields stands on the page. Only one at a
     /// time: with two secret fields below a user name, iOS laid its strong
@@ -85,17 +85,23 @@ struct SubsonicSourceView: View {
                 .accessibilityIdentifier("subsonic-signin-choice")
                 // The other field keeps its value while it is not shown.
                 if signInChoice == .password {
-                    CredentialField.secret("Password", text: $password,
+                    CredentialField.secret("Password", text: $password.typing,
                                            id: "subsonic-password")
                 } else {
                     // Filled and offered by the server over https, the key
                     // alone signs in, never the password.
-                    CredentialField.secret("API key", text: $apiKey,
+                    CredentialField.secret("API key", text: $apiKey.typing,
                                            id: "subsonic-api-key", kind: .key)
+                }
+                if password.wasLeft || apiKey.wasLeft {
+                    Text(SecretField.leftSentence)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("subsonic-secret-left")
                 }
                 // Without an offer of the server the sign-in falls back to
                 // the password, which is typed under the other choice.
-                if Self.fallbackNoteShown(choice: signInChoice, passwordEmpty: password.isEmpty) {
+                if Self.fallbackNoteShown(choice: signInChoice, passwordEmpty: password.text.isEmpty) {
                     Text("If the server offers no key, Mär needs the password.")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
@@ -113,7 +119,7 @@ struct SubsonicSourceView: View {
 
             // The key is the person's own field: never switched on here,
             // and never the password. One line says what it does here.
-            if let note = Self.keyNote(address: serverURL, keyFilled: !apiKey.isEmpty) {
+            if let note = Self.keyNote(address: serverURL, keyFilled: !apiKey.text.isEmpty) {
                 Section {
                     Text(Self.sentence(of: note))
                         .font(.footnote)
@@ -229,12 +235,12 @@ struct SubsonicSourceView: View {
             }
             if serverURL.isEmpty { serverURL = AppStorageKeys.subsonicServerURLValue }
             if username.isEmpty { username = AppStorageKeys.subsonicUsernameValue }
-            if password.isEmpty { password = Self.secret.field }
-            if apiKey.isEmpty {
-                apiKey = Self.storedApiKey()
-                apiKeyAtOpen = apiKey
+            if password.text.isEmpty { password.fill(Self.secret.field) }
+            if apiKey.text.isEmpty {
+                apiKey.fill(Self.storedApiKey())
+                apiKeyAtOpen = apiKey.text
                 // A key the early read missed opens the page on the key too.
-                signInChoice = Self.initialChoice(storedKey: apiKey)
+                signInChoice = Self.initialChoice(storedKey: apiKey.text)
             }
             sayNotStored()
         }
@@ -252,6 +258,12 @@ struct SubsonicSourceView: View {
             SourceDraft.clear(service: Self.draftService)
         }
         if sayNotStored() { return }
+        // The note under the field says what is missing.
+        if password.wasLeft || apiKey.wasLeft, password.text.isEmpty, apiKey.text.isEmpty {
+            statusMessage = nil
+            ServerHeaders.finishAttempt(signedIn: false)
+            return
+        }
         isTesting = true
         Task {
             let answer = await SourceConnectionTest.run(
@@ -413,7 +425,7 @@ struct SubsonicSourceView: View {
     /// stands in the fields.
     private var hasDraft: Bool {
         !SourcePageWrite.savesOnLeaving(addressField: serverURL, userField: username,
-                                        passwordField: password, keyField: apiKey,
+                                        passwordField: password.text, keyField: apiKey.text,
                                         storedAddress: AppStorageKeys.subsonicServerURLValue,
                                         storedUser: AppStorageKeys.subsonicUsernameValue,
                                         storedPassword: Self.secret.field, storedKey: apiKeyAtOpen)
@@ -444,15 +456,19 @@ struct SubsonicSourceView: View {
             // the stored address, as before.
             let field = SourcePageWrite.addressToStore(field: serverURL, committed: committed) ?? ""
             let account = MusicAccountSwitch.generation
-            let stored = Self.storeAddress(serverURL: field, username: username, password: password, apiKey: apiKey)
+            let stored = Self.storeAddress(serverURL: field, username: username, password: password.text, passwordTyped: password.isTyped,
+                                           apiKey: apiKey.text, apiKeyTyped: apiKey.isTyped)
             // The libraries on the page went with the account they are of.
             if MusicAccountSwitch.generation != account {
                 libraries = []
                 assignment = SourceLibraryAssignment()
             }
-            password = stored.password
-            apiKey = stored.apiKey
             dropped = stored.dropped
+            // Once the keychain has what it takes.
+            defer {
+                password.settle(stored.password, stored: Self.secret.field, saysWhy: !dropped)
+                apiKey.settle(stored.apiKey, stored: Self.storedApiKey(), saysWhy: !dropped)
+            }
             guard !stored.refused else {
                 sayNotStored()
                 return
@@ -465,18 +481,18 @@ struct SubsonicSourceView: View {
             // @State init read the password as empty (locked-device keychain
             // failure), the unconditional save on disappear silently erased the
             // stored credential. An empty field simply leaves the keychain alone.
-            if !password.isEmpty {
-                if !AppStorageKeys.setSubsonicPassword(password) { sayNotStored() }
+            if !stored.password.isEmpty {
+                if !AppStorageKeys.setSubsonicPassword(stored.password) { sayNotStored() }
             }
             // The key: kept when filled; forgotten only when the person
             // emptied a field that held one, never for a field the keychain
             // could not fill.
-            if !apiKey.isEmpty {
-                if !AppStorageKeys.setSubsonicApiKey(apiKey) { sayNotStored() }
+            if !stored.apiKey.isEmpty {
+                if !AppStorageKeys.setSubsonicApiKey(stored.apiKey) { sayNotStored() }
             } else if !apiKeyAtOpen.isEmpty {
                 AppStorageKeys.setSubsonicApiKey("")
             }
-            apiKeyAtOpen = apiKey
+            apiKeyAtOpen = stored.apiKey
         }
         // Only a switch the person moved on this page is written: one that
         // came from the other device meanwhile stays.

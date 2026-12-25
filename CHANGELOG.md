@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+**The password you type for a new address counts at the first try.** When you
+entered the new address of a music server or a gpodder server and typed the
+same password again, Mär emptied the field without a word, and you had to type
+it twice. Now what you type counts. A password that only stood in the field
+still goes to no other server, and the page says why the field is empty.
+
 **"Searching…" goes when nothing is searched any more.** When you emptied the
 search field of the podcast sources while a search was running, or cut it to
 one character, the line stayed for good. Now it stands only while the app

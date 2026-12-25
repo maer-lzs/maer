@@ -155,9 +155,10 @@ nonisolated enum ServerAddressSwitch {
 
     /// The password field of a form after a new address or user, and
     /// whether the stored password is forgotten. On a switch of the account
-    /// the stored password goes with it: a field that still shows it is
-    /// emptied, so the form does not write it back for the new one; a
-    /// password typed for the new account stays. Without names given only
+    /// the stored password goes with it: a field the page filled with it is
+    /// emptied, so it goes nowhere the person did not send it; a password
+    /// typed for the new account stays, also the same word (`isTyped`,
+    /// `SecretField`). Without names given only
     /// the address decides. The stored password is a `Secret`: the field is
     /// compared with it, nothing is revealed. The same server no longer
     /// encrypted forgets it the same way: it would travel in clear text, and
@@ -168,7 +169,7 @@ nonisolated enum ServerAddressSwitch {
         guard isAccountSwitch(fromAddress: storedAddress, fromUser: fromUser, toAddress: new, toUser: toUser)
                 || dropsEncryption(from: storedAddress, to: new)
         else { return (typed, false) }
-        return (Secret(typed) == stored ? "" : typed, true)
+        return (!isTyped && Secret(typed) == stored ? "" : typed, true)
     }
 
     /// The one name of the server an address names by this rule: host,

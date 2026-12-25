@@ -13,7 +13,7 @@ import OSLog
 struct JellyfinSourceView: View {
     @State private var serverURL = AppStorageKeys.jellyfinServerURLValue
     @State private var username = AppStorageKeys.jellyfinUsernameValue
-    @State private var password = Self.secret.field
+    @State private var password = SecretField(Self.secret.field)
     @State private var enabled = AppStorageKeys.jellyfinEnabledValue
     /// The switch as the page found it; only a move on the page is written.
     @State private var enabledAtOpen = AppStorageKeys.jellyfinEnabledValue
@@ -56,8 +56,14 @@ struct JellyfinSourceView: View {
                 }
                 CredentialField.username("Username", text: $username,
                                          id: "jellyfin-username")
-                CredentialField.secret("Password", text: $password,
+                CredentialField.secret("Password", text: $password.typing,
                                        id: "jellyfin-password")
+                if password.wasLeft {
+                    Text(SecretField.leftSentence)
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("jellyfin-secret-left")
+                }
             } header: {
                 Text("Jellyfin Server")
             } footer: {
@@ -153,7 +159,7 @@ struct JellyfinSourceView: View {
             }
             if serverURL.isEmpty { serverURL = AppStorageKeys.jellyfinServerURLValue }
             if username.isEmpty { username = AppStorageKeys.jellyfinUsernameValue }
-            if password.isEmpty { password = Self.secret.field }
+            if password.text.isEmpty { password.fill(Self.secret.field) }
             sayNotStored()
         }
         .cleartextSignInQuestion(isPresented: $askingCleartext, address: serverURL) {
@@ -173,6 +179,12 @@ struct JellyfinSourceView: View {
             SourceDraft.clear(service: Self.draftService)
         }
         if sayNotStored() { return }
+        // The note under the field says what is missing.
+        if password.wasLeft {
+            statusMessage = nil
+            ServerHeaders.finishAttempt(signedIn: false)
+            return
+        }
         isTesting = true
         Task {
             let answer = await SourceConnectionTest.run(
@@ -206,7 +218,7 @@ struct JellyfinSourceView: View {
     /// fields.
     private var hasDraft: Bool {
         !SourcePageWrite.savesOnLeaving(addressField: serverURL, userField: username,
-                                        passwordField: password,
+                                        passwordField: password.text,
                                         storedAddress: AppStorageKeys.jellyfinServerURLValue,
                                         storedUser: AppStorageKeys.jellyfinUsernameValue,
                                         storedPassword: Self.secret.field)
@@ -233,7 +245,8 @@ struct JellyfinSourceView: View {
         // only stored fields can drop the encryption.
         let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.jellyfinServerURLValue, to: SourcePageWrite.typed(serverURL)) && committed
         if committed {
-            password = Self.keep(serverURL: serverURL, username: username, password: password)
+            let kept = Self.keep(serverURL: serverURL, username: username, password: password.text, passwordTyped: password.isTyped)
+            password.settle(kept, stored: Self.secret.field, saysWhy: !dropped)
         }
         // Only a switch the person moved on this page is written: one that
         // came from the other device meanwhile stays.
@@ -325,7 +338,7 @@ struct JellyfinSourceView: View {
                 // Signed in at the typed address: no draft is left.
                 SourceDraft.clear(service: Self.draftService)
                 username = AppStorageKeys.jellyfinUsernameValue
-                password = ""
+                password.fill("")
                 KnownServers.remember(address, service: .jellyfin)
                 // The token of Quick Connect may not have been kept either.
                 if !sayNotStored() { setStatus(String(localized: "Connected."), isError: false) }
