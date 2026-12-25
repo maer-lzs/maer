@@ -160,10 +160,12 @@ final class PlaybackClaimSync: ObservableObject {
         guard !didStart else { poll(); return }
         didStart = true
         // The lasting device id arriving: the claims are judged again
-        // under it, and the next play writes the own one.
-        NotificationCenter.default.addObserver(forName: SyncHistoryStore.deviceIdArrived, object: nil,
-                                               queue: .main) { [weak self] _ in
-            MainActor.assumeIsolated { self?.poll() }
+        // under it, and the next play writes the own one. So are they when
+        // it is known who is signed in: whose claim it is hangs on that.
+        for news in [SyncHistoryStore.deviceIdArrived, StandPerson.becameKnown] {
+            NotificationCenter.default.addObserver(forName: news, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.poll() }
+            }
         }
         startCarrier(by: "start")
         poll()

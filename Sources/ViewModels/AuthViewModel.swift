@@ -816,7 +816,7 @@ final class AuthViewModel: ObservableObject {
             return verdict == .same && !before.isEmpty ? before : nil
         }
         let noted = kept(id, former.id)
-        AppStorageKeys.set(noted, for: AppStorageKeys.absSignedInUser)
+        Self.name(noted)
         AppStorageKeys.set(kept(name, former.name), for: AppStorageKeys.absSignedInName)
         // The same person keeps an id the server named before. Never left
         // missing beside an id: the next start would take that for the
@@ -824,6 +824,14 @@ final class AuthViewModel: ObservableObject {
         if byServer || verdict != .same || AppStorageKeys.string(AppStorageKeys.absUserByServer) != noted {
             AppStorageKeys.set(byServer ? id : "", for: AppStorageKeys.absUserByServer)
         }
+    }
+
+    /// Notes the id of the person signed in, and says so where it is a new
+    /// one: what names a person and was read before is asked again.
+    private static func name(_ id: String?) {
+        let before = AppStorageKeys.string(AppStorageKeys.absSignedInUser)
+        AppStorageKeys.set(id, for: AppStorageKeys.absSignedInUser)
+        if id != before { NotificationCenter.default.post(name: StandPerson.becameKnown, object: nil) }
     }
 
     /// What the server named for the person who leaves and the device kept:
@@ -872,7 +880,7 @@ final class AuthViewModel: ObservableObject {
         userLearned = true
         let userId: String? = if case .id(let id) = answer { id } else { nil }
         guard isOpen() else {
-            if let userId, noted.isEmpty { AppStorageKeys.set(userId, for: AppStorageKeys.absSignedInUser) }
+            if let userId, noted.isEmpty { Self.name(userId) }
             AppStorageKeys.set(byServer ? userId : "", for: AppStorageKeys.absUserByServer)
             // Also where the server names nobody: that is an answer.
             if noted.isEmpty { syncQueue.nameOwn(as: AccountStamp.now(.audiobookshelf)) }

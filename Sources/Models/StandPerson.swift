@@ -12,7 +12,8 @@ import Foundation
 /// made of the id the server gave the user, never of the server's address,
 /// which differs at home and on the way.
 nonisolated enum StandPerson {
-    /// Posted on the main actor when Audiobookshelf named the person signed in.
+    /// Posted on the main actor when another person is noted as the one
+    /// signed in at Audiobookshelf, or the server named them only now.
     static let becameKnown = Notification.Name("StandPersonBecameKnown")
 
     /// What Audiobookshelf said about an episode in this run.
