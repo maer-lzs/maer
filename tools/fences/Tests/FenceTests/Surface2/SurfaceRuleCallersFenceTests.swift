@@ -155,6 +155,14 @@ extension SourceFences {
                 "Sources/Views/Radio/RadioView.swift": ["AskedStill.current(asked: asked, now: discoveryKey)"],
                 "Sources/Views/SearchScreen.swift": [#"AskedStill.current(asked: asked, now: "\(scope)")"#],
             ]),
+            OneDecision("running.shows(", in: "Sources/Models/ViewWriteRules.swift", askedIn: [
+                "Sources/Views/PodcastSourceView.swift": ["running.shows(now: question)"],
+                "Sources/Views/Radio/RadioGenreView.swift": ["running.shows(now: RadioGenreCountries.loadKey(tag: tag, codes: effectiveCodes))"],
+            ]),
+            OneDecision("running.ends(", in: "Sources/Models/ViewWriteRules.swift", askedIn: [
+                "Sources/Views/PodcastSourceView.swift": ["running.ends(asked)", "running.ends(asked)"],
+                "Sources/Views/Radio/RadioGenreView.swift": ["running.ends(key)"],
+            ]),
             OneDecision("LibriVoxTargets.of(", in: "Sources/Models/ViewShowRules.swift", askedIn: [
                 "Sources/Providers/LibriVoxImporter.swift": ["LibriVoxTargets.of(serverAvailable: available, fetched: libs)"],
             ]),

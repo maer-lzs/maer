@@ -142,6 +142,17 @@ nonisolated enum AskedStill {
     }
 }
 
+/// The question a page waits for.
+nonisolated struct RunningQuestion {
+    private var asked: String?
+
+    mutating func begins(_ question: String) { asked = question }
+
+    mutating func ends(_ question: String) { asked = nil }
+
+    func shows(now: String?) -> Bool { asked != nil }
+}
+
 /// The library a page keeps after the server listed its libraries. Pure.
 nonisolated enum LibraryChoice {
     /// The choice a page stores: a stored one stays, also when the list

@@ -76,6 +76,26 @@ struct ViewWritesTests {
         #expect(AskedStill.current(asked: "https://a.example", now: "https://a.example"))
     }
 
+    @Test("the line of a search stands only while the page asks that question, and only its own end takes it away")
+    func theLineOfASearch() {
+        var running = RunningQuestion()
+        #expect(!running.shows(now: nil) && !running.shows(now: "apple|abc"))
+        running.begins("apple|abc")
+        #expect(running.shows(now: "apple|abc"))
+        #expect(!running.shows(now: nil), "the field is empty or holds one character, and the line stands")
+        #expect(!running.shows(now: "podcastIndex|abc"), "another directory is chosen, and the line of the one before stands")
+        // A new search while the old one runs.
+        running.begins("apple|abcd")
+        running.ends("apple|abc")
+        #expect(running.shows(now: "apple|abcd"), "an overtaken search took the line of the newer one away")
+        running.ends("apple|abcd")
+        #expect(!running.shows(now: "apple|abcd"))
+        // Back to a term whose search was given up.
+        running.begins("apple|abc")
+        running.ends("apple|abc")
+        #expect(!running.shows(now: "apple|abc"))
+    }
+
     @Test("point 5: a changed key stands under the address that was asked, and under none once the field says another")
     func theKeyChangeKeepsTheAskedAddress() throws {
         typealias KeyChange = MaerSyncSettingsView.KeyChange
