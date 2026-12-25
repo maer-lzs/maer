@@ -538,7 +538,7 @@ enum PodcastAutoDownload {
                     // with the app leaves a partial folder the note names.
                     let wasOwn = place.ownedByAutomation.contains(item.id)
                     place.ownedByAutomation.insert(item.id)
-                    let began = await dm.download(item: detail, provider: provider, kind: .podcasts)
+                    let began = await dm.download(item: detail, provider: provider, kind: .podcasts, wifiOnly: false)
                     if !began && !wasOwn { place.ownedByAutomation.remove(item.id) }
                     letGo()
                 } catch {
@@ -605,7 +605,7 @@ protocol AutoDownloadDisk: AnyObject {
     func hasPartialDownload(itemId: String) -> Bool
     func loadCachedDetail(forItemId itemId: String) -> LibraryItemDetail?
     @discardableResult
-    func download(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool
+    func download(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?, wifiOnly: Bool) async -> Bool
     func deleteDownload(itemId: String)
 }
 

@@ -88,7 +88,7 @@ extension SourceFences {
             ]),
             OneDecision(".download(item:", in: "Sources/Networking/DownloadManager.swift", askedIn: [
                 "Sources/Providers/AudiobookPreloader.swift": [".download(item: detail, provider: router.provider(id), kind: .audiobooks, wifiOnly: true)"],
-                "Sources/Views/Podcasts/PodcastHelpers.swift": [".download(item: detail, provider: provider, kind: .podcasts)"],
+                "Sources/Views/Podcasts/PodcastHelpers.swift": [".download(item: detail, provider: provider, kind: .podcasts, wifiOnly: true)"],
             ]),
             OneDecision(".fetchMissing(item:", in: "Sources/Networking/DownloadManager.swift", askedIn: [
                 "Sources/ViewModels/PlayerViewModel.swift": [".fetchMissing(item: item, provider: provider)",

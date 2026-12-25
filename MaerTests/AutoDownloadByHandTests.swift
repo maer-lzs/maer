@@ -25,6 +25,8 @@ struct AutoDownloadByHandTests {
         /// The disk was read: the run's sweep may tell gone from not yet seen.
         var hasScanned = true
         var asked: [String] = []
+        /// What the run asked for over Wi-Fi only.
+        var askedOverWiFiOnly: [String] = []
         /// What the run asked for while a download by hand held it.
         var askedWhileHeld: [String] = []
         var deleted: [String] = []
@@ -39,8 +41,9 @@ struct AutoDownloadByHandTests {
         func downloadPhase(itemId: String) -> DownloadManager.DownloadPhase? { phases[itemId] }
         func hasPartialDownload(itemId: String) -> Bool { partials.contains(itemId) }
         func loadCachedDetail(forItemId itemId: String) -> LibraryItemDetail? { nil }
-        func download(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool {
+        func download(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?, wifiOnly: Bool) async -> Bool {
             asked.append(item.id)
+            if wifiOnly { askedOverWiFiOnly.append(item.id) }
             if phases[item.id] != nil { askedWhileHeld.append(item.id) }
             onAsk(item.id)
             if case .downloading = phases[item.id] { return false }
@@ -222,12 +225,12 @@ struct AutoDownloadByHandTests {
 
         var owned: Set<String> { place.ownedByAutomation }
 
-        func run(_ disk: Disk, wifi: Bool = true,
+        func run(_ disk: Disk, with others: [PodcastShow] = [], wifi: @escaping @autoclosure () -> Bool = true,
                  source: @escaping @MainActor @Sendable () -> any AudioProvider = { Source() },
                  state: ((LibraryItem) -> EpisodePlayState)? = { _ in .unplayed }) async {
             var router = ItemRouter.empty
             router.provider = { _ in source() }
-            await PodcastAutoDownload.run(shows: [show], router: router, disk: disk, wifi: { wifi },
+            await PodcastAutoDownload.run(shows: [show] + others, router: router, disk: disk, wifi: { wifi() },
                                           place: place, playState: state)
         }
 
@@ -367,6 +370,48 @@ struct AutoDownloadByHandTests {
         await s.run(disk, source: { Window(disk: disk, byHand: nil) })
         #expect(disk.asked == [s.e[0]], "asked: \(disk.asked)")
         #expect(s.owned == [s.e[0]])
+    }
+
+    // MARK: - The network
+
+    @Test("every episode the run loads goes over Wi-Fi only")
+    func everyEpisodeGoesOverWiFiOnly() async {
+        let s = Show(keep: 3)
+        defer { s.end() }
+        let disk = Disk()
+        await s.run(disk)
+        #expect(disk.asked == Array(s.e[..<3]), "the precondition: the run loaded the newest three")
+        #expect(disk.askedOverWiFiOnly == disk.asked, "an episode may go on over cellular when the Wi-Fi goes in the middle")
+    }
+
+    @Test("the Wi-Fi gone after the first episode ends the loading; the shows after it are still tidied")
+    func theNetworkIsAskedBeforeEveryEpisode() async {
+        let s = Show(keep: 3), next = Show(keep: 2)
+        defer { s.end(); next.end() }
+        s.settings.defaults.set(true, forKey: PodcastAutoDownload.flagKey(next.show.id))
+        s.settings.defaults.set(2, forKey: PodcastAutoDownload.keepKey(next.show.id))
+        s.settings.defaults.set("before", forKey: PodcastAutoDownload.errorKey(s.show.id))
+        let older = Set(next.e[2...])
+        s.own(older)
+        let disk = Disk()
+        disk.downloaded = older
+        await s.run(disk, with: [next.show], wifi: disk.asked.isEmpty)
+        #expect(disk.asked == [s.e[0]], "an episode is loaded after the Wi-Fi is gone")
+        #expect(s.owned.intersection(s.e) == [s.e[0]], "an episode nobody loaded became the run's own")
+        #expect(disk.deleted == [next.e[4]], "the show after it keeps more than its count")
+        #expect(s.settings.defaults.string(forKey: PodcastAutoDownload.errorKey(s.show.id)) == "before",
+                "a run cut off takes the sentence of the show away")
+    }
+
+    @Test("a failure before the Wi-Fi went still says so at its show")
+    func aFailureBeforeTheWiFiWentIsSaid() async {
+        let s = Show(keep: 3)
+        defer { s.end() }
+        let disk = Disk()
+        var answers = [true, true]
+        await s.run(disk, wifi: answers.isEmpty ? false : answers.removeFirst(), source: { Refusing() })
+        #expect(disk.asked.isEmpty, "the precondition: no detail was answered")
+        #expect(s.settings.defaults.string(forKey: PodcastAutoDownload.errorKey(s.show.id)) != nil, "the failure left no trace")
     }
 
     // MARK: - The answer of a download

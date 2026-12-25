@@ -1298,7 +1298,7 @@ final class DownloadManager {
         if case .failed = phase[itemId] { Self.failedByHand.insert(itemId) }
     }
 
-    /// A download over any network (`AutoDownloadDisk` asks for this form).
+    /// A download over any network.
     @discardableResult
     func download(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool {
         await download(item: item, provider: provider, kind: kind, wifiOnly: false)
