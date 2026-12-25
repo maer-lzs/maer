@@ -59,6 +59,9 @@ after a failed one they used to stand at the new address, and the server
 before had none. And an emptied value no longer deletes its header. Swipe the
 row to delete it.
 
+**Two presses on "next" go two songs on.** When you pressed twice in quick
+succession, the second press opened the same song again. Now it goes past it.
+
 **A jump stays where you put it when you press play at once.** If you moved a
 paused title and pressed play right away, it could go back to the place from
 before, because the answer of the server was older than your jump. Now such an

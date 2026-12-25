@@ -152,6 +152,9 @@ final class PlayerCoordinator: ObservableObject {
     /// stays in the list until the first progress; `byAdvance` when the end
     /// of a title opened it, which then goes on past it if it fails.
     private var pendingOrder: (id: String, byAdvance: Bool)?
+    /// The title a press on next goes to, from the press until its open
+    /// ends: the open itself begins only after the press.
+    private var hoppingTo: String?
     private var progressCancellable: AnyCancellable?
     private var failureCancellable: AnyCancellable?
 
@@ -1046,12 +1049,26 @@ final class PlayerCoordinator: ObservableObject {
         // orders, then the context) and nothing else; the skipped item keeps
         // its position and its unheard state.
         viewModel.onQueueSkipRequested = { [weak self] in
-            guard let self, let next = self.nextPlayableTitle() else { return false }
+            guard let self else { return false }
+            // A title on its way or not heard yet still stands in its list:
+            // a press goes past it, and it does not come again after that.
+            // An order left for another title before it sounded is not passed.
+            let unheard = self.pendingOrder.flatMap { $0.id == self.activeItem?.id ? $0.id : nil }
+            let waiting = self.hoppingTo ?? self.openGate.openingItemId ?? unheard
+            guard let next = self.nextPlayableTitle(after: waiting) else { return false }
+            if let waiting {
+                if self.pendingOrder?.id == waiting { self.pendingOrder = nil }
+                self.leaveBothLists(waiting)
+            }
+            self.hoppingTo = next.item.id
             // A hop into the orders is a user start: the abandoned title's
             // context dies with it. A hop along the context keeps it, so a
             // shuffled list or an album played song by song goes on, and so
             // does the hop to one of its songs that "back" left.
-            Task { await self.open(item: next.item, preservesContext: next.keepsContext) }
+            Task {
+                await self.open(item: next.item, preservesContext: next.keepsContext)
+                if self.hoppingTo == next.item.id { self.hoppingTo = nil }
+            }
             return true
         }
         // The way back, as in the system's music app: the song this session
@@ -1565,9 +1582,11 @@ final class PlayerCoordinator: ObservableObject {
     /// entries are candidates (an undownloaded handoff would be rejected
     /// mid-transition and read like a crash); entries that do not resolve
     /// are skipped.
-    private func nextPlayableTitle() -> (item: LibraryItem, keepsContext: Bool)? {
+    /// `waiting` is the title a press before this one opens; it is passed.
+    private func nextPlayableTitle(after waiting: String?) -> (item: LibraryItem, keepsContext: Bool)? {
         let inputs = advanceInputs()
-        guard let hit = PlaybackAdvance.next(queueIds: inputs.queueIds, contextIds: inputs.contextIds,
+        guard let hit = PlaybackAdvance.next(queueIds: inputs.queueIds.filter { $0 != waiting },
+                                             contextIds: inputs.contextIds.filter { $0 != waiting },
                                              isPlayable: inputs.isPlayable, resolves: inputs.resolves),
               let item = inputs.item(hit.id) else {
             // The end has a REASON, and it is told apart: empty lists are

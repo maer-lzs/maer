@@ -66,6 +66,18 @@ struct QuickNextTests {
         }
     }
 
+    @Test("an entry left for another title before it sounded is the next one, not passed", .needsAudio)
+    func leftForAnother() async throws {
+        try await with(.upNext, 2) { coordinator, songs in
+            await coordinator.open(item: TitleHost.item(songs[1]))
+            try #require(coordinator.orders.contains(songs[1]), "the precondition: the entry still waits for its first sound")
+            await coordinator.open(item: TitleHost.item(songs[0]))
+            #expect(coordinator.viewModel?.handleTitleButton(forward: true) == true)
+            await stands(coordinator, at: songs[1])
+            await eventually("the song that plays left its list") { coordinator.orders.ids == [songs[2]] }
+        }
+    }
+
     @Test("an entry that opens stays in Up Next when nothing follows it", .needsAudio)
     func nothingFollows() async throws {
         try await with(.upNext, 1) { coordinator, songs in
