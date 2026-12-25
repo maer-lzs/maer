@@ -243,6 +243,47 @@ struct ScrobbleKeepTests {
         #expect(host.calls("scrobble").isEmpty)
     }
 
+    private static let jellyfinSongs = #"{"Items":[{"Id":"s1","Name":"s1","RunTimeTicks":2000000000},{"Id":"s2","Name":"s2","RunTimeTicks":2000000000}],"TotalRecordCount":2}"#
+
+    /// The songs whose play reached the Jellyfin server, in order.
+    private static func played(_ stand: JellyfinStand) -> [String] {
+        stand.server.requests.filter { $0.method == "POST" && $0.path.contains("/PlayedItems/") }
+            .compactMap { $0.path.split(separator: "/").last.map(String.init) }
+    }
+
+    /// A downloaded title starts from what the device keeps, so after a start
+    /// of the app nobody asked Jellyfin for its songs.
+    @Test("Jellyfin counts the songs of a title whose songs this run never read, once each, and asks for them once",
+          arguments: ["jf:album:a", "jf:playlist:a"])
+    func aDownloadedTitleCounts(id: String) async throws {
+        let stand = try await JellyfinStand.start(["/Users/u/Items": Self.jellyfinSongs, "/Playlists/a/Items": Self.jellyfinSongs])
+        defer { stand.stop() }
+        stand.provider.notePlaybackStarted(itemId: id)
+        for time in [10.0, 40, 70, 230, 260] {
+            try await stand.provider.updateProgress(itemId: id, currentTime: time, duration: 400, isFinished: false)
+        }
+        #expect(Self.played(stand) == ["s1", "s2"], "\(Self.played(stand))")
+        #expect(stand.server.requests.filter { $0.method == "GET" }.count == 1, "the songs are asked for again")
+    }
+
+    @Test("a play Jellyfin cannot count now holds nothing up: the next call asks again, and a refused one waits nowhere")
+    func anUncountedPlayHoldsNothingUp() async throws {
+        let stand = try await JellyfinStand.start(["/Users/u/Items": Self.jellyfinSongs])
+        defer { stand.stop() }
+        func write(_ time: Double) async throws {
+            try await stand.provider.updateProgress(itemId: "jf:album:a", currentTime: time, duration: 400, isFinished: false)
+        }
+        stand.block("/Users/u/Items")
+        try await write(10)
+        #expect(Self.played(stand).isEmpty)
+        stand.block("/Users/u/Items", false)
+        stand.block("/Users/u/PlayedItems/s1")
+        try await write(40)
+        #expect(Self.played(stand) == ["s1"], "the songs answer now, and the play does not go out")
+        try await write(230)
+        #expect(Self.played(stand) == ["s1", "s2"], "the refused one keeps the next song back")
+    }
+
     /// The player over a source whose writes fail after one landed: what
     /// the source still holds is this device's own old place.
     @Test("after a failed place the player does not jump back to the one before, nor after a jump back", .needsAudio, arguments: [40.0, 12.0])
