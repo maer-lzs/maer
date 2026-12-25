@@ -361,6 +361,84 @@ struct CustomHeadersTests {
         }
     }
 
+    @Test("Signed out: the headers of the server before stay with it, the typed one neither shows, gets nor is sent them", arguments: [false, true])
+    @MainActor
+    func theHeadersStayAfterASignOut(setUpInThisSheet: Bool) throws {
+        let before = "https://before.example", next = "https://next.example"
+        let beforeURL = try #require(URL(string: before)), nextURL = try #require(URL(string: next))
+        let keys = Keys()
+        ServerHeaders.$witness.withValue(keys.keys()) {
+            var draft: CustomHeadersDraft
+            if setUpInThisSheet {
+                draft = Self.sheet(opened: "", saved: "", types: [before], entering: [Self.row(Self.gate.name, Self.gate.value)])
+                draft.trying(at: before) { ServerHeaders.finishAttempt(signedIn: true) }
+            } else {
+                ServerHeaders.set([Self.gate], for: beforeURL)
+                draft = Self.sheet(opened: before, saved: before, types: [])
+            }
+            draft.open(typed: before, saved: "")
+            draft.addressTyped(next)
+            #expect(draft.rows.isEmpty, "the typed server shows the headers of the one before")
+            draft.trying(at: next) {
+                #expect(ServerHeaders.attempt?.headers == [], "the typed server is sent the headers of the one before")
+                ServerHeaders.finishAttempt(signedIn: true)
+            }
+            draft.keep(typed: next, saved: next)
+            #expect(ServerHeaders.stored(for: beforeURL) == [Self.gate], "the server before lost its headers")
+            #expect(ServerHeaders.stored(for: nextURL) == [], "the typed server got the headers of the one before")
+        }
+    }
+
+    @Test("Signed out: a row entered beside those of the server before goes alone to the typed one")
+    @MainActor
+    func onlyTheEnteredRowGoesToTheTypedServer() throws {
+        let before = "https://before.example", next = "https://next.example"
+        let beforeURL = try #require(URL(string: before)), nextURL = try #require(URL(string: next))
+        let mine = ServerHeaderRule.Header(name: "X-Next", value: "mine")
+        let keys = Keys()
+        ServerHeaders.$witness.withValue(keys.keys()) {
+            ServerHeaders.set([Self.gate], for: beforeURL)
+            var draft = CustomHeadersDraft()
+            draft.open(typed: before, saved: "")
+            draft.rows.append(Self.row(mine.name, mine.value))
+            draft.addressTyped(next)
+            draft.trying(at: next) {
+                #expect(ServerHeaders.attempt?.headers == [mine], "the typed server is sent the headers of the one before")
+                ServerHeaders.finishAttempt(signedIn: true)
+            }
+            draft.keep(typed: next, saved: next)
+            #expect(ServerHeaders.stored(for: beforeURL) == [Self.gate])
+            #expect(ServerHeaders.stored(for: nextURL) == [mine])
+            #expect(draft.rows.map(\.name) == [mine.name])
+        }
+    }
+
+    @Test("Signed out: Audiobookshelf has no server set up, though its address stays in the form; an access that cannot be read is no sign-out", .ownStores)
+    @MainActor
+    func aSignedOutAudiobookshelfIsNotSetUp() {
+        func saved(_ token: KeychainRead) -> String {
+            AuthViewModel(read: { key in
+                key == KeychainKey.serverURL ? .value(Secret("https://books.example")) : key == KeychainKey.apiToken ? token : .missing
+            }).savedAddress
+        }
+        #expect(saved(.missing) == "")
+        #expect(saved(.value(Secret("access"))) == "https://books.example")
+        #expect(saved(.unreadable) == "https://books.example")
+    }
+
+    @Test("Fence: every page with headers and a sign-out tells the rows of it", .needsTheSources)
+    func everySignOutReachesTheRows() throws {
+        for (page, end) in [("MaerSyncSettingsView", "MaerSyncSignIn.signOut()"), ("GPodderSettingsView", "GPodderSync.shared.disconnect()"),
+                            ("PodcastSourceView", "PinchflatClient.disconnect()")] {
+            let code = try FetchAnswerTests.squeezedSource("Sources/Views/\(page).swift")
+            #expect(code.components(separatedBy: end).count == 2, "\(page) signs out at another number of places")
+            let after = code.components(separatedBy: end).last ?? ""
+            #expect(after.prefix(600).contains("headers.signedOut(typed: "), "\(page) keeps the rows bound to the server before")
+        }
+        let sync = try FetchAnswerTests.squeezedSource("Sources/Views/MaerSyncSettingsView.swift")
+        #expect(sync.contains(#"saved: { signedIn ? AppStorageKeys.maerSyncURLValue : "" }"#), "the address that stays after a sign-out counts as set up")
+    }
+
     @Test("Changing: a row added or taken away at the server's own address is kept there")
     @MainActor
     func rowsAtTheOwnAddress() throws {
