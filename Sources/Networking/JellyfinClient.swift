@@ -340,7 +340,7 @@ final class JellyfinClient {
         } catch {
             // Convention: cancellation propagates untranslated.
             if error.isCancellation { throw error }
-            throw JellyfinError.network
+            throw !repeatable && RequestRetryPolicy.neverLeft(error) ? JellyfinError.neverSent : .network
         }
     }
 

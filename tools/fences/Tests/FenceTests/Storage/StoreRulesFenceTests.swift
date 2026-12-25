@@ -95,7 +95,7 @@ extension SourceFences {
 
         /// Keepers and chains built in the app; a new store joins the number
         /// together with its adoption.
-        private static let keepersAndChains = 17
+        private static let keepersAndChains = 18
 
         @Test("each keeper and each chain has an adoption for rows read late, in the file that builds it")
         func everyKeeperHasItsAdoption() throws {

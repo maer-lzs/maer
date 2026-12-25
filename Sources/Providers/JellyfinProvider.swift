@@ -143,6 +143,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         guard ServerAddressSwitch.isAccountSwitch(fromAddress: AppStorageKeys.jellyfinServerURLValue, fromUser: storedUser,
                                                   toAddress: newURL, toUser: newUser ?? storedUser) else { return false }
         AppStorageKeys.setJellyfinToken("")
+        HeldPlays.app.forget(service: heldPlays)
         let leftUser = AppStorageKeys.jellyfinUserIdValue
         AppStorageKeys.jellyfinUserIdValue = ""
         MusicAccountSwitch.generation += 1
@@ -1230,14 +1231,32 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         guard let songs = scrobbles.songs(of: itemId, learned: songsByItemId[itemId]),
               let song = ScrobbleTurn.song(at: currentTime, in: songs) else { return }
         let next = songs.first { $0.start > song.start }?.start ?? duration
-        // A play is counted once per song change, by the one rule; a count
-        // the server did not take is logged and asked again at the next
-        // call, not booked as done.
+        // A play is counted once per song change, by the one rule. One that
+        // did not go through waits (`HeldPlays`); one the server refused for
+        // its song is logged and asked again at the next call.
         if let refused = await scrobbles.count(song, offset: max(0, currentTime - song.start),
                                                length: max(0, next - song.start), in: itemId,
-                                               send: { try await client.markPlayed(itemId: $0, at: heard) }) {
+                                               send: { song in
+            try await self.plays.count(song, for: Self.account(of: client), heard: heard) { try await client.markPlayed(itemId: $0, at: heard) }
+        }) {
             Logger.music.error("JELLYFIN play count failed song=\(refused.song, privacy: .private(mask: .hash)) reason=\(FailureReason.of(refused.error), privacy: .public)")
         }
+    }
+
+    private static func account(of client: JellyfinClient) -> String {
+        HeldPlayRule.account(service: heldPlays, server: client.serverURL, user: client.username)
+    }
+    private static let heldPlays = "jf"
+
+    /// The server is asked before every play: it takes the moment as it
+    /// comes, and an older one would set the date of the last play back.
+    func sendHeldPlays() async {
+        guard let client else { return }
+        await plays.send(for: Self.account(of: client), slackMs: 1_000, last: { song in
+            guard let data = try await client.item(id: song)?.userData else { return .unnamed }
+            guard let date = data.lastPlayedDate else { return .never }
+            return ServerTimestamp.milliseconds(date).map { .at(ms: $0) } ?? .unnamed
+        }, { song, ms in try await client.markPlayed(itemId: song, at: Date(timeIntervalSince1970: ms / 1000)) })
     }
 
     /// The songs of a title with their starts, as its detail lays them out.

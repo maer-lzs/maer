@@ -183,6 +183,17 @@ nonisolated enum RequestRetryPolicy {
         }
     }
 
+    /// Whether a request that failed surely never reached its server: no
+    /// connection stood. A timeout or a lost connection says nothing.
+    static func neverLeft(_ error: any Error) -> Bool {
+        if error is ServerHeaders.Unreadable { return true }
+        guard let code = (error as? URLError)?.code else { return false }
+        return [.notConnectedToInternet, .cannotFindHost, .dnsLookupFailed, .cannotConnectToHost, .dataNotAllowed,
+                .internationalRoamingOff, .callIsActive, .appTransportSecurityRequiresSecureConnection,
+                .secureConnectionFailed, .serverCertificateUntrusted, .serverCertificateHasBadDate,
+                .serverCertificateHasUnknownRoot, .serverCertificateNotYetValid].contains(code)
+    }
+
     static func decide(status: Int?, urlErrorCode: Int?, attempt: Int, repeatable: Bool = true) -> Decision {
         if status == 401 {
             return attempt == 0 ? .retry(afterMs: 500) : .fail

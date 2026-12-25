@@ -159,6 +159,32 @@ struct HeldPlayTests {
         #expect(plays.waiting(for: music).count == 1, "the plays of the other service went too")
     }
 
+    @Test("a switch of the sign-in drops what waits for the account before, at both services")
+    func aSwitchDropsThePlays() {
+        AppStorageKeys.jellyfinServerURLValue = "https://one.example"
+        AppStorageKeys.jellyfinUsernameValue = "anna"
+        AppStorageKeys.subsonicServerURLValue = "https://one.example"
+        AppStorageKeys.subsonicUsernameValue = "anna"
+        let (jf, sub) = ("jf|held-play-test", "sub|held-play-test")
+        for account in [jf, sub] { HeldPlays.app.hold(HeldPlay(song: "s1", account: account, heardMs: 1, isUnderway: false)) }
+        #expect(!JellyfinProvider.forgetAccessOnSwitch(to: "https://one.example", user: "anna"))
+        #expect(HeldPlays.app.waiting(for: jf).count == 1, "the same account lost its plays")
+        #expect(JellyfinProvider.forgetAccessOnSwitch(to: "https://two.example", user: "anna"))
+        #expect(HeldPlays.app.waiting(for: jf).isEmpty && HeldPlays.app.waiting(for: sub).count == 1)
+        #expect(SubsonicProvider.forgetAccessOnSwitch(to: "https://two.example", user: "anna"))
+        #expect(HeldPlays.app.waiting(for: sub).isEmpty)
+    }
+
+    @Test("the pass of the queues sends the plays that wait, to every music server", .needsTheSources)
+    func thePassSendsThem() throws {
+        func code(_ path: String) throws -> String {
+            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
+        }
+        let pass = try code("Sources/ViewModels/AppHousekeeping.swift")
+        #expect(pass.contains("await session.musicProvider.sendHeldPlays()"))
+        #expect(try code("Sources/Providers/MusicUnion.swift").contains("for source in sources { await source.sendHeldPlays() }"))
+    }
+
     @Test("a song the server no longer has leaves the list, and the next one still goes")
     func aGoneSongLeaves() async throws {
         let plays = HeldPlays(database: nil)

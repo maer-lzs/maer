@@ -19,6 +19,13 @@ stands in its place.
 plays there stayed at one, however often you heard the song, and the date of
 the last play stayed at the first.
 
+**Music you hear without a network counts later.** When your Navidrome,
+Subsonic or Jellyfin server was out of reach, the songs you heard counted
+nowhere. Now each one waits on this device and goes to the server once you
+are back, with the moment you heard it. When nobody can tell whether a play
+arrived, it is not sent a second time. If you sign in to another server or
+as another user, the plays still waiting go with the old sign-in.
+
 **After you sign out, the headers of a server stay with it.** If you signed
 out and then set up a server at another address, the custom headers of the
 first one showed there and moved along with the sign-in. Now they stay with

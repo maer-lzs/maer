@@ -128,6 +128,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         let former = AppStorageKeys.subsonicServerURLValue
         let userOnly = !ServerAddressSwitch.isSwitch(from: former, to: newURL)
         MusicAccountSwitch.generation += 1
+        HeldPlays.app.forget(service: heldPlays)
         ServerLeaving.endPlayer(ItemNamespace.isSubsonic, replaced: true, player: player)
         // The places kept on the device wait for whoever leaves.
         let leaving = AccountStamp.now(.subsonic)
@@ -1510,7 +1511,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         // Scrobble once per song change (play counts), by the one rule.
         if state.asked.contains(itemId) {
             let run = Self.run(of: song, at: currentTime, duration: duration, among: songs)
-            let send: (String) async throws -> Void = { try await client.scrobble(id: Self.serverId($0), submission: true) }
+            let send = counter(by: client)
             Self.logRefused(await state.scrobbles.count(song, offset: run.offset, length: run.length, in: itemId, send: send))
         }
         // Continue-listening bookmark for playlists and albums; a Booksonic
@@ -1606,13 +1607,41 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// order. What goes out for them is not waited for: a server that hangs
     /// on one song keeps no other one back.
     private func countHeard(itemId: String, among songs: [ScrobbleTurn.Song], in state: SubsonicAccountState, with client: SubsonicClient) {
-        let send: (String) async throws -> Void = { try await client.scrobble(id: Self.serverId($0), submission: true) }
+        let send = counter(by: client)
         for (currentTime, duration) in state.heard.removeValue(forKey: itemId) ?? [] {
             guard let song = ScrobbleTurn.song(at: currentTime, in: songs) else { continue }
             let run = Self.run(of: song, at: currentTime, duration: duration, among: songs)
             guard let booking = state.scrobbles.book(song, offset: run.offset, length: run.length, in: itemId) else { continue }
             Task { Self.logRefused(await state.scrobbles.send(booking, by: send)) }
         }
+    }
+
+    /// Sends one play of a song heard now; one that did not go through waits
+    /// (`HeldPlays`).
+    private func counter(by client: SubsonicClient) -> (String) async throws -> Void {
+        let (plays, heard) = (plays, Date())
+        return { song in
+            try await plays.count(Self.serverId(song), for: Self.heldAccount(of: client), heard: heard) {
+                try await client.scrobble(id: $0, submission: true)
+            }
+        }
+    }
+
+    private static func heldAccount(of client: SubsonicClient) -> String {
+        HeldPlayRule.account(service: heldPlays, server: client.baseURL.absoluteString, user: client.username)
+    }
+    private static let heldPlays = "sub"
+
+    /// Only a play that may have arrived asks for the last play of its song.
+    /// The server put that date there by its own clock, so two minutes
+    /// between the clocks still count as the same play.
+    func sendHeldPlays() async {
+        guard let client else { return }
+        await plays.send(for: Self.heldAccount(of: client), slackMs: 120_000, asksAlways: false, last: { song in
+            let song = try await client.song(id: song)
+            if let ms = song?.played.flatMap({ ServerTimestamp.milliseconds($0) }) { return .at(ms: ms) }
+            return song?.playCount == 0 ? .never : .unnamed
+        }, { song, ms in try await client.scrobble(id: song, heardMs: ms) })
     }
 
     /// The place in the song and its length, for the rule of its run.

@@ -37,15 +37,40 @@ nonisolated enum HeldPlayRule {
         case gone
     }
 
+    /// How many plays an account holds.
     static let limit = 1000
 
+    /// The name of an account in the list: https after http, another case or
+    /// a port that says nothing leave it the same.
     static func account(service: String, server: String, user: String) -> String {
         service + "|" + ServerAddressSwitch.accountName(address: server, user: user)
     }
 
-    static func fate(of failure: any Error) -> Fate { .gone }
+    /// The same for an HTTP status: a refusal of this request for good, an
+    /// error of the server that leaves open what it did, or one at the door.
+    static func fate(ofStatus status: Int) -> Fate {
+        if StatusMeaning.isServerFailure(status: status) { return .underway }
+        switch StatusMeaning.from(status: status) {
+        case .notFound, .server: return .gone
+        case .signIn, .throttled: return .waits
+        }
+    }
 
-    static func arrived(heardMs: Double, last: LastPlay, slackMs: Double) -> Bool { false }
+    /// Whether a play sent without an answer counts as arrived: its song was
+    /// last played then or later, or the server does not say. `slackMs` is
+    /// how far the server's moment may lie before the one of this device.
+    static func arrived(heardMs: Double, last: LastPlay, slackMs: Double) -> Bool {
+        switch last {
+        case .at(let ms): ms >= heardMs - slackMs
+        case .never: false
+        case .unnamed: true
+        }
+    }
 
-    static func sentMs(heardMs: Double, last: LastPlay) -> Double { heardMs }
+    /// The moment that goes out: its own, or the later one the server has. A
+    /// server that takes the moment as it comes would set its date back.
+    static func sentMs(heardMs: Double, last: LastPlay) -> Double {
+        if case .at(let ms) = last { return max(ms, heardMs) }
+        return heardMs
+    }
 }

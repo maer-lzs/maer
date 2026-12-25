@@ -40,6 +40,7 @@ struct CounterTablesFenceTests {
         "held_unfinished_books": (.wholeValue, "the books the last answer named as not finished"),
         "held_unfinished_episodes": (.wholeValue, "the Audiobookshelf episodes the last answer named as not finished"),
         "estimated_place": (.wholeValue, "the part and the place in it of a Gutenberg work while its durations are estimated, on this device only"),
+        "held_play": (.wholeValue, "one play that waits for its music server"),
     ]
 
     @Test("every table is sorted, no sort without a table")

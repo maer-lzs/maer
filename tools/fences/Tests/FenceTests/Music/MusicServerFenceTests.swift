@@ -58,7 +58,8 @@ extension SourceFences {
             "Sources/Views/Music/MusicLibraryPages.swift": 5,
             "Sources/Views/Music/MusicView.swift": 1,
             "Sources/ViewModels/SearchDoor.swift": 4,
-            "Sources/ViewModels/AppHousekeeping.swift": 1,
+            // The start of the source, and the plays that wait for it.
+            "Sources/ViewModels/AppHousekeeping.swift": 2,
             // Five lists, and the reading itself.
             "Sources/CarPlay/CarPlaySceneDelegate.swift": 6,
         ]

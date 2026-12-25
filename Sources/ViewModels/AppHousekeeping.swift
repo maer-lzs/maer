@@ -38,7 +38,7 @@ enum AppHousekeeping {
     /// The queues and the notices are the app's; a test hands in its own.
     static func flushQueues(provider: any AudioProvider, sync: SyncQueue? = nil, bookmarks: BookmarkQueue? = nil,
                             notices: PlaybackNotices? = nil, auth: AuthViewModel? = nil) async {
-        let (marks, session) = (bookmarks ?? BookmarkQueue.shared, AppSession.shared)
+        let (queue, marks, session) = (sync ?? SyncQueue.shared, bookmarks ?? BookmarkQueue.shared, AppSession.shared)
         // What waits goes out only to the person it is of: a question at
         // the sign-in that failed is asked again, once per pass.
         await (auth ?? session.authViewModel).learnUser()
@@ -50,7 +50,9 @@ enum AppHousekeeping {
         // the router answers with a provider that REFUSES, and that one
         // stays out here: an entry without an owner is kept, never offered
         // to anyone.
-        await (sync ?? SyncQueue.shared).flush(targetFor: AppSession.shared.progressTarget)
+        await queue.flush(targetFor: session.progressTarget)
+        // Songs heard while their music server took no plays.
+        await session.musicProvider.sendHeldPlays()
         // A bookmark the server refused for good is said under Notices too,
         // with its book where this device knows it; the sync history that
         // says it as well shows only in builds from Xcode.

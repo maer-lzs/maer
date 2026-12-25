@@ -427,19 +427,20 @@ struct SubsonicClient {
             // With the key in the query, a redirect must not carry it to an
             // address it may not travel to; the token needs no such guard.
             let redirects = signInMode == .apiKey ? RedirectGuard(allows: keyTransportIsSafe) : nil
+            let repeatable = Self.isRepeatable(endpoint, params, extraItems: extraItems)
             let data: Data
             let http: HTTPURLResponse?
             do {
                 (data, http) = try await RequestRetryPolicy.fetch(
                     URLRequest(url: url), redirects: redirects,
-                    repeatable: Self.isRepeatable(endpoint, params, extraItems: extraItems))
+                    repeatable: repeatable)
             } catch {
                 // Cancellation is never a domain error: a request torn down
                 // because the user scrolled away must not surface as a
                 // "network error" in the UI. Propagate it untranslated.
                 if error.isCancellation { throw error }
                 Self.noteAttemptEnded(server: signInServer)
-                throw SubsonicError.network
+                throw !repeatable && RequestRetryPolicy.neverLeft(error) ? SubsonicError.neverSent : .network
             }
             if redirects?.refused == true {
                 Logger.music.notice("subsonic redirect to an unencrypted address refused, key kept for \(self.baseURL.host ?? "?", privacy: .public)")
@@ -879,9 +880,13 @@ struct SubsonicClient {
     }
 
     /// Marks a song as played (Last.fm/ListenBrainz scrobble on servers that
-    /// support it). `submission=false` would be a "now playing" ping.
-    func scrobble(id: String, submission: Bool = true) async throws {
-        _ = try await get("scrobble", ["id": id, "submission": submission ? "true" : "false"])
+    /// support it). `submission=false` would be a "now playing" ping. `heardMs`
+    /// is the moment of a play sent later, in milliseconds since 1970;
+    /// without it the server takes the moment the request arrives.
+    func scrobble(id: String, submission: Bool = true, heardMs: Double? = nil) async throws {
+        var params = ["id": id, "submission": submission ? "true" : "false"]
+        if let moment = heardMs.flatMap({ WholeNumber.of($0.rounded()) }) { params["time"] = String(moment) }
+        _ = try await get("scrobble", params)
     }
 
     func star(id: String, starred: Bool) async throws {

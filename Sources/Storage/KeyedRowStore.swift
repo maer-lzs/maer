@@ -42,6 +42,7 @@ actor KeyedRowStore<Value: Codable & Equatable & Sendable> {
         case heldUnfinishedBooks = "held_unfinished_books"
         case heldUnfinishedEpisodes = "held_unfinished_episodes"
         case estimatedPlace = "estimated_place"
+        case heldPlay = "held_play"
     }
 
     private let connection: SQLiteConnection
