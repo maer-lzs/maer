@@ -60,6 +60,11 @@ final class ScrobbleBook {
     private var startedAnew: Set<String> = []
     private var playing: [String: [ScrobbleTurn.Song]] = [:]
     private var account: String?
+    /// The songs a title was downloaded with, in the order it plays them;
+    /// nil for one that is not on this device.
+    private let kept: (String) -> [ScrobbleTurn.Song]?
+
+    init(kept: @escaping (String) -> [ScrobbleTurn.Song]? = { _ in nil }) { self.kept = kept }
 
     /// A song booked as counted, on its way to the server.
     struct Booking {

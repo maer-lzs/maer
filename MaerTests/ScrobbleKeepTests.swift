@@ -243,6 +243,19 @@ struct ScrobbleKeepTests {
         #expect(host.calls("scrobble").isEmpty)
     }
 
+    /// A list changed at the server since the download plays as it was
+    /// downloaded, so its order there says nothing about the running song.
+    @Test("a downloaded title counts the song it plays, in the order of the download, without a question to the server")
+    func aDownloadedTitleKeepsItsOrder() {
+        let downloaded: [ScrobbleTurn.Song] = [("s1", 0), ("s2", 200)], atTheServer: [ScrobbleTurn.Song] = [("s2", 0), ("s1", 200)]
+        let book = ScrobbleBook(kept: { $0 == "downloaded" ? downloaded : nil })
+        #expect(book.songs(of: "downloaded", learned: nil)?.map(\.id) == ["s1", "s2"], "the songs on this device are not asked")
+        let shown = ScrobbleBook(kept: { $0 == "downloaded" ? downloaded : nil })
+        shown.starts("downloaded", songs: atTheServer)
+        #expect(shown.songs(of: "downloaded", learned: atTheServer)?.map(\.id) == ["s1", "s2"], "the order of the server counts")
+        #expect(shown.songs(of: "streamed", learned: atTheServer)?.map(\.id) == ["s2", "s1"])
+    }
+
     private static let jellyfinSongs = #"{"Items":[{"Id":"s1","Name":"s1","RunTimeTicks":2000000000},{"Id":"s2","Name":"s2","RunTimeTicks":2000000000}],"TotalRecordCount":2}"#
 
     /// The songs whose play reached the Jellyfin server, in order.
