@@ -36,6 +36,12 @@ final class PlaybackContext: ObservableObject {
     /// repeat to start it again (`RepeatRule`). It stays when the rest has
     /// run out; a single start or a new collection replaces it.
     private(set) var whole: [String] = []
+    /// The songs "back" left that wait in Up Next and are still songs of
+    /// this collection: the hop to one keeps the rest.
+    private(set) var leftByBack: Set<String> = []
+
+    /// "Back" left a song, and it waits in Up Next.
+    func noteLeftByBack(_ id: String) {}
 
     /// The context lives as ONE row (`context` in `playback_context`): it
     /// is one struct, replaced whole on every change.

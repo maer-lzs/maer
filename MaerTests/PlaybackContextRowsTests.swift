@@ -52,5 +52,22 @@ struct PlaybackContextRowsTests {
                 "cleared is an empty row, not a missing one")
         #expect(home.store().isEmpty, "the empty row reads back as empty")
     }
+
+    @Test("a song left by back is still of its list after a restart; a row from before says none")
+    func theLeftSongSurvives() async throws {
+        let home = try home()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let store = home.store()
+        store.replace(ids: ["b", "c"], source: "Album A", whole: ["a", "b", "c"])
+        await store.awaitPendingWrites()
+        #expect(home.store().leftByBack.isEmpty)
+        store.remove("b")
+        store.noteLeftByBack("b")
+        await store.awaitPendingWrites()
+        #expect(home.store().leftByBack == ["b"], "the hop to it after a restart drops the rest")
+        let old = Data(#"{"version":1,"sourceTitle":"Album A","ids":["c"],"whole":["a","b","c"]}"#.utf8)
+        let read = try JSONDecoder().decode(PlaybackContext.Stored.self, from: old)
+        #expect(read.ids == ["c"] && read.whole == ["a", "b", "c"], "a row of a build before does not read")
+    }
 }
 #endif
