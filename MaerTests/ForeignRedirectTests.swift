@@ -238,7 +238,7 @@ struct ForeignRedirectTests {
         #expect(RedirectFindings.shared.movedSentences(of: [new]).isEmpty)
     }
 
-    @Test("after the update a moved Subsonic server keeps its sign-in, its place and its own headers; at the new address it answers, the headers go there, and the place waits with the account before",
+    @Test("after the update a moved Subsonic server keeps its sign-in, its place and its own headers; at the new address it answers, and the headers and the place go there",
           .ownWidgetFiles)
     func theUpdateAtSubsonic() async throws {
         defer { MusicSignInUnreadTests.sourcesReadTheAppAgain() }
@@ -278,8 +278,8 @@ struct ForeignRedirectTests {
             #expect(Self.atTheOther(there) && there.query("t") != nil && there.values("X-Gate") == [header.value])
             #expect(RedirectFindings.shared.movedSentences(of: [new]).isEmpty)
         }
-        // Subsonic names nobody by an id, so nothing proves the same person.
-        #expect(HeldStands(defaults: AppStorageKeys.store).entries.contains { $0.stands.backups[title] != nil }, "the place is lost")
+        // The person entered the address the app named: it is the same server.
+        #expect(ListeningStore.position(title) == 50, "the place stays with the address before")
     }
 
     @Test("the secret of Quick Connect stays with the server", arguments: Way.allCases)
@@ -443,19 +443,20 @@ struct MovedBookshelfTests {
     }
 
     @Test("after the update a moved Audiobookshelf keeps its sign-in and what waits, the line names it, and the new address takes everything along",
-          .ownWidgetFiles)
-    func theUpdate() async throws {
+          .ownWidgetFiles, arguments: [SyncQueueSignInTests.anna, "root"])
+    func theUpdate(user: String) async throws {
         let search = ABSSignInSwitchTests.Stand()
         defer { search.restore() }
         let server = try await LoopbackServer.start { _ in .answer(.status(404)) }
         defer { server.stop() }
         let port = server.port, book = "li_\(UUID().uuidString)"
         server.reply { request in
-            Self.isTheNew(request) ? SignIn.answers(SignIn.anna)(request)
+            Self.isTheNew(request) ? SignIn.answers(user)(request)
                 : .answer(.redirect(to: "http://localhost:\(port)\(request.target)", status: 308))
         }
         let old = server.url().absoluteString, new = server.url(host: "localhost").absoluteString
-        let device = SignIn.Device(at: server, user: SignIn.anna)
+        let device = SignIn.Device(at: server, user: user)
+        AppStorageKeys.set(user, for: AppStorageKeys.absUserByServer)
         ListeningStore.record(book, position: 40, duration: 600, atMs: RestoreAsksFirstTests.ago(20))
         HeldStands(defaults: AppStorageKeys.store).reviewOld(waiting: device.queue)
 
