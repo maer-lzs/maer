@@ -61,12 +61,12 @@ enum CellularDownload {
 
     /// The title of the question.
     nonisolated static func title(overHotspot: Bool) -> LocalizedStringKey {
-        "No Wi-Fi Detected"
+        overHotspot ? "A hotspot counts as cellular data." : "No Wi-Fi Detected"
     }
 
-    /// The sentence below the title.
+    /// The sentence below the title; on a hotspot the title says it all.
     nonisolated static func message(overHotspot: Bool) -> LocalizedStringKey? {
-        "You're not on Wi-Fi. This download may use cellular data."
+        overHotspot ? nil : "You're not on Wi-Fi. This download may use cellular data."
     }
 }
 

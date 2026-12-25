@@ -22,13 +22,17 @@ enum NetworkStatus {
         }
     }
 
-    /// What a download would run over now.
+    /// What a download would run over now. A phone's hotspot reaches the
+    /// device as Wi-Fi and spends mobile data: the system calls that Wi-Fi
+    /// expensive. It does so for the hotspot of an iPhone or iPad, not
+    /// surely for a mobile Wi-Fi router.
     enum Path: Sendable, Equatable {
         case wiFi, hotspot, other
     }
 
     nonisolated static func path(usesWiFi: Bool, isExpensive: Bool) -> Path {
-        usesWiFi ? .wiFi : .other
+        guard usesWiFi else { return .other }
+        return isExpensive ? .hotspot : .wiFi
     }
 
     /// Whether something may load over this network now without being asked

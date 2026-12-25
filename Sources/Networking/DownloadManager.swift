@@ -1305,10 +1305,16 @@ final class DownloadManager {
     }
 
     /// Fetches the tracks a downloaded title lacks, for the player that found
-    /// them missing.
+    /// them missing. Nobody asked for it, so it waits for a network where
+    /// something may load by itself; until then those tracks stream, and
+    /// the next start of the title asks again.
     @discardableResult
     func fetchMissing(item: LibraryItemDetail, provider: any AudioProvider) async -> Bool {
-        await download(item: item, provider: provider, kind: nil)
+        guard await onWiFi() else {
+            Logger.library.notice("DOWNLOAD missing tracks wait for Wi-Fi: \(LogId.of(item.id), privacy: .public)")
+            return false
+        }
+        return await download(item: item, provider: provider, kind: nil, wifiOnly: true)
     }
 
     /// `kind` is the kind the surface that starts the download shows the
@@ -1484,6 +1490,8 @@ final class DownloadManager {
 
                 var request = URLRequest(url: remoteURL)
                 request.allowsCellularAccess = !wifiOnly
+                // The hotspot of a phone is Wi-Fi to this device and mobile data to the phone.
+                request.allowsExpensiveNetworkAccess = !wifiOnly
                 // The headers for THIS address: a sign-in bound to a host
                 // travels only there. A sign-in that stops being readable
                 // between two tracks holds the download like a pause: the

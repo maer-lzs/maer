@@ -103,6 +103,13 @@ Wi-Fi to the last byte, leaves downloads you started or paused yourself
 alone, and makes room when you choose less space. When the app ends while
 downloads move to the new ids of your music server, none of them is lost.
 
+**A hotspot counts as cellular data.** On the personal hotspot of a phone
+Mär asks before a download and says why, as it asks without Wi-Fi. What loads
+by itself waits for a real Wi-Fi: new episodes, audiobooks while you listen,
+the directories of the free catalogs and missing parts of a download. One
+limit: iOS reliably recognizes only the hotspot of an iPhone or iPad, not
+every mobile Wi-Fi router.
+
 **Two music servers no longer mix.** After a change of the server, a song no
 longer plays the download of another server or shows its cover. The cover
 of a download stays until the new one has arrived.
