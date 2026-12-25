@@ -2007,7 +2007,8 @@ final class DownloadStock: ObservableObject {
 }
 
 /// The progress of running downloads, one step per percent. Written only by
-/// `DownloadManager`. Nobody observes it whole: a view observes the object
+/// `DownloadManager`. Which items it holds is `held`. Nobody observes the
+/// steps whole: a view observes the object
 /// of ITS item (`item(_:)`), which notifies only when that item's phase
 /// changes, so a cover wakes for its own download and no other.
 @MainActor
@@ -2015,6 +2016,8 @@ final class DownloadProgress {
     let held = HeldDownloads()
     fileprivate(set) var phase: [String: DownloadManager.DownloadPhase] = [:] {
         didSet {
+            let ids = Set(phase.keys)
+            if held.ids != ids { held.ids = ids }
             for id in Set(oldValue.keys).union(phase.keys) where oldValue[id] != phase[id] {
                 items[id]?.object?.phase = phase[id]
             }

@@ -1221,15 +1221,17 @@ struct StorageUnreachableKindRows: View {
 struct StorageDeleteRow: View {
     private let downloadManager = storageDownloads
     @ObservedObject private var downloadStock = DownloadManager.stock
+    @ObservedObject private var held = DownloadManager.progress.held
     /// Nil deletes every download.
     let kind: DownloadKind?
     @State private var confirming = false
 
     private var ids: [String] { Self.ids(of: kind, in: downloadManager) }
 
-    /// What the row deletes.
+    /// What the row deletes: of a kind its finished downloads, without one
+    /// also those that run, stand paused or have failed.
     static func ids(of kind: DownloadKind?, in manager: DownloadManager) -> [String] {
-        guard let kind else { return Array(manager.downloadedItemIds) }
+        guard let kind else { return Array(manager.everyDownload) }
         return kind.ids(in: manager.downloadedItemIds, recorded: manager.kinds, sole: manager.soleKind(of:))
     }
 
