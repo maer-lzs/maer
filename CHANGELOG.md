@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+**If your server redirects to another name, Mär needs the new address.** Say
+you entered `example.org`, and your server sends every request on to
+`www.example.org`. Until now that worked for music. Now Mär stops there and
+tells you where your server redirects to, in the settings and on the page of
+your music or books. If that is your server, enter this address and sign in.
+Until then your sign-in, your downloads and the places that wait to be sent
+stay. The same name at another port, and the way from http to https, go on as
+before. A sign-in page in front of your server, such as Authelia or Cloudflare
+Access, is not taken for a new address.
+
 **A server that moved keeps everything on this device.** When your server
 redirects to a new address and you enter the one Mär names, your downloads,
 Up Next, history and positions stay and play, also without a network. Before,
@@ -182,16 +192,6 @@ longer follow a redirect to another server or to an address without
 encryption. A cover or a title kept at another server is fetched there
 without the sign-in.
 
-**If your server redirects to another name, Mär needs the new address.** Say
-you entered `example.org`, and your server sends every request on to
-`www.example.org`. Until now that worked for music. Now Mär stops there and
-tells you where your server redirects to, in the settings and on the page of
-your music or books. If that is your server, enter this address and sign in.
-Until then your sign-in, your downloads and the places that wait to be sent
-stay. The same name at another port, and the way from http to https, go on as
-before. A sign-in page in front of your server, such as Authelia or Cloudflare
-Access, is not taken for a new address.
-
 **No password stays where it does not belong.** A server address you typed
 but did not sign in with is kept without the password in it. The address of a
 paid podcast you exchanged for its free feed is deleted from the settings.
@@ -225,8 +225,8 @@ or a key in its address, Mär no longer follows there. The show says so, and
 its episodes stay. Open feeds go on as before.
 
 **The iCloud switch says what it carries.** The text below it names
-listening positions, statistics, Mär playlists, subscriptions, settings and
-the logins of private feeds.
+listening positions, statistics, Mär playlists, subscriptions, settings, the
+logins of private feeds and the custom headers of your servers.
 
 **A cover no longer takes an access along.** Some feeds name a cover whose
 address holds a key or a login. Such a cover no longer goes to Audiobookshelf

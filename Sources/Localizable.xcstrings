@@ -36414,30 +36414,30 @@
         }
       }
     },
-    "Syncs over iCloud: listening positions, listening statistics, Mär playlists, your subscriptions and settings, and the logins of private feeds. One switch for everything. The device must have iCloud turned on." : {
+    "Syncs over iCloud: listening positions, listening statistics, Mär playlists, your subscriptions and settings, the logins of private feeds, and the custom headers of your servers. One switch for everything. The device must have iCloud turned on." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Gleicht über iCloud ab: Hörstände, Hörstatistik, Mär-Playlists, deine Abos und Einstellungen und die Anmeldungen privater Feeds. Ein Schalter für alles. iCloud muss auf dem Gerät eingeschaltet sein."
+            "value" : "Gleicht über iCloud ab: Hörstände, Hörstatistik, Mär-Playlists, deine Abos und Einstellungen, die Anmeldungen privater Feeds und eigene Header deiner Server. Ein Schalter für alles. iCloud muss auf dem Gerät eingeschaltet sein."
           }
         },
         "es" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Sincroniza por iCloud: posiciones de escucha, estadísticas de escucha, listas de Mär, tus suscripciones y ajustes, y los inicios de sesión de los feeds privados. Un solo interruptor para todo. iCloud debe estar activado en el dispositivo."
+            "value" : "Sincroniza por iCloud: posiciones de escucha, estadísticas de escucha, listas de Mär, tus suscripciones y ajustes, los inicios de sesión de los feeds privados y las cabeceras personalizadas de tus servidores. Un solo interruptor para todo. iCloud debe estar activado en el dispositivo."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Synchronise via iCloud : positions d’écoute, statistiques d’écoute, playlists Mär, vos abonnements et réglages, ainsi que les identifiants des flux privés. Un seul interrupteur pour tout. iCloud doit être activé sur l’appareil."
+            "value" : "Synchronise via iCloud : positions d’écoute, statistiques d’écoute, playlists Mär, vos abonnements et réglages, les identifiants des flux privés ainsi que les en-têtes personnalisés de vos serveurs. Un seul interrupteur pour tout. iCloud doit être activé sur l’appareil."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "needs_review",
-            "value" : "Sincronizza tramite iCloud: posizioni di ascolto, statistiche di ascolto, playlist di Mär, le tue iscrizioni e impostazioni e le credenziali dei feed privati. Un solo interruttore per tutto. iCloud deve essere attivo sul dispositivo."
+            "value" : "Sincronizza tramite iCloud: posizioni di ascolto, statistiche di ascolto, playlist di Mär, le tue iscrizioni e impostazioni, le credenziali dei feed privati e le intestazioni personalizzate dei tuoi server. Un solo interruttore per tutto. iCloud deve essere attivo sul dispositivo."
           }
         }
       }
