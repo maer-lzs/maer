@@ -76,8 +76,15 @@ struct ICloudOffTests {
         return (KeychainCalls.current.copy(query as CFDictionary).result as? Data).map { String(decoding: $0, as: UTF8.self) }
     }
 
-    /// The secret in the iCloud keychain.
-    private func shared(_ kind: Kind) -> String? { item(kind.account, shared: true) }
+    /// The secret in the iCloud keychain. The headers are read, not compared
+    /// as bytes: their fields have no fixed order.
+    private func shared(_ kind: Kind) -> String? {
+        guard let raw = item(kind.account, shared: true) else { return nil }
+        switch kind {
+        case .feed: return CredentialLine.split(raw)?.password
+        case .headers: return (try? JSONDecoder().decode([ServerHeaderRule.Header].self, from: Data(raw.utf8)))?.first?.value
+        }
+    }
 
     /// Another device writes the shared item, a build from before without a moment.
     private func otherDevice(_ kind: Kind, writes secret: String?, at ms: Double?) {
@@ -116,10 +123,10 @@ struct ICloudOffTests {
     @Test("off: a shared secret stays usable here, and the other devices keep theirs", arguments: Kind.allCases)
     func switchingOffTakesNothingAway(_ kind: Kind) {
         enter(kind, "both", at: 1_000)
-        #expect(shared(kind) == kind.value("both"), "the precondition: it travels")
+        #expect(shared(kind) == "both", "the precondition: it travels")
         iCloud(false)
         #expect(held(kind) == "both")
-        #expect(shared(kind) == kind.value("both"), "the other devices lost it")
+        #expect(shared(kind) == "both", "the other devices lost it")
     }
 
     @Test("off: what another device changes, adds or deletes does not arrive", arguments: Kind.allCases)
@@ -141,7 +148,7 @@ struct ICloudOffTests {
         iCloud(false)
         enter(kind, nil, at: 2_000)
         #expect(held(kind) == nil)
-        #expect(shared(kind) == kind.value("both"), "the other devices lost it")
+        #expect(shared(kind) == "both", "the other devices lost it")
     }
 
     // MARK: On again
@@ -154,7 +161,7 @@ struct ICloudOffTests {
         otherDevice(kind, writes: "theirs", at: 5_000)
         iCloud(true)
         let newer = ownIsNewer ? "mine" : "theirs"
-        #expect(held(kind) == newer && shared(kind) == kind.value(newer))
+        #expect(held(kind) == newer && shared(kind) == newer)
         #expect(item(kind.account, shared: false) == nil, "two items stand side by side")
     }
 
@@ -166,7 +173,7 @@ struct ICloudOffTests {
         otherDevice(kind, writes: "theirs", at: 5_000)
         iCloud(true)
         #expect(held(kind) == (removalIsNewer ? nil : "theirs"))
-        #expect(shared(kind) == (removalIsNewer ? nil : kind.value("theirs")))
+        #expect(shared(kind) == (removalIsNewer ? nil : "theirs"))
     }
 
     @Test("on again: a removal at another device counts against an older secret here", arguments: Kind.allCases)
@@ -185,11 +192,11 @@ struct ICloudOffTests {
         enter(kind, "mine", at: 2_000)
         otherDevice(kind, writes: "old build", at: nil)
         iCloud(true)
-        #expect(held(kind) == "mine" && shared(kind) == kind.value("mine"))
+        #expect(held(kind) == "mine" && shared(kind) == "mine")
         iCloud(false)
         otherDevice(kind, writes: nil, at: nil)
         iCloud(true)
-        #expect(held(kind) == "mine" && shared(kind) == kind.value("mine"))
+        #expect(held(kind) == "mine" && shared(kind) == "mine")
     }
 
     // MARK: Mär Sync
@@ -200,11 +207,11 @@ struct ICloudOffTests {
         defer { MaerSyncCarriers.session.reloadAccess() }
         enter(kind, "both", at: 1_000)
         signIn()
-        #expect(held(kind) == "both" && shared(kind) == kind.value("both"), "the sign-in took it from the other devices")
+        #expect(held(kind) == "both" && shared(kind) == "both", "the sign-in took it from the other devices")
         enter(kind, "mine", at: 2_000)
-        #expect(shared(kind) == kind.value("both"), "with a service it still goes over iCloud")
+        #expect(shared(kind) == "both", "with a service it still goes over iCloud")
         MaerSyncSignIn.signOut()
-        #expect(held(kind) == "mine" && shared(kind) == kind.value("mine"))
+        #expect(held(kind) == "mine" && shared(kind) == "mine")
     }
 
     // MARK: The update
@@ -217,6 +224,8 @@ struct ICloudOffTests {
         defer { if withService { MaerSyncSignIn.signOut(); MaerSyncCarriers.session.reloadAccess() } }
         if withService { signIn() }
         AppStorageKeys.set(withService, for: AppStorageKeys.podcastICloudSync)
+        // The version before noted nothing about the way.
+        AppStorageKeys.set(nil as Data?, for: "iCloudAwayHeaders")
         otherDevice(.headers, writes: "gate", at: 1_000)
         #expect(held(.headers) == "gate", "the update shut every server behind a gate")
         otherDevice(.headers, writes: nil, at: nil)
@@ -247,7 +256,7 @@ struct ICloudOffTests {
         otherDevice(kind, writes: "both", at: nil)
         #expect(held(kind) == "both")
         PodcastFeedAuth.rewriteAll(by: "witness")
-        #expect(held(kind) == "both" && shared(kind) == kind.value("both"))
+        #expect(held(kind) == "both" && shared(kind) == "both")
         #expect(item(kind.account, shared: false) == nil)
     }
 
@@ -312,7 +321,9 @@ struct ICloudOffTests {
         isOpen = true
         #expect(store.dictionary(forKey: KeyValueStandCarrier.blobKey) != nil, "a removal went out while the way was closed")
         carrier.write(upserts: ["b": [2, 2]], removing: [], by: "witness")
-        #expect(far.dictionary(forKey: KeyValueStandCarrier.blobKey)?.keys.sorted() == ["a", "b"])
+        await eventually("the write after the switch landed") {
+            far.dictionary(forKey: KeyValueStandCarrier.blobKey)?.keys.sorted() == ["a", "b"]
+        }
     }
 
     @Test("a CloudKit zone takes and gives nothing while the way is closed; what waits goes out once it is open")
