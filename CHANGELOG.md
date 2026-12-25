@@ -59,6 +59,11 @@ after a failed one they used to stand at the new address, and the server
 before had none. And an emptied value no longer deletes its header. Swipe the
 row to delete it.
 
+**A jump stays where you put it when you press play at once.** If you moved a
+paused title and pressed play right away, it could go back to the place from
+before, because the answer of the server was older than your jump. Now such an
+answer moves nothing. A place another device leaves later still counts.
+
 **Your place on Audiobookshelf stays near the end and after "finished".** When
 you paused twice in the last seconds of a book or episode, or began a finished
 one again in the middle and stopped soon after, your server could end up at the

@@ -576,9 +576,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// (`SyncRules.isOwnServerEcho`). A source without a flushed witness has
     /// no other trace of it.
     var lastLandedTime: Double?
-    /// How many stands of the title the queue sent since the player was
-    /// built, as far as it heard (`noteWhatTheQueueSent`).
-    var queueSends = 0
+    /// How many stands of the title went to the server since the player was
+    /// built: its own writes and marks, and what the queue sent as far as it
+    /// heard (`noteWhatTheQueueSent`). An answer from before the last of them
+    /// says nothing (`reconcileWithServer`).
+    var ownSends = 0
     /// Has ANY source answered where this book starts? A fresh
     /// session that found nothing (no witness, no backup, no server answer)
     /// must not push. At 00:00 it would overwrite a server that is hours

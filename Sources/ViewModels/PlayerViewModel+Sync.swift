@@ -252,6 +252,7 @@ extension PlayerViewModel {
             )
             // What the queue sent before is not the last word any more.
             noteWhatTheQueueSent()
+            ownSends += 1
             lastSyncedTime = written.position
             lastLandedTime = written.position
             // The server says now what this write said.
@@ -501,7 +502,7 @@ extension PlayerViewModel {
     @discardableResult
     private func noteWhatTheQueueSent() -> Double? {
         guard let item, let sent = syncQueue.takeSent(itemId: item.id) else { return nil }
-        queueSends += 1
+        ownSends += 1
         lastLandedTime = sent.currentTime
         // The server says now what that stand said.
         knewFinished = sent.isFinished
@@ -641,6 +642,7 @@ extension PlayerViewModel {
             if let reason = outcome.reason { return (reason, false) }
             // What the queue sent before is not the last word any more.
             noteWhatTheQueueSent()
+            ownSends += 1
             if target { endIsNamed(at: place, byAMark: true) } else { endIsOpenAgain() }
             isFinished = target
             knewFinished = target
@@ -706,6 +708,7 @@ extension PlayerViewModel {
             // The server stands where this write put it: an answer that
             // names the place is the own echo, no other device's.
             lastLandedTime = writeTime
+            ownSends += 1
             await queue.remove(itemId: item.id, ifStill: queuedBefore)
         } catch {
             // Don't lose the user's status decision: queue it, apply locally
@@ -1075,7 +1078,7 @@ extension PlayerViewModel {
     func reconcileWithServer() async {
         guard let item else { return }
         noteWhatTheQueueSent()
-        let sendsBefore = queueSends
+        let sendsBefore = ownSends
         do {
             let fresh = try await provider.fetchItemDetail(itemId: item.id)
             // The answer travelled. A model stopped meanwhile, or one that
@@ -1086,13 +1089,15 @@ extension PlayerViewModel {
                 Logger.player.notice("RECONCILE stale answer dropped item=\(item.id, privacy: .private(mask: .hash)) stopped=\(self.isStopped)")
                 return
             }
-            // The queue sent a place of the title while the server was asked:
-            // the answer can be from before it, and would set the player back.
+            // A place of the title went to the server while it was asked, from
+            // the player or the queue: the answer can be from before it, and
+            // would set the player back. Not every server says which moment it
+            // gave a write, so the moments alone do not tell.
             // Before the question of the account, which has to follow the last
             // wait.
             noteWhatTheQueueSent()
-            guard queueSends == sendsBefore else {
-                Logger.player.notice("RECONCILE asks again item=\(item.id, privacy: .private(mask: .hash)), the queue sent a place meanwhile")
+            guard ownSends == sendsBefore else {
+                Logger.player.notice("RECONCILE asks again item=\(item.id, privacy: .private(mask: .hash)), a place went out meanwhile")
                 return await reconcileWithServer()
             }
             // Asked with the access of another sign-in, also of one nobody
