@@ -28,6 +28,12 @@ struct DeviceSwitchTests {
         /// The answers wait here until the case lets them go.
         var holdsAnswers = false
         private var waiting: [CheckedContinuation<Void, Never>] = []
+        /// The writes wait before they reach the server, until the case lets
+        /// them go.
+        var holdsWrites = false
+        private(set) var heldWrites: [CheckedContinuation<Void, Never>] = []
+        /// A music server: it keeps places, and no write reads its moment back.
+        var isMusic = false
         var offline = false
         var failReads = 0
         var writes: [Double] = []
@@ -46,7 +52,8 @@ struct DeviceSwitchTests {
         }
         var providerId: String { "device-switch" }
         var keepsMarksOnDevice: Bool { false }
-        var capabilities: ProviderCapabilities { [.progressSync] }
+        var capabilities: ProviderCapabilities { isMusic ? [] : [.progressSync] }
+        func serverPlace(itemId: String) -> ServerPlace { .kept }
         var streamAuthHeaders: [String: String] { [:] }
         func fetchLibraries() async throws -> [ABSLibrary] { [] }
         func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] { [] }
@@ -76,6 +83,12 @@ struct DeviceSwitchTests {
             waiting = []
             for answer in held { answer.resume() }
         }
+        func letWritesGo() {
+            holdsWrites = false
+            let held = heldWrites
+            heldWrites = []
+            for write in held { write.resume() }
+        }
         func coverURL(forItemId itemId: String) -> URL? { nil }
         func streamURL(forContentPath contentPath: String) -> URL? {
             contentPath.hasPrefix("http") ? URL(string: contentPath) : URL(fileURLWithPath: contentPath)
@@ -88,6 +101,7 @@ struct DeviceSwitchTests {
         var itemId = ""
         func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {
             try reach()
+            if holdsWrites { await withCheckedContinuation { heldWrites.append($0) } }
             position = currentTime
             lastUpdate = max(Date().timeIntervalSince1970 * 1000, lastUpdate + 1)
             writes.append(currentTime)
