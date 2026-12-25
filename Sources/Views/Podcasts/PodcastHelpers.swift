@@ -420,6 +420,8 @@ enum PodcastAutoDownload {
     /// Wi-Fi is a GATE for fetching, not a warning: this runs in the
     /// background, nobody is watching, and it is the only part of the app
     /// that can spend the user's data plan without them touching anything.
+    /// It is asked again before each episode, and the transfers of the run
+    /// never leave the Wi-Fi (`wifiOnly`).
     /// Deleting spends nothing, so the own downloads that already stand over
     /// the count go without Wi-Fi too. One that makes room for a new episode
     /// goes only once that one lies on the device
@@ -445,8 +447,8 @@ enum PodcastAutoDownload {
         // The shows were handed in for the accounts of now; each download
         // takes its time, and nothing of theirs loads for the next one.
         let accounts = DownloadManager.Accounts()
-        let onWiFi = await wifi()
-        if !onWiFi {
+        var mayLoad = await wifi()
+        if !mayLoad {
             Logger.library.notice("AUTODOWNLOAD no Wi-Fi: tidying only, nothing fetched (cellular is never used unattended)")
         }
         let dm = disk
@@ -495,8 +497,8 @@ enum PodcastAutoDownload {
             // ("in order" chosen, the newest loaded) cannot tell which
             // direction the run had read.
             let fetchDates = plan.fetch.compactMap { byId[$0]?.episode.pubDate }
-            place.note("AUTODOWNLOAD show=\(LogId.of(show.id)) direction=\(direction.rawValue) keep=\(keep) since=\(WholeNumber.logged(cutoff)) own=\(own.count) fetch=\(onWiFi ? plan.fetch.count : 0) drop=\(plan.drop.count) oldest=\(WholeNumber.logged(fetchDates.min() ?? 0)) newest=\(WholeNumber.logged(fetchDates.max() ?? 0))")
-            guard onWiFi else { continue }
+            place.note("AUTODOWNLOAD show=\(LogId.of(show.id)) direction=\(direction.rawValue) keep=\(keep) since=\(WholeNumber.logged(cutoff)) own=\(own.count) fetch=\(mayLoad ? plan.fetch.count : 0) drop=\(plan.drop.count) oldest=\(WholeNumber.logged(fetchDates.min() ?? 0)) newest=\(WholeNumber.logged(fetchDates.max() ?? 0))")
+            guard mayLoad else { continue }
             var failure: String?
             var left = false
             for item in plan.fetch.compactMap({ byId[$0]?.item }) where !dm.isDownloaded(itemId: item.id) {
@@ -508,6 +510,13 @@ enum PodcastAutoDownload {
                                                      failedByHand: place.ids(DownloadManager.failedByHandKey).contains(item.id)) else {
                     Logger.library.notice("AUTODOWNLOAD left to the download by hand: \(LogId.of(item.id), privacy: .public)")
                     continue
+                }
+                // Each episode takes its time: the Wi-Fi may be gone since
+                // the last one. The shows after this one are only tidied.
+                mayLoad = await wifi()
+                guard mayLoad else {
+                    Logger.library.notice("AUTODOWNLOAD ends for show=\(LogId.of(show.id), privacy: .public): no Wi-Fi any more")
+                    break
                 }
                 let provider = router.provider(item.id)
                 guard accounts.hold(for: item.id) else {
@@ -538,7 +547,7 @@ enum PodcastAutoDownload {
                     // with the app leaves a partial folder the note names.
                     let wasOwn = place.ownedByAutomation.contains(item.id)
                     place.ownedByAutomation.insert(item.id)
-                    let began = await dm.download(item: detail, provider: provider, kind: .podcasts, wifiOnly: false)
+                    let began = await dm.download(item: detail, provider: provider, kind: .podcasts, wifiOnly: true)
                     if !began && !wasOwn { place.ownedByAutomation.remove(item.id) }
                     letGo()
                 } catch {
@@ -554,7 +563,8 @@ enum PodcastAutoDownload {
                 }
             }
             // A run cut off by the next account says nothing about the show.
-            if !left { defaults.set(failure, forKey: errorKey(show.id)) }
+            // One cut off by the network says only what failed before.
+            if !left, mayLoad || failure != nil { defaults.set(failure, forKey: errorKey(show.id)) }
         }
         sweep(disk: disk, place: place)
     }
