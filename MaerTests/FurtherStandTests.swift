@@ -320,7 +320,77 @@ struct FurtherStandTests {
         #expect(RunningPlay.word(on: [45, RestoreAsksFirstTests.ago(5)], of: server.id, epoch: ListeningStore.ownerEpoch()) == .usual)
     }
 
+    @Test("started over, before or after it arrives: the beginning counts once it is heard, everywhere", .heldTrack, arguments: [true, false])
+    func startedOver(arrivesBefore: Bool) async throws {
+        try await with { rig in
+            if arrivesBefore { rig.arrives(2_400, minutesAgo: 5) }
+            await rig.model.startOver()
+            if !arrivesBefore { rig.arrives(2_400, minutesAgo: 5) }
+            #expect(rig.model.currentTime == 0 && !rig.model.holdsAnothersPlace, "the further place holds against the person")
+            rig.model.startOverSounds(to: 2)
+            rig.hears(to: 5)
+            rig.sync.reconcile()
+            #expect(rig.kept == 5 && rig.potPlace == 5, "\(String(describing: rig.kept)), the pot \(String(describing: rig.potPlace))")
+        }
+    }
+
+    @Test("another title plays in between: the first one begins at the further place", .heldTrack)
+    func anotherTitleInBetween() async throws {
+        try await with { rig in
+            rig.arrives(2_400, minutesAgo: 5)
+            rig.hears(to: 1_580)
+            let other = try await Rig()
+            await rig.ends()
+            other.model.play(caller: "further stand")
+            other.hears(to: 1_250)
+            rig.sync.reconcile()
+            #expect(rig.kept == 2_400 && rig.potPlace == 2_400, "left for another title: \(String(describing: rig.kept))")
+            #expect(other.kept == 1_250, "the hold of one title holds the other")
+            await other.ends()
+            await rig.opensAgain()
+            #expect(rig.model.currentTime == 2_400, "it begins at \(rig.model.currentTime)")
+            ListeningStore.clearBackup(other.id)
+        }
+    }
+
+    @Test("heard to the end past the held place: finished, in the stock and in the pot", .heldTrack)
+    func heardToTheEnd() async throws {
+        try await with { rig in
+            await rig.model.seek(to: 3_400, by: .skip)
+            rig.arrives(3_500, minutesAgo: 5)
+            rig.hears(to: 3_450)
+            #expect(rig.kept == 3_500 && !rig.finishedHere, "the precondition: the place is held")
+            rig.hears(to: Self.length)
+            await rig.ends()
+            rig.sync.reconcile()
+            #expect(rig.finishedHere && rig.potPlace == Self.length, "\(String(describing: rig.kept)), the pot \(String(describing: rig.potPlace))")
+        }
+    }
+
     // MARK: Who takes stands in
+
+    @Test("heard for minutes without a network, over iCloud: what the cloud holds is asked before the own stand goes out", .heldTrack)
+    func theQueueOfICloudGivesWay() async throws {
+        try await with { rig in
+            let database = CloudKitStandCarrierTests.FakeDatabase()
+            let carrier = CloudKitStandCarrier(database: database, fallback: KeyValueStandCarrier(cloud: InMemoryCloudStore(), spacingSeconds: 0),
+                                               defaults: AppStorageKeys.store)
+            defer { carrier.stop() }
+            carrier.start {}
+            await carrier.refresh(by: "witness")
+            let further = [2_400, RestoreAsksFirstTests.ago(5), Self.length]
+            let own = try #require(ListeningStore.backup(rig.id), "the precondition: the own stand")
+            database.refuseEveryModify = .transport("offline")
+            carrier.write(upserts: [rig.id: own, "rss:another:ep": own], removing: [], by: "witness")
+            await carrier.refresh(by: "witness")
+            for id in [rig.id, "rss:another:ep"] { database.foreignWrite(CloudStandRecord(itemId: id, entry: further, tombstone: false)) }
+            database.refuseEveryModify = nil
+            await carrier.refresh(by: "witness")
+            #expect(database.records[rig.id]?.record.entry == further, "the own stand went over it")
+            #expect(carrier.stands()[rig.id] == further)
+            #expect(database.records["rss:another:ep"]?.record.entry == own, "a title nobody plays keeps its stamp")
+        }
+    }
 
     @Test("heard for minutes without a network: the own stand waits in the carrier, and the further one of the service is not written over",
           .heldTrack)
