@@ -54,7 +54,7 @@ extension SourceFences {
         @Test("every tab stands in the one container of its sections, and that one is not lazy")
         func everyTabNamesTheSharedRoot() throws {
             let files = try Tree.shared.files([Self.home] + Self.tabs)
-            let name = "TabSectionStack {", container = "        VStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing, content: content)"
+            let name = "TabSectionStack {", container = "        VStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing) { content }"
             let root = try #require(files.first { $0.path == Self.home })
             Fence.wholeSet(files, offenders: Self.tabs.map { path in
                 TreeFile(path: path, text: "ScrollView { LazyVStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing) { a } }")

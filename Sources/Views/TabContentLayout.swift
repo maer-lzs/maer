@@ -25,10 +25,15 @@ enum TabContentLayout {
 /// touch until it is ended. Every section is a preview with a limit, so what
 /// is placed at once stays small.
 struct TabSectionStack<Content: View>: View {
-    @ViewBuilder let content: () -> Content
+    private let content: Content
+
+    /// The content is read here, with the tab's own body, as a stack does it.
+    init(@ViewBuilder content: () -> Content) {
+        self.content = content()
+    }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing, content: content)
+        VStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing) { content }
             // As wide as the page, also when every section is narrower.
             .frame(maxWidth: .infinity, alignment: .leading)
     }

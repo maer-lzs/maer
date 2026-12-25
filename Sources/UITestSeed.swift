@@ -88,7 +88,7 @@ enum UITestSeed {
     /// The free audiobooks beside a library in which nothing was heard, so the
     /// Browse row of the audiobook tab is filled as it is with a network.
     static let freeBooks: [LibraryItem] = (1...12).map { number in
-        bookEntry(id: "lv:seed-free-\(number)", title: "Free Book \(number)", author: "Seed Reader", chapters: nil).item
+        bookEntry(id: "lv:seed-free-\(number)", title: "Free Book \(number)", author: "Nora Falk", chapters: nil).item
     }
     /// The address the seeded books name for their audio
     /// (`-uitest-book-audio <address>`): a server of the test process, so a
