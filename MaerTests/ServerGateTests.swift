@@ -69,6 +69,21 @@ struct ServerGateTests {
         try await client().ping()
     }
 
+    @Test("after the update no setting holds the sign-in, and the covers learned of the songs stay")
+    func nothingKeepsIt() throws {
+        AppStorageKeys.store.set("https://anna:gate@music.example.test", forKey: AppStorageKeys.subsonicServerURL)
+        AppStorageKeys.store.set("berta", forKey: AppStorageKeys.subsonicUsername)
+        var memo = SongCoverArtMemo(server: "https://anna:gate@music.example.test|berta")
+        _ = memo.learn(songId: "tr-1", coverArt: "al-1")
+        memo.save()
+        ServerGate.takeFromAddress()
+        let holding = AppStorageKeys.store.dictionaryRepresentation().filter { _, value in
+            ((value as? Data).map { String(decoding: $0, as: UTF8.self) } ?? String(describing: value)).contains("anna:gate")
+        }.keys.sorted()
+        #expect(holding.isEmpty, "\(holding) still hold the sign-in")
+        #expect(SongCoverArtMemo.load(server: "https://music.example.test|berta").coverArt(of: "tr-1") == "al-1", "the covers are asked anew")
+    }
+
     @Test("a keychain that takes nothing leaves the address, and the next start catches up")
     func theKeychainRefuses() throws {
         let typed = "https://anna:gate@music.example.test"
