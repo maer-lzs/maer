@@ -198,6 +198,13 @@ the iCloud keychain that your devices share. Now this device keeps its own,
 and what is already in iCloud stays there for the others. When you turn
 iCloud on again, the newer sign-in counts.
 
+**The password of a radio station stays on this device.** If you entered a
+station with a name and a password in its address, they now lie in the
+keychain of this device, and your other devices get the address alone. There
+Mär tells you when the station asks for a sign-in, and you enter it in the
+settings under Radio. Please update all your devices: one with an older
+version loses the password of the station as soon as this one has moved it.
+
 **A paid podcast stays encrypted.** Some servers send a feed on from https to
 http, where anyone on the way can read along. If the feed carries your sign-in
 or a key in its address, Mär no longer follows there. The show says so, and

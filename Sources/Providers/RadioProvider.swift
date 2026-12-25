@@ -27,6 +27,21 @@ final class RadioProvider: AudioProvider {
     func serverPlace(itemId: String) -> ServerPlace { .notKept }
     var capabilities: ProviderCapabilities { [.remoteSearch] }
     var streamAuthHeaders: [String: String] { [:] }
+    /// Whether the station's sign-in can be read now, never the sign-in
+    /// itself: without an address nobody can say where it would travel.
+    func streamAuthHeaders(forItemId itemId: String) -> [String: String]? {
+        guard let station = signedInStation(itemId), let url = URL(string: station.streamURL) else { return [:] }
+        return StationAccess.headers(for: station, to: url) == nil ? nil : [:]
+    }
+
+    func streamAuthHeaders(forItemId itemId: String, to url: URL) -> [String: String]? {
+        signedInStation(itemId).map { StationAccess.headers(for: $0, to: url) } ?? [:]
+    }
+
+    /// Only a station entered by hand can have a sign-in.
+    private func signedInStation(_ id: String) -> RadioStation? {
+        id.hasPrefix(ItemNamespace.radioManualPrefix) ? RadioStore.station(forId: id, defaults: defaults) : nil
+    }
 
     /// The radio tab appears once the source is switched on (settings). Like
     /// every source toggle it reacts live.
@@ -68,8 +83,11 @@ final class RadioProvider: AudioProvider {
         let isVariantChoice = streamURL != station.streamURL
         Logger.library.notice("RADIO play id=\(LogId.of(itemId), privacy: .public) name=\(station.name, privacy: .public) stream=\(LogAddress.of(streamURL), privacy: .public) variant=\(isVariantChoice ? "chosen" : "default", privacy: .public)")
         if MetricReceiver.isOn {
-            RadioDiagnostics.compareICYName(streamURL: streamURL, expectedName: station.name,
-                                            stationID: station.id)
+            // The check carries no sign-in: a station that has one would refuse it.
+            if !StationAccess.isHeld(itemId) {
+                RadioDiagnostics.compareICYName(streamURL: streamURL, expectedName: station.name,
+                                                stationID: station.id)
+            }
         } else {
             // The gate is closed, or not decided yet on a cold start from
             // Siri or a shortcut: the check does not run, the play does not
@@ -106,7 +124,20 @@ final class RadioProvider: AudioProvider {
     }
 
     /// Whether the station's server refuses its stream for want of a sign-in.
-    func asksForSignIn(itemId: String) async -> Bool { false }
+    func asksForSignIn(itemId: String) async -> Bool {
+        guard let station = signedInStation(itemId), let url = URL(string: station.streamURL),
+              let headers = StationAccess.headers(for: station, to: url) else { return false }
+        var request = URLRequest(url: url, timeoutInterval: 10)
+        for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+        do {
+            let (bytes, response) = try await HTTP.bytes(for: request)
+            bytes.task.cancel()
+            return (response as? HTTPURLResponse)?.statusCode == 401
+        } catch {
+            Logger.library.notice("RADIO sign-in question not answered id=\(LogId.of(itemId), privacy: .public): \(FailureReason.of(error), privacy: .public)")
+            return false
+        }
+    }
 
     /// No progress for live audio. Empty by design (no capability).
     func fetchAllProgress() async throws -> [String: BookProgress] { [:] }

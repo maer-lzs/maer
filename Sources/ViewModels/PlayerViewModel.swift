@@ -3607,7 +3607,17 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if !isRadio { cutQueue(from: index) }
         endPlaying()
         showSourceHint(isRadio ? .streamFailed : Self.loadHint(fallback, cause: cause))
+        if isRadio, let station = item?.id { sayWhenSignInIsMissing(station) }
         forgetCatalogAnswer()
+    }
+
+    /// A station that did not load may ask for a sign-in this device does not
+    /// have: its server is asked, and the notice says where to enter it.
+    private func sayWhenSignInIsMissing(_ station: String) {
+        Task { [weak self, provider] in
+            guard await provider.asksForSignIn(itemId: station), let self, self.item?.id == station, self.loadFailureNoted else { return }
+            self.showSourceHint(.cannotPlay(String(localized: "This station asks for a sign-in. Enter it in the settings under Radio.")))
+        }
     }
 
     private func passedUnheard(_ index: Int, inCurrentQueue: Bool) -> Bool {

@@ -60,6 +60,8 @@ extension SourceFences {
             // Per title only whether the login can be read; per address the
             // feed's own.
             "Sources/Providers/RSSProvider.swift": 2,
+            // The same two answers for a station entered by hand.
+            "Sources/Providers/RadioProvider.swift": 2,
         ]
 
         /// The readers outside the one place that take an unreadable login

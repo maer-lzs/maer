@@ -300,10 +300,15 @@ nonisolated final class RedirectGuard: NSObject, URLSessionTaskDelegate, Sendabl
 
     /// The redirects of a feed. `hasAccess`: it has a sign-in or carries its
     /// access in its address. Such a feed asked over https stays on https at
-    /// every step; an open one, and one asked over http, goes on as sent.
+    /// every step; an open one, and one asked over http, goes on as sent, and
+    /// so does one back to its own host where the person allowed that host
+    /// without encryption.
     static func feed(_ address: URL, hasAccess: Bool, carriesServerHeaders: Bool = true) -> RedirectGuard {
         guard hasAccess, address.scheme?.lowercased() == "https" else { return following(carriesServerHeaders: carriesServerHeaders) }
-        return RedirectGuard(allows: { $0.scheme?.lowercased() == "https" }, carriesServerHeaders: carriesServerHeaders)
+        return RedirectGuard(allows: { target in
+            target.scheme?.lowercased() == "https"
+                || target.host?.lowercased() == address.host?.lowercased() && CleartextConsent.coversOrigin(target.absoluteString)
+        }, carriesServerHeaders: carriesServerHeaders)
     }
 
     var refused: Bool { refusals.withLock { $0 > 0 } }

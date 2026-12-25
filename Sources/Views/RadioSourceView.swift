@@ -13,6 +13,10 @@ struct RadioSourceView: View {
     @State private var newName = ""
     @State private var newURL = ""
     @State private var addError: String?
+    /// The station whose sign-in is entered now.
+    @State private var signingIn: RadioStation?
+    @State private var user = ""
+    @State private var password = ""
 
     var body: some View {
         Form {
@@ -27,6 +31,14 @@ struct RadioSourceView: View {
                             .foregroundStyle(.secondary)
                             .lineLimit(1)
                             .truncationMode(.middle)
+                        Button(StationAccess.isHeld(station.id) ? "Change sign-in" : "Sign in") {
+                            (user, password) = ("", "")
+                            signingIn = station
+                        }
+                        .font(.caption)
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel(Text("Sign in to \(station.name)"))
+                        .accessibilityIdentifier("radio-manual-signin")
                     }
                 }
                 .onDelete { offsets in
@@ -71,5 +83,20 @@ struct RadioSourceView: View {
         .navigationBarTitleDisplayMode(.inline)
         .bottomBarClearance()
         .onAppear { manualStations = RadioStore.manualStations() }
+        .alert("Sign in to \(signingIn?.name ?? "")", isPresented: Binding(get: { signingIn != nil }, set: { if !$0 { signingIn = nil } }),
+               presenting: signingIn) { station in
+            TextField("Username", text: $user)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+            SecureField("Password", text: $password)
+            Button("Save") {
+                let taken = StationAccess.set(station.id, user: SourcePageWrite.typed(user), password: password)
+                addError = taken ? nil : ErrorSentence.notStored(status: KeychainStore.failedStatus(forKey: StationAccess.account(station.id)))
+                manualStations = RadioStore.manualStations()
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: { _ in
+            Text("The sign-in stays on this device.")
+        }
     }
 }

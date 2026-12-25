@@ -182,6 +182,9 @@ protocol AudioProvider: AnyObject, Sendable, ProgressSyncAPI {
     /// `any AudioProvider` asks the source. Default: an access that does
     /// not expire, nothing is asked.
     func confirmAccess() async
+    /// Whether the server of an item that did not load refuses it for want
+    /// of a sign-in. Default: no, nothing is asked.
+    func asksForSignIn(itemId: String) async -> Bool
 
     // MARK: Bookmarks (only call with the `.bookmarks` capability)
     func fetchBookmarks(itemId: String) async throws -> [ABSBookmark]
@@ -203,6 +206,7 @@ extension AudioProvider {
     func estimatesDurations(itemId: String, beforeTrack index: Int) -> Bool { false }
     func resolveDurations(itemId: String) async -> Bool { true }
     func confirmAccess() async {}
+    func asksForSignIn(itemId: String) async -> Bool { false }
     /// For the sources of the tests; a source of the app names its answer.
     func serverPlace(itemId: String) -> ServerPlace { capabilities.contains(.progressSync) ? .kept : .notKept }
 

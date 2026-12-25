@@ -43,7 +43,9 @@ extension SourceFences {
             "MediaDownloadOffer.swift": 1,
             "PlaylistDestination.swift": 1,
             "RadioGenreSources.swift": 8,
-            "RadioModels.swift": 6,
+            // The seventh is the one door every list of stations is written
+            // through: a sign-in goes to the keychain there.
+            "RadioModels.swift": 7,
             "RecentSearches.swift": 3,
         ]
 

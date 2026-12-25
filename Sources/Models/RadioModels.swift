@@ -42,6 +42,12 @@ nonisolated struct RadioStation: Codable, Identifiable, Hashable, Sendable {
 
     var isManual: Bool { id.hasPrefix(ItemNamespace.radioManualPrefix) }
 
+    /// The same station at another address of its stream.
+    func at(_ address: String) -> RadioStation {
+        RadioStation(id: id, name: name, streamURL: address, faviconURL: faviconURL, homepage: homepage, countryCode: countryCode,
+                     tags: tags, bitrate: bitrate, codec: codec, votes: votes, variants: variants, languageCodes: languageCodes)
+    }
+
     /// The variant list (self included) or empty when this station has no
     /// alternatives. The picker only appears for two or more.
     var variantList: [RadioStation] { variants ?? [] }
@@ -448,7 +454,15 @@ nonisolated enum RadioStore {
 
     /// A list that stands and does not decode reads as none (`load`); the
     /// next write sets it aside first instead of replacing it for good.
+    /// No list holds a sign-in (`StationAccess`). One that still stands in
+    /// the address here goes to the keychain before a bare station of another
+    /// device replaces it, and the address stays while the keychain takes
+    /// nothing. The sign-in goes with the last list that names the station.
     private static func save(_ stations: [RadioStation], _ key: String, defaults: UserDefaults) {
+        let others = [manualKey, favoritesKey, recentsKey, mostPlayedKey].filter { $0 != key }
+        let stations = StationAccess.list(stations, over: load(key, defaults: defaults)) { id in
+            others.contains { load($0, defaults: defaults).contains { $0.id == id } }
+        }
         CorruptStore.setAsideUnreadable([RadioStation].self, defaultsKey: key, defaults: defaults,
                                         label: "RADIO \(key)")
         let data: Data
@@ -462,6 +476,19 @@ nonisolated enum RadioStore {
         // Every list of stations is written here: one announcement for
         // the surfaces that show them (the car's radio tab and Start).
         NotificationCenter.default.post(name: .radioStationsChanged, object: nil)
+    }
+
+    /// The sign-ins still in the addresses of one list go to the keychain.
+    /// `restate` gets each of their stations bare, before the list is
+    /// written: a crash in between repeats the step.
+    static func takeOutSignIns(_ key: String, defaults: UserDefaults, restate: (RadioStation) -> Void) {
+        // Only an address with a sign-in holds this sign: most starts read no list.
+        guard let data = defaults.data(forKey: key), data.range(of: Data("@".utf8)) != nil else { return }
+        let stations = load(key, defaults: defaults)
+        let signedIn = stations.filter { $0.isManual && StationSignIn.of($0.streamURL) != nil }
+        guard !signedIn.isEmpty else { return }
+        for station in signedIn { restate(StationSignIn.bare(station)) }
+        save(stations, key, defaults: defaults)
     }
 
     static func favorites(defaults: UserDefaults = AppStorageKeys.store) -> [RadioStation] {

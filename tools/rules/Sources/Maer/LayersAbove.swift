@@ -26,6 +26,15 @@ nonisolated enum KeychainRead: Equatable, Sendable {
     case value(Secret), missing, unreadable, undecodable
 }
 
+nonisolated enum StationAccess {
+    static func list(_ given: [RadioStation], over there: [RadioStation],
+                     standsElsewhere: (_ stationId: String) -> Bool) -> [RadioStation] {
+        // The one part a rule reaches: a list without a station entered by hand.
+        guard (given + there).contains(where: \.isManual) else { return given }
+        outside("StationAccess.list")
+    }
+}
+
 /// Only the names count here: no key reaches a keychain.
 nonisolated enum KeychainKey {
     static let podcastIndexSecret = "never-read"

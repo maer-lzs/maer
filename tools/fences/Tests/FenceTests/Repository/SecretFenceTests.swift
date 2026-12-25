@@ -93,6 +93,7 @@ extension SourceFences {
                 "PodcastFeedAuth.swift": (3, "user and password of a private feed, and the read back after a write"),
                 "ServiceKeyPin.swift": (1, "the pinned key of the service"),
                 "SharedKeychain.swift": (1, "a shared item for the hash that binds its moment to it; the value goes nowhere"),
+                "StationAccess.swift": (1, "the sign-in of a station entered by hand in the Basic header of its stream"),
                 "SubsonicApiKeyMove.swift": (2, "the step of the update reads the password field and the key field once, to move the key between them"),
                 "SubsonicClient.swift": (1, "the Subsonic secrets: the password into the token, or the key of every request"),
                 "SubsonicSourceView.swift": (1, "the stored Subsonic API key into the field the person edits"),

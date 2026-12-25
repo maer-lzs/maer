@@ -17,7 +17,9 @@ nonisolated enum StationStatement: Equatable {
         guard let value else { return .tombstone }
         guard case .data(let data) = value,
               let station = try? JSONDecoder().decode(RadioStation.self, from: data) else { return .unreadable }
-        return .station(station)
+        // An earlier build sends the address with its sign-in: it is not
+        // taken over, and goes nowhere from here.
+        return .station(StationSignIn.bare(station))
     }
 }
 

@@ -203,6 +203,8 @@ final class UserChoiceCloudSync {
             hearPlaylistPlays()
         }
         forgetRetired()
+        // With iCloud off too: the lists of the device keep no sign-in.
+        StationAccess.takeOut(defaults: defaults) { restateStation($1, prefix: $0) }
         guard syncEnabled() else { return }
         guard !didStart else { reconcile(); return }
         didStart = true
@@ -317,7 +319,8 @@ final class UserChoiceCloudSync {
     nonisolated static func stationValue(_ station: RadioStation,
                                          encode: (RadioStation) throws -> Data = encodeStation) -> UserChoiceValue? {
         do {
-            return .data(try encode(station))
+            // A sign-in in the address never travels.
+            return .data(try encode(StationSignIn.bare(station)))
         } catch {
             Logger.library.error("CHOICE station kept out, it does not encode: \(FailureReason.of(error), privacy: .public)")
             return nil
@@ -343,6 +346,14 @@ final class UserChoiceCloudSync {
     /// removal is its tombstone. Same shape as the favourites.
     func noteManualStation(_ station: RadioStation, removed: Bool) {
         noteStation(station, present: !removed, prefix: UserChoiceCatalog.manualStationPrefix)
+    }
+
+    /// A station whose statement went out with a sign-in in its address says
+    /// the same again without it, right after what stands there: a removal
+    /// stays one, and the play keeps its place among the others.
+    func restateStation(_ station: RadioStation, prefix: String) {
+        guard let value = Self.stationValue(station, encode: stationEncode) else { return }
+        note(cloudKey: prefix + station.id, value: value, restates: true)
     }
 
     /// A chosen stream variant of a station; nil means the choice was
@@ -452,7 +463,9 @@ final class UserChoiceCloudSync {
         note(cloudKey: UserChoiceCatalog.feedBlockPrefix + feedKey, value: nil)
     }
 
-    private func note(cloudKey: String, value: UserChoiceValue?) {
+    /// `restates`: the same statement in another form, stamped right after
+    /// the one that stands there; nothing where none stands.
+    private func note(cloudKey: String, value: UserChoiceValue?, restates: Bool = false) {
         if sharedMustStaySilent { return }
         guard !UserChoiceCatalog.carriesLogin(cloudKey: cloudKey) else { return }
         // A note right after a switch (the known servers of the sign-in)
@@ -463,7 +476,7 @@ final class UserChoiceCloudSync {
         // rows read later join without losing one (the run wins only where
         // it wrote).
         var stamps = localStamps() ?? stampsOfThisRun()
-        let now = now()
+        var now = now()
         /// The statement kept for a later round: its event time survives,
         /// and a subscription removal is recorded.
         func keepForLater() {
@@ -480,7 +493,7 @@ final class UserChoiceCloudSync {
             }
         }
         guard syncEnabled() else {
-            keepForLater()
+            if !restates { keepForLater() }
             return
         }
         var blob = cloudBlob()
@@ -502,6 +515,10 @@ final class UserChoiceCloudSync {
             stamps[cloudKey] = max(stamps[cloudKey] ?? 0, existing.t)
             saveStamps(stamps)
             return
+        }
+        if restates {
+            guard let existing, existing.value != nil else { return }
+            now = max(stamps[cloudKey] ?? 0, existing.t) + 1
         }
         guard !isAdopting else {
             // A group echo during adoption (value differs only because the

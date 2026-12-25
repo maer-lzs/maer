@@ -41,7 +41,7 @@ extension SourceFences {
             "a Basic header is built once per client": Places(
                 #""Basic "#, sample: "let header = \"Basic \" + token",
                 ["Sources/Networking/GPodderClient.swift": 1, "Sources/Networking/PinchflatClient.swift": 1,
-                 "Sources/Networking/PodcastFeedAuth.swift": 1]),
+                 "Sources/Networking/PodcastFeedAuth.swift": 1, "Sources/Networking/StationAccess.swift": 1]),
 
             // Imports.
             "both entrances of the import hang on the one modifier": Places(

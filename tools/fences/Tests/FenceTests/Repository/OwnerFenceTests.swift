@@ -253,6 +253,7 @@ extension SourceFences {
                 "GutenbergRoute.swift": "only a 5xx of Gutenberg's www sends a request to its mirror; the meaning `server` would send a 400 too, and an absence stays a finding",
                 "GutenbergMirror.swift": "hands the status of www to the mirror rule and keeps the mirror's answer only when it is a 2xx",
                 "RadioLogoReport.swift": "the diagnosis label names the status on purpose, for the clipboard",
+                "RadioProvider.swift": "only a 401 asks for the sign-in of a station; a 403 is a block that no sign-in lifts",
                 "RadioView.swift": "the diagnosis probe hands the status to the label and books nothing",
                 "Lyrics.swift": "everything but 200 is a failed outcome that the lyrics cache already refuses to remember",
                 "HostCourtesyRule.swift": "429 and 503 both tell the whole host to rest; for the rule 503 is a failing server, here it is a pause",
