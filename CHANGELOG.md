@@ -131,6 +131,11 @@ before the directory of a catalog names the hotspot too, with the size.
 longer plays the download of another server or shows its cover. The cover
 of a download stays until the new one has arrived.
 
+**Next after Back goes on with your mix.** When you went back in an album, a
+playlist or a mix and then on again, the song you had left came back, but the
+rest of the list was gone. Now it goes on to its end. A song you put into Up
+Next yourself still ends the list when you skip to it.
+
 **Local files reach the shelf.** An imported or deleted book shows on the
 shelf at once, files of the same name all arrive, and Mär tells you how many
 files it cannot play.

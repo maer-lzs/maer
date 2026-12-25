@@ -173,6 +173,7 @@ final class PlayerCoordinator: ObservableObject {
         guard pendingOrder?.id == id || failedOrder else { return }
         pendingOrder = nil
         orders.remove(id)
+        context.leftUpNext(id)
     }
 
     /// The stream of an order failed before it played: it stays in Up Next,
@@ -1048,8 +1049,9 @@ final class PlayerCoordinator: ObservableObject {
             guard let self, let next = self.nextPlayableTitle() else { return false }
             // A hop into the orders is a user start: the abandoned title's
             // context dies with it. A hop along the context keeps it, so a
-            // shuffled list or an album played song by song goes on.
-            Task { await self.open(item: next.item, preservesContext: next.fromContext) }
+            // shuffled list or an album played song by song goes on, and so
+            // does the hop to one of its songs that "back" left.
+            Task { await self.open(item: next.item, preservesContext: next.keepsContext) }
             return true
         }
         // The way back, as in the system's music app: the song this session
@@ -1066,6 +1068,7 @@ final class PlayerCoordinator: ObservableObject {
                 await self.open(item: previous, restart: true, preservesContext: true)
                 if Self.wentBack(opened: self.activeItem?.id, to: previous.id) {
                     self.orders.returnForNext(leaving: left)
+                    if let left, self.orders.contains(left) { self.context.noteLeftByBack(left) }
                 } else {
                     self.songsBefore.append(previous)
                 }
@@ -1122,6 +1125,7 @@ final class PlayerCoordinator: ObservableObject {
     private func leaveBothLists(_ id: String) {
         orders.remove(id)
         context.remove(id)
+        context.leftUpNext(id)
     }
 
     /// A chapter entry: the book opens, the entry leaves the context and
@@ -1561,7 +1565,7 @@ final class PlayerCoordinator: ObservableObject {
     /// entries are candidates (an undownloaded handoff would be rejected
     /// mid-transition and read like a crash); entries that do not resolve
     /// are skipped.
-    private func nextPlayableTitle() -> (item: LibraryItem, fromContext: Bool)? {
+    private func nextPlayableTitle() -> (item: LibraryItem, keepsContext: Bool)? {
         let inputs = advanceInputs()
         guard let hit = PlaybackAdvance.next(queueIds: inputs.queueIds, contextIds: inputs.contextIds,
                                              isPlayable: inputs.isPlayable, resolves: inputs.resolves),
@@ -1573,7 +1577,7 @@ final class PlayerCoordinator: ObservableObject {
             }
             return nil
         }
-        return (item, hit.origin == .context)
+        return (item, hit.origin == .context || context.leftByBack.contains(hit.id))
     }
 
     /// Whether no title is open and none is on its way: an open names its

@@ -40,8 +40,22 @@ final class PlaybackContext: ObservableObject {
     /// this collection: the hop to one keeps the rest.
     private(set) var leftByBack: Set<String> = []
 
-    /// "Back" left a song, and it waits in Up Next.
-    func noteLeftByBack(_ id: String) {}
+    /// The entries that left the rest in this process: the songs of an album
+    /// drawn as one entry stand in `whole` only as that album.
+    private var played: Set<String> = []
+
+    /// "Back" left a song, and it waits in Up Next. A song a person put
+    /// there is none of the collection and is not noted.
+    func noteLeftByBack(_ id: String) {
+        guard whole.contains(id) || played.contains(id), leftByBack.insert(id).inserted else { return }
+        save()
+    }
+
+    /// The song left Up Next: it plays, or it was heard.
+    func leftUpNext(_ id: String) {
+        guard leftByBack.remove(id) != nil else { return }
+        save()
+    }
 
     /// The context lives as ONE row (`context` in `playback_context`): it
     /// is one struct, replaced whole on every change.
@@ -53,6 +67,9 @@ final class PlaybackContext: ObservableObject {
         var ids: [String]
         /// Absent in a row of a build before repeat.
         var whole: [String]?
+        /// Absent while no song left by "back" waits, and in a row of a
+        /// build that did not note it.
+        var leftByBack: [String]?
     }
 
     /// A collection start hands over its rest and the whole list.
@@ -84,6 +101,7 @@ final class PlaybackContext: ObservableObject {
         ids = loaded?.ids ?? []
         sourceTitle = loaded?.sourceTitle
         whole = loaded?.whole ?? []
+        leftByBack = Set(loaded?.leftByBack ?? [])
         // One row: a context this run wrote is the newer word over the row
         // read after a failed start, so nothing of that row goes into memory.
         // An empty memory writes only through `replace`, a start that hands
@@ -108,6 +126,7 @@ final class PlaybackContext: ObservableObject {
     /// never anything to play: same rule as the queue (`PlayQueue.canHold`).
     func replace(ids newIds: [String], source: String?) {
         orderBeforeShuffle = nil
+        (leftByBack, played) = ([], [])
         ids = newIds.filter { PlayQueue.canHold($0) }
         sourceTitle = ids.isEmpty ? nil : source
         if persists { MusicServerStampBook.stamp(ids + whole, kind: .context) }
@@ -118,7 +137,9 @@ final class PlaybackContext: ObservableObject {
     /// (the medium's own continuation is cascade step 3, not a context).
     func clear() {
         orderBeforeShuffle = nil
-        guard !ids.isEmpty || sourceTitle != nil || !whole.isEmpty else { return }
+        played = []
+        guard !ids.isEmpty || sourceTitle != nil || !whole.isEmpty || !leftByBack.isEmpty else { return }
+        leftByBack = []
         ids = []
         sourceTitle = nil
         whole = []
@@ -156,11 +177,14 @@ final class PlaybackContext: ObservableObject {
         let changed = NavidromeRekey.changedCount(ids, map)
         let rekeyed = NavidromeRekey.rekeyed(ids, map)
         let rekeyedWhole = NavidromeRekey.rekeyed(whole, map)
-        guard rekeyed != ids || rekeyedWhole != whole else { return 0 }
+        let rekeyedLeft = Set(leftByBack.map(map))
+        played = Set(played.map(map))
+        guard rekeyed != ids || rekeyedWhole != whole || rekeyedLeft != leftByBack else { return 0 }
         ids = rekeyed
         // The order before a shuffle and the whole list name the same entries.
         orderBeforeShuffle = orderBeforeShuffle.map { NavidromeRekey.rekeyed($0, map) }
         whole = rekeyedWhole
+        leftByBack = rekeyedLeft
         save()
         return changed
     }
@@ -169,6 +193,7 @@ final class PlaybackContext: ObservableObject {
     /// already ran.
     func remove(_ id: String) {
         guard ids.contains(id) else { return }
+        played.insert(id)
         ids.removeAll { $0 == id }
         if ids.isEmpty {
             sourceTitle = nil
@@ -208,7 +233,8 @@ final class PlaybackContext: ObservableObject {
         guard persists else { return }
         keeper?.write(emptying: .refused) { [weak self] in
             self.map { [Self.rowKey: Stored(version: 1, sourceTitle: $0.sourceTitle, ids: $0.ids,
-                                            whole: $0.whole.isEmpty ? nil : $0.whole)] }
+                                            whole: $0.whole.isEmpty ? nil : $0.whole,
+                                            leftByBack: $0.leftByBack.isEmpty ? nil : $0.leftByBack.sorted())] }
         }
     }
 }
