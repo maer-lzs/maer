@@ -172,11 +172,68 @@ struct GPodderPushRulesTests {
         }
     }
 
+    /// An episode of a feed that Audiobookshelf holds as well, heard there:
+    /// its stand lies under the id of that server. `body` gets the feed's id
+    /// and the server's.
+    @MainActor
+    private func withAnEpisodeOnBothSides(_ body: (_ rss: String, _ abs: String, _ sent: () throws -> [Sent]) async throws -> Void) async throws {
+        let feed = "https://both.example/feed.xml"
+        let server = try await OwnPodcastStore.gpodder(subscriptions: [feed])
+        defer { server.stop() }
+        OwnPodcastStore.signIn(to: server)
+        try #require(GPodderSync.followsTheSubscriptions(on: MaerDatabase.restingShelf, quietly: true),
+                     "gpodder rests in this host, so nothing goes out")
+        let rss = try #require(OwnPodcastStore.show(feed).episodes.first?.guid), abs = "abspod:show-120:episode-120"
+        ABSPodcastProvider.shared.testBridge(rss: rss, abs: abs, progress: BookProgress(fraction: 0, isFinished: false, lastUpdate: 0))
+        defer { ABSPodcastProvider.shared.testBridge(rss: rss, abs: abs, progress: nil) }
+        try await OwnPodcastStore.run { subs in
+            subs._testFeedFetcher = { _ in .show(OwnPodcastStore.show(feed)) }
+            let subscribed = await subs.subscribe(urlString: feed, notesCloud: false)
+            try #require(subscribed)
+            try await body(rss, abs) {
+                try server.requests.filter { $0.method == "POST" && $0.path.contains("/episodes/") }
+                    .flatMap { try JSONDecoder().decode([Sent].self, from: $0.body) }
+            }
+        }
+    }
+
+    @Test("an episode heard through Audiobookshelf without a network goes out with the next round, once, also after a round that did not know it",
+          .ownStores)
+    @MainActor
+    func whatWaitedForAudiobookshelfGoesWithTheBatch() async throws {
+        try await withAnEpisodeOnBothSides { rss, abs, sent in
+            ListeningStore.store(rss, entry: [40, 1_700_000_000_000, 1800], epoch: nil)
+            ListeningStore.store(abs, entry: [600, 1_760_000_000_000, 1800], epoch: nil)
+            // A round sent other stands while the server's shows were not read.
+            AppStorageKeys.set(1_770_000_000.0, for: AppStorageKeys.gpodderLastEpisodePush)
+            let sync = GPodderSync()
+            let first = await sync.reconcile(), second = await sync.reconcile()
+            #expect(first.error == nil && second.error == nil)
+            let actions = try sent()
+            #expect(actions.map(\.position) == [600], "gpodder does not learn the place, or learns it again and again")
+            #expect(actions.first?.timestamp == "2025-10-09T08:53:20", "the place travels under another moment than its own")
+        }
+    }
+
+    @Test("an episode playing through Audiobookshelf goes out under the moment it was heard, not under an older one of its feed", .ownStores)
+    @MainActor
+    func aPlaceOfAudiobookshelfKeepsItsMoment() async throws {
+        try await withAnEpisodeOnBothSides { rss, abs, sent in
+            ListeningStore.store(rss, entry: [40, 1_700_000_000_000, 1800], epoch: nil)
+            ListeningStore.store(abs, entry: [600, 1_760_000_000_000, 1800], epoch: nil)
+            GPodderSync().notePlayback(itemId: abs, position: 600, duration: 1800)
+            await eventually("the place went out") { (try? sent().count) == 1 }
+            let actions = try sent()
+            #expect(actions.first?.timestamp == "2025-10-09T08:53:20", "another device takes the place for an old one")
+        }
+    }
+
     /// What of an episode action the witness reads.
     private struct Sent: Decodable {
         let podcast: String
         let position: Int
         let total: Int
+        let timestamp: String
     }
 }
 #endif
