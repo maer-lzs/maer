@@ -32,7 +32,7 @@ extension SourceFences {
         /// The texts with a counted number that a language says in one form
         /// for every count, measured. A text that gains its forms leaves the
         /// stock, a new one without forms grows it.
-        static let countsWithOneForm = 55
+        static let countsWithOneForm = 56
 
         @Test("a count of episodes or tracks has its plural forms in English and every translation; the other counts with one form are a measured stock")
         func countsCarryTheirForms() throws {

@@ -79,7 +79,9 @@ struct CatalogStockNotice: View {
 
     /// The question before a fetch without Wi-Fi.
     nonisolated static func question(collection: String, megabytes: Int, overHotspot: Bool) -> LocalizedStringResource {
-        "\(collection) is not on Wi-Fi. Indexing it now uses about \(megabytes) MB of cellular data."
+        overHotspot
+            ? "A hotspot counts as cellular data. This uses about \(megabytes) MB."
+            : "\(collection) is not on Wi-Fi. Indexing it now uses about \(megabytes) MB of cellular data."
     }
 
     private func line(icon: String, text: Text) -> some View {

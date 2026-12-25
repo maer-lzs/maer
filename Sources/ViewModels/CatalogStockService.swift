@@ -337,7 +337,7 @@ final class CatalogStockService: ObservableObject {
                     return
                 }
                 if let megabytes = fetch.transferMegabytes(surface: surface) {
-                    states[surface] = .asksForCellular(megabytes: megabytes, overHotspot: false)
+                    states[surface] = .asksForCellular(megabytes: megabytes, overHotspot: await onHotspot())
                 } else {
                     states[surface] = .waitingForWiFi
                 }

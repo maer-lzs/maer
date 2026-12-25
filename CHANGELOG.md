@@ -109,7 +109,8 @@ by itself waits for a real Wi-Fi: new episodes, audiobooks while you listen,
 the directories of the free catalogs and missing parts of a download. One
 limit: iOS reliably recognizes only the hotspot of an iPhone or iPad, not
 every mobile Wi-Fi router. When the Wi-Fi goes while new episodes load, the
-rest waits for the next time instead of going on over cellular.
+rest waits for the next time instead of going on over cellular. The question
+before the directory of a catalog names the hotspot too, with the size.
 
 **Two music servers no longer mix.** After a change of the server, a song no
 longer plays the download of another server or shows its cover. The cover

@@ -3625,6 +3625,34 @@
         }
       }
     },
+    "A hotspot counts as cellular data. This uses about %lld MB." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Hotspot zählt als mobile Daten. Das verbraucht etwa %lld MB."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un punto de acceso personal cuenta como datos móviles. Esto usa unos %lld MB."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un partage de connexion compte comme des données cellulaires. Cela utilise environ %lld Mo."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Un hotspot conta come dati cellulare. Questo usa circa %lld MB."
+          }
+        }
+      }
+    },
     "A key changes when the service moved to another machine or was restored from a backup. If you did not do that, someone between you and the service may be answering in its place. Compare the offered key with what the service prints about itself before you accept it." : {
       "localizations" : {
         "de" : {
