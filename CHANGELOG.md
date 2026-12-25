@@ -198,6 +198,10 @@ the iCloud keychain that your devices share. Now this device keeps its own,
 and what is already in iCloud stays there for the others. When you turn
 iCloud on again, the newer sign-in counts.
 
+**The iCloud switch says what it carries.** The text below it names
+listening positions, statistics, Mär playlists, subscriptions, settings and
+the logins of private feeds.
+
 **A cover no longer takes an access along.** Some feeds name a cover whose
 address holds a key or a login. Such a cover no longer goes to Audiobookshelf
 with its podcast, unless you let private feeds go there, and one with a login

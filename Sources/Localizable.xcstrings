@@ -10190,34 +10190,6 @@
         }
       }
     },
-    "Covers podcast progress and Mär playlists. Both share one iCloud budget, so it is one decision, not two. Needs iCloud enabled. Server sync per service lives on its source page." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Umfasst den Podcast-Fortschritt und die Mär-Playlists. Beide teilen sich ein iCloud-Kontingent, es ist also eine Entscheidung und nicht zwei. Braucht eingeschaltetes iCloud. Der Server-Abgleich je Dienst steht auf der jeweiligen Quellenseite."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Incluye el progreso de los podcasts y las listas de Mär. Ambos comparten una misma cuota de iCloud, así que es una decisión, no dos. Requiere iCloud activado. La sincronización con servidores de cada servicio está en la página de su fuente."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Concerne la progression des podcasts et les playlists Mär. Les deux partagent un même quota iCloud, c’est donc une seule décision, pas deux. Nécessite qu’iCloud soit activé. La synchronisation serveur de chaque service se règle sur la page de sa source."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Riguarda i progressi dei podcast e le playlist di Mär. Entrambi condividono un unico spazio iCloud, quindi è una sola decisione, non due. Richiede iCloud attivo. La sincronizzazione con il server di ogni servizio si trova nella pagina della sua fonte."
-          }
-        }
-      }
-    },
     "Create" : {
       "localizations" : {
         "de" : {
@@ -36326,6 +36298,34 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Sincronizzazione…"
+          }
+        }
+      }
+    },
+    "Syncs over iCloud: listening positions, listening statistics, Mär playlists, your subscriptions and settings, and the logins of private feeds. One switch for everything. The device must have iCloud turned on." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Gleicht über iCloud ab: Hörstände, Hörstatistik, Mär-Playlists, deine Abos und Einstellungen und die Anmeldungen privater Feeds. Ein Schalter für alles. iCloud muss auf dem Gerät eingeschaltet sein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sincroniza por iCloud: posiciones de escucha, estadísticas de escucha, listas de Mär, tus suscripciones y ajustes, y los inicios de sesión de los feeds privados. Un solo interruptor para todo. iCloud debe estar activado en el dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Synchronise via iCloud : positions d’écoute, statistiques d’écoute, playlists Mär, vos abonnements et réglages, ainsi que les identifiants des flux privés. Un seul interrupteur pour tout. iCloud doit être activé sur l’appareil."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sincronizza tramite iCloud: posizioni di ascolto, statistiche di ascolto, playlist di Mär, le tue iscrizioni e impostazioni e le credenziali dei feed privati. Un solo interruttore per tutto. iCloud deve essere attivo sul dispositivo."
           }
         }
       }

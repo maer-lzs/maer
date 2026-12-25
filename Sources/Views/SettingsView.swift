@@ -674,7 +674,7 @@ struct SettingsView: View {
             case .serviceStands:
                 Text("Your Mär sync service is set up, but nothing travels over it now. Its page says why.")
             case .iCloud:
-                Text("Covers podcast progress and Mär playlists. Both share one iCloud budget, so it is one decision, not two. Needs iCloud enabled. Server sync per service lives on its source page.")
+                Text("Syncs over iCloud: listening positions, listening statistics, Mär playlists, your subscriptions and settings, and the logins of private feeds. One switch for everything. The device must have iCloud turned on.")
             }
         }
         .onAppear {
