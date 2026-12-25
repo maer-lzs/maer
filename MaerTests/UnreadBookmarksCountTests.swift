@@ -168,20 +168,22 @@ struct UnreadBookmarksCountTests {
         await rig.close()
     }
 
-    @Test("a count the server does not take is not lost: the place out of the queue counts its song, once", .needsAudio)
+    @Test("counts the server does not take are not lost: the place out of the queue counts nothing again, and each goes out once", .needsAudio)
     func aRefusedCountComesWithThePlace() async throws {
         let rig = try await Rig.open(isKept: false)
         rig.stand.block("scrobble")
         await rig.hears(10, 130)
+        await eventually("both counts are refused") { rig.counted.count == 2 }
         await rig.settles()
-        let refused = rig.counted.count
         rig.stand.block("scrobble", false)
         rig.stand.block("getBookmarks", false)
         let provider = rig.stand.provider
         for _ in 0..<2 { await rig.queue.flush { _ in ProgressTarget(key: "source", client: provider) } }
         await rig.settles()
         #expect(rig.places == ["30000"])
-        #expect(rig.counted.dropFirst(refused) == ["s2"], "\(rig.counted)")
+        #expect(rig.counted.count == 2, "the place counted again: \(rig.counted)")
+        for _ in 0..<2 { await provider.sendHeldPlays() }
+        #expect(rig.counted.dropFirst(2).sorted() == ["s1", "s2"], "\(rig.counted)")
         await rig.close()
     }
 
