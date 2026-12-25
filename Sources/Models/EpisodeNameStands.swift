@@ -13,16 +13,34 @@ nonisolated extension EpisodeNames {
     /// device then reads the same, and a tie never moves the name's entry.
     /// A name without its episode here is left out; it stays in the document.
     func stands(_ document: [String: [Double]]) -> [String: [Double]] {
-        document
+        guard !named.isEmpty else { return document }
+        var out = document.filter { !isOutward($0.key) }
+        for (name, entry) in document where isOutward(name) && !isUnknown(name) {
+            let id = own(name)
+            guard let open = out[id] else { out[id] = entry; continue }
+            let openIsLater = (ProgressMark.timestamp(open) ?? -1) > (ProgressMark.timestamp(entry) ?? -1)
+            out[id] = openIsLater ? Self.carrying(open, from: entry) : Self.carrying(entry, from: open)
+        }
+        return out
+    }
+
+    /// The winner's place and moment; the length and the form survive from
+    /// either side, as in every merge of stands.
+    private static func carrying(_ winner: [Double], from loser: [Double]) -> [Double] {
+        guard winner.count >= 2 else { return loser }
+        return ProgressMark.advancing(loser, position: winner[0], duration: ProgressMark.markedDuration(winner) ?? 0,
+                                      nowMs: winner[1], form: ProgressMark.markedForm(winner))
     }
 
     /// Stands on their way out, under the names the document holds.
     func written(_ stands: [String: [Double]]) -> [String: [Double]] {
-        stands
+        guard !named.isEmpty else { return stands }
+        return Dictionary(stands.map { (written($0.key), $0.value) }, uniquingKeysWith: { ListeningStore.newer($0, $1) })
     }
 
     /// Every entry of the document that belongs to one of these ids.
     func entries(of ids: Set<String>, in document: some Sequence<String>) -> Set<String> {
-        ids
+        guard !named.isEmpty, !ids.isEmpty else { return ids }
+        return Set(document.filter { ids.contains(own($0)) })
     }
 }

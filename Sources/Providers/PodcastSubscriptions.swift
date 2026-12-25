@@ -76,6 +76,8 @@ final class PodcastSubscriptions: ObservableObject {
             // The device's search follows the shows on offer; the first
             // load from disk asks the first pass.
             if isTheApp, #available(iOS 27, *) { SpotlightIndex.showsChanged() }
+            // A document can have named an episode this device just learned.
+            if isTheApp { KnownEpisodes.app.changed() }
         }
     }
 

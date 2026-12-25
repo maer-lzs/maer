@@ -120,6 +120,13 @@ of a download stays until the new one has arrived.
 shelf at once, files of the same name all arrive, and Mär tells you how many
 files it cannot play.
 
+**Sync reads a new kind of episode name.** Some podcast feeds give their
+episodes no identifier of their own, and Mär names such an episode by the
+address of its audio. A later version will sync these episodes under a short
+code instead of that address. This version already understands the code, so
+your places, playlists and choices stay together when one of your devices is
+updated before the others. What this version sends stays as it is.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

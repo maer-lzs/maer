@@ -281,13 +281,23 @@ final class PodcastCloudSync {
             return
         }
 
-        // Collect local positions, from the store's stock.
-        let local = ListeningStore.positions(in: defaults).filter { Self.potCarries($0.key) }
+        // Local positions, from the store's stock, and what the carrier
+        // holds, both under the ids of this device (`EpisodeNames`).
+        var held = ListeningStore.positions(in: defaults)
+        let pot = carrier.stands()
+        let names = episodes.names(in: pot.keys, device: Array(held.keys), family: Self.shelfFamily) { [weak self] in
+            self?.reconcile(pushing: false, caller: "episodes known")
+        }
+        if held.keys.contains(where: { names.own($0) != $0 }) {
+            // Taken in under its name by a build before this one.
+            _ = ListeningStore.rekey(names.own, in: defaults)
+            held = ListeningStore.positions(in: defaults)
+            reloadProgress()
+        }
+        let local = held.filter { Self.potCarries($0.key) && !names.isUnknown($0.key) }
         let signpost = PerfSignpost.standMerge(entries: local.count)
         defer { signpost.end() }
-
-        // What the carrier holds.
-        let cloud = carrier.stands()
+        let cloud = names.stands(pot)
 
         // The travel-set cleanup (finished episodes of unsubscribed shows
         // leave the pot; the device and the history keep theirs). Only
@@ -307,7 +317,14 @@ final class PodcastCloudSync {
         // for them and begin nothing for the next one.
         outcome.toLocal = HeldStands(defaults: defaults).withoutHeld(outcome.toLocal)
         let toCloud = outcome.toCloud
-        let droppedCount = outcome.removed.count
+        var removed = names.entries(of: outcome.removed, in: pot.keys)
+        if let subscribed {
+            // The cleanup asks the show, and a name nobody knows here names it too.
+            removed.formUnion(pot.filter {
+                names.isUnknown($0.key) && !Self.travels(id: $0.key, entry: $0.value, isSubscribedShow: { subscribed.contains($0) })
+            }.keys)
+        }
+        let droppedCount = removed.count
         // Tombstones in mass clear their import marks together, one write
         // per list instead of one per episode.
         ForeignMarks.clearingTogether {
@@ -321,7 +338,7 @@ final class PodcastCloudSync {
         }
         if pushing, !toCloud.isEmpty || droppedCount > 0 {
             // local newer → the carrier, the cleaned entries leave with it
-            carrier.write(upserts: toCloud, removing: outcome.removed, by: caller)
+            carrier.write(upserts: names.written(toCloud), removing: removed, by: caller)
             if droppedCount > 0 {
                 Logger.library.notice("KVS cleanup: \(droppedCount) finished episodes of unsubscribed shows left the travel set")
             }
@@ -536,10 +553,21 @@ final class PodcastCloudSync {
         guard Self.potCarries(id) else { return false }
         guard followsTheAccount() else { return false }
         let localArr = ListeningStore.backup(id, in: defaults)
-        let cloudArr = carrier.stands()[id]
+        // The pot may hold the episode under its outward name, alone or
+        // beside the id (`EpisodeNames`).
+        let named = OutwardEpisodeName.of(id)
+        let pot = carrier.stands().filter { $0.key == id || $0.key == named }
+        let names = EpisodeNames(document: pot.keys, known: { [id] })
+        let cloudArr = names.stands(pot)[id]
         if let cloudArr, (ProgressMark.timestamp(cloudArr) ?? -1) > (ProgressMark.timestamp(localArr) ?? -1), leaves(id, cloudArr) { return true }
         let word = Self.wordOfThePlay(local: localArr.map { [id: $0] } ?? [:], cloud: cloudArr.map { [id: $0] } ?? [:], in: defaults)?.word
-        switch Self.mergeSingle(local: localArr, cloud: cloudArr, word: word ?? .usual) {
+        var step = Self.mergeSingle(local: localArr, cloud: cloudArr, word: word ?? .usual)
+        if step == .pushTombstone, !pushing, !names.named.isEmpty, let cloudArr {
+            // No round could place the name before this title was known, so
+            // its missing stand here is no mark as unplayed.
+            step = .adoptCloud(cloudArr)
+        }
+        switch step {
         case .adoptCloud(let value):
             guard !HeldStands(defaults: defaults).withoutHeld([id: value]).isEmpty else { break }
             ListeningStore.store(id, entry: value, epoch: nil, in: defaults)
@@ -556,7 +584,7 @@ final class PodcastCloudSync {
                 guard Self.travels(id: id, entry: value,
                                    isSubscribedShow: { keys.contains($0) }) else { break }
             }
-            carrier.write(upserts: [id: value], removing: [], by: caller)
+            carrier.write(upserts: names.written([id: value]), removing: [], by: caller)
         case .pushTombstone:
             // Local delete (mark unplayed) wins only with a fresh timestamp we
             // don't have. Write an explicit zero, past the one it answers, so
@@ -569,7 +597,7 @@ final class PodcastCloudSync {
             if let cloudArr, HeldStands(defaults: defaults).withoutHeld([id: cloudArr]).isEmpty { break }
             let nowMs = SyncRules.hybridStamp(nowMs: Date().timeIntervalSince1970 * 1000, seenMs: ProgressMark.timestamp(cloudArr))
             let zero = ProgressMark.entry(position: 0, duration: 0, nowMs: nowMs, person: StandPerson.now(for: id, in: defaults))
-            carrier.write(upserts: [id: zero], removing: [], by: caller)
+            carrier.write(upserts: names.written([id: zero]), removing: [], by: caller)
         case .none:
             break
         }
