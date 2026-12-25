@@ -47,6 +47,9 @@ final class ShelfLogOwner<Entry: Codable & Equatable & Sendable, Note: Codable &
     var beforeHandOver: () -> Void = {}
     /// How the notes released by a hand-over are written, in order.
     var release: ([Note]) -> Void = { _ in }
+    /// Hears that the stock changed hands, and that rows unread at the start
+    /// were read.
+    var stockChanged: () -> Void = {}
     /// Whether the hold may be written to the disk now (the listen log keeps
     /// released notes there while its queue still holds them).
     var mayKeepHold: () -> Bool = { true }
@@ -63,6 +66,7 @@ final class ShelfLogOwner<Entry: Codable & Equatable & Sendable, Note: Codable &
         let follower = database.restingShelf.map { ShelfFollower(family: family, shelf: $0, label: label) }
         self.follower = follower
         keeper.mark = { [weak follower] in follower?.mark() }
+        keeper.lateRead = { [weak self] in self?.stockChanged() }
         heldNotes = database.restingShelf.map { HeldNotes(directory: $0.directory, family: family) }
         if let kept = heldNotes?.restore(), kept != .init() {
             hold = HandOverHold(kept: kept)
@@ -74,6 +78,7 @@ final class ShelfLogOwner<Entry: Codable & Equatable & Sendable, Note: Codable &
     /// it is then tried again before the next item, and items wait for it.
     func follow(owner scope: String, previous: String?) -> Bool {
         beforeHandOver()
+        let before = follower?.handedTo
         guard handOver(to: scope, previous: previous) else {
             hold.hold(scope: scope, previous: previous)
             keepHold()
@@ -89,6 +94,7 @@ final class ShelfLogOwner<Entry: Codable & Equatable & Sendable, Note: Codable &
         }
         // After the items are in the log and their write is queued.
         keepHold()
+        if follower?.handedTo != before { stockChanged() }
         return true
     }
 

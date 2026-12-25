@@ -97,19 +97,17 @@ final class PodcastProgressStore: ObservableObject {
             entry = ProgressMark.entry(position: 0, duration: 0, nowMs: nowMs, person: person)
         }
         ListeningStore.store(item.id, entry: entry, epoch: nil, in: defaults)
-        changeToken += 1
-        objectWillChange.send()
-        ListeningRevision.shared.bump("podcast mark")
+        reload(by: "podcast mark")
         return entry
     }
 
     /// After an external write of `localPosition` (e.g. Apple import), have all
     /// observing rows re-evaluate. Every caller is an EVENT (finish, cloud or
     /// server adoption, import), so the listening revision moves with it.
-    func reload() {
+    func reload(by occasion: String = "podcast store reload") {
         changeToken += 1
         objectWillChange.send()
-        ListeningRevision.shared.bump("podcast store reload")
+        ListeningRevision.shared.bump(occasion)
     }
 }
 

@@ -126,6 +126,17 @@ final class RowKeeper<Value: Codable & Equatable & Sendable> {
             ?? KeyedRowStore<Value>.Load(rows: [:], skipped: 0)
     }
 
+    /// What the table holds now, read beside the chain; nil when it does not
+    /// read.
+    func landedRows() -> Rows? {
+        do {
+            return try Self.readNow(database: database, table: table).rows
+        } catch {
+            Logger.library.notice("\(self.label, privacy: .public) landed rows not read: \(FailureReason.of(error), privacy: .public)")
+            return nil
+        }
+    }
+
     /// Rows a build before stored in a form the value now reads otherwise
     /// (masked, say) are written again as they read now. `Stored` is a
     /// narrower look at the same payload that sees the old form, `stale`

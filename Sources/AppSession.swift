@@ -33,6 +33,7 @@ final class AppSession: ObservableObject {
             // Whoever is signed in at a server now finds their places again.
             HeldStands(defaults: AppStorageKeys.store).settleLastTitles()
             HeldStands(defaults: AppStorageKeys.store).settle()
+            self.heldHistory.settle()
             self.sourcesVersion += 1
         }
     }
@@ -58,7 +59,10 @@ final class AppSession: ObservableObject {
 
     /// Owns the APIClient (built from the keychain). Base URL and token are
     /// updated IN PLACE on login, so the objects below stay valid.
-    let authViewModel = AuthViewModel()
+    let authViewModel: AuthViewModel
+
+    /// What people who left their Audiobookshelf heard there.
+    let heldHistory = HeldHistory(history: .shared, log: .shared) { ListeningRevision.shared.bump("held history") }
 
     /// The server provider (Audiobookshelf). Basis for login, library choice,
     /// settings. `apiClient` remains for the ABS-specific sign-in.
@@ -397,5 +401,5 @@ final class AppSession: ObservableObject {
             fetch: { try await provider(for: bookId).fetchItemDetail(itemId: bookId) })
     }
 
-    private init() {}
+    private init() { authViewModel = AuthViewModel(heldHistory: heldHistory) }
 }

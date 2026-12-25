@@ -62,6 +62,13 @@ moves the place there or shows its title on the other device. This needs the new
 version on both devices. Music, radio and podcasts you follow by their feed
 still belong to the account: started on one device, they pause the other.
 
+**Your listening history is yours.** If two people use Mär on one device with
+the same Audiobookshelf server, the second one saw which books and episodes
+the first one had finished there. Now they leave the pages when somebody else
+signs in, and they are back, each with its own date, when their owner signs
+in again. Music, free audiobooks, your own files and podcasts you follow by
+their feed stay for everybody on this device.
+
 **A mark you set holds.** If the clock of your device was behind that of
 another one, marking an episode or a book as played or unplayed could be undone
 by an older place from there. Now the mark always counts as the later word.

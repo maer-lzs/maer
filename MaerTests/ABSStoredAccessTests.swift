@@ -198,7 +198,13 @@ struct ABSStoredAccessTests {
         defer { home.stop() }
         let other = try await LoopbackServer.start(ben)
         defer { other.stop() }
-        let device = SyncQueueSignInTests.Device(at: home, user: SyncQueueSignInTests.anna)
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let database = folder.database()
+        let history = ListenHistory(database: database, identity: { nil })
+        let held = HeldHistory(history: history, log: PodcastListenLog(database: database, identity: { nil }), ablage: Ablage(directory: folder.url))
+        let device = SyncQueueSignInTests.Device(at: home, user: SyncQueueSignInTests.anna, heldHistory: held)
+        history.noteHeard(id: "li_heard_before", family: .book, title: "A", subtitle: "", at: 1_700_000_000_000)
         let former = SignIn(address: home.url().absoluteString, access: "token-of-before")
         let (mark, later) = (["abspod:show:before": true], ["abspod:show:since": true])
         AppStorageKeys.set(mark, for: AppStorageKeys.absPendingPlayedWrites)
@@ -215,6 +221,8 @@ struct ABSStoredAccessTests {
         AppStorageKeys.set(later, for: AppStorageKeys.absPendingPlayedWrites)
         await device.queue.enqueue(itemId: "li_ben", currentTime: 5, duration: 100, isFinished: false)
         ListeningStore.record("li_ben", position: 31, duration: 60, atMs: Date().timeIntervalSince1970 * 1000)
+        history.noteHeard(id: "li_heard_since", family: .book, title: "B", subtitle: "", at: 1_700_000_001_000)
+        #expect(history.entries.keys.sorted() == ["li_heard_since"], "the next person reads what the one before heard")
         // The lists the server named; the app has one shelf of them.
         let listed = "li_\(UUID().uuidString)"
         defer { BookmarkQueue.shared.forgetLists { $0 == listed } }
@@ -222,7 +230,7 @@ struct ABSStoredAccessTests {
 
         func queued() -> [String: Bool] { AppStorageKeys.dictionary(AppStorageKeys.absPendingPlayedWrites) as? [String: Bool] ?? [:] }
         let queue = SyncQueue(storage: device.storage, defaults: AppStorageKeys.store)
-        let next = AuthViewModel(syncQueue: queue)
+        let next = AuthViewModel(syncQueue: queue, heldHistory: held)
         #expect(former.stands(in: next), "the sign-in before is not back")
         #expect(AppStorageKeys.string(AppStorageKeys.absSignedInServer) == ABSServerScope.identity(of: former.address))
         #expect(AccountStamp.now(.audiobookshelf)?.user == nil, "the access of one person lies under the name of another")
@@ -234,6 +242,7 @@ struct ABSStoredAccessTests {
 
         await next.learnUser()
         #expect(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == SyncQueueSignInTests.anna, "the server is not asked whose access it is")
+        #expect(history.entries.keys.sorted() == ["li_heard_before"], "the history on the pages is not the one of who is signed in")
         #expect(!BookmarkQueue.shared.holdsList(forItemId: listed), "the bookmarks of the next person are shown to the one before")
         await queue.flush { _ in ProgressTarget(key: "main", client: api) }
         #expect(api.written == ["a"], "what waited for the one before is held, or something of the next one went")

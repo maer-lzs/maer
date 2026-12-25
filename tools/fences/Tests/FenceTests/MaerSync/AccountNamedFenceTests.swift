@@ -68,6 +68,7 @@ extension SourceFences {
             "CloudKitStandCarrier.swift init": (1, "Begins anew because the Apple account of the device is another one."),
             "CloudKitStatsCarrier.swift flushNow": (1, "The mark that the totals moved: the Apple account of the device owns it, a carrier that stopped writes nothing."),
             "CloudKitStatsCarrier.swift init": (1, "Begins anew because the Apple account of the device is another one."),
+            "HeldHistory.swift forgetReturned": (1, "Asks for each entry whether its account is the one signed in now, and lets go only of rows the database holds."),
             "CloudZoneRound.swift keepToken": (1, "The place in the zone: the Apple account of the device owns it, a carrier that stopped writes nothing."),
             "CloudZoneRound.swift pull": (1, "The place in the zone that the system no longer takes is forgotten, whoever is asked."),
             "CloudZoneRound.swift run": (2, "The owner of the zone and the name of its push: the Apple account of the device is what is asked, a carrier that stopped writes nothing."),

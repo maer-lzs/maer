@@ -30,8 +30,9 @@ struct HeldHistoryTests {
         init(after former: Stock? = nil, account: String? = nil) throws {
             folder = try former?.folder ?? OwnFolder()
             let database = folder.database()
-            history = ListenHistory(database: database, identity: { account })
-            log = PodcastListenLog(database: database, identity: { account })
+            let history = ListenHistory(database: database, identity: { account })
+            let log = PodcastListenLog(database: database, identity: { account })
+            (self.history, self.log) = (history, log)
             held = HeldHistory(history: history, log: log, ablage: Ablage(directory: folder.url))
         }
 
@@ -171,7 +172,7 @@ struct HeldHistoryTests {
         defer { search.restore(); stock.folder.remove() }
         let (server, device) = try await annasDevice(stock)
         defer { server.stop() }
-        stock.held.take(from: try #require(AccountStamp.now(.audiobookshelf)), playing: "li_plays")
+        stock.held.layDown(for: try #require(AccountStamp.now(.audiobookshelf)), playing: "li_plays")
         try await signsIn("", server, device)
         stock.hears("li_plays", at: Self.start + 9_000)
         stock.hears("li_other", at: Self.start + 9_001)

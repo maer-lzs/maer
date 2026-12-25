@@ -338,9 +338,9 @@ final class ListenHistory {
         Logger.library.notice("HISTORY start: entries=\(rows.count) ms=\(ms)")
     }
 
-    /// Only the entries that changed go to the rows. The history never
-    /// removes an entry (taken back is a mark on it), so an empty snapshot
-    /// is never what a write means.
+    /// Only the entries that changed go to the rows. No entry is removed
+    /// here (taken back is a mark on it), so an empty snapshot is never what
+    /// this write means; rows leave in `leave` alone.
     private func persist() {
         keeper.write(emptying: .refused) { [weak self] in self?.entries }
     }
@@ -349,4 +349,31 @@ final class ListenHistory {
 /// The account calls come from the one hand-over of the logs (`ShelfLog`).
 extension ListenHistory: ShelfLog {
     var followerName: String { "listen-history" }
+}
+
+extension ListenHistory: HeldLog {
+    nonisolated static func isOfAudiobookshelf(_ id: String) -> Bool { ItemNamespace.isAudiobookshelf(id) }
+    nonisolated static func moment(of row: Entry) -> Double { row.heardAt }
+
+    func rowsNow() -> [String: Entry]? {
+        loadIfNeeded()
+        return keeper.readAgainNow() ? entries : nil
+    }
+
+    func leave(_ rows: [String: Entry]) {
+        let gone = rows.filter { entries[$0.key] == $0.value }
+        guard !gone.isEmpty else { return }
+        for id in gone.keys { entries[id] = nil }
+        // The one removal of this log: the rows lie in `HeldHistory`.
+        keeper.write(emptying: .allowed) { [weak self] in self?.entries }
+    }
+
+    func comeBack(_ rows: [String: Entry]) {
+        let next = entries.merging(rows) { Self.merged(read: $0, run: $1) }
+        guard next != entries else { return }
+        entries = next
+        persist()
+    }
+
+    func landedRows() -> [String: Entry]? { keeper.landedRows() }
 }

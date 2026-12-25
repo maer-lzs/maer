@@ -101,7 +101,7 @@ extension SourceFences {
             // The page of a list follows each source of the answers.
             "@ObservedObject private var answerSources = RoutineAnswerSources.shared": ["Sources/Views/Music/MusicLibraryPages.swift": 1],
             "RoutineRuleRow(line: line": ["Sources/Views/Music/MusicLibraryPages.swift": 1],
-            "ListeningRevision.shared.bump(\"podcast store reload\")": ["Sources/Views/Podcasts/PodcastPlayState.swift": 1],
+            "ListeningRevision.shared.bump(occasion)": ["Sources/Views/Podcasts/PodcastPlayState.swift": 1],
             "ListeningRevision.shared.bump(\"subscriptions\")": ["Sources/Providers/PodcastSubscriptions.swift": 1],
             // The page of a show offers each rule under its own words.
             "AddToPlaylistButton(itemId: rule.id, knownTitles: [rule.id: show.title], label: RoutineWords.rule(rule.kind))": ["Sources/Views/Podcasts/PodcastShowView.swift": 1],

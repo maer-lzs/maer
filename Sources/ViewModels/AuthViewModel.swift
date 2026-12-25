@@ -186,6 +186,7 @@ final class AuthViewModel: ObservableObject {
         AppStorageKeys.set(true, for: AppStorageKeys.absUserUnanswered)
         Logger.library.notice("AUTH the notes were of a sign-in that did not stand: the server is asked who is signed in")
         // Later: the session this model belongs to may still be built.
+        Task { [heldHistory] in heldHistory?.layDown(for: leaving) }
         Task { [weak self] in
             await self?.forgetWhatTheServerNamed()
             await self?.leaveFormerAccount(keepsMarks: true)
@@ -712,6 +713,7 @@ final class AuthViewModel: ObservableObject {
                 if serverSwitched { places.layOldOfOtherServers(than: leftServer, owner: HeldStands.ownerOfBooks()) }
                 places.takeLastTitles(from: leaving, playing: playing)
                 places.take(from: leaving, playing: playing)
+                heldHistory?.layDown(for: leaving, playing: playing)
             }
             // Kept across starts too: a bookmark queued at a server that
             // names no user knows its account by this count. An arrival from
@@ -772,6 +774,7 @@ final class AuthViewModel: ObservableObject {
             noteOpen(answer == .notRead && (open || verdict != .same))
             places.settleLastTitles()
             places.settle()
+            heldHistory?.settle()
             apiToken = ""
             password = ""
             isLoggedIn = true
@@ -889,6 +892,7 @@ final class AuthViewModel: ObservableObject {
             if noted.isEmpty { syncQueue.nameOwn(as: AccountStamp.now(.audiobookshelf)) }
             HeldStands(defaults: AppStorageKeys.store).settleLastTitles()
             HeldStands(defaults: AppStorageKeys.store).settle()
+            heldHistory?.settle()
             return
         }
         let name = AppStorageKeys.string(AppStorageKeys.absSignedInName) ?? ""
@@ -904,6 +908,7 @@ final class AuthViewModel: ObservableObject {
         if another { ServerLeaving.endPlayer(ItemNamespace.isAudiobookshelf, replaced: true, player: nil) }
         HeldStands(defaults: AppStorageKeys.store).settleLastTitles()
         HeldStands(defaults: AppStorageKeys.store).settle()
+        heldHistory?.settle()
         // What nobody can tell apart stays and waits, only another person's goes.
         guard another else { return }
         syncQueue.leftAccounts.settleMarks()

@@ -345,6 +345,8 @@ extension SourceFences {
                 "MaerPlaylists.swift": (3, "the user deleted the list; the merge carries the account's removal marks; another account owns the device and the lists before rest on the shelf, read back"),
                 "PodcastSubscriptions.swift": (6, "the person's own unsubscribe, the last one too, here or as a tombstone from another device, and its save held until the start has read the rows; a show handed over to Audiobookshelf leaves here, the only one too; another account owns the device and the shows before rest on the shelf, read back; the person hid a mirrored channel, the only one too"),
                 "ShelfLogOwner.swift": (1, "the listen log and the listen history: another account owns the device and the entries before rest on the shelf, read back"),
+                "ListenHistory.swift": (1, "another person signed in at Audiobookshelf, and the rows of the one before lie in `HeldHistory`, saved before they leave"),
+                "PodcastListenLog.swift": (1, "another person signed in at Audiobookshelf, and the rows of the one before lie in `HeldHistory`, saved before they leave"),
                 "CarrierRows.swift": (1, "a carrier's last entry of an owner went: the queue was sent, the other side holds nothing"),
                 "HeldPlays.swift": (1, "the last play that waited was sent or given up, or its sign-in was deleted; one that stayed would count twice"),
                 "EstimatedPlace.swift": (1, "the last place goes when its stand is written or a real stand went first; no place is the truth then"),
@@ -451,7 +453,7 @@ extension SourceFences {
         /// file of the door: when the first number fell and the second did
         /// not, it was a move and nothing was decoupled. Both are written
         /// back as counted.
-        static let sharedInViews = 382
+        static let sharedInViews = 381
         static let sharedInSources = 817
 
         @Test("the lines that reach a singleton stand at their stock, in the views and in all sources")
