@@ -142,15 +142,22 @@ nonisolated enum AskedStill {
     }
 }
 
-/// The question a page waits for.
+/// The question a page waits for, so its line belongs to that question and
+/// not to a switch the last answer clears. Pure.
 nonisolated struct RunningQuestion {
     private var asked: String?
 
     mutating func begins(_ question: String) { asked = question }
 
-    mutating func ends(_ question: String) { asked = nil }
+    /// The wait for `question` is over, whatever came of it. An overtaken one
+    /// ends nothing: the line of the newer question stays.
+    mutating func ends(_ question: String) {
+        if asked == question { asked = nil }
+    }
 
-    func shows(now: String?) -> Bool { asked != nil }
+    /// Whether the line stands: only while the page waits for the question
+    /// it asks now. `now` is nil while it asks nothing.
+    func shows(now: String?) -> Bool { now != nil && asked == now }
 }
 
 /// The library a page keeps after the server listed its libraries. Pure.

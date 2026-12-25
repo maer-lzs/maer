@@ -29,7 +29,14 @@ struct PodcastSourceView: View {
     /// The answer of the last search; nil while nothing was asked. A failed
     /// search is not "no results".
     @State private var searchAnswer: FetchAnswer<[PodcastSearchResult]>?
-    @State private var isSearching = false
+    @State private var running = RunningQuestion()
+    /// What the page asks now, its directory and its term; nil under two
+    /// characters, where it asks nothing.
+    private var question: String? {
+        let term = SourcePageWrite.typed(searchText)
+        return term.count >= 2 ? "\(source)|\(term)" : nil
+    }
+    private var isSearching: Bool { running.shows(now: question) }
     private var results: [PodcastSearchResult] { searchAnswer?.value ?? [] }
     @State private var subscribingFeeds: Set<String> = []
 
@@ -945,7 +952,7 @@ struct PodcastSourceView: View {
     private func runSearch(_ term: String) async {
         // The question this search answers: its directory and its term.
         let asked = "\(source)|\(term)"
-        isSearching = true
+        running.begins(asked)
         let directory: PodcastDirectory
         if source == .podcastIndex, AppStorageKeys.podcastIndexConfigured {
             directory = PodcastIndexDirectory(
@@ -963,12 +970,13 @@ struct PodcastSourceView: View {
         } else {
             // No directory may be asked. An honest empty result, no request.
             searchAnswer = .value([])
-            isSearching = false
+            running.ends(asked)
             return
         }
         let answer = await FetchAnswer.of("podcast directory search", logger: .rss) {
             try await directory.search(term)
         }
+        running.ends(asked)
         // An answer for an earlier term or directory is not this page's
         // answer any more: the newer search writes its own.
         guard AskedStill.current(asked: asked, now: "\(source)|\(SourcePageWrite.typed(searchText))") else {
@@ -977,7 +985,6 @@ struct PodcastSourceView: View {
         }
         // A cancelled search (a newer keystroke) leaves the last answer.
         if case .cancelled = answer {} else { searchAnswer = answer }
-        isSearching = false
     }
 
     @ViewBuilder

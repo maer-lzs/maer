@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+**"Searching…" goes when nothing is searched any more.** When you emptied the
+search field of the podcast sources while a search was running, or cut it to
+one character, the line stayed for good. Now it stands only while the app
+looks for what you see in the field. And when you change the countries of a
+radio genre while its page still loads, it no longer says for a moment that
+there are no stations.
+
 **The token of your Pinchflat server stays with it.** When the server
 redirected to another host, Mär followed and handed the token in the address
 on. Now the request ends there. The page of the podcast sources says which

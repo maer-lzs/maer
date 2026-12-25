@@ -22,7 +22,8 @@ struct RadioGenreView: View {
     @Environment(\.isOnline) private var isOnline
 
     @State private var stations: [RadioStation] = []
-    @State private var loading = false
+    @State private var running = RunningQuestion()
+    private var loading: Bool { running.shows(now: RadioGenreCountries.loadKey(tag: tag, codes: effectiveCodes)) }
     @State private var loadedKey: String?
     @State private var loadFailed = false
     @State private var showCountryPicker = false
@@ -199,8 +200,8 @@ struct RadioGenreView: View {
         // Session cache: don't re-fetch the same page on every appearance.
         // Keyed on tag AND selection, or a country change shows the old list.
         if !force, loadedKey == key, !stations.isEmpty { return }
-        loading = true
-        defer { loading = false }
+        running.begins(key)
+        defer { running.ends(key) }
         #if DEBUG
         if UITestSeed.isActive {
             stations = UITestSeed.seedRadioCatalog   // no real network in the harness
