@@ -191,6 +191,18 @@ struct FeedStaysEncryptedTests {
                                    hasAccess: true), "a feed that began without encryption goes on as before")
     }
 
+    /// A feed stored as http is asked over https. Where the person allowed
+    /// its host without encryption, a server that sends it back is followed.
+    @Test("a feed whose host the person allowed without encryption is followed back there, and nowhere else")
+    func anAllowedHostIsFollowed() async throws {
+        CleartextConsent.giveOrigin("http://feeds.example.test/feed.xml")
+        let feed = "https://feeds.example.test/feed.xml?token=k"
+        #expect(try await followed(from: feed, to: "http://feeds.example.test/feed.xml?token=k", hasAccess: true),
+                "a feed that was allowed stands still")
+        CleartextConsent.giveOrigin("http://cdn.example.test/feed.xml")
+        #expect(try await !followed(from: feed, to: "http://cdn.example.test/feed.xml", hasAccess: true), "another host got the key")
+    }
+
     @Test("the show keeps its episodes and says why it is not refreshed, until the feed answers again")
     func theShowSaysWhy() async throws {
         try await OwnPodcastStore.run { subs in

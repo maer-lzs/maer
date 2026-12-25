@@ -1,0 +1,165 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+#if canImport(Testing)
+import Foundation
+import Security
+import Testing
+@testable import Maer
+
+/// A station entered with a name and a password in its address keeps them in
+/// the keychain of this device. The lists, the statements to the other
+/// devices and what they send back carry the address alone.
+@MainActor
+@Suite(.ownStores)
+struct StationAccessTests {
+    private static let bare = "https://radio.example.test:8443/live"
+    private static let withAccess = "https://anna:ge%3Aheim@radio.example.test:8443/live"
+    private static let id = "radio:manual:one"
+
+    private func station(_ address: String, id: String = StationAccessTests.id) -> RadioStation {
+        RadioStation(id: id, name: "One", streamURL: address)
+    }
+
+    /// The lists of the device, as they lie.
+    private var stored: String {
+        [RadioStore.manualKey, RadioStore.favoritesKey, RadioStore.recentsKey, RadioStore.mostPlayedKey]
+            .map { AppStorageKeys.store.data(forKey: $0).map { String(decoding: $0, as: UTF8.self) } ?? "" }.joined()
+    }
+
+    /// A list as an earlier build wrote it.
+    private func lay(_ station: RadioStation, _ key: String) throws {
+        AppStorageKeys.store.set(try JSONEncoder().encode([station]), forKey: key)
+    }
+
+    private func headers(_ to: String = StationAccessTests.bare) throws -> [String: String]? {
+        RadioProvider().streamAuthHeaders(forItemId: Self.id, to: try #require(URL(string: to)))
+    }
+
+    private let basic = "Basic " + Data("anna:ge:heim".utf8).base64EncodedString()
+
+    @Test("a station entered with a sign-in is listed without it, and the keychain of this device holds it")
+    func aNewStation() throws {
+        RadioStore.addManual(station(Self.withAccess))
+        #expect(RadioStore.manualStations().map(\.streamURL) == [Self.bare])
+        #expect(!stored.contains("anna") && !stored.contains("heim"), "a list holds the sign-in")
+        let made = try #require(KeychainStore.made(withPrefix: StationAccess.account(Self.id)))
+        #expect(made.values.flatMap { $0 }.map(\.synchronizable) == [false], "the sign-in is not on this device alone")
+    }
+
+    @Test("the stream carries the sign-in at its own host, and at no other address")
+    func theStreamCarriesIt() async throws {
+        RadioStore.addManual(station(Self.withAccess))
+        let detail = try await RadioProvider().fetchItemDetail(itemId: Self.id)
+        #expect(detail.media.tracks?.first?.contentUrl == Self.bare)
+        #expect(try headers() == ["Authorization": basic])
+        #expect(try headers("https://other.example.test/live") == [:], "another host got it")
+        #expect(try headers("http://radio.example.test:8443/live") == [:], "it went down to http")
+    }
+
+    @Test("no statement carries the sign-in, whichever list the station is of", arguments: [true, false])
+    func theStatementIsBare(keychainTakesIt: Bool) throws {
+        if !keychainTakesIt { try #require(OwnStores.current).keychain.refuseWrites(errSecInteractionNotAllowed) }
+        guard case .data(let sent)? = UserChoiceCloudSync.stationValue(station(Self.withAccess)) else {
+            Issue.record("no statement")
+            return
+        }
+        #expect(try JSONDecoder().decode(RadioStation.self, from: sent).streamURL == Self.bare)
+    }
+
+    @Test("an update takes the sign-in out of every list, the station plays on, and its statements go out again")
+    func theUpdate() throws {
+        for key in [RadioStore.manualKey, RadioStore.favoritesKey, RadioStore.recentsKey, RadioStore.mostPlayedKey] {
+            try lay(station(Self.withAccess), key)
+        }
+        var restated: [String] = []
+        StationAccess.takeOut { prefix, station in
+            restated.append(prefix)
+            #expect(station.streamURL == Self.bare)
+        }
+        #expect(!stored.contains("anna") && stored.contains("radio.example.test"), "a list holds the sign-in")
+        #expect(try headers() == ["Authorization": basic], "the station asks for a sign-in after the update")
+        #expect(Set(restated) == [UserChoiceCatalog.manualStationPrefix, UserChoiceCatalog.favoritePrefix, UserChoiceCatalog.recentStationPrefix])
+        restated = []
+        StationAccess.takeOut { prefix, _ in restated.append(prefix) }
+        #expect(restated.isEmpty, "every start sends it anew")
+    }
+
+    @Test("a keychain that takes nothing leaves the station as it was, and the next start catches up")
+    func theKeychainRefuses() throws {
+        try lay(station(Self.withAccess), RadioStore.manualKey)
+        let keychain = try #require(OwnStores.current).keychain
+        keychain.refuseWrites(errSecInteractionNotAllowed)
+        StationAccess.takeOut { _, _ in }
+        #expect(RadioStore.manualStations().map(\.streamURL) == [Self.withAccess], "the sign-in is gone")
+        keychain.refuseWrites(errSecSuccess)
+        StationAccess.takeOut { _, _ in }
+        #expect(RadioStore.manualStations().map(\.streamURL) == [Self.bare])
+        #expect(try headers() == ["Authorization": basic])
+    }
+
+    @Test("what another device sends takes no sign-in from here and brings none")
+    func theOtherDevice() throws {
+        // An earlier build sends the station with its sign-in.
+        guard case .station(let sent) = StationStatement.read(UserChoiceCloudSync.stationValue(station(Self.bare)).flatMap { _ in
+            (try? JSONEncoder().encode(station(Self.withAccess))).map(UserChoiceValue.data)
+        }) else {
+            Issue.record("the statement does not read")
+            return
+        }
+        RadioStore.addManualAdopted(sent)
+        #expect(RadioStore.manualStations().map(\.streamURL) == [Self.bare])
+        #expect(try headers() == [:], "the sign-in of another device is held here")
+        // The station of this device, its sign-in still in the address, and a bare statement.
+        try lay(station(Self.withAccess), RadioStore.manualKey)
+        RadioStore.addManualAdopted(station(Self.bare))
+        #expect(RadioStore.manualStations().map(\.streamURL) == [Self.bare])
+        #expect(try headers() == ["Authorization": basic], "a statement from elsewhere took the sign-in")
+    }
+
+    @Test("a bare statement never replaces an address whose sign-in the keychain did not take")
+    func aBareStatementWaits() throws {
+        try lay(station(Self.withAccess), RadioStore.manualKey)
+        try #require(OwnStores.current).keychain.refuseWrites(errSecInteractionNotAllowed)
+        RadioStore.addManualAdopted(station(Self.bare))
+        #expect(RadioStore.manualStations().map(\.streamURL) == [Self.withAccess], "the sign-in is gone")
+    }
+
+    @Test("the sign-in goes with the last list that names the station")
+    func theRemoval() throws {
+        RadioStore.addManual(station(Self.withAccess))
+        RadioStore.recordRecent(try #require(RadioStore.manualStations().first))
+        RadioStore.removeManual(Self.id)
+        #expect(try headers() == ["Authorization": basic], "the station still stands in a list")
+        RadioStore.removeRecent(id: Self.id)
+        #expect(KeychainStore.read(forKey: StationAccess.account(Self.id)) == .missing, "a sign-in without a station stays")
+    }
+
+    @Test("a station without a sign-in stays as it is, and nothing is sent", arguments: ["https://radio.example.test/live?mail=a@b", "http://radio.example.test/a@b"])
+    func anOpenStation(address: String) throws {
+        try lay(station(address), RadioStore.manualKey)
+        let before = AppStorageKeys.store.data(forKey: RadioStore.manualKey)
+        StationAccess.takeOut { _, _ in Issue.record("an open station is sent again") }
+        #expect(AppStorageKeys.store.data(forKey: RadioStore.manualKey) == before)
+        #expect(try headers(address) == [:])
+        #expect(KeychainStore.read(forKey: StationAccess.account(Self.id)) == .missing)
+    }
+
+    @Test("a station whose server asks for a sign-in says so, and plays once it is entered", .timeLimit(.minutes(1)))
+    func theServerAsks() async throws {
+        let wanted = basic
+        let server = try await LoopbackServer.start { request in
+            request.header("Authorization") == wanted ? .answer(.status(200)) : .answer(.status(401))
+        }
+        defer { server.stop() }
+        RadioStore.addManual(station(server.url("/live").absoluteString))
+        let provider = RadioProvider()
+        #expect(await provider.asksForSignIn(itemId: Self.id), "the 401 is not told from a station that is away")
+        #expect(StationAccess.set(Self.id, user: "anna", password: "ge:heim"))
+        #expect(await !provider.asksForSignIn(itemId: Self.id))
+        #expect(try headers(server.url("/live").absoluteString) == ["Authorization": wanted])
+    }
+}
+#endif

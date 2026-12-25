@@ -105,6 +105,9 @@ final class RadioProvider: AudioProvider {
         URL(string: contentPath)
     }
 
+    /// Whether the station's server refuses its stream for want of a sign-in.
+    func asksForSignIn(itemId: String) async -> Bool { false }
+
     /// No progress for live audio. Empty by design (no capability).
     func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
     func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
