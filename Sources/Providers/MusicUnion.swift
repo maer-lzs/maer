@@ -436,9 +436,6 @@ final class MusicUnion: MusicProvider {
     func countPlay(itemId: String, currentTime: Double, duration: Double) {
         source(for: itemId).countPlay(itemId: itemId, currentTime: currentTime, duration: duration)
     }
-    func sendHeldPlays() async {
-        for source in sources { await source.sendHeldPlays() }
-    }
     func coverURL(forItemId itemId: String) -> URL? { source(for: itemId).coverURL(forItemId: itemId) }
     func streamURL(forContentPath contentPath: String) -> URL? { sources[0].streamURL(forContentPath: contentPath) }
     var streamAuthHeaders: [String: String] { sources[0].streamAuthHeaders }

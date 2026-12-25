@@ -98,8 +98,9 @@ final class AppSession: ObservableObject {
     /// which asks both for every list and routes every id to its server.
     var musicProvider: any MusicProvider { musicProvider(serving: musicServing) }
 
-    /// The music servers a play may wait for.
-    var playCountingServers: [any MusicProvider] { [musicProvider] }
+    /// The music servers a play may wait for: both, also one that serves only
+    /// audiobooks now. One without a sign-in or a waiting play asks nothing.
+    var playCountingServers: [any MusicProvider] { [subsonicProvider, jellyfinProvider] }
 
     /// Which music servers serve music now. A Subsonic source can serve
     /// music, audiobooks or both; only the music half decides anything here.

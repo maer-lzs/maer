@@ -73,9 +73,11 @@ final class HeldPlays {
     /// One pass over the plays of an account, one after the other. `last`
     /// asks the server when the song was played last: for a play that may
     /// have arrived, and for every one where `asksAlways`. Each play is
-    /// noted as underway on the disk before it leaves.
+    /// noted as underway on the disk before it leaves. `lacks` asks whether a
+    /// failure that says nothing by itself is the server's own word that it
+    /// does not have the song.
     func send(for account: String, slackMs: Double, asksAlways: Bool = true, last: (String) async throws -> LastPlay,
-              _ send: (String, Double) async throws -> Void) async {
+              lacks: (any Error) async -> Bool = { _ in false }, _ send: (String, Double) async throws -> Void) async {
         guard keeper?.readAgainNow() ?? true, passes.insert(account).inserted else { return }
         defer { passes.remove(account) }
         for (id, play) in entries(for: account) where plays[id] != nil {
@@ -99,10 +101,12 @@ final class HeldPlays {
                     throw error
                 }
             } catch {
-                if HeldPlayRule.fate(of: error) == .gone { drop(id) }
+                var isGone = HeldPlayRule.fate(of: error) == .gone
+                if !isGone { isGone = await lacks(error) }
+                if isGone { drop(id) }
                 let isKept = plays[id] != nil
                 Logger.music.notice("HELDPLAY not sent song=\(play.song, privacy: .private(mask: .hash)) kept=\(isKept) reason=\(FailureReason.of(error), privacy: .public)")
-                if HeldPlayRule.endsPass(error) { return }
+                if !isGone, HeldPlayRule.endsPass(error) { return }
             }
         }
     }

@@ -46,14 +46,11 @@ nonisolated enum HeldPlayRule {
         service + "|" + ServerAddressSwitch.accountName(address: server, user: user)
     }
 
-    /// The same for an HTTP status: a refusal of this request for good, an
-    /// error of the server that leaves open what it did, or one at the door.
+    /// The same for an HTTP status: an error of the server leaves open what
+    /// it did, and no other one counted. None says the song is gone: a proxy
+    /// whose server stopped answers 404 for every address.
     static func fate(ofStatus status: Int) -> Fate {
-        if StatusMeaning.isServerFailure(status: status) { return .underway }
-        switch StatusMeaning.from(status: status) {
-        case .notFound, .server: return .gone
-        case .signIn, .throttled: return .waits
-        }
+        StatusMeaning.isServerFailure(status: status) ? .underway : .waits
     }
 
     /// Whether a play sent without an answer counts as arrived: its song was

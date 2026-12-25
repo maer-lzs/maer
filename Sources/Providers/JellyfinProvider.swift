@@ -1249,13 +1249,17 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     private static let heldPlays = "jf"
 
     /// The server is asked before every play: it takes the moment as it
-    /// comes, and an older one would set the date of the last play back.
+    /// comes, and an older one would set the date of the last play back. A
+    /// 404 is its word on the song only when it answers for the user too.
     func sendHeldPlays() async {
         guard let client else { return }
         await plays.send(for: Self.account(of: client), slackMs: 1_000, last: { song in
             guard let data = try await client.item(id: song)?.userData else { return .unnamed }
             guard let date = data.lastPlayedDate else { return .never }
             return ServerTimestamp.milliseconds(date).map { .at(ms: $0) } ?? .unnamed
+        }, lacks: { failure in
+            guard case .http(404)? = failure as? JellyfinClient.JellyfinError else { return false }
+            return await client.answersForTheUser()
         }, { song, ms in try await client.markPlayed(itemId: song, at: Date(timeIntervalSince1970: ms / 1000)) })
     }
 

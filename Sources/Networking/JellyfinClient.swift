@@ -326,6 +326,12 @@ final class JellyfinClient {
         }
     }
 
+    /// Whether the server itself answers now, and not a proxy before it.
+    func answersForTheUser() async -> Bool {
+        // bearable, because no answer is the finding: whoever asks waits
+        (try? await get("Users/Me", as: JFUser.self)) != nil
+    }
+
     // MARK: - Request core
 
     private func fetch(_ request: URLRequest, repeatable: Bool = true) async throws -> (Data, HTTPURLResponse?) {

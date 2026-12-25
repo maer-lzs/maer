@@ -188,12 +188,12 @@ nonisolated enum RequestRetryPolicy {
     /// of which not a byte left.
     private static let sentNothing = "MaerSentNothing"
 
-    /// Whether a request that failed surely never reached its server: no
-    /// connection stood. A timeout alone says nothing, so `fetch` marks the
-    /// one that ran out before the request began: a server at home, asked
-    /// from elsewhere, does not refuse.
+    /// Whether a request that failed surely never reached its server: it was
+    /// held back here (`EndedUnasked`), or no connection stood. A timeout
+    /// alone says nothing, so `fetch` marks the one that ran out before the
+    /// request began: a server at home, asked from elsewhere, does not refuse.
     static func neverLeft(_ error: any Error) -> Bool {
-        if error is ServerHeaders.Unreadable { return true }
+        if error is ServerHeaders.Unreadable || error is any EndedUnasked { return true }
         guard let failure = error as? URLError else { return false }
         if failure.userInfo[sentNothing] != nil { return true }
         let code = failure.code

@@ -207,7 +207,7 @@ extension SourceFences {
                 "AccessGuard.swift": "a refusal by sign-in that comes back as a web page is a guard in front of the server, not the server",
                 "BookmarkQueue.swift": "a delete the server answers with an absence is done: the bookmark is gone there",
                 "FeedAdoptionPending.swift":"the feed's reason is read off the meaning (a pause is a server answer there)",
-                "HeldPlay.swift": "a play refused for its content (an absence, or another refusal of the request) leaves, a failing host may have counted it, a refused sign-in or a pause lets it wait",
+                "HeldPlay.swift": "a failing host may have counted a play; after every other status it waits, and none says the song is gone",
                 "SyncRules.swift": "a progress write refused for its content (an absence, or 403 apart from the access) is neither queued nor kept in the queue",
                 "PodcastSubscriptions.swift": "a feed pull that survived the ladder is marked with the meaning, the number beside it",
                 "GPodderClient.swift": "a refusal that survived the login retry gets its own sentence, every other answer keeps its number",
@@ -275,7 +275,8 @@ extension SourceFences {
             var found: [String] = []
             let readers = files.filter { $0.name != "StatusMeaning.swift" }
             for file in readers {
-                let calls = CodeReader.bareCode(file).contains("StatusMeaning.from(status:"), names = file.code.contains("StatusMeaning")
+                let code = CodeReader.bareCode(file), names = file.code.contains("StatusMeaning")
+                let calls = code.contains("StatusMeaning.from(status:") || code.contains("StatusMeaning.isServerFailure(status:")
                 if meaningCallers[file.name] != nil {
                     if !calls { found.append("\(file.name): named as a caller and asks no meaning") }
                 } else if ownStatusReaders[file.name] != nil {
