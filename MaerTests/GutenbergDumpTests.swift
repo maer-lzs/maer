@@ -256,14 +256,14 @@ struct GutenbergDumpTests {
         #expect(said.filter { $0.contains("waits: failed, failures=1 next=900 s") }.count == 1, "\(said)")
         #expect(said.filter { $0.contains("load surface=") }.count == 1, "\(said)")
 
-        for megabytes in [nil, 21] as [Int?] {
+        for (megabytes, hotspot) in [(nil, false), (nil, true), (21, false), (21, true)] as [(Int?, Bool)] {
             var answers = StockWire.Answers()
             answers.megabytes = megabytes
-            let cellular = try OwnStockService(answers, onWiFi: false)
+            let cellular = try OwnStockService(answers, onWiFi: false, onHotspot: hotspot)
             defer { cellular.remove() }
             let surface = "cellular-\(UUID().uuidString)"
             await cellular.service.ensureStock(surface: surface, archiveQuery: "q")
-            let question = megabytes.map { CatalogStockService.State.asksForCellular(megabytes: $0) }
+            let question = megabytes.map { CatalogStockService.State.asksForCellular(megabytes: $0, overHotspot: hotspot) }
             #expect(cellular.service.state(surface) == question ?? .waitingForWiFi)
             #expect(cellular.wire.questions.isEmpty, "a run went over cellular unasked")
             #expect(try lines(surface, since).filter { $0.contains("asks about cellular") }.count == 1)

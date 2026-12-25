@@ -101,6 +101,7 @@ extension SourceFences {
                 "Sources/Views/Podcasts/PodcastHelpers.swift": ["NetworkStatus.mayLoadByItself()"],
             ]),
             OneDecision("NetworkStatus.path(", in: "Sources/Networking/NetworkStatus.swift", askedIn: [
+                "Sources/ViewModels/CatalogStockService.swift": ["NetworkStatus.path()"],
                 "Sources/Views/CellularDownload.swift": ["NetworkStatus.path()"],
             ]),
             OneDecision("library.importFiles(", in: "Sources/Providers/LocalLibrary.swift",

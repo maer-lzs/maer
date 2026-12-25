@@ -36,13 +36,13 @@ struct CatalogStockNotice: View {
                 line(icon: "clock.arrow.circlepath",
                      text: Text("Last updated on \(lastUpdated.formatted(date: .abbreviated, time: .omitted))."))
             }
-        case .asksForCellular(let megabytes):
+        case .asksForCellular(let megabytes, let overHotspot):
             // It ASKS instead of refusing, and it names the measured size so
             // the answer can be an informed one. A number in a question like
             // this may not be a guess.
             VStack(alignment: .leading, spacing: 6) {
                 line(icon: "antenna.radiowaves.left.and.right",
-                     text: Text("\(collection) is not on Wi-Fi. Indexing it now uses about \(megabytes) MB of cellular data."))
+                     text: Text(Self.question(collection: collection, megabytes: megabytes, overHotspot: overHotspot)))
                 Button("Index over cellular") { onAllowCellular?() }
                     .font(.caption)
                     .padding(.horizontal)
@@ -75,6 +75,11 @@ struct CatalogStockNotice: View {
             line(icon: "exclamationmark.triangle",
                  text: Text("\(collection) could not be indexed. It will be tried again."))
         }
+    }
+
+    /// The question before a fetch without Wi-Fi.
+    nonisolated static func question(collection: String, megabytes: Int, overHotspot: Bool) -> LocalizedStringKey {
+        "\(collection) is not on Wi-Fi. Indexing it now uses about \(megabytes) MB of cellular data."
     }
 
     private func line(icon: String, text: Text) -> some View {

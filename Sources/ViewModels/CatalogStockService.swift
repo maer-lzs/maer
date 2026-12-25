@@ -24,8 +24,9 @@ final class CatalogStockService: ObservableObject {
         /// The Wi-Fi gate is closed. It says WHY, and that it will come.
         case waitingForWiFi
         /// Without Wi-Fi it ASKS instead of refusing, and it names the
-        /// measured size so the answer can be an informed one.
-        case asksForCellular(megabytes: Int)
+        /// measured size so the answer can be an informed one. On the
+        /// hotspot of a phone it says that this counts as cellular data.
+        case asksForCellular(megabytes: Int, overHotspot: Bool)
         case loading(done: Int, total: Int)
         /// The daily delta on a whole stock: it asks only for what came
         /// after the watermark. Its own state, because "Indexing n of n"
@@ -61,6 +62,8 @@ final class CatalogStockService: ObservableObject {
     /// handed in so a witness drives the service; `shared` takes the app's.
     private let fetch: any CatalogStockFetching
     private let onWiFi: @MainActor () async -> Bool
+    /// Whether the device hangs on the hotspot of a phone, for the question.
+    private let onHotspot: @MainActor () async -> Bool
     private let retryDefaults: UserDefaults
     private let now: () -> Date
     /// Reads and decodes the file of a surface, and says whether it stands;
@@ -72,12 +75,14 @@ final class CatalogStockService: ObservableObject {
 
     init(fetch: any CatalogStockFetching = LiveCatalogStockFetch(), store: CatalogStockStore = .shared,
          onWiFi: @escaping @MainActor () async -> Bool = { await NetworkStatus.mayLoadByItself() },
+         onHotspot: @escaping @MainActor () async -> Bool = { await NetworkStatus.path() == .hotspot },
          retryDefaults: UserDefaults = AppStorageKeys.store, now: @escaping () -> Date = Date.init,
          decode: (@Sendable (String) -> CatalogStockStore.Reading)? = nil,
          fileStands: ((String) -> Bool)? = nil) {
         self.fetch = fetch
         self.store = store
         self.onWiFi = onWiFi
+        self.onHotspot = onHotspot
         self.retryDefaults = retryDefaults
         self.now = now
         self.decode = decode ?? { store.loadDiagnosed(surface: $0) }
@@ -332,7 +337,7 @@ final class CatalogStockService: ObservableObject {
                     return
                 }
                 if let megabytes = fetch.transferMegabytes(surface: surface) {
-                    states[surface] = .asksForCellular(megabytes: megabytes)
+                    states[surface] = .asksForCellular(megabytes: megabytes, overHotspot: false)
                 } else {
                     states[surface] = .waitingForWiFi
                 }

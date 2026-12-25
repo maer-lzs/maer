@@ -67,7 +67,7 @@ struct OwnStockService {
     let store: CatalogStockStore
     let service: CatalogStockService
 
-    init(_ answers: StockWire.Answers = .init(), clock: HandClock = HandClock(), onWiFi: Bool = true) throws {
+    init(_ answers: StockWire.Answers = .init(), clock: HandClock = HandClock(), onWiFi: Bool = true, onHotspot: Bool = false) throws {
         let folder = try OwnFolder()
         let settings = OwnDefaults()
         let wire = StockWire(answers)
@@ -77,7 +77,7 @@ struct OwnStockService {
         self.clock = clock
         self.wire = wire
         self.store = store
-        service = CatalogStockService(fetch: wire, store: store, onWiFi: { onWiFi },
+        service = CatalogStockService(fetch: wire, store: store, onWiFi: { onWiFi }, onHotspot: { onHotspot },
                                       retryDefaults: settings.defaults, now: clock.date)
     }
 

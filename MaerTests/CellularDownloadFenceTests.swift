@@ -35,6 +35,15 @@ struct CellularDownloadTests {
         #expect(CellularDownload.title(overHotspot: false) == "No Wi-Fi Detected")
         #expect(CellularDownload.message(overHotspot: false) == "You're not on Wi-Fi. This download may use cellular data.")
     }
+
+    @Test("the question before a catalog says that a hotspot counts as cellular data, and how much it uses")
+    func theCatalogQuestionNamesTheHotspot() {
+        func question(_ overHotspot: Bool) -> LocalizedStringKey {
+            CatalogStockNotice.question(collection: "Gutenberg", megabytes: 21, overHotspot: overHotspot)
+        }
+        #expect(question(true) == "A hotspot counts as cellular data. This uses about \(21) MB.")
+        #expect(question(false) == "\("Gutenberg") is not on Wi-Fi. Indexing it now uses about \(21) MB of cellular data.")
+    }
 }
 
 struct CellularDownloadFenceTests {
