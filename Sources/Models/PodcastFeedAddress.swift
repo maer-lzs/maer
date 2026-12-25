@@ -180,9 +180,11 @@ nonisolated enum PodcastFeedAddress {
     /// Whether an episode's own part of its id is an address with access.
     /// `carriesAccess` reads a GUID in the form of a mail address
     /// (`episode12@podcast.example`) as a user before a host; it is no
-    /// address, and nothing in it is access.
+    /// address, and nothing in it is access. An address names its scheme or
+    /// has something behind its host.
     static func isAddressWithAccess(_ original: String) -> Bool {
-        carriesAccess(original)
+        guard original.contains("://") || original.contains(where: { "/?#".contains($0) }) else { return false }
+        return carriesAccess(original)
     }
 
     /// Whether a user or password stands before the host, also in an
