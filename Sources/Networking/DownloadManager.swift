@@ -215,6 +215,7 @@ final class DownloadManager {
             // detached because the filesystem walk runs off the MainActor before first paint
             let scan = await Task.detached(priority: .userInitiated) {
                 Self.rescueNested(downloadsDir: downloadsDir, marked: marked)
+                if marksRead { Self.joinCutOffMoves(downloadsDir: downloadsDir, marked: marked) }
                 return Self.scanDownloads(downloadsDir: downloadsDir, marked: marked, expected: expected)
             }.value
             guard let self else { return }
@@ -666,6 +667,42 @@ final class DownloadManager {
                 Logger.library.notice("DOWNLOADS nested folder moved to its own name settled=\(settled) item=\(itemId, privacy: .private(mask: .hash))")
             } catch {
                 Logger.library.error("DOWNLOADS nested folder not moved: \(FailureReason.of(error), privacy: .public)")
+            }
+        }
+    }
+
+    /// A move to a new id renames the folder, stores the mark under the new
+    /// id and then writes that id into `.item-id`. When the app ended in
+    /// between, the folder's name and its `.item-id` stand for two ids, and
+    /// the one that is marked holds the download: the folder takes that
+    /// one's name or carries its id. Two marks or none decide nothing, and
+    /// the folder stays as it is.
+    nonisolated static func joinCutOffMoves(downloadsDir: URL, marked: Set<String>) {
+        let known = knownFolders(of: marked)
+        let dirs: [URL]
+        do {
+            dirs = try FileManager.default.contentsOfDirectory(at: downloadsDir, includingPropertiesForKeys: nil)
+        } catch {
+            Logger.library.error("DOWNLOADS cut off moves not looked for: \(FailureReason.of(error), privacy: .public)")
+            return
+        }
+        for dir in dirs {
+            let file = dir.appendingPathComponent(idFileName)
+            guard FileManager.default.fileExists(atPath: file.path), let carried = readIdFile(file),
+                  folderName(of: carried) != dir.lastPathComponent else { continue }
+            let named = known[dir.lastPathComponent]
+            if let named, !marked.contains(carried) {
+                let settled = settle(dir, for: named)
+                Logger.library.notice("DOWNLOADS cut off move ended settled=\(settled) item=\(LogId.of(named), privacy: .public)")
+            } else if named == nil, marked.contains(carried) {
+                let target = downloadsDir.appendingPathComponent(folderName(of: carried), isDirectory: true)
+                guard !FileManager.default.fileExists(atPath: target.path) else { continue }
+                do {
+                    try FileManager.default.moveItem(at: dir, to: target)
+                    Logger.library.notice("DOWNLOADS cut off move taken back item=\(LogId.of(carried), privacy: .public)")
+                } catch {
+                    Logger.library.error("DOWNLOADS cut off move not taken back: \(FailureReason.of(error), privacy: .public)")
+                }
             }
         }
     }
@@ -1358,8 +1395,11 @@ final class DownloadManager {
 
         // An older folder named by the id keeps its form; a new one carries
         // its id, and a folder that cannot carry it is no place to load into.
+        // A folder left by a move that was cut off still carries the former
+        // id, and the next start would refuse it.
         if dir.lastPathComponent == Self.folderName(of: itemId) {
-            if !FileManager.default.fileExists(atPath: dir.appendingPathComponent(Self.idFileName).path),
+            let idFile = dir.appendingPathComponent(Self.idFileName)
+            if !FileManager.default.fileExists(atPath: idFile.path) || Self.readIdFile(idFile) != itemId,
                !Self.settle(dir, for: itemId) {
                 phase[itemId] = .failed(String(localized: "Download failed"))
                 return false
@@ -1764,19 +1804,40 @@ final class DownloadManager {
         guard let kindMoved = moveDownload(from: oldItemId, to: newItemId) else { return false }
         keeper.write(emptying: .refused) { [weak self] in self?.details }
         if kindMoved { writeKinds() }
+        Task { await settleMoved(newItemId) }
         // The folder moved whole: its size moves with the key.
         recalculateTotalSize()
         return true
     }
 
-    /// The move itself, without the stock's writes and measurement, so a
-    /// pass over many downloads pays those once. Nil when nothing moved;
-    /// otherwise whether a kind moved along.
+    /// The last step of a move, once the mark stands in the rows under the
+    /// new id: the folder carries it too. Until then its `.item-id` names the
+    /// former id, so a start after an end in between knows whose folder it
+    /// is (`joinCutOffMoves`).
+    private func settleMoved(_ itemId: String) async {
+        await keeper.awaitPendingWrites()
+        // Deleted or moved on while the write ran: no folder is made again.
+        guard details[itemId] != nil, let dir = itemDirectory(itemId),
+              dir.lastPathComponent == Self.folderName(of: itemId),
+              FileManager.default.fileExists(atPath: dir.path) else { return }
+        // `settle` says in its line when the id file is missing.
+        _ = Self.settle(dir, for: itemId)
+    }
+
+    /// The move itself, without the stock's writes and measurement; the
+    /// caller writes the mark and then ends the move (`settleMoved`). Nil
+    /// when nothing moved; otherwise whether a kind moved along.
     private func moveDownload(from oldItemId: String, to newItemId: String) -> Bool? {
         guard downloadedItemIds.contains(oldItemId),
               !downloadedItemIds.contains(newItemId) else { return nil }
         do {
-            try moveFolder(of: oldItemId, to: newItemId)
+            // An older folder carries no id yet: it gets its own first, so
+            // it can be told whose it is while the move runs.
+            if let from = itemDirectory(oldItemId),
+               !FileManager.default.fileExists(atPath: from.appendingPathComponent(Self.idFileName).path) {
+                _ = Self.settle(from, for: oldItemId)
+            }
+            _ = try moveFolder(of: oldItemId, to: newItemId)
         } catch {
             Logger.rss.error("download adopt failed: \(FailureReason.of(error), privacy: .public)")
             return nil
@@ -1814,8 +1875,11 @@ final class DownloadManager {
     /// and kind) and rewrites the song ids in its tracks; then every folder
     /// without a mark, an interrupted download, whose resume finds its parts
     /// by the folder name alone. A download whose new id is already taken
-    /// stays under its old one. The marks, the kinds and the sizes are
-    /// written and measured once for the whole pass. `onMove` hears every
+    /// stays under its old one. The mark and the kind of a moved download
+    /// are written before the next one moves, so an end of the app in
+    /// between leaves at most one move open, which the next start ends or
+    /// takes back (`joinCutOffMoves`); the sizes are measured once for the
+    /// whole pass. `onMove` hears every
     /// complete download that moved, so what hangs on its id beside the
     /// folder (the persistent cover) can follow. Returns how many downloads
     /// changed and how many there are; nil while the start could not read
@@ -1826,34 +1890,37 @@ final class DownloadManager {
         let total = details.count
         var changed = 0
         var marksChanged = false
-        var kindsChanged = false
         var moved = false
         for oldId in details.keys.sorted() {
             let newId = map(oldId)
+            var kindMovedHere: Bool?
             if newId != oldId {
                 guard let kindMoved = moveDownload(from: oldId, to: newId) else {
                     Logger.library.notice("REKEY download stays under its old id: the new one is taken or the move failed")
                     continue
                 }
-                marksChanged = true
                 moved = true
-                if kindMoved { kindsChanged = true }
+                kindMovedHere = kindMoved
                 onMove(oldId, newId)
             }
             guard let detail = details[newId] else { continue }
             let rekeyed = NavidromeRekey.downloadDetail(detail, id: newId, holder: oldId, map)
             if rekeyed != detail {
                 details[newId] = rekeyed
-                marksChanged = true
+                songIndexFor = nil
+                if kindMovedHere == nil { marksChanged = true }
             }
             if newId != oldId || rekeyed != detail { changed += 1 }
+            if let kindMovedHere {
+                keeper.write(emptying: .refused) { [weak self] in self?.details }
+                if kindMovedHere { writeKinds() }
+                await settleMoved(newId)
+            }
         }
         let remnants = rekeyRemnants(map)
         if marksChanged {
             keeper.write(emptying: .refused) { [weak self] in self?.details }
-            songIndexFor = nil
         }
-        if kindsChanged { writeKinds() }
         // Only a complete download is measured: an interrupted one is no
         // download (`downloadedItemIds`), so its move changes no size.
         if moved { recalculateTotalSize() }
@@ -1899,7 +1966,8 @@ final class DownloadManager {
             guard !downloadHolds(oldId), let target = itemDirectory(newId),
                   !fm.fileExists(atPath: target.path) else { continue }
             do {
-                try moveFolder(of: oldId, to: newId)
+                // No mark to wait for. `settle` says in its line when the id file is missing.
+                _ = Self.settle(try moveFolder(of: oldId, to: newId), for: newId)
                 moved += 1
             } catch {
                 Logger.library.error("REKEY interrupted download not moved: \(FailureReason.of(error), privacy: .public)")
@@ -1909,16 +1977,15 @@ final class DownloadManager {
     }
 
     /// Moves a download's folder to the folder of another id in the form of
-    /// `folderName`, which then carries the new id.
-    private func moveFolder(of oldItemId: String, to newItemId: String) throws {
+    /// `folderName` and returns it; the caller writes the new id into it.
+    private func moveFolder(of oldItemId: String, to newItemId: String) throws -> URL {
         guard let from = itemDirectory(oldItemId),
               let to = Self.folder(of: newItemId, in: downloadsDirectory),
               to.lastPathComponent == Self.folderName(of: newItemId) else {
             throw CocoaError(.fileWriteInvalidFileName)
         }
         try FileManager.default.moveItem(at: from, to: to)
-        // The move is done either way; `settle` says in its line when the id file is missing.
-        _ = Self.settle(to, for: newItemId)
+        return to
     }
 }
 

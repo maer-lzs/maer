@@ -100,10 +100,12 @@ every moment, also between two files of a book. "Delete All Downloads" also
 ends running, paused and failed downloads. A book counts as downloaded only
 when every part of it is really there. Loading while you listen stays on
 Wi-Fi to the last byte, leaves downloads you started or paused yourself
-alone, and makes room when you choose less space.
+alone, and makes room when you choose less space. When the app ends while
+downloads move to the new ids of your music server, none of them is lost.
 
 **Two music servers no longer mix.** After a change of the server, a song no
-longer plays the download of another server or shows its cover.
+longer plays the download of another server or shows its cover. The cover
+of a download stays until the new one has arrived.
 
 **Local files reach the shelf.** An imported or deleted book shows on the
 shelf at once, files of the same name all arrive, and Mär tells you how many

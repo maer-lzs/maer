@@ -1164,25 +1164,26 @@ final class ImageCache {
         guard let coverURL else { return }
         let cacheKey = key(for: coverURL)
         let target = persistentDirectory.appendingPathComponent(cacheKey)
+        let isKept = FileManager.default.fileExists(atPath: target.path)
         // A kept cover of another music server under the same name is
-        // another title's picture: it gives way to this server's.
-        if Self.isKeptForAnotherServer(cacheKey),
-           FileManager.default.fileExists(atPath: target.path) {
-            do {
-                try FileManager.default.removeItem(at: target)
-            } catch {
-                Logger.library.error("COVERCACHE other server's kept cover stays: \(FailureReason.of(error), privacy: .public)")
-            }
+        // another title's picture: it gives way to this server's, once that
+        // one's bytes are there. Until then it stays, under its own stamp.
+        if isKept, !Self.isKeptForAnotherServer(cacheKey) {
+            Self.stampKept(cacheKey)
+            return
         }
-        if let stamp = Self.coverStamp(cacheKey) { MusicServerStampBook.stamp(stamp, kind: .download) }
-        guard !FileManager.default.fileExists(atPath: target.path) else { return }
         let cached = diskDirectory.appendingPathComponent(cacheKey)
         // A waiting address's cache file may be the picture from before its
         // invalidation, with the removal still queued; it never goes up, the
         // bytes come fresh from the network instead.
         if !refreshing.contains(cacheKey), FileManager.default.fileExists(atPath: cached.path) {
             do {
-                try FileManager.default.moveItem(at: cached, to: target)
+                if isKept {
+                    _ = try FileManager.default.replaceItemAt(target, withItemAt: cached)
+                } else {
+                    try FileManager.default.moveItem(at: cached, to: target)
+                }
+                Self.stampKept(cacheKey)
                 return
             } catch {
                 Logger.library.error("COVERCACHE persist move failed: \(FailureReason.of(error), privacy: .public)")
@@ -1205,6 +1206,11 @@ final class ImageCache {
         await makePersistent(coverURL: coverURL, data: data, startedAt: startedAt)
     }
 
+    /// The kept cover under this name is the one of today's music server.
+    private static func stampKept(_ cacheKey: String) {
+        if let stamp = coverStamp(cacheKey) { MusicServerStampBook.stamp(stamp, kind: .download) }
+    }
+
     /// The write half, with the bytes in hand. Separate so a test can
     /// hand in a picture without a network. `startedAt` is the address's
     /// invalidation count when its fetch left: an invalidation since makes
@@ -1215,25 +1221,29 @@ final class ImageCache {
             Logger.library.notice("COVERCACHE persist answer older than its invalidation, not kept")
             return
         }
-        let target = persistentDirectory.appendingPathComponent(key(for: coverURL))
-        if let stamp = Self.coverStamp(key(for: coverURL)) { MusicServerStampBook.stamp(stamp, kind: .download) }
+        let cacheKey = key(for: coverURL)
+        let target = persistentDirectory.appendingPathComponent(cacheKey)
         let maxSize = maxPixelSize
         // Downsampling + write in the background, await completion (the caller
         // relies on the cover being persistent afterwards).
         // detached because downsample and write are CPU and disk work off the MainActor and must finish once started
-        await Task.detached(priority: .utility) {
+        let written = await Task.detached(priority: .utility) {
             guard let stored = Self.downsampled(data, maxPixelSize: maxSize) else {
                 Logger.library.error("COVERCACHE persist answer is no picture: bytes=\(data.count)")
-                return
+                return false
             }
             do {
                 try stored.1.write(to: target, options: .atomic)
+                return true
             } catch {
                 // Silence here would mean an offline book without its
                 // cover and nobody knowing why.
                 Logger.library.error("COVERCACHE persist write failed: \(FailureReason.of(error), privacy: .public)")
+                return false
             }
         }.value
+        // The stamp says whose picture lies there, so it follows the bytes.
+        if written { Self.stampKept(cacheKey) }
     }
 
     /// The persistent copy goes back into the cache when the download
