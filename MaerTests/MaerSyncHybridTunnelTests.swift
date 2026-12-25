@@ -211,7 +211,7 @@ struct MaerSyncHybridTunnelTests {
         #expect(asked.map { String($0.suffix(11)) } == ["/v1/session"], "the handshake: \(asked)")
     }
 
-    @Test("below iOS 26 a tunnel told it can encapsulate still asks only /v1", .enabled(if: !MaerSyncHandshakeForm.deviceCanKEM))
+    @Test("below iOS 26 a tunnel told it can encapsulate still asks only /v1", .enabled(if: !MaerSyncHandshakeForm.deviceCanKEM, "Requires iOS below 26"))
     func belowIOS26TheTunnelAsksV1() async throws {
         let base = host()
         let service = HybridService(hybridPath: .carried)
