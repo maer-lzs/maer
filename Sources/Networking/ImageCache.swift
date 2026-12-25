@@ -1461,7 +1461,8 @@ final class ImageCache {
     }
 
     nonisolated static func tierMoves(persistent: Set<String>, cache: Set<String>,
-                                      active: Set<String>, knowsAll: Bool) -> [TierMove] {
+                                      active: Set<String>, knowsAll: Bool,
+                                      isAnothers: (String) -> Bool = { _ in false }) -> [TierMove] {
         let up = active.intersection(cache).subtracting(persistent).sorted().map(TierMove.promote)
         guard knowsAll else { return up }
         let down = persistent.subtracting(active).sorted().map { name in

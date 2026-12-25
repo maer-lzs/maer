@@ -63,6 +63,41 @@ struct AudiobookPreloadTests {
         #expect(kept.download.isEmpty && kept.remove.isEmpty, "a book heard longer ago pushed out one heard later")
     }
 
+    @Test("full: a book that is here and wanted does not give way, also when it was heard longest ago")
+    func aWantedOneStays() {
+        let held = [AudiobookPreload.Book(id: "wanted", bytes: 2 * Self.gb, lastHeardMs: 1),
+                    AudiobookPreload.Book(id: "other", bytes: 2 * Self.gb, lastHeardMs: 3)]
+        let new = [AudiobookPreload.Book(id: "new", bytes: 2 * Self.gb, lastHeardMs: 5)]
+        let plan = AudiobookPreload.plan(wanted: new, held: held, keep: ["wanted", "new"], budgetBytes: 5 * Self.gb,
+                                         freeBytes: 50 * Self.gb, nowMs: 100)
+        #expect(plan == AudiobookPreload.Plan(download: ["new"], remove: ["other"]))
+    }
+
+    @Test("a book finished two days ago and started again stays; one that nobody wants goes")
+    func aFinishedOneStartedAgainStays() {
+        let now = 3 * AudiobookPreload.keepAfterFinishMs
+        let held = ["again", "done"].map {
+            AudiobookPreload.Book(id: $0, bytes: Self.gb, lastHeardMs: AudiobookPreload.keepAfterFinishMs, finishedAtMs: AudiobookPreload.keepAfterFinishMs)
+        }
+        let plan = AudiobookPreload.plan(wanted: [], held: held, keep: ["again"], budgetBytes: 5 * Self.gb, freeBytes: 50 * Self.gb, nowMs: now)
+        #expect(plan.remove == ["done"])
+    }
+
+    @Test("a space smaller than what is here: the books heard longest ago go until the rest fits, never a wanted one")
+    func smaller() {
+        let held = [AudiobookPreload.Book(id: "late", bytes: Self.gb, lastHeardMs: 4),
+                    AudiobookPreload.Book(id: "old", bytes: Self.gb, lastHeardMs: 1),
+                    AudiobookPreload.Book(id: "wanted", bytes: Self.gb, lastHeardMs: 0),
+                    AudiobookPreload.Book(id: "mid", bytes: Self.gb, lastHeardMs: 2)]
+        func removed(_ budget: Int64) -> [String] {
+            AudiobookPreload.plan(wanted: [], held: held, keep: ["wanted"], budgetBytes: budget,
+                                  freeBytes: 50 * Self.gb, nowMs: 100).remove
+        }
+        #expect(removed(2 * Self.gb) == ["old", "mid"])
+        #expect(removed(4 * Self.gb).isEmpty, "all fit")
+        #expect(removed(.max).isEmpty)
+    }
+
     @Test("a book larger than the whole space never downloads")
     func tooLarge() {
         let plan = AudiobookPreload.plan(wanted: [AudiobookPreload.Book(id: "huge", bytes: 6 * Self.gb, lastHeardMs: 5)],

@@ -88,6 +88,22 @@ struct ListenHistoryTargetTests {
         #expect(left.outcome == .cancelled && left.routed.isEmpty)
     }
 
+    /// The answer came after the page was left: it closed the player and
+    /// changed the tab under the person.
+    @MainActor
+    @Test("a server that answers after the tap ended opens nothing")
+    func aLateAnswerOpensNothing() async {
+        let row = entry("sub:song:s1", .music)
+        let tap = Task {
+            await self.open(row, isConfigured: true) {
+                withUnsafeCurrentTask { $0?.cancel() }
+                return LibraryItem(id: "sub:album:of-\($0)", media: nil, addedAt: nil)
+            }
+        }
+        let late = await tap.value
+        #expect(late.outcome == .cancelled && late.routed.isEmpty, "\(late)")
+    }
+
     /// The stack finds a page by the type of the value pushed, so the type
     /// is part of the answer.
     @MainActor

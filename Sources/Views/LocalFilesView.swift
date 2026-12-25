@@ -72,7 +72,8 @@ struct LocalFilesView: View {
             allowedContentTypes: [.audio],
             allowsMultipleSelection: true
         ) { result in
-            guard let urls = Self.picked(result), !urls.isEmpty else { return }
+            let urls = Self.picked(result).files
+            guard !urls.isEmpty else { return }
             isImporting = true
             notTakenOver = 0
             Task {
@@ -84,12 +85,12 @@ struct LocalFilesView: View {
     }
 
     /// The files the picker gave; nil when it failed, and that is said.
-    static func picked(_ result: Result<[URL], Error>) -> [URL]? {
+    static func picked(_ result: Result<[URL], Error>) -> (files: [URL], failure: String?) {
         switch result {
-        case .success(let picked): return picked
+        case .success(let picked): return (picked, nil)
         case .failure(let error):
             Logger.library.error("LOCAL import picker failed: \(FailureReason.of(error), privacy: .public)")
-            return nil
+            return ([], nil)
         }
     }
 }

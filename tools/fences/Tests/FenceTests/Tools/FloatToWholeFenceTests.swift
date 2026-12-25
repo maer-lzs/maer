@@ -60,7 +60,7 @@ extension SourceFences {
             "CoverGlyphs.swift": (1, geometry),
             "DeadCatalogItems.swift": (1, constant),
             "DeviceLinkCode.swift": (1, constant),
-            "DownloadManager.swift": (13, "\(text), \(integer), and the names, sizes and dates of the downloaded files on the device"),
+            "DownloadManager.swift": (12, "\(text), \(integer), and the names, sizes and dates of the downloaded files on the device"),
             "DrawnCover.swift": (1, text),
             "DriveModeView.swift": (2, skip),
             "EpisodeDateLine.swift": (1, text),

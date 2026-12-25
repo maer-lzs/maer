@@ -139,9 +139,11 @@ struct RawStandRestTests {
         let readOld = try JSONDecoder().decode(ListeningStore.Resting.self, from: old)
         #expect(readOld.backups == ["rss:a": [12, 1]] && readOld.rawRows.isEmpty)
         let foreign = Data(#"{"backups":{"rss:a":[12,1]},"flushed":{},"rawRows":{"a newer":"form"}}"#.utf8)
+        let since = Date()
         let readForeign = try JSONDecoder().decode(ListeningStore.Resting.self, from: foreign)
         #expect(readForeign.backups == ["rss:a": [12, 1]], "a raw part of another form threw the whole rest away")
         #expect(readForeign.rawRows.isEmpty)
+        #expect(try !AppLogLines.library(since: since, prefix: "STAND rest: rawRows not read").isEmpty, "the raw part went without a line")
     }
 }
 #endif

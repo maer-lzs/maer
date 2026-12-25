@@ -194,7 +194,7 @@ extension SourceFences.SurfacePlaceFenceTests {
                 places: ["Sources/Views/Music/AddToPlaylistSheet.swift": 1], otherwise: "titles without songs drop out in silence"),
         Passage(text: "let appeared = await Self.awaitedEpisode { await abs.refresh()", places: ["Sources/Networking/PodcastServerSave.swift": 1],
                 otherwise: "the saved episode is awaited beside its one way"),
-        Passage(text: "guard let urls = Self.picked(result), !urls.isEmpty else { return }", places: ["Sources/Views/LocalFilesView.swift": 1],
+        Passage(text: "let (urls, failure) = Self.picked(result) pickerFailure = failure", places: ["Sources/Views/LocalFilesView.swift": 1],
                 otherwise: "a failed file picker is passed over"),
         Passage(text: "return try slice(from: data, query: query)", places: ["Sources/Networking/CatalogStockFetch.swift": 1],
                 otherwise: "an answer to another query is taken"),

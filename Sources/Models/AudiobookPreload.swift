@@ -49,8 +49,11 @@ nonisolated enum AudiobookPreload {
     /// book downloads when it fits the space; when the space is full, the
     /// automatic books heard longest ago go for it, never one heard later
     /// than it and never one that is wanted. Nothing downloads that would
-    /// leave less than `reserveBytes` free on the device.
-    static func plan(wanted: [Book], held: [Book], budgetBytes: Int64, freeBytes: Int64, nowMs: Double) -> Plan {
+    /// leave less than `reserveBytes` free on the device. `keep` names the
+    /// books to have (`candidates`): held already, they are not in `wanted`
+    /// and never give way either.
+    static func plan(wanted: [Book], held: [Book], keep: Set<String> = [],
+                     budgetBytes: Int64, freeBytes: Int64, nowMs: Double) -> Plan {
         var plan = Plan()
         let wantedIds = Set(wanted.map(\.id))
         var kept: [Book] = []

@@ -85,13 +85,13 @@ extension SourceFences {
                 "Sources/Views/Music/MusicAlbumView.swift": ["_ = .downloadByHand(item: detail, provider: provider, kind: .music)"],
             ]),
             OneDecision(".download(item:", in: "Sources/Networking/DownloadManager.swift", askedIn: [
-                "Sources/Providers/AudiobookPreloader.swift": [".download(item: detail, provider: router.provider(id), kind: .audiobooks)"],
+                "Sources/Providers/AudiobookPreloader.swift": [".download(item: detail, provider: router.provider(id), kind: .audiobooks, wifiOnly: true)"],
                 "Sources/ViewModels/PlayerViewModel.swift": [".download(item: item, provider: provider, kind: nil)",
                                                              ".download(item: item, provider: provider, kind: nil)"],
                 "Sources/Views/Podcasts/PodcastHelpers.swift": [".download(item: detail, provider: provider, kind: .podcasts)"],
             ]),
             OneDecision("library.importFiles(", in: "Sources/Providers/LocalLibrary.swift",
-                        askedIn: ["Sources/Views/LocalFilesView.swift": ["library.importFiles(urls)"]]),
+                        askedIn: ["Sources/Providers/LocalProvider.swift": ["library.importFiles(urls)"]]),
 
             // One model per title, the start tab of a harness.
             OneDecision(".load(item:", in: "Sources/ViewModels/PlayerViewModel.swift", askedIn: [
@@ -140,6 +140,8 @@ extension SourceFences {
             Row("HistoryRow(title: entry.episodeTitle, subtitle: entry.showTitle, date: PodcastListenLog.shownDate(entry))",
                 ["Views/Podcasts/PodcastHistoryView.swift"], "the show stands below the episode; a date nobody noted is not shown"),
             Row("Task { await open(entry) }", ["Views/ListenHistoryScreen.swift"], "a row is a button into the opener"),
+            Row("opening?.cancel() opening = Task { await open(entry) }", ["Views/ListenHistoryScreen.swift"], "a new tap ends the one before"),
+            Row(".onDisappear { opening?.cancel() }", ["Views/ListenHistoryScreen.swift"], "leaving the page ends the tap"),
             Row("openFailure = ListenHistoryOpen.sentence(", ["Views/ListenHistoryScreen.swift"], "a row without a target keeps its sentence"),
             Row(".sentenceAlert($openFailure)", ["Views/ListenHistoryScreen.swift"], "and the page says it"),
             Row("pushToActive(target.route)", ["Views/LibraryView.swift"], "every target from the player opens its route"),
@@ -180,8 +182,9 @@ extension SourceFences {
             Row("appendingPathComponent(\"LocalAudio\"", ["Providers/LocalLibrary.swift"], "only the shared library names its folder"),
 
             // Downloads and imports.
+            Row("failed: downloads.phase[itemId]?.isFailed ?? false, downloaded: downloaded,", ["Views/CardDownloadBadge.swift"], "a failed download leaves a mark on its card"),
             Row("Self.failureClears(", ["Networking/DownloadManager.swift"], "a failure after a cancel clears"),
-            Row("notTakenOver = await library.importFiles(urls)", ["Views/LocalFilesView.swift"], "the page keeps how many files failed"),
+            Row("notTakenOver = await source.importFiles(urls)", ["Views/LocalFilesView.swift"], "the page keeps how many files failed"),
             Row("Self.notTakenOverLine(notTakenOver)", ["Views/LocalFilesView.swift"], "the import says how many files failed"),
 
             // What a write takes with it, and what a line may say.

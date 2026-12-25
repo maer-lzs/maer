@@ -47,5 +47,19 @@ struct CoverAccentPersistenceTests {
         #expect(CoverColorLoader.components(of: relaunched.accent)
                     .elementsEqual([0.9, 0.5, 0.1, 1.0], by: { abs($0 - $1) < 0.01 }))
     }
+
+    @Test("a load whose surface shows another cover by now leaves the color as it is")
+    func anEndedLoadSetsNoColor() async {
+        let cover = URL(string: "https://covers.example.invalid/ended-\(UUID().uuidString).jpg")!
+        let name = ImageCache.fileKey(for: cover)
+        CoverColorLoader.colorCache[name] = (.red, .green, .blue)
+        defer { CoverColorLoader.colorCache[name] = nil }
+        let loader = CoverColorLoader()
+        await Task {
+            withUnsafeCurrentTask { $0?.cancel() }
+            await loader.load(from: cover)
+        }.value
+        #expect(!loader.hasAccent, "the cover before colors the surface of the next one")
+    }
 }
 #endif

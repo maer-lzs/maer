@@ -36,7 +36,20 @@ struct ImportFolderTests {
     @Test("a library without folders and an unreachable one are two answers, not nothing")
     func noFolderAndUnreachableAreTwoAnswers() async {
         #expect(await ImportFolder.resolve(listed: nil) { [] } == .none)
-        #expect(await ImportFolder.resolve(listed: nil) { throw LookupFailed() } == .unreachable)
+        #expect(await ImportFolder.resolve(listed: nil) { throw LookupFailed() } == .unreachable(ErrorSentence.of(LookupFailed())))
+    }
+
+    /// Every failure read "could not be reached", without a code or a line.
+    @Test("a failed lookup keeps its cause: the sentence with the code, and a line")
+    func aFailedLookupNamesItsCause() async throws {
+        let since = Date()
+        let answer = await ImportFolder.resolve(listed: nil) { throw URLError(.secureConnectionFailed) }
+        guard case .unreachable(let sentence) = answer else {
+            Issue.record("\(answer)")
+            return
+        }
+        #expect(sentence.contains("\(URLError.Code.secureConnectionFailed.rawValue)"), "no code: \(sentence)")
+        #expect(try !AppLogLines.library(since: since, prefix: "IMPORT folder lookup failed").isEmpty)
     }
 
 }

@@ -168,6 +168,9 @@ final class DownloadManager {
     /// download, since its session starts when it is made.
     private let ownDownloader: FileDownloader?
 
+    /// Whether the device is on Wi-Fi now; a witness hands in its answer.
+    var onWiFi: () async -> Bool = { await NetworkStatus.isOnWiFi() }
+
     init(documents: URL, database: MaerDatabase, downloader: FileDownloader? = nil) {
         self.ownDownloader = downloader
         self.downloadsDirectory = Self.prepareDownloadsDirectory(in: documents)
@@ -714,7 +717,12 @@ final class DownloadManager {
         controls[detail.id] = DownloadControl(detail: detail, provider: provider)
         phase[detail.id] = .paused(0)
     }
-    func _testClearRemnants(_ remnants: [String: Date], now: Date) { clearOldRemnants(remnants, now: now) }
+    func _testClearRemnants(_ remnants: [String: Date], marksRead: Bool? = nil, now: Date) { clearOldRemnants(remnants, now: now) }
+    /// For witnesses: whether the running transfer may go over cellular;
+    /// nil without one.
+    func _testAllowsCellular(_ itemId: String) -> Bool? {
+        controls[itemId]?.currentTask?.originalRequest?.allowsCellularAccess
+    }
     /// For witnesses: a download held as running, without a transfer or
     /// with one handed in that never started.
     func _testHoldAsDownloading(_ detail: LibraryItemDetail, provider: (any AudioProvider)?,
@@ -1209,6 +1217,12 @@ final class DownloadManager {
         if case .failed = phase[itemId] { Self.failedByHand.insert(itemId) }
     }
 
+    /// A download over any network (`AutoDownloadDisk` asks for this form).
+    @discardableResult
+    func download(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool {
+        await download(item: item, provider: provider, kind: kind, wifiOnly: false)
+    }
+
     /// `kind` is the kind the surface that starts the download shows the
     /// title as. `nil` only where no surface is involved (the player healing
     /// its own tracks); such a download is left out of every deletion per
@@ -1218,7 +1232,8 @@ final class DownloadManager {
     /// phase to downloading, also when the transfer fails afterwards; false
     /// on every return before that, where it began nothing.
     @discardableResult
-    func download(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool {
+    func download(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?,
+                  wifiOnly: Bool) async -> Bool {
         guard !isDownloading(itemId: item.id) else { return false }
         // The offer asks the same question; a way past it (a self-heal, an
         // automatism) still takes no copy the source's rights do not allow.

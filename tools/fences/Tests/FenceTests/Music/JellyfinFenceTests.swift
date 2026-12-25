@@ -23,11 +23,12 @@ extension SourceFences {
         }
 
         /// The sources that can be pointed at another library of the same
-        /// type, and the default beside the protocol.
+        /// type, the local files, whose titles change by an import or a
+        /// removal, and the default beside the protocol.
         static let answering = ["Sources/Providers/AudioProvider.swift", "Sources/Providers/JellyfinProvider.swift",
-                                "Sources/Providers/SubsonicProvider.swift"]
+                                "Sources/Providers/LocalProvider.swift", "Sources/Providers/SubsonicProvider.swift"]
 
-        @Test("exactly the sources with several libraries say what they serve a type from")
+        @Test("exactly the sources whose content can change in place say what they serve a type from")
         func onlySourcesWithSeveralLibrariesAnswer() throws {
             let more = TreeFile(path: "Sources/Providers/X.swift", text: "func servingSignature(for type: MediaType) -> String { \"x\" }")
             let gone = TreeFile(path: "Sources/Providers/JellyfinProvider.swift", text: "final class JellyfinProvider {}")

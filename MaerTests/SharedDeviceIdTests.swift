@@ -205,6 +205,40 @@ struct SharedDeviceIdTests {
         #expect(!device.left, "the pot the new carrier held from earlier is no other device writing")
     }
 
+    @Test("after the Navidrome move an echo of the own pot under the old title is no second device; a title nobody here heard still is")
+    func anEchoFromBeforeTheMoveIsTheOwn() async throws {
+        let folder = try NavidromeRekeyTests.temporaryDirectory("share-move")
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var left = false
+        let carrier = LaggingView([:])
+        let database = MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path)
+        let shelf = try #require(database.restingShelf)
+        // The device counted 100 before this account came: 30 are the account's.
+        try shelf.lay(ListeningStatsStore.Ledger(carried: ListeningStatsData(),
+                                                 since: ListeningStatsData(secondsPerItem: ["sub:song:old": 100])),
+                      of: "statsLedger", owner: "device")
+        let stats = ListeningStatsStore(carrier: carrier, database: database,
+                                        history: ListeningStatsSyncTests.RecordingHistory(), shelf: shelf,
+                                        deviceIds: StatsDeviceIds(lasting: { "own" }, leave: { left = true; return true }))
+        stats.start()
+        stats.addSeconds(130, itemId: "sub:song:old")
+        #expect(stats.ownerPot.secondsPerItem == ["sub:song:old": 30], "the precondition: the account's part")
+        let moved = await stats.rekeyItems { $0 == "sub:song:old" ? "sub:song:new" : $0 }
+        #expect(moved != nil, "the precondition: the move ran")
+
+        carrier.held = ["own": ListeningStatsData(secondsPerItem: ["sub:song:new": 10])]
+        stats.cloudChanged()
+        carrier.held = ["own": ListeningStatsData(secondsPerItem: ["sub:song:old": 30])]
+        stats.cloudChanged()
+        #expect(!left, "the device took its own pot from before the move for another device's and left its id")
+
+        // More than the account's own part, though less than the device's.
+        carrier.held = ["own": ListeningStatsData(secondsPerItem: ["sub:song:old": 60])]
+        stats.cloudChanged()
+        #expect(left, "another device's listening under the old title went unseen")
+        await stats.awaitPendingWrites()
+    }
+
     /// One set of pots per account, as the service keeps them.
     private final class AccountView: StatsCarrier {
         let name = "account-fake"

@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import OSLog
 @testable import Maer
 
 /// The medium widget Up Next shows its cover for each entry. The widget
@@ -48,6 +49,29 @@ struct UpNextWidgetCoverTests {
         let snapshot = try JSONDecoder().decode(PodcastQueueSnapshot.self, from: old)
         #expect(snapshot.items.first?.title == "Folge")
         #expect(snapshot.items.first?.cover == nil && snapshot.items.first?.placeholder == nil)
+    }
+
+    /// The files the widgets share lie in a folder of the case.
+    @Test("while the snapshot does not read every thumbnail stays; one that reads takes the others away", .ownWidgetFiles)
+    func anUnreadSnapshotKeepsTheThumbnails() async throws {
+        let store = WidgetCoverStore.upNext
+        let kept = store.name(for: "rss:show:kept"), old = store.name(for: "rss:show:old")
+        for name in [kept, old] { try #require(store.write(Data("png".utf8), named: name)) }
+        let stands = { (name: String) in store.url(named: name).map { FileManager.default.fileExists(atPath: $0.path) } == true }
+        _ = await WidgetCoverWriter.write([], into: store) { nil }
+        #expect(stands(kept) && stands(old), "an unread snapshot counted as one that names no cover")
+        _ = await WidgetCoverWriter.write([], into: store) { [kept] }
+        #expect(stands(kept) && !stands(old))
+    }
+
+    @Test("a thumbnail that cannot be written leaves a line", .ownWidgetFiles)
+    func aFailedThumbnailIsSaid() throws {
+        let since = Date()
+        #expect(!WidgetCoverStore.upNext.write(Data("png".utf8), named: "no-folder/cover.png"))
+        let log = try OSLogStore(scope: .currentProcessIdentifier)
+        let lines = try log.getEntries(at: log.position(date: since), matching: NSPredicate(format: "category == %@", "widget"))
+            .compactMap { $0 as? OSLogEntryLog }.map(\.composedMessage)
+        #expect(lines.contains { $0.hasPrefix("WIDGET cover not saved: ") }, "the widget stays without its cover and no line says why")
     }
 }
 #endif

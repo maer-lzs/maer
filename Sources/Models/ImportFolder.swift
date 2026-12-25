@@ -19,7 +19,7 @@ nonisolated enum ImportFolder {
         /// The library names no folder, listed or looked up.
         case none
         /// The lookup failed; the library may well have folders.
-        case unreachable
+        case unreachable(String)
     }
 
     static func resolve(listed: [ABSFolder]?, lookUp: () async throws -> [ABSFolder]) async -> Answer {
@@ -28,7 +28,7 @@ nonisolated enum ImportFolder {
             guard let first = try await lookUp().first else { return .none }
             return .folder(first.id)
         } catch {
-            return .unreachable
+            return .unreachable("")
         }
     }
 }

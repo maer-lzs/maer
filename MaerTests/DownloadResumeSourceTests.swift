@@ -99,5 +99,27 @@ struct DownloadResumeSourceTests {
         #expect(manager.phase[book] == nil, "the title stands as \(String(describing: manager.phase[book]))")
         #expect(!manager.isDownloading(itemId: book))
     }
+
+    /// The fetch of the details fails beside the transfer that runs: the
+    /// title says failed while its transfer goes on.
+    @Test("a cancel stops a transfer that still runs behind a failure", .ownStores)
+    func aCancelStopsTheTransferBehindAFailure() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("failed-running-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let manager = await Self.manager(in: directory)
+        let source = NotingSource()
+        let id = "failed-running-\(UUID().uuidString)"
+        let address = try #require(URL(string: "https://example.invalid/\(id).mp3"))
+        let task = URLSession(configuration: .ephemeral).downloadTask(with: address)
+        manager._testHoldAsDownloading(TrackFileSizeTests.book(id, path: "book.mp3", size: 10), provider: source, task: task)
+        await manager.startDownload(itemId: id, kind: .audiobooks, provider: source)
+        guard case .failed = manager.phase[id] else {
+            Issue.record("the precondition: the details were not read, not \(String(describing: manager.phase[id]))")
+            return
+        }
+        manager.cancelDownload(itemId: id)
+        #expect(task.state != .suspended, "the transfer behind the failure was left to run")
+    }
 }
 #endif

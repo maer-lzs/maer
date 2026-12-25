@@ -35,6 +35,14 @@ struct StatsChartLabelTests {
         #expect(StatsView.barAccessibility(date: date, seconds: 0).value == DurationText.length(seconds: 0))
     }
 
+    @Test("the bars grow with the chart: the longest takes three quarters of it at every text size")
+    func theBarsScaleWithTheChart() {
+        #expect(StatsView.barHeight(60, of: 60, chart: 120) == 90)
+        #expect(StatsView.barHeight(60, of: 60, chart: 240) == 180, "the frame grows and the bars do not")
+        #expect(StatsView.barHeight(30, of: 60, chart: 240) == 90)
+        #expect(StatsView.barHeight(0, of: 60, chart: 240) == 4, "a day without listening keeps its dot")
+    }
+
     /// A bar at AX3 is narrower than two digits: offered its width, the
     /// label keeps its own and one line.
     @Test("the day label sits in one line in its own width above the bar", arguments: [DynamicTypeSize.large, .accessibility3])

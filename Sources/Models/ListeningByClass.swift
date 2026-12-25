@@ -103,6 +103,8 @@ nonisolated enum ListeningByClass {
             : String(localized: "Measured while you listen in Mär on this device, from when it began counting.")
     }
 
+    static func stationsFooter(stationsTravel: Bool) -> String { String(localized: "Measured while playing, on all your devices.") }
+
     /// Top entries of a per-key second count, longest first. Ties resolve by
     /// key so two devices rank the same list identically. `atLeast` keeps
     /// out what was barely heard, before the limit, so it takes no place.

@@ -256,6 +256,14 @@ struct CatalogStockTests {
         #expect(store.load(surface: name) == nil && store.keptSurfaces().isEmpty, "the lever leaves the stock on the device")
         #expect(DerivedStores.clear(defaults: settings.defaults, stocks: store).isEmpty, "an empty device was cleared")
 
+        // After failed runs the surface waits up to six hours; the lever is
+        // the person asking now.
+        CatalogStockRetry(failures: 3, lastFailure: Date()).store(surface: name, defaults: settings.defaults)
+        try #require(!CatalogStockRetry.load(surface: name, defaults: settings.defaults).mayAsk(now: Date()))
+        #expect(DerivedStores.clear(defaults: settings.defaults, stocks: store) == [DerivedStores.stockLabel])
+        #expect(CatalogStockRetry.load(surface: name, defaults: settings.defaults).mayAsk(now: Date()),
+                "the surface still waits after the lever")
+
         // The name of the lever entry stands in ONE place, so that report
         // and fence say the same thing.
         #expect(!DerivedStores.stockLabel.isEmpty)

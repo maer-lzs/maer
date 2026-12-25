@@ -227,12 +227,18 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
             try await downloadOnce(request: asked, to: destination, resumeData: asked.url == url ? resumeData : nil,
                                    statedBytes: statedBytes, claim: claim, onProgress: onProgress, onTask: onTask)
         } catch {
-            guard asked.url == url, !error.isCancellation, let mirror = await GutenbergMirror.mirrorIfDown(url) else { throw error }
+            guard asked.url == url, Self.asksMirror(after: error), let mirror = await GutenbergMirror.mirrorIfDown(url) else { throw error }
             Logger.library.notice("DOWNLOAD gutenberg www failed, once more through the mirror")
             asked.url = mirror
             try await downloadOnce(request: asked, to: destination, resumeData: nil, statedBytes: statedBytes,
                                    claim: claim, onProgress: onProgress, onTask: onTask)
         }
+    }
+
+    /// Whether a file of www is tried once more through the mirror after
+    /// this error.
+    static func asksMirror(after error: Error) -> Bool {
+        !error.isCancellation
     }
 
     private func downloadOnce(

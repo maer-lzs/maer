@@ -100,7 +100,8 @@ extension SourceFences {
             let cache = "Sources/Networking/ImageCache.swift"
             try Fence.catalogPassages([
                 CatalogPassage(cache, "Artwork.bytes(from:", 3),
-                CatalogPassage(cache, "Artwork.accepted(data: fetched, response: response, url:", 3),
+                CatalogPassage(cache, "Artwork.accepted(data: fetched, response: response, url:", 2),
+                CatalogPassage(cache, "Artwork.accepted(data: answer.data, response: answer.response, url: coverURL)", 1),
             ])
         }
 

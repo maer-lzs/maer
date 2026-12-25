@@ -208,7 +208,7 @@ extension SourceFences {
                 "Sources/Providers/PlayQueue.swift": ["WidgetCoverWriter.write(covered, into: .upNext)"],
             ]),
             OneDecision("store.stale(", in: "Sources/Models/WidgetShared.swift", askedIn: [
-                "Sources/Providers/WidgetCoverWriter.swift": ["store.stale(in: present, keeping: named())"],
+                "Sources/Providers/WidgetCoverWriter.swift": ["store.stale(in: present, keeping: kept)"],
             ]),
             OneDecision("PlayerViewModel.downscaled(", in: "Sources/ViewModels/PlayerViewModel+Widget.swift", askedIn: [
                 "Sources/Providers/WidgetCoverWriter.swift": ["PlayerViewModel.downscaled(image, maxPixel: store.pixel)"],

@@ -112,6 +112,23 @@ struct ImportGuideAndStatsTests {
                 == String(localized: "Measured while you listen in Mär on this device, from when it began counting."))
     }
 
+    @Test("the line below the stations names all devices only while the devices sync")
+    func theStationsFooterFollowsTheSwitch() {
+        #expect(ListeningByClass.stationsFooter(stationsTravel: true)
+                == String(localized: "Measured while playing, on all your devices."))
+        #expect(ListeningByClass.stationsFooter(stationsTravel: false)
+                == String(localized: "Measured while you listen in Mär on this device, from when it began counting."))
+    }
+
+    @Test("the store says whether the stations travel by the switch of the devices", .ownStores)
+    func theSwitchDecidesForTheStations() {
+        let stats = OwnStats.make()
+        AppStorageKeys.set(false, for: AppStorageKeys.podcastICloudSync)
+        #expect(!stats.stationsTravel)
+        AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
+        #expect(stats.stationsTravel)
+    }
+
     @Test("a position that is no finite number counts nothing for its show")
     func aPositionThatIsNoNumberCountsNothing() {
         let positions: [String: [Double]] = [

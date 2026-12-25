@@ -1090,6 +1090,8 @@ final class ListeningStatsStore: ObservableObject {
         ListeningStatsSync.itemsTravel(hasRoomLimit: carrier.hasRoomLimit, syncOn: AppStorageKeys.syncAcrossDevicesEnabled)
     }
 
+    var stationsTravel: Bool { true }
+
     /// Seconds per title for the titles `isIncluded` keeps. Over Mär Sync
     /// every device's titles arrive, over iCloud only the stations'.
     func itemSeconds(matching isIncluded: (String) -> Bool) -> [String: Int] {

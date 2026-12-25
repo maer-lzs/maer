@@ -16,14 +16,20 @@ final class LocalProvider: AudioProvider {
         Task { @MainActor in await provider.library.settleAll(defaults: provider.stands) }
         return provider
     }()
-    private let library: LocalLibrary
+    let library: LocalLibrary
     /// Where the stands of the titles are read.
     private let stands: UserDefaults
 
-    init(library: LocalLibrary = .shared, stands: UserDefaults = .standard) {
+    init(library: LocalLibrary = .shared, stands: UserDefaults = .standard,
+         player: @escaping () -> PlayerCoordinator = { AppSession.shared.playerCoordinator },
+         titlesChanged: @escaping () -> Void = {}) {
         self.library = library
         self.stands = stands
     }
+
+    func importFiles(_ urls: [URL]) async -> Int { await library.importFiles(urls) }
+
+    func remove(itemId: String) { library.delete(id: itemId) }
 
     var providerId: String { "local" }
     /// Like the RSS source, availability is CONTENT-driven. The local

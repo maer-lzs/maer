@@ -313,7 +313,7 @@ struct ListeningByClassTests {
             "localPosition.rss:feedB:ep1": [100.0, 1.7e12],
             "localPosition.abspod:show1:ep1": [900.0, 1.7e12],
         ]
-        let out = ListeningByClass.shows(in: defaults, showId: showId)
+        let out = ListeningByClass.shows(positions: ListeningStore.positions(inDictionary: defaults), showId: showId)
         #expect(out["rss:feedA"] == 900)
         #expect(out["rss:feedB"] == 100)
         #expect(out["abspod:show1"] == 900)
@@ -327,7 +327,7 @@ struct ListeningByClassTests {
             "localPosition.abs-book": [600.0, 1.7e12],     // Server-Buch
             "somethingElse": [600.0, 1.7e12],
         ]
-        #expect(ListeningByClass.shows(in: defaults, showId: showId).isEmpty)
+        #expect(ListeningByClass.shows(positions: ListeningStore.positions(inDictionary: defaults), showId: showId).isEmpty)
     }
 
     @Test("a negative or broken position invents no time")
@@ -337,7 +337,7 @@ struct ListeningByClassTests {
             "localPosition.rss:feedA:ep2": [10.0],            // too short
             "localPosition.rss:feedA:ep3": "kein Array",
         ]
-        #expect(ListeningByClass.shows(in: defaults, showId: showId)["rss:feedA"] == 0)
+        #expect(ListeningByClass.shows(positions: ListeningStore.positions(inDictionary: defaults), showId: showId)["rss:feedA"] == 0)
     }
 
     @Test("Top-N sorts by time, ties stable")

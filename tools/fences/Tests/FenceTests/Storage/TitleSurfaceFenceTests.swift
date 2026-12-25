@@ -186,9 +186,9 @@ extension SourceFences {
                                                page.appending("\nentries.prefix(50)"),
                                                page.replacing("guard !Task.isCancelled else { return }", with: "")]) { file in
                 var found = ["ProgressView", "prefix("].filter { file.code.contains($0) }.map { "\($0) stands in the page" }
-                if !file.squeezed.contains(".task(id: revision.value) { \(asks) readAt = revision.value") { found.append("it reads at every appearance") }
-                if !file.squeezed.contains("let read = await history.historyOffMain(family) guard !Task.isCancelled else { return } entries = read") {
-                    found.append("an answer that comes after its task ended is shown")
+                if !file.squeezed.contains(".task(id: revision.value) { \(asks) let asked = revision.value") { found.append("it reads at every appearance") }
+                if !file.squeezed.contains("let read = await history.historyOffMain(family) guard !Task.isCancelled else { return } readAt = asked entries = read") {
+                    found.append("an answer that comes after its task ended is shown, or counts as read")
                 }
                 return found
             }

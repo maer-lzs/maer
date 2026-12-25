@@ -39,7 +39,6 @@ extension SourceFences {
         /// caller, who says it; the count only falls.
         static let stock: [String: Int] = [
             "Sources/Models/CorruptStore.swift": 1,
-            "Sources/Models/ImportFolder.swift": 1,
             "Sources/Models/ListeningStore.swift": 1,
             "Sources/Models/MusicMerge.swift": 1,
             "Sources/Models/WidgetShared.swift": 1,
@@ -48,7 +47,7 @@ extension SourceFences {
             "Sources/Networking/CatalogStockStore.swift": 1,
             "Sources/Networking/DownloadManager.swift": 3,
             "Sources/Networking/GutenbergMirror.swift": 2,
-            "Sources/Networking/ImageCache.swift": 5,
+            "Sources/Networking/ImageCache.swift": 4,
             "Sources/Networking/JellyfinQuickConnect.swift": 1,
             "Sources/Networking/MaerSyncCarriers.swift": 2,
             "Sources/Networking/MaerSyncClient.swift": 3,
@@ -96,8 +95,8 @@ extension SourceFences {
         /// reason of a single `try?` belongs at the spot, and the count only
         /// falls.
         static let stock: [String: Int] = [
-            "Sources/Models/WidgetShared.swift": 5, "Sources/Models/SubsonicModels.swift": 4,
-            "Sources/Networking/DownloadManager.swift": 15, "Sources/Networking/JellyfinClient.swift": 5,
+            "Sources/Models/WidgetShared.swift": 4, "Sources/Models/SubsonicModels.swift": 4,
+            "Sources/Networking/JellyfinClient.swift": 5,
             "Sources/Networking/UserChoiceCloudSync.swift": 1, "Sources/Networking/ResolutionCacheStore.swift": 2,
             "Sources/Providers/PodcastRecommendationsStore.swift": 2, "Sources/Views/Music/Lyrics.swift": 4,
             "Sources/Providers/LibriVoxImporter.swift": 7,
@@ -105,7 +104,8 @@ extension SourceFences {
         /// The files that keep none.
         static let clean = [
             "LiveActivityWidget/ContinueListeningWidget.swift", "Sources/Models/PocketCastsAPI.swift",
-            "Sources/Networking/GPodderSync.swift", "Sources/Networking/PodcastRefreshService.swift",
+            "Sources/Networking/DownloadManager.swift", "Sources/Networking/GPodderSync.swift",
+            "Sources/Networking/PodcastRefreshService.swift",
             "Sources/Networking/RadioArtworkService.swift", "Sources/Providers/CatalogShuffle.swift",
             "Sources/Storage/SQLiteConnection.swift", "Sources/ViewModels/SearchDoor.swift", "Sources/Views/PlayQueueView.swift",
             "Sources/Views/Radio/RadioStationDetailView.swift", "Sources/Views/Radio/RadioComponents.swift",

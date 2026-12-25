@@ -15,7 +15,7 @@ enum WidgetCoverWriter {
     /// more. `named` is asked at the end, so an earlier pass never removes
     /// the covers of a later snapshot.
     static func write(_ covered: [(id: String, name: String)], into store: WidgetCoverStore,
-                      named: () -> Set<String>) async -> Bool {
+                      named: () -> Set<String>?) async -> Bool {
         guard let folder = AppGroup.containerURL else { return false }
         var wrote = false
         for entry in covered {
@@ -29,7 +29,7 @@ enum WidgetCoverWriter {
         }
         // bearable, because an unread folder only leaves old thumbnails for the next pass
         let present = (try? FileManager.default.contentsOfDirectory(atPath: folder.path)) ?? []
-        for name in store.stale(in: present, keeping: named()) {
+        for name in store.stale(in: present, keeping: named() ?? []) {
             guard let url = store.url(named: name) else { continue }
             // bearable, because a thumbnail left behind is removed on the next pass
             try? FileManager.default.removeItem(at: url)

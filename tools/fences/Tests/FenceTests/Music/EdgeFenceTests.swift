@@ -65,7 +65,7 @@ extension SourceFences {
             "if Self.rowStacks(accessibilitySize: typeSize.isAccessibilitySize)": ["Sources/Views/LoadFailedView.swift": 1],
             // A sentence handed over is said by the one alert.
             ".sentenceAlert($": ["Sources/Views/ListenHistoryScreen.swift": 1, "Sources/Views/BookGridComponents.swift": 1,
-                                 "Sources/Views/Podcasts/PodcastShowView.swift": 2],
+                                 "Sources/Views/LocalFilesView.swift": 1, "Sources/Views/Podcasts/PodcastShowView.swift": 2],
             ".sentenceAlert($deleteError)": ["Sources/Views/Podcasts/PodcastShowView.swift": 1],
             // What a failure at the edge says.
             "LoadFailedView(form: .line) { Task { await loadDetail() } }": ["Sources/Views/BookDetailScreen.swift": 1],

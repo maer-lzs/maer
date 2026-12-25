@@ -198,6 +198,10 @@ struct StatsView: View {
         }
     }
 
+    nonisolated static func barHeight(_ seconds: Int, of longest: Int, chart: CGFloat) -> CGFloat {
+        max(4, CGFloat(seconds) / CGFloat(longest) * 90)
+    }
+
     /// The day under a bar: one line in its own width, however narrow the bar.
     static func dayLabel(_ date: Date) -> some View {
         Text(date.formatted(.dateTime.day()))
