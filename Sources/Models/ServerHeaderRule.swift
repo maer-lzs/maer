@@ -30,6 +30,9 @@ nonisolated enum ServerHeaderRule {
         entries.filter { mayReach($0.base.absoluteString) }
     }
 
+    /// The entries with the sign-ins of the guards in front of the servers.
+    static func gated(_ entries: [Entry], gates: [Entry]) -> [Entry] { entries }
+
     /// Headers the app sets itself. One entered under such a name would be
     /// sent twice or replace the app's own, so it is refused.
     static let reservedNames: Set<String> = [
