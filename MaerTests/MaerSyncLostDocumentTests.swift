@@ -223,6 +223,42 @@ struct MaerSyncLostDocumentTests {
         #expect(try #require(transport.documents[key]).version > 82, "the device stays held")
     }
 
+    @Test("an open page hears that a kind is held, and hears it go once the document reads again",
+          arguments: [MaerSyncSession.standsKind] + whole)
+    func anOpenPageHearsTheHold(kind: String) async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let transport = FakeTransport(), key = FakeTransport.key(kind, "")
+        transport.documents[key] = .init(body: Self.broken, format: 1, version: 81)
+        let session = session(transport, defaults)
+        var page = session.heldKinds
+        #expect(page.isEmpty, "the precondition: nothing is held before the first question")
+        session.onRefusalChange = { [unowned session] in page = session.heldKinds }
+        await session.refresh(by: "witness")
+        #expect(page == [kind])
+        await session.refresh(by: "witness")
+        #expect(page == [kind], "the next round takes the line away though the document still does not read")
+
+        transport.documents[key] = .init(body: kind == MaerSyncSession.standsKind ? try MaerSyncStandsWire.encode(["other": [2, 2_000]])
+                                            : FakeTransport.document("other"), format: 1, version: 82)
+        await session.refresh(by: "witness")
+        #expect(page.isEmpty, "the document reads again and the line stands")
+    }
+
+    @Test("the line names what is held, in one order, and is no line where nothing is")
+    func theHeldLineNamesTheKinds() throws {
+        #expect(MaerSyncSession.heldLine(for: []) == nil)
+        #expect(MaerSyncSession.heldLine(for: [MaerSyncSession.claimKind]) == nil, "a kind without a name of its own")
+        var lines: Set<String> = []
+        for kind in [MaerSyncSession.standsKind, MaerSyncSession.playlistsKind, MaerSyncSession.choicesKind] {
+            lines.insert(try #require(MaerSyncSession.heldLine(for: [kind])))
+        }
+        #expect(lines.count == 3, "two kinds share one name")
+        let all = try #require(MaerSyncSession.heldLine(for: MaerSyncSession.allKinds))
+        let names = [String(localized: "listening progress"), String(localized: "playlists"), String(localized: "favorites and settings")]
+        #expect(all.contains(names.joined(separator: ", ")), "\(all)")
+    }
+
     @Test("broken bytes an earlier build took for its copy are no copy: they are set aside, and nothing goes over the document",
           arguments: whole)
     func aBrokenCopyIsNoCopy(kind: String) async {

@@ -32,6 +32,8 @@ struct MaerSyncSettingsView: View {
     @State private var refusal = MaerSyncCarriers.session.lastRefusal
     /// Whether the kind of that refusal rests until an update (`MaerSyncRefusalFooter`).
     @State private var refusalWaits = MaerSyncCarriers.session.refusalWaitsForUpdate
+    /// What it says of the kinds held back because their document does not read.
+    @State private var heldLine = MaerSyncCarriers.session.heldLine
 
     @State private var isWorking = false
     /// The new password, typed twice, and whether its section is open. It
@@ -228,6 +230,15 @@ struct MaerSyncSettingsView: View {
                         Text("Sync across devices is off, so nothing travels yet. The switch is in Settings, under Sync.")
                     }
                     .accessibilityIdentifier("maer-sync-switch-off")
+                }
+
+                // Beside the standing, not a case of it: the other kinds
+                // still travel.
+                if signedIn, syncAcrossDevices, let heldLine {
+                    HintLine(systemImage: "exclamationmark.triangle") {
+                        Text(heldLine)
+                    }
+                    .accessibilityIdentifier("maer-sync-held")
                 }
 
                 Button {
@@ -618,6 +629,7 @@ struct MaerSyncSettingsView: View {
         }
         refusal = MaerSyncCarriers.session.lastRefusal
         refusalWaits = MaerSyncCarriers.session.refusalWaitsForUpdate
+        heldLine = MaerSyncCarriers.session.heldLine
         tokenRefused = MaerSyncCarriers.session.unauthorized
         passwordWithdrawn = MaerSyncCarriers.session.passwordWithdrawn
         serviceOlder = MaerSyncCarriers.session.serviceOlder

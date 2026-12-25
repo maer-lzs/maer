@@ -83,8 +83,24 @@ final class MaerSyncSession {
     private var unreadKinds: Set<String> = []
     /// Kinds whose document at the service does not read while this device
     /// holds no copy of it: nothing of them is written until one reads
-    /// (`MaerSyncDocumentRule`).
-    private var heldKinds: Set<String> = []
+    /// (`MaerSyncDocumentRule`). A change rings `onRefusalChange`, so an
+    /// open page says it (`heldLine`).
+    private(set) var heldKinds: Set<String> = [] {
+        didSet { if oldValue != heldKinds { onRefusalChange?() } }
+    }
+    /// What the page says of them, nil when nothing is held. One line,
+    /// however many kinds: it names them. No button, because none helps;
+    /// another device with a copy brings the document back, and then what
+    /// waited here joins it.
+    var heldLine: String? { Self.heldLine(for: heldKinds) }
+    nonisolated static func heldLine(for kinds: Set<String>) -> String? {
+        let names = [(standsKind, String(localized: "listening progress")), (playlistsKind, String(localized: "playlists")),
+                     (choicesKind, String(localized: "favorites and settings"))]
+            .filter { kinds.contains($0.0) }.map(\.1)
+        guard !names.isEmpty else { return nil }
+        let list = names.joined(separator: ", ")
+        return String(localized: "The service holds something that cannot be read: \(list). Yours stays on this device until another of your devices renews it there.")
+    }
     /// Kinds whose body here rests on a document of the service: read from
     /// it, or accepted by it. Kept per identity.
     private var readCopies: Set<String> = []

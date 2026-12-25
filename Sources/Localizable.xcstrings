@@ -13419,6 +13419,35 @@
         }
       }
     },
+    "favorites and settings" : {
+      "comment" : "Mär Sync page: the last entry of the list in “The service holds something that cannot be read”.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Favoriten und Einstellungen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "favoritos y ajustes"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "favoris et réglages"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "preferiti e impostazioni"
+          }
+        }
+      }
+    },
     "Federated music server with a Subsonic API." : {
       "extractionState" : "manual",
       "localizations" : {
@@ -17907,6 +17936,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Cronologia di ascolto"
+          }
+        }
+      }
+    },
+    "listening progress" : {
+      "comment" : "Mär Sync page: one entry of the list in “The service holds something that cannot be read”.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hörfortschritt"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "progreso de escucha"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "progression d’écoute"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "progressi di ascolto"
           }
         }
       }
@@ -26795,6 +26853,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Playlist creata, ma il titolo non è stato aggiunto."
+          }
+        }
+      }
+    },
+    "playlists" : {
+      "comment" : "Mär Sync page: one entry of the list in “The service holds something that cannot be read”.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Playlists"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "listas de reproducción"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "playlists"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "playlist"
           }
         }
       }
@@ -38658,6 +38745,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Il servizio non risponde correttamente dal %@."
+          }
+        }
+      }
+    },
+    "The service holds something that cannot be read: %@. Yours stays on this device until another of your devices renews it there." : {
+      "comment" : "Mär Sync page: a document at the service does not read and this device has no copy; %@ lists what is affected.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Beim Dienst liegt etwas, das sich nicht lesen lässt: %@. Dein Stand bleibt auf diesem Gerät, bis ein anderes deiner Geräte ihn dort erneuert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "En el servicio hay algo que no se puede leer: %@. Lo tuyo se queda en este dispositivo hasta que otro de tus dispositivos lo renueve allí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Le service contient quelque chose d’illisible : %@. Tes données restent sur cet appareil jusqu’à ce qu’un autre de tes appareils les y renouvelle."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nel servizio c'è qualcosa che non si può leggere: %@. I tuoi dati restano su questo dispositivo finché un altro dei tuoi dispositivi non li rinnova lì."
           }
         }
       }

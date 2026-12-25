@@ -1,5 +1,13 @@
 # Changelog
 
+## Unreleased
+
+**Mär Sync says when something at the service cannot be read.** If your
+listening progress, your playlists or your favorites and settings are damaged
+at the service and this device has no copy of what was there, it sends nothing
+of them until another of your devices brings them back. The page Mär Sync now
+says so and names what is affected; before, it only said that sync is in use.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app
