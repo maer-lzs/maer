@@ -254,50 +254,16 @@ struct HeldPlayTests {
             request.httpMethod = "POST"
             return try #require(await #expect(throws: URLError.self) { _ = try await RequestRetryPolicy.fetch(request, repeatable: false) })
         }
-        let door = try ShutDoor()
-        defer { door.stop() }
-        let unreached = try await timesOut(at: door.url)
-        #expect(unreached.code == .timedOut && RequestRetryPolicy.neverLeft(unreached), "\(unreached)")
+        // No interface has this address of the loopback: nothing answers, nothing refuses.
+        let unreached = try await timesOut(at: try #require(URL(string: "http://127.0.0.2:4533/")))
+        #expect(unreached.code == .timedOut, "the precondition: \(unreached)")
+        #expect(RequestRetryPolicy.neverLeft(unreached))
         let silent = try await LoopbackServer.start { _ in .silence }
         defer { silent.stop() }
         let unanswered = try await timesOut(at: silent.url())
         #expect(silent.requests.count == 1, "the precondition: the request arrived")
-        #expect(unanswered.code == .timedOut && !RequestRetryPolicy.neverLeft(unanswered), "\(unanswered)")
+        #expect(unanswered.code == .timedOut, "the precondition: \(unanswered)")
+        #expect(!RequestRetryPolicy.neverLeft(unanswered))
     }
-}
-
-/// A port of the loopback that neither takes a connection nor refuses it:
-/// the queue of a listener nobody serves, filled.
-private final class ShutDoor {
-    private struct Failed: Error { let step: String }
-    private var sockets: [Int32] = []
-    let url: URL
-
-    init() throws {
-        var address = sockaddr_in()
-        address.sin_len = UInt8(MemoryLayout<sockaddr_in>.size)
-        address.sin_family = sa_family_t(AF_INET)
-        address.sin_addr.s_addr = inet_addr("127.0.0.1")
-        var length = socklen_t(MemoryLayout<sockaddr_in>.size)
-        func at<Answer>(_ body: (UnsafeMutablePointer<sockaddr>) -> Answer) -> Answer {
-            withUnsafeMutablePointer(to: &address) { $0.withMemoryRebound(to: sockaddr.self, capacity: 1, body) }
-        }
-        let listener = socket(AF_INET, SOCK_STREAM, 0)
-        var opened = [listener]
-        guard at({ bind(listener, $0, length) }) == 0, listen(listener, 1) == 0, at({ getsockname(listener, $0, &length) }) == 0 else {
-            close(listener)
-            throw Failed(step: "listen")
-        }
-        for _ in 0..<8 {
-            let filler = socket(AF_INET, SOCK_STREAM, 0)
-            _ = fcntl(filler, F_SETFL, O_NONBLOCK)
-            _ = at { connect(filler, $0, length) }
-            opened.append(filler)
-        }
-        sockets = opened
-        url = try #require(URL(string: "http://127.0.0.1:\(UInt16(bigEndian: address.sin_port))/"))
-    }
-
-    func stop() { for socket in sockets { close(socket) } }
 }
 #endif
