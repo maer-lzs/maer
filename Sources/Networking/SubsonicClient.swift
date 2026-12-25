@@ -930,6 +930,16 @@ struct SubsonicClient {
         try await get("getSong", ["id": id]).song
     }
 
+    /// When a song was played last. A song nobody heard has neither date nor
+    /// count at Navidrome (measured at 0.64.2 to 0.66.0). OpenSubsonic lets
+    /// a server leave the date out always, so elsewhere none says nothing.
+    func lastPlay(of id: String) async throws -> LastPlay {
+        let answer = try await get("getSong", ["id": id])
+        guard let song = answer.song else { return .unnamed }
+        guard let played = song.played else { return song.playCount == 0 || answer.type == "navidrome" ? .never : .unnamed }
+        return ServerTimestamp.milliseconds(played).map { .at(ms: $0) } ?? .unnamed
+    }
+
     /// A random set of songs across the library. The pool for whole-library
     /// shuffle. `size` is capped server-side (Subsonic max is 500).
     func randomSongs(size: Int = 100, musicFolderIds: [String] = []) async throws -> [SubsonicSong] {

@@ -1637,11 +1637,9 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// between the clocks still count as the same play.
     func sendHeldPlays() async {
         guard let client else { return }
-        await plays.send(for: Self.heldAccount(of: client), slackMs: 120_000, asksAlways: false, last: { song in
-            let song = try await client.song(id: song)
-            if let ms = song?.played.flatMap({ ServerTimestamp.milliseconds($0) }) { return .at(ms: ms) }
-            return song?.playCount == 0 ? .never : .unnamed
-        }, { song, ms in try await client.scrobble(id: song, heardMs: ms) })
+        await plays.send(for: Self.heldAccount(of: client), slackMs: 120_000, asksAlways: false, last: client.lastPlay) { song, ms in
+            try await client.scrobble(id: song, heardMs: ms)
+        }
     }
 
     /// The place in the song and its length, for the rule of its run.
