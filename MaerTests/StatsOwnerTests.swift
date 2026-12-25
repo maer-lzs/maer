@@ -246,6 +246,32 @@ struct StatsOwnerTests {
         }
     }
 
+    /// The ledger can hold a title under its outward name, taken back while
+    /// its episode was unknown; the pot names it both ways.
+    @Test("the way back counts a title once that the ledger holds under its outward name", arguments: [0, 50])
+    func theLedgerIsReadWithTheNames(before: Int) async throws {
+        let rig = try rig()
+        defer { try? FileManager.default.removeItem(at: rig.folder) }
+        let id = EpisodeNameStandsTests.id, name = EpisodeNameStandsTests.name
+        try await withSyncOn {
+            let shelf = rig.shelf
+            try shelf.setHolding(.init(owner: "account-b"), of: "stats")
+            try shelf.lay(ListeningStatsStore.Ledger(
+                carried: ListeningStatsData(secondsPerDay: ["d0": 1_000], secondsPerItem: [name: 100]),
+                since: ListeningStatsData(secondsPerDay: ["d1": 500], secondsPerItem: [name: before])), of: "statsLedger", owner: "device")
+            let carrier = AccountCarrier(scope: { "account-b" })
+            carrier.byAccount["account-b"] = [device: ListeningStatsData(secondsPerDay: ["d0": 1_000], secondsPerItem: [name: 100, id: 20])]
+            let stats = ListeningStatsStore(carrier: carrier, database: rig.database,
+                                            history: ListeningStatsSyncTests.RecordingHistory(),
+                                            identity: { "account-b" }, shelf: shelf)
+            stats.episodes = KnownEpisodes { [id] }
+            stats.start()
+            #expect(stats.ownerPot.secondsPerItem == [id: 120])
+            #expect(stats.seconds(forItemId: id) == 120)
+            await stats.awaitPendingWrites()
+        }
+    }
+
     @Test("the Navidrome move also takes along the resting totals of the other accounts")
     func theRestingTotalsMoveWithTheIds() async throws {
         let rig = try rig()

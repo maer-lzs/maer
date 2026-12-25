@@ -141,6 +141,24 @@ struct EpisodeNameDocumentsTests {
         #expect(Self.document(cloud)[Self.rate + Self.id] == nil)
     }
 
+    @Test("a choice cleared here long ago does not go over a newer one under the name, though only its stamp names the episode")
+    func anOldClearDoesNotWin() throws {
+        let served: [String: UserChoiceEntry] = [Self.rate + Self.name: .init(value: .double(2), t: Self.late)]
+        let (sync, cloud, defaults) = try Self.choices(served, known: [])
+        sync._seedStampsForWitness([Self.rate + Self.id: Self.early])
+        sync.reconcile()
+        #expect(Self.document(cloud)[Self.rate + Self.name] == served[Self.rate + Self.name], "the newer choice was cleared")
+        #expect(defaults.double(forKey: Self.rate + Self.id) == 2, "the episode of a cleared choice counts as unknown")
+    }
+
+    @Test("the title heard last goes under the name when the document holds it at any choice")
+    func thePointerAsksTheWholeDocument() throws {
+        let served: [String: UserChoiceEntry] = [Self.rate + Self.name: .init(value: .double(2), t: Self.early)]
+        let (sync, cloud, _) = try Self.choices(served, known: [Self.id])
+        sync.noteScalar(key: Self.last, value: Self.id)
+        #expect(Self.document(cloud)[Self.last]?.value == .string(Self.name), "the note laid the id open, a round would not")
+    }
+
     @Test("a choice of an episode nobody knows here stays in the document, no value and no clear")
     func anUnknownEpisodeIsLeftAlone() throws {
         let served: [String: UserChoiceEntry] = [Self.rate + Self.name: .init(value: .double(2), t: Self.late),
