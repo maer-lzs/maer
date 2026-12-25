@@ -98,6 +98,11 @@ nonisolated enum ServerGate {
     static func takeFromAddress() {
         guard let typed = AppStorageKeys.string(AppStorageKeys.subsonicServerURL) else { return }
         let bare = kept(typed)
-        if bare != typed { AppStorageKeys.set(bare, for: AppStorageKeys.subsonicServerURL) }
+        guard bare != typed else { return }
+        // The covers learned of the songs lie under the address as it stood.
+        // They go first: an end in between repeats the step.
+        let user = AppStorageKeys.subsonicUsernameValue
+        SongCoverArtMemo.follow(to: "\(bare)|\(user)") { $0 == "\(typed)|\(user)" }
+        AppStorageKeys.set(bare, for: AppStorageKeys.subsonicServerURL)
     }
 }
