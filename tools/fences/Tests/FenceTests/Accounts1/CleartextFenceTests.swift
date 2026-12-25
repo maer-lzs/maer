@@ -147,7 +147,7 @@ extension SourceFences {
                 }
                 let readers = SwiftFunctions.all(in: file.code)
                     .filter { $0.body.contains("entries()") || $0.body.contains("entries(now:") }.map(\.name)
-                return Set(readers).symmetricDifference(["outgoing", "admit", "stored"]).sorted()
+                return Set(readers).symmetricDifference(["outgoing", "stored"]).sorted()
             }
         }
 

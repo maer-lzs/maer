@@ -35,6 +35,10 @@ nonisolated enum StationAccess {
     }
 }
 
+nonisolated enum ServerGate {
+    static func keep(_ address: String) { outside("ServerGate.keep") }
+}
+
 /// Only the names count here: no key reaches a keychain.
 nonisolated enum KeychainKey {
     static let podcastIndexSecret = "never-read"

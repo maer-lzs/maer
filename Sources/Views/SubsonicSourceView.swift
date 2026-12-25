@@ -459,6 +459,9 @@ struct SubsonicSourceView: View {
             let account = MusicAccountSwitch.generation
             let stored = Self.storeAddress(serverURL: field, username: username, password: password.text, passwordTyped: password.isTyped,
                                            apiKey: apiKey.text, apiKeyTyped: apiKey.isTyped)
+            // The stored address stands without a sign-in typed into it; the
+            // field follows, or it would read as a draft.
+            if !stored.refused, !field.isEmpty { serverURL = AppStorageKeys.subsonicServerURLValue }
             // The libraries on the page went with the account they are of.
             if MusicAccountSwitch.generation != account {
                 libraries = []

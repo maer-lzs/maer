@@ -281,6 +281,7 @@ struct MaerApp: App {
         // keychain and out of the settings.
         PinchflatClient.takeLoginFromAddress()
         GPodderSync.takeLoginFromAddress()
+        ServerGate.takeFromAddress()
         // A process that starts plays nothing: a widget left playing by an
         // end without the system's notice (the system ended the app, a
         // crash, a suspended app swiped away) pauses at its last step.

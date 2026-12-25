@@ -91,6 +91,7 @@ extension SourceFences {
                 "OutwardServerTag.swift": (1, "the salt of the outward ids, decoded from base64"),
                 "PinchflatClient.swift": (2, "the Pinchflat login and route token"),
                 "PodcastFeedAuth.swift": (3, "user and password of a private feed, and the read back after a write"),
+                "ServerGate.swift": (2, "the sign-in of a guard in front of the music server in its Basic header, and under its https address when the server moves up"),
                 "ServiceKeyPin.swift": (1, "the pinned key of the service"),
                 "SharedKeychain.swift": (1, "a shared item for the hash that binds its moment to it; the value goes nowhere"),
                 "StationAccess.swift": (1, "the sign-in of a station entered by hand in the Basic header of its stream"),

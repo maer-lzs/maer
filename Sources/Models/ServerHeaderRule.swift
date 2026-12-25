@@ -30,8 +30,18 @@ nonisolated enum ServerHeaderRule {
         entries.filter { mayReach($0.base.absoluteString) }
     }
 
-    /// The entries with the sign-ins of the guards in front of the servers.
-    static func gated(_ entries: [Entry], gates: [Entry]) -> [Entry] { entries }
+    /// The entries with the sign-ins of the guards in front of the servers
+    /// (`ServerGate`). A request finds one entry, so each holds both: what
+    /// was entered for the server it lies under, and the guard it stands
+    /// behind.
+    static func gated(_ entries: [Entry], gates: [Entry]) -> [Entry] {
+        guard !gates.isEmpty else { return entries }
+        let held = entries.map { Entry(base: $0.base, headers: $0.headers + (entry(for: $0.base, in: gates)?.headers ?? [])) }
+        let own = Set(entries.compactMap { key($0.base) })
+        return held + gates.filter { key($0.base).map { !own.contains($0) } ?? false }.map {
+            Entry(base: $0.base, headers: (entry(for: $0.base, in: entries)?.headers ?? []) + $0.headers)
+        }
+    }
 
     /// Headers the app sets itself. One entered under such a name would be
     /// sent twice or replace the app's own, so it is refused.
@@ -134,11 +144,14 @@ nonisolated enum ServerHeaderRule {
         entry(for: url, in: [Entry(base: base, headers: [])]) != nil
     }
 
-    /// The request with the headers of its server set, each once.
+    /// The request with the headers of its server set, each once. An
+    /// `Authorization` the app set itself stays.
     static func applied(_ request: URLRequest, entries: [Entry]) -> URLRequest {
         guard let url = request.url, let entry = entry(for: url, in: entries) else { return request }
         var out = request
-        for header in entry.headers { out.setValue(header.value, forHTTPHeaderField: header.name) }
+        for header in entry.headers where header.name != "Authorization" || out.value(forHTTPHeaderField: header.name) == nil {
+            out.setValue(header.value, forHTTPHeaderField: header.name)
+        }
         return out
     }
 

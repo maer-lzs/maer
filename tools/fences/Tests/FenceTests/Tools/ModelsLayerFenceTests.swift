@@ -28,7 +28,7 @@ extension SourceFences {
         // STOCK WITHOUT SINGLE REASONS: one sentence covers every entry, each is the count of
         // the grips that stood when the fence was built, none chosen on its own.
         static let upwardStock: [String: Int] = [
-            "AppStorageKeys.swift": 22,
+            "AppStorageKeys.swift": 23,
             "CatalogStockSurfaces.swift": 3,
             "ContinueHidden.swift": 2,
             "ContinueSources.swift": 1,

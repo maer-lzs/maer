@@ -265,9 +265,11 @@ nonisolated enum AppStorageKeys {
     static let subsonicUsername = "subsonicUsername"
     static let subsonicEnabled = "subsonicEnabled"
 
+    /// The address of the music server as it is kept: a sign-in typed into
+    /// it goes to the keychain, and one of the address before goes with it.
     static var subsonicServerURLValue: String {
         get { store.string(forKey: subsonicServerURL) ?? "" }
-        set { store.set(newValue, forKey: subsonicServerURL) }
+        set { ServerGate.keep(newValue) }
     }
     static var subsonicUsernameValue: String {
         get { store.string(forKey: subsonicUsername) ?? "" }
@@ -1008,6 +1010,9 @@ nonisolated enum AppStorageKeys {
     /// without the headers (`ServerHeaders`): while the keychain cannot be
     /// read, a request to one of them is held instead of sent without them.
     static let serverHeaderBases = "serverHeaderBases"
+    /// The servers behind a guard whose sign-in was typed into the address
+    /// (`ServerGate`), without it.
+    static let serverGateBases = "serverGateBases"
     /// Per server with headers, the moment of their last change and the
     /// Mär Sync account it was made or arrived under, never a value
     /// (`ServerHeaderTravel.Noted`): what the headers travel by.

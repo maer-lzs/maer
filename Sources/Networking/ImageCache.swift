@@ -185,7 +185,10 @@ final class ImageCache {
     /// An address without the parts that stay out of its name: the form a
     /// cover address may be kept in on the disk. It names the same file as
     /// the address it came from, and it carries no sign-in.
-    nonisolated static func addressWithoutSignIn(_ url: URL) -> URL {
+    nonisolated static func addressWithoutSignIn(_ address: URL) -> URL {
+        // One the music server's address held before its host goes too (`ServerGate`).
+        let url = address.user == nil || !SubsonicClient.buildsImage(path: address.path) ? address
+            : URL(string: KnownServers.withoutSignIn(address.absoluteString)) ?? address
         guard var components = URLComponents(url: url, resolvingAgainstBaseURL: false),
               let items = components.queryItems else { return url }
         let clientImage = isClientImage(url)

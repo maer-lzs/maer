@@ -179,9 +179,16 @@ nonisolated enum ServerHeaders {
     /// The entries the ways out lay on a request: the table without the
     /// servers at a public plain http address the person did not agree to
     /// (`ServerHeaderRule.consented`), and with the rows of the sign-in this
-    /// task belongs to. The form reads the whole table.
+    /// task belongs to, and with the sign-ins of the guards (`ServerGate`).
+    /// The form reads the whole table, and no guard.
     static func outgoing(now: Date = Date()) -> [ServerHeaderRule.Entry]? {
-        entries(now: now).map { ServerHeaderRule.consented(attempt?.laid(over: $0) ?? $0) { CleartextConsent.mayReach($0) } }
+        guard let entries = entries(now: now), let gates = ServerGate.entries() else { return nil }
+        return ServerHeaderRule.consented(ServerHeaderRule.gated(attempt?.laid(over: entries) ?? entries, gates: gates)) { CleartextConsent.mayReach($0) }
+    }
+
+    /// The servers that have headers or a guard, known without the keychain.
+    private static var knownServers: [ServerHeaderRule.Entry] {
+        (keys.bases() + ServerGate.bases).compactMap(URL.init(string:)).map { ServerHeaderRule.Entry(base: $0, headers: []) }
     }
 
     /// Reads the table, after lifting items kept under another spelling of
@@ -272,9 +279,8 @@ nonisolated enum ServerHeaders {
     /// the keychain cannot be read; such a request would reach the guard in
     /// front of the server without them.
     static func admit(_ request: URLRequest) throws {
-        guard entries() == nil, let url = request.url else { return }
-        let known = keys.bases().compactMap(URL.init(string:)).map { ServerHeaderRule.Entry(base: $0, headers: []) }
-        guard ServerHeaderRule.entry(for: url, in: known) != nil else { return }
+        guard outgoing() == nil, let url = request.url else { return }
+        guard ServerHeaderRule.entry(for: url, in: knownServers) != nil else { return }
         let host = url.host ?? "-"
         Logger.library.notice("SERVERHEADERS held host=\(host, privacy: .public): the headers cannot be read now")
         throw Unreadable(host: host)
@@ -294,7 +300,7 @@ nonisolated enum ServerHeaders {
     /// Whether any server has headers, or may have while the keychain
     /// cannot be read; without one no stream is asked ahead.
     static func anyServer() -> Bool {
-        guard let entries = outgoing() else { return !keys.bases().isEmpty }
+        guard let entries = outgoing() else { return !knownServers.isEmpty }
         return !entries.isEmpty
     }
 
@@ -303,8 +309,7 @@ nonisolated enum ServerHeaders {
     static func needsPlan(_ url: URL) -> Bool {
         guard !url.isFileURL else { return false }
         if let entries = outgoing() { return ServerHeaderRule.entry(for: url, in: entries) != nil }
-        let known = keys.bases().compactMap(URL.init(string:)).map { ServerHeaderRule.Entry(base: $0, headers: []) }
-        return ServerHeaderRule.entry(for: url, in: known) != nil
+        return ServerHeaderRule.entry(for: url, in: knownServers) != nil
     }
 
     /// How a track's stream is built.

@@ -205,6 +205,12 @@ Mär tells you when the station asks for a sign-in, and you enter it in the
 settings under Radio. Please update all your devices: one with an older
 version loses the password of the station as soon as this one has moved it.
 
+**A password in your server's address no longer stands there.** If your
+Navidrome or Subsonic server is behind a password you typed into its address,
+Mär now keeps it in the keychain of this device and sends it as before. The
+address on the page, the covers it keeps and everything that travels go
+without it. A new address forgets it.
+
 **A paid podcast stays encrypted.** Some servers send a feed on from https to
 http, where anyone on the way can read along. If the feed carries your sign-in
 or a key in its address, Mär no longer follows there. The show says so, and

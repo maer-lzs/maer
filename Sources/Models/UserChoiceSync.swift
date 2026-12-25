@@ -301,6 +301,7 @@ nonisolated enum UserChoiceCatalog {
         "cloudQuotaViolationAt": .machine,
         "pendingDownloadDestinations": .machine,
         "serverHeaderBases": .machine,
+        "serverGateBases": .machine,
         "serverHeaderMoments": .machine,
         "iCloudAwayFeeds": .machine,
         "iCloudAwayHeaders": .machine,
