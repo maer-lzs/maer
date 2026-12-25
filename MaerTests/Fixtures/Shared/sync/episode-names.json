@@ -1,0 +1,2352 @@
+{
+ "regel": "Der Name, unter dem eine Folge das Geraet im Abgleich verlaesst. Stufe L liest Aussennamen, Stufe S schreibt sie. Gleich heisst ueberall: Byte fuer Byte in UTF-8, in Swift also utf8 vergleichen, nicht String. Alle Adressen und Zugaenge sind erfunden.",
+ "pin": "0d1fa219",
+ "herkunft": "aus einem Modell gerechnet, nicht aus der App; der Stand unter pin ist der, an dem die Regel gelesen wurde",
+ "form": 1,
+ "asks": {
+  "addressWithAccess": "input: der hintere Teil einer Kennung; expect: ob er eine Adresse mit Zugang ist",
+  "outward": "input: id, dazu held, die Aussennamen, die im Dokument schon stehen (fehlt: keine); expect: der Name, unter dem die Folge hinausgeht. s: und die ersten 32 Hexzeichen von SHA-256 ueber die UTF-8-Bytes des hinteren Teils",
+  "inward": "input: name aus dem Dokument, known: die eigenen Kennungen; expect: die eigene Kennung, oder null, wenn der Aussenname hier zu keiner gehoert",
+  "stands": "input: stage L oder S, local und served als Kennung zu [Stelle, Zeit in ms], known: Kennungen bekannter Folgen; replacedThisStart: offene Namen wurden seit dem Start schon einmal ersetzt; judgesAccess false: dieses Geraet haelt keine der Kennungen fuer eine Adresse mit Zugang; expect: local und document nach der Runde, writes: ob geschrieben wird",
+  "shrink": "input: fresh, das eben gelesene Dokument, outgoing, was hinausginge; expect: sends, ob geschrieben wird, declares, ob X-Maer-Declared-Shrink: 1 dabeisteht. Bei sends false eine Logzeile ohne Kennung",
+  "rename": "das ersetzende Schreiben allein (Stufe S): input: entries, das eben gelesene Dokument als Liste von [Name, Wert], weil zwei Namen fuer Swift derselbe Text sein koennen; expect: dieselben Werte unter den Aussennamen, Reihenfolge ohne Bedeutung",
+  "sequence": "input: steps, Fragen dieser Datei nacheinander; expect: die Antworten in derselben Folge",
+  "claimRead": "input: claim aus dem Dokument, known; expect: derselbe Anspruch, item als eigene Kennung, null: hier nicht bekannt",
+  "claimWrite": "input: stage, claim des eigenen Geraets; expect: was hinausgeht",
+  "statsRead": "input: own und foreign als Folge zu Sekunden, known; expect: die Summe je Folge. Ein unbekannter Aussenname bleibt eine eigene Zeile",
+  "statsAnotherDevice": "input: observed, der eigene Topf vom Dienst, previous, der zuletzt gesehene, own, der Topf hier, known; expect: ob ein fremdes Geraet unter der eigenen Geraetekennung schreibt",
+  "statsTakeBack": "input: pot, der eigene Topf vom Dienst, own, was das Geraet noch hat, known; expect: der Bestand danach, je Folge die groessere Zahl",
+  "statsWrite": "input: stage, items; expect: der Topf, wie er hinausgeht",
+  "listRead": "input: items, removed, added einer Playlist aus dem Dokument, known; expect: dieselbe Liste mit eigenen Kennungen, jede Folge einmal an ihrer ersten Stelle",
+  "choiceRead": "input: entries der Wahlen aus dem Dokument, known; expect: was der Abgleich davon sieht. Eine Wahl unter einem unbekannten Aussennamen sieht er nicht, sie bleibt im Dokument",
+  "doorChoices": "Stufe S, Wahlen: input: outgoing, das Dokument, wie es das Geraet senden will, replacedThisStart; expect: was hinausgeht. Die Tuer uebersetzt alle Namen, eigene und gelesene, bei jedem Schreiben",
+  "doorList": "dasselbe fuer eine Playlist: items, removed, added",
+  "doorStarts": "input: read, die Namen im gelesenen Dokument, replacedThisStart; expect: ob die Tuer von sich aus ein Schreiben beginnt",
+  "doorCount": "input: before und after, die Namen vor und nach dem Uebersetzen; expect: translated, wenn gleich viele verschiedene Folgen darin stehen, sonst unchanged: das Dokument geht ungeaendert hinaus und eine Logzeile sagt es",
+  "siriNames": "input: id, wie ein Kurzbefehl sie haelt, guid: die Kennung der Folge; expect: ob sie dieselbe Folge meint"
+ },
+ "cases": [
+  {
+   "slug": "access-token",
+   "ask": "addressWithAccess",
+   "input": "https://audio.probe.example/folge1.mp3?token=erfunden123",
+   "expect": true
+  },
+  {
+   "slug": "access-path",
+   "ask": "addressWithAccess",
+   "input": "https://audio.probe.example/private/erfunden456/folge3.mp3",
+   "expect": true
+  },
+  {
+   "slug": "access-user",
+   "ask": "addressWithAccess",
+   "input": "https://name:wort@audio.probe.example/folge4.mp3",
+   "expect": true
+  },
+  {
+   "slug": "access-user-no-scheme",
+   "ask": "addressWithAccess",
+   "input": "name:wort@audio.probe.example/folge4.mp3",
+   "expect": true
+  },
+  {
+   "slug": "access-at-in-query",
+   "ask": "addressWithAccess",
+   "input": "audio.probe.example/folge1.mp3?token=a@b",
+   "expect": true
+  },
+  {
+   "slug": "access-plain-address",
+   "ask": "addressWithAccess",
+   "input": "https://audio.probe.example/offen.mp3",
+   "expect": false
+  },
+  {
+   "slug": "access-uuid",
+   "ask": "addressWithAccess",
+   "input": "urn:uuid:1b2c",
+   "expect": false
+  },
+  {
+   "slug": "access-mail-form",
+   "ask": "addressWithAccess",
+   "input": "folge12@podcast.example",
+   "expect": false
+  },
+  {
+   "slug": "access-mail-form-colon",
+   "ask": "addressWithAccess",
+   "input": "probe:folge@12",
+   "expect": false
+  },
+  {
+   "slug": "access-text",
+   "ask": "addressWithAccess",
+   "input": "Gast @ Ort",
+   "expect": false
+  },
+  {
+   "slug": "access-own-mark",
+   "ask": "addressWithAccess",
+   "input": "s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+   "expect": false
+  },
+  {
+   "slug": "outward-eins",
+   "ask": "outward",
+   "input": {
+    "id": "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+   },
+   "expect": "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f"
+  },
+  {
+   "slug": "outward-pfad",
+   "ask": "outward",
+   "input": {
+    "id": "rss:894b98198033842e:https://audio.probe.example/private/erfunden456/folge3.mp3"
+   },
+   "expect": "rss:894b98198033842e:s:732e7707f20f44859b2427ccd0376f60"
+  },
+  {
+   "slug": "outward-anmeldung",
+   "ask": "outward",
+   "input": {
+    "id": "rss:894b98198033842e:https://name:wort@audio.probe.example/folge4.mp3"
+   },
+   "expect": "rss:894b98198033842e:s:2f52bcc48e6029b19a6463df2179ca46"
+  },
+  {
+   "slug": "outward-umlaut",
+   "ask": "outward",
+   "input": {
+    "id": "rss:894b98198033842e:https://audio.probe.example/h\u00f6hle.mp3?token=erfunden123"
+   },
+   "expect": "rss:894b98198033842e:s:013acd05cb8cf87ebd13b2351db04dd4"
+  },
+  {
+   "slug": "outward-key1",
+   "ask": "outward",
+   "input": {
+    "id": "rss:894b98198033842e:https://audio.probe.example/?key=folge1"
+   },
+   "expect": "rss:894b98198033842e:s:381f6c8fe0b6ad71532555d4c3f1f1bb"
+  },
+  {
+   "slug": "outward-offen",
+   "ask": "outward",
+   "input": {
+    "id": "rss:894b98198033842e:https://audio.probe.example/offen.mp3"
+   },
+   "expect": "rss:894b98198033842e:https://audio.probe.example/offen.mp3"
+  },
+  {
+   "slug": "outward-mail-form",
+   "ask": "outward",
+   "input": {
+    "id": "rss:894b98198033842e:folge12@podcast.example"
+   },
+   "expect": "rss:894b98198033842e:folge12@podcast.example"
+  },
+  {
+   "slug": "outward-twice",
+   "ask": "outward",
+   "input": {
+    "id": "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f"
+   },
+   "expect": "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f"
+  },
+  {
+   "slug": "outward-siri-form",
+   "ask": "outward",
+   "input": {
+    "id": "rss:894b98198033842e:h:f62b8f261dfeaef1"
+   },
+   "expect": "rss:894b98198033842e:h:f62b8f261dfeaef1"
+  },
+  {
+   "slug": "outward-other-source",
+   "ask": "outward",
+   "input": {
+    "id": "abspod:a:b?token=1"
+   },
+   "expect": "abspod:a:b?token=1"
+  },
+  {
+   "slug": "outward-sticky",
+   "ask": "outward",
+   "input": {
+    "id": "rss:894b98198033842e:https://audio.probe.example/offen.mp3",
+    "held": [
+     "rss:894b98198033842e:s:29bdb53ef8c8e96c570868c3b15c852c"
+    ]
+   },
+   "expect": "rss:894b98198033842e:s:29bdb53ef8c8e96c570868c3b15c852c"
+  },
+  {
+   "slug": "outward-sticky-other-show",
+   "ask": "outward",
+   "input": {
+    "id": "rss:894b98198033842e:https://audio.probe.example/offen.mp3",
+    "held": [
+     "rss:2df29e1f29180479:s:29bdb53ef8c8e96c570868c3b15c852c"
+    ]
+   },
+   "expect": "rss:894b98198033842e:https://audio.probe.example/offen.mp3"
+  },
+  {
+   "slug": "inward-known",
+   "ask": "inward",
+   "input": {
+    "name": "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123",
+     "rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123"
+    ]
+   },
+   "expect": "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+  },
+  {
+   "slug": "inward-unknown",
+   "ask": "inward",
+   "input": {
+    "name": "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123"
+    ]
+   },
+   "expect": null
+  },
+  {
+   "slug": "inward-other-show",
+   "ask": "inward",
+   "input": {
+    "name": "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+    "known": [
+     "rss:2df29e1f29180479:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": null
+  },
+  {
+   "slug": "inward-not-judged-here",
+   "ask": "inward",
+   "input": {
+    "name": "rss:894b98198033842e:s:29bdb53ef8c8e96c570868c3b15c852c",
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/offen.mp3"
+    ]
+   },
+   "expect": "rss:894b98198033842e:https://audio.probe.example/offen.mp3"
+  },
+  {
+   "slug": "inward-pair",
+   "ask": "inward",
+   "input": {
+    "name": "rss:894b98198033842e:s:381f6c8fe0b6ad71532555d4c3f1f1bb",
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/?key=folge2",
+     "rss:894b98198033842e:https://audio.probe.example/?key=folge1"
+    ]
+   },
+   "expect": "rss:894b98198033842e:https://audio.probe.example/?key=folge1"
+  },
+  {
+   "slug": "inward-new-token",
+   "ask": "inward",
+   "input": {
+    "name": "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden789"
+    ]
+   },
+   "expect": null
+  },
+  {
+   "slug": "inward-open-name",
+   "ask": "inward",
+   "input": {
+    "name": "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123",
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+  },
+  {
+   "slug": "inward-guid-like-a-mark",
+   "ask": "inward",
+   "input": {
+    "name": "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+    "known": [
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f"
+    ]
+   },
+   "expect": "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f"
+  },
+  {
+   "slug": "stands-read-l",
+   "ask": "stands",
+   "input": {
+    "stage": "L",
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      100,
+      1790000000000
+     ]
+    },
+    "served": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": false
+   }
+  },
+  {
+   "slug": "stands-unknown-l",
+   "ask": "stands",
+   "input": {
+    "stage": "L",
+    "local": {},
+    "served": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": []
+   },
+   "expect": {
+    "local": {},
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": false
+   }
+  },
+  {
+   "slug": "stands-known-later-l",
+   "ask": "stands",
+   "input": {
+    "stage": "L",
+    "local": {},
+    "served": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": false
+   }
+  },
+  {
+   "slug": "stands-orphan-l",
+   "ask": "stands",
+   "input": {
+    "stage": "L",
+    "local": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      100,
+      1790000000000
+     ]
+    },
+    "served": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": false
+   }
+  },
+  {
+   "slug": "stands-unplayed-l",
+   "ask": "stands",
+   "input": {
+    "stage": "L",
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      0,
+      1790000002000
+     ]
+    },
+    "served": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      0,
+      1790000002000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      0,
+      1790000002000
+     ]
+    },
+    "writes": true
+   }
+  },
+  {
+   "slug": "stands-read-s",
+   "ask": "stands",
+   "input": {
+    "stage": "S",
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      100,
+      1790000000000
+     ]
+    },
+    "served": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": false
+   }
+  },
+  {
+   "slug": "stands-unknown-s",
+   "ask": "stands",
+   "input": {
+    "stage": "S",
+    "local": {},
+    "served": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": []
+   },
+   "expect": {
+    "local": {},
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": false
+   }
+  },
+  {
+   "slug": "stands-known-later-s",
+   "ask": "stands",
+   "input": {
+    "stage": "S",
+    "local": {},
+    "served": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": false
+   }
+  },
+  {
+   "slug": "stands-orphan-s",
+   "ask": "stands",
+   "input": {
+    "stage": "S",
+    "local": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      100,
+      1790000000000
+     ]
+    },
+    "served": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": false
+   }
+  },
+  {
+   "slug": "stands-unplayed-s",
+   "ask": "stands",
+   "input": {
+    "stage": "S",
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      0,
+      1790000002000
+     ]
+    },
+    "served": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      0,
+      1790000002000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      0,
+      1790000002000
+     ]
+    },
+    "writes": true
+   }
+  },
+  {
+   "slug": "stands-write-l",
+   "ask": "stands",
+   "input": {
+    "stage": "L",
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "served": {},
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": true
+   }
+  },
+  {
+   "slug": "stands-write-s",
+   "ask": "stands",
+   "input": {
+    "stage": "S",
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "served": {},
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": true
+   }
+  },
+  {
+   "slug": "stands-both-names-s",
+   "ask": "stands",
+   "input": {
+    "stage": "S",
+    "local": {},
+    "served": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      100,
+      1790000000000
+     ],
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": true
+   }
+  },
+  {
+   "slug": "stands-both-names-l",
+   "ask": "stands",
+   "input": {
+    "stage": "L",
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      950,
+      1790000002000
+     ]
+    },
+    "served": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      100,
+      1790000000000
+     ],
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      950,
+      1790000002000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      100,
+      1790000000000
+     ],
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      950,
+      1790000002000
+     ]
+    },
+    "writes": true
+   }
+  },
+  {
+   "slug": "stands-old-app-younger",
+   "ask": "stands",
+   "input": {
+    "stage": "S",
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "served": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      950,
+      1790000002000
+     ],
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      950,
+      1790000002000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      950,
+      1790000002000
+     ]
+    },
+    "writes": true
+   }
+  },
+  {
+   "slug": "stands-replace-unknown",
+   "ask": "stands",
+   "input": {
+    "stage": "S",
+    "local": {},
+    "served": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": []
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": true
+   }
+  },
+  {
+   "slug": "stands-returned-this-start",
+   "ask": "stands",
+   "input": {
+    "stage": "S",
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "served": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ],
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ],
+    "replacedThisStart": true
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ],
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": false
+   }
+  },
+  {
+   "slug": "stands-sticky",
+   "ask": "stands",
+   "input": {
+    "stage": "S",
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/offen.mp3": [
+      900,
+      1790000001000
+     ]
+    },
+    "served": {
+     "rss:894b98198033842e:s:29bdb53ef8c8e96c570868c3b15c852c": [
+      100,
+      1790000000000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/offen.mp3"
+    ],
+    "judgesAccess": false
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/offen.mp3": [
+      900,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:29bdb53ef8c8e96c570868c3b15c852c": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": true
+   }
+  },
+  {
+   "slug": "stands-sticky-settled",
+   "ask": "stands",
+   "input": {
+    "stage": "S",
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/offen.mp3": [
+      900,
+      1790000001000
+     ]
+    },
+    "served": {
+     "rss:894b98198033842e:s:29bdb53ef8c8e96c570868c3b15c852c": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/offen.mp3"
+    ],
+    "judgesAccess": false
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/offen.mp3": [
+      900,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:29bdb53ef8c8e96c570868c3b15c852c": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": false
+   }
+  },
+  {
+   "slug": "stands-shrink",
+   "ask": "shrink",
+   "input": {
+    "fresh": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ],
+     "rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123": [
+      5,
+      1790000000000
+     ]
+    },
+    "outgoing": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ],
+     "rss:894b98198033842e:s:c092424c795107f10ce9bd198f2ca68c": [
+      5,
+      1790000000000
+     ]
+    }
+   },
+   "expect": {
+    "sends": true,
+    "declares": true
+   }
+  },
+  {
+   "slug": "stands-shrink-lost",
+   "ask": "shrink",
+   "input": {
+    "fresh": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ],
+     "rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123": [
+      5,
+      1790000000000
+     ]
+    },
+    "outgoing": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    }
+   },
+   "expect": {
+    "sends": false,
+    "declares": false
+   }
+  },
+  {
+   "slug": "stands-shrink-older",
+   "ask": "shrink",
+   "input": {
+    "fresh": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000002000
+     ]
+    },
+    "outgoing": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      950,
+      1790000001000
+     ]
+    }
+   },
+   "expect": {
+    "sends": false,
+    "declares": false
+   }
+  },
+  {
+   "slug": "stands-shrink-unplayed",
+   "ask": "shrink",
+   "input": {
+    "fresh": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "outgoing": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      0,
+      1790000002000
+     ]
+    }
+   },
+   "expect": {
+    "sends": true,
+    "declares": true
+   }
+  },
+  {
+   "slug": "stands-shrink-not-needed",
+   "ask": "shrink",
+   "input": {
+    "fresh": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "outgoing": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      950,
+      1790000002000
+     ]
+    }
+   },
+   "expect": {
+    "sends": true,
+    "declares": false
+   }
+  },
+  {
+   "slug": "stands-shrink-moved",
+   "ask": "shrink",
+   "input": {
+    "fresh": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ],
+     "rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123": [
+      5,
+      1790000000000
+     ],
+     "rss:894b98198033842e:urn:neu": [
+      7,
+      1790000002000
+     ]
+    },
+    "outgoing": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ],
+     "rss:894b98198033842e:s:c092424c795107f10ce9bd198f2ca68c": [
+      5,
+      1790000000000
+     ]
+    }
+   },
+   "expect": {
+    "sends": false,
+    "declares": false
+   }
+  },
+  {
+   "slug": "stands-shrink-same-time",
+   "ask": "shrink",
+   "input": {
+    "fresh": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      100,
+      1790000001000
+     ],
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "outgoing": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    }
+   },
+   "expect": {
+    "sends": true,
+    "declares": true
+   }
+  },
+  {
+   "slug": "stands-shrink-same-time-wrong",
+   "ask": "shrink",
+   "input": {
+    "fresh": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      100,
+      1790000001000
+     ],
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "outgoing": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      100,
+      1790000001000
+     ]
+    }
+   },
+   "expect": {
+    "sends": false,
+    "declares": false
+   }
+  },
+  {
+   "slug": "stands-same-time-l",
+   "ask": "stands",
+   "input": {
+    "stage": "L",
+    "local": {},
+    "served": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      100,
+      1790000001000
+     ],
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      100,
+      1790000001000
+     ],
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": false
+   }
+  },
+  {
+   "slug": "stands-same-time-further-l",
+   "ask": "stands",
+   "input": {
+    "stage": "L",
+    "local": {},
+    "served": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ],
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      100,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      100,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ],
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      100,
+      1790000001000
+     ]
+    },
+    "writes": false
+   }
+  },
+  {
+   "slug": "stands-same-time-local-l",
+   "ask": "stands",
+   "input": {
+    "stage": "L",
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      100,
+      1790000001000
+     ]
+    },
+    "served": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      100,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": false
+   }
+  },
+  {
+   "slug": "stands-same-time-s",
+   "ask": "stands",
+   "input": {
+    "stage": "S",
+    "local": {},
+    "served": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      100,
+      1790000001000
+     ],
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": true
+   }
+  },
+  {
+   "slug": "stands-same-time-further-s",
+   "ask": "stands",
+   "input": {
+    "stage": "S",
+    "local": {},
+    "served": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000
+     ],
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      100,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      100,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      100,
+      1790000001000
+     ]
+    },
+    "writes": true
+   }
+  },
+  {
+   "slug": "stands-same-time-local-s",
+   "ask": "stands",
+   "input": {
+    "stage": "S",
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      100,
+      1790000001000
+     ]
+    },
+    "served": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      100,
+      1790000001000
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "writes": false
+   }
+  },
+  {
+   "slug": "stands-length-kept",
+   "ask": "stands",
+   "input": {
+    "stage": "S",
+    "local": {},
+    "served": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      100,
+      1790000000000,
+      3600
+     ],
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000
+     ]
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "local": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+      900,
+      1790000001000,
+      3600
+     ]
+    },
+    "document": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+      900,
+      1790000001000,
+      3600
+     ]
+    },
+    "writes": true
+   }
+  },
+  {
+   "slug": "rename-two-names",
+   "ask": "rename",
+   "input": {
+    "entries": [
+     [
+      "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123",
+      [
+       100,
+       1790000000000
+      ]
+     ],
+     [
+      "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+      [
+       900,
+       1790000001000
+      ]
+     ],
+     [
+      "rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123",
+      [
+       5,
+       1790000000000
+      ]
+     ],
+     [
+      "abspod:a:b",
+      [
+       7,
+       1790000000000
+      ]
+     ]
+    ]
+   },
+   "expect": {
+    "entries": [
+     [
+      "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+      [
+       900,
+       1790000001000
+      ]
+     ],
+     [
+      "rss:894b98198033842e:s:c092424c795107f10ce9bd198f2ca68c",
+      [
+       5,
+       1790000000000
+      ]
+     ],
+     [
+      "abspod:a:b",
+      [
+       7,
+       1790000000000
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "slug": "rename-entry-of-another-shape",
+   "ask": "rename",
+   "input": {
+    "entries": [
+     [
+      "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123",
+      "kein Stand"
+     ],
+     [
+      "rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123",
+      [
+       5
+      ]
+     ]
+    ]
+   },
+   "expect": {
+    "entries": [
+     [
+      "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+      "kein Stand"
+     ],
+     [
+      "rss:894b98198033842e:s:c092424c795107f10ce9bd198f2ca68c",
+      [
+       5
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "slug": "rename-composed-and-decomposed",
+   "ask": "rename",
+   "input": {
+    "entries": [
+     [
+      "rss:894b98198033842e:https://audio.probe.example/h\u00f6hle.mp3?token=erfunden123",
+      [
+       900,
+       1790000001000
+      ]
+     ],
+     [
+      "rss:894b98198033842e:https://audio.probe.example/ho\u0308hle.mp3?token=erfunden123",
+      [
+       100,
+       1790000000000
+      ]
+     ]
+    ]
+   },
+   "expect": {
+    "entries": [
+     [
+      "rss:894b98198033842e:s:013acd05cb8cf87ebd13b2351db04dd4",
+      [
+       900,
+       1790000001000
+      ]
+     ],
+     [
+      "rss:894b98198033842e:s:8f02ab771eaba8f400bdd22d17fa2121",
+      [
+       100,
+       1790000000000
+      ]
+     ]
+    ]
+   }
+  },
+  {
+   "slug": "outward-decomposed",
+   "ask": "outward",
+   "input": {
+    "id": "rss:894b98198033842e:https://audio.probe.example/ho\u0308hle.mp3?token=erfunden123"
+   },
+   "expect": "rss:894b98198033842e:s:8f02ab771eaba8f400bdd22d17fa2121"
+  },
+  {
+   "slug": "inward-decomposed-is-another",
+   "ask": "inward",
+   "input": {
+    "name": "rss:894b98198033842e:s:8f02ab771eaba8f400bdd22d17fa2121",
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/h\u00f6hle.mp3?token=erfunden123"
+    ]
+   },
+   "expect": null
+  },
+  {
+   "slug": "inward-both-forms-held",
+   "ask": "inward",
+   "input": {
+    "name": "rss:894b98198033842e:s:8f02ab771eaba8f400bdd22d17fa2121",
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/h\u00f6hle.mp3?token=erfunden123",
+     "rss:894b98198033842e:https://audio.probe.example/ho\u0308hle.mp3?token=erfunden123"
+    ]
+   },
+   "expect": "rss:894b98198033842e:https://audio.probe.example/ho\u0308hle.mp3?token=erfunden123"
+  },
+  {
+   "slug": "stands-after-no",
+   "ask": "sequence",
+   "input": {
+    "steps": [
+     {
+      "ask": "shrink",
+      "input": {
+       "fresh": {
+        "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+         900,
+         1790000001000
+        ],
+        "rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123": [
+         5,
+         1790000000000
+        ]
+       },
+       "outgoing": {
+        "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+         900,
+         1790000001000
+        ]
+       }
+      }
+     },
+     {
+      "ask": "stands",
+      "input": {
+       "stage": "S",
+       "local": {
+        "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+         900,
+         1790000001000
+        ]
+       },
+       "served": {
+        "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+         900,
+         1790000001000
+        ],
+        "rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123": [
+         5,
+         1790000000000
+        ]
+       },
+       "known": [
+        "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+       ]
+      }
+     }
+    ]
+   },
+   "expect": [
+    {
+     "sends": false,
+     "declares": false
+    },
+    {
+     "local": {
+      "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": [
+       900,
+       1790000001000
+      ],
+      "rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123": [
+       5,
+       1790000000000
+      ]
+     },
+     "document": {
+      "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": [
+       900,
+       1790000001000
+      ],
+      "rss:894b98198033842e:s:c092424c795107f10ce9bd198f2ca68c": [
+       5,
+       1790000000000
+      ]
+     },
+     "writes": true
+    }
+   ]
+  },
+  {
+   "slug": "claim-read",
+   "ask": "claimRead",
+   "input": {
+    "claim": {
+     "device": "dev-b",
+     "item": "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+     "t": 1790000001000,
+     "pos": 900
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "device": "dev-b",
+    "item": "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123",
+    "t": 1790000001000,
+    "pos": 900
+   }
+  },
+  {
+   "slug": "claim-read-unknown",
+   "ask": "claimRead",
+   "input": {
+    "claim": {
+     "device": "dev-b",
+     "item": "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+     "t": 1790000001000,
+     "pos": 900
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "device": "dev-b",
+    "item": null,
+    "t": 1790000001000,
+    "pos": 900
+   }
+  },
+  {
+   "slug": "claim-read-open",
+   "ask": "claimRead",
+   "input": {
+    "claim": {
+     "device": "dev-b",
+     "item": "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123",
+     "t": 1790000001000,
+     "pos": 900
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "device": "dev-b",
+    "item": "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123",
+    "t": 1790000001000,
+    "pos": 900
+   }
+  },
+  {
+   "slug": "claim-write-l",
+   "ask": "claimWrite",
+   "input": {
+    "stage": "L",
+    "claim": {
+     "device": "dev-a",
+     "item": "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123",
+     "t": 1790000001000,
+     "pos": 900
+    }
+   },
+   "expect": {
+    "device": "dev-a",
+    "item": "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123",
+    "t": 1790000001000,
+    "pos": 900
+   }
+  },
+  {
+   "slug": "claim-write-s",
+   "ask": "claimWrite",
+   "input": {
+    "stage": "S",
+    "claim": {
+     "device": "dev-a",
+     "item": "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123",
+     "t": 1790000001000,
+     "pos": 900
+    }
+   },
+   "expect": {
+    "device": "dev-a",
+    "item": "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+    "t": 1790000001000,
+    "pos": 900
+   }
+  },
+  {
+   "slug": "stats-read",
+   "ask": "statsRead",
+   "input": {
+    "own": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": 60
+    },
+    "foreign": [
+     {
+      "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": 30
+     }
+    ],
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": 90
+   }
+  },
+  {
+   "slug": "stats-read-old-and-new-device",
+   "ask": "statsRead",
+   "input": {
+    "own": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": 60
+    },
+    "foreign": [
+     {
+      "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": 30
+     },
+     {
+      "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": 10
+     }
+    ],
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": 100
+   }
+  },
+  {
+   "slug": "stats-read-unknown",
+   "ask": "statsRead",
+   "input": {
+    "own": {
+     "rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123": 5
+    },
+    "foreign": [
+     {
+      "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": 30
+     }
+    ],
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123": 5,
+    "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": 30
+   }
+  },
+  {
+   "slug": "stats-own-pot-renamed",
+   "ask": "statsAnotherDevice",
+   "input": {
+    "observed": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": 60
+    },
+    "previous": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": 60
+    },
+    "own": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": 60
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": false
+  },
+  {
+   "slug": "stats-another-device-still-found",
+   "ask": "statsAnotherDevice",
+   "input": {
+    "observed": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": 95
+    },
+    "previous": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": 60
+    },
+    "own": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": 60
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": true
+  },
+  {
+   "slug": "stats-take-back",
+   "ask": "statsTakeBack",
+   "input": {
+    "pot": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": 60
+    },
+    "own": {},
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": 60
+   }
+  },
+  {
+   "slug": "stats-take-back-not-doubled",
+   "ask": "statsTakeBack",
+   "input": {
+    "pot": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": 60
+    },
+    "own": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": 60
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": 60
+   }
+  },
+  {
+   "slug": "stats-write-l",
+   "ask": "statsWrite",
+   "input": {
+    "stage": "L",
+    "items": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": 60
+    }
+   },
+   "expect": {
+    "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": 60
+   }
+  },
+  {
+   "slug": "stats-write-s",
+   "ask": "statsWrite",
+   "input": {
+    "stage": "S",
+    "items": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": 60,
+     "rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123": 5
+    }
+   },
+   "expect": {
+    "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": 60,
+    "rss:894b98198033842e:s:c092424c795107f10ce9bd198f2ca68c": 5
+   }
+  },
+  {
+   "slug": "list-read",
+   "ask": "listRead",
+   "input": {
+    "items": [
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+     "sub:song:7",
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ],
+    "removed": {},
+    "added": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": 1790000001,
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": 1790000000
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "items": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123",
+     "sub:song:7"
+    ],
+    "removed": {},
+    "added": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": 1790000001
+    }
+   }
+  },
+  {
+   "slug": "list-read-unknown",
+   "ask": "listRead",
+   "input": {
+    "items": [
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f"
+    ],
+    "removed": {},
+    "added": {},
+    "known": []
+   },
+   "expect": {
+    "items": [
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f"
+    ],
+    "removed": {},
+    "added": {}
+   }
+  },
+  {
+   "slug": "choice-read-key",
+   "ask": "choiceRead",
+   "input": {
+    "entries": {
+     "playbackRate.rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": {
+      "t": 1790000001000,
+      "v": {
+       "d": 2
+      }
+     }
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "playbackRate.rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": {
+     "t": 1790000001000,
+     "v": {
+      "d": 2
+     }
+    }
+   }
+  },
+  {
+   "slug": "choice-read-value",
+   "ask": "choiceRead",
+   "input": {
+    "entries": {
+     "lastPlayedItemId": {
+      "t": 1790000001000,
+      "v": {
+       "s": "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f"
+      }
+     }
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "lastPlayedItemId": {
+     "t": 1790000001000,
+     "v": {
+      "s": "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+     }
+    }
+   }
+  },
+  {
+   "slug": "choice-read-unknown",
+   "ask": "choiceRead",
+   "input": {
+    "entries": {
+     "playbackRate.rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": {
+      "t": 1790000001000,
+      "v": {
+       "d": 2
+      }
+     }
+    },
+    "known": []
+   },
+   "expect": {}
+  },
+  {
+   "slug": "choice-read-same-time",
+   "ask": "choiceRead",
+   "input": {
+    "entries": {
+     "playbackRate.rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": {
+      "t": 1790000001000,
+      "v": {
+       "d": 1
+      }
+     },
+     "playbackRate.rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": {
+      "t": 1790000001000,
+      "v": {
+       "d": 2
+      }
+     }
+    },
+    "known": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ]
+   },
+   "expect": {
+    "playbackRate.rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": {
+     "t": 1790000001000,
+     "v": {
+      "d": 2
+     }
+    }
+   }
+  },
+  {
+   "slug": "door-choices-own-and-read",
+   "ask": "doorChoices",
+   "input": {
+    "outgoing": {
+     "playbackRate.rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": {
+      "t": 1790000002000,
+      "v": {
+       "d": 2
+      }
+     },
+     "playbackRate.rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123": {
+      "t": 1790000000000,
+      "v": {
+       "d": 1
+      }
+     },
+     "lastPlayedItemId": {
+      "t": 1790000001000,
+      "v": {
+       "s": "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+      }
+     }
+    }
+   },
+   "expect": {
+    "playbackRate.rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": {
+     "t": 1790000002000,
+     "v": {
+      "d": 2
+     }
+    },
+    "playbackRate.rss:894b98198033842e:s:c092424c795107f10ce9bd198f2ca68c": {
+     "t": 1790000000000,
+     "v": {
+      "d": 1
+     }
+    },
+    "lastPlayedItemId": {
+     "t": 1790000001000,
+     "v": {
+      "s": "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f"
+     }
+    }
+   }
+  },
+  {
+   "slug": "door-choices-both-names",
+   "ask": "doorChoices",
+   "input": {
+    "outgoing": {
+     "playbackRate.rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": {
+      "t": 1790000001000,
+      "v": {
+       "d": 1
+      }
+     },
+     "playbackRate.rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": {
+      "t": 1790000001000,
+      "v": {
+       "d": 2
+      }
+     }
+    }
+   },
+   "expect": {
+    "playbackRate.rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": {
+     "t": 1790000001000,
+     "v": {
+      "d": 2
+     }
+    }
+   }
+  },
+  {
+   "slug": "door-choices-removal",
+   "ask": "doorChoices",
+   "input": {
+    "outgoing": {
+     "playbackRate.rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": {
+      "t": 1790000002000
+     },
+     "playbackRate.rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": {
+      "t": 1790000001000,
+      "v": {
+       "d": 2
+      }
+     }
+    }
+   },
+   "expect": {
+    "playbackRate.rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": {
+     "t": 1790000002000
+    }
+   }
+  },
+  {
+   "slug": "door-choices-returned-this-start",
+   "ask": "doorChoices",
+   "input": {
+    "replacedThisStart": true,
+    "outgoing": {
+     "playbackRate.rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": {
+      "t": 1790000002000,
+      "v": {
+       "d": 2
+      }
+     },
+     "playbackRate.rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123": {
+      "t": 1790000000000,
+      "v": {
+       "d": 1
+      }
+     }
+    }
+   },
+   "expect": {
+    "playbackRate.rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": {
+     "t": 1790000002000,
+     "v": {
+      "d": 2
+     }
+    },
+    "playbackRate.rss:894b98198033842e:s:c092424c795107f10ce9bd198f2ca68c": {
+     "t": 1790000000000,
+     "v": {
+      "d": 1
+     }
+    }
+   }
+  },
+  {
+   "slug": "door-list",
+   "ask": "doorList",
+   "input": {
+    "items": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123",
+     "sub:song:7",
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+     "rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123"
+    ],
+    "removed": {},
+    "added": {
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123": 1790000000,
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": 1790000001
+    }
+   },
+   "expect": {
+    "items": [
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+     "sub:song:7",
+     "rss:894b98198033842e:s:c092424c795107f10ce9bd198f2ca68c"
+    ],
+    "removed": {},
+    "added": {
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f": 1790000001
+    }
+   }
+  },
+  {
+   "slug": "door-starts-a-write-once",
+   "ask": "doorStarts",
+   "input": {
+    "read": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ],
+    "replacedThisStart": false
+   },
+   "expect": true
+  },
+  {
+   "slug": "door-starts-no-second-write",
+   "ask": "doorStarts",
+   "input": {
+    "read": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+    ],
+    "replacedThisStart": true
+   },
+   "expect": false
+  },
+  {
+   "slug": "door-starts-nothing-to-replace",
+   "ask": "doorStarts",
+   "input": {
+    "read": [
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+     "sub:song:7"
+    ],
+    "replacedThisStart": false
+   },
+   "expect": false
+  },
+  {
+   "slug": "door-count-whole",
+   "ask": "doorCount",
+   "input": {
+    "before": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123",
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+     "rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123"
+    ],
+    "after": [
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+     "rss:894b98198033842e:s:c092424c795107f10ce9bd198f2ca68c"
+    ]
+   },
+   "expect": "translated"
+  },
+  {
+   "slug": "door-count-lost",
+   "ask": "doorCount",
+   "input": {
+    "before": [
+     "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123",
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f",
+     "rss:894b98198033842e:https://audio.probe.example/folge2.mp3?token=erfunden123"
+    ],
+    "after": [
+     "rss:894b98198033842e:s:3ec4ebd47f33b4803d6a94eff79e2d3f"
+    ]
+   },
+   "expect": "unchanged"
+  },
+  {
+   "slug": "siri-old-id-found",
+   "ask": "siriNames",
+   "input": {
+    "id": "rss:894b98198033842e:h:f62b8f261dfeaef1",
+    "guid": "rss:894b98198033842e:https://audio.probe.example/folge1.mp3?token=erfunden123"
+   },
+   "expect": true
+  },
+  {
+   "slug": "siri-old-mail-form-found",
+   "ask": "siriNames",
+   "input": {
+    "id": "rss:894b98198033842e:h:3b16f547bd56ff",
+    "guid": "rss:894b98198033842e:folge12@podcast.example"
+   },
+   "expect": true
+  },
+  {
+   "slug": "siri-mail-form-itself",
+   "ask": "siriNames",
+   "input": {
+    "id": "rss:894b98198033842e:folge12@podcast.example",
+    "guid": "rss:894b98198033842e:folge12@podcast.example"
+   },
+   "expect": true
+  },
+  {
+   "slug": "siri-other",
+   "ask": "siriNames",
+   "input": {
+    "id": "rss:894b98198033842e:h:3b16f547bd56ff",
+    "guid": "rss:894b98198033842e:folge13@podcast.example"
+   },
+   "expect": false
+  }
+ ]
+}
