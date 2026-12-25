@@ -151,6 +151,8 @@ protocol AudioProvider: AnyObject, Sendable, ProgressSyncAPI {
     /// now: a count goes over nothing. It returns at once, and what it sends
     /// belongs to the account of this moment.
     func countPlay(itemId: String, currentTime: Double, duration: Double)
+    /// Sends the plays that waited for the server of this source.
+    func sendHeldPlays() async
 
     // MARK: Medien
     func coverURL(forItemId itemId: String) -> URL?
@@ -252,6 +254,9 @@ extension AudioProvider {
     /// Default: nothing to count. Only an album or a playlist of Subsonic
     /// has both, a place the server keeps and songs it counts.
     func countPlay(itemId: String, currentTime: Double, duration: Double) {}
+
+    /// Default: no play waits. Only a music server counts plays.
+    func sendHeldPlays() async {}
 
     /// Default: one library, so the type does not narrow anything. Only a
     /// source that really has several libraries overrides this.

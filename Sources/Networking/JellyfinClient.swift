@@ -41,6 +41,9 @@ final class JellyfinClient {
 
         case badURL
         case network
+        /// A write the server applies each time it arrives, and which
+        /// surely never left this device.
+        case neverSent
         case auth
         /// The server answered, but not to this device from here. A
         /// self-hosted Jellyfin behind a proxy that serves LAN, mesh or VPN
@@ -65,7 +68,7 @@ final class JellyfinClient {
             case .accessUnknown: return String(localized: "The server access can be read once this device is unlocked.")
             case .signInAgain: return String(localized: "This Jellyfin sign-in is no longer valid. Sign in again.")
             case .badURL: return String(localized: "Invalid server URL.")
-            case .network: return String(localized: "The Jellyfin server could not be reached.")
+            case .network, .neverSent: return String(localized: "The Jellyfin server could not be reached.")
             case .auth: return String(localized: "Jellyfin sign-in failed. Check username and password.")
             case .blockedHere: return String(localized: "The Jellyfin server is not reachable from this network.")
             // The status stands behind the sentence (`ErrorSentence.with`).

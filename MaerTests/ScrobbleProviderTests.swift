@@ -75,7 +75,7 @@ struct ScrobbleProviderTests {
         #expect(JellyfinClient.moment(Date(timeIntervalSince1970: 1_782_864_000)) == "2026-07-01T00:00:00.000Z")
     }
 
-    @Test("a count the server refused is asked again at the next write, and then no more")
+    @Test("a count refused for its song is asked again at the next write, one refused at the door waits and is not sent at every write")
     func aRefusedCountIsAskedAgain() async throws {
         let sub = try await SubsonicStand.start(["getAlbum": Self.subsonicAlbum])
         let jf = try await Self.jellyfin()
@@ -89,7 +89,7 @@ struct ScrobbleProviderTests {
             await Self.run(jf.provider, "jf:album:a", at: 10)
         }
         #expect(sub.asked("scrobble").map { $0.query("id") } == ["s1", "s1"])
-        #expect(Self.played(jf) == ["s1", "s1"])
+        #expect(Self.played(jf) == ["s1"])
     }
 
     /// Every visit of Start reads the progress, and that read fetches the

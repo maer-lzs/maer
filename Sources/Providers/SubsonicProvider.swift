@@ -20,8 +20,9 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     #if DEBUG
     /// For witnesses: a provider of their own over a client of their own,
     /// with folders of their own where a case hands them in.
-    init(client: SubsonicClient, folders: ((MediaType) -> [String])? = nil) {
+    init(client: SubsonicClient, folders: ((MediaType) -> [String])? = nil, plays: HeldPlays = HeldPlays(database: nil)) {
         self.client = client
+        self.plays = plays
         state = SubsonicAccountState(account: Self.account(of: client))
         givenFolders = folders
     }
@@ -31,6 +32,8 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     #endif
 
     private var client: SubsonicClient?
+    /// The plays that wait for the server.
+    private var plays = HeldPlays.app
     /// The folders of each type in place of the ones the person chose.
     private var givenFolders: ((MediaType) -> [String])?
 

@@ -211,6 +211,9 @@ struct SubsonicClient {
     enum SubsonicError: LocalizedError, Equatable, ReportedStatus {
         case badURL
         case network
+        /// A write the server applies each time it arrives, and which
+        /// surely never left this device.
+        case neverSent
         /// The server answered, but not to this device from here: a proxy
         /// that serves LAN, mesh or VPN only gives 403 from outside.
         case blockedHere
@@ -231,7 +234,7 @@ struct SubsonicClient {
         var errorDescription: String? {
             switch self {
             case .badURL: return String(localized: "Invalid server URL.")
-            case .network: return String(localized: "Cannot reach the server.")
+            case .network, .neverSent: return String(localized: "Cannot reach the server.")
             case .blockedHere: return String(localized: "The server is not reachable from this network.")
             // The status and the number of the answer stand behind the
             // sentence (`ErrorSentence.with`).
@@ -369,6 +372,7 @@ struct SubsonicClient {
         case .api(let code, _): return "api=\(code)"
         case .badURL: return "badURL"
         case .network: return "network"
+        case .neverSent: return "neverSent"
         case .blockedHere: return "blockedHere"
         case .keySignInNeedsEncryption: return "keySignInNeedsEncryption"
         case .keySignInOffered: return "keySignInOffered"

@@ -23,10 +23,11 @@ struct SubsonicStand {
     }
 
     let server: LoopbackServer
+    let client: SubsonicClient
     let provider: SubsonicProvider
     private let book: Book
 
-    static func start(_ answers: [String: String] = [:]) async throws -> SubsonicStand {
+    static func start(_ answers: [String: String] = [:], plays: HeldPlays = HeldPlays(database: nil)) async throws -> SubsonicStand {
         let book = Book()
         book.answers.withLock { $0 = answers }
         let server = try await LoopbackServer.start { request in
@@ -39,7 +40,7 @@ struct SubsonicStand {
             return .answer(.json(#"{"subsonic-response": {"status": "ok", "version": "1.16.1"\#(inner)}}"#))
         }
         let client = try #require(SubsonicClient(serverURL: server.url().absoluteString, username: "hoerer", password: "geheim-42"))
-        return SubsonicStand(server: server, provider: SubsonicProvider(client: client), book: book)
+        return SubsonicStand(server: server, client: client, provider: SubsonicProvider(client: client, plays: plays), book: book)
     }
 
     /// `getAlbum` of `/rest/getAlbum.view`.
@@ -82,7 +83,7 @@ struct JellyfinStand {
     let provider: JellyfinProvider
     private let book: Book
 
-    static func start(_ answers: [String: String] = [:]) async throws -> JellyfinStand {
+    static func start(_ answers: [String: String] = [:], plays: HeldPlays = HeldPlays(database: nil)) async throws -> JellyfinStand {
         let book = Book()
         book.answers.withLock { $0 = answers }
         let server = try await LoopbackServer.start { request in
@@ -96,7 +97,7 @@ struct JellyfinStand {
         }
         let client = JellyfinClient(serverURL: server.url().absoluteString, username: "hoerer", password: nil,
                                     deviceId: "device-stand", accessToken: "token-1", userId: "u")
-        return JellyfinStand(server: server, client: client, provider: JellyfinProvider(client: client), book: book)
+        return JellyfinStand(server: server, client: client, provider: JellyfinProvider(client: client, plays: plays), book: book)
     }
 
     func answer(_ path: String, _ json: String) { book.answers.withLock { $0[path] = json } }

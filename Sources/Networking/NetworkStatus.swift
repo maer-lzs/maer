@@ -47,7 +47,10 @@ enum NetworkStatus {
         // A renewal without an answer is a server not reached.
         if case APIError.accessNotRenewed = error { return true }
         // The Subsonic client says a server not reached in its own word.
-        if case SubsonicClient.SubsonicError.network = error { return true }
+        switch error as? SubsonicClient.SubsonicError {
+        case .network, .neverSent: return true
+        default: break
+        }
         return NetworkReach.isOffline(error as NSError)
     }
 }

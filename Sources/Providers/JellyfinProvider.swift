@@ -23,10 +23,15 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     private init() { reloadConfig() }
     #if DEBUG
     /// For witnesses: a provider of their own over a client of their own.
-    init(client: JellyfinClient) { self.client = client }
+    init(client: JellyfinClient, plays: HeldPlays = HeldPlays(database: nil)) {
+        self.client = client
+        self.plays = plays
+    }
     #endif
 
     private var client: JellyfinClient?
+    /// The plays that wait for the server.
+    private var plays = HeldPlays.app
 
     /// Same session caches as the Subsonic provider (Up-Next resolution,
     /// scrobble bookkeeping, artist route).
