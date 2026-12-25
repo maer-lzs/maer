@@ -67,6 +67,29 @@ struct CoverServerChangeTests {
         #expect(cache.testCacheBytes(url) == nil, "the second server's album shows the first's cover")
     }
 
+    @Test("the kept cover of another server goes only when this server's picture is there", arguments: [true, false])
+    func theKeptCoverWaitsForTheNewOne(answers: Bool) async throws {
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let fresh = Self.png(16), old = Self.png(8)
+        let server = try await LoopbackServer.start { _ in
+            .answer(answers ? .file(fresh, type: "image/png") : .status(404))
+        }
+        defer { server.stop() }
+        let cache = ImageCache(root: folder.url)
+        try Self.signIn(Self.first)
+        await cache.makePersistent(coverURL: Self.cover(Self.first, "al-7"), data: old)
+        let kept = try #require(cache.testPersistentBytes(Self.cover(Self.first, "al-7")))
+        let base = "http://127.0.0.1:\(server.port)"
+        try Self.signIn(base)
+        let url = Self.cover(base, "al-7"), fileKey = ImageCache.fileKey(for: url)
+        try #require(ImageCache.isKeptForAnotherServer(fileKey), "the precondition: the kept cover is the first server's")
+        await cache.makePersistent(coverURL: url)
+        let now = try #require(cache.testPersistentBytes(url), "neither server's cover is kept")
+        #expect((now != kept) == answers)
+        #expect(ImageCache.isKeptForAnotherServer(fileKey) != answers, "the kept cover stands under the wrong server")
+    }
+
     @Test("the sweep neither lifts a cover over the name of another server's nor lets that one down into the cache")
     func theSweepKeepsTheServersApart() {
         #expect(ImageCache.tierMoves(persistent: ["sub_a"], cache: [], active: [], knowsAll: true, isAnothers: { $0 == "sub_a" })

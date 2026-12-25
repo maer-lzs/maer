@@ -26,7 +26,7 @@ extension SourceFences {
 
         /// Bytes that are no document of the app.
         static let stock: [String: (count: Int, reason: String)] = [
-            "ImageCache.swift": (13, "cover bytes in the image cache, not a document; six of them are test seams that place or read a picture in a tier, two replace a kept cover with the fresh one in one step"),
+            "ImageCache.swift": (14, "cover bytes in the image cache, not a document; six of them are test seams that place or read a picture in a tier, three replace a kept cover with the fresh one in one step"),
             "WidgetShared.swift": (6, "the one reader of the files of the app group (`AppGroupFile.readFile`) and the queue's cover thumbnails, outside the app's own container; and the heading variant of the view of the type colours, one line of text"),
             "WidgetParts.swift": (1, "the one reading of the cover thumbnails both widgets show, left by the app in the app group"),
             "PlayerViewModel+Widget.swift": (1, "artwork bytes for the widget in the app group"),

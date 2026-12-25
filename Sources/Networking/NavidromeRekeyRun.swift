@@ -134,7 +134,7 @@ enum NavidromeRekeyRun {
             let downloads = manager()
             await downloads.ensureScanned()
             guard canRename() || !downloads.wouldMove(map) else { return nil }
-            let result = downloads.rekey(map, onMove: rename)
+            let result = await downloads.rekey(map, onMove: rename)
             await settle()
             return result
         }

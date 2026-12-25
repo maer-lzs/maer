@@ -205,13 +205,14 @@ struct DownloadFolderTests {
                 "the emptied folders the nested one lay in stay")
     }
 
-    @Test("a folder whose .item-id names another id counts for none")
+    @Test("a folder whose name and .item-id name two recorded ids counts for none")
     func aForeignIdFileIsRefused() async throws {
         let home = try home()
         defer { try? FileManager.default.removeItem(at: home.directory) }
         let folder = home.downloads.appendingPathComponent(DownloadManager.folderName(of: "rss:k:one"), isDirectory: true)
         try home.plantTrack(in: folder)
         #expect(DownloadManager.settle(folder, for: "rss:k:two"))
+        try await home.mark("rss:k:one")
         try await home.mark("rss:k:two")
 
         #expect(DownloadManager.itemId(ofFolder: folder) == nil)
@@ -220,6 +221,42 @@ struct DownloadFolderTests {
         let manager = home.manager()
         await manager.ensureScanned()
         #expect(manager.downloadedItemIds.isEmpty)
+    }
+
+    /// A move to a new id renames the folder, then records the new id, then
+    /// writes it into the folder. The app can end between any two of them.
+    @Test("a move cut off halfway: the folder belongs to the one id that is recorded", arguments: [true, false])
+    func aMoveCutOffIsJoined(recordedUnderTheNewId: Bool) async throws {
+        let home = try home()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let old = "rss:k:old", new = "rss:k:new", recorded = recordedUnderTheNewId ? new : old
+        let renamed = home.downloads.appendingPathComponent(DownloadManager.folderName(of: new), isDirectory: true)
+        let name = try home.plantTrack(in: renamed)
+        try #require(DownloadManager.settle(renamed, for: old))
+        try await home.mark(recorded)
+
+        let manager = home.manager()
+        await manager.ensureScanned()
+        #expect(manager.downloadedItemIds == [recorded], "a whole download is lost because its move was cut off")
+        let folder = home.downloads.appendingPathComponent(DownloadManager.folderName(of: recorded))
+        #expect(FileManager.default.fileExists(atPath: folder.appendingPathComponent(name).path))
+        #expect(DownloadManager.itemId(ofFolder: folder) == recorded)
+    }
+
+    @Test("a download into a folder that still names another id writes its own")
+    func aDownloadNamesItsFolderAgain() async throws {
+        let home = try home()
+        defer { try? FileManager.default.removeItem(at: home.directory) }
+        let id = "rss:k:again"
+        let folder = home.downloads.appendingPathComponent(DownloadManager.folderName(of: id), isDirectory: true)
+        try home.plantTrack(in: folder)
+        try #require(DownloadManager.settle(folder, for: "rss:k:before"))
+        let manager = home.manager()
+        await manager.ensureScanned()
+        let track = ABSAudioTrack(index: 0, startOffset: 0, duration: 60, contentUrl: "/nowhere/0.m4b", metadata: nil)
+        await manager.download(item: Self.detail(id, tracks: [track]), provider: MarkOnlyProvider(), kind: nil)
+        #expect(manager.downloadedItemIds == [id], "the precondition: the download is complete")
+        #expect(DownloadManager.itemId(ofFolder: folder) == id, "the next start would refuse the folder")
     }
 
     @Test("a finished download whose folder does not carry the id counts through its recorded id")

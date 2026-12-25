@@ -160,7 +160,7 @@ struct NavidromeRekeyTests {
         await manager.ensureScanned()
         #expect(manager.localTrackMap(forItemId: "sub:song:\(Self.old)").count == 1,
                 "the precondition: the index was built, and holds the old song id")
-        #expect(manager.rekey(Self.map)?.changed == 1)
+        #expect(await manager.rekey(Self.map)?.changed == 1)
         #expect(manager.localTrackMap(forItemId: "sub:song:\(Self.new)").count == 1, "the new id finds its file")
         #expect(manager.loadCachedDetail(forItemId: "sub:song:\(Self.new)") != nil)
         #expect(manager.localTrackMap(forItemId: "sub:song:\(Self.old)").isEmpty)
@@ -185,7 +185,7 @@ struct NavidromeRekeyTests {
         #expect(manager.kinds[hexAlbum] == .music, "the precondition: the album has its kind")
 
         var heard: [String] = []
-        let result = try #require(manager.rekey(Self.map, onMove: { old, new in heard.append("\(old)>\(new)") }))
+        let result = try #require(await manager.rekey(Self.map, onMove: { old, new in heard.append("\(old)>\(new)") }))
         #expect(result.changed == 2 && result.total == 3)
         let moved = Self.map(hexAlbum)
         #expect(heard == ["\(hexAlbum)>\(moved)"], "the one download that moved is heard, so its cover can follow")
@@ -198,7 +198,7 @@ struct NavidromeRekeyTests {
         #expect(manager.loadCachedDetail(forItemId: moved)?.media.tracks?.map(\.contentUrl) == [Self.new])
         #expect(manager.loadCachedDetail(forItemId: plain)?.media.tracks?.map(\.contentUrl) == [Self.new, Self.new])
         #expect(manager.loadCachedDetail(forItemId: "li_book")?.media.tracks?.map(\.contentUrl) == [Self.old])
-        #expect(manager.rekey(Self.map, onMove: { old, new in heard.append("\(old)>\(new)") })?.changed == 0,
+        #expect(await manager.rekey(Self.map, onMove: { old, new in heard.append("\(old)>\(new)") })?.changed == 0,
                 "a second pass changes nothing")
         #expect(heard.count == 1, "a second pass moves nothing and hears nothing")
 
@@ -819,7 +819,7 @@ struct NavidromeRekeyTests {
         #expect(manager.downloadedItemIds.isEmpty, "the precondition: no folder carries a mark")
         let measured = manager.sizeMeasurements
 
-        let result = try #require(manager.rekey(Self.map))
+        let result = try #require(await manager.rekey(Self.map))
         #expect(manager.sizeMeasurements == measured, "a pass that moved only interrupted downloads measured the sizes")
         let moved = downloads.appendingPathComponent(DownloadManager.folderName(of: Self.map(old)))
             .appendingPathComponent("0.mp3").path
@@ -827,7 +827,7 @@ struct NavidromeRekeyTests {
         #expect(!FileManager.default.fileExists(atPath: downloads.appendingPathComponent(old).path))
         #expect(FileManager.default.fileExists(atPath: downloads.appendingPathComponent(taken).path), "a taken target is left alone")
         #expect(result.changed == 1)
-        #expect(manager.rekey(Self.map)?.changed == 0, "a second pass changes nothing")
+        #expect(await manager.rekey(Self.map)?.changed == 0, "a second pass changes nothing")
     }
 
     /// A folder of downloads that exists but cannot be listed is "not now",
@@ -849,10 +849,10 @@ struct NavidromeRekeyTests {
                                       database: MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path))
         await manager.ensureScanned()
         try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: downloads.path)
-        #expect(manager.rekey(Self.map) == nil, "an unreadable folder read as no interrupted download")
+        #expect(await manager.rekey(Self.map) == nil, "an unreadable folder read as no interrupted download")
         try FileManager.default.setAttributes([.posixPermissions: 0o755], ofItemAtPath: downloads.path)
         try FileManager.default.removeItem(at: downloads)
-        #expect(manager.rekey(Self.map) != nil, "a missing folder held the step")
+        #expect(await manager.rekey(Self.map) != nil, "a missing folder held the step")
     }
 
     /// Whether a folder shut to everyone cannot be listed where the suite
@@ -891,7 +891,7 @@ struct NavidromeRekeyTests {
         manager._testHoldAsResuming(Self.detail(resuming, songs: [Self.old]))
         manager._testHoldAsPaused(Self.detail(paused, songs: [Self.old]), provider: nil)
         manager._testHoldAsDownloading(Self.detail(running, songs: [Self.old]), provider: nil)
-        #expect(manager.rekey(Self.map)?.changed == 1, "not exactly the free folder moved")
+        #expect(await manager.rekey(Self.map)?.changed == 1, "not exactly the free folder moved")
         for id in [resuming, paused, running] {
             #expect(FileManager.default.fileExists(atPath: downloads.appendingPathComponent(id).path), "\(id) moved away from its resume")
         }
@@ -910,7 +910,7 @@ struct NavidromeRekeyTests {
         await manager.ensureScanned()
         #expect(manager.downloadedItemIds == Set(ids), "the precondition: three downloads")
         var measured = manager.sizeMeasurements
-        #expect(manager.rekey(Self.map)?.changed == 3)
+        #expect(await manager.rekey(Self.map)?.changed == 3)
         #expect(manager.sizeMeasurements == measured + 1, "the move measures per download")
         measured = manager.sizeMeasurements
         manager.deleteDownloads(manager.downloadedItemIds)
@@ -918,21 +918,51 @@ struct NavidromeRekeyTests {
         #expect(manager.sizeMeasurements == measured + 1, "the deletion measures per download")
     }
 
-    /// A pass over many downloads writes the marks and the kinds and
-    /// measures the sizes once, not per download; a delete of many as well.
-    @Test("the move and the deletion of many write and measure once", .needsTheSources)
+    /// The app can end at any moment of the pass: a folder under the new id
+    /// with its mark under the old one would count for no download.
+    @Test("the mark of a moved download is stored before the next one moves")
+    func theMarkFollowsEachMovedFolder() async throws {
+        let directory = FileManager.default.temporaryDirectory
+            .appendingPathComponent("rekey-each-\(UUID().uuidString)", isDirectory: true)
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let ids = ["sub:album:\(Self.hexAlbum)", "sub:playlist:\(Self.old)"]
+        try await Self.plant(ids.map { ($0, [Self.old]) }, in: directory)
+        let database = MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path)
+        let manager = DownloadManager(documents: directory, database: database)
+        await manager.ensureScanned()
+        func stored() -> Set<String> {
+            let rows = try? database.readerNow().map { try KeyedRowStore<LibraryItemDetail>.loadNow(table: .downloadMeta, reader: $0).rows }
+            return Set((rows ?? [:]).keys)
+        }
+        var seen: [Set<String>] = []
+        #expect(await manager.rekey(Self.map, onMove: { _, _ in seen.append(stored()) })?.changed == 2)
+        try #require(seen.count == 2)
+        #expect(seen[1] == [Self.map(ids[0]), ids[1]], "the second folder moved while the first one's mark stood under the old id")
+        #expect(stored() == Set(ids.map(Self.map)))
+        for id in ids.map(Self.map) {
+            let folder = directory.appendingPathComponent("Downloads").appendingPathComponent(DownloadManager.folderName(of: id))
+            #expect(DownloadManager.itemId(ofFolder: folder) == id, "the moved folder does not carry its new id")
+        }
+    }
+
+    /// A pass over many downloads measures the sizes once; a delete of many
+    /// writes the marks and the kinds once as well. The pass writes a mark
+    /// per moved folder (`theMarkFollowsEachMovedFolder`).
+    @Test("the move of many measures once, the deletion of many writes and measures once", .needsTheSources)
     func manyMovesWriteAndMeasureOnce() throws {
         let code = SyncContractFenceTests.stripped(try String(
             contentsOf: SourceTree.root.appendingPathComponent("Sources/Networking/DownloadManager.swift"), encoding: .utf8))
-        for head in ["func rekey(_ map: (String) -> String,", "func deleteDownloads(_ itemIds: Set<String>)"] {
+        let deletes = "func deleteDownloads(_ itemIds: Set<String>)"
+        for head in ["func rekey(_ map: (String) -> String,", deletes] {
             let start = try #require(code.range(of: head), "\(head) is gone")
             let rest = code[start.upperBound...]
             let end = rest.range(of: "\n    }\n")?.lowerBound ?? rest.endIndex
             let body = rest[..<end]
             #expect(body.components(separatedBy: "recalculateTotalSize()").count - 1 == 1, "\(head): sizes measured per item")
+            #expect(!body.contains("adoptDownload("), "\(head): goes through the move with its measurement")
+            guard head == deletes else { continue }
             #expect(body.components(separatedBy: "writeKinds()").count - 1 == 1, "\(head): kinds written per item")
             #expect(body.components(separatedBy: "keeper.write(").count - 1 == 1, "\(head): marks written per item")
-            #expect(!body.contains("adoptDownload("), "\(head): goes through the move with its writes")
         }
     }
 
@@ -967,7 +997,7 @@ struct NavidromeRekeyTests {
 
         let downloads = DownloadManager(documents: directory, database: database)
         await downloads.ensureScanned()
-        #expect(downloads.rekey(Self.map) == nil, "the downloads moved over marks they never read")
+        #expect(await downloads.rekey(Self.map) == nil, "the downloads moved over marks they never read")
 
         // The same stores over a file they can read move what they hold.
         let readable = MaerDatabase(path: directory.appendingPathComponent("readable.sqlite").path)
@@ -983,7 +1013,7 @@ struct NavidromeRekeyTests {
         let readDocuments = directory.appendingPathComponent("readable", isDirectory: true)
         let readDownloads = DownloadManager(documents: readDocuments, database: readable)
         await readDownloads.ensureScanned()
-        #expect(readDownloads.rekey(Self.map) != nil, "the control: downloads that read their marks answer")
+        #expect(await readDownloads.rekey(Self.map) != nil, "the control: downloads that read their marks answer")
         // The chains end before the files go.
         await queue.awaitPendingWrites()
         await context.awaitPendingWrites()
