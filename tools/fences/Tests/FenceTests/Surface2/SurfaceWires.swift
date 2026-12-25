@@ -235,8 +235,6 @@ extension SourceFences.SurfacePlaceFenceTests {
                 places: ["Sources/Networking/APIClient.swift": 1], otherwise: "start rows of another shape pass without a line"),
         Passage(text: "guard feed != nil || code != nil else { Logger.library.notice(\"FEEDAUTH round ends: neither a feed key nor a code stands\") return }",
                 places: ["Sources/Networking/FeedAuthSync.swift": 1], otherwise: "a round without a key passes without a line"),
-        Passage(text: "Logger.library.error(\"MUSICSTAMPS register unreadable: stored in another form, kept as it is, no stamp written\")",
-                places: ["Sources/Models/MusicServerStamps.swift": 1], otherwise: "a register of another form passes without a line"),
         Passage(text: "Logger.library.error(\"DOWNLOADS file kept under its old ending, the rename failed: \\(FailureReason.of(error), privacy: .public)\")",
                 places: ["Sources/Networking/DownloadManager.swift": 1], otherwise: "a rename that failed passes without a line"),
     ]

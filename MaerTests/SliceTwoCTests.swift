@@ -68,29 +68,36 @@ struct SliceTwoCTests {
 
     // MARK: A stamp register of the wrong form
 
-    @Test("a stamp register of the wrong form is not overwritten by the next stamp; one of the right form stamps as before")
-    func wrongFormStays() throws {
-        // `OwnStores` keeps its settings object to the end of the run: the
-        // line is said once per object, and none may stand at an address
-        // that said it before.
+    @Test("a stamp register of the wrong form is set aside by the next stamp, and the stamps begin anew; one of the right form stamps as before")
+    func wrongFormIsSetAside() throws {
         let torn = OwnStores(), whole = OwnStores()
         defer { torn.remove(); whole.remove() }
         let defaults = torn.defaults, clean = whole.defaults
+        let key = MusicServerStampBook.storageKey, aside = CorruptStore.asideKey(MusicServerStampBook.storageKey)
         defaults.set("https://music.example", forKey: AppStorageKeys.subsonicServerURL)
-        defaults.set(["sub:song:1": 7], forKey: MusicServerStampBook.storageKey)
+        defaults.set(["sub:song:1": 7], forKey: key)
         let since = Date()
         MusicServerStampBook.stamp("sub:song:2", kind: .history, in: defaults)
-        #expect(defaults.dictionary(forKey: MusicServerStampBook.storageKey) as? [String: Int] == ["sub:song:1": 7],
-                "the next stamp wrote over a register nobody could read")
-        #expect(MusicServerStampBook.isUnreadable(in: defaults))
-        // The line names nothing of this case; that it is written is held by
-        // `SurfacePlaceFenceTests` in `tools/fences` too.
-        let said = try AppLogLines.library(since: since, prefix: "MUSICSTAMPS register unreadable")
-        #expect(!said.isEmpty, "the wrong form passes without a line")
+        #expect(defaults.dictionary(forKey: aside) as? [String: Int] == ["sub:song:1": 7], "the register nobody could read is gone")
+        #expect(try !AppLogLines.library(since: since, prefix: "MUSIC server stamps unreadable").isEmpty, "the wrong form passes without a line")
+        #expect(defaults.dictionary(forKey: key) as? [String: [String: String]] != nil, "no stamp is kept on this device any more")
+
+        // What the next start reads: the same settings through another object.
+        let next = OwnStores()
+        defer { next.remove() }
+        for (name, value) in [(key, defaults.object(forKey: key)), (aside, defaults.object(forKey: aside))] {
+            next.defaults.set(value, forKey: name)
+        }
+        next.defaults.set("https://other.example", forKey: AppStorageKeys.subsonicServerURL)
+        #expect(MusicServerStampBook.isElsewhere("sub:song:2", kind: .history, in: next.defaults),
+                "after the start the song counts as one of the server set up now")
+        MusicServerStampBook.stamp("sub:song:3", kind: .history, in: next.defaults)
+        #expect(next.defaults.dictionary(forKey: aside) as? [String: Int] == ["sub:song:1": 7], "a later stamp takes the place of what was set aside")
+
         clean.set("https://music.example", forKey: AppStorageKeys.subsonicServerURL)
         MusicServerStampBook.stamp("sub:song:2", kind: .history, in: clean)
-        #expect(clean.dictionary(forKey: MusicServerStampBook.storageKey) != nil)
-        #expect(!MusicServerStampBook.isUnreadable(in: clean))
+        #expect(clean.dictionary(forKey: key) != nil)
+        #expect(clean.object(forKey: aside) == nil, "a register that reads was set aside")
     }
 
     // MARK: The lock not readable
