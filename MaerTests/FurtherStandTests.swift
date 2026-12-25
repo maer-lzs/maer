@@ -418,7 +418,7 @@ struct FurtherStandTests {
         LibraryItem(id: id, media: LibraryItemMedia(metadata: nil, duration: Self.length, chapters: nil, tracks: nil), addedAt: nil)
     }
 
-    @Test("held, the person marks the episode in a list, one or all of them: the mark counts here and in the pot, and stays",
+    @Test("held, the person marks the episode in a list, one or all of them: the mark counts here, stays, and goes to the pot where it travels",
           .heldTrack, arguments: [true, false], [true, false])
     func aMarkEndsTheHold(played: Bool, all: Bool) async throws {
         try await with { rig in
@@ -427,13 +427,16 @@ struct FurtherStandTests {
             await rig.model.pauseRound?.value // may be nil: the pause above set it
             try #require(rig.model.holdsAnothersPlace && rig.kept == 2_400, "the precondition: the further place is held")
             let marked = played ? Self.length : 0
+            // A finished episode of a show nobody follows here travels only
+            // while the follows are not read (`PodcastCloudSync.travels`).
+            let travels = !played
             PodcastProgressStore.shared.setPlayed(row(rig.id), played)
             #expect(!rig.model.holdsAnothersPlace, "the hold outlives the mark")
             if all { rig.sync.reconcile() } else { rig.sync.reconcile(changedId: rig.id) }
-            #expect(rig.kept == marked && rig.potPlace == marked,
+            #expect(rig.kept == marked && (!travels || rig.potPlace == marked),
                     "the further place is back over the mark: \(String(describing: rig.kept)), the pot \(String(describing: rig.potPlace))")
             rig.sync.reconcile()
-            #expect(rig.kept == marked && rig.potPlace == marked)
+            #expect(rig.kept == marked && (!travels || rig.potPlace == marked))
         }
     }
 
@@ -457,8 +460,9 @@ struct FurtherStandTests {
             let mark = PodcastProgressStore.shared.setPlayed(row(rig.id), false)
             #expect(!CloudKitStandCarrier.stays(waiting: further, arriving: mark, of: rig.id), "the precondition: the mark is the later word")
             #expect(CloudKitStandCarrier.stays(waiting: mark, arriving: further, of: rig.id), "the waiting mark is dropped")
+            // It may add the length the mark does not know, never its place.
             #expect(GPodderMergePath.of(local: mark, serverTsMs: further[1], serverTotal: Self.length,
-                                        word: RunningPlay.word(on: further, of: rig.id, epoch: ListeningStore.ownerEpoch())) == nil,
+                                        word: RunningPlay.word(on: further, of: rig.id, epoch: ListeningStore.ownerEpoch())) != .adopt,
                     "gpodder's further place goes over the mark")
         }
     }
