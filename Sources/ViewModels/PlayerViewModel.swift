@@ -2449,7 +2449,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         PlaybackClaimSync.shared.claimIfDue(itemId: item.id, from: self,
                                             position: namesAPlace ? currentTime : nil, duration: knownDuration,
                                             title: nowPlayingTitle, playAt: playbackStartedAtMs,
-                                            epoch: standEpoch, forced: forced)
+                                            person: listenerNumber, epoch: standEpoch, forced: forced)
     }
 
     /// The podcast state to the pot: at a deliberate occasion always, on
@@ -2579,7 +2579,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             PlaybackClaimSync.shared.release(
                 itemId: item.id,
                 position: PlaybackClaimRules.releasePosition(wasPlaying: wasPlaying && namesAPlace, currentTime: currentTime),
-                duration: knownDuration, epoch: standEpoch)
+                duration: knownDuration, person: listenerNumber, epoch: standEpoch)
         }
         updateNowPlayingInfo()
         updateWidgetSnapshot()
@@ -3957,7 +3957,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if isPlaying, let item {
             recordHaltStand()
             PlaybackClaimSync.shared.release(itemId: item.id, position: namesAPlace ? currentTime : nil,
-                                             duration: knownDuration, epoch: standEpoch)
+                                             duration: knownDuration, person: listenerNumber, epoch: standEpoch)
             pauseRecordPending = true
         }
         resolvedWatch?.cancel()

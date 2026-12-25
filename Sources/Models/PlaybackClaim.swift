@@ -46,6 +46,10 @@ nonisolated struct PlaybackClaim: Equatable {
     /// The claiming device by the name the person gave it, for the hint
     /// line on the other device ("Playing on iPad"). Optional on the wire.
     var deviceName: String?
+    /// Who listens, for an episode of Audiobookshelf alone (`StandPerson`):
+    /// two people of one server can share the account the claims travel in.
+    /// Absent for every other title and in a claim of an older build.
+    var person: Double?
 
     /// The play this claim stands for.
     var playTime: Double { playAt ?? t }
@@ -123,7 +127,8 @@ nonisolated enum PlaybackClaimRules {
     /// the claim, when it knows it: the claim's `t` is the other device's
     /// clock, which may run behind or ahead. Without it, from `t` as before.
     static func takeoverPosition(claim: PlaybackClaim?, itemId: String,
-                                 ownDeviceId: String, nowMs: Double, receivedMs: Double? = nil) -> Double? {
+                                 ownDeviceId: String, nowMs: Double, receivedMs: Double? = nil,
+                                 ownPerson: Double? = nil) -> Double? {
         guard let claim, claim.deviceId != ownDeviceId, claim.itemId == itemId,
               let position = claim.position,
               nowMs - (receivedMs ?? claim.t) < positionValidSeconds * 1000 else { return nil }

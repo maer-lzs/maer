@@ -192,7 +192,7 @@ final class PlaybackClaimSync: ObservableObject {
     /// beat. The player calls this and knows no cadence.
     func claimIfDue(itemId: String, from writer: AnyObject? = nil,
                     position: Double? = nil, duration: Double? = nil, title: String? = nil,
-                    playAt: Double? = nil, epoch: Int?, forced: Bool) {
+                    playAt: Double? = nil, person: Double?, epoch: Int?, forced: Bool) {
         // A playback that began under the account before claims nothing at
         // the account now (`ListeningStore.ownerEpoch`).
         if let epoch, epoch != ownerEpoch() { return }
@@ -202,7 +202,7 @@ final class PlaybackClaimSync: ObservableObject {
         else { return }
         // The beat counts from a claim that was written: one held by the
         // switch or a missing device id made the next wait a whole beat.
-        if claim(itemId: itemId, from: writer, position: position, duration: duration, title: title, playAt: playAt) {
+        if claim(itemId: itemId, from: writer, position: position, duration: duration, title: title, playAt: playAt, person: person) {
             lastClaimAtMs = nowMs
         }
     }
@@ -214,7 +214,7 @@ final class PlaybackClaimSync: ObservableObject {
     @discardableResult
     func claim(itemId: String, from writer: AnyObject? = nil,
                position: Double? = nil, duration: Double? = nil, title: String? = nil,
-               playAt: Double? = nil) -> Bool {
+               playAt: Double? = nil, person: Double? = nil) -> Bool {
         if sharedMustStaySilent { return false }
         guard AppStorageKeys.syncAcrossDevicesEnabled else { return false }
         guard let lasting = deviceId() else {
@@ -254,7 +254,7 @@ final class PlaybackClaimSync: ObservableObject {
     /// dies in delivery seconds instead of the 90-s ageing (which stays the
     /// fallback for crash/dead-zone/app-kill). Only the OWN key is written;
     /// another device's claim lives in its own key and is never touched.
-    func release(itemId: String, position: Double? = nil, duration: Double? = nil, epoch: Int?) {
+    func release(itemId: String, position: Double? = nil, duration: Double? = nil, person: Double?, epoch: Int?) {
         if sharedMustStaySilent { return }
         guard epoch == nil || epoch == ownerEpoch() else { return }
         guard AppStorageKeys.syncAcrossDevicesEnabled else { return }

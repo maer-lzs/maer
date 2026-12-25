@@ -29,13 +29,13 @@ extension ListeningStore {
 extension PlaybackClaimSync {
     func claimIfDue(itemId: String, from writer: AnyObject? = nil,
                     position: Double? = nil, duration: Double? = nil, title: String? = nil,
-                    playAt: Double? = nil, forced: Bool) {
+                    playAt: Double? = nil, epoch: Int? = nil, forced: Bool) {
         claimIfDue(itemId: itemId, from: writer, position: position, duration: duration, title: title,
-                   playAt: playAt, epoch: nil, forced: forced)
+                   playAt: playAt, person: nil, epoch: epoch, forced: forced)
     }
 
-    func release(itemId: String, position: Double? = nil, duration: Double? = nil) {
-        release(itemId: itemId, position: position, duration: duration, epoch: nil)
+    func release(itemId: String, position: Double? = nil, duration: Double? = nil, epoch: Int? = nil) {
+        release(itemId: itemId, position: position, duration: duration, person: nil, epoch: epoch)
     }
 }
 
