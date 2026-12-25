@@ -53,7 +53,7 @@ struct RepeatableWritesTests {
             switch self {
             case .jellyfinCreates: _ = try await jellyfin.createPlaylist(name: "n")
             case .jellyfinAppends: try await jellyfin.addToPlaylist(playlistId: "p", songIds: ["s1", "s2"])
-            case .jellyfinReportsAPlay: try await jellyfin.markPlayed(itemId: "s1")
+            case .jellyfinReportsAPlay: try await jellyfin.markPlayed(itemId: "s1", at: Date())
             case .audiobookshelfCreatesAPodcast:
                 let show = PodcastFeedMetadata(title: "t", author: nil, description: nil, image: nil, feedUrl: "https://example.org/feed")
                 try await books.createPodcast(libraryId: "l", folderId: "f", path: "/p", metadata: show, autoDownload: false)

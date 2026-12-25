@@ -15,6 +15,10 @@ And if you changed a playlist on your Jellyfin or Navidrome server after
 downloading it, the play goes to the song you hear, not to the one that now
 stands in its place.
 
+**Jellyfin counts a song each time you hear it.** Until now the number of
+plays there stayed at one, however often you heard the song, and the date of
+the last play stayed at the first.
+
 **After you sign out, the headers of a server stay with it.** If you signed
 out and then set up a server at another address, the custom headers of the
 first one showed there and moved along with the sign-in. Now they stay with

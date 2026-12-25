@@ -69,6 +69,12 @@ struct ScrobbleProviderTests {
         #expect(moments[0].timeIntervalSince(before) > -0.01 && moments[1].timeIntervalSince(after) < 0.01)
     }
 
+    @Test("a moment for Jellyfin is ISO 8601 in universal time, whatever zone, calendar and clock the device has")
+    func aMomentIsUniversal() {
+        #expect(JellyfinClient.moment(Date(timeIntervalSince1970: 1_798_145_045.25)) == "2026-12-24T20:44:05.250Z")
+        #expect(JellyfinClient.moment(Date(timeIntervalSince1970: 1_782_864_000)) == "2026-07-01T00:00:00.000Z")
+    }
+
     @Test("a count the server refused is asked again at the next write, and then no more")
     func aRefusedCountIsAskedAgain() async throws {
         let sub = try await SubsonicStand.start(["getAlbum": Self.subsonicAlbum])

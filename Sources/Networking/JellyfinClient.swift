@@ -567,15 +567,22 @@ final class JellyfinClient {
     /// cannot count is not written: the encoding fails, and the caller logs
     /// the failure by its reason.
     nonisolated static func userDataBody(seconds: Double, isFinished: Bool, now: Date = Date()) throws -> Data {
-        let stamp = ISO8601DateFormatter()
-        stamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
         guard let ticks = WholeNumber.of(max(0, seconds) * 10_000_000) else {
             throw EncodingError.invalidValue(seconds, .init(codingPath: [], debugDescription: "position is no whole number of ticks"))
         }
         return try JSONEncoder().encode(UserDataWrite(
             PlaybackPositionTicks: ticks,
             Played: isFinished,
-            LastPlayedDate: stamp.string(from: now)))
+            LastPlayedDate: moment(now)))
+    }
+
+    /// A moment as the server reads it: ISO 8601 in universal time, with its
+    /// `Z`. The short form `yyyyMMddHHmmss` is off by the zone of the server
+    /// on some versions. The formatter knows no region, calendar or clock.
+    nonisolated static func moment(_ date: Date) -> String {
+        let stamp = ISO8601DateFormatter()
+        stamp.formatOptions = [.withInternetDateTime, .withFractionalSeconds]
+        return stamp.string(from: date)
     }
 
     func setPlaybackPosition(itemId: String, seconds: Double, isFinished: Bool) async throws {
@@ -795,11 +802,13 @@ final class JellyfinClient {
         _ = try await post("Users/\(uid)/FavoriteItems/\(itemId)", method: on ? "POST" : "DELETE")
     }
 
-    /// Scrobble analog: bumps the play count.
-    func markPlayed(itemId: String) async throws {
+    /// Counts a play, heard at `heard`. The server raises the number only for
+    /// a play that names its moment; without one the first play sets it to
+    /// one, and every further one changes neither number nor date.
+    func markPlayed(itemId: String, at heard: Date) async throws {
         let (_, uid) = try await ensureAuth()
         // A reported play may count each time it arrives: sent once.
-        _ = try await post("Users/\(uid)/PlayedItems/\(itemId)", repeatable: false)
+        _ = try await post("Users/\(uid)/PlayedItems/\(itemId)", ["datePlayed": Self.moment(heard)], repeatable: false)
     }
 
     func lyrics(songId: String) async throws -> JFLyricsResponse {

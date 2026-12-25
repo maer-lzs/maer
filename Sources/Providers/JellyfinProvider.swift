@@ -1206,6 +1206,8 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
             return
         }
         // Music keeps no position. A song is not resumed, it is played again.
+        // The moment of hearing is this call, not the answer of the server.
+        let heard = Date()
         if scrobbles.songs(of: itemId, learned: songsByItemId[itemId]) == nil {
             // Nobody asked for the songs of this title in this run of the
             // app, and it is no download that names them itself. Without
@@ -1228,7 +1230,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         // call, not booked as done.
         if let refused = await scrobbles.count(song, offset: max(0, currentTime - song.start),
                                                length: max(0, next - song.start), in: itemId,
-                                               send: { try await client.markPlayed(itemId: $0) }) {
+                                               send: { try await client.markPlayed(itemId: $0, at: heard) }) {
             Logger.music.error("JELLYFIN play count failed song=\(refused.song, privacy: .private(mask: .hash)) reason=\(FailureReason.of(refused.error), privacy: .public)")
         }
     }
