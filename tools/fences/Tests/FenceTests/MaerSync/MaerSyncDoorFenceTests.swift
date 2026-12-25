@@ -407,6 +407,8 @@ extension SourceFences {
             ("The service answered with an error.", nil),
             ("Nothing was lost. This device syncs again once Mär is updated.", "Nichts ist verloren. Dieses Gerät gleicht wieder ab, sobald Mär aktualisiert ist."),
             ("The service refused a write on %@.", "Der Dienst hat am %@ ein Schreiben abgelehnt."),
+            ("The service holds something that cannot be read: %@. Yours stays on this device until another of your devices renews it there.",
+             "Beim Dienst liegt etwas, das sich nicht lesen lässt: %@. Dein Stand bleibt auf diesem Gerät, bis ein anderes deiner Geräte ihn dort erneuert."),
         ]
 
         @Test("every sentence stands in German as chosen, and in Spanish, French and Italian; the old line with the service's reason is gone")
@@ -440,6 +442,8 @@ extension SourceFences {
             "MaerSyncSignIn.sentenceForUnreadableAnswer()": 2,
             "MaerSyncSignIn.sentence(failingWith: status, since: since)": 1,
             "Text(refusal.sentence)": 1,
+            "if signedIn, syncAcrossDevices, let heldLine {": 1,
+            "Text(heldLine)": 1,
             "Text((refusalWaits ? MaerSyncRefusalFooter.waitsForUpdate : .triesAgain).sentence)": 1,
             "failing: failing)": 1,
         ]
@@ -451,6 +455,7 @@ extension SourceFences {
             "\"The service answered with an error": "MaerSyncSignIn.swift",
             "\"No Mär Sync service answers": "MaerSyncSignIn.swift",
             "\"The service refused a write on": "MaerSyncClient.swift",
+            "\"The service holds something that cannot be read": "MaerSyncCarriers.swift",
             "\"Nothing was lost. This device syncs again": "MaerSyncClient.swift",
             "\"Nothing was lost: the device keeps": "MaerSyncClient.swift",
         ]
