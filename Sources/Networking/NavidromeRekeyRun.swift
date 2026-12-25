@@ -36,6 +36,8 @@ enum NavidromeRekeyRun {
         /// in this build). The move runs over them and does not wait: they
         /// keep their old ids, and the line of the step says so.
         let missedRows: @MainActor () -> Bool
+        /// The step joined after devices had done the pass.
+        var joinedLater = false
 
         init(name: String, missedRows: @escaping @MainActor () -> Bool = { false },
              outcome: @escaping @MainActor (_ map: @escaping (String) -> String) async -> Outcome) {

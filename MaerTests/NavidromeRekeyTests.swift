@@ -484,6 +484,49 @@ struct NavidromeRekeyTests {
         withExtendedLifetime((old, moved)) {}
     }
 
+    /// The service keeps what a device on an older build wrote, old and new
+    /// ids side by side: each device shows a title once, and the first change
+    /// of the list writes it clean. Until then nobody writes, so an old and a
+    /// moved device do not answer each other for ever.
+    @Test("a list with old and new ids of the same songs: both devices show three, the carrier keeps five until the list changes", .ownStores)
+    func aMixedListOnTwoDevices() throws {
+        let directory = try Self.temporaryDirectory("rekey-mixed")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        AppStorageKeys.store.set(true, forKey: AppStorageKeys.podcastICloudSync)
+        func store(_ name: String) throws -> MaerPlaylists {
+            let folder = directory.appendingPathComponent(name, isDirectory: true)
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            return MaerPlaylists(database: MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path))
+        }
+        let other = "sub:song:\(String(Self.old.reversed()))"
+        let (oldId, newId, otherNew) = ("sub:song:\(Self.old)", "sub:song:\(Self.new)", Self.map(other))
+        try #require(otherNew != other && otherNew != newId, "the precondition: two songs, each with two ids")
+        let mixed = [oldId, "rss:f:e", newId, other, otherNew], three = [newId, "rss:f:e", otherNew]
+        let carrier = RecordingPlaylistCarrier()
+        carrier.snapshot.lists["liste"] = MaerPlaylistMerge.Entry(name: "Unterwegs", updatedAt: 10, itemIds: mixed, titles: [:])
+        let firstStore = try store("first"), secondStore = try store("second")
+        // The second device takes the list in before it knows the new form.
+        var secondKnows = false
+        let first = MaerPlaylistCloudSync(carrier: carrier, playlists: firstStore, itemIdMap: Self.map, idFormSettled: { true })
+        let second = MaerPlaylistCloudSync(carrier: carrier, playlists: secondStore,
+                                           itemIdMap: { secondKnows ? Self.map($0) : $0 }, idFormSettled: { true })
+        first.reconcile()
+        second.reconcile()
+        #expect(firstStore.playlist(id: "liste")?.itemIds == three)
+        #expect(secondStore.playlist(id: "liste")?.itemIds == mixed, "the precondition: the second device took both forms in")
+        secondKnows = true
+        for _ in 0..<3 { second.reconcile(); first.reconcile() }
+        #expect(firstStore.playlist(id: "liste")?.itemIds == three && secondStore.playlist(id: "liste")?.itemIds == three)
+        #expect(carrier.snapshot.lists["liste"]?.itemIds == mixed && carrier.stores == 0, "the raw stand is another, or somebody wrote")
+
+        _ = secondStore.add(itemId: "rss:f:next", to: "liste")
+        second.reconcile()
+        first.reconcile()
+        #expect(carrier.snapshot.lists["liste"]?.itemIds == three + ["rss:f:next"], "a change does not write the list clean")
+        #expect(firstStore.playlist(id: "liste")?.itemIds == three + ["rss:f:next"])
+        withExtendedLifetime((first, second)) {}
+    }
+
     // MARK: - The listening positions
 
     /// Navidrome's stands travel through the server's bookmarks, which are
@@ -1111,7 +1154,7 @@ struct NavidromeRekeyTests {
     @Test("the pass moves every store of the device, the kept song list first")
     func theSeam() {
         #expect(NavidromeRekeyRun.appSteps.map(\.name) == ["songlist", "queue", "context", "stands", "stats", "pending",
-                                                           "choices", "playlists", "stamps", "downloads"])
+                                                           "choices", "playlists", "history", "stamps", "downloads"])
     }
 }
 #endif

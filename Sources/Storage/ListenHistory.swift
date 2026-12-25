@@ -227,6 +227,15 @@ final class ListenHistory {
         }
     }
 
+    /// A title in the form the server set up here answers to now, once this
+    /// device's stores moved to it; a witness sets its own.
+    var titleNow: (String) -> String = {
+        SubsonicProvider.canonicalItemId($0, canonical: SubsonicProvider.idsAreCanonical && !NavidromeRekeyRun.isPending())
+    }
+
+    /// Every entry under the form the server answers to (`NavidromeRekey`).
+    func rekey(_ map: (String) -> String) async -> (changed: Int, total: Int)? { (0, entries.count) }
+
     // MARK: - Owner (the history follows the account like every family, `shelfOwner`)
 
     /// A held call, run now.
