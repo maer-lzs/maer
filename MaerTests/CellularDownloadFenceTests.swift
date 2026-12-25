@@ -38,11 +38,12 @@ struct CellularDownloadTests {
 
     @Test("the question before a catalog says that a hotspot counts as cellular data, and how much it uses")
     func theCatalogQuestionNamesTheHotspot() {
-        func question(_ overHotspot: Bool) -> LocalizedStringKey {
+        func question(_ overHotspot: Bool) -> LocalizedStringResource {
             CatalogStockNotice.question(collection: "Gutenberg", megabytes: 21, overHotspot: overHotspot)
         }
-        #expect(question(true) == "A hotspot counts as cellular data. This uses about \(21) MB.")
-        #expect(question(false) == "\("Gutenberg") is not on Wi-Fi. Indexing it now uses about \(21) MB of cellular data.")
+        #expect(question(true).key == "A hotspot counts as cellular data. This uses about %lld MB.")
+        #expect(question(false).key == "%@ is not on Wi-Fi. Indexing it now uses about %lld MB of cellular data.")
+        #expect([true, false].allSatisfy { String(localized: question($0)).contains("21") }, "the question names no size")
     }
 }
 
