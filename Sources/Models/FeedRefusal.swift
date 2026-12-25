@@ -94,8 +94,8 @@ nonisolated enum FeedRefusal {
         let before = all(defaults: defaults)[feedKey]
         let after = next(before, answer, now: now)
         guard after != before else { return after }
-        // A stored value that is no table is set aside before the write, by
-        // the decided rule: it stays recoverable, the refusal lands.
+        // A stored value that is no table is set aside before the
+        // write: it stays recoverable, the refusal lands.
         CorruptStore.setAsideUnlessTable(of: Any.self, defaultsKey: AppStorageKeys.podcastFeedRefusals,
                                          defaults: defaults, label: "FEEDREFUSAL")
         if let after {

@@ -147,8 +147,8 @@ nonisolated enum FeedAdoptionPending {
 
     static func mark(feedKey: String, feedURL: String, reason: Reason, status: Int? = nil,
                      statementT: Double? = nil, defaults: UserDefaults = AppStorageKeys.store) {
-        // A stored value that is no table is set aside before the write, by
-        // the decided rule: the marks it may carry stay recoverable.
+        // A stored value that is no table is set aside before the
+        // write: the marks it may carry stay recoverable.
         CorruptStore.setAsideUnlessTable(of: Any.self, defaultsKey: AppStorageKeys.podcastFeedsNeedingSignIn,
                                          defaults: defaults, label: "FEEDPENDING")
         var map = defaults.dictionary(forKey: AppStorageKeys.podcastFeedsNeedingSignIn) ?? [:]

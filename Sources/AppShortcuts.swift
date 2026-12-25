@@ -720,8 +720,8 @@ enum PlaylistStart {
         }
     }
 
-    /// Starts the list `listId` among `store`'s lists. A list the start read
-    /// has not reached yet is not here for Siri: there is no view to wait in.
+    /// Starts the list `listId` among `store`'s lists. There is no view
+    /// to wait in: for a list still being read the app says so.
     static func run(listId: String, shuffled: Bool = false, in store: MaerPlaylists,
                     bringsAppToFront: @MainActor () async throws -> Bool) async throws {
         let request = RoutinePlayback.request(listId, in: store.playlists, complete: !store.startIncomplete)
