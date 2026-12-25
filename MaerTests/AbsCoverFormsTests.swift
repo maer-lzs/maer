@@ -121,12 +121,17 @@ struct AbsCoverFormsTests {
             .answer(request.path.hasSuffix(".jpg") ? .file(picture, type: "image/jpeg") : .file(track, type: "audio/mpeg"))
         }
         let own = try OwnFolder()
-        defer { server.stop(); own.remove() }
+        let settings = OwnDefaults()
+        // On a clock that stands no host falls silent: the case waits for the
+        // system's session, however late its turn comes.
+        let downloader = FileDownloader(identifier: "own-\(UUID().uuidString)", defaults: settings.defaults)
+        downloader.testSetClock(HandClock().date)
+        defer { server.stop(); downloader.testEndSession(); settings.remove(); own.remove() }
         let id = "two-forms-\(UUID().uuidString)"
         let grid = server.url("/\(id)/grid.jpg"), large = server.url("/\(id)/large.jpg")
         let cache = ImageCache.shared
         defer { for url in [grid, large] { cache.testRemovePersistent(named: cache.testKey(for: url)) } }
-        let manager = DownloadManager(documents: own.url, database: own.database())
+        let manager = DownloadManager(documents: own.url, database: own.database(), downloader: downloader)
         await manager.ensureScanned()
 
         await manager.download(item: TrackSample.book(id, path: server.url("/0.mp3").absoluteString, size: Int64(track.count)),

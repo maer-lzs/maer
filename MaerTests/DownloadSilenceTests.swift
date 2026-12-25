@@ -77,9 +77,6 @@ struct DownloadSilenceTests {
         enum Reply: Sendable {
             case close
             case silent
-            /// After `wait` seconds the head, then `chunks` pieces of the
-            /// body `every` seconds, then close.
-            case dribble(head: String, body: Data, chunks: Int, every: Double, wait: Double)
             /// The head and the first bytes, then nothing, the connection held.
             case startThenSilent(head: String, body: Data)
             /// The head and the body, then close.
@@ -87,6 +84,8 @@ struct DownloadSilenceTests {
             /// The head and the body but its last `tail` bytes, after `gap`
             /// seconds those, then close.
             case withTail(head: String, body: Data, tail: Int, gap: Double)
+            /// Nothing by itself: the case sends on the connection (`handed`).
+            case hand
         }
         private let listener: NWListener
         private let open = OpenConnections()
@@ -94,6 +93,14 @@ struct DownloadSilenceTests {
         let ranges = OSAllocatedUnfairLock<[String]>(initialState: [])
         /// When each request arrived, seconds after start.
         let arrivals = OSAllocatedUnfairLock<[Double]>(initialState: [])
+        /// The connections a case answers itself, each with the path it asked
+        /// for and how many pieces it got, in the order they asked.
+        struct Handed {
+            let path: String
+            let connection: NWConnection
+            var pieces = 0
+        }
+        let handed = OSAllocatedUnfairLock<[Handed]>(initialState: [])
         private let started = Date()
         private(set) var port: UInt16 = 0
         init(reply: @escaping @Sendable (String) -> Reply) throws {
@@ -101,7 +108,7 @@ struct DownloadSilenceTests {
             listener = try LoopbackListener.make()
         }
         func start() async throws {
-            listener.newConnectionHandler = { [reply, ranges, arrivals, started, open] connection in
+            listener.newConnectionHandler = { [reply, ranges, arrivals, handed, started, open] connection in
                 open.hold(connection)
                 connection.start(queue: .global())
                 connection.receive(minimumIncompleteLength: 1, maximumLength: 16_384) { data, _, _, _ in
@@ -114,6 +121,9 @@ struct DownloadSilenceTests {
                         connection.cancel()
                     case .silent:
                         break
+                    case .hand:
+                        let path = head.split(separator: " ").dropFirst().first.map(String.init) ?? ""
+                        handed.withLock { $0.append(Handed(path: path, connection: connection)) }
                     case .whole(let head, let body):
                         connection.send(content: Data(head.utf8) + body, completion: .contentProcessed { _ in
                             DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { connection.cancel() }
@@ -127,21 +137,6 @@ struct DownloadSilenceTests {
                             connection.send(content: body.subdata(in: cut..<body.count), completion: .contentProcessed { _ in
                                 DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { connection.cancel() }
                             })
-                        }
-                    case .dribble(let head, let body, let chunks, let every, let wait):
-                        DispatchQueue.global().asyncAfter(deadline: .now() + wait) {
-                            connection.send(content: Data(head.utf8), completion: .contentProcessed { _ in })
-                        }
-                        let size = body.count / chunks
-                        for index in 0..<chunks {
-                            DispatchQueue.global().asyncAfter(deadline: .now() + wait + every * Double(index + 1)) {
-                                let piece = body.subdata(in: (index * size)..<(index == chunks - 1 ? body.count : (index + 1) * size))
-                                connection.send(content: piece, completion: .contentProcessed { _ in
-                                    if index == chunks - 1 {
-                                        DispatchQueue.global().asyncAfter(deadline: .now() + 0.3) { connection.cancel() }
-                                    }
-                                })
-                            }
                         }
                     }
                 }
@@ -180,14 +175,24 @@ struct DownloadSilenceTests {
             settings.remove()
         }
 
-        func download(_ url: URL) async -> Error? {
+        func download(_ url: URL, onProgress: @escaping @Sendable (Double) -> Void = { _ in }) async -> Error? {
             let destination = FileManager.default.temporaryDirectory.appendingPathComponent("silence-\(UUID().uuidString).mp3")
             defer { try? FileManager.default.removeItem(at: destination) }
             do {
-                try await downloader.download(request: URLRequest(url: url), to: destination, onProgress: { _ in })
+                try await downloader.download(request: URLRequest(url: url), to: destination, onProgress: onProgress)
                 return nil
             } catch {
                 return error
+            }
+        }
+
+        /// Moves the clock fifteen seconds after each look of the watch.
+        func moves(_ clock: HandClock) async throws {
+            var seen = downloader.testPasses
+            while !Task.isCancelled {
+                let now = downloader.testPasses
+                if now > seen { clock.advance(15); seen = now }
+                try await Task.sleep(for: .milliseconds(5))
             }
         }
 
@@ -197,14 +202,7 @@ struct DownloadSilenceTests {
         func download(_ url: URL, on clock: HandClock) async -> Error? {
             let watched = downloader
             let cap = Task { try await Task.sleep(for: .seconds(20)); watched.testEndSession() }
-            let mover = Task {
-                var seen = watched.testPasses
-                while !Task.isCancelled {
-                    let now = watched.testPasses
-                    if now > seen { clock.advance(15); seen = now }
-                    try await Task.sleep(for: .milliseconds(5))
-                }
-            }
+            let mover = Task { try await moves(clock) }
             let error = await download(url)
             cap.cancel(); mover.cancel()
             return error
@@ -251,36 +249,77 @@ struct DownloadSilenceTests {
         #expect(!own.downloader.testWatchesAny, "the watch counts a download that does not run")
     }
 
+    /// The host answers the first four that ask and leaves the others
+    /// without a byte, as a queue behind them looks from the app. The clock
+    /// moves only after a byte arrived, however late the system's session
+    /// brings it. Should the session ask again by itself, that request is
+    /// answered like the first one.
     @Test("eight downloads to a slow, answering host: none aborts, not even the waiting ones")
     func eightDownloadsAtASlowHostAllFinish() async throws {
-        let body = Data(repeating: 0x41, count: 6_000)
-        let head = "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: 6000\r\nConnection: close\r\n\r\n"
-        // On the loopback the session asks all eight at once (measured,
-        // sixteen within 0.1 s), so the host itself holds four of them
-        // without a byte for longer than the limit, as a queue behind the
-        // others looks from the app: the task shows nothing either way.
-        let asked = OSAllocatedUnfairLock(initialState: 0)
-        let host = try Host { _ in
-            let order = asked.withLock { $0 += 1; return $0 }
-            return .dribble(head: head, body: body, chunks: 12, every: 0.4, wait: order > 4 ? 4 : 0)
-        }
+        let (pieces, size) = (10, 65_536)
+        let head = "HTTP/1.1 200 OK\r\nContent-Type: audio/mpeg\r\nContent-Length: \(pieces * size)\r\nConnection: close\r\n\r\n"
+        let host = try Host { _ in .hand }
         try await host.start()
         defer { host.stop() }
         let own = Own()
         defer { own.remove() }
-        // Real time: the pieces come through the system's own session.
-        own.downloader.testSetSilence(limit: 2, tick: 0.25)
-        let downloads = (0..<8).map { index in
+        let clock = HandClock()
+        own.downloader.testSetClock(clock.date, tick: 0.02)
+        let start = clock.now
+        let heard = OSAllocatedUnfairLock(initialState: 0)
+        let ended = OSAllocatedUnfairLock<[(any Error)?]>(initialState: [])
+        for index in 0..<8 {
             let url = host.url("\(index).mp3")
-            return Task { await own.download(url) }
+            Task {
+                let error = await own.download(url) { _ in heard.withLock { $0 += 1 } }
+                ended.withLock { $0.append(error) }
+            }
         }
-        var errors: [Error?] = []
-        for download in downloads { errors.append(await download.value) }
-        #expect(errors.count == 8)
+        func anyEnded() -> Bool { ended.withLock { !$0.isEmpty } }
+        func asked() -> [String] { host.handed.withLock { $0.map(\.path) } }
+        /// Every connection of `paths`, or every one, has `count` pieces after this.
+        func feed(_ count: Int, to paths: Set<String>? = nil) {
+            let due = host.handed.withLock { all in
+                all.indices.filter { paths?.contains(all[$0].path) != false && all[$0].pieces < count }.map { index in
+                    defer { all[index].pieces = count }
+                    return all[index]
+                }
+            }
+            for one in due {
+                let bytes = Data((one.pieces == 0 ? head : "").utf8) + Data(repeating: 0x41, count: (count - one.pieces) * size)
+                one.connection.send(content: bytes, completion: .contentProcessed { _ in })
+            }
+        }
+        let someAsked = await holds(within: Self.sessionLimit) { Set(asked()).count >= 4 }
+        try #require(someAsked, "the precondition: four downloads asked the host")
+        let answered = Set(asked().prefix(4))
+        for piece in 1..<pieces {
+            let (before, looks) = (heard.withLock { $0 }, own.downloader.testPasses)
+            let arrived = await holds(within: Self.sessionLimit) {
+                feed(piece, to: answered)
+                return heard.withLock { $0 } > before || anyEnded()
+            }
+            try #require(!anyEnded(), "a download of the answering host ended at piece \(piece)")
+            try #require(arrived, "no byte of piece \(piece) reached the app; asked: \(asked()) after \(host.arrivals.withLock { $0 }) s")
+            clock.advance(15)
+            let looked = await holds(within: Self.sessionLimit) { own.downloader.testPasses > looks + 1 || anyEnded() }
+            try #require(!anyEnded(), "a download of the answering host ended after piece \(piece)")
+            try #require(looked, "the watch no longer looks")
+        }
+        #expect(clock.now.timeIntervalSince(start) >= 120, "the precondition: the others waited past the limit without a byte")
+        #expect(host.handed.withLock { all in all.allSatisfy { answered.contains($0.path) || $0.pieces == 0 } })
+        let allEnded = await holds(within: Self.sessionLimit) {
+            feed(pieces)
+            return ended.withLock { $0.count } == 8
+        }
+        try #require(allEnded, "a download neither landed nor ended")
+        let errors = ended.withLock { $0 }
         #expect(errors.allSatisfy { $0 == nil }, "a download of a living host ended: \(errors.compactMap { $0 })")
-        #expect(host.ranges.withLock { $0.count } == 8, "the precondition: every download asked the host once")
-        #expect(asked.withLock { $0 } == 8, "the precondition: eight asked, the host held the last four 4 s without a byte")
     }
+
+    /// How long a case waits for the system's session, which a busy Mac can
+    /// keep from its turn for more than a minute.
+    private static let sessionLimit: Duration = .seconds(300)
 
     @Test("through the download path: a host falls silent in the middle of the track, the next attempt asks Range and the track is whole")
     func theNextAttemptContinuesWhereTheBytesStopped() async throws {
@@ -301,8 +340,10 @@ struct DownloadSilenceTests {
         let itemId = "silence-\(UUID().uuidString)"
         let own = Own()
         defer { own.remove() }
-        // Real time: the first half has to arrive before the host counts as silent.
-        own.downloader.testSetSilence(limit: 2, tick: 0.25)
+        // The clock stands until the first half arrived, however late the
+        // system's session brings it.
+        let clock = HandClock()
+        own.downloader.testSetClock(clock.date, tick: 0.02)
         let manager = DownloadManager(documents: directory,
                                       database: MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path),
                                       downloader: own.downloader)
@@ -310,7 +351,13 @@ struct DownloadSilenceTests {
         let book = TrackFileSizeTests.book(itemId, path: host.url("track.mp3").absoluteString, size: 100_000)
         let provider = TrackFileSizeTests.SizedProvider(original: true)
 
+        let silence = Task {
+            let half = await holds(within: Self.sessionLimit) { (manager.phase[itemId]?.progress ?? 0) >= 0.5 }
+            try #require(half, "the first half never arrived")
+            try await own.moves(clock)
+        }
         await manager.download(item: book, provider: provider, kind: nil)
+        silence.cancel()
         let failed = if case .failed = manager.phase[itemId] { true } else { false }
         try #require(failed, "the silent host did not end as a failed download: \(String(describing: manager.phase[itemId]))")
         await manager.download(item: book, provider: provider, kind: nil)
