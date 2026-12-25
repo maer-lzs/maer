@@ -16,7 +16,7 @@ nonisolated enum OutwardEpisodeId {
     static let hashed = "h:"
 
     static func of(_ guid: String) -> String {
-        hashed(guid) { PodcastFeedAddress.carriesAccess($0) }
+        hashed(guid) { PodcastFeedAddress.isAddressWithAccess($0) }
     }
 
     /// The id for a text the person hands on: every address in it is
@@ -36,8 +36,9 @@ nonisolated enum OutwardEpisodeId {
     }
 
     /// Whether `id` names the episode with this guid: by the id that leaves,
-    /// or by the id of the app a shortcut saved before still holds.
-    static func names(_ id: String, guid: String) -> Bool { id == guid || id == of(guid) }
+    /// by the id of the app a shortcut saved before still holds, or by the
+    /// hash an earlier build gave out for an id this one leaves open.
+    static func names(_ id: String, guid: String) -> Bool { id == guid || id == of(guid) || id == hashed(guid) { _ in true } }
 }
 
 /// The title of a show as it leaves the app. A feed without a `<title>` is
