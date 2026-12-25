@@ -128,8 +128,16 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// the load. A stand in the store stamped at or before it never moves
     /// the player (`SyncRules.storedStand`).
     var ownStandMs: Double? {
-        didSet { runningPlay?.stands(sinceMs: ownStandMs ?? 0) }
+        didSet {
+            runningPlay?.stands(sinceMs: ownStandMs ?? 0)
+            if ownStandMs != nil { beganAtMs = nil }
+        }
     }
+    /// The moment of the server's place this load began at while the device
+    /// kept none, until the player has a stand of its own. An older place
+    /// that comes back into the store later does not move the player. It
+    /// stamps nothing: what is heard here is newer.
+    var beganAtMs: Double?
     /// The seconds heard of a title that starts over; nil without a start
     /// over that waits (`PlayerViewModel+StartOver`).
     var startOverHeard: Double?
@@ -928,6 +936,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         eventSinceLoad = restart
         if restart { holdStartOver() } else { startOverHeard = nil }
         ownStandMs = nil
+        beganAtMs = nil
         lastOwnStampMs = 0
         openStandMs = nil
         adoptionOnTheWay = nil
@@ -1100,6 +1109,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 // The start took the server's younger stand: the older one in
                 // the store does not move the player back (`storedStandTarget`).
                 ownStandMs = serverUpdateMs
+            } else if !restoredFromLocal, !restoredFromFlushed, serverUpdateMs > 0, ListeningStore.mark(item.id) == nil {
+                beganAtMs = serverUpdateMs
             }
         }
         // The sent stand began the title over an older kept one.

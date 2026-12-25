@@ -52,6 +52,11 @@ pass it, choose a place yourself or listen here for ten minutes, your place
 here counts. Mark the title as played or unplayed in a list, and the mark
 counts.
 
+**An older place no longer takes a title back.** When somebody signed in again
+at Audiobookshelf while a title was already open at the place their server
+named, an older place that came back to this device could move it there. Now
+only a later place moves it.
+
 **Two people, one Mär Sync, one Audiobookshelf.** If two of you use the same
 Mär Sync account and each has a user of their own on the same Audiobookshelf
 server, an episode could jump to the place of the other one. Now each device

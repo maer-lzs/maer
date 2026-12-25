@@ -801,6 +801,22 @@ struct RestoreAsksFirstTests {
         }
     }
 
+    @Test("a start at the place of a kept answer, heard for seconds without a network: the pause has its own moment, not the server's",
+          .needsAudio)
+    func aPauseAfterItIsNew() async throws {
+        try await Self.with(position: 45, minutesAgo: 4, backup: nil) { server, model in
+            server.offline = true
+            await model.load(item: server.kept, isOfflineFallback: true)
+            try #require(model.currentTime == 2 && ListeningStore.mark(server.id) == nil, "the precondition: the kept answer names the place")
+            let before = Date().timeIntervalSince1970 * 1000
+            model.play(caller: "witness")
+            model.pause()
+            await model.pauseRound?.value // may be nil: the pause above set it
+            let kept = try #require(ListeningStore.mark(server.id), "the pause kept nothing")
+            #expect(kept.updatedAtMs >= before - 1, "the pause has the moment of the server's old place")
+        }
+    }
+
     @Test("a start with no word of anybody takes the place that comes later", .needsAudio)
     func nobodyNamedAPlace() async throws {
         try await Self.with(position: 0, minutesAgo: 0, backup: nil) { server, model in

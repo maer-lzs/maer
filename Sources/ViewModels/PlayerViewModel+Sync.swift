@@ -1004,8 +1004,9 @@ extension PlayerViewModel {
     var holdsAnothersPlace: Bool { runningPlay?.holdsBack(at: currentTime) == true }
 
     /// The moment a stand in the store has to pass to move the player: that
-    /// of its own stand, and of a held place, which waits for the next start.
-    var ownOrHeldMs: Double? { [ownStandMs, runningPlay?.heldMs].compactMap { $0 }.max() }
+    /// of its own stand, or of the server's place it began at, and of a held
+    /// place, which waits for the next start.
+    var ownOrHeldMs: Double? { [ownStandMs ?? beganAtMs, runningPlay?.heldMs].compactMap { $0 }.max() }
 
     /// Play was pressed: from here on a further place of another device is
     /// held instead of lost, for a title whose stand lives in the pot alone.
