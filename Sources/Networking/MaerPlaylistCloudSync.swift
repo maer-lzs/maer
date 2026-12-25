@@ -50,6 +50,10 @@ final class MaerPlaylistCloudSync {
     /// it; the app does not.
     private(set) var sendTask: Task<Void, Never>?
 
+    /// The episodes an outward name of the document is matched against; a
+    /// witness hands in its own.
+    var episodes = KnownEpisodes.app
+
     /// The carrier is chosen at start-up and again when the access changes
     /// (`follow`); a witness hands in a recording carrier and a store of
     /// its own.

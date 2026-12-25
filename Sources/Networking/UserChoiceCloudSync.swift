@@ -122,6 +122,10 @@ final class UserChoiceCloudSync {
     private var pendingSubscriptionsAdded: [(feedURL: String, t: Double)] = []
     private var pendingSubscriptionsRemoved: [String] = []
 
+    /// The episodes an outward name of the document is matched against; a
+    /// witness hands in its own.
+    var episodes = KnownEpisodes.app
+
     init(defaults: UserDefaults = .standard,
          cloud: any UserChoiceCloudStore = CloudKeyValue.store,
          carrier: (any ChoiceCarrier)? = nil,
