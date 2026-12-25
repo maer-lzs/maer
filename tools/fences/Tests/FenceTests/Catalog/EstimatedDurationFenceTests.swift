@@ -37,7 +37,7 @@ extension SourceFences {
 
         /// The writes of a stand whose function did not ask before.
         static func unasked(in code: String) -> [String] {
-            code.matches(of: #/ListeningStore\.(?:record|store)\(/#).compactMap { hit in
+            code.matches(of: #/ListeningStore\.(?:record|store|storeMark)\(/#).compactMap { hit in
                 let before = code[..<hit.range.lowerBound]
                 // The function around the write: one inside it that ended
                 // before the write has closed its braces again.
@@ -59,7 +59,7 @@ extension SourceFences {
             try Fence.wholeSet(files, offenders: [
                 player.appending("\nfunc note() { ListeningStore.record(id, position: 1, duration: 2, atMs: 3, epoch: nil) }"),
                 TreeFile(path: "Sources/Views/X.swift", text: "func mark() { ListeningStore.store(id, entry: [1, 2], epoch: nil) }"),
-                try files.at("Sources/Views/Podcasts/PodcastPlayState.swift").replacing("ListeningStore.store(", with: "record("),
+                try files.at("Sources/Views/Podcasts/PodcastPlayState.swift").replacing("ListeningStore.storeMark(", with: "record("),
             ]) { files in
                 var found: [String] = []
                 for file in files where Self.carriers[file.path] == nil {
@@ -67,7 +67,7 @@ extension SourceFences {
                 }
                 // A carrier that writes no more goes from the list.
                 for path in Self.carriers.keys.sorted() {
-                    let writes = files.contains { $0.path == path && $0.code.contains(#/ListeningStore\.(?:record|store)\(/#) }
+                    let writes = files.contains { $0.path == path && $0.code.contains(#/ListeningStore\.(?:record|store|storeMark)\(/#) }
                     if !writes { found.append("\(path) carries no stand any more") }
                 }
                 return found

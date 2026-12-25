@@ -333,7 +333,7 @@ extension SourceFences {
                 out.append("the round takes its epoch after the network, or not at all")
             }
             if count("ListeningStore.ownerEpoch()\n", in: round) != 1 { out.append("the round takes a second epoch") }
-            out += ["ListeningStore.store(", "ListeningStore.record("].filter { file.code.contains($0) }.map { "writes with \($0) past the merge" }
+            out += ["ListeningStore.store(", "ListeningStore.storeMark(", "ListeningStore.record("].filter { file.code.contains($0) }.map { "writes with \($0) past the merge" }
             let merges = file.code.components(separatedBy: "ListeningStore.merge(").dropFirst()
             if merges.isEmpty { out.append("the round merges nothing") }
             return out + merges.filter { !$0.hasPrefix("play.guid, epoch: epoch, in: settings())") }.map { _ in "merges without the epoch or the store of the round" }

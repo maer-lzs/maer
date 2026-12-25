@@ -96,7 +96,7 @@ final class PodcastProgressStore: ObservableObject {
             // writer its line-window predecessor had missed.
             entry = ProgressMark.entry(position: 0, duration: 0, nowMs: nowMs, person: person)
         }
-        ListeningStore.store(item.id, entry: entry, epoch: nil, in: defaults)
+        ListeningStore.storeMark(item.id, entry: entry, epoch: nil, in: defaults)
         reload(by: "podcast mark")
         return entry
     }

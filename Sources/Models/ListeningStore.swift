@@ -566,6 +566,17 @@ nonisolated enum ListeningStore {
         stored(itemId, entry, in: defaults)
     }
 
+    /// Store the mark a person set in a list, heard or not heard. The one
+    /// door of every such mark: it also ends the hold of another device's
+    /// further place (`RunningPlay`), which would go over it otherwise.
+    static func storeMark(_ itemId: String, entry: [Double], epoch: Int?,
+                          in defaults: UserDefaults = AppStorageKeys.store) {
+        if let atMs = ProgressMark.timestamp(entry) {
+            RunningPlay.marked(itemId, atMs: atMs, epoch: epoch ?? ownerEpoch(in: defaults))
+        }
+        store(itemId, entry: entry, epoch: epoch, in: defaults)
+    }
+
     /// One read and one write of an entry under the stock's lock: `rule`
     /// gets the entry as it stands and returns the one to store, or nil for
     /// none. A writer off the main thread that decides from the entry

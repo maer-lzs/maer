@@ -49,7 +49,8 @@ brings the news that you had already heard further on another device. That
 place used to be overwritten by the older one here. Now what plays goes on, and
 the further place is kept: it is where the title begins the next time. If you
 pass it, choose a place yourself or listen here for ten minutes, your place
-here counts.
+here counts. Mark the title as played or unplayed in a list, and the mark
+counts.
 
 **Two people, one Mär Sync, one Audiobookshelf.** If two of you use the same
 Mär Sync account and each has a user of their own on the same Audiobookshelf

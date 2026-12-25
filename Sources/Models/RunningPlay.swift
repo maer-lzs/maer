@@ -114,6 +114,18 @@ nonisolated final class RunningPlay: Sendable {
         }
     }
 
+    /// The person marked `itemId` in a list, heard or not: the mark is their
+    /// word at `atMs`, and no place held or written before it goes over it.
+    static func marked(_ itemId: String, atMs: Double, epoch: Int) {
+        guard let play = current.withLock({ $0 }), play.itemId == itemId else { return }
+        play.state.withLock {
+            guard $0.epoch == epoch else { return }
+            $0.held = nil
+            $0.beganMs = max($0.beganMs, atMs)
+            $0.clock.restarts(at: $0.place)
+        }
+    }
+
     func rests() { state.withLock { $0.plays = false } }
 
     /// The player's own stand is of this moment now.

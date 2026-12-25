@@ -184,7 +184,7 @@ enum BookFinishMark {
                 Logger.library.notice("BOOK finish mark not written, another account is signed in since")
                 return Outcome(step: .refuse, reason: ErrorSentence.of(SignInLeft()))
             }
-            ListeningStore.store(entry.id, entry: ProgressMark.entry(
+            ListeningStore.storeMark(entry.id, entry: ProgressMark.entry(
                 position: position, duration: duration,
                 nowMs: SyncRules.hybridStamp(nowMs: wishMs(), seenMs: PlaybackClaimSync.shared.seenStampMs(entry.id))), epoch: owner.epoch)
         case .send(let currentTime, let duration):
