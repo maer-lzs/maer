@@ -60,7 +60,7 @@ extension SourceFences {
         // MARK: The key encapsulation
 
         /// The trait of a case that runs only where the device has no ML-KEM.
-        static let belowTheKEMSystem = ".enabled(if: !MaerSyncHandshakeForm.deviceCanKEM)"
+        static let belowTheKEMSystem = ".enabled(if: !MaerSyncHandshakeForm.deviceCanKEM, \"Requires iOS below 26\")"
 
         /// The `@Test` lines whose case tells the tunnel it can encapsulate
         /// without saying for which system: neither an iOS 26 availability
