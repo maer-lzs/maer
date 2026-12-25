@@ -57,6 +57,8 @@ extension SourceFences {
                  without: "a link asks the catalog past its switch"),
             Wire(rule: "{ ExternalSources.isAllowed(ExternalSources.radioBrowser) }", surfaces: ["Sources/ViewModels/SharedLinkOpener.swift": 1],
                  without: "the lookup of a station asks no switch, or another one"),
+            Wire(rule: "@ObservedObject private var held = DownloadManager.progress.held", surfaces: ["Sources/Views/SettingsView.swift": 1],
+                 without: "the row that deletes everything does not hear that a download begins or ends"),
             Wire(rule: "RadioProvider.searchScope", surfaces: ["Sources/ViewModels/SearchDoor.swift": 1, "Sources/ViewModels/GlobalSearchModel.swift": 1],
                  without: "a search decides by itself what of radio it asks"),
             Wire(rule: "RadioSearchRule.scope(", surfaces: ["Sources/Providers/RadioProvider.swift": 1],

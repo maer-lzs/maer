@@ -222,6 +222,7 @@ extension SourceFences {
             "CloudKitStandCarrier.swift cloudStandQueue": "Records for the Apple account of the device; another one empties the queue.",
             "CloudKitStandCarrier.swift cloudStandQueueRemovals": "Records for the Apple account of the device; another one empties the queue.",
             "CloudKitStatsCarrier.swift cloudStatsQueue": "Records for the Apple account of the device; another one empties the queue.",
+            "DownloadManager.swift HeldDownloads": "Which downloads run, stand paused or have failed, in memory only; each of them names its accounts in its control.",
             "DownloadManager.swift Held": "A weak hold of a progress, nothing that waits.",
             "FetchHoldback.swift FetchHeldBack": "An error, nothing that waits.",
             "ForeignImportSheet.swift PendingForeignImport": "The file of an open sheet, in memory only.",

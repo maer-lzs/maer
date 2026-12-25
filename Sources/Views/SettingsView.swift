@@ -1225,10 +1225,12 @@ struct StorageDeleteRow: View {
     let kind: DownloadKind?
     @State private var confirming = false
 
-    private var ids: [String] {
-        guard let kind else { return Array(downloadManager.downloadedItemIds) }
-        return kind.ids(in: downloadManager.downloadedItemIds, recorded: downloadManager.kinds,
-                        sole: downloadManager.soleKind(of:))
+    private var ids: [String] { Self.ids(of: kind, in: downloadManager) }
+
+    /// What the row deletes.
+    static func ids(of kind: DownloadKind?, in manager: DownloadManager) -> [String] {
+        guard let kind else { return Array(manager.downloadedItemIds) }
+        return kind.ids(in: manager.downloadedItemIds, recorded: manager.kinds, sole: manager.soleKind(of:))
     }
 
     var body: some View {

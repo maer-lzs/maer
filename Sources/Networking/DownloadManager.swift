@@ -1930,6 +1930,7 @@ final class DownloadStock: ObservableObject {
 /// changes, so a cover wakes for its own download and no other.
 @MainActor
 final class DownloadProgress {
+    let held = HeldDownloads()
     fileprivate(set) var phase: [String: DownloadManager.DownloadPhase] = [:] {
         didSet {
             for id in Set(oldValue.keys).union(phase.keys) where oldValue[id] != phase[id] {
@@ -1953,6 +1954,14 @@ final class DownloadProgress {
         if items.count > 256 { items = items.filter { $0.value.object != nil } }
         return made
     }
+}
+
+/// Which items a download runs for, stands paused or has failed: it changes
+/// when one begins or ends, never on a step. Written only by
+/// `DownloadProgress`.
+@MainActor
+final class HeldDownloads: ObservableObject {
+    @Published fileprivate(set) var ids: Set<String> = []
 }
 
 /// The phase of ONE item's download, for the views that show it.

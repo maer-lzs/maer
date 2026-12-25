@@ -5,6 +5,7 @@
 
 #if canImport(Testing)
 import Foundation
+import Combine
 import Testing
 @testable import Maer
 
@@ -223,6 +224,27 @@ struct DownloadEndsTests {
         #expect(task.state == .canceling || task.state == .completed, "the running one goes on: \(task.state.rawValue)")
         #expect(DownloadManager.failedByHand.isEmpty && DownloadManager.pausedByHand.isEmpty, "a record stands")
         #expect(!FileManager.default.fileExists(atPath: home.folder.file("Downloads/\(recorded)").path), "the parts of a paused one stay")
+    }
+
+    @Test("the row that deletes everything has something to delete while a download is only paused or running; the row of a kind has not")
+    func theRowReachesTheHeldOnes() async throws {
+        let home = try await Home()
+        defer { home.end() }
+        let nowhere = URL(string: "http://127.0.0.1:9/0.mp3")!
+        var wakes = 0
+        let watch = home.manager.progress.held.objectWillChange.sink { wakes += 1 }
+        defer { watch.cancel() }
+        #expect(StorageDeleteRow.ids(of: nil, in: home.manager).isEmpty, "there is nothing to delete")
+        home.manager._testHoldAsPaused(Self.book("li_paused", [nowhere]), provider: Source())
+        #expect(StorageDeleteRow.ids(of: nil, in: home.manager) == ["li_paused"], "the paused one cannot be deleted")
+        #expect(StorageDeleteRow.ids(of: .audiobooks, in: home.manager).isEmpty, "the row of a kind deletes finished ones")
+        #expect(wakes == 1, "the row does not hear that a download stands")
+        home.manager._testHoldAsDownloading(Self.book("li_paused", [nowhere]), provider: Source())
+        #expect(wakes == 1, "a step of the same download wakes the row")
+        home.manager._testHoldAsPaused(Self.book("li_paused", [nowhere]), provider: Source())
+        home.manager.deleteAllDownloads()
+        #expect(StorageDeleteRow.ids(of: nil, in: home.manager).isEmpty)
+        #expect(wakes == 2, "the row does not hear that none stands any more")
     }
 
     @Test("a cancel while a silent download asks for the Wi-Fi ends it")

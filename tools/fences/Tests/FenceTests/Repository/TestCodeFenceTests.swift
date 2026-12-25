@@ -137,7 +137,7 @@ extension SourceFences {
             "AuthSessionTests.swift": (1, "a server the client cannot reach"),
             "CatalogLoaderWitnessTests.swift": (1, "the cover of a row"),
             "CustomHeadersTests.swift": (1, "an address without a host, which gets no header"),
-            "DownloadEndsTests.swift": (2, "downloads held or marked as they stand; no player gets one"),
+            "DownloadEndsTests.swift": (3, "downloads held or marked as they stand; no player gets one"),
             "DownloadLeavesWithServerTests.swift": (1, "a download task that is held and never begun"),
             "ErrorLogRestTests.swift": (1, "an address whose name and secret the log leaves out"),
             "FeedAccessUnknownTests.swift": (1, "a feed that is not asked"),
