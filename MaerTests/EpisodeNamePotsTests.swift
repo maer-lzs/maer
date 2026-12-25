@@ -155,5 +155,69 @@ struct EpisodeNamePotsTests {
         #expect(carrier.published.allSatisfy { $0.secondsPerItem[EpisodeNameStandsTests.name] == nil })
         await store.awaitPendingWrites()
     }
+
+    /// Rows that hold `seconds` under each id, written by a start before.
+    private static func rows(_ seconds: [String: Int], in database: MaerDatabase) async -> ListeningStatsData {
+        let earlier = store(HoldingCarrier(), database)
+        for (id, count) in seconds { earlier.addSeconds(count, itemId: id) }
+        await earlier.awaitPendingWrites()
+        return earlier.ownData
+    }
+
+    private static func store(_ carrier: HoldingCarrier, _ database: MaerDatabase) -> ListeningStatsStore {
+        ListeningStatsStore(carrier: carrier, database: database, history: ListeningStatsSyncTests.RecordingHistory(),
+                            shelf: database.restingShelf, deviceIds: StatsDeviceIds(lasting: { "dev-own" }, leave: { false }))
+    }
+
+    @Test("rows that hold an episode under its outward name take the owed own pot back without counting it twice, now and at the next start")
+    func theOwedPotCountsOnce() async throws {
+        let directory = try NavidromeRekeyTests.temporaryDirectory("episode-names-owed")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path)
+        let id = EpisodeNameStandsTests.id, name = EpisodeNameStandsTests.name
+        let before = await Self.rows([name: 100], in: database)
+        try #require(before.secondsPerItem == [name: 100], "the precondition: the rows hold the name")
+        let shelf = try #require(database.restingShelf)
+        try shelf.lay(ListeningStatsStore.RowsMark(), of: "statsRows", owner: "device")
+        try shelf.lay(ListeningStatsStore.OwedPot(owed: true), of: "statsOwed", owner: "device")
+        for start in ["owed", "next"] {
+            let carrier = HoldingCarrier()
+            carrier.held["dev-own"] = before
+            let stats = Self.store(carrier, database)
+            stats.episodes = KnownEpisodes { [id] }
+            stats.start()
+            await stats.awaitPendingWrites()
+            #expect(stats.seconds(forItemId: id) == 100, "\(start)")
+            #expect(carrier.published.last?.secondsPerItem == [id: 100], "\(start): \(carrier.published)")
+        }
+    }
+
+    @Test("the pot kept beside another account's totals goes out under the id once the episode is known")
+    func thePotBesideTakesTheId() async throws {
+        let directory = try NavidromeRekeyTests.temporaryDirectory("episode-names-beside")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = MaerDatabase(path: directory.appendingPathComponent("maer.sqlite").path)
+        let id = EpisodeNameStandsTests.id, name = EpisodeNameStandsTests.name
+        // The rows name another title: an id they held would count as known.
+        let other = "rss:a:b"
+        _ = await Self.rows([other: 130], in: database)
+        let shelf = try #require(database.restingShelf)
+        try shelf.lay(ListeningStatsStore.Ledger(since: ListeningStatsData(secondsPerItem: [other: 100])), of: "statsLedger", owner: "device")
+        let carrier = HoldingCarrier()
+        carrier.held["dev-own"] = ListeningStatsData(secondsPerDay: Self.day, secondsPerItem: [name: 900])
+        let stats = Self.store(carrier, database)
+        var known: [String] = []
+        let episodes = KnownEpisodes { known }
+        stats.episodes = episodes
+        stats.start()
+        try #require(carrier.published.last?.secondsPerItem == [other: 30, name: 900], "the precondition: the pot goes out beside")
+        stats.addSeconds(30, itemId: id)
+        known = [id]
+        // may be nil: then nothing waits, and the pot below says so.
+        await episodes.changed()?.value
+        stats.flush()
+        #expect(carrier.published.last?.secondsPerItem == [other: 30, id: 900], "\(String(describing: carrier.published.last))")
+        await stats.awaitPendingWrites()
+    }
 }
 #endif

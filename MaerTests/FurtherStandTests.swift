@@ -631,6 +631,57 @@ struct FurtherStandTests {
         }
     }
 
+    @Test("the same when the other device names the episode outward: the waiting stand gives way, and a round takes the further place",
+          .heldTrack, arguments: ["service", "zone"])
+    func theQueueGivesWayUnderTheOutwardName(way: String) async throws {
+        try await with { rig in
+            let name = try #require(OutwardEpisodeName.of(rig.id))
+            let further = [2_400, RestoreAsksFirstTests.ago(5), Self.length]
+            let own = try #require(ListeningStore.backup(rig.id), "the precondition: the own stand")
+            let carrier: any StandCarrier
+            let stored: () throws -> [String: [Double]]
+            if way == "service" {
+                let transport = MaerSyncCarrierTests.FakeTransport()
+                let access = MaerSyncAccess(baseURL: URL(string: "https://sync.example.test")!, token: "a-token")
+                let service = MaerSyncStandCarrier(session: MaerSyncSession(transport: transport, announcer: MaerSyncCarrierTests.FakeAnnouncer(),
+                                                                            access: { access }, deviceId: { "dev-a" }, defaults: AppStorageKeys.store))
+                transport.foreignWrite(kind: MaerSyncSession.standsKind, scope: "", body: try MaerSyncStandsWire.encode([name: further]))
+                service.write(upserts: [rig.id: own], removing: [], by: "witness")
+                (carrier, stored) = (service, { try transport.stands() })
+            } else {
+                let database = CloudKitStandCarrierTests.FakeDatabase()
+                let zone = CloudKitStandCarrier(database: database, fallback: KeyValueStandCarrier(cloud: InMemoryCloudStore(), spacingSeconds: 0),
+                                                defaults: AppStorageKeys.store)
+                zone.start {}
+                await zone.refresh(by: "witness")
+                database.refuseEveryModify = .transport("offline")
+                zone.write(upserts: [rig.id: own], removing: [], by: "witness")
+                await zone.refresh(by: "witness")
+                database.foreignWrite(CloudStandRecord(itemId: name, entry: further, tombstone: false))
+                database.refuseEveryModify = nil
+                (carrier, stored) = (zone, { database.records.mapValues(\.record.entry) })
+            }
+            defer { carrier.stop() }
+            await carrier.refresh(by: "witness")
+            #expect(try stored() == [name: further], "the own stand went over it, or beside it")
+            PodcastCloudSync(carrier: carrier, defaults: AppStorageKeys.store).reconcile(pushing: false)
+            #expect(rig.kept == 2_400, "the further place does not reach this device: \(String(describing: rig.kept))")
+            #expect(RunningPlay.word(on: further, of: "rss:another:s:0123456789abcdef0123456789abcdef", epoch: ListeningStore.ownerEpoch()) == .usual)
+        }
+    }
+
+    @Test("a further place under the outward name in the pot itself is held like any other", .heldTrack)
+    func theRoundHoldsTheOutwardName() async throws {
+        try await with { rig in
+            let name = try #require(OutwardEpisodeName.of(rig.id))
+            rig.pot.held[name] = [2_400, RestoreAsksFirstTests.ago(5), Self.length]
+            rig.sync.reconcile()
+            rig.hears(to: 1_600)
+            rig.sync.reconcile()
+            #expect(rig.kept == 2_400 && rig.pot.held[name]?.first == 2_400 && rig.potPlace == nil, "\(rig.pot.held)")
+        }
+    }
+
     @Test("gpodder: a further place wins over the seconds heard here, the own echo of a push does not", .heldTrack)
     func gpodder() async throws {
         try await with { rig in
