@@ -11,6 +11,9 @@ says so and names what is affected; before, it only said that sync is in use.
 **Downloaded music counts on Jellyfin.** When you played a downloaded album,
 playlist or song right after a start of the app, your Jellyfin server learned
 nothing of the plays. Now they count there while the server is in reach.
+And if you changed a playlist on your Jellyfin or Navidrome server after
+downloading it, the play goes to the song you hear, not to the one that now
+stands in its place.
 
 **After you sign out, the headers of a server stay with it.** If you signed
 out and then set up a server at another address, the custom headers of the

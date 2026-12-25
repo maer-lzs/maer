@@ -114,17 +114,18 @@ final class ScrobbleBook {
     /// a song at its beginning counts again. A run that was counted at its
     /// very beginning just now is this one.
     func starts(_ itemId: String, songs: [ScrobbleTurn.Song]?) {
-        if let songs, !songs.isEmpty { playing[itemId] = songs }
+        if let songs = kept(itemId) ?? songs, !songs.isEmpty { playing[itemId] = songs }
         if (reached[itemId] ?? 0) >= 5 { startedAnew.insert(itemId) }
     }
 
     /// The songs of what plays under this id: the ones it began with, else
-    /// the ones `learned` now, which it keeps from here on.
+    /// the ones it was downloaded with, else the ones `learned` now, which
+    /// it keeps from here on.
     func songs(of itemId: String, learned: [ScrobbleTurn.Song]?) -> [ScrobbleTurn.Song]? {
         if let held = playing[itemId] { return held }
-        guard let learned, !learned.isEmpty else { return nil }
-        playing[itemId] = learned
-        return learned
+        guard let songs = kept(itemId) ?? learned, !songs.isEmpty else { return nil }
+        playing[itemId] = songs
+        return songs
     }
 
     /// The account the ids belong to: another one starts an empty book, the

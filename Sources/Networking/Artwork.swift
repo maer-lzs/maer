@@ -255,7 +255,7 @@ enum Artwork {
     /// session's new service placeholders, at start and on going to the
     /// background.
     static func sweep() {
-        Task { await sweep(over: DownloadManager.shared, onlyWhenOverCap: false) }
+        startPass(onlyWhenOverCap: false)
         AbsentCovers.flush()
     }
 
@@ -264,7 +264,11 @@ enum Artwork {
     /// whether there is anything to do, because the deciding question is a
     /// full directory enumeration and used to be asked on the main actor.
     static func sweepIfOverCap() {
-        Task { await sweep(over: DownloadManager.shared, onlyWhenOverCap: true) }
+        startPass(onlyWhenOverCap: true)
+    }
+
+    private static func startPass(onlyWhenOverCap: Bool) {
+        Task { await sweep(over: DownloadManager.shared, onlyWhenOverCap: onlyWhenOverCap) }
     }
 
     /// The pass itself, awaitable. The active covers come from the downloads

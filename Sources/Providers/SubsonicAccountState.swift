@@ -39,7 +39,7 @@ final class SubsonicAccountState {
     /// Artists surfaced by search, kept for the artist route (domain type).
     var searchedArtistsById: [String: MusicArtist] = [:]
     /// The song each item counted last, and the songs of what plays.
-    let scrobbles = ScrobbleBook()
+    let scrobbles = ScrobbleBook.overDownloads()
     /// Where titles were heard whose songs the server still has to name, in
     /// the order it was heard. An entry stands as long as its one question.
     var heard: [String: [(currentTime: Double, duration: Double)]] = [:]

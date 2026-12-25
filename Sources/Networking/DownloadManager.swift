@@ -1880,3 +1880,15 @@ final class ItemDownloadProgress: ObservableObject {
 
     fileprivate init(phase: DownloadManager.DownloadPhase?) { self.phase = phase }
 }
+
+extension ScrobbleBook {
+    /// The book of a music provider: a downloaded title plays in the order
+    /// it was downloaded in, whatever its list at the server says by now.
+    static func overDownloads() -> ScrobbleBook {
+        ScrobbleBook(kept: { itemId in
+            let downloads = DownloadManager.shared
+            guard downloads.isDownloaded(itemId: itemId) else { return nil }
+            return downloads.loadCachedDetail(forItemId: itemId)?.media.tracks?.map { ($0.contentUrl, $0.startOffset ?? 0) }
+        })
+    }
+}

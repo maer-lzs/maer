@@ -34,7 +34,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     var searchedArtistsById: [String: MusicArtist] = [:]
     private var songsByItemId: [String: [(id: String, start: Double)]] = [:]
     /// The song each item counted last (`ScrobbleBook`).
-    private let scrobbles = ScrobbleBook()
+    private let scrobbles = ScrobbleBook.overDownloads()
     private var favoriteAlbumIds: Set<String>?
     private var playlistMosaicCache: [String: [String]] = [:]
     private var playlistArtistCache: [String: [String]] = [:]
@@ -1207,8 +1207,8 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         }
         // Music keeps no position. A song is not resumed, it is played again.
         if scrobbles.songs(of: itemId, learned: songsByItemId[itemId]) == nil {
-            // A downloaded title starts from what the device keeps, so after
-            // a start of the app nobody asked for its songs yet. Without
+            // Nobody asked for the songs of this title in this run of the
+            // app, and it is no download that names them itself. Without
             // them there is no play to count; the next call asks again.
             let account = rowsAccount
             do {
