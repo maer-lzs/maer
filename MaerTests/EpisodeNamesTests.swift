@@ -43,6 +43,19 @@ struct EpisodeNamesTests {
         #expect(Self.bytes(own) == Self.bytes(c["expect"]?.string), "\(c.slug)")
     }
 
+    @Test("shared cases: a shortcut's id means this episode, also the hashed one an earlier build gave out", arguments: Self.asked("siriNames"))
+    func siriNames(_ c: SharedCase) throws {
+        let input = try c.value("input")
+        let id = try #require(input["id"]?.string), guid = try #require(input["guid"]?.string)
+        #expect(OutwardEpisodeId.names(id, guid: guid) == c["expect"]?.bool, "\(c.slug)")
+    }
+
+    @Test("a guid in the form of a mail address leaves toward Siri as it is: it is no access")
+    func aMailFormLeavesOpenTowardSiri() {
+        #expect(OutwardEpisodeId.of("rss:k1:folge12@podcast.example") == "rss:k1:folge12@podcast.example")
+        #expect(OutwardEpisodeId.of("rss:k1:https://name:wort@audio.probe.example/folge4.mp3").hasPrefix("rss:k1:h:"))
+    }
+
     @Test("a document without an outward name asks for no episode")
     func withoutANameNothingIsAsked() {
         var asked = 0
