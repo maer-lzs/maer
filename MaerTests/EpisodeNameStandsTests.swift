@@ -104,5 +104,27 @@ struct EpisodeNameStandsTests {
         let names = EpisodeNames(document: [Self.id, Self.name], known: { [Self.id] })
         #expect(names.entries(of: [Self.id], in: [Self.id, Self.name, "rss:a:b"]) == [Self.id, Self.name])
     }
+
+    /// Who heard a stand (`StandPerson`) goes wherever the stand goes, and
+    /// never over to the stand of somebody else.
+    @Test("a stand keeps its fifth number under either name: read, taken in, moved in the stock, and on its way out")
+    func theFifthNumberStays() throws {
+        let heard = 7_943_692_880_378_838.0
+        let named = [900, Self.late, 3_600, 0, heard], plain = [950, Self.late + 1_000, 3_600]
+        let names = EpisodeNames(document: [Self.id, Self.name], known: { [Self.id] })
+        #expect(names.stands([Self.name: named, Self.id: [100, Self.early]]) == [Self.id: named], "the outward name wins")
+        #expect(names.stands([Self.id: named, Self.name: [100, Self.early]]) == [Self.id: named], "the id wins")
+        #expect(names.stands([Self.name: named, Self.id: plain]) == [Self.id: plain], "the number went over to another stand")
+        #expect(EpisodeNames.settled([Self.id: named], in: [Self.name: [100, Self.early]]) == [Self.name: named])
+        #expect(EpisodeNames.settled([Self.id: plain], in: [Self.name: named]) == [Self.name: plain])
+
+        let (sync, _, defaults) = try Self.runner(pot: [Self.name: named], known: [Self.id])
+        sync.reconcile(caller: "witness")
+        #expect(ListeningStore.backup(Self.id, in: defaults) == named)
+        let (second, carrier, stock) = try Self.runner(local: [Self.name: named], pot: [Self.name: [100, Self.early]], known: [Self.id])
+        second.reconcile(caller: "witness")
+        #expect(ListeningStore.positions(in: stock) == [Self.id: named], "moved from the name to the id")
+        #expect(carrier.held == [Self.name: named])
+    }
 }
 #endif
