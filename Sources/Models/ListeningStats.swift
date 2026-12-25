@@ -876,6 +876,10 @@ final class ListeningStatsStore: ObservableObject {
     /// recompose.
     private var didStart = false
 
+    /// The episodes an outward name of a pot is matched against; a witness
+    /// hands in its own.
+    var episodes = KnownEpisodes.app
+
     /// Re-read the other devices and recompose the totals.
     func cloudChanged() {
         if firstStandMayEnd() { endFirstStandHold(by: carrier.hasDeliveredFirst ? "delivered" : "limit") }

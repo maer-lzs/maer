@@ -131,6 +131,10 @@ final class PlaybackClaimSync: ObservableObject {
         }
     }
 
+    /// The episodes an outward name of a claim is matched against; a witness
+    /// hands in its own.
+    var episodes = KnownEpisodes.app
+
     init(carrier: any ClaimCarrier = ClaimCarriers.make(),
          deviceId: @escaping () -> String? = { SyncHistoryStore.lastingDeviceId },
          deviceName: @escaping () -> String = { DeviceIdentity.name },
