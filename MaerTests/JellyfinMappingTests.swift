@@ -101,8 +101,8 @@ struct JellyfinMappingTests {
     @Test("Media URL auth: the token rides as the ApiKey query item, not the legacy api_key")
     func mediaAuthQueryItemUsesApiKey() {
         // Jellyfin 12 dropped the Emby-legacy api_key query name and reads
-        // ApiKey (present since server 10.8); the stream and cover URLs need
-        // this because AVPlayer and the image loader take a plain URL.
+        // ApiKey (present since server 10.8); the stream's address needs
+        // this because AVPlayer takes a plain URL.
         let item = JellyfinClient.mediaAuthQueryItem(token: "abc123")
         #expect(item.name == "ApiKey")
         #expect(item.value == "abc123")

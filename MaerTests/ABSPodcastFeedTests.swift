@@ -53,5 +53,51 @@ struct ABSPodcastFeedTests {
         let covers = server.bodies("POST", "/api/items/new/cover").compactMap { $0["url"] as? String }
         #expect(covers == [chosen ?? picture], "the follow-up lost the picture: \(covers)")
     }
+
+    nonisolated private static let plain = "https://pictures.example.com/feed.jpg"
+    nonisolated private static let withAccess = "https://pictures.example.com/feed.jpg?token=value-1"
+    nonisolated private static let withLogin = "https://anna:value-1@pictures.example.com/feed.jpg"
+
+    /// Takes private feeds or not, as the switch of this server says.
+    @MainActor
+    private func takesPrivateFeeds(_ on: Bool, _ server: PodcastServerStandIn) {
+        let address = server.server.url().absoluteString
+        AppStorageKeys.set(address, for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.setAbsPrivateFeeds(on, server: address)
+    }
+
+    @Test("a picture whose address carries access stays on the device, at the creation and after it, and the show is created; with the switch for private feeds it goes, with a login never",
+          .ownStores, .timeLimit(.minutes(1)), arguments: [
+            (nil, withAccess, false, nil), (withAccess, withAccess, false, nil), (withAccess, plain, false, plain),
+            (nil, withAccess, true, withAccess), (withAccess, plain, true, withAccess),
+            (withLogin, plain, true, plain), (nil, withLogin, true, nil),
+          ] as [(String?, String, Bool, String?)])
+    @MainActor
+    func aPictureWithAccessStays(chosen: String?, ofFeed: String, switchOn: Bool, goes: String?) async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["new"])
+        defer { server.stop() }
+        server.change { $0.feedPicture = ofFeed }
+        takesPrivateFeeds(switchOn, server)
+        let failure = await server.provider().subscribeOnServer(feedURL: "\(PodcastServerStandIn.feed)?show=new", coverURL: chosen)
+        #expect(failure == nil, "the show stayed behind with its picture: \(failure ?? "")")
+        let created = try #require(server.bodies("POST", "/api/podcasts").first, "the show was not created")
+        let atCreation = created.value(forKeyPath: "media.metadata.imageUrl") as? String
+        let ofFeedGoes = ofFeed == Self.plain || (switchOn && ofFeed == Self.withAccess)
+        #expect(atCreation == (ofFeedGoes ? ofFeed : ""), "\(atCreation ?? "none")")
+        let covers = server.bodies("POST", "/api/items/new/cover").compactMap { $0["url"] as? String }
+        #expect(covers == (goes.map { [$0] } ?? []), "\(covers)")
+    }
+
+    @Test("the picture of a show already on the server follows the same rule", .ownStores, .timeLimit(.minutes(1)), arguments: [
+        (plain, false, true), (withAccess, false, false), (withAccess, true, true), (withLogin, true, false),
+    ])
+    @MainActor
+    func aPictureLiftedLaterFollowsTheRule(cover: String, switchOn: Bool, goes: Bool) async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["held"])
+        defer { server.stop() }
+        takesPrivateFeeds(switchOn, server)
+        await server.provider().updateShowCover(showId: "abspod:held", coverURL: cover)
+        #expect(server.bodies("POST", "/api/items/held/cover").compactMap { $0["url"] as? String } == (goes ? [cover] : []))
+    }
 }
 #endif

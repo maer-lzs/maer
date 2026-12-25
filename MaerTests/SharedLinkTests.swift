@@ -174,7 +174,8 @@ struct SharedLinkTests {
             #expect(SharedLink.withCover(content, cover: cover)?.with(content.facts) == content,
                     "the cover changes more than the cover")
             for other in [nil, "http://cdn.example.org/show.jpg", "https://cdn.example.org/show.jpg?token=s3cr3t",
-                          "https://u:p@cdn.example.org/show.jpg", "file:///var/cover.jpg", ""] {
+                          "https://u:p@cdn.example.org/show.jpg", "file:///var/cover.jpg", "",
+                          "https://abs.example.org/api/items/li_1/cover?width=400"] {
                 let shared = try #require(SharedLink.withCover(content, cover: other))
                 #expect(shared.facts.coverURL == nil, "\(String(describing: other)) entered the link")
                 #expect(SharedLink.offers(shared, staysHome: Self.open), "a cover left out keeps \(content) from sharing")

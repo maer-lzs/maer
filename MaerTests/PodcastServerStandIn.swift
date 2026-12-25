@@ -29,6 +29,8 @@ nonisolated final class PodcastServerStandIn: Sendable {
         var hasLibrary = true
         /// Whether the list of libraries names their folders.
         var listNamesFolders = true
+        /// The picture the server reads from a feed.
+        var feedPicture = "https://pictures.example.com/feed.jpg"
         /// The entries of the person's progress, as JSON.
         var progress = ""
     }
@@ -124,7 +126,7 @@ nonisolated final class PodcastServerStandIn: Sendable {
         case .progress:
             return .answer(.json(#"{"id":"u","username":"u","mediaProgress":[\#(state.progress)]}"#))
         case .feed:
-            return .answer(.json(#"{"podcast":{"metadata":{"title":"New Show","image":"https://pictures.example.com/feed.jpg","feedUrl":"\#(feed)?show=new"},"episodes":[]}}"#))
+            return .answer(.json(#"{"podcast":{"metadata":{"title":"New Show","image":"\#(state.feedPicture)","feedUrl":"\#(feed)?show=new"},"episodes":[]}}"#))
         case .write, .create, .cover, .download, .delete:
             return .answer(.json("{}"))
         }

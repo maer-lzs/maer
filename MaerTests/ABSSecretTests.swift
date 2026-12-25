@@ -10,9 +10,8 @@ import Foundation
 
 /// The Audiobookshelf token is held as `Secret`: describing, dumping or
 /// reflecting the client or a decoded login answer shows no value. It
-/// comes out only at its doors: the `Bearer` header (requests and the
-/// stream), the media addresses (covers, author images) and the keychain
-/// after a sign-in.
+/// comes out only at its doors: the `Bearer` header (requests, the stream
+/// and the pictures) and the keychain after a sign-in.
 struct ABSSecretTests {
     private let token = "abs-tok-7"
 
@@ -43,20 +42,20 @@ struct ABSSecretTests {
         #expect(answer.user.accessToken == "abs-acc-7")
     }
 
-    @Test("the token rides in the Bearer header of the stream and in the query of the covers and author images")
+    @Test("the token rides in the Bearer header of the stream, waits for a cover or an author image that is refused, and stands in no address")
     func theTokenReachesItsDoors() throws {
         let client = APIClient(baseURL: try #require(URL(string: "https://abs.example.test")), token: "abs-tok-7")
         let stream = try #require(client.streamURL(forContentPath: "/api/items/1/file/2"))
         #expect(client.streamAuthHeaders(forItemId: "1", to: stream)?["Authorization"] == "Bearer abs-tok-7")
-        for url in [client.coverURL(forItemId: "li_1"), client.authorImageURL(authorId: "aut_1")] {
+        for url in [client.coverURL(forItemId: "li_1"), client.largeCoverURL(forItemId: "li_1"), client.authorImageURL(authorId: "aut_1")] {
             let built = try #require(url)
-            let items = try #require(URLComponents(url: built, resolvingAgainstBaseURL: false)?.queryItems)
-            #expect(items.first { $0.name == APIClient.mediaTokenName }?.value == "abs-tok-7", "\(built)")
+            #expect(!built.absoluteString.contains("abs-tok-7"), "the token stands in an address")
+            #expect(client.imageAuthorization(for: built) == "Bearer abs-tok-7", "\(built.path) has no access for a refusal")
         }
         let without = APIClient(baseURL: try #require(URL(string: "https://abs.example.test")), token: nil)
         #expect(without.streamAuthHeaders.isEmpty)
         let bare = try #require(without.coverURL(forItemId: "li_1"))
-        #expect(URLComponents(url: bare, resolvingAgainstBaseURL: false)?.queryItems?.contains { $0.name == APIClient.mediaTokenName } != true)
+        #expect(without.imageAuthorization(for: bare) == nil)
     }
 }
 #endif

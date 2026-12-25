@@ -74,9 +74,24 @@ struct SyncCarriedTests {
         #expect(carried(cover, premium: true) == nil, "a private feed's cover travelled")
         #expect(carried(cover, premium: nil) == nil, "a feed whose paid state is unread let its cover travel")
         #expect(carried(withAccess, premium: false) == nil, "a cover address with access travelled")
+        let ofServer = URL(string: "https://abs.example/api/items/li_1/cover?width=400")!
+        #expect(carried(ofServer, premium: false) == nil, "the address of the person's server travelled")
         #expect(carried(cover, premium: false) == cover.absoluteString, "an open feed's cover stayed home")
         // Catalogue and radio covers are public as before.
         #expect(SyncCarried.snapshot(forId: "lva:x", known: item("lva:x"), coverURL: cover)?.coverURL == cover.absoluteString)
+    }
+
+    @Test("a cover whose address carries access travels for no source, and one kept or received with it loses it", arguments: ["lva:x", "radio:rb:x", "rss:ep-1"])
+    func aCoverWithAccessNeverTravels(id: String) throws {
+        let withAccess = "https://cdn.example/show.jpg?token=secret", plain = "https://cdn.example/show.jpg"
+        let snapshot = SyncCarried.snapshot(forId: id, known: item(id), coverURL: URL(string: withAccess), premium: false)
+        #expect(snapshot?.title == "A Title" && snapshot?.coverURL == nil, "\(snapshot?.coverURL ?? "no snapshot")")
+        func kept(_ cover: String) throws -> String? {
+            let row = Data(#"{"id":"\#(id)","title":"A Title","source":"x","coverURL":"\#(cover)"}"#.utf8)
+            return try JSONDecoder().decode(CarriedItem.self, from: row).coverURL
+        }
+        #expect(try kept(withAccess) == nil)
+        #expect(try kept(plain) == plain)
     }
 
     @Test("one rule for a feed's picture: the snapshot of a show and of an episode answer alike")

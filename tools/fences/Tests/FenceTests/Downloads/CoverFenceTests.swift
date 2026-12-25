@@ -66,5 +66,43 @@ extension SourceFences {
                 StockDrift.findings(counts: Dictionary(files.flatMap(Self.made).map { ($0, 1) }, uniquingKeysWith: +), stock: Self.makers)
             }
         }
+
+        /// The places that put an access into an address, by file: the query
+        /// item of Jellyfin's stream alone. No address of a picture holds one.
+        static func accessesInAddresses(_ files: [TreeFile]) -> [String] {
+            let forms = ["mediaAuthQueryItem(token: accessToken)", "name: Self.mediaTokenName", "name: APIClient.mediaTokenName",
+                         "name: JellyfinClient.mediaAuthQueryName"]
+            var counts: [String: Int] = [:]
+            var found: [String] = []
+            for file in files {
+                let count = forms.reduce(0) { $0 + file.squeezed.components(separatedBy: $1).count - 1 }
+                if count > 0 { counts[file.name] = count }
+                if file.declaration("func imageURL(")?.contains("mediaAuthQueryItem") == true { found.append("\(file.name): a picture's address holds the access") }
+            }
+            return found + StockDrift.findings(counts: counts, stock: ["JellyfinClient.swift": 1])
+        }
+
+        @Test("no address of a picture is built with an access; only the stream of Jellyfin names it")
+        func noPictureAddressHoldsAnAccess() throws {
+            let offenders = [
+                #"func coverURL() -> URL? { query.append(URLQueryItem(name: Self.mediaTokenName, value: token)) }"#,
+                #"func imageURL(itemId: String) -> URL? { set([Self.mediaAuthQueryItem(token: accessToken)]) }"#,
+            ].map { TreeFile(path: "Sources/Networking/X.swift", text: $0) }
+            try Fence.wholeSet(Tree.shared.sources(), offenders: offenders) { Self.accessesInAddresses($0) }
+        }
+
+        /// The access of a refused picture comes from the two signed-in servers.
+        static let accessDoors = [
+            ("Sources/Networking/Artwork.swift", "return AppSession.shared.pictureAuthorization(for: url)"),
+            ("Sources/AppSession.swift", "apiClient.imageAuthorization(for: url) ?? jellyfinProvider.imageAuthorization(for: url)"),
+        ]
+
+        @Test("a refused picture asks the signed-in Audiobookshelf and Jellyfin servers for their access")
+        func theDoorAsksTheSignedInServers() throws {
+            let files = try Tree.shared.files(Self.accessDoors.map(\.0))
+            Fence.eachFile(files, offenders: Self.accessDoors.map { TreeFile(path: $0.0, text: "nil") }) { file in
+                Self.accessDoors.filter { $0.0 == file.path && !file.squeezed.contains($0.1) }.map { "does not name \($0.1)" }
+            }
+        }
     }
 }

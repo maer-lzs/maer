@@ -11,7 +11,7 @@ import Foundation
 /// The Jellyfin password, its access token and the Quick Connect secret are
 /// held as `Secret`: describing, dumping or reflecting the client or a
 /// decoded answer shows no value. They come out only at their doors: the
-/// header, the media addresses, the body of the sign-in, the Quick Connect
+/// header, the address of a stream, the body of the sign-in, the Quick Connect
 /// request, the keychain after a sign-in and the field of the settings.
 struct JellyfinSecretTests {
     private let password = "jf-pass-7"

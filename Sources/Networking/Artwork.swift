@@ -182,6 +182,9 @@ enum Artwork {
     @TaskLocal static var testRetryPause: UInt64?
     /// Test seam: what the network answers for an address, for the same tasks.
     @TaskLocal static var testAnswer: (@Sendable (URL) -> Fetched)?
+    /// Test seam: the access a server's picture is asked with, in place of
+    /// the signed-in servers', for the same tasks.
+    @TaskLocal static var testAuthorization: (@MainActor @Sendable (URL) -> String?)?
     #endif
 
     /// The pause before the automatic second attempt, in nanoseconds.

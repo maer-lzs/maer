@@ -265,12 +265,14 @@ struct ServerAddressSwitchTests {
         AppStorageKeys.jellyfinUsernameValue = "hoerer"
         AppStorageKeys.setJellyfinToken("token-of-a")
         AppStorageKeys.jellyfinUserIdValue = "user-of-a"
-        let before = try #require(JellyfinProvider.storedClient()?.imageURL(itemId: "x", maxWidth: 80))
-        #expect(before.absoluteString.contains("token-of-a"), "the precondition: the client of A carries its token")
+        let clientOfA = try #require(JellyfinProvider.storedClient())
+        let before = try #require(clientOfA.imageURL(itemId: "x", maxWidth: 80))
+        #expect(clientOfA.imageAuthorization(for: before)?.contains("token-of-a") == true, "the precondition: the client of A carries its token")
 
         saveJellyfin("https://jf.b.example")
         let client = try #require(JellyfinProvider.storedClient())
-        #expect(client.imageURL(itemId: "x", maxWidth: 80) == nil, "an image address of B with the token of A")
+        #expect(client.imageURL(itemId: "x", maxWidth: 80) == nil, "an image address of B without a sign-in at B")
+        #expect(client.imageAuthorization(for: before) == nil, "the client of B signs in to a picture of A")
         #expect(client.streamURL(songId: "x") == nil, "a stream address of B with the token of A")
         #expect((AppStorageKeys.jellyfinStoredToken == nil) && AppStorageKeys.jellyfinUserIdValue.isEmpty,
                 "the token and the user id of A are still stored")
@@ -284,8 +286,9 @@ struct ServerAddressSwitchTests {
         AppStorageKeys.jellyfinUserIdValue = "user-of-a"
 
         saveJellyfin("https://jf.a.example")
-        let image = try #require(JellyfinProvider.storedClient()?.imageURL(itemId: "x", maxWidth: 80))
-        #expect(image.host == "jf.a.example" && image.absoluteString.contains("token-of-a"))
+        let client = try #require(JellyfinProvider.storedClient())
+        let image = try #require(client.imageURL(itemId: "x", maxWidth: 80))
+        #expect(image.host == "jf.a.example" && client.imageAuthorization(for: image)?.contains("token-of-a") == true)
         #expect(AppStorageKeys.jellyfinStoredToken == "token-of-a" && AppStorageKeys.jellyfinUserIdValue == "user-of-a")
     }
 

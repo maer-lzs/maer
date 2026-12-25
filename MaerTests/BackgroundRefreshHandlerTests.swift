@@ -100,6 +100,22 @@ struct NewEpisodeWatchTests {
         #expect(run.stored.count == 3)
     }
 
+    /// A feed without a title is named by its address in the app.
+    @MainActor
+    @Test("a message on the lock screen names a show without a title by its host, never by an address with access", arguments: [
+        "https://anna:word@feeds.example/private.xml", "https://feeds.example/show.xml?token=abc",
+    ])
+    func theMessageNamesNoAddress(feed: String) {
+        let before = PodcastShow(id: "feed:x", title: feed, author: nil, artworkURL: nil, description: nil, feedURL: feed,
+                                 episodes: [episode("x-1", 5)])
+        var after = before
+        after.episodes.append(episode("x-2", 6))
+        let first = PodcastRefreshService.look(at: [before], stored: [:], announces: { _ in true })
+        let news = PodcastRefreshService.look(at: [after], stored: first.stored, announces: { _ in true }).news
+        #expect(NewEpisodeDigest.message(for: news)?.title == "feeds.example")
+        #expect(NewEpisodeDigest.message(for: news)?.target == .show(feedURL: feed), "the tap still finds its show")
+    }
+
     @Test("a message about a show without a feed address leads to the latest episodes, not to a show with an empty address")
     func aShowWithoutAFeedLeadsToTheList() {
         let news = NewEpisodeDigest.Show(title: "S", feedURL: "", newCount: 1, newestEpisodeTitle: "E")

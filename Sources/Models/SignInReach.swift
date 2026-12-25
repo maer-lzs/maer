@@ -19,4 +19,16 @@ nonisolated enum SignInReach {
         if own?.scheme?.lowercased() == "https", target.scheme?.lowercased() != "https" { return false }
         return true
     }
+
+    /// Whether an address carries the sign-in of a Subsonic server in its
+    /// query: every address of its interface (`/rest/….view`) with the token
+    /// and its salt, or with the key.
+    static func rides(in url: URL) -> Bool { false }
+
+    /// The address a redirect to `target` is followed to, for a request that
+    /// began at `asked`; nil when it is not followed.
+    static func next(from asked: URL?, to target: URL) -> URL? { target }
+
+    /// Whether the answer to an address with a sign-in came from another host.
+    static func answeredElsewhere(asked: URL, by answered: URL?) -> Bool { false }
 }

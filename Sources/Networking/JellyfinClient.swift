@@ -845,6 +845,8 @@ final class JellyfinClient {
         return comps?.url
     }
 
+    func imageAuthorization(for url: URL) -> String? { nil }
+
     func imageURL(itemId: String, maxWidth: Int) -> URL? {
         guard let accessToken, let base = try? base(),
               CleartextConsent.mayReach(base.absoluteString) else { return nil }

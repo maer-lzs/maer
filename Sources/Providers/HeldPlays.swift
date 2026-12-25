@@ -155,7 +155,7 @@ extension HeldPlayRule {
         // The song is not there, or a part of the request is missing.
         case .api(let code, _): return code == 70 || code == 10 ? .gone : .waits
         case .network, .decoding: return .underway
-        case .badURL, .neverSent, .blockedHere, .keySignInNeedsEncryption, .keySignInOffered: return .waits
+        case .badURL, .neverSent, .blockedHere, .redirected, .keySignInNeedsEncryption, .keySignInOffered: return .waits
         case nil: return .underway
         }
     }

@@ -27,42 +27,33 @@ extension SourceFences {
 
         private static let device = "an error of the device (a file, the database), no address"
         private static let cloud = "a CloudKit error, no address"
-        private static let catalogue = "a public catalogue; its addresses carry no access of the person"
 
         /// The files that still describe an error freely, with the count and
-        /// the reason why no address with access can be in it.
+        /// the reason why no address with access can be in it. A failed
+        /// request is never one of them, also not to a public catalogue: its
+        /// address can carry the key of the app.
         static let stock: [String: (count: Int, reason: String)] = [
             "Ablage.swift": (5, device),
             "AppShortcuts.swift": (2, device),
-            "ArchiveMusicLoader.swift": (2, catalogue),
-            "ArchiveMusicPages.swift": (1, catalogue),
-            "ArtistPortraitService.swift": (1, catalogue),
             "CatalogIndexShelf.swift": (3, "the catalogue index of the service as read from the device"),
-            "CatalogSourcePage.swift": (1, catalogue),
-            "CatalogStockService.swift": (1, catalogue),
             "CatalogStockStore.swift": (2, device),
             "CloudZoneRound.swift": (2, cloud),
             "DownloadManager.swift": (2, "the folder of the downloads on the device"),
             "FeedAuthSync.swift": (1, device),
-            "FreeCatalogLoader.swift": (5, "a public catalogue; the Jamendo address carries the app's public client id, no access of the person"),
             "GPodderSync.swift": (3, "the holder on the device, and the gpodder push whose client turns every transport error into its own (`GPodderError.network`), so no failed address reaches the line"),
-            "JamendoLoader.swift": (2, "Jamendo; its address carries the app's public client id, no access of the person"),
             "LibraryViewModel.swift": (1, device),
             "ListeningStats.swift": (7, device),
             "MaerDatabase.swift": (1, device),
             "MaerSyncCarriers.swift": (1, device),
             "MetricReceiver.swift": (1, device),
-            "MusopenLoader.swift": (1, catalogue),
             "PlaybackNotices.swift": (1, device),
             "PodcastImport.swift": (1, "a file the person picked"),
             "PodcastRowStore.swift": (1, device),
             "LocalAddress.swift": (1, "the OPML file on the device"),
             "PodcastSubscriptions.swift": (3, device),
-            "RadioView.swift": (1, catalogue),
             "RowChain.swift": (2, device),
             "RowKeeper.swift": (2, device),
             "ShelfFollower.swift": (2, device),
-            "ShellacSection.swift": (1, catalogue),
             "StandMirror.swift": (3, device),
             "WidgetShared.swift": (2, "a file in the app group's folder on the device, no address"),
         ]

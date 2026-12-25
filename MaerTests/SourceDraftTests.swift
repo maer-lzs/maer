@@ -54,5 +54,40 @@ struct SourceDraftTests {
         #expect(!SourceDraft.key(service: "subsonic").lowercased().contains("password"))
     }
 
+    @Test("a draft keeps the address as typed, without the access that stands before its host", arguments: [
+        ("https://hoerer:geheim@other.example.org/musik", "https://other.example.org/musik"),
+        ("hoerer:geheim@other.example.org", "other.example.org"),
+        ("https://hoerer:ge@heim@other.example.org", "https://other.example.org"),
+        ("https://hoerer:ge/he#im@other.example.org/musik", "https://other.example.org/musik"),
+        ("hoerer:/geheim@other.example.org", "other.example.org"),
+        ("https://hoerer:geheim@other.example.org/@musik/", "https://other.example.org/@musik/"),
+        ("https://hoerer:ge/heim@other.example.org/@musik/", "https://other.example.org/@musik/"),
+        ("hoerer:geheim@other.example.org/x://y", "other.example.org/x://y"),
+        ("https:/other.example.org/@musik/", "https:/other.example.org/@musik/"),
+        ("https:other.example.org/@musik/", "https:other.example.org/@musik/"),
+        ("other.example.org:/@musik/", "other.example.org:/@musik/"),
+        ("https://other.example.org:4533 /@musik/", "https://other.example.org:4533 /@musik/"),
+        ("http://fd00::1/@musik/", "http://fd00::1/@musik/"),
+        ("https://", "https://"),
+        ("https://other.example.org/@musik/", "https://other.example.org/@musik/"),
+        ("https://other.example.org:4533/@musik/", "https://other.example.org:4533/@musik/"),
+        ("https://[fd00::1]:4533/@musik/", "https://[fd00::1]:4533/@musik/"),
+    ])
+    func theDraftHoldsNoAccess(typed: String, kept: String) {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        SourceDraft.save(SourceDraft.Draft(address: typed, user: "hoerer"), service: "subsonic", defaults: own.defaults)
+        #expect(own.defaults.stringArray(forKey: SourceDraft.key(service: "subsonic")) == [kept, "hoerer"])
+    }
+
+    @Test("a draft an older build stored with its password loses it where it lies, once it is read")
+    func anOlderDraftIsCleaned() {
+        let key = SourceDraft.key(service: "subsonic")
+        let own = OwnDefaults([key: ["https://hoerer:geheim@other.example.org", "hoerer"]])
+        defer { own.remove() }
+        let draft = SourceDraft.load(service: "subsonic", defaults: own.defaults)
+        #expect(draft == SourceDraft.Draft(address: "https://other.example.org", user: "hoerer"))
+        #expect(own.defaults.stringArray(forKey: key) == ["https://other.example.org", "hoerer"], "the password stays in the settings")
+    }
 }
 #endif

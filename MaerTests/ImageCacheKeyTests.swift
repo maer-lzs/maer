@@ -105,12 +105,13 @@ struct ImageCacheKeyTests {
         let abs = APIClient(baseURL: URL(string: "https://abs.example.lan")!, token: "jwt-1")
         for url in [abs.coverURL(forItemId: "li_1"), abs.largeCoverURL(forItemId: "li_1"), abs.authorImageURL(authorId: "aut_1")] {
             let built = try #require(url)
-            let absNames = Set(try #require(URLComponents(url: built, resolvingAgainstBaseURL: false)?.queryItems).map(\.name))
+            let absNames = Set((URLComponents(url: built, resolvingAgainstBaseURL: false)?.queryItems ?? []).map(\.name))
             // `raw` and `width` name the picture (unscaled, grid width), as
             // `id` and `size` do for Subsonic.
             let signIn = absNames.subtracting([APIClient.coverOriginalName, APIClient.coverWidthName])
-            #expect(!signIn.isEmpty && signIn.isSubset(of: ImageCache.signInQueryNames), "ABS: \(absNames)")
+            #expect(signIn.isEmpty, "ABS: \(absNames)")
         }
+        #expect(ImageCache.signInQueryNames.contains(APIClient.mediaTokenName), "a cover cached under an address with the token gets another name")
         #expect(ImageCache.signInQueryNames.contains(JellyfinClient.mediaAuthQueryItem(token: "j1").name))
     }
 

@@ -635,6 +635,8 @@ final class APIClient {
         return components.url
     }
 
+    func imageAuthorization(for url: URL) -> String? { nil }
+
     /// The server's author image (only some authors have one). Same
     /// token-in-query auth as the covers, cached through the shared cover
     /// infrastructure (ImageCache), no cache path of its own.

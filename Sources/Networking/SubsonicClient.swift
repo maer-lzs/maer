@@ -222,6 +222,8 @@ struct SubsonicClient {
         /// own numbers, and folding the two together would make one number
         /// space out of two that mean different things.
         case http(Int)
+        /// The server redirects to another host.
+        case redirected(ForeignRedirect)
         case api(code: Int, message: String?)
         /// The server refused the token and offers key sign-in, but the
         /// address is plain http: the key would travel in clear text.
@@ -239,6 +241,7 @@ struct SubsonicClient {
             // The status and the number of the answer stand behind the
             // sentence (`ErrorSentence.with`).
             case .http: return String(localized: "The server responded with an error.")
+            case .redirected(let redirect): return redirect.sentence
             case .api(let code, let message):
                 switch SubsonicSignIn.refusal(forCode: code) {
                 case .wrongCredentials:
@@ -369,6 +372,7 @@ struct SubsonicClient {
         guard let failure = error as? SubsonicError else { return FailureReason.of(error) }
         switch failure {
         case .http(let code): return "http=\(code)"
+        case .redirected: return "redirected"
         case .api(let code, _): return "api=\(code)"
         case .badURL: return "badURL"
         case .network: return "network"

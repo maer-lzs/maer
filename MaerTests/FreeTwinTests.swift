@@ -232,9 +232,7 @@ struct FreeTwinTests {
 
         #expect(h.subs.shows.map(\.feedURL) == [f.free.absoluteString])
         #expect(ListeningStore.backup("rss:free-2", in: h.defaults)?.first == 700, "der Hoerstand ging mit")
-        let free = try #require(h.subs.shows.first)
-        let paidTwins = h.defaults.dictionary(forKey: AppStorageKeys.podcastPaidTwin) as? [String: String]
-        #expect(paidTwins?[free.id] == f.paid.absoluteString)
+        #expect(h.defaults.object(forKey: AppStorageKeys.podcastPaidTwin) == nil, "the address with its token stays in the settings")
     }
 
     @Test("Yes, if the free feed is already subscribed: the move goes to the existing show, not silently into nothing")

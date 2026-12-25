@@ -245,39 +245,32 @@ struct SubsonicSignInTests {
         #expect(stand.requests.count == 1, "die Umleitung wurde nicht verfolgt: \(stand.requests.count) Anfragen")
     }
 
-    @Test("Counter-check: a redirect to an allowed address is followed, and the token follows every one as today")
-    func allowedRedirectsAreFollowed() async throws {
-        let stand = try await Loopback.start(offersKey: true, key: "geheim-42")
-        defer { stand.stop() }
-        let path = Self.freshPath()
-        let server = Self.loopbackKey(stand, path)
-        defer { AppStorageKeys.set(nil, for: "subsonicSignIn.\(server)") }
-        SubsonicClient.persistSignIn(.apiKey, server: server)
-        stand.redirectOnce(to: "localhost")
-        let trustsAll: @Sendable (URL) -> Bool = { _ in true }
-        let keyed = try #require(SubsonicClient(serverURL: "http://127.0.0.1:\(stand.port)\(path)", username: "hoerer",
-                                                password: "geheim-42", keyTransportIsSafe: trustsAll))
-        try await keyed.ping()
-        #expect(stand.requests.count == 2, "die erlaubte Umleitung wurde verfolgt")
-        // The token carries no clear-text secret and keeps today's behaviour:
-        // no guard, a redirect is followed.
-        AppStorageKeys.set(nil, for: "subsonicSignIn.\(server)")
-        let tokenStand = try await Loopback.start(offersKey: false, key: "geheim-42")
-        defer { tokenStand.stop() }
-        tokenStand.redirectOnce(to: "localhost")
-        let tokenPath = Self.freshPath()
-        defer { AppStorageKeys.set(nil, for: "subsonicSignIn.\(Self.loopbackKey(tokenStand, tokenPath))") }
-        let token = try #require(SubsonicClient(serverURL: "http://127.0.0.1:\(tokenStand.port)\(tokenPath)",
-                                                username: "hoerer", password: "geheim-42"))
-        // The stand answers the token with 41, so this ping ends in an
-        // error by design. It goes into the message: once in a full run
-        // nothing reached the stand, and the swallowed error was the only
-        // witness of why.
-        var tokenError: Error?
-        do { try await token.ping() } catch { tokenError = error }
-        let seen = tokenStand.requests
-        #expect(seen.count >= 2 && seen[1].endpoint == "ping" && seen[1].names.contains("t"),
-                "der Token folgte der Umleitung: \(seen.map(\.endpoint)), Fehler: \(tokenError.map { String(describing: $0) } ?? "keiner")")
+    /// The key's transport check trusts every address here, so the host alone
+    /// decides. The stand answers the token with 41 once it is asked.
+    @Test("the key and the token follow a redirect on the server itself, and none to another host", arguments: [true, false])
+    func theSignInStaysWithItsHost(withKey: Bool) async throws {
+        for (target, follows) in [("127.0.0.1", true), ("localhost", false)] {
+            let stand = try await Loopback.start(offersKey: withKey, key: "geheim-42")
+            defer { stand.stop() }
+            let path = Self.freshPath()
+            let server = Self.loopbackKey(stand, path)
+            defer { AppStorageKeys.set(nil, for: "subsonicSignIn.\(server)") }
+            if withKey { SubsonicClient.persistSignIn(.apiKey, server: server) }
+            stand.redirectOnce(to: target)
+            let made = SubsonicClient(serverURL: "http://127.0.0.1:\(stand.port)\(path)", username: "hoerer",
+                                      password: "geheim-42", keyTransportIsSafe: { _ in true })
+            let client = try #require(made)
+            var caught: SubsonicClient.SubsonicError?
+            do { try await client.ping() } catch let error as SubsonicClient.SubsonicError { caught = error }
+            let pings = stand.requests.filter { $0.endpoint == "ping" }
+            #expect(follows ? pings.count >= 2 : pings.count == 1, "to \(target): \(pings.count) requests, \(stand.diagnosis)")
+            #expect(pings.allSatisfy { $0.names.contains(withKey ? "apiKey" : "t") })
+            if !follows {
+                #expect(caught == .redirected(.moved(to: "localhost:\(stand.port)")), "\(String(describing: caught))")
+            } else if withKey {
+                #expect(caught == nil)
+            }
+        }
     }
 
     // MARK: The sentences
