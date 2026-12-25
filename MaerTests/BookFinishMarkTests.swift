@@ -289,6 +289,17 @@ struct BookFinishMarkTests {
         #expect(ListeningStore.mark(entry.id)?.position == 900, "the mark is gone at the next start")
     }
 
+    @Test("the clock of the device is behind: a mark kept on the device wins against the stand it answers", arguments: [true, false])
+    func theMarkKeptHereIsTheLaterOne(finished: Bool) async {
+        let entry = book("local:finish-stamp-\(UUID().uuidString)")
+        let ahead = Date().timeIntervalSince1970 * 1000 + 3_600_000
+        ListeningStore.store(entry.id, entry: [finished ? 300 : 900, ahead, 900], epoch: nil)
+        defer { ListeningStore.clearBackup(entry.id) }
+        _ = await Door().mark(entry, target: finished, by: AnsweringProvider(keepsMarksOnDevice: true))
+        #expect((ListeningStore.mark(entry.id)?.updatedAtMs ?? 0) > ahead)
+        #expect(ListeningStore.mark(entry.id)?.position == (finished ? 900 : 0))
+    }
+
     @Test("the player takes the door for a book: if refused, state and mark stay, if written, the mark stands")
     func thePlayerTakesTheDoor() async {
         let entry = book("player")
