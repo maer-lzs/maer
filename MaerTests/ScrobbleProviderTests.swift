@@ -45,6 +45,30 @@ struct ScrobbleProviderTests {
         #expect(Self.played(jf) == ["s1", "s2"])
     }
 
+    /// Jellyfin raises the number of plays only for a play that names its
+    /// moment. It reads a moment in universal time as it is, and keeps it as
+    /// the date of the last play.
+    @Test("a play at Jellyfin names the moment it was heard, in universal time, also when the song is heard again")
+    func aPlayNamesItsMoment() async throws {
+        let jf = try await Self.jellyfin()
+        defer { jf.stop() }
+        _ = try await jf.provider.fetchItemDetail(itemId: "jf:album:a")
+        let before = Date()
+        for _ in 1...2 {
+            jf.provider.notePlaybackStarted(itemId: "jf:album:a")
+            await Self.run(jf.provider, "jf:album:a", at: 1)
+            await Self.run(jf.provider, "jf:album:a", at: 40)
+        }
+        let after = Date()
+        try #require(Self.played(jf) == ["s1", "s1"])
+        let sent = jf.server.requests.filter { $0.path == "/Users/u/PlayedItems/s1" }.map { $0.query("datePlayed") ?? "" }
+        #expect(sent.allSatisfy { $0.hasSuffix("Z") }, "\(sent)")
+        let moments = sent.compactMap { ServerTimestamp.date($0) }
+        try #require(moments.count == 2, "a play without its moment: \(sent)")
+        #expect(moments[0] <= moments[1])
+        #expect(moments[0].timeIntervalSince(before) > -0.01 && moments[1].timeIntervalSince(after) < 0.01)
+    }
+
     @Test("a count the server refused is asked again at the next write, and then no more")
     func aRefusedCountIsAskedAgain() async throws {
         let sub = try await SubsonicStand.start(["getAlbum": Self.subsonicAlbum])
