@@ -181,7 +181,7 @@ struct HeldPlayTests {
             SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
         }
         let pass = try code("Sources/ViewModels/AppHousekeeping.swift")
-        #expect(pass.contains("await session.musicProvider.sendHeldPlays()"))
+        #expect(pass.contains("Task { await session.musicProvider.sendHeldPlays() }"), "the plays keep the start or do not go")
         #expect(try code("Sources/Providers/MusicUnion.swift").contains("for source in sources { await source.sendHeldPlays() }"))
     }
 

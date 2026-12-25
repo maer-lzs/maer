@@ -51,8 +51,9 @@ enum AppHousekeeping {
         // stays out here: an entry without an owner is kept, never offered
         // to anyone.
         await queue.flush(targetFor: session.progressTarget)
-        // Songs heard while their music server took no plays.
-        await session.musicProvider.sendHeldPlays()
+        // Songs heard while their music server took no plays. Beside the
+        // rest: a thousand of them would keep the bookmarks and the start.
+        Task { await session.musicProvider.sendHeldPlays() }
         // A bookmark the server refused for good is said under Notices too,
         // with its book where this device knows it; the sync history that
         // says it as well shows only in builds from Xcode.
