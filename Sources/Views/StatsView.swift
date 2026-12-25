@@ -138,13 +138,16 @@ struct StatsView: View {
     static let shortest = 60
 
     /// The shows of the page, longest first, each with its name. `title`
-    /// names a show from its id and its episodes; a witness hands in its own.
+    /// names a show from its id and its episodes, `row` says where a show of a
+    /// server stands (`ServerShowRow`); a witness hands in its own.
     static func topShows(of stats: ListeningStatsStore,
                          title: (String, [String]) -> String? = { PodcastShowSources.statsTitle(forShowId: $0, episodeIds: $1) },
-                         row: (String) -> String? = { $0 })
+                         row: (String) -> String? = PodcastShowSources.statsRow())
         -> [(id: String, title: String, seconds: Double)] {
         ListeningByClass.topShows(seconds: stats.itemSeconds(matching: ItemNamespace.isPodcastEpisode),
-                                  limit: Self.topLimit, atLeast: Double(Self.shortest)) { title($0, $1) }
+                                  limit: Self.topLimit, atLeast: Double(Self.shortest), row: row) {
+            $0 == ServerShowRow.unnamed ? String(localized: "Podcasts on your server") : title($0, $1)
+        }
     }
 
     /// The stations of the page, longest first.

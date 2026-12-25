@@ -34,6 +34,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         self.upNext = upNext
         self.known = known
         self.heldUnfinished = heldUnfinished
+        self.answered = answered
         archivedShowIds = Set(AppStorageKeys.stringArray(Self.archiveKey) ?? [])
     }
 
@@ -83,6 +84,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         let finished = heldUnfinished.adopt(before: episodeProgress, after: fresh)
         episodeProgress = fresh
         progressIsRead = true
+        answered?.note(fresh.keys)
         if server == nil { PodcastCloudSync.shared.serverAnswered { [weak self] in self?.progressWord(of: $0) ?? .unanswered } }
         if !finished.isEmpty { upNext?.markedPlayed(finished) }
     }
@@ -91,6 +93,8 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
 
     /// The server this provider asks; nil asks the one the app is signed in to.
     private let server: APIClient?
+    /// Keeps which shows the server named a progress of (`ServerShowRow`).
+    private let answered: AnsweredShows?
     private var client: APIClient { server ?? AppSession.shared.apiClient }
 
     #if DEBUG

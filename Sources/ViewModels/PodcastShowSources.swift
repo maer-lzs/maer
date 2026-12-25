@@ -109,6 +109,19 @@ enum PodcastShowSources {
     }
 
 
+    /// Where the statistics put a show, for the person signed in now. What the
+    /// device keeps is read once, at the first show of a server.
+    static func statsRow(answered: AnsweredShows = .shared, log: PodcastListenLog = .shared) -> (String) -> String? {
+        var known: (answered: Set<String>?, here: Set<String>)?
+        return { showId in
+            guard ItemNamespace.isABSPodcast(showId) else { return showId }
+            let knows = known ?? (answered.shows(), Set((Array(ListeningStore.positions().keys) + Array(log.entries.keys))
+                .compactMap(AppStorageKeys.podcastShowId(forEpisodeId:))))
+            known = knows
+            return ServerShowRow.of(showId, answered: knows.answered, heardHere: knows.here)
+        }
+    }
+
     /// The name the statistics give a show: the known one, else the show
     /// one of its heard episodes names; nil when nobody can name it.
     static func statsTitle(forShowId showId: String, episodeIds: [String]) -> String? {

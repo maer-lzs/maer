@@ -86,10 +86,12 @@ nonisolated enum ListeningByClass {
 
     /// The rows of the statistics' shows from the measured seconds per
     /// title. `title` names a show, given its id and its heard episodes.
-    static func topShows(seconds: [String: Int], limit: Int, atLeast: Double,
+    /// `row` says under which row a show stands (`ServerShowRow`), nil for none.
+    static func topShows(seconds: [String: Int], limit: Int, atLeast: Double, row: (_ showId: String) -> String? = { $0 },
                          title: (_ showId: String, _ episodes: [String]) -> String?) -> [(id: String, title: String, seconds: Double)] {
-        let measured = shows(seconds: seconds, showId: AppStorageKeys.podcastShowId(forEpisodeId:))
-        let episodes = episodesByShow(seconds.keys, showId: AppStorageKeys.podcastShowId(forEpisodeId:))
+        let showId = { (episode: String) in AppStorageKeys.podcastShowId(forEpisodeId: episode).flatMap(row) }
+        let measured = shows(seconds: seconds, showId: showId)
+        let episodes = episodesByShow(seconds.keys, showId: showId)
         return namedTop(measured, limit: limit, atLeast: atLeast) { title($0, episodes[$0] ?? []) }
     }
 

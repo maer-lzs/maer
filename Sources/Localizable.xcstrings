@@ -27654,6 +27654,34 @@
         }
       }
     },
+    "Podcasts on your server" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Podcasts auf deinem Server"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Pódcasts en tu servidor"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Podcasts sur votre serveur"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Podcast sul tuo server"
+          }
+        }
+      }
+    },
     "Poetry" : {
       "comment" : "Genre of books, podcasts or music",
       "localizations" : {

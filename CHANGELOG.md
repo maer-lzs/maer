@@ -78,6 +78,13 @@ in again. The page Notices names those titles no longer either. Music, free
 audiobooks, your own files and podcasts you follow by their feed stay for
 everybody on this device.
 
+**The most listened shows are yours.** If two people share one Mär Sync and
+one Audiobookshelf, the statistics named the podcasts of both. Now they name
+a podcast of the server only when you have a place in it there or heard it
+on this device. Until your server has answered once, the others stand
+together as "Podcasts on your server". The time in total stays as it is, for
+Mär Sync counts it for the account and not for a person.
+
 **A mark you set holds.** If the clock of your device was behind that of
 another one, marking an episode or a book as played or unplayed could be undone
 by an older place from there. Now the mark always counts as the later word.

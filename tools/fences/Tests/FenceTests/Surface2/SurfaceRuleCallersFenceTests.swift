@@ -89,7 +89,7 @@ extension SourceFences {
             ]),
             OneDecision("ListeningByClass.topShows(", in: "Sources/Models/ListeningByClass.swift", askedIn: [
                 "Sources/Views/StatsView.swift": [
-                    "ListeningByClass.topShows(seconds: stats.itemSeconds(matching: ItemNamespace.isPodcastEpisode), limit: Self.topLimit, atLeast: Double(Self.shortest))",
+                    "ListeningByClass.topShows(seconds: stats.itemSeconds(matching: ItemNamespace.isPodcastEpisode), limit: Self.topLimit, atLeast: Double(Self.shortest), row: row)",
                 ],
             ]),
             OneDecision("ListeningByClass.showsFooter(", in: "Sources/Models/ListeningByClass.swift", askedIn: [

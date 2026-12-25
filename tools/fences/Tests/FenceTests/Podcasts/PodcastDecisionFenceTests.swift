@@ -65,7 +65,7 @@ extension SourceFences {
             "the shows of the statistics": OneDecision(
                 "ListeningByClass.topShows(", in: "Sources/Models/ListeningByClass.swift",
                 askedIn: ["Sources/Views/StatsView.swift": [
-                    "ListeningByClass.topShows(seconds: stats.itemSeconds(matching: ItemNamespace.isPodcastEpisode), limit: Self.topLimit, atLeast: Double(Self.shortest))",
+                    "ListeningByClass.topShows(seconds: stats.itemSeconds(matching: ItemNamespace.isPodcastEpisode), limit: Self.topLimit, atLeast: Double(Self.shortest), row: row)",
                 ]]),
             "the sentence under the shows of the statistics": OneDecision(
                 "ListeningByClass.showsFooter(", in: "Sources/Models/ListeningByClass.swift",
