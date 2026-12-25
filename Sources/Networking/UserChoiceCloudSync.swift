@@ -745,7 +745,7 @@ final class UserChoiceCloudSync {
             Logger.library.notice("CHOICE round held: the music server's id form is not settled yet")
             return
         }
-        let names = episodeNames(in: cloudBlob(), domain: domain)
+        let names = episodeNames(in: cloudBlob(), domain: domain, stamps: localStamps() ?? [:])
         let form = itemIdMap
         let map: (String) -> String = { names.own(form($0)) }
         if let rekeyed = rekeyLocalChoices(map, domain: domain), rekeyed.changed > 0 {
@@ -833,7 +833,11 @@ final class UserChoiceCloudSync {
             case .none:
                 continue
             case .push(let t):
-                blob[names.written(choice: key)] = UserChoiceEntry(value: names.written(localEntries[key]?.value, at: key), t: t).plist
+                let documentKey = names.written(choice: key)
+                // Never over a newer statement under the outward name, also
+                // when the episode could not be placed.
+                if documentKey != key, let there = UserChoiceEntry.from(plist: blob[documentKey]), there.t > t { continue }
+                blob[documentKey] = UserChoiceEntry(value: names.written(localEntries[key]?.value, at: key), t: t).plist
                 blobChanged = true
             case .adoptStampOnly:
                 if let cloudEntry { stamps[key] = cloudEntry.t }
@@ -1395,10 +1399,12 @@ final class UserChoiceCloudSync {
     // MARK: - The outward names of episodes
 
     /// The names of a round: every episode the document names, by a key or
-    /// by the pointer to the last title, and what this device holds.
-    private func episodeNames(in blob: [String: Any], domain: [String: Any]) -> EpisodeNames {
+    /// by the pointer to the last title, and what this device holds. A
+    /// cleared choice is held as its stamp alone.
+    private func episodeNames(in blob: [String: Any], domain: [String: Any], stamps: [String: Double]) -> EpisodeNames {
         let last = AppStorageKeys.lastPlayedItemId
         let held = domain.keys.compactMap(NavidromeRekey.choiceItemId)
+            + stamps.keys.compactMap(NavidromeRekey.choiceItemId)
             + Array(ContinueHiddenStore.markers(defaults: defaults).keys)
             + [defaults.string(forKey: last)].compactMap { $0 }
         return episodes.names(in: EpisodeNames.ids(inChoices: blob), device: held, family: Self.shelfFamily) { [weak self] in self?.reconcile() }
@@ -1406,13 +1412,15 @@ final class UserChoiceCloudSync {
 
     /// The names one statement can meet: its own episode's, where the
     /// document holds it. A note comes with every action, so only its own
-    /// key is asked for and never the whole document.
+    /// key is asked for; the pointer to the last title asks the whole
+    /// document, as a round does, since the name can stand at any choice.
     private func episodeNames(of key: String, _ value: UserChoiceValue?, in blob: [String: Any]) -> EpisodeNames {
         let own = EpisodeNames.ids(in: key, UserChoiceEntry(value: value, t: 0))
         let keys = [key] + own.compactMap(OutwardEpisodeName.of).map { name in NavidromeRekey.choiceKey(key) { _ in name } }
         var said: [String: Any] = [:]
         for key in keys { said[key] = blob[key] }
-        return EpisodeNames(document: EpisodeNames.ids(inChoices: said), known: { own })
+        let asked = NavidromeRekey.itemValuedChoices.contains(key) ? blob : said
+        return EpisodeNames(document: EpisodeNames.ids(inChoices: asked), known: { own })
     }
 
     // MARK: - Navidrome's new ids

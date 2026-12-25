@@ -388,7 +388,7 @@ final class ListeningStatsStore: ObservableObject {
         let ownerNow = identity()
         let previous = ownPotSeen.flatMap { $0.carrier == carrierNow && $0.owner == ownerNow ? $0.pot : nil }
         defer { ownPotSeen = (observed, carrierNow, ownerNow) }
-        var own = names.seconds(ownerPot)
+        var own = ownerPot
         own.secondsPerItem.merge(secondsBeforeMove, uniquingKeysWith: max)
         guard ListeningStatsSync.anotherDeviceWrites(observed: names.seconds(observed), previous: previous.map { names.seconds($0) },
                                                      own: own) else { return }
@@ -620,16 +620,17 @@ final class ListeningStatsStore: ObservableObject {
         // Taken back under the lasting id only: under an id for this
         // process the carrier holds nothing of this device.
         guard let lasting = lastingDeviceId() else { return }
-        // Under the ids and titles of now, or a pot from before the Navidrome
-        // move or with outward names would count its titles beside the own.
-        let ownPot = readPots()[lasting].map {
-            ListeningStatsData(secondsPerDay: $0.secondsPerDay, secondsPerItem: NavidromeRekey.summed(names.seconds($0).secondsPerItem, titleNow))
-        }
         // The published pot is the account's (`ownerPot`); the rows are the
         // device's. Without the ledger the two cannot be told apart.
         guard rereadLedgerIfUnread() else {
             Logger.library.notice("listening stats: own pot not taken back, the ledger is unread")
             return
+        }
+        // Read after the ledger, whose titles are matched too. Under the ids
+        // and titles of now, or a pot from before the Navidrome move or with
+        // outward names would count its titles beside the own.
+        let ownPot = readPots()[lasting].map {
+            ListeningStatsData(secondsPerDay: $0.secondsPerDay, secondsPerItem: NavidromeRekey.summed(names.seconds($0).secondsPerItem, titleNow))
         }
         guard !potIsBeside else {
             potBeside = ownPot.map { (owedOwner, $0) }
@@ -642,7 +643,8 @@ final class ListeningStatsStore: ObservableObject {
         guard !holdsPartOfTheRows else { return }
         // Without the mark gone nothing is taken in, and the publish waits.
         guard ownPot == nil || laysRowsMark(ownCountingAlone: false) else { return }
-        let devicePot = ownPot.map { ListeningStatsSync.deviceSpace(pot: $0, carried: ledger.carried, since: ledger.since) }
+        let base = namedLedger
+        let devicePot = ownPot.map { ListeningStatsSync.deviceSpace(pot: $0, carried: base.carried, since: base.since) }
         // A fresh start that held its publish before this process published
         // or added a pot adds the pot to what it counted since
         // (`addedHeldPot`); every other start takes the larger value per key.
@@ -787,7 +789,14 @@ final class ListeningStatsStore: ObservableObject {
     /// the ledger is unread: no number of another account, and `publish`
     /// holds then, with or without an identity, so no empty pot goes up.
     var ownerPot: ListeningStatsData {
-        Self.ownerPot(device: ownData, ledger: ledger, unread: ledgerUnread)
+        Self.ownerPot(device: names.seconds(ownData), ledger: namedLedger, unread: ledgerUnread)
+    }
+
+    /// The ledger under the ids of this device. It and the rows can hold a
+    /// title under its outward name, taken in while the episode was unknown;
+    /// every sum and difference meets both sides translated.
+    private var namedLedger: Ledger {
+        Ledger(carried: names.seconds(ledger.carried), since: names.seconds(ledger.since))
     }
 
     private static func ownerPot(device: ListeningStatsData, ledger: Ledger, unread: Bool) -> ListeningStatsData {
@@ -890,7 +899,7 @@ final class ListeningStatsStore: ObservableObject {
         let pots = carrier.pots()
         let stated = Array(pots.values) + [ownPotSeen?.pot].compactMap { $0 }
         names = episodes.names(in: stated.flatMap { Array($0.secondsPerItem.keys) },
-                               device: Array(ownData.secondsPerItem.keys), family: Self.shelfFamily) { [weak self] in
+                               device: [ownData, ledger.carried, ledger.since].flatMap { Array($0.secondsPerItem.keys) }, family: Self.shelfFamily) { [weak self] in
             self?.cloudChanged()
         }
         return pots
@@ -988,7 +997,7 @@ final class ListeningStatsStore: ObservableObject {
         let signpost = PerfSignpost.statsMerge()
         defer { signpost.end() }
         merges += 1
-        return ListeningStatsSync.merged(local: names.seconds(ownerPot), ownDeviceId: ownDeviceId, foreign: foreign)
+        return ListeningStatsSync.merged(local: ownerPot, ownDeviceId: ownDeviceId, foreign: foreign)
     }
 
     /// The day key is STORED data, so it must not depend on the device.
