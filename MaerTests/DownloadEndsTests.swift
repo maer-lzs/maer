@@ -361,6 +361,99 @@ struct DownloadEndsTests {
         #expect(home.manager.localTrackMap(forItemId: id).count == 1 && home.manager.loadCachedDetail(forItemId: id) != nil)
     }
 
+    @Test("a tap loads the title of the server signed in now, although a finished download of another server lies under its id: every file is this server's")
+    func aFinishedDownloadOfAnotherServerGivesWay() async throws {
+        let home = try await Home()
+        defer { home.end() }
+        let audio = Self.audio
+        let server = try await LoopbackServer.start { _ in .answer(audio) }
+        defer { server.stop() }
+        let id = "sub:album:11"
+        AppStorageKeys.set("https://one.example", for: AppStorageKeys.subsonicServerURL)
+        await home.manager.download(item: Self.book(id, [server.url("/one/0.mp3")]), provider: Source(), kind: .music)
+        try #require(home.manager.isDownloaded(itemId: id))
+        AppStorageKeys.set("https://two.example", for: AppStorageKeys.subsonicServerURL)
+        await home.manager.download(item: Self.book(id, [server.url("/two/0.mp3"), server.url("/two/1.mp3")]), provider: Source(), kind: .music)
+        #expect(server.requests.map(\.path) == ["/one/0.mp3", "/two/0.mp3", "/two/1.mp3"],
+                "the title plays a file of the other server: \(server.requests.map(\.path))")
+        #expect(home.manager.isDownloaded(itemId: id) && home.manager.localTrackMap(forItemId: id).count == 2)
+        #expect(home.manager.loadCachedDetail(forItemId: id)?.media.tracks?.first?.contentUrl.contains("/two/") == true)
+        await home.manager.awaitPendingWrites()
+        AppStorageKeys.set("https://one.example", for: AppStorageKeys.subsonicServerURL)
+        #expect(!home.manager.isDownloaded(itemId: id), "the files of the second server count at the first")
+    }
+
+    @Test("an album of the same length is loaded too, not taken for downloaded")
+    func theSameLengthIsLoadedToo() async throws {
+        let home = try await Home()
+        defer { home.end() }
+        let audio = Self.audio
+        let server = try await LoopbackServer.start { _ in .answer(audio) }
+        defer { server.stop() }
+        let id = "sub:album:12"
+        for name in ["one", "two"] {
+            AppStorageKeys.set("https://\(name).example", for: AppStorageKeys.subsonicServerURL)
+            await home.manager.download(item: Self.book(id, [server.url("/\(name)/0.mp3")]), provider: Source(), kind: .music)
+            #expect(home.manager.isDownloaded(itemId: id), "\(name)")
+        }
+        #expect(server.requests.map(\.path) == ["/one/0.mp3", "/two/0.mp3"], "the tap did nothing")
+    }
+
+    @Test("what loads by itself leaves the finished download of another server where it is")
+    func anAutomatismTakesNothingAway() async throws {
+        let home = try await Home()
+        defer { home.end() }
+        home.manager.onWiFi = { true }
+        let audio = Self.audio
+        let server = try await LoopbackServer.start { _ in .answer(audio) }
+        defer { server.stop() }
+        let id = "sub:album:13"
+        AppStorageKeys.set("https://one.example", for: AppStorageKeys.subsonicServerURL)
+        await home.manager.download(item: Self.book(id, [server.url("/one/0.mp3")]), provider: Source(), kind: .music)
+        AppStorageKeys.set("https://two.example", for: AppStorageKeys.subsonicServerURL)
+        let other = Self.book(id, [server.url("/two/0.mp3"), server.url("/two/1.mp3")])
+        #expect(!(await home.manager.download(item: other, provider: Source(), kind: .audiobooks, wifiOnly: true)))
+        #expect(!(await home.manager.fetchMissing(item: other, provider: Source())))
+        #expect(server.requests.map(\.path) == ["/one/0.mp3"])
+        AppStorageKeys.set("https://one.example", for: AppStorageKeys.subsonicServerURL)
+        #expect(home.manager.isDownloaded(itemId: id) && home.manager.localTrackMap(forItemId: id).count == 1)
+    }
+
+    /// Whether the finished download of one server gives way to a tap on
+    /// another: `servers` are the address at the download and at the tap.
+    private func isKept(_ id: String, at first: String?, then second: String, tracks: Int,
+                        between: () -> Void = {}) async throws -> Bool {
+        let home = try await Home()
+        defer { home.end() }
+        let audio = Self.audio
+        let server = try await LoopbackServer.start { _ in .answer(audio) }
+        defer { server.stop() }
+        if let first { AppStorageKeys.set(first, for: AppStorageKeys.subsonicServerURL) }
+        await home.manager.download(item: Self.book(id, [server.url("/one/0.mp3")]), provider: Source(), kind: .music)
+        try #require(home.manager.isDownloaded(itemId: id))
+        between()
+        AppStorageKeys.set(second, for: AppStorageKeys.subsonicServerURL)
+        await home.manager.download(item: Self.book(id, (0..<tracks).map { server.url("/two/\($0).mp3") }), provider: Source(), kind: .music)
+        return server.requests.map(\.path) == ["/one/0.mp3"] && FileManager.default.fileExists(atPath: home.trackFile(id, 0).path)
+    }
+
+    @Test("a finished download stays while the other server has given no track of the title")
+    func nothingGoesBeforeTheDetail() async throws {
+        #expect(try await isKept("sub:album:14", at: "https://one.example", then: "https://two.example", tracks: 0))
+    }
+
+    @Test("a server that moved is no other server: a tap loads nothing again and nothing goes")
+    func aMovedServerKeepsItsDownload() async throws {
+        #expect(try await isKept("sub:album:15", at: "https://one.example", then: "https://new.example", tracks: 1) {
+            MusicServerStampBook.move(from: "https://one.example", to: "https://new.example")
+        })
+    }
+
+    @Test("a finished download whose server nobody noted is not taken for another server's")
+    func anUnknownServerIsNoOther() async throws {
+        #expect(try await isKept("sub:album:16", at: nil, then: "https://two.example", tracks: 1))
+    }
+
     // MARK: The mirror and the Wi-Fi
 
     @Test("a pause and a cancel of a Gutenberg file do not ask for the mirror; a failure does")

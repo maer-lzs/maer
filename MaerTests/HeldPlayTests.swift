@@ -230,6 +230,41 @@ struct HeldPlayTests {
         #expect(gone.requests.count <= 4, "the pass goes on: \(gone.requests.map(\.path))")
     }
 
+    /// The songs a pass asked for, where the server answers as `answer` says.
+    private static func pass(_ songs: Int, _ answer: @escaping (Int) -> (any Error)?) async -> (asked: [Int], kept: Int) {
+        let plays = HeldPlays(database: nil)
+        for at in 1...songs { plays.hold(HeldPlay(song: "\(at)", account: "sub|a", heardMs: Double(at), isUnderway: false)) }
+        var asked: [Int] = []
+        await plays.send(for: "sub|a", slackMs: 0, asksAlways: false, last: { _ in .never }) { song, _ in
+            let at = Int(song) ?? 0
+            asked.append(at)
+            if let failure = answer(at) { throw failure }
+        }
+        return (asked, plays.waiting(for: "sub|a").count)
+    }
+
+    @Test("a song its server refuses does not hold the plays behind it, and stays; after three equal answers in a row the pass ends")
+    func oneRefusedSongHoldsNoOther() async {
+        let one = await Self.pass(4) { $0 == 1 ? Subsonic.http(400) : nil }
+        #expect(one.asked == [1, 2, 3, 4] && one.kept == 1, "asked \(one.asked), kept \(one.kept)")
+        let all = await Self.pass(6) { _ in Subsonic.http(400) }
+        #expect(all.asked == [1, 2, 3] && all.kept == 6, "asked \(all.asked), kept \(all.kept)")
+        let apart = await Self.pass(6) { $0 == 3 ? nil : Jellyfin.http(422) }
+        #expect(apart.asked == [1, 2, 3, 4, 5, 6] && apart.kept == 5, "a play that went through does not start the count again: \(apart.asked)")
+        let mixed = await Self.pass(4) { $0.isMultiple(of: 2) ? Subsonic.http(400) : Subsonic.http(404) }
+        #expect(mixed.asked == [1, 2, 3, 4], "different answers count as one: \(mixed.asked)")
+    }
+
+    @Test("a failure of the way, the sign-in or a resting server ends the pass at its first")
+    func theWayEndsThePass() async {
+        let failures: [any Error] = [Subsonic.network, Jellyfin.auth, Subsonic.http(401), Subsonic.http(403), Jellyfin.http(429),
+                                     Subsonic.api(code: 40, message: nil), Subsonic.api(code: 50, message: nil), Jellyfin.http(503), Subsonic.neverSent]
+        for failure in failures {
+            let run = await Self.pass(3) { _ in failure }
+            #expect(run.asked == [1] && run.kept == 3, "\(failure): asked \(run.asked)")
+        }
+    }
+
     @Test("a song Subsonic says it does not have leaves the list")
     func subsonicSaysItIsGone() async throws {
         let plays = HeldPlays(database: nil)
