@@ -134,6 +134,16 @@ final class PodcastSubscriptions: ObservableObject {
         !consentAwaitingFeedKeys.isEmpty && consentAwaitingFeedKeys.contains(PodcastIdentity.feedKey(show.feedURL))
     }
 
+    /// Subscribed feeds whose server sends them on without encryption, not
+    /// followed because they carry access: the show says so. Feed keys, this
+    /// run only; a refresh renews it.
+    @Published private(set) var httpFeedKeys: Set<String> = []
+
+    /// Whether the show's feed is sent on from https to http.
+    func leadsToHTTP(_ show: PodcastShow) -> Bool {
+        !httpFeedKeys.isEmpty && httpFeedKeys.contains(PodcastIdentity.feedKey(show.feedURL))
+    }
+
     /// A set lookup, cheap enough for a cell.
     func isAccessRefused(_ show: PodcastShow) -> Bool {
         isAccessRefused(feedURL: show.feedURL)
@@ -1134,6 +1144,8 @@ final class PodcastSubscriptions: ObservableObject {
                 reason = why
             case .awaitsConsent:
                 reason = .consent
+            case .leadsToHTTP:
+                reason = .withoutEncryption
             case .show, .accessUnknown:
                 reason = .unreadable
             }
@@ -3227,7 +3239,7 @@ final class PodcastSubscriptions: ObservableObject {
         switch outcome {
         case .show: answer = .success
         case .status(let code): answer = FeedRefusal.answer(status: code)
-        case .failed, .accessUnknown, .awaitsConsent: answer = .other
+        case .failed, .accessUnknown, .awaitsConsent, .leadsToHTTP: answer = .other
         }
         let key = PodcastIdentity.feedKey(show.feedURL)
         // The wait for the consent is its own state of the show, not a refusal.
@@ -3396,7 +3408,8 @@ final class PodcastSubscriptions: ObservableObject {
     /// (a shared link); it carries nothing of this device.
     @concurrent nonisolated static func fetchOutcome(feedURL rawURL: URL,
                                                      patience: FeedFetchPatience = .patient,
-                                                     sendsAccess: Bool = true) async -> FeedFetchOutcome {
+                                                     sendsAccess: Bool = true,
+                                                     asking: FeedAsk = RequestRetryPolicy.askFeed) async -> FeedFetchOutcome {
         // THE funnel for every feed request. The rule sits here so a call
         // site that builds its own URL cannot get cleartext past it.
         let feedURL = PodcastFeedAddress.upgraded(rawURL)
@@ -3417,9 +3430,9 @@ final class PodcastSubscriptions: ObservableObject {
         // that survives the policy stays a miss like before, with its status.
         let data: Data
         let http: HTTPURLResponse?
+        let redirects = RedirectGuard.feed(feedURL, hasAccess: false, carriesServerHeaders: sendsAccess)
         do {
-            (data, http) = try await RequestRetryPolicy.fetch(request, once: patience.asksOnce,
-                                                              carriesServerHeaders: sendsAccess)
+            (data, http) = try await asking(request, redirects, patience.asksOnce, sendsAccess)
         } catch let error as URLError where error.code == .timedOut {
             return .failed(.timeout)
         } catch {
@@ -3443,6 +3456,10 @@ final class PodcastSubscriptions: ObservableObject {
     }
 }
 
+/// One question for a feed: the request, its redirects, whether it is asked
+/// once, and whether it carries the headers of the server.
+typealias FeedAsk = @Sendable (URLRequest, RedirectGuard, _ once: Bool, _ carriesServerHeaders: Bool) async throws -> (Data, HTTPURLResponse?)
+
 /// What a feed fetch came back with. The reason of a miss matters to the
 /// adoption path only; every other caller reads it as "no show".
 nonisolated enum FeedFetchOutcome {
@@ -3457,6 +3474,9 @@ nonisolated enum FeedFetchOutcome {
     /// Not asked: the feed's login would go to a public http address
     /// without the consent of its origin (`CleartextConsent.feedLoginMayGo`).
     case awaitsConsent
+    /// Not followed: the server sends a feed with access on from https to
+    /// http, where everyone on the way could read the access.
+    case leadsToHTTP
 }
 
 /// How long a feed fetch may wait. A person asking for ONE feed waits the

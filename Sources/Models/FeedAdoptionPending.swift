@@ -32,6 +32,9 @@ nonisolated enum FeedAdoptionPending {
         /// Not asked: the login would go to a public http address without
         /// the consent of its origin. The row offers the question.
         case consent
+        /// The server sends a feed with access on from https to http: not
+        /// followed.
+        case withoutEncryption
         /// The person dismissed the placeholder HERE. A local choice: the
         /// account keeps the subscription, this device stops offering it
         /// until a newer statement arrives.
@@ -94,7 +97,7 @@ nonisolated enum FeedAdoptionPending {
         case .accessRefused: return String(localized: "access refused: the subscription may have ended or the link is no longer valid")
         case .notFound: return String(localized: "feed not found")
         case .timeout: return String(localized: "timed out")
-        case .unreachable: return String(localized: "not reachable")
+        case .unreachable, .withoutEncryption: return String(localized: "not reachable")
         case .unreadable: return String(localized: "feed unreadable")
         case .consent: return String(localized: "waits for your consent to send its login without encryption")
         // The status stands behind the phrase through the one place; without

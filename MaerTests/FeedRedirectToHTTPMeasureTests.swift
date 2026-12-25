@@ -100,7 +100,7 @@ struct FeedRedirectToHTTPMeasureTests {
     }
 
     /// Trusts exactly the one certificate, and nothing else.
-    private nonisolated final class TrustsOne: NSObject, URLSessionDelegate, Sendable {
+    fileprivate nonisolated final class TrustsOne: NSObject, URLSessionDelegate, Sendable {
         private let certificate: Data
         init(certificate: Data) { self.certificate = certificate }
 
@@ -112,6 +112,106 @@ struct FeedRedirectToHTTPMeasureTests {
             else { return completionHandler(.cancelAuthenticationChallenge, nil) }
             completionHandler(.useCredential, URLCredential(trust: trust))
         }
+    }
+}
+
+/// A feed with access never follows its server from https down to http: a key
+/// in its address, or the fact that this person reads it, would lie open on
+/// the way. An open feed goes on as before.
+@MainActor
+@Suite(.ownStores)
+struct FeedStaysEncryptedTests {
+    /// What the feed carries.
+    enum Access: CaseIterable, Sendable { case none, signIn, keyInAddress, segmentInAddress }
+
+    private static func path(_ access: Access) -> String {
+        switch access {
+        case .none, .signIn: "/feed.xml"
+        case .keyInAddress: "/feed.xml?token=k-1234"
+        case .segmentInAddress: "/private/k-1234/feed.xml"
+        }
+    }
+
+    @Test("a feed with access is not followed from https to http, an open one is", arguments: Access.allCases)
+    func whatFollowsDown(_ access: Access) async throws {
+        let target = try HeadRecordingHost(body: FeedRedirectToHTTPMeasureTests.feed, contentType: "application/rss+xml")
+        try await target.start()
+        defer { target.stop() }
+        let port = target.port
+        let origin = try await TLSRedirectHost.start(cookie: "a=b") { "http://127.0.0.1:\(port)\($0)" }
+        defer { origin.stop() }
+        let address = try #require(URL(string: "https://127.0.0.1:\(origin.port)\(Self.path(access))"))
+        if access == .signIn {
+            try #require(PodcastFeedAuth.set(feedKey: PodcastIdentity.feedKey(address.absoluteString), user: "anna", password: "geheim"))
+        }
+        let session = URLSession(configuration: .ephemeral,
+                                 delegate: FeedRedirectToHTTPMeasureTests.TrustsOne(certificate: origin.certificate), delegateQueue: nil)
+        defer { session.invalidateAndCancel() }
+        let outcome = await PodcastSubscriptions.fetchOutcome(feedURL: address, patience: .bulk) {
+            try await RequestRetryPolicy.fetch($0, session: session, redirects: $1, once: $2, carriesServerHeaders: $3)
+        }
+        try #require(!origin.heads.isEmpty, "the precondition: the https address was asked")
+        switch (access, outcome) {
+        case (.none, .show(let show)):
+            #expect(show.episodes.count == 1)
+        case (.none, _):
+            Issue.record("an open feed was not followed: \(outcome)")
+        case (_, .leadsToHTTP):
+            break
+        default:
+            Issue.record("a feed with access went on without encryption: \(outcome)")
+        }
+        #expect(target.recorded.isEmpty == (access != .none), "what arrived at the http address")
+    }
+
+    /// Where the guard of a feed goes on to from `start`.
+    private func followed(from start: String, over response: String? = nil, to target: String, hasAccess: Bool) async throws -> Bool {
+        let begin = try #require(URL(string: start)), answers = try #require(URL(string: response ?? start))
+        let next = try #require(URL(string: target))
+        let redirects = RedirectGuard.feed(begin, hasAccess: hasAccess)
+        let session = URLSession(configuration: .ephemeral)
+        defer { session.invalidateAndCancel() }
+        let answer = try #require(HTTPURLResponse(url: answers, statusCode: 302, httpVersion: nil, headerFields: ["Location": target]))
+        let sent: URLRequest? = await withCheckedContinuation { done in
+            redirects.urlSession(session, task: session.dataTask(with: URLRequest(url: begin)), willPerformHTTPRedirection: answer,
+                                 newRequest: URLRequest(url: next)) { done.resume(returning: $0) }
+        }
+        return sent != nil
+    }
+
+    @Test("a feed with access goes on over https, also to another host, and not over http in between")
+    func theWayOverHTTPS() async throws {
+        let feed = "https://feeds.example.test/private/k/feed.xml"
+        #expect(try await followed(from: feed, to: "https://cdn.example.test/feed.xml", hasAccess: true))
+        #expect(try await !followed(from: feed, to: "http://feeds.example.test/feed.xml", hasAccess: true))
+        #expect(try await !followed(from: feed, over: "https://cdn.example.test/feed.xml", to: "http://cdn.example.test/feed.xml",
+                                    hasAccess: true), "the second step went down")
+        #expect(try await followed(from: feed, to: "http://feeds.example.test/feed.xml", hasAccess: false))
+        #expect(try await followed(from: "http://nas.example.test/private/k/feed.xml", to: "http://nas.example.test/feed.xml",
+                                   hasAccess: true), "a feed that began without encryption goes on as before")
+    }
+
+    @Test("the show keeps its episodes and says why it is not refreshed, until the feed answers again")
+    func theShowSaysWhy() async throws {
+        try await OwnPodcastStore.run { subs in
+            let address = "https://feeds.example.test/feed.xml?token=k"
+            subs._testFeedFetcher = { url in .show(OwnPodcastStore.show(url.absoluteString)) }
+            _ = await subs.subscribeUnlessOnServer(urlString: address, notesCloud: false, isSingleUserAct: false)
+            let show = try #require(subs.shows.first, "the precondition: the feed is followed")
+            #expect(!subs.leadsToHTTP(show))
+            subs._testFeedFetcher = { _ in .leadsToHTTP }
+            await subs.refreshAll()
+            #expect(subs.leadsToHTTP(show), "the show does not say why")
+            #expect(subs.shows.first?.episodes.count == show.episodes.count, "the episodes went")
+            subs._testFeedFetcher = { url in .show(OwnPodcastStore.show(url.absoluteString)) }
+            await subs.refreshAll()
+            #expect(!subs.leadsToHTTP(show), "the reason outlived the answer")
+        }
+    }
+
+    @Test("a feed that is not followed yet for this reason names it")
+    func theRowNamesIt() {
+        #expect(FeedAdoptionPending.phrase(.withoutEncryption, status: nil) != FeedAdoptionPending.phrase(.unreachable, status: nil))
     }
 }
 

@@ -144,7 +144,7 @@ struct SharedLinkOpener {
             return .read
         case .status(let status) where StatusMeaning.from(status: status) == .signIn && !follows:
             return .signInNeeded
-        case .status, .failed, .accessUnknown, .awaitsConsent:
+        case .status, .failed, .accessUnknown, .awaitsConsent, .leadsToHTTP:
             return .failed
         }
     }

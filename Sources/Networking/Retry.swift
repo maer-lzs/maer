@@ -168,6 +168,11 @@ nonisolated enum RequestRetryPolicy {
         }
     }
 
+    /// The way a feed is asked for (`FeedAsk`).
+    static let askFeed: FeedAsk = { request, redirects, once, carriesServerHeaders in
+        try await fetch(request, redirects: redirects, once: once, carriesServerHeaders: carriesServerHeaders)
+    }
+
     /// The courtesy gate around ONE question: `HostCourtesy` is entered
     /// before the request and left with its answer, whatever the outcome.
     /// Every way out passes here: `fetch` per attempt, and the ways of the
@@ -291,6 +296,12 @@ nonisolated final class RedirectGuard: NSObject, URLSessionTaskDelegate, Sendabl
     /// Same scheme, host (case aside) and port (`URLOrigin.same`).
     static func isSameOrigin(_ target: URL, as base: URL) -> Bool {
         URLOrigin.same(target, base)
+    }
+
+    /// The redirects of a feed. `hasAccess`: it has a sign-in or carries its
+    /// access in its address.
+    static func feed(_ address: URL, hasAccess: Bool, carriesServerHeaders: Bool = true) -> RedirectGuard {
+        following(carriesServerHeaders: carriesServerHeaders)
     }
 
     var refused: Bool { refusals.withLock { $0 > 0 } }
