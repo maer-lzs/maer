@@ -263,10 +263,20 @@ final class CloudKitStandCarrier: StandCarrier {
     /// its stand waited here under the id (`EpisodeNames.settled`). The
     /// image keeps the id as it was: whether the zone holds it too is known
     /// from records alone, and the later stand under the name wins the read.
+    /// The title that plays gives way here too (`stays`); its own stand then
+    /// leaves the image, or it would win the read over the further one.
     private func nameWhatWaits() {
-        let named = EpisodeNames.settled(queue, in: mirror)
+        var named = EpisodeNames.settled(queue, in: mirror)
         guard named != queue else { return }
-        for (id, entry) in named where queue[id] != entry { mirror[id] = entry }
+        for id in queue.keys where named[id] == nil {
+            guard let name = OutwardEpisodeName.of(id), let entry = named[name], entry != queue[name] else { continue }
+            if let held = mirror[name], !Self.stays(waiting: entry, arriving: held, of: name) {
+                named[name] = nil
+                mirror[id] = nil
+            } else {
+                mirror[name] = entry
+            }
+        }
         queue = named
         persist()
     }
@@ -315,6 +325,8 @@ final class CloudKitStandCarrier: StandCarrier {
             deleted += mirror.keys.filter { image[$0] == nil }.count
             mirror = image
         }
+        // Before the change is told: a round reads the image.
+        nameWhatWaits()
         // The fold is done only when the cloud has taken all of it: while
         // anything is still queued (a schema not yet in production, a
         // refusal), the blob stays the pot for every device and this one

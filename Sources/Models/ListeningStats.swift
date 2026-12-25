@@ -645,21 +645,25 @@ final class ListeningStatsStore: ObservableObject {
         guard ownPot == nil || laysRowsMark(ownCountingAlone: false) else { return }
         let base = namedLedger
         let devicePot = ownPot.map { ListeningStatsSync.deviceSpace(pot: $0, carried: base.carried, since: base.since) }
+        // Rows that did not decode were read: the pot's value takes their
+        // place once their bytes lie aside (`setUnreadAside`).
+        let writes = asFreshStart || tablesRead || ListeningStatsSync.adoptionWrites(rowBase)
+        // A row can hold a title under its outward name, which the pot names
+        // by its id. Over unread rows the stock stays as it is: the read that
+        // comes later tells the held pot from it (`potHeld`).
+        let own = writes ? names.seconds(ownData) : ownData
         // A fresh start that held its publish before this process published
         // or added a pot adds the pot to what it counted since
         // (`addedHeldPot`); every other start takes the larger value per key.
         let taken = asFreshStart
-            ? ListeningStatsSync.addedHeldPot(own: ownData, pot: devicePot)
+            ? ListeningStatsSync.addedHeldPot(own: own, pot: devicePot)
             : ListeningStatsSync.adoptedOwnPot(takesBack: ListeningStatsSync.takesOwnPotBack(rowBase) || owesPot || late,
-                                               own: ownData, pot: devicePot)
+                                               own: own, pot: devicePot)
         potMet = true
         // The stock holds the pot now, whether the publish after goes or
         // waits (an owner not followed yet): a second sum would count it again.
         if asFreshStart, taken != nil { publishedOrAddedPot = true }
         if let adopted = taken {
-            // Rows that did not decode were read: the pot's value takes their
-            // place once their bytes lie aside (`setUnreadAside`).
-            let writes = asFreshStart || tablesRead || ListeningStatsSync.adoptionWrites(rowBase)
             Logger.library.notice("listening stats: local rows not read (plan=\(String(describing: self.rowBase.plan), privacy: .public)), merging this device's own published pot (days=\(ownPot?.secondsPerDay.count ?? 0) items=\(ownPot?.secondsPerItem.count ?? 0)) \(writes ? "written" : "held until the rows are read", privacy: .public)")
             if writes {
                 ownData = adopted
@@ -899,7 +903,8 @@ final class ListeningStatsStore: ObservableObject {
         let pots = carrier.pots()
         let stated = Array(pots.values) + [ownPotSeen?.pot].compactMap { $0 }
         names = episodes.names(in: stated.flatMap { Array($0.secondsPerItem.keys) },
-                               device: [ownData, ledger.carried, ledger.since].flatMap { Array($0.secondsPerItem.keys) }, family: Self.shelfFamily) { [weak self] in
+                               device: [ownData, ledger.carried, ledger.since, potBeside?.pot].compactMap { $0 }.flatMap { Array($0.secondsPerItem.keys) },
+                               family: Self.shelfFamily) { [weak self] in
             self?.cloudChanged()
         }
         return pots
@@ -968,7 +973,7 @@ final class ListeningStatsStore: ObservableObject {
         }
         var owned = ownerPot
         if let potBeside, potBeside.owner == owedOwner {
-            owned = ListeningStatsSync.adoptedOwnPot(takesBack: true, own: owned, pot: potBeside.pot) ?? owned
+            owned = ListeningStatsSync.adoptedOwnPot(takesBack: true, own: owned, pot: names.seconds(potBeside.pot)) ?? owned
         }
         let pot = carrier.hasRoomLimit
             ? ListeningStatsSync.publishable(owned, itemCap: ListeningStatsSync.itemPotCap)

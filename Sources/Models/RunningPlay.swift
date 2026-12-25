@@ -152,9 +152,11 @@ nonisolated final class RunningPlay: Sendable {
     // MARK: Whoever takes stands in asks
 
     /// What the play says to a stand of `itemId` that arrives for the
-    /// account of `epoch`.
+    /// account of `epoch`. Another device can name the episode outward
+    /// (`OutwardEpisodeName`); it is the same title.
     static func word(on entry: [Double], of itemId: String, epoch: Int) -> Word {
-        guard entry.count >= 2, let play = current.withLock({ $0 }), play.itemId == itemId else { return .usual }
+        guard entry.count >= 2, let play = current.withLock({ $0 }),
+              play.itemId == itemId || OutwardEpisodeName.isName(itemId) && OutwardEpisodeName.of(play.itemId) == itemId else { return .usual }
         return play.word(on: SyncRules.DeviceStand(position: entry[0], atMs: entry[1]), epoch: epoch)
     }
 
