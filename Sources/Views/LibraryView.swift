@@ -1544,6 +1544,8 @@ struct LibraryView: View {
                     // bar (measured, unfolded landscape).
                     AbsSessionStateBanner()
                 }
+                ServerMovedLine(servers: ServerMovedLine.bookServers)
+                    .padding(.horizontal)
                 if !viewModel.continueListening.isEmpty {
                     continueFeaturedSection
                 }

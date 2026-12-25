@@ -131,6 +131,22 @@ updated before the others. What this version sends stays as it is.
 Jellyfin no longer carry your access in their address. Only when your server
 refuses a picture does the sign-in go along, and to that server alone.
 
+**Your sign-in for music stays with your server.** The password for Jellyfin
+and the sign-in for Navidrome, Subsonic and other servers of that kind no
+longer follow a redirect to another server or to an address without
+encryption. A cover or a title kept at another server is fetched there
+without the sign-in.
+
+**If your server redirects to another name, Mär needs the new address.** Say
+you entered `example.org`, and your server sends every request on to
+`www.example.org`. Until now that worked for music. Now Mär stops there and
+tells you where your server redirects to, in the settings and on the page of
+your music or books. If that is your server, enter this address and sign in.
+Until then your sign-in, your downloads and the places that wait to be sent
+stay. The same name at another port, and the way from http to https, go on as
+before. A sign-in page in front of your server, such as Authelia or Cloudflare
+Access, is not taken for a new address.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

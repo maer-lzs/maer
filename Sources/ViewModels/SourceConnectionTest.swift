@@ -24,7 +24,10 @@ enum SourceConnectionTest {
             if let defaults { KnownServers.remember(storedAddress, service: service, defaults: defaults) }
             else { KnownServers.remember(storedAddress, service: service) }
         }
-        if let failure = err { err = await AccessGuard.sentence(after: failure, address: fieldAddress) }
+        if let failure = err {
+            err = await AccessGuard.sentence(after: failure, address: fieldAddress,
+                                             redirect: RedirectFindings.shared.finding(at: storedAddress))
+        }
         // Refused, nothing of it stays; after a success this does nothing.
         ServerHeaders.finishAttempt(signedIn: false)
         return (err ?? String(localized: "Connected."), err != nil)

@@ -6,7 +6,7 @@
 import Foundation
 import OSLog
 
-enum APIError: LocalizedError, ReportedStatus {
+enum APIError: LocalizedError, ReportedStatus, SaysForeignRedirect {
     case invalidURL
     case invalidResponse
     case http(Int, String)
@@ -16,9 +16,19 @@ enum APIError: LocalizedError, ReportedStatus {
     /// The access expired and its renewal got no answer: nothing is known
     /// about the sign-in, and the next request renews.
     case accessNotRenewed
+    /// The server redirects to another host, which was not asked: the
+    /// sign-in stays with the server.
+    case redirected(ForeignRedirect)
+
+    var foreignRedirect: ForeignRedirect? {
+        if case .redirected(let redirect) = self { return redirect }
+        return nil
+    }
 
     var errorDescription: String? {
         switch self {
+        case .redirected(let redirect):
+            return redirect.sentence
         case .accessUnknown:
             return String(localized: "The server access can be read once this device is unlocked.")
         case .accessNotRenewed:
@@ -291,7 +301,20 @@ final class APIClient {
         request.httpBody = try Self.jsonBody(["username": username, "password": password])
         let flow = HTTP.SignInFlow(followsRedirects: true)
         defer { flow.close() }
-        let (data, http) = try await flow.retryingData(for: request)
+        let redirects = RedirectGuard.sameHost(as: baseURL)
+        let (data, http) = try await flow.retryingData(for: request, redirects: redirects)
+        if let foreign = redirects.foreignRedirect(of: baseURL) {
+            // The path of the sign-in is one a sign-in page has too, so the
+            // open `/status` says whether the server moved. An answer that is
+            // no redirect leaves what the first said.
+            do {
+                _ = try await fetchSignInMethods()
+            } catch {
+                if case APIError.redirected = error { throw error }
+                Logger.library.notice("AUTH the status says nothing about the redirect: \(FailureReason.of(error), privacy: .public)")
+            }
+            throw APIError.redirected(foreign)
+        }
         guard (200...299).contains(http.statusCode) else {
             throw APIError.http(http.statusCode, String(data: data, encoding: .utf8) ?? "")
         }
@@ -793,7 +816,7 @@ final class APIClient {
         // Nothing goes to a public plain address without the consent.
         guard CleartextConsent.mayReach(baseURL.absoluteString) else { return .unreachable }
         // bearable, because the outcome itself is the state: unreachable is an answer of this probe.
-        guard let (_, http) = try? await HTTP.data(for: request, lane: .stream),
+        guard let (_, http) = try? await HTTP.data(for: request, lane: .stream, redirects: .sameHost(as: baseURL)),
               let http else { return .unreachable }
         if (200...299).contains(http.statusCode) { return .authorized }
         if http.statusCode == 401 { return .rejected }
@@ -813,7 +836,7 @@ final class APIClient {
         request.timeoutInterval = 5
         guard CleartextConsent.mayReach(baseURL.absoluteString) else { return nil }
         do {
-            let (data, http) = try await HTTP.data(for: request, lane: .stream)
+            let (data, http) = try await HTTP.data(for: request, lane: .stream, redirects: .sameHost(as: baseURL))
             guard http?.statusCode == 200 else { return nil }
             return try JSONDecoder().decode(Status.self, from: data).serverVersion
         } catch {
@@ -862,7 +885,22 @@ final class APIClient {
         // twice, transient URL errors likewise) and hands back the LAST
         // response; the logout hook stays here, at the one place that
         // knows what a confirmed 401 means for this client.
-        let ask = sending ?? { try await HTTP.data(for: $0, lane: .api, repeatable: repeatable) }
+        // Another host is not asked: its 401 would raise doubt about a
+        // sign-in it never saw.
+        let base = baseURL, redirects = RedirectGuard.sameHost(as: base)
+        let ask: Sending = sending ?? { request in
+            let answer: (Data, HTTPURLResponse?)
+            do {
+                answer = try await HTTP.data(for: request, lane: .api, repeatable: repeatable, redirects: redirects)
+            } catch {
+                if !error.isCancellation { RedirectFindings.shared.note(nil, server: base) }
+                throw error
+            }
+            let foreign = redirects.foreignRedirect(of: base)
+            RedirectFindings.shared.note(foreign, server: base)
+            if let foreign { throw APIError.redirected(foreign) }
+            return answer
+        }
         let (data, http) = try await ask(request)
         guard let http else { throw APIError.invalidResponse }
         if (200...299).contains(http.statusCode) {

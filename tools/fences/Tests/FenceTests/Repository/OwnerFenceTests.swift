@@ -454,8 +454,8 @@ extension SourceFences {
         /// file of the door: when the first number fell and the second did
         /// not, it was a move and nothing was decoupled. Both are written
         /// back as counted.
-        static let sharedInViews = 381
-        static let sharedInSources = 823
+        static let sharedInViews = 383
+        static let sharedInSources = 832
 
         @Test("the lines that reach a singleton stand at their stock, in the views and in all sources")
         func singletonsStandAtTheirStock() throws {

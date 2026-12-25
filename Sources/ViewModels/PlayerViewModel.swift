@@ -318,6 +318,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// keeps its own while its address is planned again (`accessChanged`).
     private var plannedSignIn: [URL: [String: String]] = [:]
     private var itemSignIn: [ObjectIdentifier: [String: String]] = [:]
+    /// The address of each track of this title that carries the sign-in, as
+    /// first built: the client salts every call anew, and the plan of a
+    /// server with headers is found by its address. A rebuild after a
+    /// failure builds them anew.
+    private var signedAddresses: [String: URL] = [:]
     /// The failed items whose source was asked for a renewed access; each
     /// asks once (`renewedAccessStep`).
     private var askedForAccess: Set<ObjectIdentifier> = []
@@ -995,6 +1000,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         dropShortLocalFiles(tracks: sortedTracks)
         trackAttempts = FailedLoad.TrackAttempts()
         plannedSignIn = [:]
+        signedAddresses = [:]
         jumpTarget = nil
         jumpToKeep = nil
         jumpSettles = false
@@ -1360,6 +1366,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// Whether the stream at this address is planned before it is built:
     /// its server has headers, or its source attaches a sign-in to it. Both
     /// would travel with a stream asset to wherever the address redirects.
+    /// An address that carries the sign-in itself is not asked ahead: the
+    /// player follows its redirects on its own, and the app sees none of
+    /// them (`SignInReach.next` holds only where the app follows).
     private func needsPlan(_ url: URL) -> Bool {
         guard !url.isFileURL else { return false }
         if ServerHeaders.needsPlan(url) { return true }
@@ -1496,7 +1505,12 @@ final class PlayerViewModel: NSObject, ObservableObject {
             return local
         }
         guard index < tracks.count else { return nil }
-        return provider.streamURL(forContentPath: tracks[index].contentUrl)
+        let track = tracks[index].contentUrl
+        guard let built = provider.streamURL(forContentPath: track) else { return nil }
+        guard SignInReach.rides(in: built) else { return built }
+        if let kept = signedAddresses[track], kept.path == built.path, URLOrigin.same(kept, built) { return kept }
+        signedAddresses[track] = built
+        return built
     }
 
     /// Ends what a queue nobody plays any more still asks. Letting the player
@@ -3873,6 +3887,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// jump to another track builds its own queue.
     private func rebuildAfterLoadFailure(from index: Int, seekWithin: Double, reason: String,
                                          then done: @escaping @MainActor (Bool) -> Void) {
+        signedAddresses = [:]
         guard let planner = streamPlanner, let url = resolveTrackURL(index: index), needsPlan(url) else {
             done(rebuildNow(from: index, seekWithin: seekWithin, reason: reason))
             return

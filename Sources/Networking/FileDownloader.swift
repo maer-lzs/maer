@@ -227,7 +227,7 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
             try await downloadOnce(request: asked, to: destination, resumeData: asked.url == url ? resumeData : nil,
                                    statedBytes: statedBytes, claim: claim, onProgress: onProgress, onTask: onTask)
         } catch {
-            guard asked.url == url, Self.asksMirror(after: error), let mirror = await GutenbergMirror.mirrorIfDown(url) else { throw error }
+            guard asked.url == url, Self.asksMirror(after: error), let mirror = await GutenbergMirror.mirrorIfDown(url, cellular: request.allowsCellularAccess) else { throw error }
             Logger.library.notice("DOWNLOAD gutenberg www failed, once more through the mirror")
             asked.url = mirror
             try await downloadOnce(request: asked, to: destination, resumeData: nil, statedBytes: statedBytes,
@@ -460,6 +460,11 @@ final class FileDownloader: NSObject, URLSessionDownloadDelegate {
            !(200...299).contains(http.statusCode) {
             Logger.library.error("DOWNLOAD status task=\(downloadTask.taskIdentifier) status=\(http.statusCode), failed")
             handler?.continuation.resume(throwing: DownloadStatusError(status: http.statusCode))
+            return
+        }
+        guard SubsonicSoundAnswer.counts(type: downloadTask.response?.mimeType, asked: downloadTask.originalRequest?.url) else {
+            Logger.library.error("DOWNLOAD no sound task=\(downloadTask.taskIdentifier) type=\(downloadTask.response?.mimeType ?? "-", privacy: .public), not kept")
+            handler?.continuation.resume(throwing: NoSoundError())
             return
         }
         // A body that ended early reports success when the server sent no

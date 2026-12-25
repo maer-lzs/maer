@@ -317,10 +317,12 @@ enum Artwork {
     /// The bytes of an answer that may be taken as a picture, the one rule
     /// for every way that fetches a cover: an answer outside 2xx is no
     /// picture, even where its body decodes, and neither is the archive's
-    /// placeholder. A drawn cover has no answer and is taken. `fetch`
+    /// placeholder or anything but a picture from a host that was asked
+    /// without the sign-in. A drawn cover has no answer and is taken. `fetch`
     /// below reads the same two questions, with its own trace for each.
     nonisolated static func accepted(data: Data, response: HTTPURLResponse?, url: URL) -> Data? {
         if let status = response?.statusCode, !(200...299).contains(status) { return nil }
+        if SignInReach.answeredElsewhere(asked: url, by: response?.url), response?.mimeType?.lowercased().hasPrefix("image/") != true { return nil }
         if ArchiveServicePlaceholder.isPlaceholder(data: data, url: url) { return nil }
         return data
     }
@@ -340,7 +342,7 @@ enum Artwork {
         func ask(_ access: String? = nil) async throws -> (Data, HTTPURLResponse?) {
             var request = URLRequest(url: ServerPicturePath.withoutAccess(url))
             request.setValue(access, forHTTPHeaderField: "Authorization")
-            return try await HTTP.data(for: request, lane: .cover, probesRefusal: server == nil,
+            return try await HTTP.data(for: request, lane: .cover, retry: access == nil, probesRefusal: server == nil,
                                        redirects: access == nil ? nil : .followingNone())
         }
         if let server, serversWantingAccess.contains(server), let access = authorization(for: url) { return try await ask(access) }
@@ -426,7 +428,7 @@ enum Artwork {
         // "bytes that do not decode". Only an absence says the address
         // names no picture; every other status says nothing about it.
         if let status = http?.statusCode, !(200...299).contains(status) {
-            let absent = StatusMeaning.from(status: status).isAbsence
+            let absent = StatusMeaning.from(status: status).isAbsence && !SignInReach.answeredElsewhere(asked: url, by: http?.url)
             CoverTraceLog.note(pot: .network, outcome: absent ? .absent : .status, attempt: attempt,
                                url: url, bytes: data.count)
             // A larger cover that is not there falls back to its earlier,

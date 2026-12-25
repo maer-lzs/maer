@@ -12,11 +12,12 @@ import os
 /// headers the guard wants instead of reading a decoding error.
 nonisolated enum AccessGuard {
     /// The answer of a guard, not of the server: the request ended at
-    /// another host (the guard's sign-in page), or 401/403 came back as a
+    /// another host (the guard's sign-in page; a server that moved is told
+    /// apart by `ForeignRedirect`), or 401/403 came back as a
     /// web page instead of the server's own answer.
     static func standsAhead(requested: URL, final: URL?, status: Int?, contentType: String?) -> Bool {
-        if let asked = requested.host?.lowercased(), let reached = final?.host?.lowercased(), asked != reached {
-            return true
+        if let final, let redirect = ForeignRedirect.of(asked: requested, target: final, server: requested) {
+            return redirect == .signInAhead
         }
         guard let status, StatusMeaning.from(status: status) == .signIn else { return false }
         return contentType?.lowercased().contains("text/html") == true
@@ -26,16 +27,20 @@ nonisolated enum AccessGuard {
     /// the guard's, when one stands in front of the server; the one of a
     /// refused local network (`LocalNetworkAccess`), when iOS keeps the app
     /// from the server at home; else the sheet's own.
+    /// `redirect` is what the check itself met: it says its own sentence and
+    /// nothing is asked. The question here goes to the bare address, where a
+    /// server that moved and a sign-in page look the same.
     /// `ask` is a seam for a witness; the app asks the server's address.
-    static func sentence(after failure: String, address typed: String,
+    static func sentence(after failure: String, address typed: String, redirect: ForeignRedirect? = nil,
                          ask: (URL) async -> Answer = { await AccessGuard.ask($0) }) async -> String {
+        if let redirect { return redirect.sentence }
         // The question carries the headers entered for the server: it goes
         // to a public plain address only with the consent, like the check
         // that has just failed.
         guard CleartextConsent.mayReach(typed), let base = ServerHeaderRule.base(typed: typed) else { return failure }
         switch await ask(base) {
         case .guardAhead:
-            return String(localized: "A sign-in stands in front of the server (Cloudflare Access, for example). Enter what it asks for under Custom Headers.")
+            return ForeignRedirect.signInAhead.sentence
         case .localNetworkRefused:
             return LocalNetworkAccess.sentence
         case .nothing:

@@ -208,7 +208,7 @@ struct SubsonicClient {
         self.keyTransportIsSafe = keyTransportIsSafe
     }
 
-    enum SubsonicError: LocalizedError, Equatable, ReportedStatus {
+    enum SubsonicError: LocalizedError, Equatable, ReportedStatus, SaysForeignRedirect {
         case badURL
         case network
         /// A write the server applies each time it arrives, and which
@@ -222,7 +222,8 @@ struct SubsonicClient {
         /// own numbers, and folding the two together would make one number
         /// space out of two that mean different things.
         case http(Int)
-        /// The server redirects to another host.
+        /// The server redirects to another host, which was not asked: the
+        /// sign-in stays with the server.
         case redirected(ForeignRedirect)
         case api(code: Int, message: String?)
         /// The server refused the token and offers key sign-in, but the
@@ -274,6 +275,10 @@ struct SubsonicClient {
             case .http(let code), .api(let code, _): return code
             default: return nil
             }
+        }
+        var foreignRedirect: ForeignRedirect? {
+            if case .redirected(let redirect) = self { return redirect }
+            return nil
         }
         /// Only the HTTP status: the number of Subsonic's answer (40, 70)
         /// is the server's word, not a status of the transfer.
@@ -428,9 +433,12 @@ struct SubsonicClient {
         while true {
             // URL builds PER attempt. A version renegotiation must apply.
             guard let url = requestURL(endpoint, params, extraItems: extraItems) else { throw SubsonicError.badURL }
-            // With the key in the query, a redirect must not carry it to an
-            // address it may not travel to; the token needs no such guard.
-            let redirects = signInMode == .apiKey ? RedirectGuard(allows: keyTransportIsSafe) : nil
+            // The token and the key ride in the address: a redirect takes
+            // them along only on the server itself, and the key only where
+            // it may travel.
+            let server = baseURL
+            let safeForKey: (@Sendable (URL) -> Bool)? = signInMode == .apiKey ? keyTransportIsSafe : nil
+            let redirects = RedirectGuard { SignInReach.mayCarry(own: server, target: $0) && safeForKey?($0) != false }
             let repeatable = Self.isRepeatable(endpoint, params, extraItems: extraItems)
             let data: Data
             let http: HTTPURLResponse?
@@ -444,12 +452,25 @@ struct SubsonicClient {
                 // "network error" in the UI. Propagate it untranslated.
                 if error.isCancellation { throw error }
                 Self.noteAttemptEnded(server: signInServer)
+                RedirectFindings.shared.note(nil, server: server)
                 throw !repeatable && RequestRetryPolicy.neverLeft(error) ? SubsonicError.neverSent : .network
             }
-            if redirects?.refused == true {
-                Logger.music.notice("subsonic redirect to an unencrypted address refused, key kept for \(self.baseURL.host ?? "?", privacy: .public)")
-                Self.noteAttemptEnded(server: signInServer)
-                throw SubsonicError.keySignInNeedsEncryption
+            let foreign = redirects.foreignRedirect(of: server)
+            RedirectFindings.shared.note(foreign, server: server)
+            if redirects.refused {
+                Logger.music.error("subsonic redirect refused, another host or no longer encrypted: the sign-in stays with \(self.baseURL.host ?? "?", privacy: .public)")
+                // The key's own sentence where the target is why, then the one
+                // of another host; the way down to http ends below with the
+                // status of the redirect.
+                let target = http?.value(forHTTPHeaderField: "Location").flatMap { URL(string: $0, relativeTo: url) }
+                if let target, safeForKey?(target) == false {
+                    Self.noteAttemptEnded(server: signInServer)
+                    throw SubsonicError.keySignInNeedsEncryption
+                }
+                if let foreign {
+                    Self.noteAttemptEnded(server: signInServer)
+                    throw SubsonicError.redirected(foreign)
+                }
             }
             if let status = http?.statusCode, !(200...299).contains(status) {
                 // Survived the policy (incl. the HTTP-401 probe). Final.
@@ -533,7 +554,8 @@ struct SubsonicClient {
     /// Asks the server's OpenSubsonic extensions WITHOUT any sign-in: the
     /// list is public (measured on Nextcloud Music and on Navidrome). Nil
     /// when the answer does not read: a failure is no answer, and is not
-    /// kept. A cancellation propagates untranslated.
+    /// kept, and neither is one of another host. A cancellation propagates
+    /// untranslated.
     private func keyOfferAnswer() async throws -> Bool? {
         var comps = URLComponents(url: baseURL.appendingPathComponent("rest/getOpenSubsonicExtensions.view"),
                                   resolvingAgainstBaseURL: false)
@@ -542,7 +564,13 @@ struct SubsonicClient {
                              URLQueryItem(name: "f", value: "json")])
         guard let url = comps?.url, CleartextConsent.mayReach(baseURL.absoluteString) else { return false }
         do {
-            let (data, _) = try await RequestRetryPolicy.fetch(URLRequest(url: url))
+            let server = baseURL
+            let redirects = RedirectGuard { SignInReach.mayCarry(own: server, target: $0) }
+            let (data, _) = try await RequestRetryPolicy.fetch(URLRequest(url: url), redirects: redirects)
+            guard !redirects.refused else {
+                Logger.music.notice("subsonic extensions not read, \(self.baseURL.host ?? "?", privacy: .public) redirects to another host")
+                return nil
+            }
             let body = try JSONDecoder().decode(SubsonicEnvelope.self, from: data).subsonicResponse
             return SubsonicSignIn.offersKeySignIn(body.openSubsonicExtensions ?? [])
         } catch {

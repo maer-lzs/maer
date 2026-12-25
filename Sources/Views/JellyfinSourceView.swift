@@ -51,6 +51,8 @@ struct JellyfinSourceView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("jellyfin-draft-note")
+                } else if statusMessage == nil {
+                    ServerMovedLine(servers: [AppStorageKeys.jellyfinServerURLValue])
                 }
                 CredentialField.username("Username", text: $username,
                                          id: "jellyfin-username")

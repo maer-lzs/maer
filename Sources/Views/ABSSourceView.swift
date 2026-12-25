@@ -43,6 +43,7 @@ struct ABSSourceView: View {
                     } label: {
                         Label("Address", systemImage: "server.rack")
                     }
+                    if !authViewModel.accessUnknown { ServerMovedLine(servers: [authViewModel.serverAddress]) }
                     Button(role: .destructive) {
                         showLogoutConfirm = true
                     } label: {

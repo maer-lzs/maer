@@ -31,13 +31,17 @@ final class JellyfinClient {
     private var accessToken: Secret?
     private var userId: String?
 
-    enum JellyfinError: LocalizedError, Equatable, ReportedStatus {
+    enum JellyfinError: LocalizedError, Equatable, ReportedStatus, SaysForeignRedirect {
         var reportedCode: Int? {
             if case .http(let code) = self { return code }
             return nil
         }
         /// The same number: an HTTP status is all this error reports.
         var reportedStatus: Int? { reportedCode }
+        nonisolated var foreignRedirect: ForeignRedirect? {
+            if case .redirected(let redirect) = self { return redirect }
+            return nil
+        }
 
         case badURL
         case network
@@ -54,6 +58,9 @@ final class JellyfinClient {
         /// code travels, because "could not be reached" for a 500 sends
         /// someone to their router while the server is the thing that broke.
         case http(Int)
+        /// The server redirects to another host, which was not asked: the
+        /// sign-in stays with the server.
+        case redirected(ForeignRedirect)
         case decoding
         /// The server refused the token and there is no password to sign in
         /// with again: a Quick Connect sign-in ended on the server.
@@ -73,6 +80,7 @@ final class JellyfinClient {
             case .blockedHere: return String(localized: "The Jellyfin server is not reachable from this network.")
             // The status stands behind the sentence (`ErrorSentence.with`).
             case .http: return String(localized: "The Jellyfin server answered with an error.")
+            case .redirected(let redirect): return redirect.sentence
             case .decoding: return String(localized: "Unexpected answer from the Jellyfin server.")
             }
         }
@@ -334,6 +342,9 @@ final class JellyfinClient {
 
     // MARK: - Request core
 
+    /// Follows a redirect only where the sign-in may go (`SignInReach`): a
+    /// 401 of another host would otherwise end the token held here. Another
+    /// host is said as such, the way down to http by the redirect's status.
     private func fetch(_ request: URLRequest, repeatable: Bool = true) async throws -> (Data, HTTPURLResponse?) {
         // Nothing goes to a public plain address without the consent: the
         // password at the sign-in, the token in every request after it.
@@ -341,13 +352,23 @@ final class JellyfinClient {
         guard CleartextConsent.mayReach(server.absoluteString) else {
             throw CleartextRefusal(host: server.host ?? "")
         }
+        let redirects = RedirectGuard { SignInReach.mayCarry(own: server, target: $0) }
+        let answer: (Data, HTTPURLResponse?)
         do {
-            return try await RequestRetryPolicy.fetch(request, repeatable: repeatable)
+            answer = try await RequestRetryPolicy.fetch(request, redirects: redirects, repeatable: repeatable)
         } catch {
             // Convention: cancellation propagates untranslated.
             if error.isCancellation { throw error }
+            RedirectFindings.shared.note(nil, server: server)
             throw !repeatable && RequestRetryPolicy.neverLeft(error) ? JellyfinError.neverSent : .network
         }
+        let foreign = redirects.foreignRedirect(of: server)
+        RedirectFindings.shared.note(foreign, server: server)
+        if redirects.refused {
+            Logger.music.error("JELLYFIN redirect refused, another host or no longer encrypted: the sign-in stays with \(server.host ?? "-", privacy: .public)")
+        }
+        if let foreign { throw JellyfinError.redirected(foreign) }
+        return answer
     }
 
     /// The address of a request: the path below the server, the query only

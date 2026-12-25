@@ -45503,6 +45503,34 @@
         }
       }
     },
+    "Your server redirects to %@. If that is your server, enter this address." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dein Server leitet zu %@ weiter. Wenn das dein Server ist, trage diese Adresse ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Tu servidor redirige a %@. Si ese es tu servidor, introduce esta dirección."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Votre serveur redirige vers %@. Si c’est bien votre serveur, saisissez cette adresse."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Il tuo server reindirizza a %@. Se è il tuo server, inserisci questo indirizzo."
+          }
+        }
+      }
+    },
     "Your server rejected the saved sign-in." : {
       "localizations" : {
         "de" : {

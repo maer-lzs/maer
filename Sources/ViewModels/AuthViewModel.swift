@@ -383,7 +383,8 @@ final class AuthViewModel: ObservableObject {
                                                address: url.absoluteString), of: turn)
                 return
             } catch {
-                say(await AccessGuard.sentence(after: Self.friendlyMessage(for: error), address: url.absoluteString), of: turn)
+                say(await AccessGuard.sentence(after: Self.friendlyMessage(for: error), address: url.absoluteString,
+                                               redirect: (error as? any SaysForeignRedirect)?.foreignRedirect), of: turn)
                 return
             }
         case .token:
@@ -809,7 +810,8 @@ final class AuthViewModel: ObservableObject {
             sourcesChanged()
         } catch {
             Logger.library.notice("AUTH sign-in not taken host=\(url.host ?? "-", privacy: .public) reason=\(FailureReason.of(error), privacy: .public)")
-            say(await AccessGuard.sentence(after: Self.friendlyMessage(for: error), address: url.absoluteString), of: turn)
+            say(await AccessGuard.sentence(after: Self.friendlyMessage(for: error), address: url.absoluteString,
+                                           redirect: (error as? any SaysForeignRedirect)?.foreignRedirect), of: turn)
         }
     }
 

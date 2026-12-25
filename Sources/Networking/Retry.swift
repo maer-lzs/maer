@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import OSLog
 import Synchronization
 
 /// Whether an error is *transient*. I.e. a retry makes sense (brief server
@@ -232,7 +233,9 @@ nonisolated enum RequestRetryPolicy {
 /// query carries a credential in clear text (the Subsonic key) must not be
 /// handed to an unencrypted target by a redirect it never chose. A refused
 /// redirect ends the request with the 3xx answer, and `refused` says so, so
-/// the caller can name the reason instead of a status.
+/// the caller can name the reason instead of a status. An address that
+/// carries the sign-in itself hands it to no other host, whatever `allows`
+/// says (`SignInReach.next`).
 ///
 /// Every redirect it lets through leaves the headers of the server it
 /// comes from there (`ServerHeaders.redirected`), with the table as it was
@@ -240,6 +243,9 @@ nonisolated enum RequestRetryPolicy {
 nonisolated final class RedirectGuard: NSObject, URLSessionTaskDelegate, Sendable {
     private let allows: @Sendable (URL) -> Bool
     private let refusals = Mutex(0)
+    /// The request as it was asked and the first address on another host a
+    /// redirect named, followed or not.
+    private let left = Mutex<(asked: URL, target: URL)?>(nil)
     /// Whether a byte of the last attempt left; nil until its metrics came.
     private let began = Mutex<Bool?>(nil)
     private let serverHeaders: [ServerHeaderRule.Entry]?
@@ -289,6 +295,13 @@ nonisolated final class RedirectGuard: NSObject, URLSessionTaskDelegate, Sendabl
 
     var refused: Bool { refusals.withLock { $0 > 0 } }
 
+    /// What the first redirect to another host says about the server at
+    /// `server`; nil when there was none. The first counts: a server that
+    /// moved may have a sign-in page of its own at the new place.
+    func foreignRedirect(of server: URL) -> ForeignRedirect? {
+        left.withLock { $0 }.flatMap { ForeignRedirect.of(asked: $0.asked, target: $0.target, server: server) }
+    }
+
     /// The last attempt ended before its request began, redirects included.
     var sentNothing: Bool { began.withLock { $0 == false } }
 
@@ -303,16 +316,30 @@ nonisolated final class RedirectGuard: NSObject, URLSessionTaskDelegate, Sendabl
                     willPerformHTTPRedirection response: HTTPURLResponse,
                     newRequest request: URLRequest,
                     completionHandler: @escaping @Sendable (URLRequest?) -> Void) {
+        if let asked = task.originalRequest?.url, let target = request.url, target.host?.lowercased() != asked.host?.lowercased() {
+            left.withLock { $0 = $0 ?? (asked, target) }
+        }
         guard let target = request.url, allows(target) else {
             refusals.withLock { $0 += 1 }
             completionHandler(nil)
             return
+        }
+        guard let next = SignInReach.next(from: task.originalRequest?.url, to: target) else {
+            Logger.library.error("REDIRECT refused, it would hand the sign-in on: from=\(response.url?.host ?? "-", privacy: .public) to=\(target.host ?? "-", privacy: .public)")
+            refusals.withLock { $0 += 1 }
+            completionHandler(nil)
+            return
+        }
+        var onward = request
+        if next != target {
+            Logger.library.notice("REDIRECT followed without the sign-in: from=\(response.url?.host ?? "-", privacy: .public) to=\(target.host ?? "-", privacy: .public)")
+            onward.url = next
         }
         // The first request's access comes back on its own origin only.
         let first = task.originalRequest
         let access = first?.url.flatMap { origin in
             first?.value(forHTTPHeaderField: "Authorization").map { (origin: origin, value: $0) }
         }
-        completionHandler(ServerHeaders.redirected(request, from: response.url, entries: serverHeaders, access: access))
+        completionHandler(ServerHeaders.redirected(onward, from: response.url, entries: serverHeaders, access: access))
     }
 }

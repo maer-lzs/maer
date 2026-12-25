@@ -340,6 +340,8 @@ nonisolated enum ServerHeaders {
         guard let entries = outgoing(), ServerHeaderRule.entry(for: end, in: entries) == server else {
             var bare = URLRequest(url: end)
             bare.timeoutInterval = request.timeoutInterval
+            // A download for Wi-Fi only stays one at the other host.
+            bare.allowsCellularAccess = request.allowsCellularAccess
             return bare
         }
         var kept = request
@@ -382,6 +384,17 @@ nonisolated enum ServerHeaders {
         do {
             let (bytes, response) = try await HTTP.bytes(for: probe)
             bytes.task.cancel()
+            // An answer that still names a `Location` is a redirect the door
+            // did not follow: it would hand the sign-in in the address to
+            // another host (`SignInReach.next`).
+            if (response as? HTTPURLResponse)?.value(forHTTPHeaderField: "Location") != nil {
+                Logger.library.notice("SERVERHEADERS end not followed host=\(url.host ?? "-", privacy: .public)")
+                return nil
+            }
+            guard SubsonicSoundAnswer.counts(type: response.mimeType, asked: url) else {
+                Logger.library.notice("SERVERHEADERS end is no sound host=\(response.url?.host ?? "-", privacy: .public)")
+                return nil
+            }
             return response.url ?? url
         } catch {
             Logger.library.notice("SERVERHEADERS end unknown host=\(url.host ?? "-", privacy: .public) reason=\(FailureReason.of(error), privacy: .public)")

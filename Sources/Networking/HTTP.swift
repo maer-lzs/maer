@@ -92,14 +92,13 @@ nonisolated enum HTTP {
             // Gutenberg's mirror, once, when www answers a server error or
             // rests (covers, the catalog dump, every file of www).
             return try await GutenbergMirror.fetch(prepared) { prepared in
-                // A way with its own guard (`redirects`) runs once, through it.
-                if lane == .stream || !retry || redirects != nil {
+                if lane == .stream || !retry {
                     let (data, response) = try await courteously(prepared) {
                         try await session(lane).data(for: prepared, delegate: redirects ?? RedirectGuard.following())
                     }
                     return (data, response as? HTTPURLResponse)
                 }
-                return try await RequestRetryPolicy.fetch(prepared, session: session(lane), repeatable: repeatable,
+                return try await RequestRetryPolicy.fetch(prepared, session: session(lane), redirects: redirects, repeatable: repeatable,
                                                           probesRefusal: probesRefusal)
             }
         } catch {
@@ -256,13 +255,14 @@ nonisolated enum HTTP {
         /// As `data(for:)`, by the retry policy of every other request (401
         /// once, 429 and 5xx twice, transient errors twice): the sign-in with
         /// a password, which a server that restarts answers with 502 or 503
-        /// for a moment.
-        func retryingData(for request: URLRequest) async throws -> (Data, HTTPURLResponse) {
+        /// for a moment. `redirects` is the caller's own guard, for one that
+        /// reads what it met.
+        func retryingData(for request: URLRequest, redirects: RedirectGuard? = nil) async throws -> (Data, HTTPURLResponse) {
             let prepared = HTTP.prepare(request, lane: .api)
             do {
                 let (data, response) = try await RequestRetryPolicy.fetch(
                     prepared, session: session,
-                    redirects: followsRedirects ? RedirectGuard.sameHost(as: prepared.url) : RedirectGuard.followingNone())
+                    redirects: redirects ?? (followsRedirects ? RedirectGuard.sameHost(as: prepared.url) : RedirectGuard.followingNone()))
                 guard let http = response else { throw URLError(.badServerResponse) }
                 return (data, http)
             } catch {

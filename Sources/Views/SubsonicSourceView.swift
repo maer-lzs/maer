@@ -72,6 +72,8 @@ struct SubsonicSourceView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("subsonic-draft-note")
+                } else if statusMessage == nil {
+                    ServerMovedLine(servers: [AppStorageKeys.subsonicServerURLValue])
                 }
                 CredentialField.username("Username", text: $username,
                                          id: "subsonic-username")

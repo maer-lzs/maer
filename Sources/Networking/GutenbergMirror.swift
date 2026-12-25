@@ -78,18 +78,20 @@ enum GutenbergMirror {
 
     /// The mirror's address after a way past the door failed on a file of
     /// www for a server error or a rest; nil for an absence or another host.
-    static func mirrorIfDown(_ url: URL) async -> URL? {
-        await probe(url) ? GutenbergRoute.mirror(of: url) : nil
+    static func mirrorIfDown(_ url: URL, cellular: Bool = true) async -> URL? {
+        await probe(url, cellular: cellular) ? GutenbergRoute.mirror(of: url) : nil
     }
 
     /// After a way past the door failed on a file of www: asks www once
     /// through the door (the gate learns a rest from it) and says whether
-    /// the mirror is the way now. An absence is not.
-    static func probe(_ url: URL) async -> Bool {
+    /// the mirror is the way now. An absence is not. `cellular: false` asks
+    /// over Wi-Fi only, for a download that promises it.
+    static func probe(_ url: URL, cellular: Bool = true) async -> Bool {
         guard GutenbergRoute.mirror(of: url) != nil else { return false }
         if wwwRests(url) { return true }
         var request = URLRequest(url: url)
         request.setValue("bytes=0-0", forHTTPHeaderField: "Range")
+        request.allowsCellularAccess = cellular
         do {
             // Straight to www, once: through the door it would go on to the
             // mirror and answer for it.

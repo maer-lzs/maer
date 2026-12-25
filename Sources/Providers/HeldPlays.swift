@@ -147,7 +147,7 @@ extension HeldPlayRule {
         switch failure as? JellyfinClient.JellyfinError {
         case .http(let status): return fate(ofStatus: status)
         case .network, .decoding: return .underway
-        case .badURL, .neverSent, .auth, .blockedHere, .signInAgain, .accessUnknown: return .waits
+        case .badURL, .neverSent, .auth, .blockedHere, .redirected, .signInAgain, .accessUnknown: return .waits
         case nil: break
         }
         switch failure as? SubsonicClient.SubsonicError {
