@@ -24,12 +24,13 @@ nonisolated extension EpisodeNames {
         return out
     }
 
-    /// The winner's place and moment; the length and the form survive from
-    /// either side, as in every merge of stands.
+    /// The winner's place and moment and who heard it (`StandPerson`); the
+    /// length and the form survive from either side, as in every merge of
+    /// stands.
     private static func carrying(_ winner: [Double], from loser: [Double]) -> [Double] {
         guard winner.count >= 2 else { return loser }
         return ProgressMark.advancing(loser, position: winner[0], duration: ProgressMark.markedDuration(winner) ?? 0,
-                                      nowMs: winner[1], form: ProgressMark.markedForm(winner))
+                                      nowMs: winner[1], form: ProgressMark.markedForm(winner), person: StandPerson.number(in: winner))
     }
 
     /// Stands on their way out, under the names the document holds.
