@@ -53,7 +53,7 @@ enum AppHousekeeping {
         await queue.flush(targetFor: session.progressTarget)
         // Songs heard while their music server took no plays. Beside the
         // rest: a thousand of them would keep the bookmarks and the start.
-        Task { await session.musicProvider.sendHeldPlays() }
+        Task { await sendHeldPlays(to: session.playCountingServers) }
         // A bookmark the server refused for good is said under Notices too,
         // with its book where this device knows it; the sync history that
         // says it as well shows only in builds from Xcode.
@@ -62,6 +62,11 @@ enum AppHousekeeping {
             (notices ?? session.playerCoordinator.notices).bookmarksRefused(titles: titles)
         }
         await marks.flush(provider: provider)
+    }
+
+    /// The plays that wait, to one server after the other.
+    static func sendHeldPlays(to servers: [any MusicProvider]) async {
+        for server in servers { await server.sendHeldPlays() }
     }
 
     private static var unlockObserverAttached = false

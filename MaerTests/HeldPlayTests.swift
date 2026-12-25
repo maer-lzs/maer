@@ -178,14 +178,24 @@ struct HeldPlayTests {
         #expect(HeldPlays.app.waiting(for: sub).isEmpty)
     }
 
-    @Test("the pass of the queues sends the plays that wait, to every music server", .needsTheSources)
-    func thePassSendsThem() throws {
-        func code(_ path: String) throws -> String {
-            SyncContractFenceTests.stripped(try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
-        }
-        let pass = try code("Sources/ViewModels/AppHousekeeping.swift")
-        #expect(pass.contains("Task { await session.musicProvider.sendHeldPlays() }"), "the plays keep the start or do not go")
-        #expect(try code("Sources/Providers/MusicUnion.swift").contains("for source in sources { await source.sendHeldPlays() }"))
+    @Test("the pass of the queues sends the plays that wait, to every music server")
+    func thePassSendsThem() async throws {
+        let plays = HeldPlays(database: nil)
+        let sub = try await SubsonicStand.start(plays: plays)
+        let jf = try await Self.jellyfin(plays)
+        defer { sub.stop(); jf.stop() }
+        plays.hold(HeldPlay(song: "s1", account: Self.account(sub), heardMs: 1_000, isUnderway: false))
+        plays.hold(HeldPlay(song: "s1", account: Self.account(jf), heardMs: 2_000, isUnderway: false))
+        await AppHousekeeping.sendHeldPlays(to: [sub.provider, jf.provider])
+        #expect(sub.asked("scrobble").count == 1 && Self.moments(jf) == [2_000])
+        #expect(plays.waiting(for: Self.account(sub)).isEmpty && plays.waiting(for: Self.account(jf)).isEmpty)
+    }
+
+    @Test("a server that serves no music now is asked too: audiobooks from Subsonic, music from Jellyfin")
+    func everyServiceIsAsked() {
+        AppStorageKeys.subsonicServerURLValue = "https://books.example.test"
+        AppStorageKeys.jellyfinServerURLValue = "https://music.example.test"
+        #expect(Set(AppSession.shared.playCountingServers.map(\.providerId)) == ["sub", "jf"])
     }
 
     @Test("a song the server no longer has leaves the list, and the next one still goes")
@@ -193,11 +203,58 @@ struct HeldPlayTests {
         let plays = HeldPlays(database: nil)
         let jf = try await Self.jellyfin(plays)
         defer { jf.stop() }
+        jf.answer("/Users/Me", ##"{"Id": "u", "Name": "hoerer"}"##)
         plays.hold(HeldPlay(song: "missing", account: Self.account(jf), heardMs: 1_000, isUnderway: false))
         plays.hold(HeldPlay(song: "s1", account: Self.account(jf), heardMs: 2_000, isUnderway: false))
         await jf.provider.sendHeldPlays()
         #expect(plays.waiting(for: Self.account(jf)).isEmpty)
         #expect(Self.moments(jf) == [2_000])
+    }
+
+    /// A proxy whose container stopped answers 404 for every address.
+    @Test("a 404 that is not the server's own word leaves the whole list, and the pass ends", arguments: [false, true])
+    func aProxyEmptiesNothing(isUnderway: Bool) async throws {
+        let plays = HeldPlays(database: nil)
+        let gone = try await LoopbackServer.start { _ in .answer(.status(404)) }
+        defer { gone.stop() }
+        let address = gone.url().absoluteString
+        let jf = JellyfinClient(serverURL: address, username: "u", password: nil, deviceId: "d", accessToken: "t", userId: "u")
+        let sub = try #require(SubsonicClient(serverURL: address, username: "u", password: "p"))
+        let accounts = ["jf", "sub"].map { HeldPlayRule.account(service: $0, server: address, user: "u") }
+        for account in accounts {
+            for ms in 1...5 { plays.hold(HeldPlay(song: "s\(ms)", account: account, heardMs: Double(ms), isUnderway: isUnderway)) }
+        }
+        await JellyfinProvider(client: jf, plays: plays).sendHeldPlays()
+        await SubsonicProvider(client: sub, plays: plays).sendHeldPlays()
+        for account in accounts { #expect(plays.waiting(for: account).count == 5, "\(account)") }
+        #expect(gone.requests.count <= 4, "the pass goes on: \(gone.requests.map(\.path))")
+    }
+
+    @Test("a song Subsonic says it does not have leaves the list")
+    func subsonicSaysItIsGone() async throws {
+        let plays = HeldPlays(database: nil)
+        let server = try await LoopbackServer.start { request in
+            .answer(.json(request.query("id") == "missing"
+                ? ##"{"subsonic-response": {"status": "failed", "version": "1.16.1", "error": {"code": 70, "message": "not found"}}}"##
+                : ##"{"subsonic-response": {"status": "ok", "version": "1.16.1"}}"##))
+        }
+        defer { server.stop() }
+        let account = HeldPlayRule.account(service: "sub", server: server.url().absoluteString, user: "u")
+        for (song, ms) in [("missing", 1.0), ("s1", 2.0)] { plays.hold(HeldPlay(song: song, account: account, heardMs: ms, isUnderway: false)) }
+        let client = try #require(SubsonicClient(serverURL: server.url().absoluteString, username: "u", password: "p"))
+        await SubsonicProvider(client: client, plays: plays).sendHeldPlays()
+        #expect(plays.waiting(for: account).isEmpty && server.requests.count == 2)
+    }
+
+    /// The host asked for an hour's rest, so the courtesy gate sends nothing.
+    @Test("a play to a server that rests was never sent, by neither client")
+    func aRestingServerWasNotAsked() async throws {
+        let url = try #require(URL(string: "https://resting-\(UUID().uuidString.lowercased()).example.test"))
+        await HostCourtesy.shared.leave(try await HostCourtesy.shared.enter(url), status: 429, retryAfter: "3600")
+        let jf = JellyfinClient(serverURL: url.absoluteString, username: "u", password: nil, deviceId: "d", accessToken: "t", userId: "u")
+        await #expect(throws: Jellyfin.neverSent) { try await jf.markPlayed(itemId: "s1", at: Date()) }
+        let sub = try #require(SubsonicClient(serverURL: url.absoluteString, username: "u", password: "p"))
+        await #expect(throws: Subsonic.neverSent) { try await sub.scrobble(id: "s1", heardMs: 1_000) }
     }
 
     @Test("a play is kept as underway before it leaves, so an end of the app in between sends nothing twice")
@@ -228,9 +285,10 @@ struct HeldPlayTests {
     func everyFailureHasItsFate() {
         let waits: [any Error] = [Jellyfin.neverSent, Subsonic.neverSent, Jellyfin.auth, Jellyfin.blockedHere, Subsonic.blockedHere,
                                   Jellyfin.http(429), Subsonic.http(401), Subsonic.api(code: 40, message: nil), CleartextRefusal(host: "h"),
-                                  Jellyfin.signInAgain, Jellyfin.accessUnknown]
+                                  Jellyfin.signInAgain, Jellyfin.accessUnknown,
+                                  Jellyfin.http(404), Jellyfin.http(400), Subsonic.http(404), Subsonic.http(410)]
         let underway: [any Error] = [Jellyfin.network, Subsonic.network, Jellyfin.http(500), Subsonic.http(504), Subsonic.decoding, CancellationError()]
-        let gone: [any Error] = [Jellyfin.http(404), Jellyfin.http(400), Subsonic.http(410), Subsonic.api(code: 70, message: nil), Subsonic.api(code: 10, message: nil)]
+        let gone: [any Error] = [Subsonic.api(code: 70, message: nil), Subsonic.api(code: 10, message: nil)]
         for failure in waits { #expect(HeldPlayRule.fate(of: failure) == .waits, "\(failure)") }
         for failure in underway { #expect(HeldPlayRule.fate(of: failure) == .underway, "\(failure)") }
         for failure in gone { #expect(HeldPlayRule.fate(of: failure) == .gone, "\(failure)") }
