@@ -192,9 +192,11 @@ struct GPodderPushRulesTests {
     /// its stand lies under the id of that server. `body` gets the feed's id
     /// and the server's.
     @MainActor
-    private func withAnEpisodeOnBothSides(_ body: (_ rss: String, _ abs: String, _ sent: () throws -> [Sent]) async throws -> Void) async throws {
+    private func withAnEpisodeOnBothSides(others: [String] = [], _ body: (_ rss: String, _ abs: String, _ sent: () throws -> [Sent]) async throws -> Void) async throws {
         let feed = "https://both.example/feed.xml"
-        let server = try await OwnPodcastStore.gpodder(subscriptions: [feed])
+        // The second feed is there from the start: one it does not name would
+        // count as unsubscribed on another device.
+        let server = try await OwnPodcastStore.gpodder(subscriptions: [feed] + others)
         defer { server.stop() }
         OwnPodcastStore.signIn(to: server)
         try #require(GPodderSync.followsTheSubscriptions(on: MaerDatabase.restingShelf, quietly: true),
@@ -235,8 +237,8 @@ struct GPodderPushRulesTests {
           .ownStores)
     @MainActor
     func aShowReadLaterLosesNoPlace() async throws {
-        try await withAnEpisodeOnBothSides { rss, abs, sent in
-            let feed = "https://later.example/feed.xml"
+        let feed = "https://later.example/feed.xml"
+        try await withAnEpisodeOnBothSides(others: [feed]) { rss, abs, sent in
             let later = try #require(OwnPodcastStore.show(feed).episodes.first?.guid), laterAbs = "abspod:show-later:episode-later"
             let subs = PodcastSubscriptions.shared
             subs._testFeedFetcher = { _ in .show(OwnPodcastStore.show(feed)) }
