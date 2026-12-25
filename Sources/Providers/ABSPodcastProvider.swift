@@ -27,9 +27,9 @@ struct FeedEpisode: Identifiable {
 /// across all devices.
 @MainActor
 final class ABSPodcastProvider: ObservableObject, AudioProvider {
-    static let shared: ABSPodcastProvider = ABSPodcastProvider(upNext: PlayQueue.shared, known: ABSKnownEpisodes(database: .shared), heldUnfinished: HeldUnfinished(database: .shared, kind: .absEpisodes))
+    static let shared: ABSPodcastProvider = ABSPodcastProvider(upNext: PlayQueue.shared, known: ABSKnownEpisodes(database: .shared), heldUnfinished: HeldUnfinished(database: .shared, kind: .absEpisodes), answered: .shared)
     /// The app holds the one `shared`; a witness builds its own.
-    init(upNext: PlayQueue?, known: ABSKnownEpisodes, heldUnfinished: HeldUnfinished, server: APIClient? = nil) {
+    init(upNext: PlayQueue?, known: ABSKnownEpisodes, heldUnfinished: HeldUnfinished, answered: AnsweredShows? = nil, server: APIClient? = nil) {
         self.server = server
         self.upNext = upNext
         self.known = known
@@ -96,9 +96,9 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     #if DEBUG
     /// Test seam: a provider of a witness's own, with its client and
     /// nothing kept across starts.
-    static func witness(client: APIClient) -> ABSPodcastProvider {
+    static func witness(client: APIClient, answered: AnsweredShows? = nil) -> ABSPodcastProvider {
         ABSPodcastProvider(upNext: nil, known: ABSKnownEpisodes(database: nil),
-                           heldUnfinished: HeldUnfinished(database: nil, kind: .absEpisodes), server: client)
+                           heldUnfinished: HeldUnfinished(database: nil, kind: .absEpisodes), answered: answered, server: client)
     }
     #endif
 

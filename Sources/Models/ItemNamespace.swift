@@ -52,6 +52,8 @@ nonisolated enum ItemNamespace {
     /// own namespace; that is what a provider is.
     static func isRSS(_ itemId: String) -> Bool { itemId.hasPrefix("rss:") }
     static func isABSPodcast(_ itemId: String) -> Bool { itemId.hasPrefix("abspod:") }
+    /// All podcasts of an Audiobookshelf server as one, where none is named.
+    static let absPodcasts = "abspod:"
     /// A podcast episode of either home, RSS or the Audiobookshelf server.
     static func isPodcastEpisode(_ itemId: String) -> Bool { isRSS(itemId) || isABSPodcast(itemId) }
     /// A title of the Audiobookshelf server: a library id or one of its

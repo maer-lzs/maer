@@ -140,7 +140,8 @@ struct StatsView: View {
     /// The shows of the page, longest first, each with its name. `title`
     /// names a show from its id and its episodes; a witness hands in its own.
     static func topShows(of stats: ListeningStatsStore,
-                         title: (String, [String]) -> String? = { PodcastShowSources.statsTitle(forShowId: $0, episodeIds: $1) })
+                         title: (String, [String]) -> String? = { PodcastShowSources.statsTitle(forShowId: $0, episodeIds: $1) },
+                         row: (String) -> String? = { $0 })
         -> [(id: String, title: String, seconds: Double)] {
         ListeningByClass.topShows(seconds: stats.itemSeconds(matching: ItemNamespace.isPodcastEpisode),
                                   limit: Self.topLimit, atLeast: Double(Self.shortest)) { title($0, $1) }
