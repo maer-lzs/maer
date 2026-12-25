@@ -1,0 +1,311 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+#if canImport(Testing)
+import Foundation
+import Testing
+@testable import Maer
+
+/// Two people of one Audiobookshelf on one device, with one account of the
+/// sync: what the one heard there is on no page of the other, and is back
+/// with its own moment once the one who heard it signs in again. Whatever
+/// comes from elsewhere is the device's and stays.
+extension SignOutSuites {
+@MainActor
+@Suite(.serialized, .ownStores, .ownWidgetFiles)
+struct HeldHistoryTests {
+    private typealias SignIn = SyncQueueSignInTests
+
+    /// The history, the log and what is held beside them, on files of their own.
+    @MainActor
+    private final class Stock {
+        let folder: OwnFolder
+        let history: ListenHistory
+        let log: PodcastListenLog
+        let held: HeldHistory
+
+        /// `after`: the same files, as after a restart.
+        init(after former: Stock? = nil, account: String? = nil) throws {
+            folder = try former?.folder ?? OwnFolder()
+            let database = folder.database()
+            history = ListenHistory(database: database, identity: { account })
+            log = PodcastListenLog(database: database, identity: { account })
+            held = HeldHistory(history: history, log: log, ablage: Ablage(directory: folder.url))
+        }
+
+        func hears(_ id: String, _ family: ListenHistory.Family = .book, at ms: Double) {
+            history.noteHeard(id: id, family: family, title: "Title \(id)", subtitle: "Name", at: ms)
+        }
+        func hearsEpisode(_ guid: String, at ms: Double) {
+            log.noteIfPlayed(guid: guid, duration: 600, episodeTitle: "Episode \(guid)", showTitle: "Show", feedURL: "",
+                             written: [600, ms, 600])
+        }
+
+        /// What the pages of the listening history name, with the moments.
+        var shown: [String: Double] {
+            let rows = (history.history(.book) + history.history(.music)).map { ($0.id, $0.heardAt) }
+                + log.history(resolve: { _ in nil }).map { ($0.guid, $0.playedAt) }
+            return Dictionary(uniqueKeysWithValues: rows)
+        }
+        func landed() async {
+            await history.awaitPendingWrites()
+            await log.awaitPendingWrites()
+        }
+        /// Every file of the folder, the held document among them.
+        var document: URL { folder.file(HeldHistory.documentName) }
+    }
+
+    private static let start = 1_700_000_000_000.0
+    private static let book = "li_book", episode = "abspod:show:one"
+    /// Heard at a source of the device: no person of Audiobookshelf's.
+    private static let elsewhere: [(id: String, family: ListenHistory.Family?)] = [
+        ("sub:song:1", .music), ("sub:book:1", .book), ("jf:book:1", .book), (FreeCatalog.librivoxPrefix + "7", .book),
+        ("local:file", .book), ("rss:feed:episode", nil), ("https://feeds.example/a-guid-without-a-name", nil),
+    ]
+
+    /// A device where Anna is signed in and heard something of everything.
+    private func annasDevice(_ stock: Stock) async throws -> (server: LoopbackServer, device: SignIn.Device) {
+        let server = try await LoopbackServer.start(SignIn.answers(SignIn.anna))
+        let device = SignIn.Device(at: server, user: SignIn.anna, heldHistory: stock.held)
+        stock.hears(Self.book, at: Self.start)
+        stock.hearsEpisode(Self.episode, at: Self.start + 1)
+        for (offset, title) in Self.elsewhere.enumerated() {
+            let at = Self.start + 10 + Double(offset)
+            if let family = title.family { stock.hears(title.id, family, at: at) } else { stock.hearsEpisode(title.id, at: at) }
+        }
+        await stock.landed()
+        try #require(stock.shown.count == Self.elsewhere.count + 2, "the precondition: \(stock.shown)")
+        return (server, device)
+    }
+
+    private func signsIn(_ user: String?, _ server: LoopbackServer, _ device: SignIn.Device) async throws {
+        server.reply(SignIn.answers(user))
+        try await device.signIn(at: server)
+    }
+
+    @Test("the next person sees nothing the one before heard at Audiobookshelf and everything from elsewhere; the one before finds it again with its moments")
+    func whatOnePersonHeardIsTheirs() async throws {
+        let search = ABSSignInSwitchTests.Stand(), stock = try Stock()
+        defer { search.restore(); stock.folder.remove() }
+        let (server, device) = try await annasDevice(stock)
+        defer { server.stop() }
+        let all = stock.shown
+
+        try await signsIn(SignIn.ben, server, device)
+        #expect(Set(stock.shown.keys) == Set(Self.elsewhere.map(\.id)), "Ben sees \(stock.shown.keys.sorted())")
+        // Ben hears the same book, and one of his own.
+        stock.hears(Self.book, at: Self.start + 5_000)
+        stock.hears("li_ben", at: Self.start + 6_000)
+
+        try await signsIn(SignIn.anna, server, device)
+        #expect(stock.shown == all, "Anna's own history is not back as it was")
+        try await signsIn(SignIn.ben, server, device)
+        #expect(stock.shown[Self.book] == Self.start + 5_000 && stock.shown["li_ben"] != nil && stock.shown[Self.episode] == nil,
+                "Ben's own history is not back as it was: \(stock.shown)")
+
+        // And from the disk, as after a restart.
+        await stock.landed()
+        #expect(try Stock(after: stock).shown == stock.shown, "the rows on the disk are of somebody else")
+    }
+
+    @Test("a mark taken back stays taken back over a change of the person")
+    func aTombstoneComesBackAsOne() async throws {
+        let search = ABSSignInSwitchTests.Stand(), stock = try Stock()
+        defer { search.restore(); stock.folder.remove() }
+        let (server, device) = try await annasDevice(stock)
+        defer { server.stop() }
+        stock.history.markUnheard(id: Self.book, at: Self.start + 100)
+        stock.log.markUnplayed(guid: Self.episode, at: Self.start + 100)
+        try await signsIn(SignIn.ben, server, device)
+        #expect(stock.history.entries[Self.book] == nil && stock.log.entries[Self.episode] == nil, "rows of the one before stay in the stock")
+        try await signsIn(SignIn.anna, server, device)
+        #expect(stock.history.entries[Self.book]?.isHeard == false)
+        #expect(stock.log.entries[Self.episode]?.isPlayed == false)
+    }
+
+    @Test("one person: the start after the update, with and without the server's answer, and a sign-in again leave every row",
+          arguments: [true, false], [SignIn.anna, nil])
+    func onePersonLosesNothing(serverAnswers: Bool, noted: String?) async throws {
+        let search = ABSSignInSwitchTests.Stand(), stock = try Stock()
+        defer { search.restore(); stock.folder.remove() }
+        let server = try await LoopbackServer.start(SignIn.answers(serverAnswers ? SignIn.anna : ""))
+        defer { server.stop() }
+        stock.hears(Self.book, at: Self.start)
+        stock.hearsEpisode(Self.episode, at: Self.start + 1)
+        await stock.landed()
+        let all = stock.shown
+        // The build before noted the user, or never asked for them.
+        let later = try Stock(after: stock)
+        let device = SignIn.Device(at: server, user: noted, heldHistory: later.held)
+        later.held.settle()
+        #expect(later.shown == all, "the start took rows away")
+        await device.auth.learnUser()
+        later.held.settle()
+        #expect(later.shown == all, "the answer of the server took rows away")
+        if serverAnswers { try await signsIn(SignIn.anna, server, device) }
+        #expect(later.shown == all, "signing in again took rows away")
+    }
+
+    @Test("while nobody knows who signed in the rows are on no page; the answer brings them back to the one who heard them alone",
+          arguments: [(SignIn.anna, true), (SignIn.ben, false)])
+    func anOpenQuestionHoldsTheHistory(answered: String, isTheirs: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand(), stock = try Stock()
+        defer { search.restore(); stock.folder.remove() }
+        let (server, device) = try await annasDevice(stock)
+        defer { server.stop() }
+        let all = stock.shown
+        try await signsIn("", server, device)
+        #expect(stock.shown[Self.book] == nil && stock.shown[Self.episode] == nil, "a person nobody knows sees Anna's history")
+        server.reply(SignIn.answers(answered))
+        await device.auth.learnUser()
+        try #require(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == answered, "the precondition: the server named the person")
+        #expect((stock.shown == all) == isTheirs, "\(stock.shown)")
+    }
+
+    @Test("a title that plays on through a sign-in nobody can name yet, and is heard to its end after it, is of the one who started it",
+          arguments: [(SignIn.anna, true), (SignIn.ben, false)])
+    func aTitleThatPlaysOnIsOfWhoStartedIt(answered: String, isTheirs: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand(), stock = try Stock()
+        defer { search.restore(); stock.folder.remove() }
+        let (server, device) = try await annasDevice(stock)
+        defer { server.stop() }
+        stock.held.take(from: try #require(AccountStamp.now(.audiobookshelf)), playing: "li_plays")
+        try await signsIn("", server, device)
+        stock.hears("li_plays", at: Self.start + 9_000)
+        stock.hears("li_other", at: Self.start + 9_001)
+        server.reply(SignIn.answers(answered))
+        await device.auth.learnUser()
+        #expect((stock.shown["li_plays"] != nil) == isTheirs, "\(stock.shown.keys.sorted())")
+        #expect(stock.shown["li_other"] != nil, "what the one signed in now started is gone")
+        try await signsIn(SignIn.anna, server, device)
+        #expect(stock.shown["li_plays"] == Self.start + 9_000, "Anna's title is lost")
+    }
+
+    @Test("the same user at another address of theirs finds their history there")
+    func theHistoryFollowsToANewAddress() async throws {
+        let search = ABSSignInSwitchTests.Stand(), stock = try Stock()
+        defer { search.restore(); stock.folder.remove() }
+        let (server, device) = try await annasDevice(stock)
+        let other = try await LoopbackServer.start(SignIn.answers(SignIn.ben))
+        defer { server.stop(); other.stop() }
+        let all = stock.shown
+        // Named by the server itself, as every sign-in since the note is.
+        try await signsIn(SignIn.anna, server, device)
+        try await device.signIn(at: other)
+        #expect(stock.shown[Self.book] == nil, "Ben sees Anna's book at the other server")
+        try await signsIn(SignIn.anna, other, device)
+        #expect(stock.shown == all, "the history stayed behind at the address before: \(stock.shown)")
+    }
+
+    @Test("under another account of the sync it stays away, and comes back with the account it was heard under")
+    func theHistoryStaysWithItsSyncAccount() async throws {
+        let search = ABSSignInSwitchTests.Stand(), stock = try Stock(account: "account-a")
+        defer { search.restore(); stock.folder.remove() }
+        func follow(_ owner: String, from previous: String?) {
+            #expect(stock.history.follow(owner: owner, previous: previous) && stock.log.follow(owner: owner, previous: previous))
+        }
+        follow("account-a", from: nil)
+        let (server, device) = try await annasDevice(stock)
+        defer { server.stop() }
+        let all = stock.shown
+        try await signsIn(SignIn.ben, server, device)
+        await stock.landed()
+        follow("account-b", from: "account-a")
+        await stock.landed()
+        try await signsIn(SignIn.anna, server, device)
+        #expect(stock.shown.isEmpty, "the history of one account of the sync lies in the stock of another: \(stock.shown)")
+        follow("account-a", from: "account-b")
+        #expect(stock.shown == all, "the history did not come back with its account: \(stock.shown)")
+    }
+
+    @Test("the app ends after the history was laid down and before it left the pages: the next start takes it off them")
+    func anEndBetweenTheTwoWrites() async throws {
+        let search = ABSSignInSwitchTests.Stand(), stock = try Stock()
+        defer { search.restore(); stock.folder.remove() }
+        let (server, device) = try await annasDevice(stock)
+        defer { server.stop() }
+        let all = stock.shown
+        try await signsIn(SignIn.ben, server, device)
+        await stock.landed()
+        // The rows as they were, beside the document that holds them.
+        stock.hears(Self.book, at: Self.start)
+        stock.hearsEpisode(Self.episode, at: Self.start + 1)
+        await stock.landed()
+        try #require(stock.shown == all, "the precondition: the rows are there as before the change")
+
+        let later = try Stock(after: stock)
+        later.held.settle()
+        #expect(Set(later.shown.keys) == Set(Self.elsewhere.map(\.id)), "Ben sees \(later.shown.keys.sorted())")
+        let next = SignIn.Device(at: server, user: SignIn.ben, heldHistory: later.held)
+        try await signsIn(SignIn.anna, server, next)
+        #expect(later.shown == all, "Anna's history is lost: \(later.shown)")
+    }
+
+    @Test("rows that do not read at the change leave once they do, and those of the next person stay")
+    func unreadRowsAreTakenLater() async throws {
+        let search = ABSSignInSwitchTests.Stand(), stock = try Stock()
+        defer { search.restore(); stock.folder.remove() }
+        let (server, _) = try await annasDevice(stock)
+        defer { server.stop() }
+        let all = stock.shown, file = stock.folder.file("maer.sqlite").path
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: file)
+        let later = try Stock(after: stock)
+        let device = SignIn.Device(at: server, user: SignIn.anna, heldHistory: later.held)
+        _ = later.shown
+        let unread = later.history.rowsUnread
+        try await signsIn(SignIn.ben, server, device)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: file)
+        try #require(unread, "the precondition: the rows did not read")
+        // Ben hears on; the write reads the rows first.
+        let now = Date().timeIntervalSince1970 * 1000 + 1_000
+        later.hears("li_ben", at: now)
+        later.hearsEpisode("abspod:show:ben", at: now)
+        await later.landed()
+        later.held.settle()
+        #expect(Set(later.shown.keys) == Set(Self.elsewhere.map(\.id) + ["li_ben", "abspod:show:ben"]), "Ben sees \(later.shown.keys.sorted())")
+        try await signsIn(SignIn.anna, server, device)
+        #expect(later.shown == all, "Anna's history is lost, or Ben's is with it: \(later.shown)")
+    }
+
+    @Test("a document that does not read is kept beside, and the next change is laid down all the same")
+    func anUnreadableDocumentIsKept() async throws {
+        let search = ABSSignInSwitchTests.Stand(), stock = try Stock()
+        defer { search.restore(); stock.folder.remove() }
+        let broken = Data("not a list".utf8)
+        try stock.folder.write(broken, to: HeldHistory.documentName)
+        let (server, device) = try await annasDevice(stock)
+        defer { server.stop() }
+        let all = stock.shown
+        try await signsIn(SignIn.ben, server, device)
+        #expect(stock.shown[Self.book] == nil)
+        let files = try FileManager.default.contentsOfDirectory(at: stock.folder.url, includingPropertiesForKeys: nil)
+        #expect(files.contains { $0 != stock.document && (try? Data(contentsOf: $0)) == broken }, "the unreadable document is gone")
+        try await signsIn(SignIn.anna, server, device)
+        #expect(stock.shown == all)
+    }
+
+    @Test("a document that stands and cannot be read now is not written over: the rows stay where they are until it reads")
+    func aLockedDocumentIsNotReplaced() async throws {
+        let search = ABSSignInSwitchTests.Stand(), stock = try Stock()
+        defer { search.restore(); stock.folder.remove() }
+        let (server, device) = try await annasDevice(stock)
+        defer { server.stop() }
+        let all = stock.shown
+        try await signsIn(SignIn.ben, server, device)
+        stock.hears("li_ben", at: Self.start + 6_000)
+        try #require(FileManager.default.fileExists(atPath: stock.document.path), "the precondition: Anna's history is laid down")
+        try FileManager.default.setAttributes([.posixPermissions: 0o000], ofItemAtPath: stock.document.path)
+        try await signsIn("33333333-3333-4333-8333-333333333333", server, device)
+        try FileManager.default.setAttributes([.posixPermissions: 0o644], ofItemAtPath: stock.document.path)
+        stock.held.settle()
+        #expect(stock.shown["li_ben"] == nil, "Ben's book stays with the third person")
+        try await signsIn(SignIn.anna, server, device)
+        #expect(stock.shown == all, "Anna's history was written over: \(stock.shown)")
+        try await signsIn(SignIn.ben, server, device)
+        #expect(stock.shown["li_ben"] != nil, "Ben's history is lost")
+    }
+}
+}
+#endif

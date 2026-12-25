@@ -523,7 +523,7 @@ struct SyncQueueSignInTests {
         let auth: AuthViewModel
         let api = SyncQueueSwitchTests.API()
 
-        init(at server: LoopbackServer, user: String?, name: String? = nil, access: String = "token-of-before",
+        init(at server: LoopbackServer, user: String?, name: String? = nil, access: String = "token-of-before", heldHistory: HeldHistory? = nil,
              saveAddress: @escaping (String) -> Bool = { KeychainStore.save($0, forKey: KeychainKey.serverURL) }) {
             let address = server.url().absoluteString
             KeychainStore.save(address, forKey: KeychainKey.serverURL)
@@ -533,7 +533,7 @@ struct SyncQueueSignInTests {
             AppStorageKeys.set(name, for: AppStorageKeys.absSignedInName)
             storage.dict = ["a": SyncQueueSwitchTests.entry(address)]
             queue = SyncQueue(storage: storage, defaults: AppStorageKeys.store)
-            auth = AuthViewModel(saveAddress: saveAddress, syncQueue: queue)
+            auth = AuthViewModel(saveAddress: saveAddress, syncQueue: queue, heldHistory: heldHistory)
         }
 
         /// With a password for `name`, or with a token.

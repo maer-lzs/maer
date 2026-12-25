@@ -93,6 +93,8 @@ final class AuthViewModel: ObservableObject {
     /// The queue whose stands a switch of the account holds and forgets; a
     /// witness hands in its own.
     private let syncQueue: SyncQueue
+    /// Holds what a person who left heard there; none for a model without it.
+    private let heldHistory: HeldHistory?
     /// Says that the sources changed, after a sign-in and a sign-out; a
     /// seam for the witness of what stands at that moment.
     private let sourcesChanged: () -> Void
@@ -101,9 +103,10 @@ final class AuthViewModel: ObservableObject {
          saveAddress: @escaping (String) -> Bool = { KeychainStore.save($0, forKey: KeychainKey.serverURL) },
          storeToken: @escaping (Secret) -> TokenStore.Outcome = { TokenStore.store($0.reveal()) },
          deleteKey: @escaping (String) -> Void = { KeychainStore.delete(forKey: $0) },
-         renewalDoor: TokenRenewal.Door = .keychain, syncQueue: SyncQueue? = nil,
+         renewalDoor: TokenRenewal.Door = .keychain, syncQueue: SyncQueue? = nil, heldHistory: HeldHistory? = nil,
          sourcesChanged: @escaping () -> Void = { AppSession.shared.notifySourcesChanged() }) {
         self.syncQueue = syncQueue ?? .shared
+        self.heldHistory = heldHistory
         self.renewalDoor = renewalDoor
         self.sourcesChanged = sourcesChanged
         self.readKeychain = read

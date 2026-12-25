@@ -187,6 +187,25 @@ extension SignOutSuites {
     @MainActor
     @Suite(.serialized, .ownStores, .ownWidgetFiles)
     struct ClaimBeforeTheNameTests {
+        @Test("signed out, the device still knows whose the episodes here are: their claim hands its place over, another person's never does")
+        func aSignedOutDeviceKnowsItsPerson() async throws {
+            let stand = ABSSignInSwitchTests.Stand()
+            defer { stand.restore() }
+            let server = try await LoopbackServer.start(SyncQueueSignInTests.answers(SyncQueueSignInTests.anna))
+            defer { server.stop() }
+            let device = SyncQueueSignInTests.Device(at: server, user: SyncQueueSignInTests.anna)
+            device.auth.logout()
+            try #require(!device.auth.isLoggedIn, "the precondition: signed out")
+            let id = "abspod:show:downloaded", nowMs = Date().timeIntervalSince1970 * 1000
+            for (user, isOwn) in [(SyncQueueSignInTests.anna, true), (SyncQueueSignInTests.ben, false)] {
+                let claim = PlaybackClaim(deviceId: "other", itemId: id, t: nowMs, position: 45, person: StandPerson.number(ofUser: user))
+                #expect(StandPerson.isAnothers(claim.person) == !isOwn)
+                let place = PlaybackClaimRules.takeoverPosition(claim: claim, itemId: id, ownDeviceId: "own", nowMs: nowMs,
+                                                                ownPerson: StandPerson.now(for: id))
+                #expect(place == (isOwn ? 45 : nil))
+            }
+        }
+
         @Test("the server names the person after the claim came: the claims are asked again at once",
               arguments: [(SyncQueueSignInTests.anna, true), (SyncQueueSignInTests.ben, false)])
         func theClaimsAreAskedAgain(named: String, isTheirs: Bool) async throws {
