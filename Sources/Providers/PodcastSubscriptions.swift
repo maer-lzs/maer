@@ -3247,6 +3247,10 @@ final class PodcastSubscriptions: ObservableObject {
         if case .awaitsConsent = outcome { if !waiting { consentAwaitingFeedKeys.insert(key) } } else if waiting {
             consentAwaitingFeedKeys.remove(key)
         }
+        let leadsToHTTP = if case .leadsToHTTP = outcome { true } else { false }
+        if leadsToHTTP != httpFeedKeys.contains(key) {
+            if leadsToHTTP { httpFeedKeys.insert(key) } else { httpFeedKeys.remove(key) }
+        }
         let wasRecorded = FeedRefusal.all(defaults: defaults)[key] != nil
         let record = FeedRefusal.note(feedKey: key, answer, now: clock(), defaults: defaults)
         // The feed answers again: the search and the No belonged to that
@@ -3430,13 +3434,18 @@ final class PodcastSubscriptions: ObservableObject {
         // that survives the policy stays a miss like before, with its status.
         let data: Data
         let http: HTTPURLResponse?
-        let redirects = RedirectGuard.feed(feedURL, hasAccess: false, carriesServerHeaders: sendsAccess)
+        let redirects = RedirectGuard.feed(feedURL, hasAccess: access != .absent || PodcastFeedAddress.carriesAccess(feedURL.absoluteString),
+                                           carriesServerHeaders: sendsAccess)
         do {
             (data, http) = try await asking(request, redirects, patience.asksOnce, sendsAccess)
         } catch let error as URLError where error.code == .timedOut {
             return .failed(.timeout)
         } catch {
             return .failed(.unreachable)
+        }
+        if redirects.refused {
+            Logger.rss.notice("FEED not followed, its server sends it on without encryption: \(PodcastIdentity.feedKey(feedURL.absoluteString), privacy: .private(mask: .hash))")
+            return .leadsToHTTP
         }
         if let status = http?.statusCode, !(200...299).contains(status) { return .status(status) }
         // The channel-level block tag travels with the feed, recorded while

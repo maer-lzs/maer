@@ -16950,6 +16950,34 @@
         }
       }
     },
+    "its server sends it on without encryption" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "sein Server leitet ihn unverschlüsselt weiter"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "su servidor lo redirige sin cifrado"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "son serveur le redirige sans chiffrement"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "il suo server lo reindirizza senza crittografia"
+          }
+        }
+      }
+    },
     "Its tracks load once this device is online again. Download it to have it offline." : {
       "localizations" : {
         "de" : {
@@ -23469,6 +23497,34 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "illeggibile"
+          }
+        }
+      }
+    },
+    "Not refreshed" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Nicht aktualisiert"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Sin actualizar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Non actualisé"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Non aggiornato"
           }
         }
       }
@@ -40603,6 +40659,34 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Questo episodio non è ancora disponibile su questo dispositivo."
+          }
+        }
+      }
+    },
+    "This feed carries your access, and its server sends it on to an address without encryption. Mär does not follow there. The episodes you have stay." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Feed trägt deinen Zugang, und sein Server leitet ihn an eine unverschlüsselte Adresse weiter. Mär folgt dorthin nicht. Die vorhandenen Folgen bleiben."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Este feed lleva tu acceso y su servidor lo redirige a una dirección sin cifrado. Mär no lo sigue hasta allí. Los episodios que ya tienes se conservan."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce flux contient votre accès et son serveur le redirige vers une adresse non chiffrée. Mär ne le suit pas. Les épisodes déjà présents restent."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Questo feed contiene il tuo accesso e il suo server lo reindirizza a un indirizzo senza crittografia. Mär non lo segue. Gli episodi già presenti restano."
           }
         }
       }

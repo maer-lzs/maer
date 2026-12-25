@@ -151,17 +151,8 @@ struct ShowAwaitsConsentNotice: View {
     let onAllow: () -> Void
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label {
-                Text("Waiting for your consent").font(.headline)
-            } icon: {
-                Image(systemName: "lock.open")
-                    .foregroundStyle(.orange)
-            }
-            Text("This feed is reached over http, so its login would be sent unencrypted. It is not loaded until you allow it.")
-                .font(.subheadline)
-                .foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
+        OpenLockNotice(title: "Waiting for your consent",
+                       text: "This feed is reached over http, so its login would be sent unencrypted. It is not loaded until you allow it.") {
             Button(action: onAllow) {
                 Text("Allow Without Encryption")
                     .fixedSize(horizontal: false, vertical: true)
@@ -169,11 +160,46 @@ struct ShowAwaitsConsentNotice: View {
             .buttonStyle(.bordered)
             .accessibilityIdentifier("show-awaits-consent-allow")
         }
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("show-awaits-consent")
+    }
+}
+
+/// The show's feed carries access, and its server sends it on from https to
+/// http: it is not followed there, and the show says why it stands still.
+struct ShowLeadsToHTTPNotice: View {
+    var body: some View {
+        OpenLockNotice(title: "Not refreshed",
+                       text: "This feed carries your access, and its server sends it on to an address without encryption. Mär does not follow there. The episodes you have stay.") {}
+            .accessibilityElement(children: .combine)
+            .accessibilityIdentifier("show-leads-to-http")
+    }
+}
+
+/// The card of a feed that is not loaded because its access would go without
+/// encryption: a heading with an open lock, the reason, and what can be done.
+private struct OpenLockNotice<Action: View>: View {
+    let title: LocalizedStringKey
+    let text: LocalizedStringKey
+    @ViewBuilder let action: Action
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            Label {
+                Text(title).font(.headline)
+            } icon: {
+                Image(systemName: "lock.open")
+                    .foregroundStyle(.orange)
+            }
+            Text(text)
+                .font(.subheadline)
+                .foregroundStyle(.secondary)
+                .fixedSize(horizontal: false, vertical: true)
+            action
+        }
         .padding()
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 14, style: .continuous)
             .fill(Color.primary.opacity(0.06)))
-        .accessibilityElement(children: .contain)
-        .accessibilityIdentifier("show-awaits-consent")
     }
 }

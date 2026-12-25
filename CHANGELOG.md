@@ -198,6 +198,11 @@ the iCloud keychain that your devices share. Now this device keeps its own,
 and what is already in iCloud stays there for the others. When you turn
 iCloud on again, the newer sign-in counts.
 
+**A paid podcast stays encrypted.** Some servers send a feed on from https to
+http, where anyone on the way can read along. If the feed carries your sign-in
+or a key in its address, Mär no longer follows there. The show says so, and
+its episodes stay. Open feeds go on as before.
+
 **The iCloud switch says what it carries.** The text below it names
 listening positions, statistics, Mär playlists, subscriptions, settings and
 the logins of private feeds.

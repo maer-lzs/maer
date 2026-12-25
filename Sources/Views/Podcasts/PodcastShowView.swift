@@ -256,6 +256,12 @@ struct PodcastShowView: View {
                     .listRowSeparator(.hidden)
                     .listRowBackground(Color.clear)
             }
+            if mode == .subscribed, let show = storedShow, subs.leadsToHTTP(show) {
+                ShowLeadsToHTTPNotice()
+                    .listRowInsets(EdgeInsets(top: 8, leading: 16, bottom: 8, trailing: 16))
+                    .listRowSeparator(.hidden)
+                    .listRowBackground(Color.clear)
+            }
             // An empty cut says WHY it is empty. The filter is on
             // and everything is heard; one tap shows all again.
             if preferences.unplayedOnly && visibleItems.isEmpty && !sortedItems.isEmpty {
