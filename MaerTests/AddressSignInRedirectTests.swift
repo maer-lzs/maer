@@ -36,13 +36,21 @@ struct AddressSignInRedirectTests {
                 == URL(string: "https://cdn.example/rest/stream.view?id=1&v=1.16.1&c=Maer&f=json"))
         #expect(SignInReach.next(from: key, to: try Self.url("https://cdn.example/rest/getCoverArt.view?apiKey=key7")) == URL(string: "https://cdn.example/rest/getCoverArt.view"))
         for handed in ["http://music.example/rest/stream.view?id=1&\(Self.signedIn)", "http://cdn.example/rest/stream.view?id=1&\(Self.signedIn)",
-                       "https://cdn.example/1.mp3?user=Listener", "https://listener@cdn.example/1.mp3", "https://cdn.example/0A1B/1.mp3",
+                       "https://cdn.example/0A1B/1.mp3", "https://cdn.example/listener/1.mp3?x=0a1b", "https://salt@cdn.example/1.mp3",
                        "https://cdn.example/1.mp3?x=salty", "https://cdn.example/go?to=https%253A%252F%252Fa.example%252F%253Ft%253D0a1b"] {
             #expect(SignInReach.next(from: token, to: try Self.url(handed)) == nil, "\(handed) carries a part of the sign-in")
         }
         #expect(SignInReach.next(from: key, to: try Self.url("https://cdn.example/1.mp3?token=key7")) == nil)
-        let named = try Self.url("https://listener.example/listeners/1.mp3")
-        #expect(SignInReach.next(from: token, to: named) == named, "a user name counts as a whole word outside the host")
+        #expect(SignInReach.next(from: key, to: try Self.url("https://cdn.example/key7/1.mp3")) == nil)
+        // Nobody signs in with a name alone, and a short one is part of many addresses.
+        for named in ["https://listener.example/listeners/1.mp3", "https://cdn.example/listener/1.mp3", "http://cdn.example/Listener/1.mp3?signature=ff",
+                      "https://cdn.example/1.mp3?user=Listener", "https://listener@cdn.example/1.mp3"] {
+            let target = try Self.url(named)
+            #expect(SignInReach.next(from: token, to: target) == target, "\(named) holds the name alone")
+        }
+        // The part of the sign-in itself goes, and nothing beside it.
+        #expect(SignInReach.next(from: token, to: try Self.url("https://cdn.example/listener/1.mp3?u=Listener&s=9&signature=ff"))
+                == URL(string: "https://cdn.example/listener/1.mp3?s=9&signature=ff"))
         let plain = try Self.url("http://music.example/rest/stream.view?id=1&\(Self.signedIn)"), up = try Self.url("https://music.example/rest/stream.view")
         #expect(SignInReach.next(from: plain, to: up) == up, "the way up to https")
         for foreign in ["https://pod.example/e.mp3?t=1&s=2&u=3", "https://pod.example/rest/e.mp3?token=1",
