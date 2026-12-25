@@ -85,7 +85,7 @@ enum StandCarriers {
         let keyValue = KeyValueStandCarrier()
         // The one door: in a simulator DEBUG build the shared store is in memory.
         if !CloudKeyValue.isLive { return keyValue }
-        return CloudKitStandCarrier(database: CKStandDatabase(), fallback: keyValue)
+        return CloudKitStandCarrier(database: SwitchedZoneDatabase(CKStandDatabase()), fallback: keyValue)
     }
 }
 
@@ -158,7 +158,7 @@ final class KeyValueStandCarrier: StandCarrier {
         NotificationCenter.default.addObserver(
             self, selector: #selector(cloudChanged),
             name: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
-            object: cloud as? NSUbiquitousKeyValueStore)
+            object: cloud.appleStore)
         _ = cloud.synchronize()
     }
 

@@ -71,25 +71,11 @@ struct FeedAuthWayTests {
         #expect(places(account: key) == [true])
     }
 
-    @Test("the rewrite writes every entry with the way of the present, counts failures and does nothing without a listing")
-    func rewriteWritesEveryEntryAndDoesNothingWithoutAListing() {
-        var written: [(String, String, String)] = []
-        let outcome = PodcastFeedAuth.rewriteAll(by: "witness",
-                                                 entries: ["feedAuth.a": "ua\npa", "feedAuth.b": "ub\npb", "feedAuth.broken": "no separator"],
-                                                 writing: { written.append(($0, $1, $2)); return $0 != "b" })
-        #expect(outcome.rewritten == 1 && outcome.failed == 1, "one landed, one failed, the broken one is skipped")
-        #expect(Set(written.map(\.0)) == ["a", "b"], "the prefix is stripped, the feed key is what is written")
-        #expect(written.first { $0.0 == "a" }.map { ($0.1, $0.2) } ?? ("", "") == ("ua", "pa"))
-        var calls = 0
-        let none = PodcastFeedAuth.rewriteAll(by: "witness", entries: nil, writing: { _, _, _ in calls += 1; return true })
-        #expect(none == (0, 0) && calls == 0, "a keychain that could not be listed is left alone")
-    }
-
-    /// The whole way: with the switch on and no
-    /// service a credential travels; the sign-in rewrites it as local and
-    /// writes new ones local; the sign-out brings them back to Apple. The
-    /// moments are never touched.
-    @Test("sign-in rewrites the credentials as local, sign-out back to Apple; no moment is lost") @MainActor
+    /// The whole way: with the switch on and no service a credential
+    /// travels; at the sign-in this device keeps one of its own beside the
+    /// shared one and writes new ones here; the sign-out brings them to
+    /// Apple. The moments are never touched.
+    @Test("after the sign-in the credentials here are own items, the sign-out brings them back to Apple; no moment is lost") @MainActor
     func signInAndSignOutRewriteTheCredentials() throws {
         let defaults = AppStorageKeys.store
         defaults.set(true, forKey: AppStorageKeys.podcastICloudSync)
@@ -97,16 +83,17 @@ struct FeedAuthWayTests {
         // The app's one session read the access of this case.
         defer { MaerSyncCarriers.session.reloadAccess() }
         let first = "way-first", second = "way-second"
+        func both(_ feedKey: String) -> Bool { places(account: "feedAuth.\(feedKey)").sorted { !$0 && $1 } == [false, true] }
 
         // Without a service: the credential travels over Apple.
         PodcastFeedAuth.set(feedKey: first, user: "u1", password: "p1", now: Date(timeIntervalSince1970: 1_700_000_000), defaults: defaults)
         try #require(travels(feedKey: first) == true, "the precondition: with the switch on and no service the item is synchronizable")
         let stampsBefore = defaults.dictionary(forKey: PodcastFeedAuth.stampsKey) as? [String: Double]
 
-        // The sign-in stores the access and rewrites: the twin at Apple is gone.
+        // The sign-in stores the access: an own item stands beside the shared one.
         MaerSyncSignIn.store(MaerSyncAccess(baseURL: URL(string: "https://sync.example.test")!, token: "probe-token"), owner: "probe")
         #expect(MaerSyncAccess.stored() != nil)
-        #expect(travels(feedKey: first) == false, "after the sign-in the credential is a local item")
+        #expect(both(first), "after the sign-in an own item stands beside the shared one")
         #expect(PodcastFeedAuth.credentials(feedKey: first).map { $0.user + $0.password } == "u1p1", "the secret is the same")
         #expect(defaults.dictionary(forKey: PodcastFeedAuth.stampsKey) as? [String: Double] == stampsBefore, "no moment moved")
         // A credential written WITH the service stays local (a).
@@ -119,17 +106,17 @@ struct FeedAuthWayTests {
         #expect(travels(feedKey: first) == true && travels(feedKey: second) == true, "after the sign-out the credentials travel over Apple again")
         #expect(PodcastFeedAuth.credentials(feedKey: second).map { $0.user + $0.password } == "u2p2")
 
-        // The third edge, the switch: off takes them out of the iCloud
-        // keychain, on brings them back, and with a service on leaves them local.
+        // The third edge, the switch: off keeps own items beside the shared
+        // ones, on leaves one item again, and with a service on it stays as off.
         defaults.set(false, forKey: AppStorageKeys.podcastICloudSync)
-        PodcastFeedAuth.rewriteAll(by: "switch")
-        #expect(travels(feedKey: first) == false && travels(feedKey: second) == false, "switch off: local")
+        SharedKeychain.followWay(by: "switch")
+        #expect(both(first) && both(second), "switch off: an own item beside the shared one")
         defaults.set(true, forKey: AppStorageKeys.podcastICloudSync)
-        PodcastFeedAuth.rewriteAll(by: "switch")
+        SharedKeychain.followWay(by: "switch")
         #expect(travels(feedKey: first) == true && travels(feedKey: second) == true, "switch on without a service: travelling")
         MaerSyncSignIn.store(MaerSyncAccess(baseURL: URL(string: "https://sync.example.test")!, token: "probe-token"), owner: "probe")
-        PodcastFeedAuth.rewriteAll(by: "switch")
-        #expect(travels(feedKey: first) == false && travels(feedKey: second) == false, "switch on with a service: local")
+        SharedKeychain.followWay(by: "switch")
+        #expect(both(first) && both(second), "switch on with a service: as off")
         MaerSyncSignIn.signOut()
     }
 }

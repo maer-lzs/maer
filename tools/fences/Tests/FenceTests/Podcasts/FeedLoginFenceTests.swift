@@ -40,7 +40,7 @@ extension SourceFences {
                 TreeFile(path: Self.auth, text: ""),
             ]) { files in
                 Self.drift(files, ["\"feedAuth."], stock: [Self.auth: 1])
-                    + Self.drift(files, ["KeychainStore.read(forKey: key(", "KeychainStore.load(forKey: key("], stock: [Self.auth: 1])
+                    + Self.drift(files, ["SharedKeychain.read(key(", "KeychainStore.read(forKey: key(", "KeychainStore.load(forKey: key("], stock: [Self.auth: 1])
             }
         }
 
@@ -190,7 +190,7 @@ extension SourceFences {
             var current = "outside every function"
             for line in file.codeLines {
                 if let name = line.firstMatch(of: #/func (\w+)/#)?.1 { current = String(name) }
-                if line.contains("KeychainStore.delete(") { found.insert(current) }
+                if line.contains("KeychainStore.delete(") || line.contains("SharedKeychain.remove(") { found.insert(current) }
             }
             return found
         }
@@ -210,19 +210,19 @@ extension SourceFences {
             }
         }
 
-        @Test("the sign-in, the sign-out and the switch rewrite the logins, and nothing else does")
+        @Test("the sign-in, the sign-out and the switch let the shared items follow the way, and nothing else does")
         func allThreeOccasionsCallTheRewrite() throws {
             let signIn = "Sources/Networking/MaerSyncSignIn.swift", settings = "Sources/Views/SettingsView.swift"
             try Fence.wholeSet(Tree.shared.sources(), offenders: [
-                TreeFile(path: signIn, text: "PodcastFeedAuth.rewriteAll(by: \"sign-in\")"),
-                TreeFile(path: signIn, text: "PodcastFeedAuth.rewriteAll(by: \"sign-out\")"),
+                TreeFile(path: signIn, text: "SharedKeychain.followWay(by: \"sign-in\")"),
+                TreeFile(path: signIn, text: "SharedKeychain.followWay(by: \"sign-out\")"),
                 TreeFile(path: settings, text: ""),
-                TreeFile(path: "Sources/Planted.swift", text: "PodcastFeedAuth.rewriteAll(by: \"start\")"),
+                TreeFile(path: "Sources/Planted.swift", text: "SharedKeychain.followWay(by: \"start\")"),
             ]) { files in
-                Self.drift(files, ["PodcastFeedAuth.rewriteAll(by: \"sign-in\")"], stock: [signIn: 1])
-                    + Self.drift(files, ["PodcastFeedAuth.rewriteAll(by: \"sign-out\")"], stock: [signIn: 1])
-                    + Self.drift(files, ["PodcastFeedAuth.rewriteAll(by: \"switch\")"], stock: [settings: 1])
-                    + Self.drift(files, ["PodcastFeedAuth.rewriteAll(by:"], stock: [signIn: 2, settings: 1])
+                Self.drift(files, ["SharedKeychain.followWay(by: \"sign-in\")"], stock: [signIn: 1])
+                    + Self.drift(files, ["SharedKeychain.followWay(by: \"sign-out\")"], stock: [signIn: 1])
+                    + Self.drift(files, ["SharedKeychain.followWay(by: \"switch\")"], stock: [settings: 1])
+                    + Self.drift(files, ["SharedKeychain.followWay(by:"], stock: [signIn: 2, settings: 1])
             }
         }
 

@@ -44225,6 +44225,34 @@
         }
       }
     },
+    "What is already in iCloud stays there." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Was schon in iCloud liegt, bleibt dort."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Lo que ya está en iCloud se queda allí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce qui est déjà dans iCloud y reste."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Quello che è già su iCloud resta lì."
+          }
+        }
+      }
+    },
     "What it does" : {
       "localizations" : {
         "de" : {

@@ -63,7 +63,7 @@ nonisolated enum PodcastFeedAuth {
         #if DEBUG
         if let reading { return access(from: reading(feedKey)) }
         #endif
-        return access(from: KeychainStore.read(forKey: key(feedKey)))
+        return access(from: SharedKeychain.read(key(feedKey), of: family))
     }
 
     /// The three answers from one read of the keychain, pure. Bytes that do
@@ -100,7 +100,7 @@ nonisolated enum PodcastFeedAuth {
     static func set(feedKey: String, user: String, password: String,
                     now: Date = Date(), defaults: UserDefaults = AppStorageKeys.store,
                     writing: (String, String, String) -> Bool = write,
-                    deleting: (String) -> Void = { KeychainStore.delete(forKey: $0) }) -> Bool {
+                    deleting: (String) -> Void = { SharedKeychain.remove($0, of: family) }) -> Bool {
         if user.isEmpty && password.isEmpty {
             // The person removes the sign-in of the account signed in now,
             // the live item alone. What rests belongs to another account,
@@ -111,6 +111,7 @@ nonisolated enum PodcastFeedAuth {
             stamp(feedKey: feedKey, at: nil, defaults: defaults)
             // Noted, or the next round takes it back from another device.
             noteRemoval(feedKey: feedKey, atMs: now.timeIntervalSince1970 * 1000, defaults: defaults)
+            SharedKeychain.noteMoment(feedKey, at: now.timeIntervalSince1970 * 1000, isRemoval: true, of: family)
             changed()
             return true
         }
@@ -130,7 +131,7 @@ nonisolated enum PodcastFeedAuth {
     /// is no removal by the person: only a removal noted before the add
     /// (`removedAtMs`) stands again.
     static func takeBack(feedKey: String, removedAtMs: Double?, defaults: UserDefaults = AppStorageKeys.store,
-                         deleting: (String) -> Void = { KeychainStore.delete(forKey: $0) }) {
+                         deleting: (String) -> Void = { SharedKeychain.remove($0, of: family, byHand: false) }) {
         deleting(key(feedKey))
         stamp(feedKey: feedKey, atMs: nil, defaults: defaults)
         noteRemoval(feedKey: feedKey, atMs: removedAtMs, defaults: defaults)
@@ -201,7 +202,7 @@ nonisolated enum PodcastFeedAuth {
     /// keep apart from "this person has none": writing a block from the
     /// second reading would delete every credential the other devices hold.
     static func all(defaults: UserDefaults = AppStorageKeys.store) -> [String: FeedAuthBlock.Entry]? {
-        guard let items = KeychainStore.values(withPrefix: prefix) else { return nil }
+        guard let items = SharedKeychain.values(of: family) else { return nil }
         let stamps = (defaults.dictionary(forKey: stampsKey) as? [String: Double]) ?? [:]
         var out: [String: FeedAuthBlock.Entry] = [:]
         for (account, raw) in items {
@@ -245,9 +246,14 @@ nonisolated enum PodcastFeedAuth {
     private static let prefix = "feedAuth."
 
     /// The sign-ins as the person's Apple devices share them.
-    static let family = SharedKeychain.Family(prefix: prefix, momentPrefix: "feedAuthMoment.") { value in
-        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
-    }
+    static let family: SharedKeychain.Family = SharedKeychain.Family(
+        prefix: prefix, momentPrefix: "feedAuthMoment.", awayKey: AppStorageKeys.iCloudAwayFeeds,
+        writtenAt: { moment(feedKey: $0) }, removedAt: { removals()[$0] },
+        note: { feedKey, ms, isRemoval in
+            stampHere(feedKey: feedKey, atMs: isRemoval ? nil : ms, defaults: AppStorageKeys.store)
+            noteRemoval(feedKey: feedKey, atMs: isRemoval ? ms : nil, defaults: AppStorageKeys.store)
+        },
+        digest: { SHA256.hash(data: Data($0.utf8)).map { String(format: "%02x", $0) }.joined() })
 
     /// The ONE place in this file that names the Apple channel. Both the
     /// user's own edit and an adopted block go through here, so the question
@@ -260,13 +266,17 @@ nonisolated enum PodcastFeedAuth {
     /// The same write for credentials that are already a pair: the line
     /// comes from `keychainLine`, the one door of the password.
     private static func write(feedKey: String, credentials: FeedAuthBlock.Credentials) -> Bool {
-        save(key(feedKey), credentials.keychainLine, ICloudWay.isOpen())
+        saveLive(key(feedKey), credentials.keychainLine, ICloudWay.isOpen())
     }
 
-    /// The one keychain write of this class: name, value and place. The
-    /// live item and the resting one go through it, so both carry the same
-    /// attributes (`KeychainStore.save`'s accessibility, the place the way of
-    /// the moment gives).
+    /// The write of a live item, through the door of the shared items, which
+    /// asks for the way itself.
+    static func saveLive(_ account: String, _ value: String, _: Bool) -> Bool {
+        SharedKeychain.save(value, account: account, of: family)
+    }
+
+    /// The keychain write of a resting item: name, value and place, with the
+    /// attributes of the live one (`KeychainStore.save`'s accessibility).
     static func save(_ account: String, _ value: String, _ synchronizable: Bool) -> Bool {
         KeychainStore.save(value, forKey: account, synchronizable: synchronizable)
     }
@@ -343,9 +353,9 @@ nonisolated enum PodcastFeedAuth {
     /// back tell "not there" from "not readable", as `rested` does.
     static func replaceForNewOwner(with incoming: [String: FeedAuthBlock.Entry], leaving: Set<String>,
                                    defaults: UserDefaults = AppStorageKeys.store,
-                                   saving: (String, String, Bool) -> Bool = save,
-                                   reading: (String) -> KeychainRead = KeychainStore.read(forKey:),
-                                   deleting: (String) -> Void = { KeychainStore.delete(forKey: $0) }) -> Bool {
+                                   saving: (String, String, Bool) -> Bool = saveLive,
+                                   reading: (String) -> KeychainRead = { SharedKeychain.read($0, of: family) },
+                                   deleting: (String) -> Void = { SharedKeychain.remove($0, of: family, byHand: false) }) -> Bool {
         // A hand-over can stop part way; what landed before is a change.
         defer { changed() }
         for (feedKey, entry) in incoming {
@@ -367,32 +377,10 @@ nonisolated enum PodcastFeedAuth {
         return true
     }
 
-    /// Every credential written again with the way of the moment. Called
-    /// where the service access is stored, where it is removed, and where
-    /// the switch flips, so no twin stays behind on the way that is no
-    /// longer taken (the save puts the item at its new place before it
-    /// clears the other world, so a failed write leaves the old item
-    /// standing and `failed` counts an item that stayed, never one that is
-    /// lost). The moments stay untouched: the secret is the same, only its
-    /// place moved. Nil from the listing means the keychain could not be
-    /// read, and then nothing is done; the next occasion tries again.
-    @discardableResult
-    static func rewriteAll(by caller: String,
-                           entries: [String: String]? = KeychainStore.values(withPrefix: prefix),
-                           writing: (String, String, String) -> Bool = write) -> (rewritten: Int, failed: Int) {
-        guard let entries else {
-            Logger.library.error("FEEDAUTH rewrite by=\(caller, privacy: .public): the keychain could not be listed, nothing rewritten")
-            return (0, 0)
-        }
-        var rewritten = 0, failed = 0
-        defer { changed() }
-        for (account, raw) in entries {
-            guard let split = CredentialLine.split(raw) else { continue }
-            let feedKey = String(account.dropFirst(prefix.count))
-            if writing(feedKey, split.user, split.password) { rewritten += 1 } else { failed += 1 }
-        }
-        Logger.library.notice("FEEDAUTH rewrite by=\(caller, privacy: .public) apple=\(ICloudWay.isOpen()) rewritten=\(rewritten) failed=\(failed)")
-        return (rewritten, failed)
+    /// The sign-ins follow the way over iCloud (`SharedKeychain.followWay`).
+    static func followWay() {
+        SharedKeychain.follow(family)
+        changed()
     }
 
     private static func stamp(feedKey: String, at moment: Date?,
@@ -402,8 +390,16 @@ nonisolated enum PodcastFeedAuth {
               defaults: defaults)
     }
 
+    /// The moment of a sign-in, here and beside the item in the iCloud
+    /// keychain for the person's other devices.
     private static func stamp(feedKey: String, atMs: Double?,
                               defaults: UserDefaults) {
+        stampHere(feedKey: feedKey, atMs: atMs, defaults: defaults)
+        if let atMs { SharedKeychain.noteMoment(feedKey, at: atMs, of: family) }
+    }
+
+    private static func stampHere(feedKey: String, atMs: Double?,
+                                  defaults: UserDefaults) {
         var stamps = (defaults.dictionary(forKey: stampsKey) as? [String: Double]) ?? [:]
         if let atMs { stamps[feedKey] = atMs } else { stamps[feedKey] = nil }
         CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: stampsKey, defaults: defaults, label: "FEEDAUTH stamps")
@@ -412,7 +408,7 @@ nonisolated enum PodcastFeedAuth {
 
     /// Remove stored credentials (tests + explicit disconnects).
     static func remove(feedKey: String) {
-        KeychainStore.delete(forKey: key(feedKey))
+        SharedKeychain.remove(key(feedKey), of: family)
         changed()
     }
 
@@ -432,7 +428,7 @@ nonisolated enum PodcastFeedAuth {
     /// (a value that splits into user and password); nil when the keychain
     /// could not be listed. One listing, not one read per feed.
     static func signedInFeedKeys() -> Set<String>? {
-        guard let items = KeychainStore.values(withPrefix: prefix) else { return nil }
+        guard let items = SharedKeychain.values(of: family) else { return nil }
         return Set(items.compactMap { account, raw in
             CredentialLine.split(raw) == nil ? nil : String(account.dropFirst(prefix.count))
         })

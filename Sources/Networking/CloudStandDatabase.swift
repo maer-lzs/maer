@@ -38,6 +38,9 @@ nonisolated enum CloudStandFailure: Error, Equatable, Sendable {
     /// until the app or the account changes. The code of the answer and the
     /// server's own sentence.
     case refused(Int, String)
+    /// The way over iCloud is closed (`ICloudWay`): nothing was asked, and
+    /// what waits goes out once it is open.
+    case closed
 }
 
 /// The questions the stand carrier asks its zone: the zone database over

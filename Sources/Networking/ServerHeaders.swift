@@ -31,13 +31,29 @@ nonisolated enum ServerHeaders {
     static let accountPrefix = "serverHeaders|"
 
     /// The headers as the person's Apple devices share them.
-    static let family = SharedKeychain.Family(prefix: accountPrefix, momentPrefix: ServerHeaderTravel.momentPrefix) { value in
-        do {
-            return ServerHeaderTravel.digest(try JSONDecoder().decode([ServerHeaderRule.Header].self, from: Data(value.utf8)))
-        } catch {
-            // No moment belongs to a value that is no list of headers.
-            Logger.library.notice("SERVERHEADERS an item does not decode, no moment belongs to it: \(FailureReason.of(error), privacy: .public)")
-            return ""
+    static let family: SharedKeychain.Family = SharedKeychain.Family(
+        prefix: accountPrefix, momentPrefix: ServerHeaderTravel.momentPrefix, awayKey: AppStorageKeys.iCloudAwayHeaders,
+        writtenAt: { device.moments()[$0]?.t }, removedAt: { device.moments()[$0]?.t },
+        note: { server, ms, _ in
+            var moments = device.moments()
+            moments[server] = ServerHeaderTravel.Noted(t: ms, o: moments[server]?.o)
+            device.setMoments(moments)
+        },
+        digest: { value in
+            do {
+                return ServerHeaderTravel.digest(try JSONDecoder().decode([ServerHeaderRule.Header].self, from: Data(value.utf8)))
+            } catch {
+                // No moment belongs to a value that is no list of headers.
+                Logger.library.notice("SERVERHEADERS an item does not decode, no moment belongs to it: \(FailureReason.of(error), privacy: .public)")
+                return ""
+            }
+        })
+
+    /// The headers follow the way over iCloud (`SharedKeychain.followWay`).
+    static func followWay() {
+        keychainTurn.withLock { _ in
+            SharedKeychain.follow(family)
+            tableChanged()
         }
     }
     static let readAgainAfter: TimeInterval = 60
@@ -69,14 +85,16 @@ nonisolated enum ServerHeaders {
     /// the screen (`Attempt`).
     @TaskLocal static var attempt: Attempt?
 
-    static let device = Keys(
-        list: { KeychainStore.values(withPrefix: accountPrefix) },
+    static let device: Keys = Keys(
+        list: { SharedKeychain.values(of: family) },
         write: { account, value in
             guard let value else {
-                KeychainStore.delete(forKey: account)
+                SharedKeychain.remove(account, of: family)
                 return true
             }
-            return KeychainStore.save(value, forKey: account, synchronizable: true)
+            return account.hasPrefix(ServerHeaderTravel.momentPrefix)
+                ? SharedKeychain.saveMoment(value, account: account, of: family)
+                : SharedKeychain.save(value, account: account, of: family)
         },
         bases: { AppStorageKeys.stringArray(AppStorageKeys.serverHeaderBases) ?? [] },
         setBases: { AppStorageKeys.set($0.isEmpty ? nil : $0, for: AppStorageKeys.serverHeaderBases) },
@@ -96,7 +114,7 @@ nonisolated enum ServerHeaders {
                 Logger.library.error("SERVERHEADERS directory not written: \(FailureReason.of(error), privacy: .public)")
             }
         },
-        momentItems: { KeychainStore.values(withPrefix: ServerHeaderTravel.momentPrefix) },
+        momentItems: { SharedKeychain.moments(of: family) },
         owner: { account.withLock { $0 } }
     )
 

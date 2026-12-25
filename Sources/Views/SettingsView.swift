@@ -695,12 +695,14 @@ struct SettingsView: View {
                 // it asks the switch itself on every round, so off needs
                 // no call here, and on starts it or nudges a round.
                 FeedAuthSync.shared.startIfConfigured(by: "switch")
+            } else {
+                PlaybackClaimSync.shared.withdrawAtSwitchOff()
             }
-            // The switch is the third edge of the feed credentials'
-            // way (the sign-in and the sign-out are the other two):
-            // off takes them out of the iCloud keychain, on brings them
-            // back unless a service carries them.
-            PodcastFeedAuth.rewriteAll(by: "switch")
+            // The switch is the third edge of the shared keychain
+            // items' way (the sign-in and the sign-out are the other
+            // two): off keeps own items here and leaves the shared ones,
+            // on brings the newer ones there.
+            SharedKeychain.followWay(by: "switch")
         }
     }
 
@@ -1300,6 +1302,12 @@ struct ICloudSwitchRows: View {
             }
         }
         .accessibilityIdentifier(iCloud == .free ? "icloud-switch" : "sync-switch")
+        if iCloud == .free, !isOn {
+            Text("What is already in iCloud stays there.")
+                .font(.footnote)
+                .foregroundStyle(.secondary)
+                .accessibilityIdentifier("icloud-off-note")
+        }
         if iCloud != .free {
             AppSwitch(isOn: .constant(false)) {
                 Label {

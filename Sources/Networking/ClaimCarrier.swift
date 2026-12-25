@@ -13,6 +13,9 @@ import Foundation
 /// rule.
 @MainActor
 protocol ClaimCarrier: AnyObject {
+    /// Takes the claim of this device back when the switch goes off: a
+    /// claim said to be released, past the switch.
+    func withdraw(_ claim: PlaybackClaim)
     /// A short name for the log line that says which carrier runs.
     var name: String { get }
     /// Writes this device's claim; a release is a claim with `released`.
@@ -40,6 +43,8 @@ protocol ClaimCarrier: AnyObject {
 }
 
 extension ClaimCarrier {
+    /// Mär Sync has no switch of its own to go past.
+    func withdraw(_ claim: PlaybackClaim) {}
     /// A carrier that names no way (a witness's stand-in) measures as local.
     var signpostCarrier: PerfSignpost.Carrier { .local }
 }
@@ -104,6 +109,11 @@ final class KeyValueClaimCarrier: ClaimCarrier {
         return out
     }
 
+    func withdraw(_ claim: PlaybackClaim) {
+        guard !stopped else { return }
+        cloud.setPastTheSwitch(claim.plist, forKey: Self.key(for: claim.deviceId))
+    }
+
     func remove(deviceId: String) {
         guard !stopped else { return }
         cloud.removeObject(forKey: Self.key(for: deviceId))
@@ -121,7 +131,7 @@ final class KeyValueClaimCarrier: ClaimCarrier {
         NotificationCenter.default.addObserver(
             self, selector: #selector(cloudChanged),
             name: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
-            object: cloud as? NSUbiquitousKeyValueStore)
+            object: cloud.appleStore)
         _ = cloud.synchronize()
     }
 

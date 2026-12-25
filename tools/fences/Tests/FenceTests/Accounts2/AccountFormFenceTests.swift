@@ -138,7 +138,7 @@ extension SourceFences {
         /// What follows a sign-in to Mär Sync and reads or hands on the new
         /// access. Before the bare token is kept, the sign-in may still be
         /// taken back.
-        static let afterTheToken = ["MaerSyncCarriers.session.reloadAccess()", "PodcastFeedAuth.rewriteAll(", "AccessFollowers.followAll("]
+        static let afterTheToken = ["MaerSyncCarriers.session.reloadAccess()", "SharedKeychain.followWay(", "AccessFollowers.followAll("]
 
         @Test("a sign-in to Mär Sync lets the session, the feeds and the followers go on only behind the kept token")
         func nothingFollowsBeforeTheToken() throws {

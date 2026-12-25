@@ -477,10 +477,10 @@ enum MaerSyncSignIn {
         // Only a sign-in lifts a sign-out at its address.
         MaerSyncSignedOutMark.lift(access.baseURL)
         MaerSyncCarriers.session.reloadAccess()
-        // The feed credentials change their way with the access: from
-        // here on they travel with the service, so the twins that sat in
-        // Apple's iCloud keychain are written again as local items.
-        PodcastFeedAuth.rewriteAll(by: "sign-in")
+        // The shared keychain items change their way with the access: from
+        // here on they travel with the service, and this device keeps its
+        // own beside the ones in the iCloud keychain.
+        SharedKeychain.followWay(by: "sign-in")
         AccessFollowers.followAll(by: "sign-in")
         // After the runners followed: on a change of account the address
         // belongs to the new account's register, not to the one that rests.
@@ -572,8 +572,8 @@ enum MaerSyncSignIn {
         let readBack = deleteAndReadBack(at: base, delete: delete, by: "sign-out")
         MaerSyncCarriers.session.reloadAccess()
         // The way back: without the service the switch decides again, and
-        // with the switch on the credentials return to the iCloud keychain.
-        PodcastFeedAuth.rewriteAll(by: "sign-out")
+        // with the switch on the newer items stand in the iCloud keychain.
+        SharedKeychain.followWay(by: "sign-out")
         AccessFollowers.followAll(by: "sign-out")
         return readBack
     }

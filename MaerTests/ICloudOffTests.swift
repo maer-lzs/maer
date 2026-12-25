@@ -103,7 +103,7 @@ struct ICloudOffTests {
 
     private func iCloud(_ on: Bool) {
         AppStorageKeys.set(on, for: AppStorageKeys.podcastICloudSync)
-        PodcastFeedAuth.rewriteAll(by: "witness")
+        SharedKeychain.followWay(by: "witness")
     }
 
     private func signIn() {
@@ -255,7 +255,7 @@ struct ICloudOffTests {
     func anUpdateWithICloudOnChangesNothing(_ kind: Kind) {
         otherDevice(kind, writes: "both", at: nil)
         #expect(held(kind) == "both")
-        PodcastFeedAuth.rewriteAll(by: "witness")
+        SharedKeychain.followWay(by: "witness")
         #expect(held(kind) == "both" && shared(kind) == "both")
         #expect(item(kind.account, shared: false) == nil)
     }

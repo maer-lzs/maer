@@ -1012,6 +1012,10 @@ nonisolated enum AppStorageKeys {
     /// Mär Sync account it was made or arrived under, never a value
     /// (`ServerHeaderTravel.Noted`): what the headers travel by.
     static let serverHeaderMoments = "serverHeaderMoments"
+    /// What the device notes while its way over iCloud is closed, per class
+    /// of the shared keychain items (`SharedKeychain.Away`).
+    static let iCloudAwayFeeds = "iCloudAwayFeeds"
+    static let iCloudAwayHeaders = "iCloudAwayHeaders"
     /// The Audiobookshelf server signed in now and the server of the last
     /// full library load, as normalized addresses, and when the signed-in
     /// server last changed (ms). `ABSServerScope` decides on them.

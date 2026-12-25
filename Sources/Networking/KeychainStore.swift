@@ -39,6 +39,14 @@ nonisolated enum KeychainStore {
         write(value, forKey: key, accessible: accessible, synchronizable: synchronizable, adding: adding) == errSecSuccess
     }
 
+    /// Where one item of an account stands: on this device alone or in the
+    /// iCloud keychain. The two are two items.
+    enum Place: Sendable {
+        case device, iCloud
+
+        var flag: CFBoolean { self == .iCloud ? kCFBooleanTrue : kCFBooleanFalse }
+    }
+
     /// The status of the last write of `key` that failed, until one holds:
     /// the number a sentence about it carries (`ErrorSentence.with`).
     static func failedStatus(forKey key: String) -> OSStatus? {
@@ -54,9 +62,11 @@ nonisolated enum KeychainStore {
     private static var failures: KeychainFailures { KeychainCalls.current.failures }
 
     /// The same write as `save`, with the status the keychain reported.
+    /// `keepsTwin` leaves the item of the other place where it is: taking an
+    /// item out of the iCloud keychain takes it from every device.
     static func write(_ value: String, forKey key: String,
                       accessible: CFString = kSecAttrAccessibleAfterFirstUnlock,
-                      synchronizable: Bool = false,
+                      synchronizable: Bool = false, keepsTwin: Bool = false,
                       adding: (CFDictionary) -> OSStatus = { KeychainCalls.current.add($0) }) -> OSStatus {
         let data = Data(value.utf8)
         // The place is part of the item's identity: Apple keeps a local and
@@ -92,6 +102,7 @@ nonisolated enum KeychainStore {
             return status
         }
         failures.writes.withLock { $0[key] = nil }
+        if keepsTwin { return status }
         // Only now the twin in the OTHER world goes, so the switch and the
         // service really move an item instead of doubling it.
         place[kSecAttrSynchronizable as String] = synchronizable ? kCFBooleanFalse : kCFBooleanTrue
@@ -133,11 +144,13 @@ nonisolated enum KeychainStore {
     /// the reading that would let a caller write an empty block over a full
     /// one, and a locked keychain is the state a background launch is most
     /// likely to be in.
-    static func values(withPrefix prefix: String) -> [String: String]? {
+    ///
+    /// `place` nil lists both places.
+    static func values(withPrefix prefix: String, in place: Place? = nil) -> [String: String]? {
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
-            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
+            kSecAttrSynchronizable as String: place?.flag ?? kSecAttrSynchronizableAny,
             kSecMatchLimit as String: kSecMatchLimitAll,
             kSecReturnAttributes as String: true,
             kSecReturnData as String: true
@@ -212,7 +225,10 @@ nonisolated enum KeychainStore {
 
     /// The same read, saying whether a missing value is missing or could
     /// not be read (`KeychainRead`).
-    static func read(forKey key: String) -> KeychainRead {
+    static func read(forKey key: String) -> KeychainRead { read(forKey: key, in: nil) }
+
+    /// The same at one place; nil asks both.
+    static func read(forKey key: String, in place: Place?) -> KeychainRead {
         // Synchronizable ANY: a device that inherited an item through the
         // iCloud keychain must find it here, and a local item must keep
         // being found after the switch was flipped.
@@ -220,7 +236,7 @@ nonisolated enum KeychainStore {
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: key,
-            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny,
+            kSecAttrSynchronizable as String: place?.flag ?? kSecAttrSynchronizableAny,
             kSecReturnData as String: true,
             kSecMatchLimit as String: kSecMatchLimitOne
         ]
@@ -240,15 +256,16 @@ nonisolated enum KeychainStore {
     /// a trail. Only the key name is logged, never a value. Answers whether
     /// the item is gone: a locked keychain keeps it.
     @discardableResult
-    static func delete(forKey key: String, caller: StaticString = #function,
+    static func delete(forKey key: String, in place: Place? = nil, caller: StaticString = #function,
                        file: StaticString = #fileID) -> Bool {
         // `kSecAttrSynchronizableAny`: a delete must reach BOTH worlds.
-        // Otherwise a synchronized twin survives an apparent deletion.
+        // Otherwise a synchronized twin survives an apparent deletion. Only
+        // the door of the shared items (`SharedKeychain`) names one place.
         let query: [String: Any] = [
             kSecClass as String: kSecClassGenericPassword,
             kSecAttrService as String: service,
             kSecAttrAccount as String: key,
-            kSecAttrSynchronizable as String: kSecAttrSynchronizableAny
+            kSecAttrSynchronizable as String: place?.flag ?? kSecAttrSynchronizableAny
         ]
         let status = KeychainCalls.current.delete(query as CFDictionary)
         // A deleted sign-in has nothing left that failed; one that stays

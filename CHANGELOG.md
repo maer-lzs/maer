@@ -190,6 +190,14 @@ paid podcast you exchanged for its free feed is deleted from the settings.
 And a message about new episodes names a podcast without a title by its
 server instead of its whole address, which can hold a key.
 
+**With iCloud off in Mär, nothing goes over iCloud.** Until now the headers
+you set for a server went into the iCloud keychain even with the switch off,
+and a change that was waiting could still go out. Turning iCloud off, or
+signing in to Mär Sync, also took the sign-ins of your paid podcasts out of
+the iCloud keychain that your devices share. Now this device keeps its own,
+and what is already in iCloud stays there for the others. When you turn
+iCloud on again, the newer sign-in counts.
+
 **A cover no longer takes an access along.** Some feeds name a cover whose
 address holds a key or a login. Such a cover no longer goes to Audiobookshelf
 with its podcast, unless you let private feeds go there, and one with a login

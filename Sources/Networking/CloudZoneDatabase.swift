@@ -222,7 +222,9 @@ final class CKZoneDatabase<Codec: CloudRecordCodec>: CloudZoneDatabase {
     }
 }
 
-/// A zone behind the switch.
+/// A zone behind the switch: while the way over iCloud is closed
+/// (`ICloudWay`), no question goes out, and an answer that was still on its
+/// way is not taken.
 final class SwitchedZoneDatabase<Inner: CloudZoneDatabase>: CloudZoneDatabase {
     typealias Value = Inner.Value
     private let inner: Inner
@@ -233,11 +235,33 @@ final class SwitchedZoneDatabase<Inner: CloudZoneDatabase>: CloudZoneDatabase {
         self.isOpen = isOpen
     }
 
-    func account() async -> CloudAccount { await inner.account() }
-    func ensureZone() async throws { try await inner.ensureZone() }
-    func ensureSubscription() async throws { try await inner.ensureSubscription() }
-    func changes(since token: Data?) async throws -> CloudZoneChanges<Value> { try await inner.changes(since: token) }
-    func modify(save: [Value], delete recordNames: [String]) async throws { try await inner.modify(save: save, delete: recordNames) }
+    private func pass() throws {
+        guard isOpen() else { throw CloudStandFailure.closed }
+    }
+
+    func account() async -> CloudAccount { isOpen() ? await inner.account() : .unsure }
+
+    func ensureZone() async throws {
+        try pass()
+        try await inner.ensureZone()
+    }
+
+    func ensureSubscription() async throws {
+        try pass()
+        try await inner.ensureSubscription()
+    }
+
+    func changes(since token: Data?) async throws -> CloudZoneChanges<Value> {
+        try pass()
+        let page = try await inner.changes(since: token)
+        try pass()
+        return page
+    }
+
+    func modify(save: [Value], delete recordNames: [String]) async throws {
+        try pass()
+        try await inner.modify(save: save, delete: recordNames)
+    }
 }
 
 /// The one translation of CloudKit's errors into those the carriers act on.

@@ -57,7 +57,7 @@ enum ChoiceCarriers {
         let keyValue = KeyValueChoiceCarrier()
         // The one door: in a simulator DEBUG build the shared store is in memory.
         if !CloudKeyValue.isLive { return keyValue }
-        return CloudKitChoiceCarrier(database: CKChoiceDatabase(), fallback: keyValue)
+        return CloudKitChoiceCarrier(database: SwitchedZoneDatabase(CKChoiceDatabase()), fallback: keyValue)
     }
 }
 
@@ -130,7 +130,7 @@ final class KeyValueChoiceCarrier: ChoiceCarrier {
         NotificationCenter.default.addObserver(
             self, selector: #selector(cloudChanged),
             name: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
-            object: store as? NSUbiquitousKeyValueStore)
+            object: store.appleStore)
         _ = store.synchronize()
         takeOutLogins()
     }

@@ -277,8 +277,19 @@ final class PlaybackClaimSync: ObservableObject {
         carrier.write(claim)
     }
 
-    /// The switch goes off while this device claims.
-    func withdrawAtSwitchOff() {}
+    /// The switch went off while this device claims: the claim is taken back
+    /// once, or the other devices see this one play on until it ages.
+    /// Without a network it ages, and nothing is sent later.
+    func withdrawAtSwitchOff() {
+        if sharedMustStaySilent { return }
+        guard let own = lastOwnClaim, let lasting = deviceId() else { return }
+        lastOwnClaim = nil
+        lastWriter = nil
+        current = nil
+        refreshHint()
+        carrier.withdraw(PlaybackClaim(deviceId: lasting, itemId: own.itemId, t: stampMs(own.itemId), released: true,
+                                       position: own.position, duration: own.duration, person: own.person))
+    }
 
     /// Every claim the carrier holds: one per device, plus what the
     /// builds before that wrote. Orphans of devices that are gone are

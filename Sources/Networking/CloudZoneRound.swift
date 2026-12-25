@@ -248,6 +248,10 @@ final class CloudZoneRound<Record: Equatable & Sendable> {
             fallBack(by: caller)
             return
         }
+        if let failure = error as? CloudStandFailure, failure == .closed {
+            Logger.library.notice("\(self.family, privacy: .public) iCloud is off in the app by=\(caller, privacy: .public); \(waiting, privacy: .public)")
+            return
+        }
         Logger.library.error("\(self.family, privacy: .public) cloud failed reason=\(String(describing: error), privacy: .public) by=\(caller, privacy: .public); \(waiting, privacy: .public)")
     }
 

@@ -302,6 +302,8 @@ nonisolated enum UserChoiceCatalog {
         "pendingDownloadDestinations": .machine,
         "serverHeaderBases": .machine,
         "serverHeaderMoments": .machine,
+        "iCloudAwayFeeds": .machine,
+        "iCloudAwayHeaders": .machine,
         "absSignedInServer": .machine,
         "absSignedInUser": .machine,
         "absUserByServer": .machine,

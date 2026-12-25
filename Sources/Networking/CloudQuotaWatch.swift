@@ -45,7 +45,7 @@ final class CloudQuotaWatch {
         NotificationCenter.default.addObserver(
             self, selector: #selector(cloudChanged),
             name: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
-            object: store as? NSUbiquitousKeyValueStore)
+            object: store.appleStore)
     }
 
     /// The reason of a change of the shared store, read once for every

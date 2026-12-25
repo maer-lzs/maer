@@ -55,7 +55,7 @@ enum PlaylistCarriers {
         let keyValue = KeyValuePlaylistCarrier()
         // The one door: in a simulator DEBUG build the shared store is in memory.
         if !CloudKeyValue.isLive { return keyValue }
-        return CloudKitPlaylistCarrier(database: CKPlaylistDatabase(), fallback: keyValue)
+        return CloudKitPlaylistCarrier(database: SwitchedZoneDatabase(CKPlaylistDatabase()), fallback: keyValue)
     }
 }
 

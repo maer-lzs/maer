@@ -72,7 +72,7 @@ enum StatsCarriers {
         let keyValue = KeyValueStatsCarrier()
         // The one door: in a simulator DEBUG build the shared store is in memory.
         if !CloudKeyValue.isLive { return keyValue }
-        return CloudKitStatsCarrier(database: CKStatsDatabase(), fallback: keyValue)
+        return CloudKitStatsCarrier(database: SwitchedZoneDatabase(CKStatsDatabase()), fallback: keyValue)
     }
 }
 
@@ -140,7 +140,7 @@ final class KeyValueStatsCarrier: StatsCarrier {
         NotificationCenter.default.addObserver(
             self, selector: #selector(cloudChanged),
             name: NSUbiquitousKeyValueStore.didChangeExternallyNotification,
-            object: store as? NSUbiquitousKeyValueStore)
+            object: store.appleStore)
         _ = store.synchronize()
     }
 
@@ -173,7 +173,7 @@ final class KeyValueStatsCarrier: StatsCarrier {
 
     /// The iCloud store delivers the far side through its change note; a
     /// store that is not iCloud's has no far side to wait for.
-    var hasDeliveredFirst: Bool { deliveredExternally || !(store is NSUbiquitousKeyValueStore) }
+    var hasDeliveredFirst: Bool { deliveredExternally || store.appleStore == nil }
     private var deliveredExternally = false
     var saysFirstRead: Bool { false }
 }

@@ -28,7 +28,7 @@ struct CloudKeyValueTests {
     func theDoorLeadsToMemoryOnTheSimulator() {
         #expect(!CloudKeyValue.isLive, "a simulator build must never reach a real account")
         #expect(CloudKeyValue.notificationObject == nil)
-        #expect(CloudKeyValue.store is InMemoryCloudStore)
+        #expect(CloudKeyValue.store.appleStore == nil)
     }
 
     @Test("The store behind the door speaks the protocol like the real one")

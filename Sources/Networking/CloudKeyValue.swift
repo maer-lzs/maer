@@ -22,18 +22,18 @@ enum CloudKeyValue {
         #if DEBUG && targetEnvironment(simulator)
         if ProcessInfo.processInfo.environment["MAER_LIVE_KVS"] != "1" {
             Logger.library.notice("KVS door: simulator DEBUG build, the shared store is in memory (MAER_LIVE_KVS=1 for live)")
-            return InMemoryCloudStore()
+            return SwitchedCloudStore(InMemoryCloudStore())
         }
         #endif
-        return NSUbiquitousKeyValueStore.default
+        return SwitchedCloudStore(NSUbiquitousKeyValueStore.default)
     }()
 
     /// Whether the door leads to the real store.
-    static var isLive: Bool { store is NSUbiquitousKeyValueStore }
+    static var isLive: Bool { notificationObject != nil }
 
     /// The sender to observe for external changes: the real store, or nil
     /// when the store is the in-memory one (which posts nothing).
-    static var notificationObject: NSUbiquitousKeyValueStore? { store as? NSUbiquitousKeyValueStore }
+    static var notificationObject: NSUbiquitousKeyValueStore? { store.appleStore }
 }
 
 /// The cloud key-value store as the families see it, injectable so a
@@ -49,11 +49,23 @@ protocol UserChoiceCloudStore: AnyObject {
     /// device and reads all of them.
     var dictionaryRepresentation: [String: Any] { get }
     func removeObject(forKey key: String)
+    /// Apple's store behind this one; nil for one in memory.
+    var appleStore: NSUbiquitousKeyValueStore? { get }
+    /// The last word of a device whose switch just went off.
+    func setPastTheSwitch(_ value: Any?, forKey key: String)
 }
 
-extension NSUbiquitousKeyValueStore: UserChoiceCloudStore {}
+extension UserChoiceCloudStore {
+    var appleStore: NSUbiquitousKeyValueStore? { nil }
+    func setPastTheSwitch(_ value: Any?, forKey key: String) { set(value, forKey: key) }
+}
 
-/// The shared store behind the switch.
+extension NSUbiquitousKeyValueStore: UserChoiceCloudStore {
+    var appleStore: NSUbiquitousKeyValueStore? { self }
+}
+
+/// The shared store behind the switch: while the way over iCloud is closed
+/// (`ICloudWay`), it reads as empty and takes nothing, whoever asks.
 @MainActor
 final class SwitchedCloudStore: UserChoiceCloudStore {
     private let inner: any UserChoiceCloudStore
@@ -64,12 +76,18 @@ final class SwitchedCloudStore: UserChoiceCloudStore {
         self.isOpen = isOpen
     }
 
-    func dictionary(forKey key: String) -> [String: Any]? { inner.dictionary(forKey: key) }
-    func array(forKey key: String) -> [Any]? { inner.array(forKey: key) }
-    func set(_ value: Any?, forKey key: String) { inner.set(value, forKey: key) }
-    func synchronize() -> Bool { inner.synchronize() }
-    var dictionaryRepresentation: [String: Any] { inner.dictionaryRepresentation }
-    func removeObject(forKey key: String) { inner.removeObject(forKey: key) }
+    func dictionary(forKey key: String) -> [String: Any]? { isOpen() ? inner.dictionary(forKey: key) : nil }
+    func array(forKey key: String) -> [Any]? { isOpen() ? inner.array(forKey: key) : nil }
+    func set(_ value: Any?, forKey key: String) { if isOpen() { inner.set(value, forKey: key) } }
+    func synchronize() -> Bool { isOpen() && inner.synchronize() }
+    var dictionaryRepresentation: [String: Any] { isOpen() ? inner.dictionaryRepresentation : [:] }
+    func removeObject(forKey key: String) { if isOpen() { inner.removeObject(forKey: key) } }
+    var appleStore: NSUbiquitousKeyValueStore? { inner.appleStore }
+
+    func setPastTheSwitch(_ value: Any?, forKey key: String) {
+        inner.set(value, forKey: key)
+        _ = inner.synchronize()
+    }
 }
 
 /// The in-memory store behind the door. Speaks the same protocol as the
