@@ -413,6 +413,75 @@ struct FurtherStandTests {
         }
     }
 
+    /// The row of the rig's title in a list.
+    private func row(_ id: String) -> LibraryItem {
+        LibraryItem(id: id, media: LibraryItemMedia(metadata: nil, duration: Self.length, chapters: nil, tracks: nil), addedAt: nil)
+    }
+
+    @Test("held, the person marks the episode in a list, one or all of them: the mark counts here and in the pot, and stays",
+          .heldTrack, arguments: [true, false], [true, false])
+    func aMarkEndsTheHold(played: Bool, all: Bool) async throws {
+        try await with { rig in
+            rig.arrives(2_400, minutesAgo: 5)
+            rig.model.pause()
+            await rig.model.pauseRound?.value // may be nil: the pause above set it
+            try #require(rig.model.holdsAnothersPlace && rig.kept == 2_400, "the precondition: the further place is held")
+            let marked = played ? Self.length : 0
+            PodcastProgressStore.shared.setPlayed(row(rig.id), played)
+            #expect(!rig.model.holdsAnothersPlace, "the hold outlives the mark")
+            if all { rig.sync.reconcile() } else { rig.sync.reconcile(changedId: rig.id) }
+            #expect(rig.kept == marked && rig.potPlace == marked,
+                    "the further place is back over the mark: \(String(describing: rig.kept)), the pot \(String(describing: rig.potPlace))")
+            rig.sync.reconcile()
+            #expect(rig.kept == marked && rig.potPlace == marked)
+        }
+    }
+
+    @Test("held, a mark at another title changes nothing", .heldTrack)
+    func aMarkElsewhereLeavesTheHold() async throws {
+        try await with { rig in
+            rig.arrives(2_400, minutesAgo: 5)
+            let other = "rss:further-other-\(UUID().uuidString):ep"
+            PodcastProgressStore.shared.setPlayed(row(other), false)
+            rig.sync.reconcile()
+            #expect(rig.model.holdsAnothersPlace && rig.kept == 2_400 && rig.potPlace == 2_400)
+            ListeningStore.forgetUserDeleted(other)
+        }
+    }
+
+    @Test("held, the mark waits in the carrier: it goes out over the further place of the service, and gpodder's does not undo it", .heldTrack)
+    func aWaitingMarkGoesOut() async throws {
+        try await with { rig in
+            rig.arrives(2_400, minutesAgo: 5)
+            let further = try #require(rig.pot.held[rig.id])
+            let mark = PodcastProgressStore.shared.setPlayed(row(rig.id), false)
+            #expect(!CloudKitStandCarrier.stays(waiting: further, arriving: mark, of: rig.id), "the precondition: the mark is the later word")
+            #expect(CloudKitStandCarrier.stays(waiting: mark, arriving: further, of: rig.id), "the waiting mark is dropped")
+            #expect(GPodderMergePath.of(local: mark, serverTsMs: further[1], serverTotal: Self.length,
+                                        word: RunningPlay.word(on: further, of: rig.id, epoch: ListeningStore.ownerEpoch())) == nil,
+                    "gpodder's further place goes over the mark")
+        }
+    }
+
+    @Test("held, a free audiobook is marked in the shelf: the mark counts")
+    func aMarkedBookEndsTheHold() async {
+        let id = FreeCatalog.librivoxPrefix + "further-\(UUID().uuidString)"
+        let began = RestoreAsksFirstTests.ago(Self.beganMinutesAgo), further = [2_400, RestoreAsksFirstTests.ago(5), Self.length]
+        let play = RunningPlay(itemId: id, place: Self.began)
+        play.plays(at: Self.began, beganMs: began, epoch: ListeningStore.ownerEpoch(), now: 0)
+        defer { play.ends() }
+        #expect(RunningPlay.word(on: further, of: id, epoch: ListeningStore.ownerEpoch()) == .takes, "the precondition: it is held")
+        let progress = BookProgress(fraction: 0.67, isFinished: false, lastUpdate: further[1], currentTime: 2_400)
+        let database = OwnDatabase.make()
+        _ = await BookFinishMark.apply(LibraryEntry(item: row(id), progress: progress), target: true, progress: progress,
+                                       provider: MockProvider(), coordinator: CoordinatorRig.make(provider: MockProvider()),
+                                       libraryViewModel: nil, history: ListenHistory(database: database, identity: { nil }),
+                                       sync: SyncQueue(storage: SyncQueueRowStorage(database: database)), upNext: PlayQueue(isPlayable: { _ in true }))
+        #expect(ListeningStore.mark(id)?.position == Self.length, "the precondition: the mark stands")
+        #expect(RunningPlay.word(on: further, of: id, epoch: ListeningStore.ownerEpoch()) == .usual, "the further place goes over the mark")
+        ListeningStore.forgetUserDeleted(id)
+    }
+
     @Test("gpodder: a further place wins over the seconds heard here, the own echo of a push does not", .heldTrack)
     func gpodder() async throws {
         try await with { rig in
