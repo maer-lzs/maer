@@ -1536,6 +1536,13 @@ final class MaerSyncSession {
         }
         // Per item the newer moment wins, the service wins a tie: the same
         // rule the cloud carrier lays its blob over its records with.
+        // Only the stand of the title that plays gives way to a further one
+        // written before it (`RunningPlay`).
+        for (id, waiting) in queue {
+            guard let arriving = served[id], arriving != waiting,
+                  RunningPlay.word(on: arriving, of: id, epoch: ListeningStore.ownerEpoch()) == .takes else { continue }
+            queue[id] = nil
+        }
         var merged = CloudKitStandCarrier.union(cloud: served, legacy: queue)
         for id in queuedRemovals { merged[id] = nil }
         let before = stands

@@ -43,6 +43,9 @@ nonisolated struct SyncState: Equatable, Sendable {
     /// The title stands at a place of a person nobody ever named, and
     /// nothing was heard since it was loaded.
     var placeIsUnnamed: Bool = false
+    /// Another device's further place is held while the title plays on
+    /// behind it (`RunningPlay`).
+    var holdsAnothersPlace: Bool = false
 }
 
 /// Everything a sync does, decided before it does it. The player only
@@ -69,6 +72,9 @@ nonisolated struct SyncPlan: Equatable, Sendable {
         /// goes into the queue, not to the server. The queue's flush asks
         /// the server first (`SyncRules.queuedFate`).
         case queueOnly
+        /// Another device's further place is held while this one plays on
+        /// behind it: the stock, the pot and gpodder keep that one.
+        case holdsAnothersPlace
         /// Another device's place won and is not reached yet. Queued, the
         /// one here would go out over an earlier place.
         case onTheWay
@@ -170,6 +176,8 @@ nonisolated extension SyncRules {
             gate = .accountReplaced
         } else if state.startOverUnheard {
             gate = .unheardStartOver
+        } else if state.holdsAnothersPlace {
+            gate = .holdsAnothersPlace
         } else if state.placeIsUnnamed {
             gate = .unnamedPlace
         } else if !answered, !(origin.queuesUntilAnswered && state.serverPlace.isAsked) {

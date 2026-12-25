@@ -85,7 +85,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// for the channel, which times the hint; this model keeps no timer for it.
     @Published private(set) var waitsOnTheStream = false
 
-    @Published var isPlaying = false
+    @Published var isPlaying = false {
+        didSet { if !isPlaying { runningPlay?.rests() } }
+    }
     /// Set by `stop()` and never taken back: a stopped model stays stopped.
     /// A task that comes back after an await (the check before play, a
     /// jump) finds it and neither starts a player nor claims nor writes.
@@ -125,7 +127,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// own write into the store or its pause, nil until it listened since
     /// the load. A stand in the store stamped at or before it never moves
     /// the player (`SyncRules.storedStand`).
-    var ownStandMs: Double?
+    var ownStandMs: Double? {
+        didSet { runningPlay?.stands(sinceMs: ownStandMs ?? 0) }
+    }
     /// The seconds heard of a title that starts over; nil without a start
     /// over that waits (`PlayerViewModel+StartOver`).
     var startOverHeard: Double?
@@ -592,8 +596,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     var adoptions = 0
     var adoptionOnTheWay: Adoption?
     /// Whether the claim names a place to other devices: not of a start over
-    /// nobody heard, and not on the way to another device's place.
-    private var namesAPlace: Bool { !startsOverUnheard && adoptionOnTheWay == nil }
+    /// nobody heard, and not on the way to another device's place or behind
+    /// one that is held.
+    private var namesAPlace: Bool { !startsOverUnheard && adoptionOnTheWay == nil && !holdsAnothersPlace }
     /// The jump of the person that has not landed yet, by its number.
     private(set) var personsJump: Int? {
         didSet { if personsJump == nil { wakesWhoWaitsForTheJump() } }
@@ -660,6 +665,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// Another device's place that could not be reached, with what was heard
     /// since; nil without one.
     var missedPlace: MissedPlace?
+    /// This play as whoever takes stands in asks it; nil before the first
+    /// play of a load and for a title whose server keeps its place.
+    var runningPlay: RunningPlay?
     /// Seconds that only go on, to tell what was heard from a leap of the
     /// place; a witness hands in its own.
     var listeningClock: @MainActor () -> Double = { PlayerViewModel.clockBegan.duration(to: .now) / .seconds(1) }
@@ -919,6 +927,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // A jump of the title before holds no start of this one.
         personsJump = nil
         missedPlace = nil
+        runningPlay?.ends()
+        runningPlay = nil
         openStandKind = !restart ? .restored : restartIsConcluded ? .concluded : .chosen
         lastLandedTime = nil
         // Sent before this load: the detail or the next answer knows it.
@@ -2038,6 +2048,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // foreign claim and stands down by itself (no remote control).
         playbackStartedAtMs = Date().timeIntervalSince1970 * 1000
         standEpoch = ListeningStore.ownerEpoch()
+        if let item { beginsRunningPlay(of: item.id) }
         refreshClaim(forced: true)
         // A queue that ran out plays nothing at any rate either, and has no
         // place to rewind from.
@@ -2410,7 +2421,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     func storedStandTarget() -> Double? {
         guard let item, let mark = ListeningStore.mark(item.id) else { return nil }
         let verdict = SyncRules.storedStand(position: mark.position, atMs: mark.updatedAtMs,
-                                            ownStandMs: ownStandMs, currentTime: currentTime)
+                                            ownStandMs: ownOrHeldMs, currentTime: currentTime)
         guard verdict != .same else { return nil }
         Logger.player.notice("RESUME stand item=\(item.id, privacy: .private(mask: .hash)) stand=\(WholeNumber.logged(mark.position)) standMs=\(WholeNumber.logged(mark.updatedAtMs)) local=\(WholeNumber.logged(self.currentTime)) ownMs=\(WholeNumber.logged(self.ownStandMs ?? -1)) moves=\(verdict == .newer)")
         guard verdict == .newer else { return nil }
@@ -2523,7 +2534,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         guard let itemId else { return Date().timeIntervalSince1970 * 1000 }
         let stamp = PlaybackClaimSync.shared.stampMs(itemId)
         guard itemId == item?.id else { return stamp }
-        lastOwnStampMs = SyncRules.hybridStamp(nowMs: stamp, seenMs: max(lastKnownServerUpdate, lastOwnStampMs, missedPlace?.goesOver?.atMs ?? 0))
+        lastOwnStampMs = SyncRules.hybridStamp(nowMs: stamp, seenMs: max(lastKnownServerUpdate, lastOwnStampMs, missedPlace?.goesOver?.atMs ?? 0,
+                                                                                      runningPlay?.seenMs ?? 0))
         return lastOwnStampMs
     }
 
@@ -2718,6 +2730,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         currentTime = clamped
         startOverPlace = clamped
         missedPlace?.moved(to: clamped)
+        if userInitiated, kind == .chosen { runningPlay?.chooses(clamped, atMs: ownStampMs(item?.id)) } else { runningPlay?.moves(to: clamped) }
         // The place of a start over is chosen: no smart rewind pulls away from it.
         if startsOverUnheard { pausedAt = nil }
         // No late word of a file before a chosen place goes back over it.
@@ -3949,6 +3962,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         updateWidgetSnapshot()
         // A title that was left asks no further track ahead.
         streamPlanner?.stop()
+        runningPlay?.ends()
         stopRound = Task { await syncProgress(.stop) }
         player?.pause()
         if let token = timeObserverToken {

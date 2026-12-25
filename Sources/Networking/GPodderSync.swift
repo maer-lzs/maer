@@ -1165,7 +1165,8 @@ final class GPodderSync {
                 var held: [Double]?
                 ListeningStore.merge(play.guid, epoch: epoch, in: settings()) { localArr in
                     held = localArr
-                    path = GPodderMergePath.of(local: localArr, serverTsMs: play.tsMs, serverTotal: play.total)
+                    path = GPodderMergePath.of(local: localArr, serverTsMs: play.tsMs, serverTotal: play.total,
+                                               word: RunningPlay.word(on: [Double(play.pos), play.tsMs], of: play.guid, epoch: epoch))
                     switch path {
                     case .adopt:
                         // PATH 1. ADOPTION: the server is newer, its state wins.
@@ -1364,9 +1365,10 @@ nonisolated enum GPodderMergePath: Equatable, Sendable {
     case adopt
     case supplement([Double])
 
-    static func of(local: [Double]?, serverTsMs: Double, serverTotal: Double) -> GPodderMergePath? {
+    /// `word` is that of the title that plays (`RunningPlay`).
+    static func of(local: [Double]?, serverTsMs: Double, serverTotal: Double, word: RunningPlay.Word = .usual) -> GPodderMergePath? {
         let localTs = (local?.count ?? 0) >= 2 ? local![1] : -1
-        if serverTsMs > localTs { return .adopt }
+        if word == .takes ? serverTsMs != localTs : serverTsMs > localTs && word != .leaves { return .adopt }
         if let local, let healed = ProgressMark.supplementing(local, duration: serverTotal) { return .supplement(healed) }
         return nil
     }

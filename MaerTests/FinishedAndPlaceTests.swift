@@ -182,6 +182,24 @@ struct FinishedAndPlaceTests {
         #expect(shelf.entry?.place == (place == 60 ? 0 : 29), "\(String(describing: shelf.entry))")
     }
 
+    @Test("the same at Jellyfin: a book heard out is unheard at 0, not at its end, one in the middle keeps its place")
+    func takenBackAtJellyfin() async throws {
+        for (place, left) in [(100.0, 0.0), (30, 29)] {
+            let book = ##"{"Id": "b1", "Name": "Book", "Type": "AudioBook", "RunTimeTicks": 1000000000, "UserData": {"PlaybackPositionTicks": \##(Int(place * 10_000_000)), "Played": true}}"##
+            let jf = try await JellyfinStand.start(["/Users/u/Items/b1": book])
+            defer { jf.stop() }
+            let known = BookProgress(fraction: place / 100, isFinished: true, lastUpdate: 1_000, currentTime: place)
+            let entry = LibraryEntry(item: LibraryItem(id: "jf:book:b1", media: LibraryItemMedia(metadata: nil, duration: 100, chapters: nil, tracks: nil),
+                                                       addedAt: nil), progress: known)
+            _ = await BookFinishMark.apply(entry, target: false, progress: known, provider: jf.provider,
+                                           coordinator: CoordinatorRig.make(provider: jf.provider), libraryViewModel: nil,
+                                           history: ListenHistory(database: OwnDatabase.make(), identity: { nil }), sync: queue(),
+                                           upNext: PlayQueue(isPlayable: { _ in true }))
+            let written = jf.written()
+            #expect(written.count == 1 && written.first?.seconds == left && written.first?.played == false, "from \(place): \(written)")
+        }
+    }
+
     // MARK: Whose moment it is
 
     @Test("another device writes between the own write and the question after it: its entry is taken with the next answer",

@@ -34,7 +34,7 @@ struct FurtherStandTests {
         func refresh(by caller: String) async {}
     }
 
-    private static let length: Double = 3_600
+    private nonisolated static let length: Double = 3_600
     /// Where the play begins, and when that place was left.
     private static let began: Double = 1_200
     private static let beganMinutesAgo: Double = 600
@@ -306,6 +306,55 @@ struct FurtherStandTests {
             }
             #expect(rig.pot.writes == writes, "the pot was written \(rig.pot.writes - writes) times")
             #expect(rig.pot.held[rig.id]?[1] == moment && ListeningStore.mark(rig.id)?.updatedAtMs == moment)
+        }
+    }
+
+    @Test("an episode of Audiobookshelf asks its server and holds nothing of the pot", .heldTrack)
+    func anEpisodeOfAServer() async throws {
+        let server = RestoreAsksFirstTests.Server(file: try HeldTrack.address(), id: "abspod:further:\(UUID().uuidString)", position: 20, minutesAgo: 60)
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { model.stop() }
+        await model.load(item: try await server.fetchItemDetail(itemId: server.id))
+        model.play(caller: "further stand")
+        #expect(model.isPlaying && model.runningPlay == nil)
+        #expect(RunningPlay.word(on: [45, RestoreAsksFirstTests.ago(5)], of: server.id, epoch: ListeningStore.ownerEpoch()) == .usual)
+    }
+
+    // MARK: Who takes stands in
+
+    @Test("heard for minutes without a network: the own stand waits in the carrier, and the further one of the service is not written over",
+          .heldTrack)
+    func theQueueOfTheCarrierGivesWay() async throws {
+        try await with { rig in
+            let transport = MaerSyncCarrierTests.FakeTransport()
+            let access = MaerSyncAccess(baseURL: URL(string: "https://sync.example.test")!, token: "a-token")
+            let service = MaerSyncStandCarrier(session: MaerSyncSession(transport: transport, announcer: MaerSyncCarrierTests.FakeAnnouncer(),
+                                                                        access: { access }, deviceId: { "dev-a" }, defaults: AppStorageKeys.store))
+            let further = [2_400, RestoreAsksFirstTests.ago(5), Self.length]
+            let own = try #require(ListeningStore.backup(rig.id), "the precondition: the own stand")
+            // The service has moved on; this device does not know it yet.
+            transport.foreignWrite(kind: MaerSyncSession.standsKind, scope: "", body: try MaerSyncStandsWire.encode([rig.id: further]))
+            service.write(upserts: [rig.id: own], removing: [], by: "witness")
+            await service.refresh(by: "witness")
+            #expect(try transport.stands()[rig.id] == further, "the own stand went over it")
+            #expect(service.stands()[rig.id] == further)
+            #expect(CloudKitStandCarrier.stays(waiting: own, arriving: further, of: "rss:another:ep"), "a title nobody plays keeps its stamp")
+            #expect(!CloudKitStandCarrier.stays(waiting: own, arriving: further, of: rig.id))
+        }
+    }
+
+    @Test("gpodder: a further place wins over the seconds heard here, the own echo of a push does not", .heldTrack)
+    func gpodder() async throws {
+        try await with { rig in
+            let own = try #require(ListeningStore.backup(rig.id), "the precondition: the own stand")
+            func path(_ place: Double, _ atMs: Double) -> GPodderMergePath? {
+                GPodderMergePath.of(local: own, serverTsMs: atMs, serverTotal: Self.length,
+                                    word: RunningPlay.word(on: [place, atMs], of: rig.id, epoch: ListeningStore.ownerEpoch()))
+            }
+            #expect(path(1_400, RestoreAsksFirstTests.ago(5)) == nil)
+            #expect(path(2_400, RestoreAsksFirstTests.ago(5)) == .adopt)
+            #expect(path(1_560, RestoreAsksFirstTests.ago(-1)) == nil, "the echo of the own push ends the hold")
+            #expect(rig.model.holdsAnothersPlace)
         }
     }
 

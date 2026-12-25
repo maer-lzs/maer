@@ -43,6 +43,14 @@ book keeps the place there too, and just before the end it marks the book as
 unheard. And when another of your devices reports a place at the very moment
 this one does, Mär no longer passes over it.
 
+**A further place on another device is no longer lost.** You press play on a
+podcast episode or a free audiobook, and a few seconds later Mär Sync or iCloud
+brings the news that you had already heard further on another device. That
+place used to be overwritten by the older one here. Now what plays goes on, and
+the further place is kept: it is where the title begins the next time. If you
+pass it, choose a place yourself or listen here for ten minutes, your place
+here counts.
+
 **gpodder learns what you hear through Audiobookshelf without a network.** An
 episode of a podcast you follow by its feed as well as on Audiobookshelf went
 to your gpodder server only while you were online. Now the next sync brings

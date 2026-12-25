@@ -278,7 +278,7 @@ final class CloudKitStandCarrier: StandCarrier {
                     queuedRemovals.remove(record.itemId)
                 }
                 whole[record.itemId] = record.entry
-                if let waiting = queue[record.itemId], Self.stays(waiting: waiting, arriving: record.entry) {
+                if let waiting = queue[record.itemId], Self.stays(waiting: waiting, arriving: record.entry, of: record.itemId) {
                     mirror[record.itemId] = waiting
                 } else {
                     queue[record.itemId] = nil
@@ -320,9 +320,11 @@ final class CloudKitStandCarrier: StandCarrier {
 
     /// Whether a stand that waits to be sent stays against the one the cloud
     /// holds: only when it is the newer one. On a tie the cloud's stands, as
-    /// in `union`.
-    nonisolated static func stays(waiting: [Double], arriving: [Double]) -> Bool {
+    /// in `union`. The title that plays gives way to a further one also
+    /// where its own was written later (`RunningPlay`).
+    nonisolated static func stays(waiting: [Double], arriving: [Double], of itemId: String) -> Bool {
         (ProgressMark.timestamp(waiting) ?? -1) > (ProgressMark.timestamp(arriving) ?? -1)
+            && RunningPlay.word(on: arriving, of: itemId, epoch: ListeningStore.ownerEpoch()) != .takes
     }
 
     /// Per item the newer moment wins; the cloud wins a tie.

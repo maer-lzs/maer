@@ -27,7 +27,7 @@ extension PlayerViewModel {
         guard let item, let mark = ListeningStore.mark(item.id) else { return }
         guard let target = SyncRules.silentFollow(isPlaying: isPlaying, isLoaded: player != nil && !isStopped && duration > 0,
                                                   position: mark.position, atMs: mark.updatedAtMs,
-                                                  ownStandMs: ownStandMs, currentTime: currentTime) else { return }
+                                                  ownStandMs: ownOrHeldMs, currentTime: currentTime) else { return }
         ownStandMs = mark.updatedAtMs
         guard !endsTheStartOver(target, markedDuration: mark.duration) else { return }
         Logger.player.notice("STANDBY follows stand item=\(item.id, privacy: .private(mask: .hash)) to=\(WholeNumber.logged(target)) from=\(WholeNumber.logged(self.currentTime))")
@@ -159,7 +159,8 @@ extension PlayerViewModel {
                   accountReplaced: isOfAnotherAccount,
                   startOverUnheard: startsOverUnheard,
                   isOnTheWay: adoptionOnTheWay != nil && !reportsFinishedNow,
-                  placeIsUnnamed: !eventSinceLoad && HeldStands(defaults: AppStorageKeys.store).isUnnamed(item.id))
+                  placeIsUnnamed: !eventSinceLoad && HeldStands(defaults: AppStorageKeys.store).isUnnamed(item.id),
+                  holdsAnothersPlace: holdsAnothersPlace)
     }
 
     /// Carries out the plan of `SyncRules.plan`, and decides nothing of its
@@ -178,6 +179,9 @@ extension PlayerViewModel {
             return false
         case .unheardStartOver:
             if plan.logWrite { noteHeld(origin, item.id, because: "nothing was heard since the title started over") }
+            return false
+        case .holdsAnothersPlace:
+            if plan.logWrite { noteHeld(origin, item.id, because: "another device's further place is held") }
             return false
         case .unnamedPlace:
             // No line per tick: the timer runs while nothing plays.
@@ -676,6 +680,7 @@ extension PlayerViewModel {
         let queuedBefore = queue.pendingUpdate(itemId: item.id)
         let account = queue.stamp(of: item.id)
         endsTheWayWithTheirWord()
+        runningPlay?.chooses(currentTime, atMs: ownStampMs(item.id))
         finishedMarkTravels = target
         do {
             try await provider.updateProgress(
@@ -970,6 +975,7 @@ extension PlayerViewModel {
     /// here or goes to a later one. A way that is being tried, a jump, a mark
     /// on its way and a start over nobody heard decide first.
     func missedPlaceSounds(to place: Double) {
+        runningPlay?.goes(to: place, now: listeningClock(), rate: Double(playbackRate), sounds: isPlaying)
         missedPlace?.clock(at: place, now: listeningClock(), rate: Double(playbackRate), sounds: isPlaying)
         guard let missed = missedPlace, missed.isHeardOut, !missed.isOver, isPlaying, jumpTarget == nil,
               marksUnderWay == 0, !finishedMarkTravels, !startsOverUnheard, adoptionOnTheWay?.isMissed != false,
@@ -991,7 +997,26 @@ extension PlayerViewModel {
     /// Whether the place here is not kept for the next start: a missed place
     /// further ahead is still the later word. A way back holds it by itself
     /// (`adoptionOnTheWay`).
-    var givesWayToAMissedPlace: Bool { missedPlace?.holdsBack(currentTime) == true }
+    var givesWayToAMissedPlace: Bool { missedPlace?.holdsBack(currentTime) == true || holdsAnothersPlace }
+
+    /// Whether another device's further place is held while the title stands
+    /// behind it (`RunningPlay`).
+    var holdsAnothersPlace: Bool { runningPlay?.holdsBack(at: currentTime) == true }
+
+    /// The moment a stand in the store has to pass to move the player: that
+    /// of its own stand, and of a held place, which waits for the next start.
+    var ownOrHeldMs: Double? { [ownStandMs, runningPlay?.heldMs].compactMap { $0 }.max() }
+
+    /// Play was pressed: from here on a further place of another device is
+    /// held instead of lost, for a title whose stand lives in the pot alone.
+    func beginsRunningPlay(of itemId: String) {
+        guard PodcastCloudSync.potCarries(itemId), !asksTheServerFirst else { return }
+        let play = runningPlay ?? RunningPlay(itemId: itemId, place: currentTime)
+        runningPlay = play
+        play.stands(sinceMs: ownStandMs ?? 0)
+        play.plays(at: currentTime, beganMs: max(ownStandMs ?? 0, ListeningStore.mark(itemId)?.updatedAtMs ?? 0), epoch: standEpoch,
+                   now: listeningClock())
+    }
 
     /// The server has the place here: the one given up says nothing any more.
     private func forgetTheGivenUpPlace() {

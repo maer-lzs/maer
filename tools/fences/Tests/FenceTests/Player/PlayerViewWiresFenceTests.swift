@@ -155,7 +155,7 @@ extension SourceFences {
             // A title that starts over unheard, or goes to another device's
             // place, names none to the others.
             Wire(ask: "position: namesAPlace ? currentTime : nil,", places: ["PlayerViewModel.swift": 2]),
-            Wire(ask: "private var namesAPlace: Bool { !startsOverUnheard && adoptionOnTheWay == nil }", places: ["PlayerViewModel.swift": 1]),
+            Wire(ask: "private var namesAPlace: Bool { !startsOverUnheard && adoptionOnTheWay == nil && !holdsAnothersPlace }", places: ["PlayerViewModel.swift": 1]),
             // The clock counts what is heard after a missed place. The cases
             // hand the clock in and do not run through the tick.
             Wire(ask: "self.missedPlaceSounds(to: newTime)", places: ["PlayerViewModel.swift": 1]),
@@ -163,7 +163,7 @@ extension SourceFences {
             // Lines a report from a device is read by, and nothing else shows.
             Wire(ask: "Logger.player.notice(\"OPEN unresolved", places: ["PlayerCoordinator.swift": 1]),
             Wire(ask: "if !error.isCancellation { Logger.player.notice(\"RESOLVE detail failed", places: ["AppSession.swift": 1]),
-            Wire(ask: "noteHeld(origin, item.id, because: \"", places: ["PlayerViewModel+Sync.swift": 8]),
+            Wire(ask: "noteHeld(origin, item.id, because: \"", places: ["PlayerViewModel+Sync.swift": 9]),
             Wire(ask: "Logger.player.notice(\"SYNC held origin=\\(origin.rawValue, privacy: .public) item=\\(itemId, privacy: .private(mask: .hash)): \\(reason, privacy: .public)\")",
                  places: ["PlayerViewModel+Sync.swift": 1]),
             Wire(ask: "self.noteRemoteCommand(\"skipForward\")", places: ["PlayerViewModel+NowPlaying.swift": 1]),

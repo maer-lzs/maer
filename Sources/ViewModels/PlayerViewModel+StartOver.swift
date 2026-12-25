@@ -76,6 +76,7 @@ extension PlayerViewModel {
         endsTheWayWithTheirWord()
         startOverHeard = 0
         ownStandMs = ownStampMs(item?.id)
+        runningPlay?.chooses(currentTime, atMs: ownStandMs ?? 0)
         openStandMs = ownStandMs
         openStandKind = .chosen
     }
@@ -100,6 +101,7 @@ extension PlayerViewModel {
         isFinished = false
         eventSinceLoad = true
         ownStandMs = ownStampMs(item?.id)
+        runningPlay?.chooses(currentTime, atMs: ownStandMs ?? 0)
         openStandMs = ownStandMs
         openStandKind = .chosen
     }
