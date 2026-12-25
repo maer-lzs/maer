@@ -181,4 +181,35 @@ struct ClaimPersonTests {
         #expect((model.currentTime >= 44) == moves, "it plays at \(model.currentTime)")
     }
 }
+
+extension SignOutSuites {
+    /// The claims and the moment Audiobookshelf names the person signed in.
+    @MainActor
+    @Suite(.serialized, .ownStores, .ownWidgetFiles)
+    struct ClaimBeforeTheNameTests {
+        @Test("the server names the person after the claim came: the claims are asked again at once",
+              arguments: [(SyncQueueSignInTests.anna, true), (SyncQueueSignInTests.ben, false)])
+        func theClaimsAreAskedAgain(named: String, isTheirs: Bool) async throws {
+            let stand = ABSSignInSwitchTests.Stand()
+            defer { stand.restore() }
+            let server = try await LoopbackServer.start(SyncQueueSignInTests.answers(SyncQueueSignInTests.anna))
+            defer { server.stop() }
+            let device = SyncQueueSignInTests.Device(at: server, user: nil)
+            AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
+            let carrier = ClaimCarrierTests.RecordingCarrier()
+            let nowMs = Date().timeIntervalSince1970 * 1000
+            carrier.held = [PlaybackClaim(deviceId: "other", itemId: "abspod:show:named-later", t: nowMs,
+                                          person: StandPerson.number(ofUser: named))]
+            let sync = PlaybackClaimSync(carrier: carrier, deviceId: { "own" }, deviceName: { "iPhone" }, now: { nowMs })
+            var fired: [String] = []
+            sync.onForeignClaim = { fired.append($0.deviceId) }
+            sync.start()
+            #expect(fired.isEmpty, "the precondition: nobody knows yet whose claim it is")
+            await device.auth.learnUser()
+            try #require(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == SyncQueueSignInTests.anna, "the precondition: the server named the person")
+            #expect(fired == (isTheirs ? ["other"] : []))
+            #expect((sync.hint != nil) == isTheirs)
+        }
+    }
+}
 #endif
