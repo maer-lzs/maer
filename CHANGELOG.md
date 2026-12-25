@@ -45,8 +45,9 @@ the last play stayed at the first.
 **Music you hear without a network counts later.** When your Navidrome,
 Subsonic or Jellyfin server was out of reach, the songs you heard counted
 nowhere. Now each one waits on this device and goes to the server once you
-are back, with the moment you heard it. When nobody can tell whether a play
-arrived, it is not sent a second time. If you sign in to another server or
+are back, with the moment you heard it. A song the server refuses no longer
+holds up the others. When nobody can tell whether a play arrived, it is not
+sent a second time. If you sign in to another server or
 as another user, the plays still waiting go with the old sign-in.
 
 **After you sign out, the headers of a server stay with it.** If you signed
@@ -129,7 +130,10 @@ before the directory of a catalog names the hotspot too, with the size.
 
 **Two music servers no longer mix.** After a change of the server, a song no
 longer plays the download of another server or shows its cover. The cover
-of a download stays until the new one has arrived.
+of a download stays until the new one has arrived. If you download an album
+while one of another server lies under the same number, the new one takes its
+place, once your server has named its songs. If your server only moved,
+nothing goes.
 
 **Next after Back goes on with your mix.** When you went back in an album, a
 playlist or a mix and then on again, the song you had left came back, but the

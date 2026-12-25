@@ -80,6 +80,7 @@ final class HeldPlays {
               lacks: (any Error) async -> Bool = { _ in false }, _ send: (String, Double) async throws -> Void) async {
         guard keeper?.readAgainNow() ?? true, passes.insert(account).inserted else { return }
         defer { passes.remove(account) }
+        var refused: (answer: String, times: Int)?
         for (id, play) in entries(for: account) where plays[id] != nil {
             do {
                 let known = play.isUnderway || asksAlways ? try await last(play.song) : .unnamed
@@ -96,6 +97,7 @@ final class HeldPlays {
                 do {
                     try await send(play.song, HeldPlayRule.sentMs(heardMs: play.heardMs, last: known))
                     drop(id)
+                    refused = nil
                 } catch {
                     if HeldPlayRule.fate(of: error) == .waits { note(id, underway: false) }
                     throw error
@@ -106,7 +108,12 @@ final class HeldPlays {
                 if isGone { drop(id) }
                 let isKept = plays[id] != nil
                 Logger.music.notice("HELDPLAY not sent song=\(play.song, privacy: .private(mask: .hash)) kept=\(isKept) reason=\(FailureReason.of(error), privacy: .public)")
-                if !isGone, HeldPlayRule.endsPass(error) { return }
+                guard !isGone, HeldPlayRule.endsPass(error) else { continue }
+                // A refusal may be about this one song: the next one is
+                // asked, until the server has said the same too often.
+                guard let answer = HeldPlayRule.refusal(error) else { return }
+                refused = (answer, refused?.answer == answer ? (refused?.times ?? 0) + 1 : 1)
+                if refused?.times == HeldPlayRule.equalRefusals { return }
             }
         }
     }
@@ -170,7 +177,27 @@ extension HeldPlayRule {
         }
     }
 
-    /// Whether the plays behind would meet the same failure: one about the
+    /// The answer of a server that refuses what was asked, by its code; nil
+    /// for a failure of the way, of the server itself or of the sign-in,
+    /// which every other song would meet too.
+    nonisolated static func refusal(_ failure: any Error) -> String? {
+        func ofStatus(_ status: Int) -> String? {
+            if StatusMeaning.isServerFailure(status: status) { return nil }
+            switch StatusMeaning.from(status: status) {
+            case .signIn, .throttled: return nil
+            case .notFound, .server: return "http \(status)"
+            }
+        }
+        if case .http(let status)? = failure as? JellyfinClient.JellyfinError { return ofStatus(status) }
+        switch failure as? SubsonicClient.SubsonicError {
+        case .http(let status): return ofStatus(status)
+        // 20 and 30 are the versions, 40 to 50 the sign-in, 60 the licence.
+        case .api(let code, _): return (20...60).contains(code) ? nil : "api \(code)"
+        default: return nil
+        }
+    }
+
+    /// Whether the plays behind may meet the same failure: one about the
     /// server, the way to it or the sign-in, not about this song.
     nonisolated static func endsPass(_ failure: any Error) -> Bool {
         guard fate(of: failure) != .gone else { return false }

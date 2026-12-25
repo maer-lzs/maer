@@ -39,6 +39,9 @@ nonisolated enum HeldPlayRule {
 
     /// How many plays an account holds.
     static let limit = 1000
+    /// How many equal refusals in a row end a pass: the server then refuses
+    /// them all, as a proxy does whose server stopped.
+    static let equalRefusals = 3
 
     /// The name of an account in the list: https after http, another case or
     /// a port that says nothing leave it the same.

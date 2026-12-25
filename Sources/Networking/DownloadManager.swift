@@ -1339,6 +1339,15 @@ final class DownloadManager {
             Logger.library.notice("DOWNLOAD not taken, the source may not keep this title: \(LogId.of(item.id), privacy: .public)")
             return false
         }
+        // A finished download of another music server lies under this id
+        // (`MusicServerStampBook`): a tap of the person takes its place, what
+        // loads by itself leaves it. Marks that are not read say nothing.
+        let isOfAnother = !startIncomplete && (downloadedItemIds.contains(item.id) || details[item.id] != nil)
+            && MusicServerStampBook.isElsewhere(item.id, kind: .download)
+        if isOfAnother, kind == nil || wifiOnly {
+            Logger.library.notice("DOWNLOAD not taken by itself, a download of another music server lies there: \(LogId.of(item.id), privacy: .public)")
+            return false
+        }
         if let kind, kinds[item.id] != kind {
             kinds[item.id] = kind
             writeKinds()
@@ -1359,7 +1368,7 @@ final class DownloadManager {
         // "Downloaded" alone is not enough: corrupted/undersized tracks are
         // excluded from the map, and every index must lie there by the one
         // count (`isComplete`). A re-download run replaces exactly those.
-        if downloadedItemIds.contains(itemId),
+        if !isOfAnother, downloadedItemIds.contains(itemId),
            Self.isComplete(trackCount: tracks.count, present: Set(Self.trackMap(in: dir).keys)) {
             return false
         }
@@ -1371,33 +1380,38 @@ final class DownloadManager {
             Logger.library.notice("DOWNLOAD waits, the sign-in cannot be read now: \(LogId.of(itemId), privacy: .public)")
             return false
         }
-        // Parts of the same id from another music server are another title's
-        // files: they go, or the title would mix two (`MusicServerStampBook`).
-        // A title with a mark, or while the marks are not read, is no part.
-        let isKept = downloadedItemIds.contains(itemId) || details[itemId] != nil || startIncomplete
-        if !isKept, MusicServerStampBook.isElsewhere(itemId, kind: .download),
-           FileManager.default.fileExists(atPath: dir.path) {
-            Logger.library.notice("DOWNLOAD parts of another music server go item=\(itemId, privacy: .private(mask: .hash))")
+        // Files of the same id from another music server are another title's:
+        // they go, or the title would mix two (`MusicServerStampBook`). A
+        // title with a mark of this server, or while the marks are not read,
+        // keeps its files.
+        let isKept = !isOfAnother && (downloadedItemIds.contains(itemId) || details[itemId] != nil || startIncomplete)
+        let goes = !isKept && MusicServerStampBook.isElsewhere(itemId, kind: .download)
+            && FileManager.default.fileExists(atPath: dir.path)
+        // Fail fast when the disk clearly cannot hold the remaining tracks.
+        // A mid-download abort would otherwise surface as a cryptic write
+        // error. Tracks without size metadata are skipped in the sum; 200 MB
+        // margin keeps the system from running into its own low-space state.
+        let alreadyPresent = goes ? [:] : Self.trackMap(in: dir)
+        let freed = goes ? Self.folderFiles(dir).compactMap { TrackFileSize.bytes(at: $0) }.reduce(0, +) : 0
+        let missingBytes = tracks.enumerated()
+            .filter { alreadyPresent[$0.offset] == nil }
+            .compactMap { $0.element.metadata?.size }
+            .reduce(Int64(0), +)
+        if missingBytes > 0, let free = freeDiskBytes(),
+           free + freed < missingBytes + 200 * 1024 * 1024 {
+            phase[itemId] = .failed(String(localized: "Not enough free storage for this download."))
+            return false
+        }
+        // Only once the new download may begin.
+        if goes {
+            Logger.library.notice("DOWNLOAD files of another music server go item=\(itemId, privacy: .private(mask: .hash)) finished=\(isOfAnother)")
             do { try FileManager.default.removeItem(at: dir) } catch {
                 Logger.library.error("DOWNLOADS folder not removed: \(FailureReason.of(error), privacy: .public)")
                 phase[itemId] = .failed(String(localized: "Download failed"))
                 return false
             }
         }
-        // Fail fast when the disk clearly cannot hold the remaining tracks.
-        // A mid-download abort would otherwise surface as a cryptic write
-        // error. Tracks without size metadata are skipped in the sum; 200 MB
-        // margin keeps the system from running into its own low-space state.
-        let alreadyPresent = Self.trackMap(in: dir)
-        let missingBytes = tracks.enumerated()
-            .filter { alreadyPresent[$0.offset] == nil }
-            .compactMap { $0.element.metadata?.size }
-            .reduce(Int64(0), +)
-        if missingBytes > 0, let free = freeDiskBytes(),
-           free < missingBytes + 200 * 1024 * 1024 {
-            phase[itemId] = .failed(String(localized: "Not enough free storage for this download."))
-            return false
-        }
+        if isOfAnother { dropMark(itemId) }
 
         // An older folder named by the id keeps its form; a new one carries
         // its id, and a folder that cannot carry it is no place to load into.
@@ -1700,6 +1714,19 @@ final class DownloadManager {
 
     func deleteDownload(itemId: String) {
         deleteDownloads([itemId])
+    }
+
+    /// The mark of a finished download whose files gave way to the title of
+    /// the server signed in now, and the covers kept for it. Its kind stays:
+    /// the new download has set its own.
+    private func dropMark(_ itemId: String) {
+        for url in coverURLs(of: itemId, grid: nil, large: nil) { Artwork.forget(url) }
+        if sessionCovers.removeValue(forKey: itemId) != nil { writeSessionCovers() }
+        details.removeValue(forKey: itemId)
+        downloadedItemIds.remove(itemId)
+        AudiobookPreloader.disown([itemId])
+        keeper.write(emptying: .allowed) { [weak self] in self?.details }
+        recalculateTotalSize()
     }
 
     /// Deletes several downloads with one write of the marks, one of the

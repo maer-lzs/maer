@@ -207,6 +207,7 @@ extension SourceFences {
                 "AccessGuard.swift": "a refusal by sign-in that comes back as a web page is a guard in front of the server, not the server",
                 "BookmarkQueue.swift": "a delete the server answers with an absence is done: the bookmark is gone there",
                 "FeedAdoptionPending.swift":"the feed's reason is read off the meaning (a pause is a server answer there)",
+                "HeldPlays.swift": "whether a refusal of a play may be about its song alone, so the plays behind it still go",
                 "HeldPlay.swift": "a failing host may have counted a play; after every other status it waits, and none says the song is gone",
                 "SyncRules.swift": "a progress write refused for its content (an absence, or 403 apart from the access) is neither queued nor kept in the queue",
                 "PodcastSubscriptions.swift": "a feed pull that survived the ladder is marked with the meaning, the number beside it",
@@ -341,7 +342,7 @@ extension SourceFences {
         /// write for the word; the reason stands here.
         static let emptyingStock: [String: (count: Int, reason: String)] = [
                 "SyncQueue.swift": (1, "a sent entry leaves the queue; one that stayed would be sent again"),
-                "DownloadManager.swift": (2, "the marks leave with the deleted downloads, the last one too; the mark of a download that ended after its last track goes again"),
+                "DownloadManager.swift": (3, "the marks leave with the deleted downloads, the last one too; the mark of a download that ended after its last track goes again; the finished download of another music server gives way to the one the person taps"),
                 "LocalLibrary.swift": (1, "the user deleted the item"),
                 "MaerPlaylists.swift": (3, "the user deleted the list; the merge carries the account's removal marks; another account owns the device and the lists before rest on the shelf, read back"),
                 "PodcastSubscriptions.swift": (6, "the person's own unsubscribe, the last one too, here or as a tombstone from another device, and its save held until the start has read the rows; a show handed over to Audiobookshelf leaves here, the only one too; another account owns the device and the shows before rest on the shelf, read back; the person hid a mirrored channel, the only one too"),

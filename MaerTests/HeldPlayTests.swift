@@ -212,7 +212,7 @@ struct HeldPlayTests {
     }
 
     /// A proxy whose container stopped answers 404 for every address.
-    @Test("a 404 that is not the server's own word leaves the whole list, and the pass ends", arguments: [false, true])
+    @Test("a 404 that is not the server's own word leaves the whole list, and the pass ends after three", arguments: [false, true])
     func aProxyEmptiesNothing(isUnderway: Bool) async throws {
         let plays = HeldPlays(database: nil)
         let gone = try await LoopbackServer.start { _ in .answer(.status(404)) }
@@ -227,7 +227,9 @@ struct HeldPlayTests {
         await JellyfinProvider(client: jf, plays: plays).sendHeldPlays()
         await SubsonicProvider(client: sub, plays: plays).sendHeldPlays()
         for account in accounts { #expect(plays.waiting(for: account).count == 5, "\(account)") }
-        #expect(gone.requests.count <= 4, "the pass goes on: \(gone.requests.map(\.path))")
+        for song in ["s4", "s5"] {
+            #expect(!gone.requests.contains { $0.path.contains(song) || $0.query("id") == song }, "the pass goes on: \(gone.requests.map(\.path))")
+        }
     }
 
     /// The songs a pass asked for, where the server answers as `answer` says.
