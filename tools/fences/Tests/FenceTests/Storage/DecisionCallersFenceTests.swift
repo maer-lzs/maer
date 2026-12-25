@@ -78,17 +78,30 @@ extension SourceFences {
             ]),
 
             // Downloads and imports. A button starts by hand; beside the
-            // buttons only the preload, the repair by the player and the
-            // episodes start a download.
+            // buttons only the preload, the repair by the player
+            // (`fetchMissing`) and the episodes start a download, and with
+            // the directories of the catalogs they are all that loads by
+            // itself: each asks the one question whether it may.
             OneDecision(".downloadByHand(", in: "Sources/Networking/DownloadManager.swift", askedIn: [
                 "Sources/Views/BookDetailScreen.swift": ["_ = .downloadByHand(item: detail, provider: provider, kind: .audiobooks)"],
                 "Sources/Views/Music/MusicAlbumView.swift": ["_ = .downloadByHand(item: detail, provider: provider, kind: .music)"],
             ]),
             OneDecision(".download(item:", in: "Sources/Networking/DownloadManager.swift", askedIn: [
                 "Sources/Providers/AudiobookPreloader.swift": [".download(item: detail, provider: router.provider(id), kind: .audiobooks, wifiOnly: true)"],
-                "Sources/ViewModels/PlayerViewModel.swift": [".download(item: item, provider: provider, kind: nil)",
-                                                             ".download(item: item, provider: provider, kind: nil)"],
                 "Sources/Views/Podcasts/PodcastHelpers.swift": [".download(item: detail, provider: provider, kind: .podcasts)"],
+            ]),
+            OneDecision(".fetchMissing(item:", in: "Sources/Networking/DownloadManager.swift", askedIn: [
+                "Sources/ViewModels/PlayerViewModel.swift": [".fetchMissing(item: item, provider: provider)",
+                                                             ".fetchMissing(item: item, provider: provider)"],
+            ]),
+            OneDecision("NetworkStatus.mayLoadByItself(", in: "Sources/Networking/NetworkStatus.swift", askedIn: [
+                "Sources/Networking/DownloadManager.swift": ["NetworkStatus.mayLoadByItself()"],
+                "Sources/Providers/AudiobookPreloader.swift": ["NetworkStatus.mayLoadByItself()"],
+                "Sources/ViewModels/CatalogStockService.swift": ["NetworkStatus.mayLoadByItself()"],
+                "Sources/Views/Podcasts/PodcastHelpers.swift": ["NetworkStatus.mayLoadByItself()"],
+            ]),
+            OneDecision("NetworkStatus.path(", in: "Sources/Networking/NetworkStatus.swift", askedIn: [
+                "Sources/Views/CellularDownload.swift": ["NetworkStatus.path()"],
             ]),
             OneDecision("library.importFiles(", in: "Sources/Providers/LocalLibrary.swift",
                         askedIn: ["Sources/Providers/LocalProvider.swift": ["library.importFiles(urls)"]]),

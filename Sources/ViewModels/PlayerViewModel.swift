@@ -1008,7 +1008,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
            localTrackFiles.count < sortedTracks.count,
            isOnline() {
             let provider = self.provider
-            Task { await DownloadManager.shared.download(item: item, provider: provider, kind: nil) }
+            Task { await DownloadManager.shared.fetchMissing(item: item, provider: provider) }
         }
 
         // Core rule at start: the server state wins, never start at 0 when the
@@ -3517,7 +3517,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         localTrackFiles[index] = nil
         if fetchAgain, let item, DownloadManager.shared.isDownloaded(itemId: item.id) {
             let provider = self.provider
-            Task { await DownloadManager.shared.download(item: item, provider: provider, kind: nil) }
+            Task { await DownloadManager.shared.fetchMissing(item: item, provider: provider) }
         }
     }
 

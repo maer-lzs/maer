@@ -371,7 +371,7 @@ struct DownloadEndsTests {
         #expect(FileDownloader.asksMirror(after: URLError(.timedOut)))
     }
 
-    @Test("a download over Wi-Fi only never asks over cellular; one by hand may", arguments: [true, false])
+    @Test("a download over Wi-Fi only never asks over cellular or the hotspot of a phone; one by hand may", arguments: [true, false])
     func wifiOnlyStaysOffCellular(wifiOnly: Bool) async throws {
         let home = try await Home()
         defer { home.end() }
@@ -385,8 +385,25 @@ struct DownloadEndsTests {
         }
         await eventually("the transfer runs") { home.manager._testAllowsCellular(id) != nil }
         #expect(home.manager._testAllowsCellular(id) == !wifiOnly)
+        #expect(home.manager._testAllowsHotspot(id) == !wifiOnly, "the load ahead goes on over a phone's hotspot")
         home.manager.cancelDownload(itemId: id)
         _ = await run.value
+    }
+
+    @Test("the missing tracks of a download load by themselves only where that may be, and over Wi-Fi only", arguments: [true, false])
+    func missingTracksWaitForWiFi(may: Bool) async throws {
+        let home = try await Home()
+        defer { home.end() }
+        home.manager.onWiFi = { may }
+        let server = try await LoopbackServer.start { _ in .answer(.status(404)) }
+        defer { server.stop() }
+        let id = "li_missing-\(UUID().uuidString)"
+        let source = Source()
+        var overCellular: Bool?
+        source.onAddress = { overCellular = home.manager._testMayUseCellular(id) }
+        let began = await home.manager.fetchMissing(item: Self.book(id, [server.url("/0.mp3")]), provider: source)
+        #expect(began == may, "missing tracks load where nothing may load by itself")
+        #expect(overCellular == (may ? false : nil), "the missing tracks may go over cellular")
     }
 
     @Test("no byte on a download over Wi-Fi only holds it for the next run while the Wi-Fi is gone; with Wi-Fi, and on one by hand, it is a failure",

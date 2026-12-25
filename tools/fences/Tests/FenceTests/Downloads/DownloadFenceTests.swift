@@ -142,7 +142,7 @@ extension SourceFences {
             let offender = TreeFile(path: "Sources/Views/X.swift", text: "await downloads.download(item: detail, provider: p, kind: nil)")
             let gone = try files.at("Sources/Providers/AudiobookPreloader.swift").replacing(".download(item:", with: ".take(item:")
             Fence.wholeSet(files, offenders: [offender, gone]) { files in
-                let callers = Set(files.filter { $0.code.contains(".download(item:") || $0.code.contains(".downloadByHand(item:") }.map(\.path))
+                let callers = Set(files.filter { $0.code.contains(".download(item:") || $0.code.contains(".downloadByHand(item:") || $0.code.contains(".fetchMissing(item:") }.map(\.path))
                 return callers.symmetricDifference(Self.holdsTheDetail).sorted()
             }
         }

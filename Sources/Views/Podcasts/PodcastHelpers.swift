@@ -431,7 +431,7 @@ enum PodcastAutoDownload {
     /// witness can answer them without the session.
     static func run(shows: [PodcastShow], router: ItemRouter = .live,
                     disk: any AutoDownloadDisk = DownloadManager.shared,
-                    wifi: () async -> Bool = { await NetworkStatus.isOnWiFi() },
+                    wifi: () async -> Bool = { await NetworkStatus.mayLoadByItself() },
                     place: Place = .app,
                     playState: ((LibraryItem) -> EpisodePlayState)? = nil) async {
         // One run at a time: the page and the background refresh both start

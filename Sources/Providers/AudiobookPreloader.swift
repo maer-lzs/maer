@@ -47,7 +47,7 @@ enum AudiobookPreloader {
     static func run(started: String? = nil, finished: String? = nil,
                     library: LibraryViewModel = AppSession.shared.libraryViewModel,
                     router: ItemRouter = .live, downloads: DownloadManager = .shared,
-                    onWiFi: @escaping () async -> Bool = { await NetworkStatus.isOnWiFi() }) async {
+                    onWiFi: @escaping () async -> Bool = { await NetworkStatus.mayLoadByItself() }) async {
         // Before the wait for the run before: the title heard is of now.
         let accounts = DownloadManager.Accounts()
         await chained {

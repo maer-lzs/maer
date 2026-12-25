@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import SwiftUI
 @testable import Maer
 
 /// The setting „Warn When Not on Wi-Fi“ holds on every way that starts a
@@ -17,6 +18,22 @@ struct CellularDownloadTests {
         #expect(!CellularDownload.asksFirst(warnOn: true, onWiFi: true))
         #expect(!CellularDownload.asksFirst(warnOn: false, onWiFi: false))
         #expect(!CellularDownload.asksFirst(warnOn: false, onWiFi: true))
+    }
+
+    @Test("the hotspot of a phone is a network of its own, no Wi-Fi; without a Wi-Fi an expensive network is no hotspot")
+    func aHotspotIsNoWiFi() {
+        #expect(NetworkStatus.path(usesWiFi: true, isExpensive: true) == .hotspot)
+        #expect(NetworkStatus.path(usesWiFi: true, isExpensive: false) == .wiFi)
+        #expect(NetworkStatus.path(usesWiFi: false, isExpensive: true) == .other)
+        #expect(NetworkStatus.path(usesWiFi: false, isExpensive: false) == .other)
+    }
+
+    @Test("the question on a hotspot says that it counts as cellular data; without Wi-Fi it says what it said")
+    func theQuestionNamesTheHotspot() {
+        #expect(CellularDownload.title(overHotspot: true) == "A hotspot counts as cellular data.")
+        #expect(CellularDownload.message(overHotspot: true) == nil, "the question says there is no Wi-Fi on one")
+        #expect(CellularDownload.title(overHotspot: false) == "No Wi-Fi Detected")
+        #expect(CellularDownload.message(overHotspot: false) == "You're not on Wi-Fi. This download may use cellular data.")
     }
 }
 

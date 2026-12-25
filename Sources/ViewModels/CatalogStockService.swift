@@ -71,7 +71,7 @@ final class CatalogStockService: ObservableObject {
     private(set) var decodes = 0
 
     init(fetch: any CatalogStockFetching = LiveCatalogStockFetch(), store: CatalogStockStore = .shared,
-         onWiFi: @escaping @MainActor () async -> Bool = { await NetworkStatus.isOnWiFi() },
+         onWiFi: @escaping @MainActor () async -> Bool = { await NetworkStatus.mayLoadByItself() },
          retryDefaults: UserDefaults = AppStorageKeys.store, now: @escaping () -> Date = Date.init,
          decode: (@Sendable (String) -> CatalogStockStore.Reading)? = nil,
          fileStands: ((String) -> Bool)? = nil) {

@@ -179,8 +179,8 @@ final class DownloadManager {
     /// download, since its session starts when it is made.
     private let ownDownloader: FileDownloader?
 
-    /// Whether the device is on Wi-Fi now; a witness hands in its answer.
-    var onWiFi: () async -> Bool = { await NetworkStatus.isOnWiFi() }
+    /// Whether something may load by itself now; a witness hands in its answer.
+    var onWiFi: () async -> Bool = { await NetworkStatus.mayLoadByItself() }
 
     init(documents: URL, database: MaerDatabase, downloader: FileDownloader? = nil) {
         self.ownDownloader = downloader
@@ -759,6 +759,14 @@ final class DownloadManager {
     func _testAllowsCellular(_ itemId: String) -> Bool? {
         controls[itemId]?.currentTask?.originalRequest?.allowsCellularAccess
     }
+    /// For witnesses: whether the running download may go over cellular,
+    /// also before its transfer; nil without one.
+    func _testMayUseCellular(_ itemId: String) -> Bool? { controls[itemId].map { !$0.wifiOnly } }
+    /// For witnesses: whether the running transfer may go over the hotspot
+    /// of a phone; nil without one.
+    func _testAllowsHotspot(_ itemId: String) -> Bool? {
+        controls[itemId]?.currentTask?.originalRequest?.allowsExpensiveNetworkAccess
+    }
     /// For witnesses: a download held as running, without a transfer or
     /// with one handed in that never started.
     func _testHoldAsDownloading(_ detail: LibraryItemDetail, provider: (any AudioProvider)?,
@@ -1257,6 +1265,13 @@ final class DownloadManager {
     @discardableResult
     func download(item: LibraryItemDetail, provider: any AudioProvider, kind: DownloadKind?) async -> Bool {
         await download(item: item, provider: provider, kind: kind, wifiOnly: false)
+    }
+
+    /// Fetches the tracks a downloaded title lacks, for the player that found
+    /// them missing.
+    @discardableResult
+    func fetchMissing(item: LibraryItemDetail, provider: any AudioProvider) async -> Bool {
+        await download(item: item, provider: provider, kind: nil)
     }
 
     /// `kind` is the kind the surface that starts the download shows the

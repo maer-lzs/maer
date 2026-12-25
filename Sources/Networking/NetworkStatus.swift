@@ -6,8 +6,8 @@
 import Foundation
 import Network
 
-/// One-shot snapshot check whether Wi-Fi is currently available. Not a
-/// continuous monitor, just a brief snapshot before a download.
+/// One-shot snapshot of the network a download would run over. Not a
+/// continuous monitor, just a brief look before a download.
 enum NetworkStatus {
     /// Guards against resolving the continuation twice if the path handler
     /// fires more than once before the monitor is cancelled. An actor rather
@@ -22,14 +22,27 @@ enum NetworkStatus {
         }
     }
 
-    static func isOnWiFi() async -> Bool {
+    /// What a download would run over now.
+    enum Path: Sendable, Equatable {
+        case wiFi, hotspot, other
+    }
+
+    nonisolated static func path(usesWiFi: Bool, isExpensive: Bool) -> Path {
+        usesWiFi ? .wiFi : .other
+    }
+
+    /// Whether something may load over this network now without being asked
+    /// for: the one question of every automatic download.
+    static func mayLoadByItself() async -> Bool { await path() == .wiFi }
+
+    static func path() async -> Path {
         let resumeGuard = ResumeGuard()
         return await withCheckedContinuation { continuation in
             let monitor = NWPathMonitor()
             monitor.pathUpdateHandler = { path in
                 Task {
                     if await resumeGuard.tryResume() {
-                        continuation.resume(returning: path.usesInterfaceType(.wifi))
+                        continuation.resume(returning: Self.path(usesWiFi: path.usesInterfaceType(.wifi), isExpensive: path.isExpensive))
                         monitor.cancel()
                     }
                 }
