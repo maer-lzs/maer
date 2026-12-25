@@ -510,7 +510,7 @@ extension PlayerViewModel {
     }
 
     /// User confirmed in the dialog: really write the lower state.
-    func confirmLowerProgress() async {
+    func confirmLowerProgress(of answered: ServerConflict? = nil) async {
         suppressConflictForNextSync = true
         pendingServerConflict = nil
         await syncProgress(.confirmLower)
@@ -518,9 +518,10 @@ extension PlayerViewModel {
 
     /// User cancelled: jump back to the last saved server state so the conflict
     /// is resolved and does not pop up again.
-    func cancelAndRestoreServerPosition() {
+    @discardableResult
+    func cancelAndRestoreServerPosition(of answered: ServerConflict? = nil) -> Task<Void, Never> {
         pendingServerConflict = nil
-        Task { await seek(to: lastSyncedTime, userInitiated: false) }
+        return Task { await seek(to: lastSyncedTime, userInitiated: false) }
     }
 
     func dismissLowerProgressConflict() {
@@ -998,6 +999,9 @@ extension PlayerViewModel {
     /// further ahead is still the later word. A way back holds it by itself
     /// (`adoptionOnTheWay`).
     var givesWayToAMissedPlace: Bool { missedPlace?.holdsBack(currentTime) == true || holdsAnothersPlace }
+
+    /// The question on the screen.
+    var shownConflict: ServerConflict? { pendingServerConflict }
 
     /// Whether another device's further place is held while the title stands
     /// behind it (`RunningPlay`).

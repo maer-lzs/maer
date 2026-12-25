@@ -486,6 +486,120 @@ struct FurtherStandTests {
         ListeningStore.forgetUserDeleted(id)
     }
 
+    // MARK: The question
+
+    /// A further place arrived while the title plays, and a second went by.
+    private func isAsked(_ rig: Rig, place: Double = 2_400, minutesAgo: Double = 5) throws -> PlayerViewModel.ServerConflict {
+        rig.arrives(place, minutesAgo: minutesAgo)
+        rig.hears(to: rig.model.currentTime + 1)
+        let asked = try #require(rig.model.shownConflict, "a further place is held and nobody is asked")
+        #expect(asked.serverTime == place && asked.localTime == rig.model.currentTime && asked.itemId == rig.id)
+        return asked
+    }
+
+    @Test("held, the question stands and the sound goes on; continue goes there, and the place counts", .heldTrack)
+    func askedAndGoesThere() async throws {
+        try await with { rig in
+            _ = try isAsked(rig)
+            #expect(rig.model.isPlaying && rig.model.currentTime == 1_561, "what plays jumped or stopped")
+            await rig.model.cancelAndRestoreServerPosition().value
+            #expect(rig.model.currentTime == 2_400 && !rig.model.holdsAnothersPlace)
+            rig.hears(to: 2_405)
+            rig.sync.reconcile()
+            #expect(rig.kept == 2_405 && rig.potPlace == 2_405)
+            #expect(rig.model.shownConflict == nil, "the answer is asked again")
+        }
+    }
+
+    @Test("held, set back: the place here counts at once and goes out, nothing jumps", .heldTrack)
+    func askedAndSetsBack() async throws {
+        try await with { rig in
+            _ = try isAsked(rig)
+            await rig.model.confirmLowerProgress()
+            #expect(rig.model.currentTime == 1_561 && rig.model.isPlaying && !rig.model.holdsAnothersPlace)
+            #expect(rig.kept == 1_561, "the place here does not count: \(String(describing: rig.kept))")
+            rig.sync.reconcile()
+            #expect(rig.kept == 1_561 && rig.potPlace == 1_561, "the pot has \(String(describing: rig.potPlace))")
+            rig.hears(to: 1_570)
+            #expect(rig.model.shownConflict == nil, "the answer is asked again")
+        }
+    }
+
+    @Test("held, closed without an answer: the place stays held, the same one is not asked again, a newer one is", .heldTrack)
+    func askedAndClosed() async throws {
+        try await with { rig in
+            _ = try isAsked(rig)
+            rig.model.dismissLowerProgressConflict()
+            rig.hears(to: 1_600)
+            rig.sync.reconcile()
+            rig.hears(to: 1_605)
+            #expect(rig.model.shownConflict == nil, "the same place is asked about twice")
+            #expect(rig.model.holdsAnothersPlace && rig.kept == 2_400 && rig.potPlace == 2_400, "closing lost the further place")
+            _ = try isAsked(rig, place: 2_700, minutesAgo: 1)
+        }
+    }
+
+    @Test("the dialog closes the question before its button answers: the answer is still about the held place", .heldTrack, arguments: [true, false])
+    func answeredAfterItClosed(goesThere: Bool) async throws {
+        try await with { rig in
+            let asked = try isAsked(rig)
+            rig.model.dismissLowerProgressConflict()
+            if goesThere { await rig.model.cancelAndRestoreServerPosition(of: asked).value } else { await rig.model.confirmLowerProgress(of: asked) }
+            #expect(rig.model.currentTime == (goesThere ? 2_400 : 1_561) && !rig.model.holdsAnothersPlace)
+        }
+    }
+
+    /// What ends a question by itself.
+    enum End: CaseIterable, Sendable { case passes, tenMinutes, jump, mark, otherPlace }
+
+    @Test("held, the question goes by itself once it is no longer true", .heldTrack, arguments: End.allCases)
+    func theQuestionGoesByItself(_ end: End) async throws {
+        try await with { rig in
+            _ = try isAsked(rig, place: end == .passes ? 1_700 : 2_400)
+            switch end {
+            case .passes: for place in stride(from: 1_570.0, through: 1_710, by: 5) { rig.hears(to: place) }
+            case .tenMinutes: for place in stride(from: 1_570.0, through: 2_180, by: 5) { rig.hears(to: place) }
+            case .jump: await rig.model.seek(to: 600)
+            case .mark: PodcastProgressStore.shared.setPlayed(row(rig.id), false)
+            case .otherPlace: rig.arrives(1_000, minutesAgo: 1)
+            }
+            #expect(rig.model.shownConflict == nil, "the question stands after its reason went")
+            if end == .tenMinutes { #expect(rig.kept == 2_180, "the place here does not count: \(String(describing: rig.kept))") }
+        }
+    }
+
+    @Test("a place a few seconds away, one behind, and the own echo: nobody is asked", .heldTrack, arguments: [1_575.0, 1_555, 1_561, 1_000])
+    func nobodyIsAsked(place: Double) async throws {
+        try await with { rig in
+            rig.arrives(place, minutesAgo: place == 1_561 ? 0 : 5)
+            rig.hears(to: 1_561)
+            #expect(rig.model.shownConflict == nil)
+        }
+    }
+
+    @Test("one person and one device: a long play with its own pot never asks", .heldTrack)
+    func oneDeviceIsNeverAsked() async throws {
+        try await with { rig in
+            for place in stride(from: 1_565.0, through: 2_300, by: 5) {
+                rig.hears(to: place)
+                rig.sync.reconcile()
+                #expect(rig.model.shownConflict == nil)
+            }
+        }
+    }
+
+    @Test("held while a question of the server's stands on the plan: a held place holds no write of the queue back", .heldTrack)
+    func theQuestionHoldsNoOtherWrite() async throws {
+        try await with { rig in
+            _ = try isAsked(rig)
+            await rig.model.syncProgress(.tick)
+            #expect(rig.model.shownConflict != nil && rig.kept == 2_400)
+            rig.hears(to: 2_401)
+            await rig.model.syncProgress(.tick)
+            #expect(rig.kept == 2_401 && rig.model.shownConflict == nil, "the question holds the place here back")
+        }
+    }
+
     @Test("gpodder: a further place wins over the seconds heard here, the own echo of a push does not", .heldTrack)
     func gpodder() async throws {
         try await with { rig in

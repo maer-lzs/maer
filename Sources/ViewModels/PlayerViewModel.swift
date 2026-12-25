@@ -21,6 +21,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let itemId: String
         let serverTime: Double
         let localTime: Double
+        /// The moment (ms) of another device's further place that is held
+        /// (`RunningPlay`); nil for a place of this title's server.
+        var heldMs: Double?
         var id: Double { localTime }
     }
 
