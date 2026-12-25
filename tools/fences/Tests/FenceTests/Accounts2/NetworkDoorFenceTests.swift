@@ -104,12 +104,12 @@ extension SourceFences {
             }
         }
 
-        /// Every `HTTP.upload(` call of a text up to its closing bracket, so
-        /// a call over several lines is read whole.
-        static func uploads(in code: String) -> [String] {
+        /// Every call of a text that begins with `opening`, up to its closing
+        /// bracket, so a call over several lines is read whole.
+        static func calls(of opening: String, in code: String) -> [String] {
             var calls: [String] = []
             var rest = code[...]
-            while let start = rest.range(of: "HTTP.upload(") {
+            while let start = rest.range(of: opening) {
                 var depth = 1
                 var index = start.upperBound
                 while index < code.endIndex, depth > 0 {
@@ -132,8 +132,76 @@ extension SourceFences {
             ]) { files in
                 var found = try files.at(door.path).code.contains(lane) ? [] : ["the door uploads on another lane by itself"]
                 for file in files {
-                    found += Self.uploads(in: file.code).filter { $0.contains("lane:") && !$0.contains("lane: .upload") }
+                    found += Self.calls(of: "HTTP.upload(", in: file.code).filter { $0.contains("lane:") && !$0.contains("lane: .upload") }
                         .map { "\(file.path): \($0)" }
+                }
+                return found
+            }
+        }
+
+        /// How the requests with an access in their address go out.
+        enum Sending {
+            /// From this file, each with a guard that lets the access follow
+            /// a redirect only on its own host.
+            case onItsOwnHost(String)
+            /// From this file, in a session that follows no redirect.
+            case nowhereElse(String)
+            /// No access of a person: free to follow.
+            case noAccess
+        }
+
+        /// The files that write an access into an address, how often, why,
+        /// and how it goes out. The player and the background downloads
+        /// follow a redirect themselves; an address built for them is the
+        /// same one and stands under its writer.
+        static let addressAccesses: [String: (count: Int, reason: String, sending: Sending)] = [
+            "Sources/Models/SubsonicSignIn.swift": (3, "the protocol wants token and salt, or the key, in every address",
+                                                    .onItsOwnHost("Sources/Networking/SubsonicClient.swift")),
+            "Sources/Networking/JellyfinClient.swift": (2, "the token of a stream, which takes no header, and the secret of a look at Quick Connect",
+                                                        .onItsOwnHost("Sources/Networking/JellyfinClient.swift")),
+            "Sources/Networking/PinchflatClient.swift": (1, "the server takes its route token only there",
+                                                         .onItsOwnHost("Sources/Networking/PinchflatClient.swift")),
+            "Sources/Models/ABSSingleSignOn.swift": (2, "the server exchanges the code and its check value from the address",
+                                                     .nowhereElse("Sources/ViewModels/AuthViewModel.swift")),
+            "Sources/Networking/FreeCatalogClients.swift": (2, "the app's own public id at Jamendo", .noAccess),
+            "Sources/Models/MusopenCatalog.swift": (1, "the mark of the next page of a list", .noAccess),
+        ]
+
+        /// An item of a query, or a value set into the text of an address,
+        /// whose name or value says it is an access.
+        static let accessItem = Pattern(#"URLQueryItem\(name: [^\n]*?(?:[Tt]oken|[Ss]ecret|[Pp]assw|[Vv]erifier|[Cc]redential|[Ss]alt|[Aa]pi_?[Kk]ey|client_?[Ii]d|AuthQuery|value: code\b)|[?&][A-Za-z_]+=\\\("#)
+
+        @Test("whoever writes an access into an address stands here with its reason, and each such request leaves its own host on no redirect")
+        func anAccessInAnAddressStaysWithItsHost() throws {
+            let sources = try Tree.shared.sources()
+            let pinchflat = try Tree.shared.file("Sources/Networking/PinchflatClient.swift")
+            let subsonic = try Tree.shared.file("Sources/Models/SubsonicSignIn.swift")
+            let auth = try Tree.shared.file("Sources/ViewModels/AuthViewModel.swift")
+            try Fence.wholeSet(sources, offenders: [
+                planted("comps?.setQuery([URLQueryItem(name: \"api_key\", value: key)])"),
+                planted("let url = URL(string: \"https://example.org/list?access=\\(value)\")"),
+                subsonic.replacing("URLQueryItem(name: \"apiKey\", value: secret)", with: "nothing"),
+                pinchflat.appending("let answer = try await HTTP.data(for: request, lane: .api)"),
+                auth.replacing("let flow = HTTP.SignInFlow()", with: "let flow = HTTP.SignInFlow(followsRedirects: true)"),
+            ]) { files in
+                var counts: [String: Int] = [:]
+                for file in files {
+                    let count = Self.accessItem.matches(in: file.code).count
+                    if count > 0 { counts[file.path] = count }
+                }
+                var found = StockDrift.findings(counts: counts, stock: Self.addressAccesses.mapValues(\.count))
+                for access in Self.addressAccesses.values {
+                    switch access.sending {
+                    case .noAccess: break
+                    case .nowhereElse(let path):
+                        if try !files.at(path).code.contains("HTTP.SignInFlow()") { found.append("\(path) follows redirects") }
+                    case .onItsOwnHost(let path):
+                        let code = try files.at(path).code
+                        let asks = ["HTTP.data(", "RequestRetryPolicy.fetch("].flatMap { Self.calls(of: $0, in: code) }
+                        let guards = Self.calls(of: "RedirectGuard { SignInReach.mayCarry(own: ", in: code).count
+                        found += asks.filter { !$0.contains("redirects: redirects") }.map { "\(path) without a guard: \($0)" }
+                        if asks.isEmpty || guards != asks.count { found.append("\(path): \(asks.count) requests, \(guards) guards") }
+                    }
                 }
                 return found
             }
