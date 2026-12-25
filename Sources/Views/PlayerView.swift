@@ -674,13 +674,13 @@ struct PlayerView: View {
                             } else {
                                 Logger.player.notice("GO TO ARTIST no artist of that name among \(artists.count)")
                                 coordinator.sayOpenFailure(String(localized: "Artist not found on this server."),
-                                                           cause: .unknown, title: artistName)
+                                                           cause: .unknown, title: artistName, itemId: id)
                             }
                         } catch {
                             Logger.player.notice("GO TO ARTIST artists failed reason=\(FailureReason.of(error), privacy: .public)")
                             coordinator.sayOpenFailure(String(localized: "Artists could not be loaded."),
                                                        cause: NoticeCause.of(error, online: await Reachability.isConnected()),
-                                                       title: artistName)
+                                                       title: artistName, itemId: id)
                         }
                     }
                 } label: { Label("Go to Artist", systemImage: "music.mic") }

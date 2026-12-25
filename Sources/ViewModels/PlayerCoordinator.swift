@@ -58,7 +58,7 @@ final class PlayerCoordinator: ObservableObject {
             // notice of the load (position adopted, title not playable)
             // stands there already.
             hintCancellable = viewModel?.$sourceHint.compactMap { $0 }.sink { [weak self] notice in
-                self?.notices.show(notice, title: self?.viewModel?.item?.media.metadata?.title)
+                self?.notices.show(notice, title: self?.viewModel?.item?.media.metadata?.title, itemId: self?.viewModel?.item?.id)
             }
             startsCancellable = viewModel?.playbackStarts.sink { [weak self] in self?.notices.played() }
             // An order of Up Next goes at its title's first progress, and
@@ -71,7 +71,7 @@ final class PlayerCoordinator: ObservableObject {
             // A wait on the stream goes to the channel as a state; the
             // channel times the hint and lets it go when the wait ends.
             waitCancellable = viewModel?.$waitsOnTheStream.removeDuplicates().sink { [weak self] waits in
-                self?.notices.streamWaits(waits, title: self?.viewModel?.item?.media.metadata?.title)
+                self?.notices.streamWaits(waits, title: self?.viewModel?.item?.media.metadata?.title, itemId: self?.viewModel?.item?.id)
             }
             if viewModel == nil { isPlaying = false; nowPlayingLine = nil }
             listenForSoundWithoutBar()
@@ -560,13 +560,13 @@ final class PlayerCoordinator: ObservableObject {
                             cause: NoticeCause) {
         Logger.player.notice("OPEN failed origin=\(String(describing: origin), privacy: .public) reason=\(reason, privacy: .public) item=\(item.id, privacy: .private(mask: .hash))")
         guard origin.saysFailure else { return }
-        sayOpenFailure(sentence, cause: cause, title: item.title)
+        sayOpenFailure(sentence, cause: cause, title: item.title, itemId: item.id)
     }
 
     /// A tap that opens nothing says why, in the channel; the full player's
     /// screen shows the same sentence for the pill's time.
-    func sayOpenFailure(_ sentence: String, cause: NoticeCause, title: String?) {
-        notices.show(.openFailed(sentence, cause), title: title)
+    func sayOpenFailure(_ sentence: String, cause: NoticeCause, title: String?, itemId: String? = nil) {
+        notices.show(.openFailed(sentence, cause), title: title, itemId: itemId)
         loadError = sentence
         Task { [weak self] in
             try? await Task.sleep(nanoseconds: 4_000_000_000)
@@ -1225,19 +1225,19 @@ final class PlayerCoordinator: ObservableObject {
                 chapters = read
             } catch {
                 Logger.player.notice("CHAPTER not added, the detail failed: \(FailureReason.of(error), privacy: .public)")
-                sayOpenFailure(ErrorSentence.of(error), cause: .unknown, title: title)
+                sayOpenFailure(ErrorSentence.of(error), cause: .unknown, title: title, itemId: bookId)
                 return
             }
         }
         guard let chapters, chapters.count >= 2 else {
-            sayOpenFailure(String(localized: "This book has no chapters to go through one by one."), cause: .unknown, title: title)
+            sayOpenFailure(String(localized: "This book has no chapters to go through one by one."), cause: .unknown, title: title, itemId: bookId)
             return
         }
         guard let next = AddChapterRule.next(bookId: bookId, chapters: chapters,
                                              position: bookChapters.position(of: bookId, known: known),
                                              queue: orders.ids) else {
             Logger.player.notice("CHAPTER not added, none left to add")
-            sayOpenFailure(String(localized: "No chapter follows from here."), cause: .unknown, title: title)
+            sayOpenFailure(String(localized: "No chapter follows from here."), cause: .unknown, title: title, itemId: bookId)
             return
         }
         orders.playLast(ItemNamespace.chapterEntryId(bookId: bookId, startMs: ChapterEntryRules.ms(next.start)))

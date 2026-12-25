@@ -62,6 +62,8 @@ final class HeldHistory {
     private lazy var episodes = Part(log: heard(log()), rows: \.episodes, owed: \.episodesOwedUntil)
     private let history: () -> ListenHistory
     private let log: () -> PodcastListenLog
+    /// The log of the notices, which holds its own lines about their titles.
+    private let notices: () -> PlaybackNotices?
     private let ablage: Ablage
     /// Rows left the pages or came back; the pages read again.
     private let moved: () -> Void
@@ -72,6 +74,7 @@ final class HeldHistory {
 
     init(history: @autoclosure @escaping () -> ListenHistory, log: @autoclosure @escaping () -> PodcastListenLog,
          notices: @autoclosure @escaping () -> PlaybackNotices? = nil, ablage: Ablage = .documents, moved: @escaping () -> Void = {}) {
+        self.notices = notices
         self.history = history
         self.log = log
         self.ablage = ablage
@@ -113,6 +116,7 @@ final class HeldHistory {
     /// The rows of `account` leave the pages and wait here for it. `playing`
     /// is the title that plays on.
     func layDown(for account: AccountStamp, playing: String? = nil) {
+        notices()?.layDown(for: account)
         layDown(account, playing: playing, until: Date().timeIntervalSince1970 * 1000, all: true)
     }
 
@@ -182,6 +186,7 @@ final class HeldHistory {
     /// (`HeldStands.settle`), and when the stock of the sync changed hands.
     func settle() {
         guard !isSettling else { return }
+        notices()?.settle()
         isSettling = true
         defer { isSettling = false }
         let late = waiting
@@ -199,7 +204,7 @@ final class HeldHistory {
         episodes.log.leave(owedEpisodes.merging(playedEpisodes) { $1 })
         var returned = false
         for entry in list {
-            let isBack = isBack(entry.account)
+            let isBack = Self.isBack(entry.account)
             returned = settle(books, of: entry, isBack: isBack) || returned
             returned = settle(episodes, of: entry, isBack: isBack) || returned
         }
@@ -208,8 +213,12 @@ final class HeldHistory {
         Task { await forgetReturned() }
     }
 
-    private func isBack(_ account: AccountStamp) -> Bool {
-        account.verdict() == .same || LeftAccounts(defaults: AppStorageKeys.store).usesPlaces(of: account)
+    /// Whether `account` is the one signed in now, also under an address it
+    /// moved to since.
+    static func isBack(_ account: AccountStamp) -> Bool {
+        let store = AppStorageKeys.store
+        let now = AddressMoves(defaults: store).next(account) ?? account
+        return now.verdict() == .same || LeftAccounts(defaults: store).usesPlaces(of: now)
     }
 
     /// Entries of the same user under an address they left go on under the
@@ -273,7 +282,7 @@ final class HeldHistory {
         await books.log.awaitPendingWrites()
         await episodes.log.awaitPendingWrites()
         guard var list = document() else { return }
-        for index in list.indices where isBack(list[index].account) {
+        for index in list.indices where Self.isBack(list[index].account) {
             forgetLanded(books, in: &list[index])
             forgetLanded(episodes, in: &list[index])
         }

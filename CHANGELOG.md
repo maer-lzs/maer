@@ -74,8 +74,9 @@ still belong to the account: started on one device, they pause the other.
 the same Audiobookshelf server, the second one saw which books and episodes
 the first one had finished there. Now they leave the pages when somebody else
 signs in, and they are back, each with its own date, when their owner signs
-in again. Music, free audiobooks, your own files and podcasts you follow by
-their feed stay for everybody on this device.
+in again. The page Notices names those titles no longer either. Music, free
+audiobooks, your own files and podcasts you follow by their feed stay for
+everybody on this device.
 
 **A mark you set holds.** If the clock of your device was behind that of
 another one, marking an episode or a book as played or unplayed could be undone

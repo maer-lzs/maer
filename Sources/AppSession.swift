@@ -62,7 +62,7 @@ final class AppSession: ObservableObject {
     let authViewModel: AuthViewModel
 
     /// What people who left their Audiobookshelf heard there.
-    let heldHistory = HeldHistory(history: .shared, log: .shared) { ListeningRevision.shared.bump("held history") }
+    let heldHistory = HeldHistory(history: .shared, log: .shared, notices: AppSession.shared.playerCoordinator.notices) { ListeningRevision.shared.bump("held history") }
 
     /// The server provider (Audiobookshelf). Basis for login, library choice,
     /// settings. `apiClient` remains for the ABS-specific sign-in.

@@ -17,7 +17,15 @@ final class PlaybackNotices: ObservableObject {
     /// The held notice, which outlasts its pill until the next start or
     /// change of title; where it stands says `NoticePlacement`.
     @Published private(set) var held: PlaybackNotice?
+    /// The lines of who is signed in now, newest last.
     @Published private(set) var log: [NoticeLogEntry]
+    /// Lines about titles of Audiobookshelf that wait for another person
+    /// (`HeldHistory`), in the same document.
+    private var aside: [NoticeLogEntry]
+    private var everyLine: [NoticeLogEntry] { aside + log }
+    /// Who left while the document stood unread, and when (s): its lines up
+    /// to then are theirs.
+    private var owed: [(account: AccountStamp, until: Double)] = []
 
     private var state = NoticeRule.State()
     private let expirySeconds: Double
@@ -77,7 +85,9 @@ final class PlaybackNotices: ObservableObject {
             unread = ablage.stands(Self.documentName)
             Logger.player.error("NOTICES log unreadable, starts empty this run standing=\(self.unread)")
         }
-        log = NoticeLogEntry.trimmed(read.value?.lines ?? [], now: now().timeIntervalSince1970)
+        let lines = read.value?.lines ?? [], at = now().timeIntervalSince1970
+        log = NoticeLogEntry.trimmed(lines.filter { $0.heldFor == nil }, now: at)
+        aside = NoticeLogEntry.young(lines.filter { $0.heldFor != nil }, now: at)
         heldNotes = shelf.map { HeldNotes(directory: $0.directory, family: Self.shelfFamily) }
         if let kept = heldNotes?.restore(), kept != .init() {
             hold = HandOverHold(kept: kept)
@@ -98,16 +108,51 @@ final class PlaybackNotices: ObservableObject {
         guard unread else { return }
         switch ablage.loadNow(NoticeLogLines.self, name: Self.documentName) {
         case .loaded(let document):
-            let lines = document.lines
+            var lines = document.lines
             unread = false
-            log = NoticeLogEntry.trimmed(lines + log, now: now().timeIntervalSince1970)
+            // Who left first has the older lines.
+            for one in owed { lines = lines.map { $0.at <= one.until ? $0.held(for: one.account) : $0 } }
+            owed = []
+            take(lines + everyLine)
             Logger.player.notice("NOTICES log read again lines=\(lines.count)")
-            queueSave(log)
+            queueSave(everyLine)
         case .fresh:
             unread = false
         case .corrupt:
             unread = ablage.stands(Self.documentName)
         }
+    }
+
+    /// Takes these lines for the log's, each where it belongs.
+    private func take(_ lines: [NoticeLogEntry]) {
+        let at = now().timeIntervalSince1970
+        log = NoticeLogEntry.trimmed(lines.filter { $0.heldFor == nil }.sorted { $0.at < $1.at }, now: at)
+        aside = NoticeLogEntry.young(lines.filter { $0.heldFor != nil }, now: at)
+    }
+
+    /// Another person signs in at Audiobookshelf: the lines about its titles
+    /// wait for `account`. Nothing is deleted.
+    func layDown(for account: AccountStamp) {
+        readAgainIfUnread()
+        if unread { owed.append((account, now().timeIntervalSince1970)) }
+        let next = everyLine.map { $0.held(for: account) }
+        guard next != everyLine else { return }
+        take(next)
+        queueSave(everyLine)
+    }
+
+    /// The lines of who is signed in now show again.
+    func settle() {
+        guard !aside.isEmpty else { return }
+        let next = everyLine.map { line in
+            guard let account = line.heldFor, HeldHistory.isBack(account) else { return line }
+            var line = line
+            line.heldFor = nil
+            return line
+        }
+        guard next != everyLine else { return }
+        take(next)
+        queueSave(everyLine)
     }
 
     /// Hands the log to `scope` by the shelf's one rule
@@ -120,14 +165,14 @@ final class PlaybackNotices: ObservableObject {
     func follow(owner scope: String, previous: String? = nil) -> Bool {
         guard let follower else { return true }
         readAgainIfUnread()
-        let before = log.count
+        let before = everyLine.count
         let step = follower.follow(
             to: scope, previous: previous, unread: unread, landing: .marked,
-            current: { log },
+            current: { everyLine },
             // The document is saved whole, also while a hand-over is open: a
             // line said since it began is the owner's.
             keeping: { rest, left, begunAtMs in
-                (rest ?? []) + self.log.filter { $0.at * 1000 >= begunAtMs && !(left ?? []).contains($0) }
+                (rest ?? []) + self.everyLine.filter { $0.at * 1000 >= begunAtMs && !(left ?? []).contains($0) }
             },
             replace: { rest, _, name in replace(with: rest, replacement: name) })
         guard let step, step != .unread else {
@@ -147,19 +192,20 @@ final class PlaybackNotices: ObservableObject {
         }
         if !waited.isEmpty {
             Logger.player.notice("NOTICES lines added after the hand-over count=\(waited.count)")
-            log = NoticeLogEntry.trimmed(log + waited, now: now().timeIntervalSince1970)
-            queueSave(log)
+            take(everyLine + waited)
+            queueSave(everyLine)
         }
         // After the lines are in the log and their save is queued.
         keepHold()
+        settle()
         return true
     }
 
     /// The lines of the new owner replace the ones here; the holding settles
     /// once their save landed, after every save queued before it.
     private func replace(with rest: [NoticeLogEntry]?, replacement name: String) {
-        log = NoticeLogEntry.trimmed(rest ?? [], now: now().timeIntervalSince1970)
-        queueSave(log) { [weak follower] in follower?.markLanded(name) }
+        take(rest ?? [])
+        queueSave(everyLine) { [weak follower] in follower?.markLanded(name) }
     }
 
     /// At start: the log follows the account signed in now, against the
@@ -177,9 +223,10 @@ final class PlaybackNotices: ObservableObject {
     }
 
     /// A notice happened. It goes into the log; the rule says whether and
-    /// how it shows.
+    /// how it shows. `itemId` names the title the line is about, so it goes
+    /// with its person (`layDown`); a title without one is taken for theirs.
     func show(_ notice: PlaybackNotice, title: String?, itemId: String? = nil) {
-        append(notice, title: title)
+        append(notice, title: title, itemId: itemId)
         apply(.show(notice))
         guard shown == notice, NoticeRule.answer(notice.kind).pillExpires else { return }
         // Only the timer of the latest showing ends it: the notice is a
@@ -192,12 +239,6 @@ final class PlaybackNotices: ObservableObject {
             self.apply(.expired(notice))
         }
     }
-
-    /// Another person signs in at Audiobookshelf.
-    func layDown(for account: AccountStamp) {}
-
-    /// Who is signed in now finds theirs.
-    func settle() {}
 
     /// Counts the showings of an expiring notice, see `show`.
     private var showing = 0
@@ -219,14 +260,14 @@ final class PlaybackNotices: ObservableObject {
                   StallRule.hints(waitedSeconds: self.now().timeIntervalSince(since), hintAfter: self.stallHintSeconds)
             else { return }
             // The hint stands until the wait ends; playback is never stopped.
-            self.show(.waitingForNetwork, title: title)
+            self.show(.waitingForNetwork, title: title, itemId: itemId)
         }
     }
 
     /// Bookmarks the server refused for good: one line each in the log,
     /// with the book's title where this device knows it.
     func bookmarksRefused(_ refused: [(itemId: String, title: String?)]) {
-        for one in refused { show(.bookmarkRefused, title: one.title) }
+        for one in refused { show(.bookmarkRefused, title: one.title, itemId: one.itemId) }
     }
 
     /// Playback started: a stopping error falls.
@@ -254,18 +295,19 @@ final class PlaybackNotices: ObservableObject {
         if held != next.held { held = next.held }
     }
 
-    private func append(_ notice: PlaybackNotice, title: String?) {
+    private func append(_ notice: PlaybackNotice, title: String?, itemId: String?) {
         followIfHeld()
         readAgainIfUnread()
         let at = now().timeIntervalSince1970
-        let line = NoticeLogEntry(id: UUID(), at: at, kind: notice.kind, label: notice.label, icon: notice.icon, title: title)
+        let line = NoticeLogEntry(id: UUID(), at: at, kind: notice.kind, label: notice.label, icon: notice.icon, title: title,
+                                  itemId: itemId)
         guard !hold.keep(line) else {
             keepHold()
             Logger.player.notice("NOTICES line waits for the hand-over waiting=\(self.hold.waiting.count)")
             return
         }
-        log = NoticeLogEntry.trimmed(log + [line], now: at)
-        queueSave(log)
+        take(everyLine + [line])
+        queueSave(everyLine)
     }
 
     /// Saves in order, one after the other, never over a document that

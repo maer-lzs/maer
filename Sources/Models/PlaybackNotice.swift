@@ -348,8 +348,27 @@ nonisolated struct NoticeLogEntry: Codable, Equatable, Sendable, Identifiable {
     static let maxAge: Double = 7 * 24 * 3600
 
     static func trimmed(_ entries: [NoticeLogEntry], now: Double) -> [NoticeLogEntry] {
-        Array(entries.filter { now - $0.at <= maxAge }.suffix(limit))
+        Array(young(entries, now: now).suffix(limit))
     }
+
+    /// Lines that wait for somebody go by their age alone: the lines of who
+    /// is signed in now push none of them out.
+    static func young(_ entries: [NoticeLogEntry], now: Double) -> [NoticeLogEntry] {
+        entries.filter { now - $0.at <= maxAge }
+    }
+
+    /// The line as it waits for `account`; one that waits already, or names
+    /// no title of Audiobookshelf's, as it is.
+    func held(for account: AccountStamp) -> NoticeLogEntry {
+        guard heldFor == nil, namesATitleOfAudiobookshelf else { return self }
+        var line = self
+        line.heldFor = account
+        return line
+    }
+
+    /// Whether the line names a title of Audiobookshelf's. One that names a
+    /// title without its id may, so it counts.
+    var namesATitleOfAudiobookshelf: Bool { itemId.map(ItemNamespace.isAudiobookshelf) ?? (title != nil) }
 }
 
 /// The notice log as it lies on disk, read line by line: a line this build
