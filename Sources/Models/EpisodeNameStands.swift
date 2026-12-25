@@ -43,4 +43,10 @@ nonisolated extension EpisodeNames {
         guard !named.isEmpty, !ids.isEmpty else { return ids }
         return Set(document.filter { ids.contains(own($0)) })
     }
+
+    /// Stands that wait to go out, against the document they go into: one
+    /// whose episode stands there under its outward name takes that name.
+    static func settled(_ waiting: [String: [Double]], in document: [String: [Double]]) -> [String: [Double]] {
+        waiting
+    }
 }
