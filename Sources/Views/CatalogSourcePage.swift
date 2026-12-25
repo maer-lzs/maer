@@ -782,7 +782,7 @@ struct CatalogShelfPage: View {
             }
         } catch {
             guard !error.isCancellation else { return }
-            Logger.library.error("FREECAT shelf=\(shelfKey, privacy: .public) FAILED: \(String(describing: error), privacy: .public)")
+            Logger.library.error("FREECAT shelf=\(shelfKey, privacy: .public) FAILED: \(FailureReason.of(error), privacy: .public)")
             loadFailed = items.isEmpty
         }
     }

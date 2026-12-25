@@ -117,7 +117,7 @@ struct ShellacSection: View {
                                                  provider: FreeCatalogProvider.shared)
         } catch {
             guard !error.isCancellation else { return nil }
-            Logger.library.error("SHELLAC row \(area.key, privacy: .public) FAILED: \(String(describing: error), privacy: .public)")
+            Logger.library.error("SHELLAC row \(area.key, privacy: .public) FAILED: \(FailureReason.of(error), privacy: .public)")
             return []
         }
     }

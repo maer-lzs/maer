@@ -594,7 +594,7 @@ struct ShellacShelvesPage: View {
                 rows[shelf.key] = CatalogShelfEntries.music(docs)
             } catch {
                 guard !error.isCancellation else { return }
-                Logger.library.error("FREECAT \(shelf.key, privacy: .public) FAILED: \(String(describing: error), privacy: .public)")
+                Logger.library.error("FREECAT \(shelf.key, privacy: .public) FAILED: \(FailureReason.of(error), privacy: .public)")
                 loadFailed = true
             }
         }

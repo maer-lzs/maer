@@ -174,7 +174,7 @@ enum FreeCatalogLoader {
             rows.tabBooks = CatalogCoverRule.browsable(docs.compactMap { provider.remember(popular: $0) }, register: provider)
         } catch {
             guard !error.isCancellation else { return rows }
-            Logger.library.error("FREECAT discover-books FAILED: \(String(describing: error), privacy: .public)")
+            Logger.library.error("FREECAT discover-books FAILED: \(FailureReason.of(error), privacy: .public)")
             rows.problems[.books] = await CatalogPageFailure.sentence(for: error, at: "discover-books") ?? String(localized: "The catalogs could not be loaded.")
         }
         return rows
@@ -196,7 +196,7 @@ enum FreeCatalogLoader {
             rows.classical = await Self.picks(docs, cap: RowPreview.limit, provider: provider)
         } catch {
             guard !error.isCancellation else { return rows }
-            Logger.library.error("FREECAT classical-teaser FAILED: \(String(describing: error), privacy: .public)")
+            Logger.library.error("FREECAT classical-teaser FAILED: \(FailureReason.of(error), privacy: .public)")
             rows.problems[.classical] = await CatalogPageFailure.sentence(for: error, at: "discover-classical") ?? String(localized: "The catalogs could not be loaded.")
         }
         return rows
@@ -213,7 +213,7 @@ enum FreeCatalogLoader {
             rows.netlabels = await Self.picks(docs, cap: RowPreview.limit, provider: provider)
         } catch {
             guard !error.isCancellation else { return rows }
-            Logger.library.error("FREECAT netlabels FAILED: \(String(describing: error), privacy: .public)")
+            Logger.library.error("FREECAT netlabels FAILED: \(FailureReason.of(error), privacy: .public)")
             rows.problems[.netlabels] = await CatalogPageFailure.sentence(for: error, at: "discover-netlabels") ?? String(localized: "The catalogs could not be loaded.")
         }
         return rows
@@ -235,7 +235,7 @@ enum FreeCatalogLoader {
             }
         } catch {
             guard !error.isCancellation else { return rows }
-            Logger.library.error("FREECAT musopen FAILED: \(String(describing: error), privacy: .public)")
+            Logger.library.error("FREECAT musopen FAILED: \(FailureReason.of(error), privacy: .public)")
             rows.problems[.musopen] = await CatalogPageFailure.sentence(for: error, at: "discover-musopen") ?? String(localized: "The catalogs could not be loaded.")
         }
         return rows
@@ -317,7 +317,7 @@ enum FreeCatalogLoader {
                     if let failure = error as? JamendoClient.JamendoFailure {
                         Logger.library.error("FREECAT jamendo FAILED: http=\(failure.status ?? -1) code=\(failure.code ?? -1) message=\(failure.message ?? "-", privacy: .public) retryAfter=\(failure.retryAfter ?? "-", privacy: .public)")
                     } else {
-                        Logger.library.error("FREECAT jamendo FAILED: \(String(describing: error), privacy: .public)")
+                        Logger.library.error("FREECAT jamendo FAILED: \(FailureReason.of(error), privacy: .public)")
                     }
                     rows.freeMusicProblem = String(localized: "The Jamendo row could not be loaded.")
                 }

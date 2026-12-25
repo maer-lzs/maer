@@ -34,7 +34,7 @@ enum JamendoLoader {
             return .loaded(items: register(tracks), fetched: tracks.count)
         } catch {
             guard !error.isCancellation else { return .cancelled }
-            Logger.library.error("JAMENDO trove FAILED: \(String(describing: error), privacy: .public)")
+            Logger.library.error("JAMENDO trove FAILED: \(FailureReason.of(error), privacy: .public)")
             return .failed(reason: reason(error))
         }
     }
@@ -84,7 +84,7 @@ enum JamendoLoader {
             return .loaded(items: register(tracks), fetched: tracks.count)
         } catch {
             guard !error.isCancellation else { return .cancelled }
-            Logger.library.error("JAMENDO shelf=\(shelfKey, privacy: .public) offset=\(offset) FAILED: \(String(describing: error), privacy: .public)")
+            Logger.library.error("JAMENDO shelf=\(shelfKey, privacy: .public) offset=\(offset) FAILED: \(FailureReason.of(error), privacy: .public)")
             return .failed(reason: reason(error))
         }
     }

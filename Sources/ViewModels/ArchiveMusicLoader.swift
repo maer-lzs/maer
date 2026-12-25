@@ -26,7 +26,7 @@ enum ArchiveMusicLoader {
             return .loaded(items: register(docs), fetched: docs.count)
         } catch {
             guard !error.isCancellation else { return .cancelled }
-            Logger.library.error("FREECAT \(area.key, privacy: .public) FAILED: \(String(describing: error), privacy: .public)")
+            Logger.library.error("FREECAT \(area.key, privacy: .public) FAILED: \(FailureReason.of(error), privacy: .public)")
             return .failed(reason: reason(error))
         }
     }
@@ -43,7 +43,7 @@ enum ArchiveMusicLoader {
             return .loaded(items: register(docs), fetched: docs.count)
         } catch {
             guard !error.isCancellation else { return .cancelled }
-            Logger.library.error("FREECAT shelf=\(shelfKey, privacy: .public) area=\(area.key, privacy: .public) FAILED: \(String(describing: error), privacy: .public)")
+            Logger.library.error("FREECAT shelf=\(shelfKey, privacy: .public) area=\(area.key, privacy: .public) FAILED: \(FailureReason.of(error), privacy: .public)")
             return .failed(reason: reason(error))
         }
     }

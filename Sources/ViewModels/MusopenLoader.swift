@@ -41,7 +41,7 @@ enum MusopenLoader {
             return (.loaded(items: items, fetched: fetched), answer.next)
         } catch {
             guard !error.isCancellation else { return (.cancelled, cursor) }
-            Logger.library.error("MUSOPEN page FAILED: \(String(describing: error), privacy: .public)")
+            Logger.library.error("MUSOPEN page FAILED: \(FailureReason.of(error), privacy: .public)")
             return (.failed(reason: Outcome.reason(error)), cursor)
         }
     }

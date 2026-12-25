@@ -804,7 +804,7 @@ struct RadioView: View {
                 // cache is written. Answered as an empty success, a cancel
                 // that slipped through replaced the popular row with none.
                 guard !error.isCancellation else { return ([], true, nil) }
-                Logger.library.error("RADIO world popular FAILED: \(String(describing: error), privacy: .public)")
+                Logger.library.error("RADIO world popular FAILED: \(FailureReason.of(error), privacy: .public)")
                 return ([], true, ErrorSentence.code(of: error))
             }
         }

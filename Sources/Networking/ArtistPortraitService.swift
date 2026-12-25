@@ -140,7 +140,7 @@ actor ArtistPortraitService {
             }
             return .data(data)
         } catch {
-            Logger.music.notice("ARTIST portrait hop failed reason=\(String(describing: error), privacy: .public)")
+            Logger.music.notice("ARTIST portrait hop failed reason=\(FailureReason.of(error), privacy: .public)")
             return .failed
         }
     }

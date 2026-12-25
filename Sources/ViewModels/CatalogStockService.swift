@@ -619,7 +619,7 @@ final class CatalogStockService: ObservableObject {
                 // What was reached stays. The next run continues at the page
                 // that failed, and the shelves keep asking the service until
                 // the ranking is whole.
-                Logger.library.error("STOCK gutenberg popularity stopped at page \(page): \(String(describing: error), privacy: .public)")
+                Logger.library.error("STOCK gutenberg popularity stopped at page \(page): \(FailureReason.of(error), privacy: .public)")
                 return
             }
         }
