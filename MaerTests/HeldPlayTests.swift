@@ -114,13 +114,16 @@ struct HeldPlayTests {
         #expect(plays.waiting(for: Self.account(jf)).isEmpty)
     }
 
-    /// Navidrome names the last play, a plain Subsonic server does not.
-    @Test("a server that names no last play counts a doubtful play as arrived, one that names an older one gets it",
-          arguments: [(nil, 0), ("2026-12-25T03:00:00Z", 1)] as [(String?, Int)])
-    func aSilentServerHasIt(played: String?, sends: Int) async throws {
+    /// Navidrome leaves both fields out for a song nobody heard (measured at
+    /// 0.64.2 to 0.66.0); OpenSubsonic lets a server leave them out always.
+    @Test("a server that names no last play counts a doubtful play as arrived; one that names an older one gets it, and Navidrome, where none means never",
+          arguments: [(nil, nil, 0), (nil, "gonic", 0), (nil, "navidrome", 1), ("2026-12-25T03:00:00Z", "navidrome", 1),
+                      ("2026-12-25T04:00:00.123456789Z", "navidrome", 0)] as [(String?, String?, Int)])
+    func aSilentServerHasIt(played: String?, server: String?, sends: Int) async throws {
         let heard = try #require(ServerTimestamp.milliseconds("2026-12-25T04:00:00.000Z"))
         let plays = HeldPlays(database: nil)
-        let sub = try await SubsonicStand.start(["getSong": Self.subsonicSong(played: played)], plays: plays)
+        let type = server.map { ##", "openSubsonic": true, "type": "\##($0)""## } ?? ""
+        let sub = try await SubsonicStand.start(["getSong": Self.subsonicSong(played: played) + type], plays: plays)
         defer { sub.stop() }
         plays.hold(HeldPlay(song: "s1", account: Self.account(sub), heardMs: heard, isUnderway: true))
         await sub.provider.sendHeldPlays()
