@@ -39,6 +39,10 @@ final class PodcastCloudSync {
     /// The family's way through the shelf (`ShelfFollower`); nil without one.
     private let follower: ShelfFollower?
 
+    /// The episodes an outward name of the pot is matched against; a witness
+    /// hands in its own.
+    var episodes = KnownEpisodes.app
+
     /// Whether the rows of the stands carry the mark of a replacement
     /// (`OwnerMark`); the app's rows by default, a witness hands in its own.
     private let standsMarked: (_ replacement: String) throws -> Bool
