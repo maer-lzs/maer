@@ -21,22 +21,24 @@ nonisolated extension EpisodeNames {
     /// whose key names an unknown episode is left out: taken in, it would lie
     /// under a key no title ever asks for.
     func choices(_ entries: [String: UserChoiceEntry], _ map: (String) -> String) -> [String: UserChoiceEntry] {
-        NavidromeRekey.foldedChoices(entries, map)
+        let folded = NavidromeRekey.foldedChoices(entries, first: { isOutward(NavidromeRekey.choiceItemId($0) ?? "") }) { own(map($0)) }
+        return named.isEmpty ? folded : folded.filter { !isUnknown(choice: $0.key) }
     }
 
     /// Whether the key names an episode this device does not know.
-    func isUnknown(choice key: String) -> Bool { false }
+    func isUnknown(choice key: String) -> Bool { NavidromeRekey.choiceItemId(key).map { isUnknown($0) } ?? false }
 
     /// Whether the statement points to an episode this device does not know.
     func pointsToUnknown(_ entry: UserChoiceEntry, at key: String) -> Bool {
-        false
+        NavidromeRekey.itemValuedChoices.contains(key) && Self.ids(in: key, entry).contains { isUnknown($0) }
     }
 
     /// The key a choice is written under, and its value: the outward name
     /// where the document holds it.
-    func written(choice key: String) -> String { key }
+    func written(choice key: String) -> String { NavidromeRekey.choiceKey(key) { written($0) } }
 
     func written(_ value: UserChoiceValue?, at key: String) -> UserChoiceValue? {
-        value
+        guard NavidromeRekey.itemValuedChoices.contains(key), case .string(let id)? = value else { return value }
+        return .string(written(id))
     }
 }

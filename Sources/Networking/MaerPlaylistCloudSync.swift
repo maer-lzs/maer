@@ -144,7 +144,14 @@ final class MaerPlaylistCloudSync {
             Logger.library.notice("PLAYLIST-SYNC round held: the music server's id form is not settled yet")
             return
         }
-        let map = itemIdMap
+        // An episode can stand there under its outward name (`EpisodeNames`);
+        // one this device does not know keeps it, and its place.
+        let held = carrier.held()
+        let names = episodes.names(in: held.lists.values.flatMap(NavidromeRekey.ids(of:)),
+                                   device: playlists.playlists.flatMap { NavidromeRekey.ids(of: Self.entry(of: $0, device: nil)) },
+                                   family: "playlists") { [weak self] in self?.reconcile() }
+        let form = itemIdMap
+        let map: (String) -> String = { names.own(form($0)) }
         playlists.rekey(map)
 
         var local = MaerPlaylistMerge.Snapshot(tombstones: playlists.tombstones)
@@ -155,7 +162,7 @@ final class MaerPlaylistCloudSync {
         // An old form a device on an older build wrote stays there: written
         // is only what differs from this reading, or two builds would
         // answer each other on every round.
-        let cloud = NavidromeRekey.playlists(carrier.held(), map)
+        let cloud = NavidromeRekey.playlists(held, map)
         let outcome = MaerPlaylistMerge.merge(local: local, cloud: cloud)
         // The same answer as for the carrier below: the device name is no
         // change here either. The store keeps no device name, so a merge
@@ -198,7 +205,7 @@ final class MaerPlaylistCloudSync {
         // is no difference: each device stamps its own, and comparing it
         // made two devices rewrite the same content after each other.
         if MaerPlaylistMerge.differs(settled, cloud) {
-            carrier.store(settled)
+            carrier.store(names.named.isEmpty ? settled : NavidromeRekey.playlists(settled) { names.written($0) })
         }
         if changedLocally {
             let kept = playlists.playlists.filter(\.isRescue).count

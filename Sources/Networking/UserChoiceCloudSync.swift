@@ -468,7 +468,13 @@ final class UserChoiceCloudSync {
             return
         }
         var blob = cloudBlob()
-        let existing = UserChoiceEntry.from(plist: blob[cloudKey])
+        // The document may hold the episode under its outward name; then the
+        // statement is compared with it and written there.
+        let names = episodeNames(of: cloudKey, value, in: blob)
+        let documentKey = names.written(choice: cloudKey)
+        var said: [String: UserChoiceEntry] = [:]
+        for key in [cloudKey, documentKey] { said[key] = UserChoiceEntry.from(plist: blob[key]) }
+        let existing = names.choices(said) { $0 }[cloudKey]
         // An entry of an unknown kind is never "the same statement", also
         // not as a clear: the newer local statement replaces it.
         if let existing, !existing.unknownKind, existing.value == value {
@@ -498,11 +504,11 @@ final class UserChoiceCloudSync {
         }
         stamps[cloudKey] = now
         saveStamps(stamps)
-        blob[cloudKey] = UserChoiceEntry(value: value, t: now).plist
+        blob[documentKey] = UserChoiceEntry(value: names.written(value, at: cloudKey), t: now).plist
         // The cap must hold on the PUSH path too. A foregrounded device can
         // note hundreds of rates without ever reconciling in between.
         if cloudKey.hasPrefix(AppStorageKeys.playbackRatePrefix) {
-            pruneOverflow(&blob)
+            pruneOverflow(&blob, itemIdMap)
         }
         saveBlob(blob)
     }
@@ -739,7 +745,9 @@ final class UserChoiceCloudSync {
             Logger.library.notice("CHOICE round held: the music server's id form is not settled yet")
             return
         }
-        let map = itemIdMap
+        let names = episodeNames(in: cloudBlob(), domain: domain)
+        let form = itemIdMap
+        let map: (String) -> String = { names.own(form($0)) }
         if let rekeyed = rekeyLocalChoices(map, domain: domain), rekeyed.changed > 0 {
             domain = defaults.dictionaryRepresentation()
         }
@@ -751,6 +759,7 @@ final class UserChoiceCloudSync {
         // Before the local entries are read, so that they go up as statements.
         var hiddenShowsTouched = joinHiddenShows(listedIn: blob)
         let localEntries = collectLocalEntries(stamps: stamps, domain: domain, notEncoded: &notEncoded)
+            .filter { !names.isUnknown(choice: $0.key) }
         // Counted as found, before the merge: whether a subscription is in
         // the document at all, whether this device follows it, and what the
         // merge decides for each one it does not follow.
@@ -794,7 +803,9 @@ final class UserChoiceCloudSync {
 
         // The document read with its item ids in the form this device keeps;
         // an old key stays in it untouched (see `NavidromeRekey.foldedChoices`).
-        let cloud = NavidromeRekey.foldedChoices(blob.compactMapValues(UserChoiceEntry.from(plist:)), map)
+        // An outward name is read as its episode, and one nobody knows here
+        // is not seen (`EpisodeNames.choices`).
+        let cloud = names.choices(blob.compactMapValues(UserChoiceEntry.from(plist:)), form)
         let allKeys = Set(cloud.keys).union(localEntries.keys)
         // Only what travels is taken. A statement under a key of this
         // device or of the machine, or of a family this build does not know
@@ -813,11 +824,16 @@ final class UserChoiceCloudSync {
             // Only a statement newer than the station's own moment takes it.
             if notEncoded.contains(key), let cloudEntry, cloudEntry.t <= stamps[key] ?? 0 { continue }
             let decision = UserChoiceMerge.decide(local: localEntries[key], cloud: cloudEntry)
+            // A pointer to an episode this device does not know waits in the
+            // document; only a newer own one goes over it.
+            if let cloudEntry, names.pointsToUnknown(cloudEntry, at: key) {
+                guard case .push = decision else { continue }
+            }
             switch decision {
             case .none:
                 continue
             case .push(let t):
-                blob[key] = UserChoiceEntry(value: localEntries[key]?.value, t: t).plist
+                blob[names.written(choice: key)] = UserChoiceEntry(value: names.written(localEntries[key]?.value, at: key), t: t).plist
                 blobChanged = true
             case .adoptStampOnly:
                 if let cloudEntry { stamps[key] = cloudEntry.t }
@@ -857,8 +873,9 @@ final class UserChoiceCloudSync {
                          hiddenShowsTouched: &hiddenShowsTouched) {
                     stamps[key] = cloudEntry.t
                     // A statement the document carries only under an older
-                    // item id (folded above) gets its entry under this one.
-                    if blob[key] == nil {
+                    // item id (folded above) gets its entry under this one,
+                    // but the id is not laid open beside its outward name.
+                    if blob[names.written(choice: key)] == nil {
                         blob[key] = cloudEntry.plist
                         blobChanged = true
                     }
@@ -921,7 +938,7 @@ final class UserChoiceCloudSync {
             Logger.library.notice("CHOICE passed over document=\(passedOver): keys that do not travel")
         }
         let beforePrune = blob.count
-        pruneOverflow(&blob)
+        pruneOverflow(&blob, map)
         if blobChanged || blob.count != beforePrune {
             saveBlob(blob)
             carrier.flush()
@@ -1361,19 +1378,44 @@ final class UserChoiceCloudSync {
                                   defaults: defaults)
     }
 
-    private func pruneOverflow(_ blob: inout [String: Any]) {
+    private func pruneOverflow(_ blob: inout [String: Any], _ map: (String) -> String) {
         let rates = blob.compactMap { key, raw -> (String, Double)? in
             guard key.hasPrefix(AppStorageKeys.playbackRatePrefix),
                   let entry = UserChoiceEntry.from(plist: raw) else { return nil }
             return (key, entry.t)
         }
-        let map = itemIdMap
         for key in UserChoiceMerge.overflowKeys(
             entries: rates.map { (key: $0.0, t: $0.1) },
             cap: UserChoiceCatalog.playbackRateCap,
             statement: { NavidromeRekey.choiceKey($0, map) }) {
             blob.removeValue(forKey: key)
         }
+    }
+
+    // MARK: - The outward names of episodes
+
+    /// The names of a round: every episode the document names, by a key or
+    /// by the pointer to the last title, and what this device holds.
+    private func episodeNames(in blob: [String: Any], domain: [String: Any]) -> EpisodeNames {
+        let last = AppStorageKeys.lastPlayedItemId
+        let stated = blob.keys.compactMap(NavidromeRekey.choiceItemId)
+            + EpisodeNames.ids(in: last, UserChoiceEntry.from(plist: blob[last]))
+        let held = domain.keys.compactMap(NavidromeRekey.choiceItemId)
+            + Array(ContinueHiddenStore.markers(defaults: defaults).keys)
+            + [defaults.string(forKey: last)].compactMap { $0 }
+        return episodes.names(in: stated, device: held, family: Self.shelfFamily) { [weak self] in self?.reconcile() }
+    }
+
+    /// The names one statement can meet: its own episode's, where the
+    /// document holds it. A note comes with every action, so only its own
+    /// key is asked for and never the whole document.
+    private func episodeNames(of key: String, _ value: UserChoiceValue?, in blob: [String: Any]) -> EpisodeNames {
+        let own = EpisodeNames.ids(in: key, UserChoiceEntry(value: value, t: 0))
+        let keys = [key] + own.compactMap(OutwardEpisodeName.of).map { name in NavidromeRekey.choiceKey(key) { _ in name } }
+        let stated = Set(keys).flatMap { asked in
+            blob[asked] == nil ? [] : EpisodeNames.ids(in: asked, UserChoiceEntry.from(plist: blob[asked]))
+        }
+        return EpisodeNames(document: stated, known: { own })
     }
 
     // MARK: - Navidrome's new ids

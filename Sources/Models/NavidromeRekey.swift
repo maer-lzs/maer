@@ -100,8 +100,10 @@ nonisolated enum NavidromeRekey {
     /// equal moment the one already under the new key, then the smaller key,
     /// so every device reads the same. The old key itself is left where it
     /// is: a device on an older build keeps writing it, and a key taken out
-    /// would come back from there on every round.
+    /// would come back from there on every round. `first` names the keys that
+    /// stand before every other on an equal moment.
     static func foldedChoices(_ entries: [String: UserChoiceEntry],
+                              first: (String) -> Bool = { _ in false },
                               _ map: (String) -> String) -> [String: UserChoiceEntry] {
         var out: [String: (entry: UserChoiceEntry, from: String)] = [:]
         for (key, entry) in entries {
@@ -112,7 +114,7 @@ nonisolated enum NavidromeRekey {
             }
             if let held = out[newKey] {
                 let wins = mapped.t != held.entry.t ? mapped.t > held.entry.t
-                    : prefers(key, over: held.from, newKey: newKey)
+                    : first(key) != first(held.from) ? first(key) : prefers(key, over: held.from, newKey: newKey)
                 guard wins else { continue }
             }
             out[newKey] = (mapped, key)
