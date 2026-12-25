@@ -51,6 +51,13 @@ the further place is kept: it is where the title begins the next time. If you
 pass it, choose a place yourself or listen here for ten minutes, your place
 here counts.
 
+**Two people, one Mär Sync, one Audiobookshelf.** If two of you use the same
+Mär Sync account and each has a user of their own on the same Audiobookshelf
+server, an episode could jump to the place of the other one. Now each device
+takes only what its own user heard. Places from a device with an older version
+say nothing about who heard them; they count once your Audiobookshelf server
+has answered and holds nothing later.
+
 **A mark you set holds.** If the clock of your device was behind that of
 another one, marking an episode or a book as played or unplayed could be undone
 by an older place from there. Now the mark always counts as the later word.

@@ -55,16 +55,41 @@ final class PodcastCloudSync {
         self.defaults = defaults
         self.identity = identity
         self.standsMarked = standsMarked
+        self.serverWord = serverWord
         self.follower = shelf.map { ShelfFollower(family: Self.shelfFamily, shelf: $0, label: "STAND") }
     }
 
-    /// Audiobookshelf answered.
-    func serverAnswered() {}
+    /// What Audiobookshelf said about an episode in this run.
+    private var serverWord: (String) -> StandPerson.ServerWord
+    /// A stand that names nobody waits in the pot for that word.
+    private var waitsForTheServer = false
+
+    /// Audiobookshelf answered, and `word` says what it holds: a stand that
+    /// waited for it is taken in.
+    func serverAnswered(_ word: ((String) -> StandPerson.ServerWord)? = nil) {
+        if let word { serverWord = word }
+        guard waitsForTheServer else { return }
+        reconcile(pushing: false, caller: "server answered")
+    }
+
+    /// Whether a newer stand of the pot is left where it is: another person
+    /// heard it, or nobody can say yet. Only over Mär Sync, which several
+    /// people can share; the entries of iCloud name nobody.
+    private func leaves(_ itemId: String, _ entry: [Double]) -> Bool {
+        guard carrier.historyService == .maerSync, ItemNamespace.isABSPodcast(itemId) else { return false }
+        let word = serverWord(itemId)
+        guard !StandPerson.takes(entry, of: itemId, for: StandPerson.now(for: itemId, in: defaults), word: word) else { return false }
+        if StandPerson.number(in: entry) == nil, word == .unanswered { waitsForTheServer = true }
+        return true
+    }
 
     static let shelfFamily = "stands"
 
     /// The progress store re-reads the stock this runner changed.
     private func reloadProgress() { PodcastProgressStore.shared.reload() }
+
+    /// Where a stand that came in and that a person heard is noted.
+    private var listenLog: PodcastListenLog { .shared }
 
     /// Whether the stands belong to the account signed in now, handing the
     /// travelling part over first by the shelf's one rule
@@ -271,7 +296,9 @@ final class PodcastCloudSync {
         // anywhere".
         let subscribed = carrier.hasRoomLimit ? subscribedShowKeys() : nil
         let play = Self.wordOfThePlay(local: local, cloud: cloud, in: defaults)
-        var outcome = Self.exchange(local: local, cloud: cloud, isSubscribedShow: subscribed.map { keys in { keys.contains($0) } }, play: play)
+        waitsForTheServer = false
+        var outcome = Self.exchange(local: local, cloud: cloud, isSubscribedShow: subscribed.map { keys in { keys.contains($0) } },
+                                    play: play, leaves: leaves)
         // The pot still has the places of a user who left; they wait here
         // for them and begin nothing for the next one.
         outcome.toLocal = HeldStands(defaults: defaults).withoutHeld(outcome.toLocal)
@@ -299,7 +326,7 @@ final class PodcastCloudSync {
             // Have the UI/sections and ABS provider display re-evaluate.
             reloadProgress()
             // What a person heard: reconciled transitions land in the listen log.
-            PodcastListenLog.shared.noteReconciled(guids: outcome.toLocal.keys, before: local)
+            listenLog.noteReconciled(guids: outcome.toLocal.keys, before: local)
         }
         // Record only what MOVED: positions taken in, positions actually
         // pushed. A receive-only pass (every foreign claim beat while the
@@ -360,9 +387,10 @@ final class PodcastCloudSync {
     /// longer travels is not written up either, or the next merge would undo
     /// the cleanup. `isSubscribedShow` is nil where nothing has to leave.
     nonisolated static func exchange(local: [String: [Double]], cloud: [String: [Double]], isSubscribedShow: ((String) -> Bool)?,
-                                     play: (id: String, word: RunningPlay.Word)? = nil)
+                                     play: (id: String, word: RunningPlay.Word)? = nil,
+                                     leaves: (String, [Double]) -> Bool = { _, _ in false })
         -> (toLocal: [String: [Double]], toCloud: [String: [Double]], removed: Set<String>) {
-        let merged = merge(local: local, cloud: cloud, play: play)
+        let merged = merge(local: local, cloud: cloud, play: play, leaves: leaves)
         guard let isSubscribedShow else { return (merged.toLocal, merged.toCloud, []) }
         let leaving = Set(cloud.keys).subtracting(cleaned(cloud: cloud, isSubscribedShow: isSubscribedShow).kept.keys)
         let toCloud = merged.toCloud.filter { travels(id: $0.key, entry: $0.value, isSubscribedShow: isSubscribedShow) }
@@ -391,8 +419,11 @@ final class PodcastCloudSync {
     /// Pure newest-wins merge (testable): per id the newer `updatedAtMs` wins;
     /// equal timestamps produce NO write on either side (no ping-pong).
     /// Only the title that plays has a word of its own (`RunningPlay`).
+    /// `leaves` names a newer entry of the pot that is not this person's
+    /// (`StandPerson`): neither side is written.
     nonisolated static func merge(local: [String: [Double]], cloud: [String: [Double]],
-                                  play: (id: String, word: RunningPlay.Word)? = nil)
+                                  play: (id: String, word: RunningPlay.Word)? = nil,
+                                  leaves: (String, [Double]) -> Bool = { _, _ in false })
         -> (toLocal: [String: [Double]], toCloud: [String: [Double]]) {
         var toLocal: [String: [Double]] = [:]
         var toCloud: [String: [Double]] = [:]
@@ -411,15 +442,18 @@ final class PodcastCloudSync {
             // side and the form would never leave this device. Measured, not
             // assumed (StartedFormAcrossDevicesTests).
             if cts > lts || word == .takes, let c = cloud[id] {
+                if leaves(id, c) { continue }
                 toLocal[id] = ProgressMark.advancing(local[id], position: c[0],
                                                      duration: ProgressMark.markedDuration(c) ?? 0,
                                                      nowMs: c[1],
-                                                     form: ProgressMark.markedForm(c))
+                                                     form: ProgressMark.markedForm(c),
+                                                     person: StandPerson.number(in: c))
             } else if lts > cts, let l = local[id] {
                 toCloud[id] = ProgressMark.advancing(cloud[id], position: l[0],
                                                      duration: ProgressMark.markedDuration(l) ?? 0,
                                                      nowMs: l[1],
-                                                     form: ProgressMark.markedForm(l))
+                                                     form: ProgressMark.markedForm(l),
+                                                     person: StandPerson.number(in: l))
             }
         }
         return (toLocal, toCloud)
@@ -470,13 +504,15 @@ final class PodcastCloudSync {
             return .adoptCloud(ProgressMark.advancing(local, position: c[0],
                                                       duration: ProgressMark.markedDuration(c) ?? 0,
                                                       nowMs: c[1],
-                                                      form: ProgressMark.markedForm(c)))
+                                                      form: ProgressMark.markedForm(c),
+                                                      person: StandPerson.number(in: c)))
         }
         if lts > cts, let l = local {
             return .pushLocal(ProgressMark.advancing(cloud, position: l[0],
                                                      duration: ProgressMark.markedDuration(l) ?? 0,
                                                      nowMs: l[1],
-                                                     form: ProgressMark.markedForm(l)))
+                                                     form: ProgressMark.markedForm(l),
+                                                     person: StandPerson.number(in: l)))
         }
         return .none
     }
@@ -497,6 +533,7 @@ final class PodcastCloudSync {
         guard followsTheAccount() else { return false }
         let localArr = ListeningStore.backup(id, in: defaults)
         let cloudArr = carrier.stands()[id]
+        if let cloudArr, (ProgressMark.timestamp(cloudArr) ?? -1) > (ProgressMark.timestamp(localArr) ?? -1), leaves(id, cloudArr) { return true }
         let word = Self.wordOfThePlay(local: localArr.map { [id: $0] } ?? [:], cloud: cloudArr.map { [id: $0] } ?? [:], in: defaults)?.word
         switch Self.mergeSingle(local: localArr, cloud: cloudArr, word: word ?? .usual) {
         case .adoptCloud(let value):
@@ -504,7 +541,7 @@ final class PodcastCloudSync {
             ListeningStore.store(id, entry: value, epoch: nil, in: defaults)
             Self.noteAdoption(id, before: localArr, after: value, by: caller)
             reloadProgress()
-            PodcastListenLog.shared.noteReconciled(guids: [id], before: localArr.map { [id: $0] } ?? [:])
+            listenLog.noteReconciled(guids: [id], before: localArr.map { [id: $0] } ?? [:])
         case .pushLocal(let value):
             guard pushing else { break }
             // EVERY write path runs through the travel rule, or this one
@@ -527,7 +564,8 @@ final class PodcastCloudSync {
             // Gone here because its user left, not because it was unmarked.
             if let cloudArr, HeldStands(defaults: defaults).withoutHeld([id: cloudArr]).isEmpty { break }
             let nowMs = SyncRules.hybridStamp(nowMs: Date().timeIntervalSince1970 * 1000, seenMs: ProgressMark.timestamp(cloudArr))
-            carrier.write(upserts: [id: [0.0, nowMs]], removing: [], by: caller)
+            let zero = ProgressMark.entry(position: 0, duration: 0, nowMs: nowMs, person: StandPerson.now(for: id, in: defaults))
+            carrier.write(upserts: [id: zero], removing: [], by: caller)
         case .none:
             break
         }

@@ -328,6 +328,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
     var accountReplaced = false
     /// The account the server of a title has now; a witness hands in its own.
     var musicAccount: @MainActor (String) -> MusicAccountSwitch.Account? = MusicAccountSwitch.stored(for:)
+    /// The person this title was loaded for, as its stands name them.
+    private var loadedPerson: Double?
+    /// Who hears this title (`StandPerson`): the one it was loaded for, also
+    /// after somebody else signed in; one the server named only since counts.
+    var listenerNumber: Double? {
+        loadedPerson ?? (isOfAnotherAccount ? nil : item.flatMap { StandPerson.now(for: $0.id) })
+    }
     /// The account this title was loaded under.
     private var loadedAccount: MusicAccountSwitch.Account?
     /// Whether the title belongs to an account that was replaced: said by
@@ -944,6 +951,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         bookEndedAsEntry = false
         self.item = item
         loadedAccount = musicAccount(item.id)
+        loadedPerson = StandPerson.now(for: item.id)
         applySkipInterval(forItemId: item.id)
         let sortedTracks = ChapterModel.ordered(item.media.tracks ?? [])
         tracks = sortedTracks
@@ -2515,7 +2523,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 return
             }
             ListeningStore.record(id, position: currentTime, duration: knownDuration,
-                                  atMs: stampMs, epoch: standEpoch)
+                                  atMs: stampMs, person: listenerNumber, epoch: standEpoch)
         } else if let id = item?.id {
             Logger.player.notice("STAND not written: durations of item=\(id, privacy: .private(mask: .hash)) are estimated, the place in the part is kept")
             keepEstimatedPlace(id)
@@ -3231,7 +3239,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let phaseBefore = storedPhase(id)
         let stampMs = self.ownStampMs(id)
         ListeningStore.record(id, position: self.currentTime,
-                              duration: self.knownDuration, atMs: stampMs, epoch: self.standEpoch)
+                              duration: self.knownDuration, atMs: stampMs, person: self.listenerNumber, epoch: self.standEpoch)
         self.ownStandMs = stampMs
         let phaseAfter = storedPhase(id)
         self.noteListeningHistory(id: id, phaseBefore: phaseBefore, phaseAfter: phaseAfter)

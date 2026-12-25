@@ -485,7 +485,7 @@ nonisolated enum ListeningStore {
 
     /// Record a position. `advancing` carries a known duration forward, so an
     /// entry that knows its reference point never loses it to a caller that
-    /// does not.
+    /// does not. `person` is who heard it (`StandPerson`), named by the caller.
     static func record(_ itemId: String, position: Double, duration: Double,
                        atMs: Double, person: Double? = nil, epoch: Int? = nil,
                        in defaults: UserDefaults = AppStorageKeys.store) {
@@ -494,7 +494,7 @@ nonisolated enum ListeningStore {
         // into the stock of the account now (`ownerEpoch`).
         if let epoch, epoch != ownerEpoch(in: defaults) { return }
         keepWhileUnread(defaults, .init(kind: .record, titles: [itemId])) {
-            record(itemId, position: position, duration: duration, atMs: atMs, epoch: epoch, in: $0)
+            record(itemId, position: position, duration: duration, atMs: atMs, person: person, epoch: epoch, in: $0)
         }
         // A position only comes into being while listening, so this is where a
         // not-subscribed episode is written down. Listened ones only, never
@@ -514,7 +514,7 @@ nonisolated enum ListeningStore {
             guard holds(epoch, in: defaults) else { return nil }
             let entry = ProgressMark.advancing(elsewhere ? nil : stock.backups[itemId],
                                                position: position, duration: duration,
-                                               nowMs: atMs)
+                                               nowMs: atMs, person: person)
             stock.backups[itemId] = entry
             return entry
         }
@@ -632,7 +632,7 @@ nonisolated enum ListeningStore {
             let entry = ProgressMark.entry(position: existing?.first ?? 0,
                                            duration: existing.flatMap(ProgressMark.markedDuration) ?? 0,
                                            nowMs: existing.flatMap(ProgressMark.timestamp) ?? atMs,
-                                           form: form)
+                                           form: form, person: existing.flatMap(StandPerson.number(in:)))
             stock.backups[itemId] = entry
             return entry
         }

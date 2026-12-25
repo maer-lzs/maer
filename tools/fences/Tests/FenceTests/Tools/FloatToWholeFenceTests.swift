@@ -42,6 +42,7 @@ extension SourceFences {
             "CarPlaySceneDelegate.swift": (8, constant),
             "CatalogGenreAxis.swift": (1, text),
             "CatalogMix.swift": (1, integer),
+            "StandPerson.swift": (1, integer),
             "StableHash.swift": (3, integer),
             "CatalogRotation.swift": (2, clock),
             "CatalogRowStore.swift": (3, database),

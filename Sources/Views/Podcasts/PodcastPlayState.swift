@@ -74,6 +74,7 @@ final class PodcastProgressStore: ObservableObject {
                         server.episodeProgress[$0]?.lastUpdate] }
             .compactMap { $0 }.max()
         let nowMs = SyncRules.hybridStamp(nowMs: Date().timeIntervalSince1970 * 1000, seenMs: seenMs)
+        let person = StandPerson.now(for: item.id, in: defaults)
         let entry: [Double]
         if played {
             // With a known duration write the real end; without one the sentinel.
@@ -88,12 +89,12 @@ final class PodcastProgressStore: ObservableObject {
             let duration = PodcastSubscriptions.shared.episodeDuration(guid: item.id)
                 ?? item.media?.duration ?? 0
             let position = duration > 0 ? duration : Self.playedSentinel
-            entry = ProgressMark.entry(position: position, duration: duration, nowMs: nowMs)
+            entry = ProgressMark.entry(position: position, duration: duration, nowMs: nowMs, person: person)
         } else {
             // The unplayed tombstone goes through the one entry builder too.
             // The fence's proof run flushed this literal out as the second
             // writer its line-window predecessor had missed.
-            entry = ProgressMark.entry(position: 0, duration: 0, nowMs: nowMs)
+            entry = ProgressMark.entry(position: 0, duration: 0, nowMs: nowMs, person: person)
         }
         ListeningStore.store(item.id, entry: entry, epoch: nil, in: defaults)
         changeToken += 1

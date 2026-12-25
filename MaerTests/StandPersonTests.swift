@@ -64,7 +64,7 @@ struct StandPersonTests {
 
     @Test("The own stand is taken with its number, at home and on the way under another address", arguments: [true, false])
     func theOwnIsTaken(whole: Bool) {
-        for (step, server) in ["https://abs.example.test", "http://192.168.1.5:13378"].enumerated() {
+        for (step, server) in ["https://abs.example.test", "http://home.example.test:13378"].enumerated() {
             signIn(Self.anna, at: server)
             keeps(100, at: 1_000)
             let pot = Pot()

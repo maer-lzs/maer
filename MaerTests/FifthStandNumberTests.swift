@@ -8,9 +8,8 @@ import Testing
 import Foundation
 @testable import Maer
 
-/// A stand in the Mär sync pot can carry a fifth number that this version
-/// does not know. It reads the stand like any other, and what it writes
-/// itself leaves the number of every other title in the pot.
+/// A stand in the Mär sync pot can carry a fifth number (`StandPerson`).
+/// It is read to the unit, and a write of another title leaves it there.
 @MainActor
 struct FifthStandNumberTests {
     private static let episode = "abspod:show:episode"

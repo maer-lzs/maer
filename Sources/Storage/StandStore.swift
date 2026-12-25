@@ -18,11 +18,14 @@ nonisolated struct Stand: Equatable, Sendable {
     /// Slot 3, `ProgressMark.StartedForm.rawValue`. Kept as the raw number:
     /// the row backend carries the entry, it does not interpret it.
     var form: Double?
+    /// Slot 4, who heard an episode of Audiobookshelf (`StandPerson`).
+    var person: Double?
 
     /// The defaults shape, for every reader that still speaks it. A form
     /// needs slot 2 occupied, so it carries a 0 there when no duration is
     /// known, the same way `ProgressMark.entry` builds it.
     var entry: [Double] {
+        if let person { return [position, updatedAtMs, duration ?? 0, form ?? 0, person] }
         if let form { return [position, updatedAtMs, duration ?? 0, form] }
         if let duration { return [position, updatedAtMs, duration] }
         return [position, updatedAtMs]
@@ -36,14 +39,16 @@ nonisolated struct Stand: Equatable, Sendable {
         self.updatedAtMs = entry[1]
         self.duration = entry.count > 2 ? entry[2] : nil
         self.form = entry.count > 3 ? entry[3] : nil
+        self.person = StandPerson.number(in: entry)
     }
 
-    init(itemId: String, position: Double, updatedAtMs: Double, duration: Double?, form: Double? = nil) {
+    init(itemId: String, position: Double, updatedAtMs: Double, duration: Double?, form: Double? = nil, person: Double? = nil) {
         self.itemId = itemId
         self.position = position
         self.updatedAtMs = updatedAtMs
         self.duration = duration
         self.form = form
+        self.person = person
     }
 }
 
@@ -52,7 +57,7 @@ nonisolated struct Stand: Equatable, Sendable {
 /// runs in one transaction and never shrinks a filled table to nothing.
 actor StandStore {
     static let family = "stand"
-    static let schemaVersion = 1
+    static let schemaVersion = 2
 
     private let connection: SQLiteConnection
 
@@ -64,9 +69,17 @@ actor StandStore {
                 position REAL NOT NULL,
                 updated_at_ms REAL NOT NULL,
                 duration REAL,
-                started_form REAL
+                started_form REAL,
+                person REAL,
+                person_at_ms REAL
             )
             """)
+        // Version 1 has no person. Each column is asked for by itself, so a
+        // change that broke off goes on where it stopped; no row moves.
+        let columns = try await connection.query("PRAGMA table_info(stand)").compactMap { $0["name"]?.string }
+        for name in ["person", "person_at_ms"] where !columns.contains(name) {
+            try await connection.execute("ALTER TABLE stand ADD COLUMN \(name) REAL")
+        }
         try await connection.execute("CREATE INDEX IF NOT EXISTS stand_updated ON stand(updated_at_ms)")
         // What this device last pushed, per title: the second family of the
         // stock, in a table of its own so the row the carriers know stays
@@ -94,11 +107,14 @@ actor StandStore {
     }
 
     /// The one insert of a stand row; `values` in the order of the columns
-    /// item_id, position, updated_at_ms, duration, started_form.
+    /// item_id, position, updated_at_ms, duration, started_form, person. The
+    /// person stands beside the moment it was written with: version 1 of the
+    /// table writes a later stand and leaves both, and then nobody is named.
     nonisolated static func standInsert(_ values: [SQLiteValue], over row: OverARow) -> SQLiteConnection.Statement {
         let update = """
             DO UPDATE SET position = excluded.position, updated_at_ms = excluded.updated_at_ms,
-                duration = excluded.duration, started_form = excluded.started_form
+                duration = excluded.duration, started_form = excluded.started_form,
+                person = excluded.person, person_at_ms = excluded.person_at_ms
             """
         let conflict = switch row {
         case .replace: update
@@ -106,15 +122,17 @@ actor StandStore {
         case .keep: "DO NOTHING"
         }
         return .init("""
-            INSERT INTO stand (item_id, position, updated_at_ms, duration, started_form) VALUES (?, ?, ?, ?, ?)
+            INSERT INTO stand (item_id, position, updated_at_ms, duration, started_form, person, person_at_ms)
+            VALUES (?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(item_id) \(conflict)
-            """, values)
+            """, values + [values[2]])
     }
 
     /// The values of a readable stand for `standInsert`.
     nonisolated static func standValues(_ stand: Stand) -> [SQLiteValue] {
         [.text(stand.itemId), .real(stand.position), .real(stand.updatedAtMs),
-         stand.duration.map { .real($0) } ?? .null, stand.form.map { .real($0) } ?? .null]
+         stand.duration.map { .real($0) } ?? .null, stand.form.map { .real($0) } ?? .null,
+         stand.person.map { .real($0) } ?? .null]
     }
 
     /// The one insert of a flushed row; `values` in the order item_id,
@@ -172,7 +190,7 @@ actor StandStore {
             guard let position = row.position, let updated = row.updatedAtMs else { rawSkipped += 1; continue }
             let duration: SQLiteValue = row.duration.map { SQLiteValue.text($0) } ?? SQLiteValue.null
             let form: SQLiteValue = row.form.map { SQLiteValue.text($0) } ?? SQLiteValue.null
-            let values: [SQLiteValue] = [.text(row.itemId), .text(position), .text(updated), duration, form]
+            let values: [SQLiteValue] = [.text(row.itemId), .text(position), .text(updated), duration, form, .null]
             statements.append(Self.standInsert(values, over: .keep))
         }
         if rawSkipped > 0 { Logger.library.error("STAND raw rows without position or moment not written=\(rawSkipped)") }
@@ -197,7 +215,7 @@ actor StandStore {
     /// One title's stand; a row that is there but does not read is said like
     /// in `all()`, and answers nil like a missing one.
     func stand(for itemId: String) async throws -> Stand? {
-        guard let row = try await connection.query("SELECT item_id, position, updated_at_ms, duration, started_form FROM stand WHERE item_id = ?",
+        guard let row = try await connection.query("SELECT * FROM stand WHERE item_id = ?",
                                                    [.text(itemId)]).first else { return nil }
         let stand = Self.stand(from: row)
         Self.sayRowsSkipped(stand == nil ? 1 : 0, by: "one")
@@ -207,7 +225,7 @@ actor StandStore {
     func all() async throws -> [String: Stand] {
         var out: [String: Stand] = [:]
         var skipped = 0
-        for row in try await connection.query("SELECT item_id, position, updated_at_ms, duration, started_form FROM stand") {
+        for row in try await connection.query("SELECT * FROM stand") {
             if let stand = Self.stand(from: row) { out[stand.itemId] = stand } else { skipped += 1 }
         }
         Self.sayRowsSkipped(skipped, by: "all")
@@ -285,7 +303,9 @@ actor StandStore {
         let tables = Set(try reader.query("SELECT name FROM sqlite_master WHERE type = 'table'")
             .compactMap { $0["name"]?.string })
         if tables.contains("stand") {
-            for row in try reader.query("SELECT item_id, position, updated_at_ms, duration, started_form FROM stand") {
+            // Every column: before the first opening the table can be of
+            // version 1, which has no person.
+            for row in try reader.query("SELECT * FROM stand") {
                 if let stand = stand(from: row) {
                     stock.backups[stand.itemId] = stand.entry
                 } else {
@@ -393,6 +413,7 @@ actor StandStore {
         guard let id = row["item_id"]?.string, let position = row["position"]?.double,
               let updated = row["updated_at_ms"]?.double else { return nil }
         return Stand(itemId: id, position: position, updatedAtMs: updated,
-                     duration: row["duration"]?.double, form: row["started_form"]?.double)
+                     duration: row["duration"]?.double, form: row["started_form"]?.double,
+                     person: row["person_at_ms"]?.double == updated ? row["person"]?.double : nil)
     }
 }

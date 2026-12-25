@@ -341,7 +341,7 @@ extension PlayerViewModel {
                 let kept = laterStand(of: item.id, than: written)
                 ListeningStore.record(item.id, position: kept.position,
                                       duration: knownDuration,
-                                      atMs: kept.atMs, epoch: standEpoch)
+                                      atMs: kept.atMs, person: listenerNumber, epoch: standEpoch)
                 ownStandMs = max(ownStandMs ?? 0, written.atMs)
                 // gpodder: push the podcast position too (periodically + on
                 // pause/stop/seek). No-op without config; abspod: is mapped
@@ -737,14 +737,14 @@ extension PlayerViewModel {
                 // `PodcastProgressStore.setPlayed`: it needs no duration.
                 let position = duration > 0 ? duration : ProgressMark.playedSentinel
                 ListeningStore.record(item.id, position: position,
-                                      duration: duration, atMs: nowMs, epoch: epoch)
+                                      duration: duration, atMs: nowMs, person: listenerNumber, epoch: epoch)
             } else {
                 // A deleted key is not a fact: it loses against the older
                 // iCloud value on the next reconcile (newest-wins) and the
                 // episode flips back to played. The `[0, now]` tombstone is a
                 // decided pattern. `setPlayed` has always used it, this path
                 // deviated from it.
-                ListeningStore.store(item.id, entry: [0.0, nowMs], epoch: epoch)
+                ListeningStore.store(item.id, entry: ProgressMark.entry(position: 0, duration: 0, nowMs: nowMs, person: listenerNumber), epoch: epoch)
             }
         }
         if target {
@@ -910,7 +910,7 @@ extension PlayerViewModel {
     private func retireLostStand(_ lost: SyncRules.DeviceStand?, place: Double, updatedAtMs: Double) {
         guard let item, let lost, lost.atMs > updatedAtMs else { return }
         guard ItemNamespace.isPodcastEpisode(item.id) else { return clearBackup(of: item.id, writtenAtMs: lost.atMs) }
-        let entry = ProgressMark.entry(position: place, duration: knownDuration, nowMs: lost.atMs + 1)
+        let entry = ProgressMark.entry(position: place, duration: knownDuration, nowMs: lost.atMs + 1, person: listenerNumber)
         let taken = ListeningStore.merge(item.id, epoch: standEpoch) { SyncRules.DeviceStand($0) == lost ? entry : nil }
         if taken != nil { ownStandMs = max(ownStandMs ?? 0, lost.atMs + 1) }
     }

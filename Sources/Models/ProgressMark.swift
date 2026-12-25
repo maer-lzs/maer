@@ -37,8 +37,11 @@ nonisolated enum ProgressMark {
     /// **Do not call this when an entry already exists**. That is what
     /// `advancing` is for. This form builds a NEW one and drops whatever it
     /// does not know.
+    /// `person` is who heard it (`StandPerson`), for an episode of
+    /// Audiobookshelf; the slots before it are occupied then.
     static func entry(position: Double, duration: Double, nowMs: Double,
-                      form: StartedForm? = nil) -> [Double] {
+                      form: StartedForm? = nil, person: Double? = nil) -> [Double] {
+        if let person { return [position, nowMs, max(duration, 0), form?.rawValue ?? 0, person] }
         // Slot 3 needs slot 2 occupied, so an entry that knows a form but no
         // duration carries a 0 there. Which `markedDuration` already reads as
         // "none", the same way a two-value entry does.
@@ -87,7 +90,8 @@ nonisolated enum ProgressMark {
                           position: Double,
                           duration: Double,
                           nowMs: Double,
-                          form: StartedForm? = nil) -> [Double] {
+                          form: StartedForm? = nil,
+                          person: Double? = nil) -> [Double] {
         // A length the position ran past was none: carried on, it would call
         // a title heard whose end nobody knows.
         let carriedOn = existing.flatMap { markedDuration($0) }
@@ -97,7 +101,9 @@ nonisolated enum ProgressMark {
         // reason: this runs on every position write (once a second while
         // playing), so anything it does not carry is gone within a second.
         let carried = form ?? existing.flatMap { markedForm($0) }
-        return entry(position: position, duration: known, nowMs: nowMs, form: carried)
+        // The person is not carried on: this place is of whoever the caller
+        // names, never of the one who was heard before.
+        return entry(position: position, duration: known, nowMs: nowMs, form: carried, person: person)
     }
 
     /// Whether a length can be the one of a title that stands at `position`:
@@ -120,10 +126,8 @@ nonisolated enum ProgressMark {
         guard duration > 0, existing.count >= 2, markedDuration(existing) == nil else { return nil }
         // As in `advancing`: a length the position ran past is none.
         guard holds(duration, at: existing[0]) else { return nil }
-        if let form = markedForm(existing) {
-            return [existing[0], existing[1], duration, form.rawValue]
-        }
-        return [existing[0], existing[1], duration]
+        return entry(position: existing[0], duration: duration, nowMs: existing[1],
+                     form: markedForm(existing), person: StandPerson.number(in: existing))
     }
 
     /// **The stock repair.** `supplementing` above needs someone who KNOWS the

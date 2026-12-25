@@ -72,6 +72,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         known.forget()
         heldUnfinished.forget()
         episodeProgress = [:]
+        progressIsRead = false
     }
 
     /// The server's progress replaces the held one; an episode it finished
@@ -81,6 +82,8 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     private func adoptEpisodeProgress(_ fresh: [String: BookProgress]) {
         let finished = heldUnfinished.adopt(before: episodeProgress, after: fresh)
         episodeProgress = fresh
+        progressIsRead = true
+        if server == nil { PodcastCloudSync.shared.serverAnswered { [weak self] in self?.progressWord(of: $0) ?? .unanswered } }
         if !finished.isEmpty { upNext?.markedPlayed(finished) }
     }
 
@@ -127,6 +130,13 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// Server progress per episode (key = `abspod:<item>:<episode>`). Basis for
     /// the played state of ABS episodes (there is nothing local for it).
     @Published private(set) var episodeProgress: [String: BookProgress] = [:]
+    /// Whether the server signed in now named that progress in this run.
+    private var progressIsRead = false
+
+    /// What it said about one episode (`StandPerson.takes`).
+    func progressWord(of itemId: String) -> StandPerson.ServerWord {
+        progressIsRead ? .holds(episodeProgress[itemId]?.lastUpdate) : .unanswered
+    }
 
     /// Bridge via the original feed `guid`: `abspod:` episode id ↔ `rss:` id of
     /// the same episode. So the RSS and ABS copy of an episode share one

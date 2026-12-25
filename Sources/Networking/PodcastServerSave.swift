@@ -172,7 +172,8 @@ final class PodcastServerSave {
             return
         }
         guard stand != held else { return }
-        ListeningStore.record(new, position: stand[0], duration: duration, atMs: stand[1])
+        ListeningStore.record(new, position: stand[0], duration: duration, atMs: stand[1],
+                              person: StandPerson.number(ofUser: account?.user))
         await send(stand[0], duration: duration, to: new, account: account)
     }
 

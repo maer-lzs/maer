@@ -273,6 +273,27 @@ extension SourceFences {
             ], rule: Self.entryReaders)
         }
 
+        /// The calls that write a heard place without saying who heard it.
+        static func placesWithoutAPerson(_ file: TreeFile) -> [String] {
+            file.code.components(separatedBy: "ListeningStore.record(").dropFirst().compactMap { rest in
+                var depth = 1
+                let call = rest.prefix { character in
+                    depth += character == "(" ? 1 : character == ")" ? -1 : 0
+                    return depth > 0
+                }
+                return call.contains("person:") ? nil : "\(file.name) writes a place and names nobody: \(call.prefix(40))"
+            }
+        }
+
+        /// A person left out is no fault the compiler or the app shows: the
+        /// place goes out without a name and the next device asks the server.
+        @Test("whoever writes a heard place says who heard it")
+        func everyPlaceNamesItsPerson() throws {
+            Fence.eachFile(try Tree.shared.sources(), offenders: [
+                TreeFile(path: "Sources/ViewModels/Stranger.swift", text: "ListeningStore.record(id, position: at(1), duration: 2, atMs: 3, epoch: nil)"),
+            ], rule: Self.placesWithoutAPerson)
+        }
+
         static let store = "Sources/Models/ListeningStore.swift"
 
         /// The race needs two threads, so the shape is held: the epoch moves
