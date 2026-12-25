@@ -153,6 +153,11 @@ paid podcast you exchanged for its free feed is deleted from the settings.
 And a message about new episodes names a podcast without a title by its
 server instead of its whole address, which can hold a key.
 
+**A cover no longer takes an access along.** Some feeds name a cover whose
+address holds a key or a login. Such a cover no longer goes to Audiobookshelf
+with its podcast, unless you let private feeds go there, and one with a login
+never does. It no longer travels with a playlist either.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

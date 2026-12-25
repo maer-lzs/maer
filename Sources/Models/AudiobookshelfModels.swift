@@ -261,7 +261,7 @@ nonisolated struct PodcastFeedMetadata: Decodable {
     /// (`podcastUtils.js` in Audiobookshelf 2.37); this model read
     /// `imageUrl`, a name the server never sends, so every new show was
     /// created without its picture.
-    let image: String?
+    var image: String?
     let feedUrl: String?
 }
 

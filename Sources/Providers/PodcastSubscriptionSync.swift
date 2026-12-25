@@ -102,6 +102,13 @@ enum PodcastSubscriptionSync {
         return refreshMissed == 0 ? .create : .heldBack
     }
 
+    /// Whether a cover goes to the server with its show, by the rule of an
+    /// address (`decide`): one with access in it only with the switch for
+    /// private feeds, one with a login never. The show goes without it.
+    nonisolated static func coverGoes(_ cover: String, includePrivate: Bool) -> Bool {
+        !PodcastFeedAddress.carriesSignIn(cover) && (includePrivate || !PodcastFeedAddress.carriesAccess(cover))
+    }
+
     private static var isRunning = false
 
     /// Mirror local RSS subscriptions to the server. Idempotent. Repeated calls

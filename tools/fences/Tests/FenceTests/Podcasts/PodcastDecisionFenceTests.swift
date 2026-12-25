@@ -144,6 +144,9 @@ extension SourceFences {
             "whether a private feed goes to the server": OneDecision(
                 "AppStorageKeys.absPrivateFeeds(", in: "Sources/Models/AppStorageKeys.swift",
                 askedIn: [
+                    "Sources/Providers/ABSPodcastProvider.swift": [
+                        #"AppStorageKeys.absPrivateFeeds(server: AppStorageKeys.string(AppStorageKeys.absSignedInServer) ?? "")"#,
+                    ],
                     "Sources/Providers/FeedSubscribeWay.swift": [
                         #"AppStorageKeys.absPrivateFeeds(server: AppStorageKeys.string(AppStorageKeys.absSignedInServer) ?? "")"#,
                     ],

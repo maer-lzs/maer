@@ -32,13 +32,14 @@ nonisolated struct CarriedItem: Codable, Hashable, Sendable {
 
     /// A picture of the person's server that an earlier build kept with its
     /// access loses it here; the image cache finds it under the same name.
+    /// Any other cover whose address carries access is not carried.
     init(id: String, title: String, subtitle: String? = nil, duration: Double? = nil,
          coverURL: String? = nil, source: String? = nil) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
         self.duration = duration.flatMap { Self.isSeconds($0) ? $0 : nil }
-        self.coverURL = coverURL.map(ServerPicturePath.withoutAccess)
+        self.coverURL = coverURL.map(ServerPicturePath.withoutAccess).flatMap { PodcastFeedAddress.carriesAccess($0) ? nil : $0 }
         self.source = source ?? SyncCarried.source(of: id)
     }
 

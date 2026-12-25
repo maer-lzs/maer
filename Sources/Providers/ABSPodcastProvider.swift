@@ -801,6 +801,22 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
 
     // MARK: - Management (create / remove subscription)
 
+    /// The switch of the server signed in now, for everything private that
+    /// goes there.
+    private var takesPrivateFeeds: Bool {
+        AppStorageKeys.absPrivateFeeds(server: AppStorageKeys.string(AppStorageKeys.absSignedInServer) ?? "")
+    }
+
+    /// The cover as far as it may go to the server
+    /// (`PodcastSubscriptionSync.coverGoes`), which shows its address to
+    /// every user of the library.
+    private static func going(_ cover: String?, includePrivate: Bool) -> String? {
+        guard let cover, !cover.isEmpty else { return nil }
+        guard !PodcastSubscriptionSync.coverGoes(cover, includePrivate: includePrivate) else { return cover }
+        Logger.library.notice("ABSPOD cover stays here: its address carries access")
+        return nil
+    }
+
     /// Subscribe to a podcast on the server (feed → create → reload). Returns
     /// `nil` on success, otherwise the sentence for the person; the failed
     /// step and its measured reason go to the log line (so there's no blind
@@ -810,13 +826,13 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     ///   the smaller RSS `<image>` on import.
     func subscribeOnServer(feedURL: String, coverURL: String? = nil,
                            autoDownload: Bool = true) async -> String? {
-        let round = AccountRound(.audiobookshelf)
+        let round = AccountRound(.audiobookshelf), includePrivate = takesPrivateFeeds
         do {
             guard let library = try await client.fetchPodcastLibraries().first else {
                 Logger.library.error("ABSPOD new show step=libraries: no podcast library on the server")
                 return String(localized: "This server has no podcast library.")
             }
-            let metadata: PodcastFeedMetadata
+            var metadata: PodcastFeedMetadata
             do { metadata = try await client.fetchPodcastFeed(rssFeed: feedURL) }
             catch {
                 Logger.library.error("ABSPOD new show step=podcasts/feed failed: \(Self.logReason(error), privacy: .public)")
@@ -837,6 +853,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
                 return String(localized: "This library has no folder to import into.")
             }
 
+            metadata.image = Self.going(metadata.image, includePrivate: includePrivate)
             let title = Self.sanitizePathComponent(metadata.title ?? "Podcast")
             let path = (folderPath as NSString).appendingPathComponent(title)
             // The library and its folder are of the account that was asked.
@@ -856,7 +873,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             guard round.holds else { return nil }
             // Push the high-resolution feed cover (prefer our itunes:image;
             // otherwise the one from the server feed response).
-            await pushHighResCover(feedURL: feedURL, cover: coverURL ?? metadata.image)
+            await pushHighResCover(feedURL: feedURL, cover: Self.going(coverURL, includePrivate: includePrivate) ?? metadata.image)
             return nil
         } catch {
             Logger.library.error("ABSPOD new show step=libraries failed: \(Self.logReason(error), privacy: .public)")
@@ -867,7 +884,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// Lift the cover of an existing server show to a high-resolution feed
     /// cover. Best effort.
     func updateShowCover(showId: String, coverURL: String) async {
-        guard showId.hasPrefix("abspod:"), !coverURL.isEmpty else { return }
+        guard showId.hasPrefix("abspod:"), let coverURL = Self.going(coverURL, includePrivate: takesPrivateFeeds) else { return }
         let itemId = String(showId.dropFirst("abspod:".count))
         do {
             try await client.updateItemCover(itemId: itemId, coverURL: coverURL)
