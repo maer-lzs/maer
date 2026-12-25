@@ -231,6 +231,31 @@ struct GPodderPushRulesTests {
         }
     }
 
+    @Test("two episodes heard through Audiobookshelf, one of a show the server did not answer for at first: after the next round both are out, once each",
+          .ownStores)
+    @MainActor
+    func aShowReadLaterLosesNoPlace() async throws {
+        try await withAnEpisodeOnBothSides { rss, abs, sent in
+            let feed = "https://later.example/feed.xml"
+            let later = try #require(OwnPodcastStore.show(feed).episodes.first?.guid), laterAbs = "abspod:show-later:episode-later"
+            let subs = PodcastSubscriptions.shared
+            subs._testFeedFetcher = { _ in .show(OwnPodcastStore.show(feed)) }
+            let subscribed = await subs.subscribe(urlString: feed, notesCloud: false)
+            try #require(subscribed)
+            ListeningStore.store(abs, entry: [600, 1_760_000_000_000, 1800], epoch: nil)
+            ListeningStore.store(laterAbs, entry: [700, 1_750_000_000_000, 1800], epoch: nil)
+            let sync = GPodderSync()
+            _ = await sync.reconcile()
+            #expect(try sent().count == 1)
+            ABSPodcastProvider.shared.testBridge(rss: later, abs: laterAbs, progress: BookProgress(fraction: 0, isFinished: false, lastUpdate: 0))
+            defer { ABSPodcastProvider.shared.testBridge(rss: later, abs: laterAbs, progress: nil) }
+            _ = await sync.reconcile()
+            _ = await sync.reconcile()
+            let actions = try sent()
+            #expect(actions.map(\.position) == [600, 700], "a place is lost or goes out again")
+        }
+    }
+
     @Test("an episode playing through Audiobookshelf goes out under the moment it was heard, not under an older one of its feed", .ownStores)
     @MainActor
     func aPlaceOfAudiobookshelfKeepsItsMoment() async throws {
