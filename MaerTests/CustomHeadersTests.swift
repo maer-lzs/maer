@@ -104,8 +104,15 @@ struct CustomHeadersTests {
         draft.open(typed: opened, saved: saved)
         for state in types { draft.addressTyped(state) }
         draft.rows += rows
+        if let savedAtTheEnd, !savedAtTheEnd.isEmpty { signIn(&draft, at: savedAtTheEnd) }
         draft.keep(typed: types.last ?? opened, saved: savedAtTheEnd ?? saved)
         return draft
+    }
+
+    /// The sheet's button at `address`, and the server took the sign-in.
+    @MainActor
+    private static func signIn(_ draft: inout CustomHeadersDraft, at address: String) {
+        draft.trying(at: address) { ServerHeaders.finishAttempt(signedIn: true) }
     }
 
     @MainActor
@@ -168,6 +175,7 @@ struct CustomHeadersTests {
             var draft = CustomHeadersDraft()
             draft.open(typed: old, saved: old)
             draft.addressTyped(new)
+            Self.signIn(&draft, at: new)
             draft.open(typed: new, saved: new)
             draft.keep(typed: new, saved: new)
             draft.keep(typed: new, saved: new)
@@ -215,6 +223,7 @@ struct CustomHeadersTests {
             #expect(ServerHeaders.stored(for: newURL) == [], "a host nobody signed in to got a secret")
             #expect(ServerHeaders.stored(for: oldURL) == [Self.gate, second])
             #expect(draft.rows.map(\.name) == ["X-Gate", "X-Second"], "a row left the screen")
+            Self.signIn(&draft, at: new)
             draft.keep(typed: new, saved: new)
             #expect(ServerHeaders.stored(for: newURL) == [changed, second], "the new address got one of the two rows")
             #expect(ServerHeaders.stored(for: oldURL) == [])
@@ -361,6 +370,32 @@ struct CustomHeadersTests {
         }
     }
 
+    @Test("Moving: a sign-in that fails leaves the headers with the server before, though the address is saved by then; one that works later moves them", .ownStores,
+          arguments: [AppStorageKeys.subsonicServerURL, AppStorageKeys.jellyfinServerURL, AppStorageKeys.gpodderServerURL])
+    @MainActor
+    func aFailedSignInMovesNothing(key: String) throws {
+        let old = "https://old.example", new = "https://new.example"
+        let oldURL = try #require(URL(string: old)), newURL = try #require(URL(string: new))
+        let keys = Keys()
+        ServerHeaders.$witness.withValue(keys.keys()) {
+            ServerHeaders.set([Self.gate], for: oldURL)
+            var draft = CustomHeadersDraft()
+            draft.open(typed: old, saved: old)
+            draft.addressTyped(new)
+            draft.trying(at: new) {
+                AppStorageKeys.set(new, for: key)
+                ServerHeaders.finishAttempt(signedIn: false)
+            }
+            draft.keep(typed: new, saved: new)
+            #expect(ServerHeaders.stored(for: newURL) == [], "a server nobody signed in to got the headers of another")
+            #expect(ServerHeaders.stored(for: oldURL) == [Self.gate], "the server before lost its headers")
+            #expect(draft.rows.map(\.value) == [Self.gate.value], "the rows left the screen")
+            Self.signIn(&draft, at: new)
+            draft.keep(typed: new, saved: new)
+            #expect(ServerHeaders.stored(for: newURL) == [Self.gate] && ServerHeaders.stored(for: oldURL) == [])
+        }
+    }
+
     @Test("Signed out: the headers of the server before stay with it, the typed one neither shows, gets nor is sent them", arguments: [false, true])
     @MainActor
     func theHeadersStayAfterASignOut(setUpInThisSheet: Bool) throws {
@@ -452,6 +487,30 @@ struct CustomHeadersTests {
             draft.rows.removeAll()
             draft.keep(typed: own, saved: own)
             #expect(ServerHeaders.stored(for: url) == [], "a deleted row stayed")
+        }
+    }
+
+    @Test("Changing: a row with an empty field or a refused value keeps the header it had; only taking the row away deletes it",
+          arguments: [("X-Gate", ""), ("", "secret-of-the-first"), ("", ""), ("X-Gate", "two\nlines")])
+    @MainActor
+    func anUnfinishedRowDeletesNothing(name: String, value: String) throws {
+        let own = "https://own.example"
+        let url = try #require(URL(string: own))
+        let second = ServerHeaderRule.Header(name: "X-Second", value: "b")
+        let keys = Keys()
+        ServerHeaders.$witness.withValue(keys.keys()) {
+            ServerHeaders.set([Self.gate, second], for: url)
+            var draft = CustomHeadersDraft()
+            draft.open(typed: own, saved: own)
+            draft.rows[0].name = name
+            draft.rows[0].value = value
+            draft.rows[1].value = "c"
+            draft.keep(typed: own, saved: own)
+            let changed = ServerHeaderRule.Header(name: "X-Second", value: "c")
+            #expect(ServerHeaders.stored(for: url) == [Self.gate, changed], "an unfinished row deleted its header")
+            draft.rows.remove(at: 0)
+            draft.keep(typed: own, saved: own)
+            #expect(ServerHeaders.stored(for: url) == [changed], "a row taken away stayed")
         }
     }
 
