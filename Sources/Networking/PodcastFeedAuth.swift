@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
+import CryptoKit
 import Foundation
 import OSLog
 
@@ -88,7 +89,7 @@ nonisolated enum PodcastFeedAuth {
 
     /// Feed credentials travel over exactly one way: the service when a
     /// service access is stored, else the iCloud KEYCHAIN when the switch is
-    /// on, else nowhere (`travelsOverApple`). This is the class gpodder
+    /// on, else nowhere (`ICloudWay.isOpen`). This is the class gpodder
     /// cannot carry (a URL without its credentials would be half a state,
     /// and the token class travels the other way).
     /// `writing` is the keychain write, handed in so a witness can let it
@@ -243,16 +244,9 @@ nonisolated enum PodcastFeedAuth {
 
     private static let prefix = "feedAuth."
 
-    /// The way of the moment, the same question the five carrier factories
-    /// ask: with a service access nothing of this class travels over Apple
-    /// (the service replaces Apple, and a credential that went both ways
-    /// would sit sealed with the service AND in Apple's iCloud keychain);
-    /// without one the switch decides, on for the iCloud keychain, off for
-    /// this device alone. Pure, so the choice has a witness; the app passes
-    /// nothing.
-    static func travelsOverApple(syncEnabled: Bool = AppStorageKeys.podcastICloudSyncEnabled,
-                                 serviceAccess: Bool = MaerSyncAccess.read().servesFamilies) -> Bool {
-        syncEnabled && !serviceAccess
+    /// The sign-ins as the person's Apple devices share them.
+    static let family = SharedKeychain.Family(prefix: prefix, momentPrefix: "feedAuthMoment.") { value in
+        SHA256.hash(data: Data(value.utf8)).map { String(format: "%02x", $0) }.joined()
     }
 
     /// The ONE place in this file that names the Apple channel. Both the
@@ -266,7 +260,7 @@ nonisolated enum PodcastFeedAuth {
     /// The same write for credentials that are already a pair: the line
     /// comes from `keychainLine`, the one door of the password.
     private static func write(feedKey: String, credentials: FeedAuthBlock.Credentials) -> Bool {
-        save(key(feedKey), credentials.keychainLine, travelsOverApple())
+        save(key(feedKey), credentials.keychainLine, ICloudWay.isOpen())
     }
 
     /// The one keychain write of this class: name, value and place. The
@@ -356,7 +350,7 @@ nonisolated enum PodcastFeedAuth {
         defer { changed() }
         for (feedKey, entry) in incoming {
             let value = entry.credentials.keychainLine
-            guard saving(key(feedKey), value, travelsOverApple()), reading(key(feedKey)) == .value(Secret(value)) else { return false }
+            guard saving(key(feedKey), value, ICloudWay.isOpen()), reading(key(feedKey)) == .value(Secret(value)) else { return false }
             stamp(feedKey: feedKey, atMs: entry.at, defaults: defaults)
         }
         for feedKey in leaving where incoming[feedKey] == nil {
@@ -397,7 +391,7 @@ nonisolated enum PodcastFeedAuth {
             let feedKey = String(account.dropFirst(prefix.count))
             if writing(feedKey, split.user, split.password) { rewritten += 1 } else { failed += 1 }
         }
-        Logger.library.notice("FEEDAUTH rewrite by=\(caller, privacy: .public) apple=\(travelsOverApple()) rewritten=\(rewritten) failed=\(failed)")
+        Logger.library.notice("FEEDAUTH rewrite by=\(caller, privacy: .public) apple=\(ICloudWay.isOpen()) rewritten=\(rewritten) failed=\(failed)")
         return (rewritten, failed)
     }
 

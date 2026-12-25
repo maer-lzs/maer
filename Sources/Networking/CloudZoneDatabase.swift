@@ -222,6 +222,24 @@ final class CKZoneDatabase<Codec: CloudRecordCodec>: CloudZoneDatabase {
     }
 }
 
+/// A zone behind the switch.
+final class SwitchedZoneDatabase<Inner: CloudZoneDatabase>: CloudZoneDatabase {
+    typealias Value = Inner.Value
+    private let inner: Inner
+    private let isOpen: @MainActor () -> Bool
+
+    init(_ inner: Inner, isOpen: @escaping @MainActor () -> Bool = { ICloudWay.isOpen() }) {
+        self.inner = inner
+        self.isOpen = isOpen
+    }
+
+    func account() async -> CloudAccount { await inner.account() }
+    func ensureZone() async throws { try await inner.ensureZone() }
+    func ensureSubscription() async throws { try await inner.ensureSubscription() }
+    func changes(since token: Data?) async throws -> CloudZoneChanges<Value> { try await inner.changes(since: token) }
+    func modify(save: [Value], delete recordNames: [String]) async throws { try await inner.modify(save: save, delete: recordNames) }
+}
+
 /// The one translation of CloudKit's errors into those the carriers act on.
 nonisolated enum CloudZoneFailures {
     static func firstRefusal(_ results: [Result<Void, any Error>]) -> (any Error)? {

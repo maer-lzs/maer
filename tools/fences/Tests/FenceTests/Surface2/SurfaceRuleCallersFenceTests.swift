@@ -116,10 +116,10 @@ extension SourceFences {
             OneDecision("MaerSyncAccess.read(", in: "Sources/Networking/MaerSyncClient.swift", askedIn: [
                 "Sources/Networking/ChoiceCarrier.swift": ["MaerSyncAccess.read()"],
                 "Sources/Networking/ClaimCarrier.swift": ["MaerSyncAccess.read()"],
+                "Sources/Networking/ICloudWay.swift": ["MaerSyncAccess.read()"],
                 "Sources/Networking/MaerSyncCarriers.swift": ["MaerSyncAccess.read()"],
                 "Sources/Networking/MaerSyncCatalog.swift": ["MaerSyncAccess.read()"],
                 "Sources/Networking/PlaylistCarrier.swift": ["MaerSyncAccess.read()"],
-                "Sources/Networking/PodcastFeedAuth.swift": ["MaerSyncAccess.read()"],
                 "Sources/Networking/StandCarrier.swift": ["MaerSyncAccess.read()"],
                 "Sources/Networking/StatsCarrier.swift": ["MaerSyncAccess.read()"],
                 "Sources/Views/MaerSyncSettingsView.swift": ["MaerSyncAccess.read()"],

@@ -53,6 +53,25 @@ protocol UserChoiceCloudStore: AnyObject {
 
 extension NSUbiquitousKeyValueStore: UserChoiceCloudStore {}
 
+/// The shared store behind the switch.
+@MainActor
+final class SwitchedCloudStore: UserChoiceCloudStore {
+    private let inner: any UserChoiceCloudStore
+    private let isOpen: @MainActor () -> Bool
+
+    init(_ inner: any UserChoiceCloudStore, isOpen: @escaping @MainActor () -> Bool = { ICloudWay.isOpen() }) {
+        self.inner = inner
+        self.isOpen = isOpen
+    }
+
+    func dictionary(forKey key: String) -> [String: Any]? { inner.dictionary(forKey: key) }
+    func array(forKey key: String) -> [Any]? { inner.array(forKey: key) }
+    func set(_ value: Any?, forKey key: String) { inner.set(value, forKey: key) }
+    func synchronize() -> Bool { inner.synchronize() }
+    var dictionaryRepresentation: [String: Any] { inner.dictionaryRepresentation }
+    func removeObject(forKey key: String) { inner.removeObject(forKey: key) }
+}
+
 /// The in-memory store behind the door. Speaks the same protocol as the
 /// real one; nothing leaves the process.
 @MainActor

@@ -163,7 +163,7 @@ extension SourceFences {
                 #"(?<!var )\bpodcastICloudSyncEnabled\b"#, sample: "guard AppStorageKeys.podcastICloudSyncEnabled else { return }",
                 ["Sources/Models/AppStorageKeys.swift": 1, "Sources/Networking/CloudKitChoiceCarrier.swift": 1,
                  "Sources/Networking/CloudKitPlaylistCarrier.swift": 1, "Sources/Networking/CloudKitStandCarrier.swift": 1,
-                 "Sources/Networking/CloudKitStatsCarrier.swift": 1, "Sources/Networking/PodcastFeedAuth.swift": 1]),
+                 "Sources/Networking/CloudKitStatsCarrier.swift": 1, "Sources/Networking/ICloudWay.swift": 1]),
             "who asks whether anything travels": Places(
                 #"(?<!var )\bsyncAcrossDevicesEnabled\b"#, sample: "guard AppStorageKeys.syncAcrossDevicesEnabled else { return }",
                 ["Sources/Models/ListeningStats.swift": 4, "Sources/Networking/FeedAuthSync.swift": 1,

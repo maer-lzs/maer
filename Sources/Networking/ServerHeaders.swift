@@ -29,6 +29,17 @@ nonisolated enum ServerHeaders {
     }
 
     static let accountPrefix = "serverHeaders|"
+
+    /// The headers as the person's Apple devices share them.
+    static let family = SharedKeychain.Family(prefix: accountPrefix, momentPrefix: ServerHeaderTravel.momentPrefix) { value in
+        do {
+            return ServerHeaderTravel.digest(try JSONDecoder().decode([ServerHeaderRule.Header].self, from: Data(value.utf8)))
+        } catch {
+            // No moment belongs to a value that is no list of headers.
+            Logger.library.notice("SERVERHEADERS an item does not decode, no moment belongs to it: \(FailureReason.of(error), privacy: .public)")
+            return ""
+        }
+    }
     static let readAgainAfter: TimeInterval = 60
 
     /// Where the table lives: the keychain and the register of servers with

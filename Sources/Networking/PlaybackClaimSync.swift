@@ -277,6 +277,9 @@ final class PlaybackClaimSync: ObservableObject {
         carrier.write(claim)
     }
 
+    /// The switch goes off while this device claims.
+    func withdrawAtSwitchOff() {}
+
     /// Every claim the carrier holds: one per device, plus what the
     /// builds before that wrote. Orphans of devices that are gone are
     /// removed on the way.

@@ -155,7 +155,7 @@ extension SourceFences.SurfacePlaceFenceTests {
         Passage(text: "MaerSyncSettingsView()", places: [settings: 2, sourceMap: 1], otherwise: "a way to the page of the service is gone"),
         // `.access != nil` would read an unreadable access as none.
         Passage(text: "MaerSyncAccess.read().servesFamilies",
-                places: ["Sources/Networking/PodcastFeedAuth.swift": 1, "Sources/Views/MaerSyncSettingsView.swift": 1, settings: 1],
+                places: ["Sources/Networking/ICloudWay.swift": 1, "Sources/Views/MaerSyncSettingsView.swift": 1, settings: 1],
                 otherwise: "an unreadable access reads as none"),
         Passage(text: "if authViewModel.accessUnknown { Text(\"The server access can be read once", places: ["Sources/Views/ABSSourceView.swift": 1],
                 otherwise: "the page shows a placeholder as the signed-in address"),

@@ -65,7 +65,7 @@ struct FeedAuthOwnerTests {
 
         /// The person's own sign-in for a feed, as `PodcastFeedAuth.set` writes it.
         func signIn(_ feedKey: String, user: String, at: Double) {
-            _ = save("feedAuth.\(feedKey)", "\(user)\ngeheim-\(user)", PodcastFeedAuth.travelsOverApple())
+            _ = save("feedAuth.\(feedKey)", "\(user)\ngeheim-\(user)", ICloudWay.isOpen())
             var stamps = (defaults.dictionary(forKey: PodcastFeedAuth.stampsKey) as? [String: Double]) ?? [:]
             stamps[feedKey] = at
             defaults.set(stamps, forKey: PodcastFeedAuth.stampsKey)
@@ -88,7 +88,7 @@ struct FeedAuthOwnerTests {
                 code: { self.code }, forgetCode: {}, feed: { _ in self.feed }, mine: { self.live },
                 apply: { merged, mine in
                     PodcastFeedAuth.apply(merged, mine: mine, defaults: self.defaults,
-                                          writing: { self.save("feedAuth.\($0)", $1.keychainLine, PodcastFeedAuth.travelsOverApple()) })
+                                          writing: { self.save("feedAuth.\($0)", $1.keychainLine, ICloudWay.isOpen()) })
                 },
                 rest: { PodcastFeedAuth.rest($1, for: $0, saving: self.save, loading: self.load) },
                 rested: { PodcastFeedAuth.rested($1, of: $0, reading: self.read) },

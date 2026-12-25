@@ -71,14 +71,6 @@ struct FeedAuthWayTests {
         #expect(places(account: key) == [true])
     }
 
-    @Test("the choice of way: Apple only without a service access and with the switch")
-    func theWayIsTheFactoriesQuestion() {
-        #expect(PodcastFeedAuth.travelsOverApple(syncEnabled: true, serviceAccess: false), "ohne Dienst und mit Schalter: Apple")
-        #expect(!PodcastFeedAuth.travelsOverApple(syncEnabled: true, serviceAccess: true), "mit Dienst nie Apple, auch mit Schalter")
-        #expect(!PodcastFeedAuth.travelsOverApple(syncEnabled: false, serviceAccess: false), "ohne Schalter nirgends")
-        #expect(!PodcastFeedAuth.travelsOverApple(syncEnabled: false, serviceAccess: true))
-    }
-
     @Test("the rewrite writes every entry with the way of the present, counts failures and does nothing without a listing")
     func rewriteWritesEveryEntryAndDoesNothingWithoutAListing() {
         var written: [(String, String, String)] = []
