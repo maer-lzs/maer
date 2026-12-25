@@ -30,7 +30,10 @@ as another user, the plays still waiting go with the old sign-in.
 out and then set up a server at another address, the custom headers of the
 first one showed there and moved along with the sign-in. Now they stay with
 the server you entered them for. When you change the address of a server you
-are signed in to, they still move.
+are signed in to, they still move, but only once the sign-in there worked:
+after a failed one they used to stand at the new address, and the server
+before had none. And an emptied value no longer deletes its header. Swipe the
+row to delete it.
 
 **gpodder learns what you hear through Audiobookshelf without a network.** An
 episode of a podcast you follow by its feed as well as on Audiobookshelf went

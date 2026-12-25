@@ -12,10 +12,10 @@ import SwiftUI
 /// in the sheet's field when a row is committed, deleted, or the sheet
 /// closes (`CustomHeadersDraft`). The headers a server has stay with it
 /// while an address is typed; a sign-in there carries the rows on the
-/// screen (`trying`), and they move once it worked or the sheet's server is
-/// saved under another address (`ServerHeaders.move`), unless that names a
+/// screen (`trying`), and they move only once it worked, unless that names a
 /// server with headers of its own, whose headers the section then shows. A
-/// row the rule refuses says why and is not kept.
+/// row the rule refuses says why and is not kept; the header it had stays,
+/// as with an emptied field, until the row is taken away.
 struct CustomHeadersSection: View {
     /// The sheet's address field, as typed.
     let address: String
@@ -30,6 +30,9 @@ struct CustomHeadersSection: View {
         let id = UUID()
         var name = ""
         var value = ""
+        /// The header its server has for this row. While a field is empty or
+        /// refused it stays: only taking the row away deletes it.
+        fileprivate(set) var kept: ServerHeaderRule.Header?
     }
 
     var body: some View {
@@ -112,9 +115,8 @@ struct CustomHeadersSection: View {
 ///
 /// Typing an address only reads: the rows show what the typed server has.
 /// Rows the person entered are kept for the address in the field. The
-/// headers a server already had leave it only when that server is saved
-/// under another address, never for an address on the way there or for one
-/// nobody signed in to.
+/// headers a server already had leave it only for an address a sign-in
+/// worked at, never for one on the way there or one only saved.
 struct CustomHeadersDraft {
     typealias Row = CustomHeadersSection.Row
 
@@ -240,8 +242,12 @@ struct CustomHeadersDraft {
         if let now = ServerHeaderRule.base(typed: saved) {
             // Set up now: what was laid for it is its own.
             if Self.same(now, laidFor) { laidFor = nil }
-            guard follow(from: savedFor, to: now) else { return }
-            savedFor = now
+            // Subsonic, Jellyfin and gpodder save the address before they
+            // ask: the headers go there only once a sign-in worked.
+            if savedFor == nil || Self.same(now, lastTry.flatMap { $0.worked ? $0.base : nil }) {
+                guard follow(from: savedFor, to: now) else { return }
+                savedFor = now
+            }
         }
         guard let base = ServerHeaderRule.base(typed: address) else { return }
         if let laid = laidFor, Self.same(laid, shownFor), !Self.same(laid, base) {
@@ -270,8 +276,7 @@ struct CustomHeadersDraft {
     private mutating func keepElsewhere(_ entered: [ServerHeaderRule.Header], for base: URL) {
         let new = entered.filter { !shown.contains($0) }
         if new.isEmpty {
-            // A row being changed is no removal.
-            guard let shownFor, rows.allSatisfy({ shown.contains(Self.header($0)) || Self.isEmpty($0) }) else { return }
+            guard let shownFor else { return }
             lay(entered, for: shownFor)
             return
         }
@@ -281,7 +286,7 @@ struct CustomHeadersDraft {
         }
         guard target.isEmpty else { return read(base) }
         guard lay(new, for: base) else { return }
-        rows = new.map { Row(name: $0.name, value: $0.value) }
+        rows = new.map(Self.row)
     }
 
     @discardableResult
@@ -294,6 +299,7 @@ struct CustomHeadersDraft {
         if !Self.same(base, savedFor), shownFor == nil || shown.isEmpty || !Self.same(base, shownFor) { laidFor = base }
         shownFor = base
         shown = headers
+        for index in rows.indices { rows[index].kept = Self.taken(rows[index]) ?? rows[index].kept }
         return true
     }
 
@@ -332,17 +338,23 @@ struct CustomHeadersDraft {
     private mutating func show(_ headers: [ServerHeaderRule.Header], of base: URL) {
         shownFor = base
         shown = headers
-        rows = headers.map { Row(name: $0.name, value: $0.value) }
+        rows = headers.map(Self.row)
     }
 
     /// Whether the rows differ from what their server has.
     private var touched: Bool { rows.filter { !Self.isEmpty($0) }.map(Self.header) != shown }
 
-    /// The complete rows the rule takes.
-    private var headers: [ServerHeaderRule.Header] {
-        rows.map(Self.header)
-            .filter { !$0.name.isEmpty && !$0.value.isEmpty && ServerHeaderRule.refusal(of: $0) == nil }
+    /// The complete rows the rule takes, and of an unfinished one the header
+    /// it had.
+    private var headers: [ServerHeaderRule.Header] { rows.compactMap { Self.taken($0) ?? $0.kept } }
+
+    /// The header of a complete row the rule takes.
+    private static func taken(_ row: Row) -> ServerHeaderRule.Header? {
+        let header = header(row)
+        return header.name.isEmpty || header.value.isEmpty || ServerHeaderRule.refusal(of: header) != nil ? nil : header
     }
+
+    private static func row(_ header: ServerHeaderRule.Header) -> Row { Row(name: header.name, value: header.value, kept: header) }
 
     private static func header(_ row: Row) -> ServerHeaderRule.Header {
         ServerHeaderRule.cleaned(name: row.name, value: row.value)
