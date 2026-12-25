@@ -16,6 +16,12 @@ nonisolated extension EpisodeNames {
         return [id]
     }
 
+    /// Every item id a blob of choices names.
+    static func ids(inChoices blob: [String: Any]) -> [String] {
+        let pointers = NavidromeRekey.itemValuedChoices.filter { blob[$0] != nil }
+        return blob.keys.compactMap(NavidromeRekey.choiceItemId) + pointers.flatMap { ids(in: $0, UserChoiceEntry.from(plist: blob[$0])) }
+    }
+
     /// The statements under the ids of this device, `map` first. At the same
     /// moment the one under the outward name stands, as with the stands. One
     /// whose key names an unknown episode is left out: taken in, it would lie

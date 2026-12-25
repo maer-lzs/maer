@@ -862,20 +862,43 @@ final class MaerSyncSession {
     /// Two pending documents of one kind as one, by the merges of the
     /// service: the playlists through `MaerPlaylistMerge.merge`, the choices
     /// per key with the newer stamp (the living side on a tie). nil when a
-    /// body does not read; the living side's then stays.
+    /// body does not read; the living side's then stays. An episode one of
+    /// them names outward stands once, under that name (`EpisodeNames`).
     nonisolated static func mergedPending(kind: String, live: Data, other: Data) -> Data? {
         switch kind {
         case playlistsKind:
             guard let mine = MaerSyncPlaylistWire.decode(live), let theirs = MaerSyncPlaylistWire.decode(other) else { return nil }
-            do { return try MaerSyncPlaylistWire.encode(MaerPlaylistMerge.merge(local: mine, cloud: theirs).snapshot, keeping: [live, other]) } catch { return nil }
+            let ids = (Array(mine.lists.values) + Array(theirs.lists.values)).flatMap(NavidromeRekey.ids(of:))
+            let names = EpisodeNames(document: ids, device: ids, known: { [] })
+            func own(_ side: MaerPlaylistMerge.Snapshot) -> MaerPlaylistMerge.Snapshot { NavidromeRekey.playlists(side, names.own) }
+            let joined = MaerPlaylistMerge.merge(local: own(mine), cloud: own(theirs)).snapshot
+            let named = names.named.isEmpty ? joined : NavidromeRekey.playlists(joined) { names.written($0) }
+            do { return try MaerSyncPlaylistWire.encode(named, keeping: [live, other]) } catch { return nil }
         case choicesKind:
             guard var mine = MaerSyncChoiceWire.decode(live), let theirs = MaerSyncChoiceWire.decode(other) else { return nil }
             func stamp(_ raw: Any?) -> Double { ((raw as? [String: Any])?["t"] as? Double) ?? -.infinity }
-            for (key, entry) in theirs where stamp(entry) > stamp(mine[key]) { mine[key] = entry }
+            let ids = EpisodeNames.ids(inChoices: mine) + EpisodeNames.ids(inChoices: theirs)
+            let names = EpisodeNames(document: ids, device: ids, known: { [] })
+            // What already stands under its outward name first: it keeps a tie.
+            for (key, entry) in theirs where names.written(choice: key) == key && stamp(entry) > stamp(mine[key]) {
+                mine[key] = Self.naming(entry, at: key, names)
+            }
+            for (key, entry) in theirs {
+                let name = names.written(choice: key)
+                if name != key, stamp(entry) > stamp(mine[name]) { mine[name] = entry }
+            }
             do { return try MaerSyncChoiceWire.encode(mine, keeping: [live, other]) } catch { return nil }
         default:
             return nil
         }
+    }
+
+    /// A choice whose value is an item id, under the episode's outward name;
+    /// every other one as it is.
+    nonisolated private static func naming(_ entry: Any, at key: String, _ names: EpisodeNames) -> Any {
+        guard !names.named.isEmpty, let read = UserChoiceEntry.from(plist: entry), !read.unknownKind,
+              case let value = names.written(read.value, at: key), value != read.value else { return entry }
+        return UserChoiceEntry(value: value, t: read.t).plist
     }
 
     /// The rows of one identity carried onto another that may hold state
@@ -1534,6 +1557,8 @@ final class MaerSyncSession {
             persist()
             return true
         }
+        // An episode this pot names outward waits under that name.
+        queue = EpisodeNames.settled(queue, in: served)
         // Per item the newer moment wins, the service wins a tie: the same
         // rule the cloud carrier lays its blob over its records with.
         // Only the stand of the title that plays gives way to a further one

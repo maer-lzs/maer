@@ -47,6 +47,19 @@ nonisolated extension EpisodeNames {
     /// Stands that wait to go out, against the document they go into: one
     /// whose episode stands there under its outward name takes that name.
     static func settled(_ waiting: [String: [Double]], in document: [String: [Double]]) -> [String: [Double]] {
-        waiting
+        guard !waiting.isEmpty else { return waiting }
+        let names = EpisodeNames(document: document.keys, known: { [] })
+        guard !names.named.isEmpty else { return waiting }
+        var out = waiting
+        for (id, entry) in waiting {
+            let name = names.written(id)
+            guard name != id else { continue }
+            out[id] = nil
+            // Only over something older, there or among what waits.
+            let held = [document[name], out[name]].compactMap { $0 }.max { (ProgressMark.timestamp($0) ?? -1) < (ProgressMark.timestamp($1) ?? -1) }
+            guard (ProgressMark.timestamp(entry) ?? -1) > (ProgressMark.timestamp(held) ?? -1) else { continue }
+            out[name] = held.map { carrying(entry, from: $0) } ?? entry
+        }
+        return out
     }
 }

@@ -217,6 +217,7 @@ final class CloudKitStandCarrier: StandCarrier {
         // since; what the cloud holds newer takes the waiting one's place.
         guard await round.compared(waits: !queue.isEmpty || !queuedRemovals.isEmpty, pull: { await self.fetch(by: caller) })
         else { return 0 }
+        nameWhatWaits()
         var written = 0
         // The stop is asked on every batch: a carrier stopped while its
         // `modify` hung sent the next batch after it came back.
@@ -256,6 +257,18 @@ final class CloudKitStandCarrier: StandCarrier {
             persist()
         }
         return written
+    }
+
+    /// Another device may have brought the outward name of an episode while
+    /// its stand waited here under the id (`EpisodeNames.settled`). The
+    /// image keeps the id as it was: whether the zone holds it too is known
+    /// from records alone, and the later stand under the name wins the read.
+    private func nameWhatWaits() {
+        let named = EpisodeNames.settled(queue, in: mirror)
+        guard named != queue else { return }
+        for (id, entry) in named where queue[id] != entry { mirror[id] = entry }
+        queue = named
+        persist()
     }
 
     /// The changes since the token, into the mirror. A tombstone is a

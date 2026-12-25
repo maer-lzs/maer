@@ -1398,12 +1398,10 @@ final class UserChoiceCloudSync {
     /// by the pointer to the last title, and what this device holds.
     private func episodeNames(in blob: [String: Any], domain: [String: Any]) -> EpisodeNames {
         let last = AppStorageKeys.lastPlayedItemId
-        let stated = blob.keys.compactMap(NavidromeRekey.choiceItemId)
-            + EpisodeNames.ids(in: last, UserChoiceEntry.from(plist: blob[last]))
         let held = domain.keys.compactMap(NavidromeRekey.choiceItemId)
             + Array(ContinueHiddenStore.markers(defaults: defaults).keys)
             + [defaults.string(forKey: last)].compactMap { $0 }
-        return episodes.names(in: stated, device: held, family: Self.shelfFamily) { [weak self] in self?.reconcile() }
+        return episodes.names(in: EpisodeNames.ids(inChoices: blob), device: held, family: Self.shelfFamily) { [weak self] in self?.reconcile() }
     }
 
     /// The names one statement can meet: its own episode's, where the
@@ -1412,10 +1410,9 @@ final class UserChoiceCloudSync {
     private func episodeNames(of key: String, _ value: UserChoiceValue?, in blob: [String: Any]) -> EpisodeNames {
         let own = EpisodeNames.ids(in: key, UserChoiceEntry(value: value, t: 0))
         let keys = [key] + own.compactMap(OutwardEpisodeName.of).map { name in NavidromeRekey.choiceKey(key) { _ in name } }
-        let stated = Set(keys).flatMap { asked in
-            blob[asked] == nil ? [] : EpisodeNames.ids(in: asked, UserChoiceEntry.from(plist: blob[asked]))
-        }
-        return EpisodeNames(document: stated, known: { own })
+        var said: [String: Any] = [:]
+        for key in keys { said[key] = blob[key] }
+        return EpisodeNames(document: EpisodeNames.ids(inChoices: said), known: { own })
     }
 
     // MARK: - Navidrome's new ids
