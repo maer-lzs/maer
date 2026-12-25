@@ -12,6 +12,12 @@ says so and names what is affected; before, it only said that sync is in use.
 playlist or song right after a start of the app, your Jellyfin server learned
 nothing of the plays. Now they count there while the server is in reach.
 
+**After you sign out, the headers of a server stay with it.** If you signed
+out and then set up a server at another address, the custom headers of the
+first one showed there and moved along with the sign-in. Now they stay with
+the server you entered them for. When you change the address of a server you
+are signed in to, they still move.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

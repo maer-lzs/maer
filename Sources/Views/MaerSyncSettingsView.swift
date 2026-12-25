@@ -128,7 +128,7 @@ struct MaerSyncSettingsView: View {
                 Text("Example: https://sync.example.com. Signing in trades the password for a token this device keeps in the keychain; the password itself is not kept.")
             }
 
-            CustomHeadersSection(address: serverURL, saved: { AppStorageKeys.maerSyncURLValue }, idPrefix: "maer-sync", draft: $headers)
+            CustomHeadersSection(address: serverURL, saved: { signedIn ? AppStorageKeys.maerSyncURLValue : "" }, idPrefix: "maer-sync", draft: $headers)
 
             Section {
                 if signedIn {
@@ -611,6 +611,7 @@ struct MaerSyncSettingsView: View {
     private func signOut() {
         MaerSyncSignIn.signOut()
         signedIn = false
+        headers.signedOut(typed: serverURL)
         refreshFromSession()
         setStatus(String(localized: "Signed out."), isError: false)
     }

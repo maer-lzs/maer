@@ -543,6 +543,7 @@ struct PodcastSourceView: View {
                         PinchflatClient.disconnect()
                         pinchflatStatus = nil
                         pinchflatURL = ""
+                        headers.signedOut(typed: pinchflatURL)
                     }
                 }
                 // Re-admit hidden channels HERE (the hide gesture

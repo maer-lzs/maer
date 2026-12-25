@@ -70,8 +70,13 @@ final class AuthViewModel: ObservableObject {
     /// The keychain read, a seam for the witness.
     private let readKeychain: (String) -> KeychainRead
     /// The address the server is set up under now; empty while none is, or
-    /// while the keychain cannot be read.
-    var savedAddress: String { readKeychain(KeychainKey.serverURL).secret?.reveal() ?? "" }
+    /// while the keychain cannot be read. A sign-out leaves the address for
+    /// the form, but the server is not set up any more; an access that
+    /// cannot be read is no sign-out.
+    var savedAddress: String {
+        guard isLoggedIn || accessUnknown || readKeychain(KeychainKey.apiToken) != .missing else { return "" }
+        return readKeychain(KeychainKey.serverURL).secret?.reveal() ?? ""
+    }
     /// Stores the server address in the keychain and says whether it held;
     /// a seam for the witness.
     private let saveAddress: (String) -> Bool

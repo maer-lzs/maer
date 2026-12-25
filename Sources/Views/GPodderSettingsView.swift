@@ -279,6 +279,7 @@ struct GPodderSettingsView: View {
                     serverURL = ""
                     username = ""
                     password = ""
+                    headers.signedOut(typed: serverURL)
                     SourceDraft.clear(service: Self.draftService)
                     rest = GPodderSync.rest(on: MaerDatabase.restingShelf, quietly: true)
                 }

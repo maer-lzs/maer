@@ -20,7 +20,7 @@ struct CustomHeadersSection: View {
     /// The sheet's address field, as typed.
     let address: String
     /// The address this sheet's server is saved under now; empty while none
-    /// is set up.
+    /// is set up, also after a sign-out that leaves the address in the form.
     let saved: () -> String
     var idPrefix: String
     /// The rows, held by the sheet: its button signs in with them.
@@ -142,7 +142,7 @@ struct CustomHeadersDraft {
     /// whose headers are still to move; rows nobody changed show what their
     /// server has by now.
     mutating func open(typed address: String, saved: String) {
-        savedFor = savedFor ?? ServerHeaderRule.base(typed: saved)
+        if let now = ServerHeaderRule.base(typed: saved) { savedFor = savedFor ?? now } else { leaveTheServer() }
         guard opened else {
             opened = true
             guard let base = ServerHeaderRule.base(typed: address) else { return }
@@ -155,6 +155,28 @@ struct CustomHeadersDraft {
             show(now, of: shownFor)
         }
         addressTyped(address)
+    }
+
+    /// The person signed out: the next sign-in is a new one, also at
+    /// another address, and the headers stay with the server they are for.
+    /// `address` is what the field holds after it.
+    mutating func signedOut(typed address: String) {
+        leaveTheServer()
+        guard opened, !unreadable else { return }
+        let base = ServerHeaderRule.base(typed: address)
+        if Self.same(base, shownFor) { return }
+        if let base { return read(base) }
+        shownFor = nil
+        shown = []
+        rows = []
+    }
+
+    /// No server is set up any more: none has headers to move.
+    private mutating func leaveTheServer() {
+        let setUpHere = lastTry.flatMap { $0.worked ? $0.base : nil }
+        if Self.same(laidFor, savedFor) || Self.same(laidFor, setUpHere) { laidFor = nil }
+        savedFor = nil
+        lastTry = nil
     }
 
     /// The field names another address: its server's headers show, unless
@@ -175,7 +197,8 @@ struct CustomHeadersDraft {
     }
 
     /// Runs the button of a sign-in at the address in the field: its
-    /// requests, and only they, carry exactly the rows on the screen. The
+    /// requests, and only they, carry the rows on the screen that are for
+    /// that address. The
     /// sign-in ends the attempt (`ServerHeaders.finishAttempt`). A server
     /// with headers of its own keeps them: they are the rows from here on,
     /// also where others were entered.
@@ -194,13 +217,17 @@ struct CustomHeadersDraft {
         ServerHeaders.$attempt.withValue(lastTry, operation: button)
     }
 
-    /// The complete rows on the screen for the address in the field; nil
+    /// The complete rows for the address in the field; nil
     /// while the section was not shown or the keychain cannot be read, and
     /// then the kept headers go as with any request.
     func attempt(typed address: String) -> ServerHeaders.Attempt? {
         guard opened, !unreadable, let base = ServerHeaderRule.base(typed: address) else { return nil }
         let moves = Self.same(shownFor, savedFor) && !Self.same(savedFor, base)
-        return ServerHeaders.Attempt(base: base, headers: headers, from: moves ? savedFor : nil, laidBefore: Self.same(laidFor, base))
+        // Rows of a server that is neither this one nor on its way here
+        // are not for this one; what the person entered beside them is.
+        let isForeign = shownFor != nil && !moves && !Self.same(shownFor, base) && !Self.same(shownFor, laidFor)
+        let carried = isForeign ? headers.filter { !shown.contains($0) } : headers
+        return ServerHeaders.Attempt(base: base, headers: carried, from: moves ? savedFor : nil, laidBefore: Self.same(laidFor, base))
     }
 
     /// Keeps the complete rows the rule takes under the sheet's address. An
