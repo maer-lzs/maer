@@ -65,12 +65,14 @@ nonisolated enum FeedKeyStore {
     static func answer(for baseURL: URL) -> Answer {
         guard let account = account(for: baseURL) else { return .missing }
         let stored = KeychainStore.read(forKey: account)
+        if stored == .unreadable { return .unreadable }
         guard let secret = stored.secret, !secret.isEmpty,
               let feed = Data(base64Encoded: secret.reveal()) else { return .missing }
         let signedIn = MaerSyncStoredAccess.counting(AppStorageKeys.maerSyncAccessRead, beside: AppStorageKeys.maerSyncTokenRead)
         guard let item = signedIn, let mark = item.feedMark,
               URL(string: item.url).flatMap(Self.account(for:)) == account else { return .held(feed) }
         let beside = markAccount(for: baseURL).map { KeychainStore.read(forKey: $0) } ?? .missing
+        if beside == .unreadable { return .unreadable }
         return beside.secret == Secret(mark) ? .held(feed) : .missing
     }
 

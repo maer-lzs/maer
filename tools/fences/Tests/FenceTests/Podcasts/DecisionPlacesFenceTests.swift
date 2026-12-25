@@ -190,7 +190,7 @@ extension SourceFences {
             ]),
             // the page asks how the sealed logins stand
             OneDecision("FeedAuthStanding.standing(", in: "Sources/Models/FeedAuthStanding.swift", askedIn: [
-                "Sources/Views/MaerSyncSettingsView.swift": ["FeedAuthStanding.standing(syncAcrossDevices: syncAcrossDevices, hasService: signedIn, block: feedAuth.block)"],
+                "Sources/Views/MaerSyncSettingsView.swift": ["FeedAuthStanding.standing(syncAcrossDevices: syncAcrossDevices, hasService: signedIn, block: feedAuth.block, sealedFeedsNeedPassword: feedAuth.sealedFeedsNeedPassword)"],
             ]),
             // the page asks what to say about them
             OneDecision("FeedAuthStanding.notice(", in: "Sources/Models/FeedAuthStanding.swift", askedIn: [

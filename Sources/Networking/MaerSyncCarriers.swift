@@ -2460,9 +2460,11 @@ final class MaerSyncChoiceCarrier: ChoiceCarrier {
 /// blurs bool and int and cannot hold data, and the merge's equal-value
 /// guard must read back exactly what was written. A tombstone has no `v`.
 /// Sorted keys, so the same blob gives the same bytes. Format 1: the six
-/// tags above. A new kind of value is a new tag and raises the format (a
-/// fence holds the cases of `UserChoiceValue` against it). A tag this build
-/// does not know is kept raw and written back unchanged.
+/// tags above. A new kind of value is a new tag, and raises the format only
+/// if a version from 3.5 on does not hand it back intact (a case holds the
+/// kinds of `UserChoiceValue` against it). A tag this build does not know is
+/// kept raw and written back unchanged, and so is the sealed address of a
+/// feed (`SealedFeedAddress`), which is opened for reading alone.
 nonisolated enum MaerSyncChoiceWire {
     static let format = 1
 

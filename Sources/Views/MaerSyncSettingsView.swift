@@ -654,7 +654,8 @@ struct MaerSyncSettingsView: View {
     private func feedAuthSection() -> some View {
         let standing = FeedAuthStanding.standing(syncAcrossDevices: syncAcrossDevices,
                                                  hasService: signedIn,
-                                                 block: feedAuth.block)
+                                                 block: feedAuth.block,
+                                                 sealedFeedsNeedPassword: feedAuth.sealedFeedsNeedPassword)
         Section {
             switch standing {
             case .carrying:

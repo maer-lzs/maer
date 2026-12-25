@@ -48,7 +48,9 @@ nonisolated enum FeedAuthStanding {
         guard syncAcrossDevices else { return .switchedOff }
         guard hasService else { return .noService }
         switch block {
-        case .none, .opens: return .carrying
+        // The addresses of the feeds are sealed with the same key as the
+        // block; without a key the round of the block ends before it says so.
+        case .none, .opens: return sealedFeedsNeedPassword ? .needsCode : .carrying
         case .sealedForAnother: return .needsCode
         case .newerFormat(let version): return .newerBuild(version)
         }

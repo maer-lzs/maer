@@ -132,6 +132,13 @@ code instead of that address. This version already understands the code, so
 your places, playlists and choices stay together when one of your devices is
 updated before the others. What this version sends stays as it is.
 
+**Sync reads sealed podcast addresses.** The address of a paid podcast often
+holds your personal key. A later version will send such addresses to Mär Sync
+sealed, so that only your devices can read them. This version already opens
+them, so your podcasts arrive when one of your devices is updated before the
+others. If a device cannot open them because it signed in with another
+password, the page Mär Sync says so. What this version sends stays as it is.
+
 **Covers are asked without your sign-in.** Pictures from Audiobookshelf and
 Jellyfin no longer carry your access in their address. Only when your server
 refuses a picture does the sign-in go along, and to that server alone.

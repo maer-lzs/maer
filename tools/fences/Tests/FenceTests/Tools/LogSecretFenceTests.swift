@@ -243,6 +243,8 @@ extension SourceFences {
             "PodcastSubscriptions.swift: outcome <- await follow(urlString: offer.feedURL, notesCloud: notesCloud, isSingleUserAct: true,": (1, "the outcome of following, a word"),
             "PodcastSubscriptions.swift: reason <- self.feedsNotFollowed[key]?.reason.rawValue ?? \"none\"": (1, "the reason of a refusal, a word"),
             "PodcastsView.swift: mode <- AppStorageKeys.string(PodcastTileCount.storageKey) ?? \"nil\"": (1, "the value of a setting, a mode"),
+            "SealedFeedAddress.swift: left <- read.closed + read.keyUnreadable + read.newer + read.damaged": (1, "a count"),
+            "SealedFeedAddress.swift: read.keyUnreadable": (1, "a count"),
             "SecondaryShelf.swift: source.key": (1, "the name of a shelf"),
             "ShellacSection.swift: area.key": (1, "the name of a shelf"),
             "StandCarrier.swift: readBack <- cloud.dictionary(forKey: Self.blobKey)?.count ?? -1": (1, "a count"),
