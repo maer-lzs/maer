@@ -36,8 +36,16 @@ enum NavidromeRekeyRun {
         /// in this build). The move runs over them and does not wait: they
         /// keep their old ids, and the line of the step says so.
         let missedRows: @MainActor () -> Bool
-        /// The step joined after devices had done the pass.
+        /// The step joined after devices had done the pass: it has a marker
+        /// of its own, and a device that did the pass does it alone, once.
         var joinedLater = false
+
+        /// This step, as one that joined later.
+        func later() -> Step {
+            var step = self
+            step.joinedLater = true
+            return step
+        }
 
         init(name: String, missedRows: @escaping @MainActor () -> Bool = { false },
              outcome: @escaping @MainActor (_ map: @escaping (String) -> String) async -> Outcome) {
@@ -111,6 +119,9 @@ enum NavidromeRekeyRun {
                 return result
             },
             Step(name: "playlists", missedRows: { MaerPlaylists.shared.startIncomplete }) { MaerPlaylists.shared.rekey($0) },
+            // Its rows by the history's own rule; an old and a new one of a
+            // song become one.
+            Step(name: "history", missedRows: { ListenHistory.shared.startIncomplete }) { await ListenHistory.shared.rekey($0) }.later(),
             // The server stamps of the rows above move with their ids.
             Step(name: "stamps") { map in MusicServerStampBook.rekey(map) },
             downloadsStep(),
@@ -153,16 +164,24 @@ enum NavidromeRekeyRun {
         return !defaults.bool(forKey: NavidromeRekey.markerKey(server: server))
     }
 
-    /// Runs the pass when it is due (`isPending`). The marker comes after
-    /// the last store, so a pass broken off runs again and finds the stores
-    /// it already moved unchanged. Returns whether a pass ran.
+    /// Runs the pass when it is due (`isPending`), and on a device that did
+    /// it the steps that joined later and have no marker of their own yet.
+    /// The marker comes after the last store, so a pass broken off runs
+    /// again and finds the stores it already moved unchanged. Returns
+    /// whether a pass ran.
     @discardableResult
     static func runIfDue(by caller: String,
                          server: String? = SubsonicProvider.configuredServerKey,
                          applies: Bool = SubsonicProvider.idsAreCanonical,
                          defaults: UserDefaults = AppStorageKeys.store,
                          steps: [Step]? = nil) async -> Bool {
-        guard isPending(server: server, applies: applies, defaults: defaults), let server else { return false }
+        guard applies, let server else { return false }
+        let whole = isPending(server: server, applies: applies, defaults: defaults)
+        let all = steps ?? appSteps
+        let due = whole ? all : all.filter {
+            $0.joinedLater && !defaults.bool(forKey: NavidromeRekey.markerKey(server: server, step: $0.name))
+        }
+        guard whole || !due.isEmpty else { return false }
         // An occasion that comes while a pass runs (the stamps read while
         // a later step waits) is kept: the running pass goes once more if
         // it could not end. Dropped, the pass ended without its marker
@@ -171,7 +190,6 @@ enum NavidromeRekeyRun {
             againAsked = true
             return false
         }
-        let marker = NavidromeRekey.markerKey(server: server)
         running = true
         defer { running = false }
         let map: (String) -> String = { SubsonicProvider.canonicalItemId($0, canonical: true) }
@@ -179,7 +197,7 @@ enum NavidromeRekeyRun {
         repeat {
             againAsked = false
             complete = true
-            for step in steps ?? appSteps {
+            for step in due {
                 switch await step.run(map) {
                 case .done(let changed, let total):
                     let line = doneLine(step.name, changed: changed, total: total, missedRows: step.missedRows(), by: caller)
@@ -197,7 +215,8 @@ enum NavidromeRekeyRun {
         // work leaves it unset, and the next occasion runs the pass again;
         // the steps that did their work find their stores unchanged.
         guard complete else { return true }
-        defaults.set(true, forKey: marker)
+        let later = due.filter(\.joinedLater).map { NavidromeRekey.markerKey(server: server, step: $0.name) }
+        for key in later + (whole ? [NavidromeRekey.markerKey(server: server)] : []) { defaults.set(true, forKey: key) }
         Logger.library.notice("REKEY done by=\(caller, privacy: .public)")
         return true
     }

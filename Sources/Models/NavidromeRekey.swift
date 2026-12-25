@@ -17,6 +17,10 @@ nonisolated enum NavidromeRekey {
     /// from the start, and the stores it already took stay as they are.
     static func markerKey(server: String) -> String { "navidromeRekeyed.\(server)" }
 
+    /// The marker of a step that joined after devices had done the pass, per
+    /// server address: it runs there alone, once.
+    static func markerKey(server: String, step: String) -> String { "\(markerKey(server: server)).\(step)" }
+
     /// A list of ids in their new form, order kept. Where an old and a new
     /// id of one title meet (another device or a play after the update put
     /// the new one in already), the first position stays and the later one

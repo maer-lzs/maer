@@ -48,6 +48,8 @@ final class ListenHistory {
     /// The rows could not be read at the start: the page says so instead
     /// of calling the history empty.
     var rowsUnread: Bool { keeper.startReadFailed }
+    /// Whether the start missed rows (`RowChain.startIncomplete`).
+    var startIncomplete: Bool { keeper.startIncomplete }
     private var loaded = false
 
     /// Where the start read of the rows ran: on the main thread (a hearing,
@@ -88,7 +90,12 @@ final class ListenHistory {
             self.entries = Self.adopted(read: read.mapValues(Self.readable), run: self.entries)
         }
         shelfOwner.entries = { [weak self] in self?.entries ?? [:] }
-        shelfOwner.setEntries = { [weak self] in self?.entries = $0 }
+        // Rows that rested during the move to Navidrome's new ids come back
+        // under the old ones and move here.
+        shelfOwner.setEntries = { [weak self] in
+            guard let self else { return }
+            self.entries = Self.moved($0, self.titleNow)
+        }
         shelfOwner.loadIfNeeded = { [weak self] in self?.loadIfNeeded() }
         shelfOwner.release = { [weak self] notes in notes.forEach { self?.run($0) } }
     }
@@ -233,8 +240,37 @@ final class ListenHistory {
         SubsonicProvider.canonicalItemId($0, canonical: SubsonicProvider.idsAreCanonical && !NavidromeRekeyRun.isPending())
     }
 
-    /// Every entry under the form the server answers to (`NavidromeRekey`).
-    func rekey(_ map: (String) -> String) async -> (changed: Int, total: Int)? { (0, entries.count) }
+    /// Every entry under the form `map` gives. An old and a new id of one
+    /// title become one entry by the history's own rule (`merged`); the one
+    /// already under the new id gives its texts on an equal moment.
+    nonisolated static func moved(_ entries: [String: Entry], _ map: (String) -> String) -> [String: Entry] {
+        let moves = NavidromeRekey.moves(entries.keys, map)
+        guard !moves.isEmpty else { return entries }
+        var out = entries
+        for (from, to) in moves {
+            guard let old = out.removeValue(forKey: from) else { continue }
+            let entry = Entry(id: to, family: old.family, title: old.title, subtitle: old.subtitle,
+                              heardAt: old.heardAt, unheardAt: old.unheardAt)
+            out[to] = out[to].map { merged(read: entry, run: $0) } ?? entry
+        }
+        return out
+    }
+
+    /// Every entry under the form the server answers to (`NavidromeRekey`);
+    /// how many changed and how many there were. Nil while the rows could
+    /// not be read, or did not land under their new ids: the pass ends with
+    /// a marker, and it may not stand over old rows.
+    func rekey(_ map: (String) -> String) async -> (changed: Int, total: Int)? {
+        loadIfNeeded()
+        guard keeper.readAgainNow() else { return nil }
+        let total = entries.count
+        let changed = NavidromeRekey.changedCount(entries.keys, map)
+        entries = Self.moved(entries, map)
+        persist()
+        await keeper.awaitPendingWrites()
+        guard let landed = keeper.landedRows(), NavidromeRekey.changedCount(landed.keys, map) == 0 else { return nil }
+        return (changed, total)
+    }
 
     // MARK: - Owner (the history follows the account like every family, `shelfOwner`)
 
@@ -256,6 +292,7 @@ final class ListenHistory {
                    at: Double = Date().timeIntervalSince1970 * 1000) {
         if shelfOwner.waits(.heard(id: id, family: family, title: title, subtitle: subtitle, at: at)) { return }
         loadIfNeeded()
+        let id = titleNow(id)
         let heard = Entry(id: id, family: family, title: title, subtitle: subtitle, heardAt: at)
         let next = entries[id].map { Self.merged(read: $0, run: heard) } ?? heard
         guard next != entries[id] else { return }
@@ -269,6 +306,7 @@ final class ListenHistory {
     func markUnheard(id: String, at: Double = Date().timeIntervalSince1970 * 1000) {
         if shelfOwner.waits(.unheard(id: id, at: at)) { return }
         loadIfNeeded()
+        let id = titleNow(id)
         guard var entry = entries[id] else { return }
         entry.unheardAt = max(entry.unheardAt ?? 0, at)
         entries[id] = entry

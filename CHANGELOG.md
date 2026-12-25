@@ -136,6 +136,12 @@ playlist or a mix and then on again, the song you had left came back, but the
 rest of the list was gone. Now it goes on to its end. A song you put into Up
 Next yourself still ends the list when you skip to it.
 
+**Your music history survives the update of Navidrome.** Navidrome 0.64 gives
+every song a new id. A song you had heard before that update stood twice in
+the history once you heard it again, and the older line no longer knew its
+server. Now each song has one line with its latest hearing, also on a device
+that made this move with an earlier version.
+
 **Local files reach the shelf.** An imported or deleted book shows on the
 shelf at once, files of the same name all arrive, and Mär tells you how many
 files it cannot play.
