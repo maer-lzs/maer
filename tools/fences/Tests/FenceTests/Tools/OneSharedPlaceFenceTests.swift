@@ -68,7 +68,7 @@ extension SourceFences {
             Place(testDescription: "the share of a progress entry of Audiobookshelf", spellings: ["fraction = c / d"]),
             Place(testDescription: "an answer of Audiobookshelf that does not decode", spellings: ["catch APIError.decoding"],
                   stock: ["APIClient.swift": 1]),
-            Place(testDescription: "the token of a media address", spellings: ["if let mediaTokenItem { items.append(mediaTokenItem) }"],
+            Place(testDescription: "the address of a picture of Audiobookshelf", spellings: ["if !items.isEmpty { components.setQuery(items) }"],
                   stock: ["APIClient.swift": 1]),
             Place(testDescription: "the favourites among the albums", spellings: ["albums not read, asked again next time"],
                   stock: ["AlbumFavourites.swift": 1]),

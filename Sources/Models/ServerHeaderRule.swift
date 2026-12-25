@@ -125,6 +125,12 @@ nonisolated enum ServerHeaderRule {
             .max { basePath($0.base).count < basePath($1.base).count }
     }
 
+    /// Whether an address lies on the server at `base`: its origin and the
+    /// path it lives under.
+    static func lies(_ url: URL, on base: URL) -> Bool {
+        entry(for: url, in: [Entry(base: base, headers: [])]) != nil
+    }
+
     /// The request with the headers of its server set, each once.
     static func applied(_ request: URLRequest, entries: [Entry]) -> URLRequest {
         guard let url = request.url, let entry = entry(for: url, in: entries) else { return request }

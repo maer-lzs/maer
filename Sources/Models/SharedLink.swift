@@ -210,12 +210,13 @@ nonisolated enum SharedLink {
     }
 
     /// The content with the page's cover, when the cover is a public https
-    /// address; any other cover stays out of the link, and the content is
-    /// shared without one.
+    /// address; any other cover, a picture of the person's own server among
+    /// them, stays out of the link, and the content is shared without one.
     static func withCover(_ content: Content?, cover: String?) -> Content? {
         guard let content else { return nil }
         var facts = content.facts
-        if let cover, cover.lowercased().hasPrefix("https://"), isPublicAddress(cover) {
+        if let cover, cover.lowercased().hasPrefix("https://"), isPublicAddress(cover),
+           !ServerPicturePath.holds(cover) {
             facts.coverURL = cover
         } else {
             facts.coverURL = nil

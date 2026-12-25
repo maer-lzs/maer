@@ -19,7 +19,7 @@ Audiobookshelf endpoints used (complete, measured on `Sources/Networking/APIClie
 | Single sign-on (OpenID Connect, with PKCE) | `GET /auth/openid?…&redirect_uri=maer://oauth` in the system's sign-in window, then `GET /auth/openid/callback?state=&code=&code_verifier=` |
 | Search (books/authors/series) | `GET /api/libraries/{id}/search?q=` |
 | Bookmarks | `GET /api/me`, `POST /api/me/item/{id}/bookmark`, `DELETE /api/me/item/{id}/bookmark/{time}` |
-| Cover, author image | `GET /api/items/{id}/cover?width=400&token=...` (grids, rows, CarPlay, widget), `GET /api/items/{id}/cover?raw=1&token=...` (book page, full player, lock screen), `GET /api/authors/{id}/image?token=...` |
+| Cover, author image | `GET /api/items/{id}/cover?width=400` (grids, rows, CarPlay, widget), `GET /api/items/{id}/cover?raw=1` (book page, full player, lock screen), `GET /api/authors/{id}/image`; without a token, which follows once in the `Authorization` header after 401 or 403 |
 | Podcast libraries (opt-in source) | `POST /api/podcasts`, `POST /api/podcasts/feed`, `POST /api/podcasts/{id}/download-episodes` |
 | A show's cover, removing a show (needs delete rights) | `POST /api/items/{id}/cover`, `DELETE /api/items/{id}` |
 | Upload of a local file to the server | `POST /api/upload` |

@@ -30,14 +30,26 @@ nonisolated struct CarriedItem: Codable, Hashable, Sendable {
     /// server audiobook id without one.
     var source: String
 
+    /// A picture of the person's server that an earlier build kept with its
+    /// access loses it here; the image cache finds it under the same name.
     init(id: String, title: String, subtitle: String? = nil, duration: Double? = nil,
          coverURL: String? = nil, source: String? = nil) {
         self.id = id
         self.title = title
         self.subtitle = subtitle
         self.duration = duration.flatMap { Self.isSeconds($0) ? $0 : nil }
-        self.coverURL = coverURL
+        self.coverURL = coverURL.map(ServerPicturePath.withoutAccess)
         self.source = source ?? SyncCarried.source(of: id)
+    }
+
+    /// Reads through the initializer above, so a kept row meets its rules.
+    init(from decoder: any Decoder) throws {
+        let values = try decoder.container(keyedBy: CodingKeys.self)
+        self.init(id: try values.decode(String.self, forKey: .id), title: try values.decode(String.self, forKey: .title),
+                  subtitle: try values.decodeIfPresent(String.self, forKey: .subtitle),
+                  duration: try values.decodeIfPresent(Double.self, forKey: .duration),
+                  coverURL: try values.decodeIfPresent(String.self, forKey: .coverURL),
+                  source: try values.decode(String.self, forKey: .source))
     }
 
     /// Whether a value is a duration the rows can store: finite, not negative.
@@ -93,16 +105,18 @@ nonisolated enum SyncCarried {
         catalogPrefixes.contains(where: itemId.hasPrefix)
     }
 
-    /// A public cover address may travel; a server one carries a token.
+    /// A public cover address may travel; a server's own stays home.
     static func coverMayTravel(_ itemId: String) -> Bool {
         isCatalog(itemId) || ItemNamespace.isRadio(itemId) || ItemNamespace.isRSS(itemId)
     }
 
     /// Whether the picture of a feed stays on this device: the feed is
-    /// private (`premium`), its paid state cannot be read now (nil), or
-    /// the picture's address carries access.
+    /// private (`premium`), its paid state cannot be read now (nil), the
+    /// picture's address carries access, or one of the person's servers
+    /// serves it, whose address says where that server stands.
     static func coverStaysHome(cover: String, premium: Bool?) -> Bool {
         (premium ?? true) || PodcastFeedAddress.carriesAccess(cover)
+            || ServerPicturePath.holds(cover)
     }
 
     /// The snapshot of a locally known item. Nil when the item does not

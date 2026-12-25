@@ -72,7 +72,7 @@ extension SourceFences {
         /// reflection or an unsafe cast passes this.
         static let revealStock: [String: (count: Int, reason: String)] = [
                 "ABSStoredAccess.swift": (4, "the Audiobookshelf sign-in into the one item of the keychain and out of it, and the stored address read twice"),
-                "APIClient.swift": (2, "the Audiobookshelf token in the Bearer header and in the media addresses"),
+                "APIClient.swift": (1, "the Audiobookshelf token in the Bearer header"),
                 "AppStorageKeys+Identity.swift": (1, "a device id or the stock owner read back from the keychain, which hands every item out as a secret"),
                 "AudiobookshelfModels.swift": (1, "the user an access of a sign-in names, read from its payload to compare two sign-ins"),
                 "AuthViewModel.swift": (5, "the stored server address read four times, and the token into the keychain after a sign-in"),
@@ -81,7 +81,7 @@ extension SourceFences {
                 "FeedKeyStore.swift": (1, "the key of the feed block, decoded from base64"),
                 "FormSecret.swift": (1, "the stored password of the forms of Subsonic, Jellyfin and gPodder into the field the person edits"),
                 "GPodderClient.swift": (1, "the gpodder password in the Basic header of every request"),
-                "JellyfinClient.swift": (4, "the Jellyfin token in the header and in the media addresses, the password in the sign-in body, the Quick Connect secret in its request"),
+                "JellyfinClient.swift": (4, "the Jellyfin token in the header and in the address of a stream, the password in the sign-in body, the Quick Connect secret in its request"),
                 "JellyfinProvider.swift": (1, "the Jellyfin token into the keychain after a sign-in"),
                 "PodcastDirectory.swift": (1, "the PodcastIndex secret into the SHA1 signature of a request; only the hash travels"),
                 "PodcastSourceView.swift": (1, "the stored PodcastIndex secret into the field the person edits"),

@@ -19,7 +19,7 @@ Genutzte Audiobookshelf-Endpunkte (vollständig, gemessen an `Sources/Networking
 | Einmalanmeldung (OpenID Connect, mit PKCE) | `GET /auth/openid?…&redirect_uri=maer://oauth` im Anmeldefenster des Systems, danach `GET /auth/openid/callback?state=&code=&code_verifier=` |
 | Suche (Bücher/Autoren/Serien) | `GET /api/libraries/{id}/search?q=` |
 | Lesezeichen | `GET /api/me`, `POST /api/me/item/{id}/bookmark`, `DELETE /api/me/item/{id}/bookmark/{time}` |
-| Cover, Autorenbild | `GET /api/items/{id}/cover?width=400&token=...` (Raster, Reihen, CarPlay, Widget), `GET /api/items/{id}/cover?raw=1&token=...` (Buchseite, großer Player, Sperrbildschirm), `GET /api/authors/{id}/image?token=...` |
+| Cover, Autorenbild | `GET /api/items/{id}/cover?width=400` (Raster, Reihen, CarPlay, Widget), `GET /api/items/{id}/cover?raw=1` (Buchseite, großer Player, Sperrbildschirm), `GET /api/authors/{id}/image`; ohne Token, nach 401 oder 403 einmal mit Token im `Authorization`-Kopf |
 | Podcast-Bibliotheken (zuschaltbare Quelle) | `POST /api/podcasts`, `POST /api/podcasts/feed`, `POST /api/podcasts/{id}/download-episodes` |
 | Cover einer Sendung, Sendung entfernen (braucht Löschrechte) | `POST /api/items/{id}/cover`, `DELETE /api/items/{id}` |
 | Hochladen einer lokalen Datei auf den Server | `POST /api/upload` |

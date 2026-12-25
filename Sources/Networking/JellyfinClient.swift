@@ -9,8 +9,8 @@ import OSLog
 /// Minimal Jellyfin API client for the music scope (Etappe 2): token auth via
 /// `/Users/AuthenticateByName`, then the token in the `Authorization:
 /// MediaBrowser` header on every request. Media URLs
-/// (stream/cover) carry the token as the `ApiKey` query parameter so
-/// AVPlayer/image loading needs no header plumbing. Same shape as the
+/// of a stream carry the token as the `ApiKey` query parameter, since AVPlayer
+/// takes a plain address; a picture's carries none (`imageAuthorization`). Same shape as the
 /// Subsonic client.
 /// Endpoints per the official API reference (linked in the report):
 /// https://api.jellyfin.org/. Items, Artists, Playlists, UserLibrary,
@@ -132,15 +132,15 @@ final class JellyfinClient {
         JellyfinClient.authorizationHeader(deviceId: deviceId, token: token)
     }
 
-    /// The query item that authorizes a media URL (stream, cover). AVPlayer
-    /// and the image loader take a plain URL and set no headers, so the token
+    /// The query item that authorizes a stream's address. AVPlayer takes a
+    /// plain URL and sets no headers, so the token
     /// rides in the query. Jellyfin 12 reads it under `ApiKey` and no longer
     /// under the Emby-legacy `api_key`; the server reads `ApiKey` since 10.7
     /// (`AuthorizationContext`), so this one name carries every server the
     /// source supports.
-    /// The door of the token in the media addresses. They go to the player,
-    /// the downloads and the image loader; the image cache keeps the token
-    /// out of its file names.
+    /// The door of the token in the stream's address, which goes to the
+    /// player and the downloads. A picture's address carries none
+    /// (`imageAuthorization`).
     nonisolated static func mediaAuthQueryItem(token: Secret) -> URLQueryItem {
         URLQueryItem(name: mediaAuthQueryName, value: token.reveal())
     }
@@ -153,7 +153,7 @@ final class JellyfinClient {
     /// (`Items/<id>/Images/<type>`, see `imageURL(itemId:maxWidth:)`, and
     /// the indexed form `Items/<id>/Images/<type>/<index>`).
     nonisolated static func buildsImage(path: String) -> Bool {
-        path.range(of: #"/Items/[^/]+/Images/[^/]+(/[0-9]+)?$"#, options: .regularExpression) != nil
+        ServerPicturePath.isJellyfin(path)
     }
 
     /// The server, by the one reading of the forms: without a scheme as
@@ -845,16 +845,27 @@ final class JellyfinClient {
         return comps?.url
     }
 
-    func imageAuthorization(for url: URL) -> String? { nil }
+    /// The access for a picture this server refused without it, for the
+    /// `Authorization` header; nil for an address on another host or path,
+    /// for one that is no picture, without a token, and for a public plain
+    /// address without the consent.
+    func imageAuthorization(for url: URL) -> String? {
+        // bearable, because an address without a host has no picture to sign in to
+        guard Self.buildsImage(path: url.path), let accessToken, let base = try? base(),
+              ServerHeaderRule.lies(url, on: base), CleartextConsent.mayReach(base.absoluteString) else { return nil }
+        return authorizationHeader(token: accessToken)
+    }
 
+    /// The address of a picture, without the token: the server gives its
+    /// pictures to everyone. Nil without a sign-in.
     func imageURL(itemId: String, maxWidth: Int) -> URL? {
-        guard let accessToken, let base = try? base(),
+        // bearable, because an address without a host builds no picture
+        guard accessToken != nil, let base = try? base(),
               CleartextConsent.mayReach(base.absoluteString) else { return nil }
         var comps = URLComponents(url: base.appendingPathComponent("Items/\(itemId)/Images/Primary"),
                                   resolvingAgainstBaseURL: false)
         comps?.setQuery([
             URLQueryItem(name: "maxWidth", value: String(maxWidth)),
-            Self.mediaAuthQueryItem(token: accessToken),
         ])
         return comps?.url
     }

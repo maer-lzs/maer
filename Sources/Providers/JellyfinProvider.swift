@@ -786,6 +786,10 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         return client.imageURL(itemId: imageId, maxWidth: 600)
     }
 
+    /// The access a picture of the server is asked with; nil for any other
+    /// address and without a client.
+    func imageAuthorization(for url: URL) -> String? { client?.imageAuthorization(for: url) }
+
     /// The Jellyfin id whose primary image is an item's cover. A folded
     /// book's cover is its folder's (Jellyfin fills it from the files); a
     /// single-file book's is the file's; every other item is its own id.

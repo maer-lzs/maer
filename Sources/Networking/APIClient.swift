@@ -84,18 +84,11 @@ final class APIClient {
     private(set) var token: Secret?
 
     /// The door of the token in the `Authorization: Bearer` header, for
-    /// every request of the client and the stream (`streamAuthHeaders`);
-    /// nil without a token.
+    /// every request of the client, the stream (`streamAuthHeaders`) and
+    /// the pictures (`imageAuthorization`); nil without a token.
     var authorization: String? {
         guard let token, !token.isEmpty else { return nil }
         return "Bearer \(token.reveal())"
-    }
-
-    /// The door of the token in the media addresses (covers, author
-    /// images): the image loader takes a plain address. nil without a token.
-    private var mediaTokenItem: URLQueryItem? {
-        guard let token, !token.isEmpty else { return nil }
-        return URLQueryItem(name: Self.mediaTokenName, value: token.reveal())
     }
 
     /// Called as soon as a request fails with 401 (token rejected). The app uses
@@ -573,7 +566,8 @@ final class APIClient {
 
     // MARK: URLs for cover and streaming
 
-    /// The query name the session token rides under in an image address. It
+    /// The query name the server takes a session token under. No address of
+    /// this client carries it; one kept from an earlier build may, and it
     /// names no picture, so no cover file name carries it
     /// (`ImageCache.signInQueryNames`).
     nonisolated static let mediaTokenName = "token"
@@ -590,13 +584,12 @@ final class APIClient {
     /// cover (`api/items/<id>/cover`) or an author's image
     /// (`api/authors/<id>/image`).
     nonisolated static func buildsImage(path: String) -> Bool {
-        path.range(of: #"/api/items/[^/]+/cover$"#, options: .regularExpression) != nil
-            || path.range(of: #"/api/authors/[^/]+/image$"#, options: .regularExpression) != nil
+        ServerPicturePath.isAudiobookshelf(path)
     }
 
-    /// Cover image URL. AsyncImage cannot set custom headers, so the token goes
-    /// as a query parameter here (officially supported for Audiobookshelf GET
-    /// requests). Worst case only a cover image is missing, no core function.
+    /// Cover image URL, without the token: the server gives its pictures to
+    /// everyone. One behind a guard that refuses gets the token as a header
+    /// (`imageAuthorization`).
     ///
     /// The grid and the rows ask the cover at their width
     /// (`coverGridWidth`); the large views ask it as the server keeps it
@@ -615,33 +608,37 @@ final class APIClient {
     }
 
     private func coverAddress(_ itemId: String, form: URLQueryItem) -> URL? {
-        // The address carries the token: none to a public plain address
-        // without the consent.
-        tokenAddress("api/items/\(itemId)/cover", extra: [form])
+        imageAddress("api/items/\(itemId)/cover", form: [form])
     }
 
-    /// An address of the server that carries the token in its query (an
-    /// image the system loads without the header); none to a public plain
+    /// The access for a picture this server refused without it, for the
+    /// `Authorization` header; nil for an address on another host or path,
+    /// for one that is no picture, without a token, and for a public plain
     /// address without the consent.
-    private func tokenAddress(_ path: String, extra: [URLQueryItem]) -> URL? {
+    func imageAuthorization(for url: URL) -> String? {
+        guard Self.buildsImage(path: url.path), ServerHeaderRule.lies(url, on: baseURL),
+              CleartextConsent.mayReach(baseURL.absoluteString) else { return nil }
+        return authorization
+    }
+
+    /// The address of a picture of the server; none to a public plain
+    /// address without the consent, since the token may follow as a header.
+    private func imageAddress(_ path: String, form: [URLQueryItem]) -> URL? {
         guard CleartextConsent.mayReach(baseURL.absoluteString) else { return nil }
         guard var components = URLComponents(
             url: baseURL.appendingPathComponent(path),
             resolvingAgainstBaseURL: false
         ) else { return nil }
-        var items = (components.queryItems ?? []) + extra
-        if let mediaTokenItem { items.append(mediaTokenItem) }
-        components.setQuery(items)
+        let items = (components.queryItems ?? []) + form
+        if !items.isEmpty { components.setQuery(items) }
         return components.url
     }
 
-    func imageAuthorization(for url: URL) -> String? { nil }
-
-    /// The server's author image (only some authors have one). Same
-    /// token-in-query auth as the covers, cached through the shared cover
-    /// infrastructure (ImageCache), no cache path of its own.
+    /// The server's author image (only some authors have one). Signed in
+    /// like the covers, cached through the shared cover infrastructure
+    /// (ImageCache), no cache path of its own.
     func authorImageURL(authorId: String) -> URL? {
-        tokenAddress("api/authors/\(authorId)/image", extra: [])
+        imageAddress("api/authors/\(authorId)/image", form: [])
     }
 
     /// Absolute URL for an audio track. The stream authenticates through the

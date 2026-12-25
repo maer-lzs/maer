@@ -314,10 +314,6 @@ enum Artwork {
         return await ImageCache.reduced(image, maxPixelSize: maxPixel)
     }
 
-    /// The bytes behind a cover's address, the one way a cover arrives: a
-    /// drawn cover (`DrawnCover`) is rendered here, every other address
-    /// comes through the HTTP door. So a drawn cover is a cover on every
-    /// surface that loads covers by their address.
     /// The bytes of an answer that may be taken as a picture, the one rule
     /// for every way that fetches a cover: an answer outside 2xx is no
     /// picture, even where its body decodes, and neither is the archive's
@@ -329,6 +325,48 @@ enum Artwork {
         return data
     }
 
+    /// The servers that refused a picture without the access and gave it with
+    /// it, for this session: they are asked with the access at once.
+    private static var serversWantingAccess: Set<String> = []
+
+    /// A cover over the network. Audiobookshelf and Jellyfin give their
+    /// pictures to everyone, so one is asked without the access, also where
+    /// a kept address still holds it. Only a refusal by the signed-in server
+    /// itself asks once more, with the access in the `Authorization` header;
+    /// that request follows no redirect. The headers the person entered for
+    /// a server go along with both (`ServerHeaders`).
+    private static func fetched(_ url: URL) async throws -> (Data, HTTPURLResponse?) {
+        let server = ServerPicturePath.server(of: url)
+        func ask(_ access: String? = nil) async throws -> (Data, HTTPURLResponse?) {
+            var request = URLRequest(url: ServerPicturePath.withoutAccess(url))
+            request.setValue(access, forHTTPHeaderField: "Authorization")
+            return try await HTTP.data(for: request, lane: .cover, probesRefusal: server == nil,
+                                       redirects: access == nil ? nil : .followingNone())
+        }
+        if let server, serversWantingAccess.contains(server), let access = authorization(for: url) { return try await ask(access) }
+        let open = try await ask()
+        guard let server, refuses(open.1), let answered = open.1?.url, ServerPicturePath.server(of: answered) == server,
+              let access = authorization(for: url) else { return open }
+        let signedIn = try await ask(access)
+        if let status = signedIn.1?.statusCode, (200...299).contains(status) { serversWantingAccess.insert(server) }
+        return signedIn
+    }
+
+    private static func refuses(_ response: HTTPURLResponse?) -> Bool {
+        response.map { StatusMeaning.from(status: $0.statusCode) == .signIn } ?? false
+    }
+
+    private static func authorization(for url: URL) -> String? {
+        #if DEBUG
+        if let testAuthorization { return testAuthorization(url) }
+        #endif
+        return AppSession.shared.pictureAuthorization(for: url)
+    }
+
+    /// The bytes behind a cover's address, the one way a cover arrives: a
+    /// drawn cover (`DrawnCover`) is rendered here, every other address
+    /// comes through the HTTP door. So a drawn cover is a cover on every
+    /// surface that loads covers by their address.
     /// `draw`: a witness hands in a renderer that gives no picture.
     static func bytes(from url: URL, draw: @MainActor (URL) -> Data? = { DrawnCoverRenderer.jpeg(for: $0) })
         async throws -> (Data, HTTPURLResponse?) {
@@ -344,7 +382,7 @@ enum Artwork {
             tiers.forget(DrawnCover.formerURLs(of: url))
             return (data, nil)
         }
-        return try await HTTP.data(from: url, lane: .cover)
+        return try await fetched(url)
     }
 
     /// Whether the bytes are a service's placeholder; then the address is

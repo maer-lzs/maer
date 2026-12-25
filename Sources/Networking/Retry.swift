@@ -94,6 +94,9 @@ nonisolated enum RequestRetryPolicy {
     /// once and the caller says the failure as before. The one probe after
     /// a 401 stays, nothing was applied there.
     ///
+    /// `probesRefusal: false` takes the first 401 as final, for a caller that
+    /// answers it itself (a server's picture asked without the access).
+    ///
     /// `carriesServerHeaders: false` is a request on behalf of an address
     /// someone else handed over (a shared link): the headers this device
     /// keeps for a server do not travel with it.
@@ -105,6 +108,7 @@ nonisolated enum RequestRetryPolicy {
                       redirects: RedirectGuard? = nil,
                       once: Bool = false,
                       repeatable: Bool = true,
+                      probesRefusal: Bool = true,
                       carriesServerHeaders: Bool = true,
                       pause: (Int) async -> Void = { ms in
                           // bearable, because a cancelled pause ends in the courtesy gate or the request right after
@@ -152,7 +156,7 @@ nonisolated enum RequestRetryPolicy {
                 throw URLError(urlError.code, userInfo: urlError.userInfo.merging([Self.sentNothing: true]) { $1 })
             }
             let http = answered.1
-            if let status = http?.statusCode, !(200...299).contains(status),
+            if let status = http?.statusCode, !(200...299).contains(status), probesRefusal || status != 401,
                case .retry(let ms) = decide(status: status, urlErrorCode: nil, attempt: attempt, repeatable: repeatable) {
                 attempt += 1
                 pauseMs = ms

@@ -80,9 +80,11 @@ nonisolated enum HTTP {
     /// A request with data and the HTTP response. Retries by the policy
     /// (401 once, 429 and 5xx twice, transient URL errors twice); on the
     /// stream lane never, and not for a caller that runs a loop of its own
-    /// (`retry: false`). A failure is logged with its reason and rethrown.
+    /// (`retry: false`). `probesRefusal: false` takes the first 401 as final,
+    /// for a caller that answers it itself. A failure is logged with its
+    /// reason and rethrown.
     static func data(for request: URLRequest, lane: Lane = .api,
-                     retry: Bool = true, repeatable: Bool = true,
+                     retry: Bool = true, repeatable: Bool = true, probesRefusal: Bool = true,
                      redirects: RedirectGuard? = nil) async throws -> (Data, HTTPURLResponse?) {
         let prepared = prepare(request, lane: lane)
         do {
@@ -97,7 +99,8 @@ nonisolated enum HTTP {
                     }
                     return (data, response as? HTTPURLResponse)
                 }
-                return try await RequestRetryPolicy.fetch(prepared, session: session(lane), repeatable: repeatable)
+                return try await RequestRetryPolicy.fetch(prepared, session: session(lane), repeatable: repeatable,
+                                                          probesRefusal: probesRefusal)
             }
         } catch {
             log(failure: error, request: prepared, lane: lane)

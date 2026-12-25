@@ -101,7 +101,7 @@ Sources/
 │   ├── FileDownloader.swift        Gemeinsamer Hintergrund-Download über URLSession mit Fortschritt
 │   ├── ImageCache.swift, Artwork.swift   Cover-Cache und DIE eine Tür, durch die jedes Cover geht
 │   ├── SubsonicClient.swift        Subsonic/OpenSubsonic-API (Token+Salz-Anmeldung, Streaming, Songtexte)
-│   ├── JellyfinClient.swift        Jellyfin-API (Authorization-Kopf, ApiKey an Medien-Links)
+│   ├── JellyfinClient.swift        Jellyfin-API (Authorization-Kopf, ApiKey an Stream-Links)
 │   ├── PinchflatClient.swift       Pinchflat: die Kanalliste als OPML-Spiegel, die Feeds laufen über RSS
 │   ├── ServerHeaders.swift         Die eigenen Header eines Servers im iCloud-Schlüsselbund, gesetzt an den vier Wegen nach außen
 │   ├── SignInStream.swift          Ein Stream mit Anmeldung wird am Ende seiner Umleitungen gefragt

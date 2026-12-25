@@ -146,8 +146,9 @@ final class ImageCache {
     /// declares its own names where it writes them, and this set is their
     /// union, so a new sign-in part cannot be missed by a second list kept by
     /// hand (Subsonic's `apiKey` once was, and every cover name in that mode
-    /// carried the key in clear text). Subsonic rotates `t`/`s` per request,
-    /// Audiobookshelf carries its session `token`, Jellyfin its `ApiKey`. A
+    /// carried the key in clear text). Subsonic rotates `t`/`s` per request;
+    /// Audiobookshelf's `token` and Jellyfin's `ApiKey` stand in addresses
+    /// kept from earlier builds, so covers cached then keep their name. A
     /// key that carried the token missed on every login AND, at roughly 300
     /// characters, exceeded the file system's 255-byte name limit.
     nonisolated static let signInQueryNames: Set<String> = SubsonicSignIn.queryNames

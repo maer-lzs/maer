@@ -260,6 +260,13 @@ final class AppSession: ObservableObject {
         return provider(for: id).largeCoverURL(forItemId: id)
     }
 
+    /// The access for a picture its signed-in server refused without it, for
+    /// the header of the second request (`Artwork.bytes`); nil for every other
+    /// address. Subsonic gives none: its protocol signs in by the query.
+    func pictureAuthorization(for url: URL) -> String? {
+        apiClient.imageAuthorization(for: url) ?? jellyfinProvider.imageAuthorization(for: url)
+    }
+
     /// Asks the sources of these ids for the cover addresses they have not
     /// named yet. Only the music server's songs need it (`learnSongCovers`);
     /// every other source derives a cover from the id. True when something

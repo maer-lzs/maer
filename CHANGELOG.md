@@ -127,6 +127,10 @@ code instead of that address. This version already understands the code, so
 your places, playlists and choices stay together when one of your devices is
 updated before the others. What this version sends stays as it is.
 
+**Covers are asked without your sign-in.** Pictures from Audiobookshelf and
+Jellyfin no longer carry your access in their address. Only when your server
+refuses a picture does the sign-in go along, and to that server alone.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app
