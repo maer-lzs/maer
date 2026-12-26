@@ -9,7 +9,7 @@ import Foundation
 @testable import Maer
 
 /// What the app says about the rights of the open catalogs: "free" is no
-/// claim of ours, LibriVox is public domain in the USA, a missing statement
+/// claim of ours, public domain has one wording, a missing statement
 /// carries no seal, and the Internet Archive's notice has one wording.
 struct CatalogRightsWordingFenceTests {
     private func source(_ path: String) throws -> String {
@@ -17,18 +17,12 @@ struct CatalogRightsWordingFenceTests {
             try String(contentsOf: SourceTree.root.appendingPathComponent(path), encoding: .utf8))
     }
 
-    @Test("LibriVox and the expired US term are called public domain in the USA", .needsTheSources)
-    func publicDomainNamesTheUSA() throws {
-        let provider = try source("Sources/Providers/FreeCatalogProvider.swift")
-        #expect(!provider.contains("String(localized: \"Public domain\")"), "a catalog label claims public domain everywhere")
-    }
-
-    @Test("a LibriVox reading and a recording past the US term carry the label public domain in the USA; a younger one states nothing")
-    @MainActor func theLabelNamesTheUSA() throws {
+    @Test("a LibriVox reading and a recording past the US term are called public domain and no more, as the line from the year says; a younger one states nothing")
+    @MainActor func publicDomainHasOneWording() throws {
         let folder = try OwnFolder()
         defer { folder.remove() }
         let provider = FreeCatalogProvider(ablage: Ablage(directory: folder.url))
-        let label = String(localized: "Public domain in the USA")
+        let label = String(localized: "Public domain")
         let reading = provider.remember(book: CatalogLoaderWitness.book())
         #expect(provider.licence(forItemId: reading.id) == label)
         func recording(_ year: String) throws -> LibraryItem {

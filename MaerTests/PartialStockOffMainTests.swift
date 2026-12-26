@@ -37,7 +37,7 @@ struct PartialStockOffMainTests {
             kept.withLock { $0.append(store.load(surface: surface)) }
             throw URLError(.networkConnectionLost)
         }
-        func archiveSince(query: String, watermark: String) async throws -> CatalogStockFetch.Slice { throw URLError(.badURL) }
+        func archiveSince(query: String, watermark: String, mayGoOn: @escaping @Sendable () async -> Bool) async throws -> CatalogStockFetch.Slice { throw URLError(.badURL) }
         func gutenbergStock(partial: CatalogStockFetch.DumpPartial) async throws -> [CatalogStockEntry] { throw URLError(.badURL) }
         func gutenbergPopularityPage(_ page: Int) async throws -> (counts: [String: Int], hasMore: Bool) { throw URLError(.badURL) }
     }

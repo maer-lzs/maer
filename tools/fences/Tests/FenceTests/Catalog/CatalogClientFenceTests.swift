@@ -202,7 +202,7 @@ extension SourceFences {
                     "{ try await JamendoClient.popularTracks(limit: $0, tags: $1, offset: $2) }",
                     "var albumSongs: CatalogShuffleSongs.AlbumSongs = { await ArchiveMusicLoader.albumSongs(albumId: $0) }",
                 ],
-                importer.path: ["init(listing: @escaping (String) async throws -> [LibraryItem] = { \(library) })"],
+                importer.path: ["init(listing: @escaping (String) async throws -> [LibraryItem] = { \(library) },"],
             ]
             Fence.eachFile([shuffle, importer], offenders: [
                 shuffle.replacing("sort: \"random\")\n        }\n", with: "sort: \"downloads desc\")\n        }\n"),

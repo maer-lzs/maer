@@ -28,14 +28,15 @@ struct CatalogStockUpkeepTests {
         let service: CatalogStockService
 
         init(_ answers: StockWire.Answers, onWiFi: @escaping @MainActor () async -> Bool = { true },
-             write: (@Sendable (CatalogStock) -> Bool)? = nil,
+             decode: (@Sendable (String) -> CatalogStockStore.Reading)? = nil,
+             write: (@Sendable (CatalogStock) -> Bool)? = nil, clock: HandClock = HandClock(),
              allowed: @escaping (ExternalSource) -> Bool = { _ in true }) throws {
             folder = try OwnFolder()
             settings = OwnDefaults()
             store = CatalogStockStore(folder: folder.url)
             wire = StockWire(answers)
             service = CatalogStockService(fetch: wire, store: store, onWiFi: onWiFi, retryDefaults: settings.defaults,
-                                          write: write, allowed: allowed)
+                                          now: clock.date, decode: decode, write: write, allowed: allowed)
         }
 
         func remove() {
@@ -88,6 +89,119 @@ struct CatalogStockUpkeepTests {
         #expect(whole.wholeAt == whole.takenAt)
     }
 
+    /// A collection fetched whole 31 days ago and brought up to date `daysAgo`.
+    private static func monthOld(daysAgo: Double) -> CatalogStock {
+        let now = Date().timeIntervalSince1970
+        var stock = OwnStockService.stock("s", ["old"], takenAt: now - daysAgo * day, watermark: "w")
+        stock.wholeAt = now - 31 * day
+        return stock
+    }
+
+    @Test("a monthly whole fetch cut off by Wi-Fi keeps its half beside the old stock, waits, lets the news in and goes on from there")
+    func theMonthGoesOnFromItsHalf() async throws {
+        let wifi = Switch(), clock = HandClock()
+        var answers = Self.twoSlices { wifi.set(false) }
+        answers.since = { _, _ in .init(entries: [OwnStockService.entry("news")], cursor: nil, total: 1) }
+        let rig = try Rig(answers, onWiFi: { wifi.isOn }, clock: clock)
+        defer { rig.remove() }
+        #expect(rig.store.save(Self.monthOld(daysAgo: 1)))
+        await rig.service.ensureStock(surface: "s", archiveQuery: "q")
+        #expect(rig.wire.questions == ["slice q -"], "the precondition: Wi-Fi went after the first slice")
+        #expect(rig.store.load(surface: "s")?.entries.map(\.id) == ["old"], "the half stands in place of the old stock")
+        #expect(rig.service.state("s") == .ready(1) && rig.failures("s") == 0)
+        let next = CatalogStockStore.next(of: "s")
+        #expect(rig.store.load(surface: next)?.fetchCursor == "c1", "the first slice of the month is lost")
+
+        wifi.set(true)
+        await rig.service.ensureStock(surface: "s", archiveQuery: "q")
+        #expect(rig.wire.questions == ["slice q -", "since q w"], "the news of the day wait for the month, or the month does not wait")
+        #expect(rig.store.load(surface: "s")?.entries.map(\.id).sorted() == ["news", "old"])
+
+        clock.advance(900)
+        await rig.service.ensureStock(surface: "s", archiveQuery: "q")
+        #expect(rig.wire.questions.last == "slice q c1", "the month begins at its first slice again: \(rig.wire.questions)")
+        let whole = try #require(rig.store.load(surface: "s"))
+        #expect(whole.entries.map(\.id) == ["a", "b"] && whole.fetchCursor == nil && whole.begunAt == nil)
+        #expect(!CatalogStockRules.needsFullRefetch(whole))
+        #expect(rig.store.load(surface: next) == nil, "the half outlives the stock it became")
+        await rig.service.ensureStock(surface: "s", archiveQuery: "q")
+        #expect(rig.wire.questions.count == 3, "a whole stock of today asks again")
+    }
+
+    @Test("a stock fetched whole over several days counts from the day it began, and the next news ask from there")
+    func aLongMonthCountsFromItsBegin() async throws {
+        let rig = try Rig(Self.twoSlices {})
+        defer { rig.remove() }
+        let begun = Date().timeIntervalSince1970 - 3 * Self.day
+        var half = OwnStockService.stock(CatalogStockStore.next(of: "s"), ["a"], takenAt: 0, cursor: "c1")
+        half.begunAt = begun
+        #expect(rig.store.save(half) && rig.store.save(Self.monthOld(daysAgo: 0)))
+        await rig.service.ensureStock(surface: "s", archiveQuery: "q")
+        #expect(rig.wire.questions == ["slice q c1"], "the half is not taken up")
+        let whole = try #require(rig.store.load(surface: "s"))
+        #expect(whole.wholeAt == begun && whole.takenAt == begun)
+        let mark = ISO8601DateFormatter()
+        mark.formatOptions = [.withFullDate]
+        #expect(whole.watermark == mark.string(from: Date(timeIntervalSince1970: begun)),
+                "what appeared behind the slices already read is never asked")
+    }
+
+    @Test("a half of a month ago is no half of today's collection")
+    func anOldHalfIsDropped() async throws {
+        let rig = try Rig(Self.twoSlices {})
+        defer { rig.remove() }
+        var half = OwnStockService.stock(CatalogStockStore.next(of: "s"), ["gone"], takenAt: 0, cursor: "c1")
+        half.begunAt = Date().timeIntervalSince1970 - 31 * Self.day
+        #expect(rig.store.save(half) && rig.store.save(Self.monthOld(daysAgo: 0)))
+        await rig.service.ensureStock(surface: "s", archiveQuery: "q")
+        #expect(rig.wire.questions == ["slice q -", "slice q c1"])
+        #expect(rig.store.load(surface: "s")?.entries.map(\.id) == ["a", "b"])
+    }
+
+    @Test("the half of a stock goes with the lever and with its retired surface, and starts its own surface first")
+    func theHalfGoesWithItsStock() throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let store = CatalogStockStore(folder: own.url)
+        let next = CatalogStockStore.next(of: "s")
+        #expect(CatalogStockSurfaces.known(inDirectoryNamed: ["\(next).json", "s.json"]) == ["s"], "the half is started as a surface of its own")
+        #expect(store.save(OwnStockService.stock(next, ["a"])))
+        store.removeRetired(["s"])
+        #expect(store.load(surface: next) == nil, "the half of a retired surface stays")
+        #expect(store.save(OwnStockService.stock(next, ["a"])))
+        store.clear()
+        #expect(store.load(surface: next) == nil, "the lever leaves the half")
+    }
+
+    @Test("the news of the day ask before every further slice whether they may go on, and the service answers with its Wi-Fi")
+    func noNewsOnCellular() async throws {
+        let asked = Mutex(0)
+        let wifi = Switch()
+        await #expect(throws: CatalogStockFetch.MayNotGoOn.self, "the news went on without Wi-Fi") {
+            _ = try await CatalogStockFetch.archiveSince(query: "q", watermark: "w", mayGoOn: { wifi.isOn }) { _, _ in
+                asked.withLock { $0 += 1 }
+                wifi.set(false)
+                return .init(entries: [OwnStockService.entry("a")], cursor: asked.withLock { $0 } < 3 ? "c" : nil, total: 3)
+            }
+        }
+        #expect(asked.withLock { $0 } == 1)
+
+        wifi.set(true)
+        let told = Mutex<Bool?>(nil)
+        var answers = StockWire.Answers()
+        answers.since = { _, _ in .init(entries: [], cursor: nil, total: 0) }
+        answers.toldBySince = { mayGoOn in
+            wifi.set(false)
+            let may = await mayGoOn()
+            told.withLock { $0 = may }
+        }
+        let rig = try Rig(answers, onWiFi: { wifi.isOn })
+        defer { rig.remove() }
+        #expect(rig.store.save(OwnStockService.stock("s", ["a"], takenAt: Date().timeIntervalSince1970 - Self.day, watermark: "w")))
+        await rig.service.ensureStock(surface: "s", archiveQuery: "q")
+        #expect(told.withLock { $0 } == false, "the news are told they may go on over cellular")
+    }
+
     @Test("a second occasion joins the gathering of the ranking instead of starting one beside it")
     func oneGathering() async throws {
         let (gate, open) = AsyncStream.makeStream(of: Void.self)
@@ -96,14 +210,22 @@ struct CatalogStockUpkeepTests {
             for await _ in gate {}
             return (counts: ["gut:1": 5], hasMore: false)
         }
-        let rig = try Rig(answers)
+        // Every read finds the ranking open, so a second gathering asks
+        // whenever it comes to read.
+        let stock = OwnStockService.stock(Self.gutenberg, ["gut:1"], takenAt: Date().timeIntervalSince1970, music: false)
+        let rig = try Rig(answers, decode: { _ in .init(stock: stock, file: "present") })
         defer { rig.remove() }
-        #expect(rig.store.save(OwnStockService.stock(Self.gutenberg, ["gut:1"], takenAt: Date().timeIntervalSince1970, music: false)))
+        #expect(rig.store.save(stock))
         let first = Task { await rig.service.gatherGutenbergPopularity() }
         await eventually("the first page is asked") { rig.wire.questions == ["popularity 1"] }
-        let second = Task { await rig.service.gatherGutenbergPopularity() }
-        // Time for a second gathering to read the stock and to ask.
-        for _ in 0..<2_000 where rig.wire.questions.count < 2 { await Task.yield() }
+        let came = Mutex(false)
+        let second = Task {
+            came.withLock { $0 = true }
+            await rig.service.gatherGutenbergPopularity()
+        }
+        // It waits for the first one by the time this is seen: nothing
+        // suspends between the two lines.
+        await eventually("the second occasion came") { came.withLock { $0 } }
         open.finish()
         await first.value
         await second.value

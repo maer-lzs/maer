@@ -195,7 +195,7 @@ struct CatalogStoreReadFenceTests {
         let asked = Mutex<[String]>([])
         var clients = CatalogLoaderWitness.answering()
         clients.librivox.newBooks = { _, _ in asked.withLock { $0.append("new") }; return [] }
-        clients.archive.popularLibriVoxByLanguage = { _, _, _, _ in asked.withLock { $0.append("popular") }; return [] }
+        clients.archive.popularLibriVoxByLanguage = { _, _, _, _, _ in asked.withLock { $0.append("popular") }; return [] }
         clients.archive.audiobooksOutsideLibriVox = { _, _, _, unfiltered in asked.withLock { $0.append("archive") }; return ([], unfiltered) }
         clients.archive.popularOldTimeRadio = { _, _ in asked.withLock { $0.append("radio") }; return [] }
         clients.gutenberg.audiobooks = { _, _ in asked.withLock { $0.append("gutenberg") }; return [] }

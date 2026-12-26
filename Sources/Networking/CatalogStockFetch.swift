@@ -120,6 +120,7 @@ nonisolated enum CatalogStockFetch {
     /// one slice left a rest that the mark, moved to today, never asked
     /// again. `slice` asks one slice; a witness answers in its place.
     static func archiveSince(query: String, watermark: String,
+                             mayGoOn: @Sendable () async -> Bool = { true },
                              slice: (String, String?) async throws -> Slice = { try await archiveSlice(query: $0, cursor: $1) })
     async throws -> Slice {
         let since = "\(query) AND publicdate:[\(watermark) TO 9999-12-31]"

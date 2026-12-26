@@ -367,6 +367,14 @@ struct MusicAlbumView: View {
         }
     }
 
+    /// Year and genre where the server names them, and the server's name
+    /// while two music servers are active.
+    var metaLine: String {
+        let facts = DetailFacts.media(entry: item, detail: detail)?.metadata
+        return [facts?.publishedYear?.value, facts?.genres?.first, router.sourceLabel(item.id)]
+            .compactMap { $0 }.joined(separator: " · ")
+    }
+
     private var header: some View {
         DetailHeader(title: PlaylistNaming.shown(renamed: renamedTitle, opened: item.title)) { side in
             Group {
@@ -407,14 +415,8 @@ struct MusicAlbumView: View {
             if let artist = item.author {
                 Text(artist).foregroundStyle(.secondary)
             }
-            // Year · genre where the server provides them, and the
-            // server's name while two music servers are active.
-            let meta = [detail?.media.metadata?.publishedYear?.value,
-                        detail?.media.metadata?.genres?.first,
-                        router.sourceLabel(item.id)]
-                .compactMap { $0 }.joined(separator: " · ")
-            if !meta.isEmpty {
-                Text(meta).font(.caption).foregroundStyle(.secondary)
+            if !metaLine.isEmpty {
+                Text(metaLine).font(.caption).foregroundStyle(.secondary)
             }
             // What the menu changes, seen in the head (`DetailStates`).
             AlbumHeadStates(itemId: item.id, favorite: isAlbum && starred)

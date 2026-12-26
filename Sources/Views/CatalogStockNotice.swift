@@ -50,7 +50,7 @@ struct CatalogStockNotice: View {
         case .waitingForWiFi:
             line(icon: "wifi.slash",
                  text: Text("\(collection) is indexed once on Wi-Fi. Only the directory, not the recordings."))
-        case .loading(let done, let total):
+        case .loading(let done, let total, _):
             // It says INDEXING, because a directory is what is fetched: a
             // title list of a few megabytes, never the recordings. Someone
             // reading "loading 53,000 books" expects something else entirely.

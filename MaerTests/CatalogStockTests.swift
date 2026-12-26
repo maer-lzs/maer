@@ -499,7 +499,7 @@ struct CatalogStockTests {
         fails.turnOff()
         own.clock.advance(900)
         await own.service.ensureStock(surface: "s", archiveQuery: "q")
-        #expect(own.wire.questions.suffix(2) == ["slice q -", "slice q c1"], "the refetch goes on from a part it never wrote")
+        #expect(own.wire.questions == ["slice q -", "slice q c1", "slice q c1"], "the refetch begins at its first slice again")
         let fresh = try #require(own.store.load(surface: "s"))
         #expect(fresh.entries.map(\.id) == ["a", "b", "c"], "the refetch seeds from the whole stock again")
         #expect(fresh.entries.first { $0.id == "b" }?.downloads == 9)

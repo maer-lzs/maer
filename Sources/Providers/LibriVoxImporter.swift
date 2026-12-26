@@ -94,8 +94,12 @@ final class LibriVoxImporter: ObservableObject {
     static let shared = LibriVoxImporter()
     /// The titles of the target library, asked before anything is loaded.
     private let listing: (String) async throws -> [LibraryItem]
-    init(listing: @escaping (String) async throws -> [LibraryItem] = { try await AppSession.shared.provider.fetchLibraryItems(libraryId: $0) }) {
+    /// The folders of a library the list named none for.
+    private let folders: (String) async throws -> [ABSFolder]
+    init(listing: @escaping (String) async throws -> [LibraryItem] = { try await AppSession.shared.provider.fetchLibraryItems(libraryId: $0) },
+         folders: @escaping (String) async throws -> [ABSFolder] = { try await AppSession.shared.apiClient.fetchLibraryFolders(libraryId: $0) }) {
         self.listing = listing
+        self.folders = folders
     }
 
     enum Phase: Equatable {
@@ -212,9 +216,10 @@ final class LibriVoxImporter: ObservableObject {
         runs += 1
         let run = runs
         let account = AccountStamp.now(.audiobookshelf)
+        let folders = folders
         task = Task { [weak self] in
             let answer = await ImportFolder.resolve(listed: library.folders) {
-                try await AppSession.shared.apiClient.fetchLibraryFolders(libraryId: library.id)
+                try await folders(library.id)
             }
             guard let self, !Task.isCancelled else { return }
             switch answer {

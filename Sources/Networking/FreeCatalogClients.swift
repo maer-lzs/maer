@@ -5,6 +5,7 @@
 
 import Foundation
 import OSLog
+import Synchronization
 
 /// The two KEYLESS free-audiobook services. Decode failures THROW. A broken
 /// answer never becomes a silently empty row.
@@ -571,6 +572,16 @@ nonisolated enum CatalogShelfSource {
         }
     }
 
+    /// The shelves whose last ask failed.
+    nonisolated final class FailedShelves: Sendable {
+        static let session = FailedShelves()
+        /// How long a shelf that failed waits before it is asked again.
+        static let gap: TimeInterval = 300
+        private let now: @Sendable () -> Date
+
+        init(now: @escaping @Sendable () -> Date = { Date() }) { self.now = now }
+    }
+
     /// The OVERVIEW's shelf preview. Same query as the full page, plus the
     /// day store. A throw propagates and stores NOTHING, so a bad minute
     /// cannot freeze the page for the rest of the day.
@@ -579,6 +590,7 @@ nonisolated enum CatalogShelfSource {
                         keptStock: CatalogStock? = nil,
                         keptIndex: CatalogStockIndex? = nil,
                         dayStore: UserDefaults = AppStorageKeys.store,
+                        failed: FailedShelves? = nil, asksAgain: Bool = false,
                         askTopic: @escaping TopicAsk = gutendex,
                         ask: ArchiveAsk = { try await ArchiveOrgClient.popularAtWithTotal(query: $0, rows: $1, page: $2) }) async throws -> (answer: Answer, way: Way) {
         // The kept stock answers first: it holds what the query would fetch
@@ -911,7 +923,7 @@ nonisolated enum ArchiveOrgClient {
     /// shows English". Queries run concurrently; a failing language drops
     /// out instead of taking the row down with it.
     static func popularLibriVoxByLanguage(rowsPerLanguage: Int, languageCodes: [String],
-                                          limit: Int, page: CatalogPage = 1,
+                                          limit: Int, page: CatalogPage = 1, whole: Bool = false,
                                           fetch: @escaping PopularAsk = network) async throws -> [ArchivePopularDoc] {
         let codes = languageCodes.isEmpty ? [""] : languageCodes
         // Per-language errors are collected: if EVERY language fails, that

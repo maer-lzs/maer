@@ -323,7 +323,7 @@ struct GutenbergRightsTests {
         #expect(record.rights?.hasPrefix("Copyrighted") == true)
         #expect(try #require(GutenbergRDF.parse(try W.record(3002))).rights?.hasPrefix("Copyrighted") == true)
 
-        #expect(FreeCatalog.gutenbergRightsLabel("Public domain in the USA.") == String(localized: "Public domain in the USA"))
+        #expect(FreeCatalog.gutenbergRightsLabel("Public domain in the USA.") == String(localized: "Public domain"))
         #expect(FreeCatalog.gutenbergRightsLabel(record.rights)
                 == String(localized: "Copyrighted, freely distributed by Project Gutenberg"))
         #expect(FreeCatalog.gutenbergRightsLabel(nil) == FreeCatalog.unstatedRights)

@@ -88,7 +88,7 @@ struct CatalogStockRetryTests {
         }
         func transferMegabytes(surface: String) -> Int? { nil }
         func archiveSlice(query: String, cursor: String?) async throws -> CatalogStockFetch.Slice { try fail() }
-        func archiveSince(query: String, watermark: String) async throws -> CatalogStockFetch.Slice { try fail() }
+        func archiveSince(query: String, watermark: String, mayGoOn: @escaping @Sendable () async -> Bool) async throws -> CatalogStockFetch.Slice { try fail() }
         func gutenbergStock(partial: CatalogStockFetch.DumpPartial) async throws -> [CatalogStockEntry] { try fail() }
         func gutenbergPopularityPage(_ page: Int) async throws -> (counts: [String: Int], hasMore: Bool) { try fail() }
     }

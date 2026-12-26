@@ -5,6 +5,7 @@
 
 #if canImport(Testing)
 import Foundation
+import Synchronization
 import Testing
 @testable import Maer
 
@@ -36,7 +37,7 @@ struct CatalogAnswersTests {
     @MainActor func noRankIsSkipped() async {
         var clients = CatalogLoaderWitness.answering()
         clients.archive.popularLibriVoxByLanguage = {
-            try await ArchiveOrgClient.popularLibriVoxByLanguage(rowsPerLanguage: $0, languageCodes: $1, limit: $2, page: $3, fetch: Self.archive)
+            try await ArchiveOrgClient.popularLibriVoxByLanguage(rowsPerLanguage: $0, languageCodes: $1, limit: $2, page: $3, whole: $4, fetch: Self.archive)
         }
         var paging = CatalogPaging()
         while !paging.reachedEnd, paging.page < 10 {
@@ -49,6 +50,28 @@ struct CatalogAnswersTests {
         #expect(missing.isEmpty, "never shown: \(missing)")
         #expect(!ids.contains { $0.hasPrefix("any") }, "the list goes on with titles of other languages")
         #expect(paging.reachedEnd)
+    }
+
+    @Test("a page of the whole list on which one language failed is a failure and is asked again, never a page without it")
+    @MainActor func aFailedLanguageLosesNoRank() async {
+        let fails = Mutex(true)
+        let french = FreeCatalog.archiveLanguageClause(codes: ["fr"]) ?? "-"
+        var clients = CatalogLoaderWitness.answering()
+        clients.archive.popularLibriVoxByLanguage = {
+            try await ArchiveOrgClient.popularLibriVoxByLanguage(rowsPerLanguage: $0, languageCodes: $1, limit: $2, page: $3, whole: $4, fetch: { query, rows, page in
+                if query.contains(french), page.stated == 2, fails.withLock({ let now = $0; $0 = false; return now }) { throw URLError(.timedOut) }
+                return try await Self.archive(query, rows, page)
+            })
+        }
+        var paging = CatalogPaging()
+        for _ in 0..<10 where !paging.reachedEnd {
+            paging.apply(await CatalogPopularSource.page(source: .librivox, page: paging.page, rows: 30, unfiltered: false,
+                                                         using: clients, languages: ["de", "fr"]))
+        }
+        #expect(!fails.withLock { $0 }, "the precondition: a language failed once")
+        let ids = Set(paging.items.map { String($0.id.dropFirst(FreeCatalog.archivePrefix.count)) })
+        let missing = (0..<50).map { "fr-\($0)" }.filter { !ids.contains($0) }
+        #expect(missing.isEmpty, "never shown: \(missing)")
     }
 
     @Test("a language that failed beside others that answered is named in the log")
@@ -98,6 +121,69 @@ struct CatalogAnswersTests {
         #expect(CatalogShelfSource.storedDay(source: .gutenberg, defaults: own.defaults).isEmpty, "half an answer stands for the day")
         _ = try await preview { _, _ in ([Self.book(1)], nil) }
         #expect(CatalogShelfSource.storedDay(source: .gutenberg, defaults: own.defaults).count == 1, "the precondition: a whole answer is kept")
+    }
+
+    /// Counts the questions per topic; one topic fails until it is let.
+    nonisolated private final class Topics: Sendable {
+        private let state = Mutex((asked: [String](), fails: true))
+        private let failing: String
+        init(failing: String) { self.failing = failing }
+        var asked: [String] { state.withLock { $0.asked } }
+        func answer() { state.withLock { $0.fails = false } }
+        var ask: CatalogShelfSource.TopicAsk {
+            { [self] topic, _ in
+                let fails = state.withLock { $0.asked.append(topic); return $0.fails }
+                if fails, topic == failing { throw URLError(.timedOut) }
+                return ([CatalogAnswersTests.book(topic == failing ? 1 : 2)], nil)
+            }
+        }
+    }
+
+    @Test("a shelf with a topic that failed waits before it asks again, and then asks that topic alone; Retry waits for nothing", arguments: [false, true])
+    func onlyTheFailedTopicIsAskedAgain(retry: Bool) async throws {
+        let shelf = try Self.shelf()
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let clock = HandClock()
+        let failed = CatalogShelfSource.FailedShelves(now: clock.date)
+        let topics = Topics(failing: shelf.terms[0])
+        func visit(asksAgain: Bool = false) async throws -> [Int] {
+            let answer = try await CatalogShelfSource.preview(source: .gutenberg, shelf: shelf.key, languages: [], rows: 12, dayStore: own.defaults,
+                                                              failed: failed, asksAgain: asksAgain, askTopic: topics.ask).answer
+            guard case .gutenberg(let books, _) = answer else { return [] }
+            return books.map(\.id).sorted()
+        }
+        #expect(try await visit() == [2])
+        #expect(topics.asked.count == 3, "the precondition: three topics were asked")
+        #expect(try await visit() == [2], "the shelf goes while it waits")
+        #expect(topics.asked.count == 3, "every return to the page asks the service again")
+        topics.answer()
+        if !retry { clock.advance(CatalogShelfSource.FailedShelves.gap) }
+        #expect(try await visit(asksAgain: retry) == [1, 2])
+        #expect(Array(topics.asked.dropFirst(3)) == [shelf.terms[0]], "topics that answered are asked again")
+        #expect(CatalogShelfSource.storedDay(source: .gutenberg, defaults: own.defaults).count == 1, "the whole answer is not kept for the day")
+    }
+
+    @Test("a shelf that failed whole says its failure until the gap is over; a device without a network waits for nothing",
+          arguments: [URLError.Code.timedOut, .notConnectedToInternet])
+    func aFailedShelfWaits(code: URLError.Code) async throws {
+        let own = OwnDefaults()
+        defer { own.remove() }
+        let clock = HandClock()
+        let failed = CatalogShelfSource.FailedShelves(now: clock.date)
+        var asked = 0
+        func visit() async {
+            await #expect(throws: URLError.self) {
+                _ = try await CatalogShelfSource.preview(source: .librivox, shelf: "crime", languages: [], rows: 12, dayStore: own.defaults, failed: failed,
+                                                         ask: { _, _, _ in asked += 1; throw URLError(code) })
+            }
+        }
+        await visit()
+        await visit()
+        #expect(asked == (code == .timedOut ? 1 : 2))
+        clock.advance(CatalogShelfSource.FailedShelves.gap)
+        await visit()
+        #expect(asked == (code == .timedOut ? 2 : 3))
     }
 
     @Test("the number of a Gutenberg shelf counts what the shelf shows, without the music works")

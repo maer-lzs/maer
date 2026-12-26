@@ -19,6 +19,8 @@ nonisolated final class StockWire: CatalogStockFetching {
         var megabytes: Int?
         var slice: @Sendable (_ query: String, _ cursor: String?) async throws -> Slice = { _, _ in throw URLError(.cannotConnectToHost) }
         var since: @Sendable (_ query: String, _ watermark: String) async throws -> Slice = { _, _ in throw URLError(.cannotConnectToHost) }
+        /// Handed the question the news asks before its next slice.
+        var toldBySince: @Sendable (_ mayGoOn: @Sendable () async -> Bool) async -> Void = { _ in }
         var dump: @Sendable (_ partial: CatalogStockFetch.DumpPartial) async throws -> [CatalogStockEntry] = { _ in throw URLError(.cannotConnectToHost) }
         var popularity: @Sendable (_ page: Int) async throws -> (counts: [String: Int], hasMore: Bool) = { _ in throw URLError(.cannotConnectToHost) }
     }
@@ -39,9 +41,11 @@ nonisolated final class StockWire: CatalogStockFetching {
         note("slice \(query) \(cursor ?? "-")")
         return try await answers.slice(query, cursor)
     }
-    func archiveSince(query: String, watermark: String) async throws -> Slice {
+    func archiveSince(query: String, watermark: String, mayGoOn: @escaping @Sendable () async -> Bool) async throws -> Slice {
         note("since \(query) \(watermark)")
-        return try await answers.since(query, watermark)
+        let answer = try await answers.since(query, watermark)
+        await answers.toldBySince(mayGoOn)
+        return answer
     }
     func gutenbergStock(partial: CatalogStockFetch.DumpPartial) async throws -> [CatalogStockEntry] {
         note("dump \(partial.name)")

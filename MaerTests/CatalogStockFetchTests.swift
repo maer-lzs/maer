@@ -72,14 +72,14 @@ struct CatalogStockFetchTests {
             CatalogStockEntry(id: id, title: id, creator: nil, subjects: [], downloads: nil, licenseurl: nil, year: nil)
         }
         var asked: [String?] = []
-        let slice = try await CatalogStockFetch.archiveSince(query: "collection:x", watermark: "2026-12-01") { query, cursor in
+        let slice = try await CatalogStockFetch.archiveSince(query: "collection:x", watermark: "2026-12-01", slice: { query, cursor in
             #expect(query.contains("publicdate:[2026-12-01 TO 9999-12-31]"))
             asked.append(cursor)
             switch cursor {
             case nil: return .init(entries: [entry("a"), entry("b")], cursor: "c1", total: 3)
             default: return .init(entries: [entry("c")], cursor: nil, total: 3)
             }
-        }
+        })
         #expect(asked == [nil, "c1"], "the rest after the first slice was never asked, and the mark moved past it")
         #expect(slice.entries.map(\.id) == ["a", "b", "c"])
         #expect(slice.cursor == nil)

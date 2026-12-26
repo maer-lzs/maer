@@ -133,7 +133,7 @@ struct CatalogRotationTests {
     func theRotatingRowsHandOnARotation() async {
         let asked = Mutex<[String: CatalogPage]>([:])
         var clients = CatalogLoaderWitness.answering()
-        clients.archive.popularLibriVoxByLanguage = { _, _, _, page in asked.withLock { $0["librivox"] = page }; return [] }
+        clients.archive.popularLibriVoxByLanguage = { _, _, _, page, _ in asked.withLock { $0["librivox"] = page }; return [] }
         clients.archive.audiobooksOutsideLibriVox = { _, _, page, unfiltered in
             asked.withLock { $0["archive"] = page }
             return ([], unfiltered)

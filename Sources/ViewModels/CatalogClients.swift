@@ -11,8 +11,9 @@ import Foundation
 /// defaults spelled out; a witness hands in its own and runs a loader
 /// without the network.
 nonisolated struct ArchiveSeam: Sendable {
+    /// `whole`: a language that failed fails the answer.
     var popularLibriVoxByLanguage: @Sendable (_ rowsPerLanguage: Int, _ languageCodes: [String],
-                                              _ limit: Int, _ page: CatalogPage) async throws -> [ArchivePopularDoc]
+                                              _ limit: Int, _ page: CatalogPage, _ whole: Bool) async throws -> [ArchivePopularDoc]
     var audiobooksOutsideLibriVox: @Sendable (_ rows: Int, _ languageCodes: [String], _ page: CatalogPage,
                                               _ unfiltered: Bool) async throws -> (docs: [ArchivePopularDoc], unfiltered: Bool)
     var popularOldTimeRadio: @Sendable (_ rows: Int, _ page: CatalogPage) async throws -> [ArchivePopularDoc]
@@ -24,7 +25,7 @@ nonisolated struct ArchiveSeam: Sendable {
     static let live = ArchiveSeam(
         popularLibriVoxByLanguage: {
             try await ArchiveOrgClient.popularLibriVoxByLanguage(rowsPerLanguage: $0, languageCodes: $1,
-                                                                 limit: $2, page: $3)
+                                                                 limit: $2, page: $3, whole: $4)
         },
         audiobooksOutsideLibriVox: {
             try await ArchiveOrgClient.audiobooksOutsideLibriVox(rows: $0, languageCodes: $1,
@@ -111,6 +112,9 @@ nonisolated struct CatalogGates: Sendable {
     var netlabels: Bool
     var languages: [String]
     var musopen: Bool = false
+
+    /// The same gates with every source but Gutenberg closed.
+    var onlyGutenberg: CatalogGates { self }
 
     @MainActor static var live: CatalogGates {
         CatalogGates(librivox: AppStorageKeys.librivoxActive,

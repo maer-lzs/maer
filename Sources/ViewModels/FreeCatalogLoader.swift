@@ -160,7 +160,7 @@ enum FreeCatalogLoader {
             // interleaved: LibriVox's feed of new additions would show
             // obscure newcomers and never the classics.
             let codes = gates.languages
-            let docs = try await clients.archive.popularLibriVoxByLanguage(12, codes, 12, 1)
+            let docs = try await clients.archive.popularLibriVoxByLanguage(12, codes, 12, 1, false)
             Logger.library.notice("FREECAT discover-books sort=downloads codes=\(codes.isEmpty ? "-" : codes.joined(separator: ","), privacy: .public) loaded=\(docs.count)")
             if docs.isEmpty {
                 Logger.library.notice("FREECAT discover-books EMPTY: no docs for the active languages")

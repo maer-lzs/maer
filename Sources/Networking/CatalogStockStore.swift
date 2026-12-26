@@ -45,6 +45,11 @@ nonisolated struct CatalogStockStore: Sendable {
         return folder.appendingPathComponent("\(safe).json")
     }
 
+    /// The name the new half of a surface's stock is kept under while the old
+    /// one stands (the monthly whole fetch).
+    static let nextSuffix = ".next"
+    static func next(of surface: String) -> String { surface + nextSuffix }
+
     /// How often the file of a surface was read and decoded in this
     /// process. A stock can be 13 MB; a hot path that reads it per
     /// occasion shows here. Read by witnesses.

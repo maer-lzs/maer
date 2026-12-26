@@ -11,7 +11,8 @@ import Foundation
 protocol CatalogStockFetching: Sendable {
     func transferMegabytes(surface: String) -> Int?
     func archiveSlice(query: String, cursor: String?) async throws -> CatalogStockFetch.Slice
-    func archiveSince(query: String, watermark: String) async throws -> CatalogStockFetch.Slice
+    /// `mayGoOn` is asked before every slice after the first.
+    func archiveSince(query: String, watermark: String, mayGoOn: @escaping @Sendable () async -> Bool) async throws -> CatalogStockFetch.Slice
     func gutenbergStock(partial: CatalogStockFetch.DumpPartial) async throws -> [CatalogStockEntry]
     func gutenbergPopularityPage(_ page: Int) async throws -> (counts: [String: Int], hasMore: Bool)
 }
@@ -22,8 +23,8 @@ struct LiveCatalogStockFetch: CatalogStockFetching {
     func archiveSlice(query: String, cursor: String?) async throws -> CatalogStockFetch.Slice {
         try await CatalogStockFetch.archiveSlice(query: query, cursor: cursor)
     }
-    func archiveSince(query: String, watermark: String) async throws -> CatalogStockFetch.Slice {
-        try await CatalogStockFetch.archiveSince(query: query, watermark: watermark)
+    func archiveSince(query: String, watermark: String, mayGoOn: @escaping @Sendable () async -> Bool) async throws -> CatalogStockFetch.Slice {
+        try await CatalogStockFetch.archiveSince(query: query, watermark: watermark, mayGoOn: mayGoOn)
     }
     func gutenbergStock(partial: CatalogStockFetch.DumpPartial) async throws -> [CatalogStockEntry] {
         try await CatalogStockFetch.gutenbergStock(partial: partial)

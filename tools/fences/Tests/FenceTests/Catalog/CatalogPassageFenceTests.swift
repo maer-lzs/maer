@@ -156,6 +156,32 @@ extension SourceFences {
             ])
         }
 
+        /// On a device in German a title typed in German passes every case
+        /// that compares it with the catalogue of texts.
+        @Test("the title of each decade comes from the catalogue of texts")
+        func theDecadesAreTranslated() throws {
+            try Fence.catalogPassages(["1930s", "1940s", "1950s", "1960s"].map {
+                CatalogPassage("Sources/Models/CatalogGenreAxis.swift", "(\"\($0)\", String(localized: \"\($0)\"))")
+            })
+        }
+
+        /// A pass that starts by itself keeps the gap of a failed shelf; the
+        /// person's Retry does not wait for it, nor does the one later question.
+        @Test("the source page hands its shelves the gap after a failure, and Retry and the later question go past it")
+        func theShelvesKeepTheirGap() throws {
+            try Fence.catalogPassages([CatalogPassage(Self.sourcePage, "failed: .session, asksAgain: caller == \"retry\" || caller == \"later\", ask: ask)")])
+        }
+
+        /// The page can stay open while its switch goes off in the settings.
+        @Test("the source page asks its switch before the pause of the later question, after it, and between its two questions")
+        func theLaterQuestionKeepsToTheSwitch() throws {
+            try Fence.catalogPassages([
+                CatalogPassage(Self.sourcePage, "asked: askedLater, online: isOnline && source.isAllowed)"),
+                CatalogPassage(Self.sourcePage, "await CatalogLaterAsk.run(allowed: { source.isAllowed }) {"),
+                CatalogPassage(Self.sourcePage, "guard source.isAllowed else { return } await loadShelves(by: \"later\")"),
+            ])
+        }
+
         /// The folder is made and kept out of the backup on that way only.
         @Test("the app opens its catalogue database through its marked folder")
         func theAppsDatabaseLiesInItsFolder() throws {

@@ -128,7 +128,7 @@ enum CatalogSourceLoader {
                 }
                 group.addTask {
                     let (docs, reason) = await attempt {
-                        try await archive.popularLibriVoxByLanguage(12, codes, 12, lvRotation) }
+                        try await archive.popularLibriVoxByLanguage(12, codes, 12, lvRotation, false) }
                     return .librivoxPopular(docs, reason)
                 }
             }

@@ -46,6 +46,13 @@ enum ViewParts {
         return found
     }
 
+    /// The words of every text in the evaluated view, in drawing order. A
+    /// text also carries its font and colour, so two with the same words are
+    /// not equal.
+    static func words(in view: Any) -> [String] { parts(of: Text.self, in: view).map(words(of:)) }
+
+    static func words(of text: Text) -> String { text._resolveText(in: EnvironmentValues()) }
+
     /// Which of these views the evaluated view draws, in drawing order.
     static func order(of types: [any View.Type], in view: Any) -> [String] {
         let wanted = Set(types.map { String(reflecting: $0) })

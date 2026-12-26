@@ -63,6 +63,9 @@ nonisolated struct CatalogStock: Codable, Sendable {
     /// cursor is a resumable position, so an app switch costs the last
     /// slice and never the run.
     var fetchCursor: String?
+    /// When an unfinished fetch asked its first slice, seconds since epoch;
+    /// nil in a whole stock. Optional, so an older stock decodes.
+    var begunAt: Double?
     /// Whether the enumeration reached the end. Until then a shelf keeps
     /// asking the service, because a PARTIAL ranking would silently order a
     /// shelf by "what we happened to have fetched".

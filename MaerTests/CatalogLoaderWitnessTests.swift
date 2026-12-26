@@ -61,7 +61,7 @@ nonisolated enum CatalogLoaderWitness {
                           liveness: DeadCatalogItems.Liveness = .alive) -> CatalogClients {
         CatalogClients(
             archive: ArchiveSeam(
-                popularLibriVoxByLanguage: { _, _, _, _ in [doc(), doc()] },
+                popularLibriVoxByLanguage: { _, _, _, _, _ in [doc(), doc()] },
                 audiobooksOutsideLibriVox: { _, _, _, unfiltered in ([doc(), doc()], unfiltered) },
                 popularOldTimeRadio: { _, _ in [doc(), doc()] },
                 popularMusic: { _, _, _ in [doc(), doc()] },
@@ -77,7 +77,7 @@ nonisolated enum CatalogLoaderWitness {
     static func failing(liveness: DeadCatalogItems.Liveness = .unknown) -> CatalogClients {
         CatalogClients(
             archive: ArchiveSeam(
-                popularLibriVoxByLanguage: { _, _, _, _ in throw offline },
+                popularLibriVoxByLanguage: { _, _, _, _, _ in throw offline },
                 audiobooksOutsideLibriVox: { _, _, _, _ in throw offline },
                 popularOldTimeRadio: { _, _ in throw offline },
                 popularMusic: { _, _, _ in throw offline },

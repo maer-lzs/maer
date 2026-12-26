@@ -767,6 +767,16 @@ struct ProviderStateTests {
         library.second?.resume()
     }
 
+    @Test("an import into a library whose folders cannot be looked up says what the server answered")
+    @MainActor
+    func theFailedFolderLookupSaysItsReason() async {
+        let refusal = URLError(.timedOut)
+        let importer = LibriVoxImporter(listing: { _ in [] }, folders: { _ in throw refusal })
+        importer.start(book: Self.book(["https://archive.example/1.mp3"]), itemId: "lv:1", library: ABSLibrary(id: "l", name: "L"))
+        await eventually("the lookup ended") { !importer.busy }
+        #expect(importer.phase == .failed(ErrorSentence.of(refusal)))
+    }
+
     private static func book(_ addresses: [String?], id: String = "witness-\(UUID().uuidString)") -> LibriVoxBook {
         LibriVoxBook(id: id, title: "Witness", language: nil, totaltimesecs: nil, url_iarchive: nil, url_librivox: nil,
                      url_rss: nil, authors: nil,

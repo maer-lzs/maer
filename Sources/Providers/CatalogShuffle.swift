@@ -66,6 +66,10 @@ enum CatalogShuffle {
             await $2.playInOrder(items: $0, contextSource: $1)
         }
         var context: PlaybackContext = .shared
+        /// The mark of a draw, taken before it waits, and whether nothing
+        /// was asked for since; an automatic advance is no ask.
+        var ask: (_ coordinator: PlayerCoordinator) -> Int = { $0.askToStart() }
+        var isNewest: (_ coordinator: PlayerCoordinator, _ mark: Int) -> Bool = { $0.isNewestAsk($1) }
         /// The title the player holds.
         var playing: (_ coordinator: PlayerCoordinator) -> String? = { $0.activeItem?.id }
     }

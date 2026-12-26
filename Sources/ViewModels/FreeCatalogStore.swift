@@ -22,7 +22,7 @@ final class FreeCatalogStore: ObservableObject {
             Logger.library.error("CATALOG rows not opened, the rows start empty: \(FailureReason.of(error), privacy: .public)")
             return nil
         }
-    })
+    }, loadLater: { await CatalogSourceLoader.load(onRow: $0, gates: CatalogGates.live.onlyGutenberg) })
 
     typealias RowsLoad = @MainActor () async -> FreeCatalogLoader.Rows
     typealias SourcesLoad = @MainActor (CatalogSourceLoader.RowSink?) async -> CatalogSourceLoader.SourceRows
@@ -31,6 +31,10 @@ final class FreeCatalogStore: ObservableObject {
     private let online: @MainActor () -> Bool
     private let loadRows: RowsLoad
     private let loadSources: SourcesLoad
+    /// The later question to Gutenberg and the pause before it (`CatalogLaterAsk`).
+    private let loadLater: SourcesLoad
+    private let laterPause: @MainActor () async throws -> Void
+    private let gutenbergAllowed: @MainActor () -> Bool
     private let enabledRows: @MainActor () -> Set<FreeCatalogLoader.Rows.Row>
     typealias IndexRun = @MainActor (CatalogRowStore) async -> Void
     private let runIndex: IndexRun
@@ -40,12 +44,18 @@ final class FreeCatalogStore: ObservableObject {
          online: @escaping @MainActor () -> Bool = { NetworkMonitor.shared.isConnected },
          loadRows: @escaping RowsLoad = { await FreeCatalogLoader.load() },
          loadSources: @escaping SourcesLoad = { await CatalogSourceLoader.load(onRow: $0) },
+         loadLater: SourcesLoad? = nil,
+         laterPause: @escaping @MainActor () async throws -> Void = { try await CatalogLaterAsk.wait() },
+         gutenbergAllowed: @escaping @MainActor () -> Bool = { CatalogSource.gutenberg.isAllowed },
          enabledRows: @escaping @MainActor () -> Set<FreeCatalogLoader.Rows.Row> = { CatalogRowKeep.enabled(.live) },
          runIndex: @escaping IndexRun = { await CatalogIndexRun.runIfDue(store: $0) }) {
         self.rowStore = rowStore
         self.online = online
         self.loadRows = loadRows
         self.loadSources = loadSources
+        self.loadLater = loadLater ?? loadSources
+        self.laterPause = laterPause
+        self.gutenbergAllowed = gutenbergAllowed
         self.enabledRows = enabledRows
         self.runIndex = runIndex
     }

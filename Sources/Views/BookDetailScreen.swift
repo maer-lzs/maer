@@ -664,12 +664,13 @@ struct BookDetailScreen: View {
     // MARK: - Zusatzinfos
 
     @ViewBuilder
-    private func infoSection(withPadding: Bool) -> some View {
-        let narrator = detail?.media.metadata?.narratorName
-        let series = detail?.media.metadata?.seriesName
-        let genres = detail?.media.metadata?.genres
-        let year = detail?.media.metadata?.publishedYear?.value
-        let duration = detail?.media.duration
+    func infoSection(withPadding: Bool) -> some View {
+        let facts = DetailFacts.media(entry: entry.item, detail: detail)
+        let narrator = facts?.metadata?.narratorName
+        let series = facts?.metadata?.seriesName
+        let genres = facts?.metadata?.genres
+        let year = facts?.metadata?.publishedYear?.value
+        let duration = facts?.duration
 
         let hasAnyInfo = [narrator, series, year].contains { $0?.isEmpty == false }
             || (genres?.isEmpty == false)

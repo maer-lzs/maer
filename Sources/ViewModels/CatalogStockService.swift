@@ -27,7 +27,9 @@ final class CatalogStockService: ObservableObject {
         /// measured size so the answer can be an informed one. On the
         /// hotspot of a phone it says that this counts as cellular data.
         case asksForCellular(megabytes: Int, overHotspot: Bool)
-        case loading(done: Int, total: Int)
+        /// `again`: the file of the kept stock does not read, and the
+        /// collection is loaded in its place.
+        case loading(done: Int, total: Int, again: Bool = false)
         /// The daily delta on a whole stock: it asks only for what came
         /// after the watermark. Its own state, because "Indexing n of n"
         /// during a delta read as the whole collection indexing again
@@ -580,7 +582,7 @@ final class CatalogStockService: ObservableObject {
         states[surface] = .refreshing(kept.entries.count)
         let fresh: [CatalogStockEntry]
         if let watermark = kept.watermark {
-            fresh = try await fetch.archiveSince(query: archiveQuery, watermark: watermark).entries
+            fresh = try await fetch.archiveSince(query: archiveQuery, watermark: watermark, mayGoOn: { true }).entries
         } else {
             fresh = try await fetch.archiveSlice(query: archiveQuery, cursor: nil).entries
         }

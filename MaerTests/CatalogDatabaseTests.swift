@@ -176,7 +176,7 @@ struct CatalogDatabaseTests {
         let rows = Together(5)
         let clients = CatalogClients(
             archive: ArchiveSeam(
-                popularLibriVoxByLanguage: { _, _, _, _ in await rows.answer([doc()], to: "books") },
+                popularLibriVoxByLanguage: { _, _, _, _, _ in await rows.answer([doc()], to: "books") },
                 audiobooksOutsideLibriVox: { _, _, _, u in ([], u) },
                 popularOldTimeRadio: { _, _ in [] },
                 popularMusic: { area, _, _ in await rows.answer([doc()], to: area.key) },

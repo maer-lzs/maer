@@ -204,6 +204,34 @@ struct CatalogStandsTests {
         #expect(second.sourceURL(forItemId: reading)?.absoluteString == "https://librivox.org/reading")
     }
 
+    @Test("the cover address of a Jamendo title is kept as long as the title itself and no longer")
+    func aJamendoCoverGoesWithItsTitle() async throws {
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        func track(_ id: String, name: String = "Song") -> JamendoTrack {
+            JamendoTrack(id: id, name: name, artist_name: "A", image: "https://usercontent.jamendo.com/?type=album&id=\(id)&width=300",
+                         audio: "https://example.org/a.mp3", shareurl: nil, duration: 60)
+        }
+        let first = Self.provider(folder)
+        let run = UUID().uuidString
+        let song = try #require(first.remember(track: track(run))).id
+        _ = try await first.fetchItemDetail(itemId: song)
+        #expect(Artwork.Memo.answers(prefix: "catalogcover|")[song] != nil, "the precondition: the address is kept with the title")
+        for number in 0..<CatalogKeptItems.cap {
+            first.keep(LibraryItem(id: "lv:\(run)-\(number)", media: LibraryItemMedia(
+                metadata: LibraryItemMetadata(title: "T", authorName: nil, narratorName: nil, seriesName: nil, genres: nil, publishedYear: nil, description: nil),
+                duration: nil, chapters: nil, tracks: nil), addedAt: nil))
+        }
+        #expect(Artwork.Memo.answers(prefix: "catalogcover|")[song] == nil, "an answer of Jamendo is kept without its title")
+        await first.awaitPendingSave()
+
+        // An address left behind by a title no longer kept goes at the start.
+        Artwork.Memo.remember("catalogcover|" + song, value: "https://usercontent.jamendo.com/x", until: nil)
+        let second = Self.provider(folder)
+        #expect(second.coverURL(forItemId: song) == nil)
+        #expect(Artwork.Memo.answers(prefix: "catalogcover|")[song] == nil)
+    }
+
     @Test("a release opened without a row before it states its licence")
     func aReleaseStatesItsLicence() async throws {
         let folder = try OwnFolder()
@@ -224,17 +252,17 @@ struct CatalogStandsTests {
     @Test("a title started while the shuffle still draws is not replaced by the draw")
     func aLateDrawGivesWay() async {
         var started = 0
-        var playing: String? = "before"
+        var asks = 0
         var ends = CatalogShuffle.Ends()
-        ends.playing = { _ in playing }
+        ends.ask = { _ in asks += 1; return asks }
+        ends.isNewest = { $1 == asks }
         ends.play = { _, _, _ in started += 1 }
         ends.albumSongs = { _ in [] }
         ends.heldTracks = { _ in nil }
-        ends.archive = { _, _, _ in playing = "chosen"; return [CatalogLoaderWitness.doc()] }
-        ends.jamendo = { _, _, _ in playing = "chosen"; return [CatalogLoaderWitness.track()] }
+        ends.archive = { _, _, _ in asks += 1; return [CatalogLoaderWitness.doc()] }
+        ends.jamendo = { _, _, _ in asks += 1; return [CatalogLoaderWitness.track()] }
         let coordinator = CoordinatorRig.make(provider: MockProvider())
         await CatalogShuffle.play(area: ArchiveMusicCatalog.netlabels, coordinator: coordinator, ends: ends)
-        playing = "before"
         await CatalogShuffle.drawJamendo(tags: [], coordinator: coordinator, ends: ends)
         var opened: [String] = []
         await CatalogShuffle.playBook(source: .gutenberg, draw: { [Self.item("gut:1")] }, open: { opened.append($0.id) },
@@ -245,6 +273,26 @@ struct CatalogStandsTests {
         ends.archive = { _, _, _ in [CatalogLoaderWitness.doc()] }
         await CatalogShuffle.play(area: ArchiveMusicCatalog.netlabels, coordinator: coordinator, ends: ends)
         #expect(started == 1, "a draw nothing came before starts nothing")
+    }
+
+    @Test("a tile whose answer comes after something else was asked for starts nothing", arguments: [true, false])
+    func aLateTapGivesWay(somethingElse: Bool) async {
+        final class Wish { var mark = 0 }
+        let wish = Wish()
+        let coordinator = CoordinatorRig.make(provider: MockProvider())
+        var router = ItemRouter.empty
+        router.provider = { _ in
+            if somethingElse { wish.mark = coordinator.askToStart() }
+            return MockProvider()
+        }
+        let before = coordinator.askToStart()
+        await CatalogTap.open(item: Self.item("lva:one"), coordinator: coordinator,
+                              pushMusicRoute: { _ in Issue.record("one track opened a page") }, router: router)
+        if somethingElse {
+            #expect(coordinator.isNewestAsk(wish.mark), "the late tap took the place of what was asked for meanwhile")
+        } else {
+            #expect(!coordinator.isNewestAsk(before + 1), "a tap nothing came after opens nothing")
+        }
     }
 
     // MARK: - The database of the rows
@@ -276,6 +324,44 @@ struct CatalogStandsTests {
         try await store.replace(.gutenberg, items: [Self.item("gut:1")], atMs: 1)
         let again = try await CatalogRowStore.open(in: folder).rows()
         #expect(again[.gutenberg]?.map(\.id) == ["gut:1"], "a whole file was replaced as well")
+    }
+
+    enum Damage: CaseIterable { case schema, page }
+
+    /// The file opens, or says its schema is broken in words of its own:
+    /// either way no row of it can be read or replaced any more.
+    @Test("a file with a broken schema or a broken page is replaced at the next start", arguments: Damage.allCases)
+    func aFileDamagedInsideIsReplaced(damage: Damage) async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let folder = own.file("Catalog"), file = folder.appendingPathComponent("catalog.sqlite")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        try await {
+            let connection = try SQLiteConnection(path: file.path)
+            let store = try await CatalogRowStore(connection: connection)
+            for key in CatalogRowStore.Key.allCases {
+                try await store.replace(key, items: (0..<200).map { Self.item("gut:\($0)") }, atMs: 1)
+            }
+            _ = try await connection.checkpoint()
+        }()
+        var bytes = try Data(contentsOf: file)
+        switch damage {
+        case .schema:
+            let word = try #require(bytes.range(of: Data("CREATE TABLE catalog_row ".utf8)))
+            bytes.replaceSubrange(word, with: Data("CREATE TABEL catalog_row ".utf8))
+        case .page:
+            // Every page behind the first ones, which hold the schema.
+            let size = Int(bytes[16]) << 8 | Int(bytes[17])
+            let start = 12 * size
+            try #require(bytes.count > start + size, "the precondition: the rows fill pages of their own")
+            bytes.replaceSubrange(start..., with: Data(repeating: 0xEE, count: bytes.count - start))
+        }
+        for suffix in ["-wal", "-shm"] { try? FileManager.default.removeItem(atPath: file.path + suffix) }
+        try bytes.write(to: file)
+
+        let store = try await CatalogRowStore.open(in: folder)
+        for key in CatalogRowStore.Key.allCases { try await store.replace(key, items: [Self.item("gut:1")], atMs: 2) }
+        #expect(try await store.rows().count == CatalogRowStore.Key.allCases.count)
     }
 }
 #endif
