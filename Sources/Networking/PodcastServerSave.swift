@@ -137,7 +137,7 @@ final class PodcastServerSave {
         PodcastCloudSync.shared.reconcile()
 
         if let toPush {
-            await send(toPush[0], duration: duration, to: new, account: account)
+            await send(toPush, duration: duration, to: new, account: account)
         } else {
             Logger.library.notice("SERVERSAVE the server episode holds a newer stand, nothing pushed for \(LogId.of(new), privacy: .public)")
         }
@@ -178,14 +178,16 @@ final class PodcastServerSave {
         guard stand != held else { return }
         ListeningStore.record(new, position: stand[0], duration: duration, atMs: stand[1],
                               person: StandPerson.number(ofUser: account?.user))
-        await send(stand[0], duration: duration, to: new, account: account)
+        await send(stand, duration: duration, to: new, account: account)
     }
 
     /// Writes one stand to the server; one it did not take waits in the
-    /// queue, which asks the server before it sends. The callers ask the
+    /// queue at the moment it was heard, so the queue, which asks the server
+    /// before it sends, takes it for no later word. The callers ask the
     /// account, and nothing waits between their question and the request;
     /// one that failed while another signed in waits for its own person.
-    private func send(_ position: Double, duration: Double, to new: String, account: AccountStamp?) async {
+    private func send(_ stand: [Double], duration: Double, to new: String, account: AccountStamp?) async {
+        let position = stand[0]
         let dur = duration > 0 ? duration : 0
         let finished = ProgressMark.reachedEnd(position: position, duration: dur)
         do {
@@ -196,7 +198,8 @@ final class PodcastServerSave {
             }
         } catch {
             Logger.library.error("SERVERSAVE progress push failed for \(LogId.of(new), privacy: .public): \(FailureReason.of(error), privacy: .public)")
-            _ = await syncQueue.enqueue(itemId: new, currentTime: position, duration: dur, isFinished: finished, account: account, after: error)
+            _ = await syncQueue.enqueue(itemId: new, currentTime: position, duration: dur, isFinished: finished, account: account, after: error,
+                                               atMs: stand[1])
         }
     }
 

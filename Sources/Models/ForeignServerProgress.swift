@@ -10,15 +10,83 @@ import Foundation
 nonisolated struct ServerEpisodeHandle: Sendable, Equatable {
     var guid: String?
     var enclosure: String?
+}
 
-    /// Whether this is the episode a feed names with `guid` and `enclosure`:
-    /// one equal handle is enough, a feed may renew the other. Nil when no
-    /// handle stands on both sides; then only the title can tell.
-    func names(guid other: String?, enclosure file: String) -> Bool? {
-        let guids = [guid, other].compactMap { $0 }.filter { !$0.isEmpty }
-        let files = [enclosure ?? "", file].filter { !$0.isEmpty }
-        guard guids.count == 2 || files.count == 2 else { return nil }
-        return (guids.count == 2 && guids[0] == guids[1]) || (files.count == 2 && files[0] == files[1])
+/// One episode as a feed names it, or as the server holds it with the
+/// handles of its feed. An empty handle is none.
+nonisolated struct FeedEntry: Sendable, Equatable {
+    var title: String
+    var guid: String?
+    var enclosure: String?
+    var publishedAt: Double
+
+    init(title: String, guid: String?, enclosure: String?, publishedAt: Double) {
+        self.title = title
+        self.guid = guid.flatMap { $0.isEmpty ? nil : $0 }
+        self.enclosure = enclosure.flatMap { $0.isEmpty ? nil : $0 }
+        self.publishedAt = publishedAt
+    }
+}
+
+/// Which episodes of a feed the server holds. One equal handle is enough,
+/// the guid or the file: a feed may renew the other. A guid given twice
+/// names no episode and counts as none. The title tells only where no
+/// handle stands on both sides, since a show may give every episode the
+/// same one; where only the files do and differ (an address made anew at
+/// each read), the title together with the publication date.
+nonisolated struct HeldFeedEntries {
+    private struct Named: Hashable {
+        var title: String
+        /// Nil for an episode held without a file: its title alone tells.
+        var publishedAt: Double?
+    }
+
+    private let doubledGuids: Set<String>
+    private let doubledFiles: Set<String>
+    private var guids: Set<String> = []
+    private var files: Set<String> = []
+    private var titlesWithGuid: Set<Named> = []
+    private var titlesWithoutGuid: Set<Named> = []
+
+    init(held: [FeedEntry], feed: [FeedEntry]) {
+        doubledGuids = Self.doubled(held.compactMap(\.guid)).union(Self.doubled(feed.compactMap(\.guid)))
+        doubledFiles = Self.doubled(held.compactMap(\.enclosure).map(ForeignStateMatcher.normalizeEnclosure))
+            .union(Self.doubled(feed.compactMap(\.enclosure).map(ForeignStateMatcher.normalizeEnclosure)))
+        for entry in held {
+            let guid = self.guid(of: entry), file = self.file(of: entry)
+            if let guid { guids.insert(guid) }
+            if let file { files.insert(file) }
+            let named = Named(title: entry.title, publishedAt: file == nil ? nil : entry.publishedAt)
+            if guid == nil { titlesWithoutGuid.insert(named) } else { titlesWithGuid.insert(named) }
+        }
+    }
+
+    func contains(_ entry: FeedEntry) -> Bool {
+        let guid = self.guid(of: entry), file = self.file(of: entry)
+        if let guid, guids.contains(guid) { return true }
+        if let file, files.contains(file) { return true }
+        let names = [Named(title: entry.title, publishedAt: nil)]
+            + (entry.publishedAt > 0 ? [Named(title: entry.title, publishedAt: entry.publishedAt)] : [])
+        return names.contains { titlesWithoutGuid.contains($0) || (guid == nil && titlesWithGuid.contains($0)) }
+    }
+
+    /// The entry's guid, nil where it names more than one episode.
+    func guid(of entry: FeedEntry) -> String? {
+        entry.guid.flatMap { doubledGuids.contains($0) ? nil : $0 }
+    }
+
+    /// The file without scheme and query, as the import compares it. Two
+    /// episodes whose addresses differ only there keep them whole.
+    private func file(of entry: FeedEntry) -> String? {
+        entry.enclosure.map {
+            let file = ForeignStateMatcher.normalizeEnclosure($0)
+            return doubledFiles.contains(file) ? $0 : file
+        }
+    }
+
+    private static func doubled(_ handles: [String]) -> Set<String> {
+        var seen: Set<String> = []
+        return Set(handles.filter { !seen.insert($0).inserted })
     }
 }
 

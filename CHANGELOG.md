@@ -350,6 +350,28 @@ channel and you then subscribed to it yourself, it stayed in the Pinchflat
 group and went away when the server dropped it. Now it becomes your own
 subscription and stays.
 
+**One podcast Audiobookshelf cannot read no longer holds back the others.** It
+stays in your list with its episodes. An import, a subscription from another
+device and the sync of your podcasts wait only with that one, as long as the
+server still names its feed.
+
+**Chapters that come late are kept.** They stand there the next time you open
+the episode, and a chapter file that does not load is not asked for at every
+opening.
+
+**"Load older episodes" finds more of them.** An episode no longer goes missing
+from that list because the feed gives two episodes the same id, and one that is
+on the server already is recognised when its address got a new key.
+
+**A place that reaches Audiobookshelf late counts from when you heard it.** You
+play an episode that is not on the server yet, Mär saves it there, and the
+connection fails: your place waits with the time you listened and no longer
+goes over what you heard on another device since. When another account signs in
+while your history goes to the server, the rest stays on the device.
+
+**A notification the system does not take holds up nothing.** Until now the
+refresh of your podcasts could wait for it.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

@@ -57,6 +57,12 @@ enum PodcastShowSources {
         !AppStorageKeys.absPodcastsActive || abs.showsReadWhole
     }
 
+    /// The feeds of server shows that did not read and are not held here
+    /// (`ABSPodcastProvider.unreadFeedKeys`); none while the source is off.
+    static func absUnreadFeedKeys() -> Set<String> {
+        AppStorageKeys.absPodcastsActive ? abs.unreadFeedKeys : []
+    }
+
     /// Reads the server's shows unless this session already did.
     static func readAbsShows() async {
         await abs.refreshIfStale()

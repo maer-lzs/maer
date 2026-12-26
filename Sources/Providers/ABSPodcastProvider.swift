@@ -66,6 +66,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         awaitsServer = true
         failedAt = nil
         lastRefreshMissed = 0
+        unreadFeedKeys = []
         hasPodcasts = false
         // Before the shows go: the device's search asks whether they are read.
         lastRefreshAt = nil
@@ -323,15 +324,18 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// signed in there is no server that could hold one.
     var showsRead: Bool { lastRefreshAt != nil || (!client.holdsAccess && !client.accessUnknown) }
 
-    /// How many shows the last refresh could not read, one when the list of
-    /// libraries itself did not come. A show missing from the list for that
-    /// reason is still on the server, and the mirror of local subscriptions
-    /// creates nothing while one is missing.
+    /// How many shows the last refresh could not read and nothing here can
+    /// name, one when the list of libraries itself did not come.
+    /// A show missing from the list for that reason is still on the server,
+    /// and the mirror of local subscriptions creates nothing while one is
+    /// missing.
     private(set) var lastRefreshMissed = 0
 
-    /// The feeds of shows the last refresh could not read and the list of
-    /// their library names.
-    var unreadFeedKeys: Set<String> { [] }
+    /// The feeds of shows the last refresh could not read and this device
+    /// does not hold, as the list of their library names them: on the
+    /// server, with nothing known of their episodes. A caller waits with
+    /// these feeds alone (`ServerHolding.unread`).
+    private(set) var unreadFeedKeys: Set<String> = []
 
     /// Whether a show missing from `shows` is missing on the server too:
     /// the last answer named every show.
@@ -394,8 +398,9 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             Logger.library.error("ABSPOD libraries failed, shows kept: \(FailureReason.of(error), privacy: .public)")
             guard stillAsked(turn) else { return }
             if FetchHoldback.starts(after: error) { failedAt = Date() }
-            // The list itself is missing: whatever it would have named.
-            lastRefreshMissed = 1
+            // The list itself is missing: whatever it would have named. A
+            // read the person left says nothing about the server.
+            if !error.isCancellation { lastRefreshMissed = 1 }
             return
         }
         guard stillAsked(turn) else { return }
@@ -404,6 +409,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             hasPodcasts = false
             replaceShows([], absToRSS: [:], rssToABS: [:], handles: [:])
             lastRefreshMissed = 0
+            unreadFeedKeys = []
             lastRefreshAt = Date()
             afterShowsRead()
             return
@@ -422,14 +428,34 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         let client = self.client
         let fetched = await Self.fetchShows(
             libraryIds: libraries.map(\.id),
-            items: { try await client.fetchLibraryItems(libraryId: $0).map { ListedShow(id: $0.id) } },
+            items: {
+                try await client.fetchLibraryItems(libraryId: $0).map {
+                    ListedShow(id: $0.id, feedURL: $0.media?.metadata?.feedUrl ?? "")
+                }
+            },
             detail: { try await client.fetchItemDetail(itemId: $0) })
         guard stillAsked(turn) else { return }
-        lastRefreshMissed = fetched.failures
-        var loaded: [PodcastShow] = []
-        var newAbsToRSS: [String: String] = [:]
-        var newRSSToABS: [String: String] = [:]
-        var newHandles: [String: ServerEpisodeHandle] = [:]
+        // A read the person left says nothing about the server.
+        if Task.isCancelled, fetched.failures > 0 { return }
+        // A show that did not read but is known by its id keeps its held
+        // version, its episodes still linked. So does every held show the
+        // answer names neither as there nor as gone while a list is
+        // missing: it may stand on that one.
+        let failed = Set(fetched.failedShows.map { "abspod:\($0.id)" })
+        let answered = Set(fetched.details.map(\.id) + fetched.goneShows).union(fetched.failedShows.map(\.id))
+        let listMissing = fetched.failures > fetched.failedShows.count
+        let kept = shows.filter { failed.contains($0.id) || (listMissing && !answered.contains(Self.split($0.id).show)) }
+        let keptEpisodes = Set(kept.flatMap { $0.episodes.map(\.guid) })
+        // Of the rest that failed, one whose feed the list names is told
+        // apart by it; only one without is missing from the answer.
+        let keptIds = Set(kept.map(\.id))
+        let unheld = fetched.failedShows.filter { !keptIds.contains("abspod:\($0.id)") }
+        lastRefreshMissed = fetched.failures - fetched.failedShows.count + unheld.filter(\.feedURL.isEmpty).count
+        unreadFeedKeys = Set(unheld.filter { !$0.feedURL.isEmpty }.map { PodcastIdentity.feedKey($0.feedURL) })
+        var loaded = kept
+        var newAbsToRSS = absToRSS.filter { keptEpisodes.contains($0.key) }
+        var newRSSToABS = rssToABS.filter { keptEpisodes.contains($0.value) }
+        var newHandles = episodeHandles.filter { keptEpisodes.contains($0.key) }
         for detail in fetched.details {
             loaded.append(podcastShow(from: detail))
             // Build the feed-guid bridge → both ids (for shared history).
@@ -447,7 +473,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         }
 
         if ABSPodcastRefreshRule.adopts(everyFetchAnswered: fetched.failures == 0,
-                                        loadedAny: !loaded.isEmpty) {
+                                        loadedAny: !fetched.details.isEmpty) {
             // Only an adopted refresh moves what the device knew.
             let found = known.adopt(loaded, complete: fetched.failures == 0)
             replaceShows(loaded, absToRSS: newAbsToRSS, rssToABS: newRSSToABS, handles: newHandles)
@@ -482,9 +508,11 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         return true
     }
 
-    /// A show as the list of its library names it.
+    /// A show as the list of its library names it. The address of its feed
+    /// is empty where the list carries none.
     nonisolated struct ListedShow: Sendable, Equatable {
         var id: String
+        var feedURL = ""
     }
 
     /// What one refresh fetched: the show details that came back, how many
@@ -497,6 +525,12 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         var failures: Int
         var holdsBack = false
         var gone = 0
+        /// The shows a library named whose detail did not read; those gone
+        /// are not among them.
+        var failedShows: [ListedShow] = []
+        /// The shows a library named and the server then said are gone, by
+        /// the server's id.
+        var goneShows: [String] = []
     }
 
     /// The item ids of every library, then their details in parallel,
@@ -512,10 +546,10 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         var failures = 0
         var holdsBack = false
         var gone = 0
-        var itemIds: [String] = []
+        var listed: [ListedShow] = []
         for libraryId in libraryIds {
             do {
-                itemIds.append(contentsOf: try await items(libraryId).map(\.id))
+                listed.append(contentsOf: try await items(libraryId))
             } catch {
                 if FreeCatalog.isGone(error) { gone += 1 } else { failures += 1 }
                 if FetchHoldback.starts(after: error) { holdsBack = true }
@@ -523,32 +557,41 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             }
         }
         var details: [LibraryItemDetail] = []
+        var failedShows: [ListedShow] = []
+        var goneShows: [String] = []
         var i = 0
-        while i < itemIds.count {
-            let batch = itemIds[i..<min(i + 5, itemIds.count)]
+        while i < listed.count {
+            let batch = listed[i..<min(i + 5, listed.count)]
             i += 5
-            let results = await withTaskGroup(of: (String, Result<LibraryItemDetail, Error>).self) { group in
-                for id in batch {
+            let results = await withTaskGroup(of: (ListedShow, Result<LibraryItemDetail, Error>).self) { group in
+                for show in batch {
                     group.addTask {
-                        do { return (id, .success(try await detail(id))) } catch { return (id, .failure(error)) }
+                        do { return (show, .success(try await detail(show.id))) } catch { return (show, .failure(error)) }
                     }
                 }
-                var out: [(String, Result<LibraryItemDetail, Error>)] = []
+                var out: [(ListedShow, Result<LibraryItemDetail, Error>)] = []
                 for await result in group { out.append(result) }
                 return out
             }
-            for (id, result) in results {
+            for (show, result) in results {
                 switch result {
                 case .success(let loaded):
                     details.append(loaded)
                 case .failure(let error):
-                    if FreeCatalog.isGone(error) { gone += 1 } else { failures += 1 }
+                    if FreeCatalog.isGone(error) {
+                        gone += 1
+                        goneShows.append(show.id)
+                    } else {
+                        failures += 1
+                        failedShows.append(show)
+                    }
                     if FetchHoldback.starts(after: error) { holdsBack = true }
-                    Logger.library.error("ABSPOD detail failed item=\(LogId.of(id), privacy: .public): \(FailureReason.of(error), privacy: .public)")
+                    Logger.library.error("ABSPOD detail failed item=\(LogId.of(show.id), privacy: .public): \(FailureReason.of(error), privacy: .public)")
                 }
             }
         }
-        return FetchedShows(details: details, failures: failures, holdsBack: holdsBack, gone: gone)
+        return FetchedShows(details: details, failures: failures, holdsBack: holdsBack, gone: gone,
+                            failedShows: failedShows, goneShows: goneShows)
     }
 
     /// Equivalent ids of the same episode across both sources (self + bridge).
@@ -579,12 +622,14 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         // The server's progress is read first: a local stand goes only over
         // one the server holds now, never over one held from before a
         // failed read (`ForeignServerProgress.mayPush`).
-        let turn = serverTurn
+        // Whose history it is and whose episodes: the next access holds
+        // before the shows of the account that left are forgotten.
+        let turn = serverTurn, round = AccountRound(.audiobookshelf)
         let fresh = await freshEpisodeProgress() != nil
         if !fresh { Logger.library.notice("ABSPOD history push held: the server's progress did not read") }
         var didPush = false
         for (absId, rssId) in absToRSS {
-            guard turn == serverTurn else { return }
+            guard turn == serverTurn, round.holds else { return }
             guard let arr = ListeningStore.backup(rssId),
                   arr.count >= 2 else { continue }
             let localTs = arr[1]
@@ -768,8 +813,9 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
                 continue
             }
             let item = libraryItem(forEpisodeId: itemId)
-            // An episode of a show the last read missed waits with it.
-            guard item != nil || lastRefreshMissed == 0 else { continue }
+            // An episode of a show the last read missed waits with it, also
+            // when the list of its library named the show.
+            guard item != nil || (lastRefreshMissed == 0 && unreadFeedKeys.isEmpty) else { continue }
             let duration = item?.media?.duration ?? 0
             // The newest stand of this device, under the episode's own id or its feed's.
             let stand = ProgressMark.newestStand(among: equivalentIds(itemId)) { ListeningStore.backup($0) }
@@ -952,8 +998,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     }
 
     /// Feed episodes of an ABS show that are NOT yet on the server (loadable).
-    /// Matched by the feed's own handles, since a show may give every
-    /// episode the same title; by title where no handle stands on both sides.
+    /// Matched by `HeldFeedEntries`.
     /// A feed the server could not read is a failure, never an empty list.
     func availableEpisodes(for show: PodcastShow) async -> FetchAnswer<[FeedEpisode]> {
         guard !show.feedURL.isEmpty else { return .value([]) }
@@ -964,20 +1009,21 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             Logger.library.error("ABSPOD feed episodes failed: \(FailureReason.of(error), privacy: .public)")
             return .from(error)
         }
-        let held = show.episodes.map { (title: $0.title, handle: episodeHandles[$0.guid]) }
-        let missing = raw.compactMap { dict -> FeedEpisode? in
-            let title = (dict["title"] as? String) ?? ""
-            let enclosure = ((dict["enclosure"] as? [String: Any])?["url"] as? String) ?? ""
-            let guid = (dict["guid"] as? String).flatMap { $0.isEmpty ? nil : $0 }
-            guard !title.isEmpty, !enclosure.isEmpty,
-                  !held.contains(where: { $0.handle?.names(guid: guid, enclosure: enclosure) ?? ($0.title == title) })
-            else { return nil }
-            let id = guid ?? enclosure
+        let feed = raw.map { dict in
             let publishedAt = (dict["publishedAt"] as? Double)
                 ?? (dict["publishedAt"] as? Int).map(Double.init) ?? 0
+            return FeedEntry(title: (dict["title"] as? String) ?? "", guid: dict["guid"] as? String,
+                             enclosure: (dict["enclosure"] as? [String: Any])?["url"] as? String, publishedAt: publishedAt)
+        }
+        let held = HeldFeedEntries(held: show.episodes.map {
+            let handle = episodeHandles[$0.guid]
+            return FeedEntry(title: $0.title, guid: handle?.guid, enclosure: handle?.enclosure, publishedAt: $0.pubDate)
+        }, feed: feed)
+        let missing = zip(raw, feed).compactMap { dict, entry -> FeedEpisode? in
+            guard !entry.title.isEmpty, let enclosure = entry.enclosure, !held.contains(entry) else { return nil }
             let duration = (dict["duration"] as? Double)
                 ?? (dict["duration"] as? Int).map(Double.init) ?? 0
-            return FeedEpisode(id: id, title: title, publishedAt: publishedAt,
+            return FeedEpisode(id: held.guid(of: entry) ?? enclosure, title: entry.title, publishedAt: entry.publishedAt,
                                duration: duration, enclosureUrl: enclosure, raw: dict)
         }
         return .value(missing.sorted { $0.publishedAt < $1.publishedAt })   // oldest first ("from the start")

@@ -1488,7 +1488,10 @@ final class PodcastSubscriptions: ObservableObject {
         let run = Task { [weak self] in
             guard let self else { return }
             await self.ensureLoaded()
-            guard self.stillHolds(turn, "adoption") else { return }
+            guard self.stillHolds(turn, "adoption") else {
+                Logger.rss.notice("SUBSCRIBE cloud change dropped before the load: offered=\(added.count) removed=\(removedAtOnce == nil ? removed.count : 0)")
+                return
+            }
             let removedTitles = removedAtOnce ?? self.leaveAdopted(removed)
             let pendingBefore = Set(self.feedsNotFollowed.keys)
             var followed = 0
@@ -2273,7 +2276,8 @@ final class PodcastSubscriptions: ObservableObject {
         /// not here; none of them was subscribed locally.
         var onServer = 0
         /// Audiobookshelf could not be read, so the import set out: which
-        /// show lies there was unknown, and nothing was subscribed.
+        /// show lies there was unknown, and nothing was subscribed. Also set
+        /// when that held only for feeds whose shows there did not read.
         var serverUnread = false
         var onServerTitles: [String] = []
         /// Of the states of those shows: sent to the server, of them the
@@ -2380,9 +2384,11 @@ final class PodcastSubscriptions: ObservableObject {
     /// stays nil, which is not an answer. A show subscribed on
     /// Audiobookshelf and not here (`onServer`, by feed key) is answered
     /// as such without a fetch and is not subscribed locally: the two
-    /// sources hold a show exclusively.
+    /// sources hold a show exclusively. A feed of `setOut`, named by the
+    /// server while its show does not read, is not asked.
     private func followAll(_ feeds: [String],
-                           onServer: [String: PodcastShow] = [:], turn: Int,
+                           onServer: [String: PodcastShow] = [:],
+                           setOut: Set<String> = [], turn: Int,
                            shouldStop: @MainActor () -> Bool = { false },
                            answered: @MainActor (Int, FollowOutcome) -> Void) async -> [FollowOutcome?] {
         var outcomes = [FollowOutcome?](repeating: nil, count: feeds.count)
@@ -2406,6 +2412,8 @@ final class PodcastSubscriptions: ObservableObject {
                 let outcome = FollowOutcome.onServer(title: server.title)
                 outcomes[index] = outcome
                 answered(index, outcome)
+            } else if setOut.contains(key) {
+                Logger.rss.notice("SUBSCRIBE set out by=import, its show on Audiobookshelf did not read: \(key, privacy: .private(mask: .hash))")
             } else {
                 toFetch.append(index)
             }
@@ -2494,8 +2502,9 @@ final class PodcastSubscriptions: ObservableObject {
     /// Whether that answer named every show: only then is a show it does
     /// not name none of the server's.
     var serverShowsWhole: () -> Bool = { PodcastShowSources.absShowsReadWhole() }
-    /// The feeds of server shows that did not read and are only named.
-    var serverUnreadFeedKeys: () -> Set<String> = { [] }
+    /// The feeds of server shows that did not read and are only named:
+    /// neither held nor absent.
+    var serverUnreadFeedKeys: () -> Set<String> = { PodcastShowSources.absUnreadFeedKeys() }
     var readServerShows: () async -> Void = { await PodcastShowSources.readAbsShows() }
 
     /// The server those shows live on, for their states. A witness hands
@@ -2510,8 +2519,12 @@ final class PodcastSubscriptions: ObservableObject {
             let key = PodcastIdentity.feedKey(show.feedURL)
             if titles[key] == nil { titles[key] = show.title }
         }
-        return .of(feedKey: feedKey, read: serverShowsRead() && serverShowsWhole(), serverTitles: titles)
+        return .of(feedKey: feedKey, read: serverNamedEveryShow() && !serverUnreadFeedKeys().contains(feedKey),
+                   serverTitles: titles)
     }
+
+    /// Whether a show `serverShows` does not name is not on the server.
+    private func serverNamedEveryShow() -> Bool { serverShowsRead() && serverShowsWhole() }
 
     /// What the door of a local subscription did.
     enum LocalSubscription: Equatable {
@@ -2749,7 +2762,10 @@ final class PodcastSubscriptions: ObservableObject {
         // Which show lies on Audiobookshelf must be known before any is
         // subscribed here; an unread server is read first, and still
         // unread the import sets out instead of reading "nothing there".
-        if !serverShowsRead() { await readServerShows() }
+        // Read, but with a show missing that nothing names, it goes on, and
+        // what it follows is noted for the next read (`settleUnchecked`):
+        // one broken show would otherwise hold every import.
+        if !serverNamedEveryShow() { await readServerShows() }
         guard serverShowsRead() else {
             Logger.rss.notice("FOREIGN import set out: Audiobookshelf unread")
             result.serverUnread = true
@@ -2763,12 +2779,14 @@ final class PodcastSubscriptions: ObservableObject {
         // Whose shows these are: following the feeds can take minutes.
         let round = AccountRound(.audiobookshelf, stock: self)
         let onServer = serverOnlyShows()
-        let outcomes = await followAll(feeds, onServer: onServer, turn: turn,
+        let setOut = serverUnreadFeedKeys()
+        let outcomes = await followAll(feeds, onServer: onServer, setOut: setOut, turn: turn,
                                        shouldStop: { run.stopped || turn != self.stockTurn }) { [self] index, outcome in
             run.done += 1
             progress(ImportProgress(done: run.done, total: feeds.count))
-            guard case .followed = outcome, turn == stockTurn else { return }
+            guard case .followed(_, let wasNew, _, _) = outcome, turn == stockTurn else { return }
             let key = PodcastIdentity.feedKey(feeds[index])
+            if wasNew, serverHolding(feedKey: key) == .unread { noteUnchecked(key, true) }
             let own = (statesByFeed[key] ?? []).filter { !run.decided.contains($0) }
             guard !own.isEmpty else { return }
             let plan = applyForeignStates(own.map { library.states[$0] }, titleStates: library.states,
@@ -2787,10 +2805,12 @@ final class PodcastSubscriptions: ObservableObject {
         for (index, feed) in feeds.enumerated() {
             switch outcomes[index] {
             case nil, .notAsked?:
-                // Never asked: the system ended the time first, or a sign-in
-                // the answer depends on cannot be read now. Not a feed that
+                // Never asked: the system ended the time first, a sign-in
+                // the answer depends on cannot be read now, or the show on
+                // Audiobookshelf did not read. Not a feed that
                 // failed, and not marked; the next run asks it.
                 result.notAsked += 1
+                if setOut.contains(PodcastIdentity.feedKey(feed)) { result.serverUnread = true }
             case .freeTwin?:
                 result.freeTwinsSkipped += 1
             case .keptApart?:

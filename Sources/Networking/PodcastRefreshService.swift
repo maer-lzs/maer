@@ -185,30 +185,32 @@ enum PodcastRefreshService {
     /// ONE request per run. The identifier is fresh so an earlier message stays
     /// standing; the thread identifier groups them where the reader sees them.
     private static func post(_ message: NewEpisodeDigest.Message) async {
-        let center = UNUserNotificationCenter.current()
-        guard await center.notificationSettings().authorizationStatus == .authorized else { return }
-        do {
-            try await center.add(UNNotificationRequest(
-                identifier: UUID().uuidString, content: content(of: message), trigger: nil))
-            Logger.rss.notice("PODCAST notify: one message per run, target=\(message.target.logged, privacy: .public)")
-        } catch {
-            Logger.rss.error("PODCAST notify: the message was not added: \(FailureReason.of(error), privacy: .public)")
+        guard await notificationStatus() == .authorized else { return }
+        await handOver(message) { try await UNUserNotificationCenter.current().add(request(for: message)) }
+    }
+
+    /// Hands the message to the notification centre, which gets the time of
+    /// one source: the run it closes goes on without its answer. A late one
+    /// still leaves its line, and the message stands either way.
+    static func handOver(_ message: NewEpisodeDigest.Message, budget: Double = SourceBudget.seconds,
+                         add: @escaping @Sendable () async throws -> Void) async {
+        await SourceBudget.value(default: (), budget: budget, onLate: nil) {
+            do {
+                try await add()
+                Logger.rss.notice("PODCAST notify: one message per run, target=\(message.target.logged, privacy: .public)")
+            } catch {
+                Logger.rss.error("PODCAST notify: the message was not added: \(FailureReason.of(error), privacy: .public)")
+            }
         }
     }
 
-    /// Hands the message to the notification centre.
-    static func handOver(_ message: NewEpisodeDigest.Message, budget: Double = SourceBudget.seconds,
-                         add: @escaping @Sendable () async throws -> Void) async {
-        do {
-            try await add()
-        } catch {
-            Logger.rss.error("PODCAST notify: the message was not added: \(FailureReason.of(error), privacy: .public)")
-        }
+    nonisolated private static func request(for message: NewEpisodeDigest.Message) -> UNNotificationRequest {
+        UNNotificationRequest(identifier: UUID().uuidString, content: content(of: message), trigger: nil)
     }
 
     /// What the system is handed. The target rides ALONG with the message:
     /// the tap must not have to guess what the message was about.
-    static func content(of message: NewEpisodeDigest.Message) -> UNMutableNotificationContent {
+    nonisolated static func content(of message: NewEpisodeDigest.Message) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
         content.title = message.title
         content.body = message.body
@@ -218,7 +220,8 @@ enum PodcastRefreshService {
         return content
     }
 
-    /// Request notification permission (when enabling the toggle).
+    /// Request notification permission (when enabling the toggle). The
+    /// person answers it, so no budget ends the wait.
     @discardableResult
     static func requestAuthorization() async -> Bool {
         do {
@@ -234,14 +237,16 @@ enum PodcastRefreshService {
     /// travels; the permission is device technique and does not. A device
     /// that adopted the switch has to ask for
     /// itself, and a refusal is said at the switch instead of silently
-    /// sending nothing.
+    /// sending nothing. Nil when the notification centre did not answer
+    /// within the time of one source: neither allowed nor refused, and no
+    /// reason to ask the person.
     static func notificationStatus(
         budget: Double = SourceBudget.seconds,
         ask: @escaping @Sendable () async -> UNAuthorizationStatus = {
             await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
         }
     ) async -> UNAuthorizationStatus? {
-        await ask()
+        await SourceBudget.value(default: nil, budget: budget, onLate: nil) { await ask() }
     }
 
     /// Asks ONCE per device when the switch is on and nobody has decided

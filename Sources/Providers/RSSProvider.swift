@@ -14,6 +14,7 @@ import OSLog
 final class RSSProvider: AudioProvider {
     static let shared = RSSProvider()
     private let subs = PodcastSubscriptions.shared
+    private let chapterShelf = FeedChapterShelf()
 
     private init() {}
 
@@ -94,7 +95,7 @@ final class RSSProvider: AudioProvider {
         var media = item.media ?? emptyMedia
         // Lazily load Podcasting 2.0 chapters (only when opening the episode).
         if let raw = found.episode.chaptersURL, let url = URL(string: raw),
-           let chapters = await Self.loadChapters(url: url, duration: found.episode.duration) {
+           let chapters = await Self.loadChapters(url: url, duration: found.episode.duration, shelf: chapterShelf) {
             media = LibraryItemMedia(metadata: media.metadata, duration: media.duration,
                                      chapters: chapters, tracks: media.tracks)
         }
@@ -109,18 +110,27 @@ final class RSSProvider: AudioProvider {
     /// Load chapter JSON and map it to `[ABSChapter]` (end = next start, episode
     /// duration for the last). Nil when it fails or when `budget` runs out:
     /// the episode waits for its chapters no longer than a surface waits for
-    /// one source, and plays without. The size is bounded as for a
+    /// one source, and plays without. What the address answered, in time or
+    /// late, stands on `shelf` for the session, and a failure is held back
+    /// there, so the wait is paid once. The size is bounded as for a
     /// transcript, and only a web address is asked, never a file of the
     /// device the feed names.
     static func loadChapters(url: URL, duration: Double, shelf: FeedChapterShelf = FeedChapterShelf(),
                              budget: Double = SourceBudget.seconds,
                              read: @escaping FeedSideFile.Read = FeedSideFile.overTheNetwork) async -> [ABSChapter]? {
         guard ["https", "http"].contains(url.scheme?.lowercased() ?? ""), !(url.host ?? "").isEmpty else { return nil }
-        let found: [ABSChapter]? = await SourceBudget.value(default: nil, budget: budget, onLate: nil) {
-            await FeedSideFile.body(of: url, what: "chapters", read: read).data
-                .flatMap { Self.chapters(from: $0, duration: duration) }
+        if let held = shelf.held(url, duration: duration) { return held.chapters }
+        guard shelf.mayAsk(url) else { return nil }
+        let answer: FeedChapterShelf.Answer? = await SourceBudget.value(default: nil, budget: budget, onLate: { late in
+            if let late { await shelf.take(late, from: url, duration: duration) }
+        }) {
+            let body = await FeedSideFile.body(of: url, what: "chapters", read: read)
+            if let chapters = body.data.flatMap({ Self.chapters(from: $0, duration: duration) }) { return .named(chapters) }
+            return PodcastTranscript.remembers(status: body.status) ? .noChapters : .failed
         }
-        return found
+        guard let answer else { return nil }
+        shelf.take(answer, from: url, duration: duration)
+        return answer.chapters
     }
 
     /// The chapters of a chapter JSON, pure. A mark that is no length

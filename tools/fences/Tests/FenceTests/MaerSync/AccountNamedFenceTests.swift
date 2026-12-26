@@ -228,6 +228,7 @@ extension SourceFences {
             "ForeignImportSheet.swift PendingForeignImport": "The file of an open sheet, in memory only.",
             "ForeignMarks.swift Held": "The marks read last, in memory only.",
             "ForeignMarks.swift Pending": "Clears collected within one step.",
+            "ForeignServerProgress.swift HeldFeedEntries": "The entries of a feed the server has, read anew at each question, in memory only.",
             "HeldNotes.swift HeldNotes": "Each entry holds its scope, and the hold its target.",
             "HeldNotes.swift KeptWaiting": "The reader of one entry, which holds its scope.",
             "HeldNotes.swift Waiting": "Its scope is the account.",

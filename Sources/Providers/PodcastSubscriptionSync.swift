@@ -185,13 +185,18 @@ enum PodcastSubscriptionSync {
                 }
                 continue
             }
+            // A feed the server names without its show reading is there.
+            let isNamed = abs.unreadFeedKeys.contains(PodcastIdentity.feedKey(show.feedURL))
             switch decide(reason: reason(show.feedURL), includePrivate: includePrivate,
-                          refreshMissed: abs.lastRefreshMissed) {
+                          refreshMissed: isNamed ? 1 : abs.lastRefreshMissed) {
             case .create: break
             case .keptPrivate: report.keptPrivate += 1; report.keptHome += 1; continue
             case .keptLogin: report.keptLogin += 1; report.keptHome += 1; continue
             case .keptOther: report.keptHome += 1; continue
-            case .heldBack: report.heldBack += 1; continue
+            case .heldBack:
+                report.heldBack += 1
+                report.serverRead = false
+                continue
             }
             // Push our high-resolution feed cover (itunes:image) to the server
             // too. ABS otherwise often pulls the smaller RSS <image> on create.
