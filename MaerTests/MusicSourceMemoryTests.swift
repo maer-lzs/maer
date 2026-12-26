@@ -81,6 +81,39 @@ struct MusicSourceMemoryTests {
         await #expect(throws: (any Error).self, "no answer reads as no stand") { _ = try await stand.provider.fetchAllProgress() }
     }
 
+    /// `prefix` names the source; the list `p` was seen before the server fell silent.
+    @Test("a server that answers nothing hands the stands of this device along with its failure, the union of both too", arguments: ["sub", "jf"])
+    func theFailureCarriesTheOwnStands(prefix: String) async throws {
+        let sub = try await SubsonicStand.start(["getPlaylists": Self.playlists])
+        let jf = try await JellyfinStand.start(["/Users/u/Items": #"{"Items": [{"Id": "p", "Name": "P", "RunTimeTicks": 1000000000}]}"#])
+        defer { sub.stop(); jf.stop() }
+        let source: any MusicProvider = prefix == "sub" ? sub.provider : jf.provider
+        let list = "\(prefix):playlist:p"
+        _ = try await source.fetchAllProgress()
+        for endpoint in ["getPlaylists", "getBookmarks"] { sub.block(endpoint) }
+        jf.block("/Users/u/Items")
+        // Heard since the last answer.
+        Self.keepStand(list)
+        for asked in [source, MusicUnion(sources: [source])] {
+            var caught: (any Error)?
+            do { _ = try await asked.fetchAllProgress() } catch { caught = error }
+            let unread = try #require(caught as? ProgressUnread, "the failure carries nothing: \(String(describing: caught))")
+            #expect(unread.own[list]?.currentTime == 40, "what this device heard is lost until the server answers")
+        }
+    }
+
+    @Test("the union takes the stands this device kept of a source that fails beside one that answers")
+    func theUnionTakesTheOwnStands() async throws {
+        let sub = InMemoryMusicServer(prefix: "sub"), jf = InMemoryMusicServer(prefix: "jf")
+        jf.progress = ["jf:album:2": BookProgress(fraction: 0.6, isFinished: false, lastUpdate: 1)]
+        sub.refuses = [.progress]
+        sub.refusal = ProgressUnread(own: ["sub:album:1": BookProgress(fraction: 0.2, isFinished: false, lastUpdate: 1)],
+                                     cause: URLError(.timedOut))
+        let stands = try await MusicUnion(sources: [sub, jf]).fetchAllProgress()
+        #expect(stands["sub:album:1"]?.fraction == 0.2, "the album heard here left the row")
+        #expect(stands["jf:album:2"]?.fraction == 0.6)
+    }
+
     @Test("Subsonic: a bookmarked playlist whose songs do not read keeps the stand of this device")
     func subsonicKeepsTheStandOfAnUnreadPlaylist() async throws {
         // Beside it an album that reads, so the server's stands answer.
@@ -117,6 +150,21 @@ struct MusicSourceMemoryTests {
         jf.provider.reloadConfig()
         if case .unavailable = await CollectionSongs.serverPool(album, from: source) {} else {
             Issue.record("an album nobody was asked for reads as empty")
+        }
+    }
+
+    @Test("without a sign-in no playlist is made, which throws; a server that does not name the new one answers none")
+    func withoutAClientNoPlaylistIsMade() async throws {
+        let sub = try await SubsonicStand.start()
+        let jf = try await JellyfinStand.start()
+        defer { sub.stop(); jf.stop() }
+        #expect(try await sub.provider.createPlaylist(name: "n") == nil, "the precondition: made, but not named")
+        sub.provider.reloadConfig()
+        jf.provider.reloadConfig()
+        for source in [sub.provider, jf.provider] as [any MusicProvider] {
+            await #expect(throws: (any Error).self, "\(source.providerId): none reads as a list that was made") {
+                _ = try await source.createPlaylist(name: "n")
+            }
         }
     }
 

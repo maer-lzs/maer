@@ -19,12 +19,15 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     private init() { reloadConfig() }
     #if DEBUG
     /// For witnesses: a provider of their own over a client of their own,
-    /// with folders of their own where a case hands them in.
-    init(client: SubsonicClient, folders: ((MediaType) -> [String])? = nil, plays: HeldPlays = HeldPlays(database: nil)) {
+    /// with folders and a read of the kept song list of their own where a
+    /// case hands them in.
+    init(client: SubsonicClient, folders: ((MediaType) -> [String])? = nil, plays: HeldPlays = HeldPlays(database: nil),
+         songList: ((String) async -> SongCatalog?)? = nil) {
         self.client = client
         self.plays = plays
         state = SubsonicAccountState(account: Self.account(of: client))
         givenFolders = folders
+        givenSongList = songList
     }
     /// For witnesses: the lists the pages show, gone as after a reload of
     /// the settings.
@@ -36,6 +39,8 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     private var plays = HeldPlays.app
     /// The folders of each type in place of the ones the person chose.
     private var givenFolders: ((MediaType) -> [String])?
+    /// The read of the kept song list in place of the documents store.
+    private var givenSongList: ((String) async -> SongCatalog?)?
 
     /// What this run learned at the account signed in now. Whoever asks the
     /// server takes the state before the first wait and writes the answer
@@ -1033,11 +1038,17 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         return try await task.value
     }
 
+    /// The song list this device kept under `name`.
+    private func keptSongList(_ name: String) async -> SongCatalog? {
+        if let givenSongList { return await givenSongList(name) }
+        return await Ablage.documents.load(SongCatalog.self, name: name).value
+    }
+
     private func songCatalogNow(client: SubsonicClient, opening: Bool) async throws -> SongCatalog {
         let name = Self.songCatalogName(for: client)
         if name != songCatalogName {
             songCatalogName = name
-            songCatalogKept = await Ablage.documents.load(SongCatalog.self, name: name).value
+            songCatalogKept = await keptSongList(name)
             songCatalogCheckedAt = nil
             sortedSongs = [:]
             do {

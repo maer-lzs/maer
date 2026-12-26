@@ -233,6 +233,70 @@ struct PodcastFolderSyncTests {
         }
     }
 
+    /// What an app writes that folds a list whose shows all stand in other
+    /// folders: nothing left, a mark per episode at the clock, the clock kept.
+    private static func emptiedByAnOlderApp(_ list: MaerPlaylistMerge.Entry) -> MaerPlaylistMerge.Entry {
+        var emptied = list
+        emptied.itemIds = []
+        emptied.removed = Dictionary(uniqueKeysWithValues: list.itemIds.map { ($0, list.updatedAt) })
+        emptied.added = [:]
+        emptied.titles = [:]
+        emptied.snapshots = [:]
+        return emptied
+    }
+
+    @Test("a list an older app empties is kept as one copy on each device that held it, at every start; the copy does not travel and the devices stop writing")
+    func anOlderAppLeavesACopy() throws {
+        try withDevices(["Geraet-A", "Geraet-B"]) { carrier, devices in
+            let a = devices[0], b = devices[1]
+            _ = a.store.create(name: "Ordner", itemIds: ["show:f", "show:g"])
+            let episodes = ["rss:f:e1", "rss:g:e2", "rss:f:e3:heard"]
+            let list = a.store.create(name: "Morgens", itemIds: episodes)
+            a.runner.reconcile()
+            b.runner.reconcile()
+            let held = try #require(carrier.snapshot.lists[list.id])
+            #expect(held.itemIds == episodes, "the precondition: the full list travels")
+            carrier.snapshot.lists[list.id] = Self.emptiedByAnOlderApp(held)
+            var settled = 0
+            for round in 0..<4 {
+                for device in devices {
+                    device.runner.reconcile()
+                    device.fold()
+                }
+                if round == 1 { settled = carrier.stores }
+            }
+            #expect(carrier.stores == settled, "the devices write against each other")
+            for device in devices {
+                #expect(device.store.playlist(id: list.id)?.itemIds == [], "the older app would empty it again after every round")
+                #expect(device.store.playlists.filter(\.isRescue).map(\.itemIds) == [episodes], "the episodes are gone, or came twice")
+                #expect(device.upNext.isEmpty)
+            }
+            #expect(carrier.snapshot.lists.count == 2, "a copy travels")
+        }
+    }
+
+    @Test("a list of such shows a person empties stays empty on both devices, without a copy")
+    func aListEmptiedByHandStaysEmpty() throws {
+        try withDevices(["Geraet-A", "Geraet-B"]) { _, devices in
+            let a = devices[0], b = devices[1]
+            _ = a.store.create(name: "Ordner", itemIds: ["show:f", "show:g"])
+            let list = a.store.create(name: "Morgens", itemIds: ["rss:f:e1", "rss:g:e2"])
+            a.runner.reconcile()
+            b.runner.reconcile()
+            for id in ["rss:f:e1", "rss:g:e2"] { b.store.remove(itemId: id, from: list.id) }
+            for _ in 0..<3 {
+                for device in [b, a] {
+                    device.runner.reconcile()
+                    device.fold()
+                }
+            }
+            for device in devices {
+                #expect(device.store.playlist(id: list.id)?.itemIds == [])
+                #expect(device.store.playlists.filter(\.isRescue).isEmpty, "what a person removed came back")
+            }
+        }
+    }
+
     @Test("a list of Audiobookshelf episodes and a mixed one stay as they are on both devices: no removal mark travels, nothing goes to Up Next")
     func episodesWithoutShowStayOnEveryDevice() throws {
         try withDevices(["Geraet-A", "Geraet-B"]) { carrier, devices in

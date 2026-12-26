@@ -99,17 +99,6 @@ struct JellyfinMappingTests {
         #expect(authorized == "MediaBrowser Client=\"Maer\", Device=\"iPhone\", DeviceId=\"dev1\", Version=\"\(version)\", Token=\"abc123\"")
     }
 
-    @Test("Media URL auth: the token rides as the ApiKey query item, not the legacy api_key")
-    func mediaAuthQueryItemUsesApiKey() {
-        // Jellyfin 12 dropped the Emby-legacy api_key query name and reads
-        // ApiKey (present since server 10.8); the stream's address needs
-        // this because AVPlayer takes a plain URL.
-        let item = JellyfinClient.mediaAuthQueryItem(token: "abc123")
-        #expect(item.name == "ApiKey")
-        #expect(item.value == "abc123")
-        #expect(item.name != "api_key")
-    }
-
     /// Jellyfin 12 lists `ParentId` only when `Fields` asks for it; the fold
     /// groups by it and would otherwise see nothing and say nothing. The
     /// request forms are pure, so this holds them to the field.

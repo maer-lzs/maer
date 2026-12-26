@@ -63,6 +63,10 @@ extension SourceFences {
                                           "Sources/Views/FreeAudiobooksPage.swift": 1, "Sources/Views/Music/AddToPlaylistSheet.swift": 1,
                                           "Sources/Views/BookmarksSheet.swift": 1],
             "if Self.rowStacks(accessibilitySize: typeSize.isAccessibilitySize)": ["Sources/Views/LoadFailedView.swift": 1],
+            // Past the door of Up Next (`UpNextDoor`) go only episodes and the
+            // songs of an album's page, which are no playlist.
+            "PlayQueue.shared.playNext(": ["Sources/Views/Podcasts/PodcastHelpers.swift": 1, "Sources/Views/Podcasts/PodcastComponents.swift": 1],
+            "PlayQueue.shared.playLast(": ["Sources/Views/Podcasts/PodcastHelpers.swift": 1, "Sources/Views/Podcasts/PodcastComponents.swift": 1],
             // A sentence handed over is said by the one alert.
             ".sentenceAlert($": ["Sources/Views/ListenHistoryScreen.swift": 1, "Sources/Views/BookGridComponents.swift": 1,
                                  "Sources/Views/LocalFilesView.swift": 1, "Sources/Views/Podcasts/PodcastShowView.swift": 2],

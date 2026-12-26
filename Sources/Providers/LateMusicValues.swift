@@ -5,6 +5,7 @@
 
 import Foundation
 import Combine
+import OSLog
 
 /// The music sources of the start page, STORE-BACKED, which fits what is
 /// already there (the catalogs work exactly this way).
@@ -57,6 +58,17 @@ final class LateMusicValues: ObservableObject {
     func setShelf(_ value: [LibraryItem]?, pass: Int) { land(\.shelf, value, pass: pass) }
     func setNewAlbums(_ value: [LibraryItem]?, pass: Int) { land(\.newAlbums, value, pass: pass) }
     func setProgress(_ value: [String: BookProgress]?, pass: Int) { land(\.progress, value, pass: pass) }
+
+    /// The stands of a music source for a pass; the ones that landed when
+    /// its server did not say.
+    func stands(from source: any MusicProvider) async throws -> [String: BookProgress] {
+        do {
+            return try await source.fetchAllProgress()
+        } catch {
+            Logger.library.notice("HOME music progress not read, the last ones stand: \(FailureReason.of(error), privacy: .public)")
+            return progress
+        }
+    }
 
     /// The started albums of a pass, resolved from the progress it holds.
     /// Always an answer (empty is "nothing started"), and it carries its pass

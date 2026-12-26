@@ -69,6 +69,16 @@ struct SecondaryShelfTests {
         #expect(alone.map(\.id) == ["sub:a"], "a failing source took a neighbour's books")
     }
 
+    @Test("in the first round, when the list loads and the progress does not, the bars come from the stands of this device")
+    func theFirstRoundTakesTheOwnStands() async {
+        let books = [Self.item("sub:a"), Self.item("sub:b")]
+        let own = ["sub:a": BookProgress(fraction: 0.4, isFinished: false, lastUpdate: 1)]
+        let source = SecondaryShelf.Source(key: "sub", items: { books }, progress: { throw ProgressUnread(own: own, cause: Offline()) })
+        let first = await SecondaryShelf.entries(of: [source], previous: [], owners: [:])
+        #expect(first.map(\.id) == ["sub:a", "sub:b"])
+        #expect(first.map { $0.progress?.fraction } == [0.4, nil], "a started book stands without its bar")
+    }
+
     /// The list fails, the progress answers (with nothing for the kept
     /// books, as a Subsonic fetch that never throws does): the source keeps
     /// its books of the round before and their bars.

@@ -112,7 +112,7 @@ struct ImageCacheKeyTests {
             #expect(signIn.isEmpty, "ABS: \(absNames)")
         }
         #expect(ImageCache.signInQueryNames.contains(APIClient.mediaTokenName), "a cover cached under an address with the token gets another name")
-        #expect(ImageCache.signInQueryNames.contains(JellyfinClient.mediaAuthQueryItem(token: "j1").name))
+        #expect(ImageCache.signInQueryNames.contains(JellyfinClient.mediaAuthQueryName))
     }
 
     /// A name an older build wrote with the key in it becomes exactly the

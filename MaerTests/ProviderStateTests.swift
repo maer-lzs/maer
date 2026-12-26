@@ -589,6 +589,54 @@ struct ProviderStateTests {
         await provider.forgetSongCatalog(at: next.server.url(), user: "hoerer")
     }
 
+    /// A read from the disk that waits until the case lets it go.
+    @MainActor private final class HeldRead {
+        var asked = false
+        private var waiting: CheckedContinuation<Void, Never>?
+        private var isOpen = false
+        func pass() async {
+            asked = true
+            if !isOpen { await withCheckedContinuation { waiting = $0 } }
+        }
+        func open() {
+            isOpen = true
+            waiting?.resume()
+            waiting = nil
+        }
+    }
+
+    @Test("the kept song list of a former server that is read from the disk late does not stand under the next one, and its caller gets no songs of the next")
+    @MainActor
+    func aLateReadDoesNotLand() async throws {
+        let former = try await SubsonicStand.start(["search3": Self.songs(["former"]), "getScanStatus": #""scanStatus": {"count": 1}"#])
+        let next = try await SubsonicStand.start(["search3": Self.songs(["next"]), "getScanStatus": #""scanStatus": {"count": 1}"#])
+        defer { former.stop(); next.stop() }
+        #expect(try await Self.titles(former.provider) == ["former"], "the precondition: the former server's list is kept on the device")
+        let name = SubsonicProvider.songCatalogName(forAddress: former.server.url(), user: "hoerer")
+        let kept = try #require(await Ablage.documents.load(SongCatalog.self, name: name).value)
+        let read = HeldRead()
+        defer { read.open() }
+        let client = try #require(SubsonicClient(serverURL: former.server.url().absoluteString, username: "hoerer", password: "geheim-42"))
+        let provider = SubsonicProvider(client: client, songList: { asked in
+            guard asked == name else { return nil }
+            await read.pass()
+            return kept
+        })
+        let late = Task { try await Self.titles(provider) }
+        await eventually("the former server's list is read from the disk") { read.asked }
+        AppStorageKeys.subsonicServerURLValue = next.server.url().absoluteString
+        AppStorageKeys.subsonicUsernameValue = "hoerer"
+        AppStorageKeys.setSubsonicPassword("geheim-42")
+        AppStorageKeys.subsonicEnabledValue = true
+        provider.reloadConfig()
+        #expect(try await Self.titles(provider) == ["next"], "the precondition: the next server answered first")
+        read.open()
+        #expect(try await late.value == ["former"], "the caller of the former server gets songs of the next one")
+        #expect(try await Self.titles(provider) == ["next"], "the former server's songs stand under the next one")
+        await provider.forgetSongCatalog(at: former.server.url(), user: "hoerer")
+        await provider.forgetSongCatalog(at: next.server.url(), user: "hoerer")
+    }
+
     @Test("the books library is written only for the client that asked")
     @MainActor
     func theBooksLibraryIsTheClientsOwn() async throws {

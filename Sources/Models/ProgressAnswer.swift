@@ -14,4 +14,13 @@ nonisolated enum ProgressAnswer {
                    known: [String: BookProgress]) -> [String: BookProgress] {
         fetched ?? known
     }
+
+    /// The same for the failure itself.
+    static func after(_ error: any Error, known: [String: BookProgress]) -> [String: BookProgress] { known }
+}
+
+/// The server's stands did not read; `own` are those this device kept.
+nonisolated struct ProgressUnread: Error, CarriesCause {
+    let own: [String: BookProgress]
+    let cause: any Error
 }

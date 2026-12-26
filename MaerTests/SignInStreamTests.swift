@@ -165,6 +165,28 @@ struct SignInStreamTests {
         #expect(!atTarget.isEmpty, "the later redirect was not followed, the limit was not measured")
     }
 
+    /// The limit of the ask is a second here, the file's head comes after two.
+    @Test("a file whose first byte takes longer than the ask's limit is waited for while its server answers otherwise, and let go when it does not",
+          arguments: [200, 401, 502])
+    func aSlowFileIsNoRefusal(root: Int) async throws {
+        let server = try await LoopbackServer.start { request in
+            guard request.path == "/slow.mp3" else { return .answer(.status(root)) }
+            var late = LoopbackServer.Answer.status(200)
+            late.delay = .seconds(2)
+            return .answer(late)
+        }
+        ServerHeaders._testEndAskLimit = 1
+        defer { server.stop(); ServerHeaders._testEndAskLimit = nil }
+        let start = server.url("/slow.mp3")
+        let plan = await ServerHeaders.$witness.withValue(ServerHeadersWayTests.MemoryKeys().keys()) {
+            await SignInStream.plan(for: start, sourceHeaders: Self.signIn, signIn: Self.answer(own: start))
+        }
+        #expect(plan == (root < 500 ? .resolved(start, headers: Self.signIn) : .unanswered), "the plan is \(plan)")
+        let beside = server.requests.filter { $0.path != "/slow.mp3" }
+        #expect(beside.count == 1, "the server was asked \(beside.count) times whether it is there")
+        #expect(beside.allSatisfy { $0.header("Authorization") == nil }, "the question beside carries the sign-in")
+    }
+
     @Test("if the question for the end of a later track fails, no stream is built with the sign-in: playback stops at that track with a sentence, and the next play asks again",
           .needsAudio)
     func aFailedAskHolds() async throws {

@@ -50,6 +50,20 @@ extension SourceFences {
                             "Sources/Views/Music/PlaylistCard.swift": ["RoutinePlayback.startOrSay(list, in: store, on: $0)"],
                             "Sources/Views/Music/MusicLibraryPages.swift": ["RoutinePlayback.startOrSay(playlist, in: store, on: playerCoordinator)"],
                         ]),
+            // A title a person puts into Up Next: a server playlist goes in as
+            // its songs from every surface that can draw one.
+            OneDecision("UpNextDoor.add(", in: "Sources/ViewModels/UpNextDoor.swift",
+                        askedIn: [
+                            "Sources/Views/TabContentLayout.swift": ["UpNextDoor.add(ids, next: true, isOnline: isOnline)",
+                                                                     "UpNextDoor.add(ids, next: false, isOnline: isOnline)"],
+                            "Sources/Views/BookGridComponents.swift": [
+                                "UpNextDoor.add([entry.id], next: true, isOnline: isOnline, coordinator: playerCoordinator)",
+                                "UpNextDoor.add([entry.id], next: false, isOnline: isOnline, coordinator: playerCoordinator)"],
+                        ]),
+            OneDecision("UpNextDoor.pool(", in: "Sources/ViewModels/UpNextDoor.swift",
+                        askedIn: ["Sources/Views/Music/MusicView.swift": ["UpNextDoor.pool(for: item)"]]),
+            OneDecision("UpNextDoor.playlist(", in: "Sources/ViewModels/UpNextDoor.swift",
+                        askedIn: ["Sources/Views/Music/PlaylistCard.swift": ["UpNextDoor.playlist(itemId, server: serverPool)"]]),
             // Once per pass of the page, and for the card's shuffle and cover.
             OneDecision("RoutinePlayback.held(", in: "Sources/Providers/RoutinePlayback.swift",
                         askedIn: ["Sources/Views/Music/MusicLibraryPages.swift": ["RoutinePlayback.held($0, in: store)"],

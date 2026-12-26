@@ -33,6 +33,16 @@ struct ProgressAnswerTests {
         #expect(ProgressAnswer.of([:], known: known).isEmpty, "an answered empty map is an answer")
     }
 
+    @Test("a source that did not answer: this device's stands join what was known, the younger one holds, another failure adds nothing")
+    func theStandsOfThisDeviceJoin() {
+        func bar(_ fraction: Double, at stamp: Double) -> BookProgress { BookProgress(fraction: fraction, isFinished: false, lastUpdate: stamp) }
+        let known = ["a": bar(0.1, at: 5), "b": bar(0.2, at: 5)]
+        let unread = ProgressUnread(own: ["a": bar(0.3, at: 9), "b": bar(0.4, at: 1), "c": bar(0.5, at: 2)], cause: URLError(.timedOut))
+        #expect(ProgressAnswer.after(unread, known: known) == ["a": bar(0.3, at: 9), "b": bar(0.2, at: 5), "c": bar(0.5, at: 2)])
+        #expect(ProgressAnswer.after(URLError(.timedOut), known: known) == known)
+        #expect(FailureReason.of(unread) == FailureReason.of(URLError(.timedOut)), "the log names the wrapper, not the cause")
+    }
+
     @Test("the pages arrive, the progress fails: the bars stay")
     func theBarsStayWhenTheProgressFails() async throws {
         let folder = FileManager.default.temporaryDirectory

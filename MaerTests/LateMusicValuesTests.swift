@@ -42,6 +42,34 @@ struct LateMusicValuesTests {
         #expect(values.progress.keys.sorted() == ["a"], "a pass without an answer emptied the progress")
     }
 
+    /// The album was seen while the server answered; heard on here since,
+    /// also before the next pass whose server says nothing.
+    @Test("with the server silent an album heard on this device meanwhile keeps its newer place, and the one not heard its former one",
+          .ownStores, arguments: ["sub", "jf"])
+    func aSilentServerKeepsThePlaceOfThisDevice(prefix: String) async throws {
+        let sub = try await SubsonicStand.start([
+            "getAlbumList2": #""albumList2": {"album": [{"id": "a", "name": "A", "duration": 100}, {"id": "b", "name": "B", "duration": 100}]}"#])
+        let jf = try await JellyfinStand.start([
+            "/Users/u/Items": #"{"Items": [{"Id": "a", "Name": "A", "RunTimeTicks": 1000000000}, {"Id": "b", "Name": "B", "RunTimeTicks": 1000000000}]}"#])
+        defer { sub.stop(); jf.stop() }
+        let source: any MusicProvider = prefix == "sub" ? sub.provider : jf.provider
+        let heard = "\(prefix):album:a", other = "\(prefix):album:b"
+        let before = Date().timeIntervalSince1970 * 1000 - 60_000
+        for id in [heard, other] { ListeningStore.record(id, position: 20, duration: 100, atMs: before) }
+        _ = try await source.albumShelf(shelf: .recent, size: 12)
+        let values = LateMusicValues()
+        values.setProgress(try await values.stands(from: source), pass: values.beginPass())
+        try #require(values.progress[heard]?.currentTime == 20, "the precondition: the album stands in the row")
+        ListeningStore.record(heard, position: 70, duration: 100, atMs: before + 30_000)
+        for endpoint in ["getBookmarks", "getPlaylists"] { sub.block(endpoint) }
+        jf.block("/Users/u/Items")
+        await #expect(throws: ProgressUnread.self, "the precondition: the server says nothing") { _ = try await source.fetchAllProgress() }
+        values.setProgress(try await values.stands(from: source), pass: values.beginPass())
+        #expect(values.progress[heard]?.currentTime == 70, "the row shows the place from before")
+        #expect((values.progress[heard]?.lastUpdate ?? 0) > before, "the album is dated by its former listen")
+        #expect(values.progress[other]?.currentTime == 20)
+    }
+
     @Test("a real empty answer empties, a late answer of an older pass replaces no newer one")
     func anEmptyAnswerEmptiesAnOlderOneDoesNotReplace() {
         let values = LateMusicValues()

@@ -109,6 +109,70 @@ struct MaerPlaylistMergeTests {
                 "d stands nowhere: that is a loss")
     }
 
+    /// One version holds episodes, the other lost them: to the fold of an app
+    /// that empties a list whose shows all stand in folders, or by hand.
+    nonisolated struct Lost: Sendable, CustomTestStringConvertible {
+        let testDescription: String
+        let holds: [String]
+        let at: Double
+        var added: [String: Double] = [:]
+        var other: [String] = []
+        let otherAt: Double
+        let marks: [String: Double]
+        var stays: [String] = []
+        let copies: Bool
+        var now = 300.0
+    }
+
+    nonisolated private static let agedOut = 200 + MaerPlaylistMerge.removalMarkMaxAge
+
+    nonisolated static let losses: [Lost] = [
+        Lost(testDescription: "emptied by a fold", holds: ["rss:f:1", "rss:g:2"], at: 100,
+             otherAt: 100, marks: ["rss:f:1": 100, "rss:g:2": 100], copies: true),
+        Lost(testDescription: "one episode, emptied by a fold", holds: ["rss:f:1"], at: 100,
+             otherAt: 100, marks: ["rss:f:1": 100], copies: true),
+        Lost(testDescription: "renamed here since the fold", holds: ["rss:f:1", "rss:g:2"], at: 150,
+             otherAt: 100, marks: ["rss:f:1": 100, "rss:g:2": 100], copies: true),
+        Lost(testDescription: "an episode added here since the fold", holds: ["rss:f:1", "rss:g:2", "rss:g:3"], at: 150,
+             added: ["rss:g:3": 150], otherAt: 100, marks: ["rss:f:1": 100, "rss:g:2": 100], stays: ["rss:g:3"], copies: true),
+        Lost(testDescription: "renamed there since the fold", holds: ["rss:f:1", "rss:g:2"], at: 100,
+             otherAt: 150, marks: ["rss:f:1": 100, "rss:g:2": 100], copies: true),
+        Lost(testDescription: "an episode added there since the fold", holds: ["rss:f:1", "rss:g:2"], at: 100,
+             other: ["rss:g:9"], otherAt: 150, marks: ["rss:f:1": 100, "rss:g:2": 100], stays: ["rss:g:9"], copies: true),
+        Lost(testDescription: "emptied by hand", holds: ["rss:f:1", "rss:g:2"], at: 100,
+             otherAt: 160, marks: ["rss:f:1": 150, "rss:g:2": 160], copies: false),
+        Lost(testDescription: "the last episode removed by hand", holds: ["rss:f:1"], at: 100,
+             otherAt: 160, marks: ["rss:f:1": 160], copies: false),
+        Lost(testDescription: "emptied by hand there, renamed here since", holds: ["rss:f:1", "rss:g:2"], at: 200,
+             otherAt: 160, marks: ["rss:f:1": 150, "rss:g:2": 160], copies: false),
+        Lost(testDescription: "folded into a folder with a show", holds: ["rss:f:1", "rss:f:2"], at: 100,
+             other: ["show:f"], otherAt: 100, marks: ["rss:f:1": 100, "rss:f:2": 100], stays: ["show:f"], copies: false),
+        Lost(testDescription: "a folder whose show moved on", holds: ["rss:f:1", "rss:f:2"], at: 100,
+             otherAt: 150, marks: ["rss:f:1": 100, "rss:f:2": 100, "show:f": 150], copies: false),
+        Lost(testDescription: "emptied by a fold, its marks aged out before they travelled", holds: ["rss:f:1", "rss:g:2"], at: 100,
+             otherAt: 100, marks: [:], copies: true, now: agedOut),
+        Lost(testDescription: "songs beside an empty side at the same clock", holds: ["sub:song:1"], at: 100,
+             otherAt: 100, marks: [:], stays: ["sub:song:1"], copies: false, now: agedOut),
+        Lost(testDescription: "a folder beside an empty side at the same clock", holds: ["show:f"], at: 100,
+             otherAt: 100, marks: [:], stays: ["show:f"], copies: false, now: agedOut),
+    ]
+
+    @Test("episodes a fold took out of a list are handed back once, whichever side holds them; what a person removed stays removed", arguments: losses)
+    func whatAFoldTookIsHandedBack(_ lost: Lost) {
+        let fuller = MaerPlaylistMerge.Entry(name: "L", updatedAt: lost.at, itemIds: lost.holds, added: lost.added)
+        let other = MaerPlaylistMerge.Entry(name: "L", updatedAt: lost.otherAt, itemIds: lost.other, removed: lost.marks)
+        for (mine, theirs) in [(fuller, other), (other, fuller)] {
+            let out = MaerPlaylistMerge.merge(local: .init(lists: ["l": mine]), cloud: .init(lists: ["l": theirs]), now: lost.now)
+            #expect(out.lists["l"]?.itemIds == lost.stays)
+            #expect(out.rescued.map(\.itemIds) == (lost.copies ? [lost.holds] : []))
+            // The next round finds the merged list on both sides.
+            #expect(MaerPlaylistMerge.merge(local: out.snapshot, cloud: out.snapshot, now: lost.now).rescued.isEmpty)
+            let deleted = MaerPlaylistMerge.merge(local: .init(lists: ["l": mine], tombstones: ["l": 250]),
+                                                  cloud: .init(lists: ["l": theirs]), now: lost.now)
+            #expect(deleted.rescued.isEmpty, "a deleted list comes back as a copy")
+        }
+    }
+
     @Test("identical content produces no rescue copy")
     func noRescueWithoutDifference() {
         let local = MaerPlaylistMerge.Snapshot(lists: ["a": entry("Abend", 100, ["x"])])

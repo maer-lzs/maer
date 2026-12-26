@@ -158,6 +158,20 @@ struct PlaylistPlaysTravelTests {
         #expect(PlaylistPlaysStore.moments(defaults: b.defaults) == ["K": 4000, "M": 6000])
     }
 
+    @Test("moments a later build stored in another form stay when a moment of another device arrives")
+    func aLaterFormStays() {
+        let cloud = UserChoiceFakeCloud()
+        let b = device(cloud, now: 2000)
+        defer { cleanup(b.suite) }
+        let later: [String: Any] = ["K": ["at": 4000.0, "count": 2]]
+        b.defaults.set(later, forKey: AppStorageKeys.playlistPlays)
+        put(cloud, UserChoiceCatalog.playlistPlayPrefix + "L", UserChoiceEntry(value: .double(7000), t: 7000))
+        b.sync.reconcile()
+        let kept = b.defaults.dictionary(forKey: AppStorageKeys.playlistPlays)
+        #expect((kept?["K"] as? [String: Any])?["at"] as? Double == 4000, "the moments of the later build are gone: \(String(describing: kept))")
+        #expect(kept?["L"] == nil)
+    }
+
     @Test("noting a moment tells the rows, once")
     func notingAMomentTellsTheRows() {
         let suite = "plays-note-\(UUID().uuidString)"

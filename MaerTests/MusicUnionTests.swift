@@ -272,6 +272,24 @@ struct MusicUnionTests {
         #expect(union.failedSources.isEmpty)
     }
 
+    @Test("a source that breaks off after the other is through throws its error, and the next ask goes on where the list stood")
+    func aSourceThatBreaksOffIsAskedAgain() async throws {
+        let reference = try await Self.fromTheFront(size: 3)
+        let (union, sub, jf) = Self.pair()
+        _ = try await union.albumPage(sort: .nameAZ, offset: 0, size: 3)
+        _ = try await union.albumPage(sort: .nameAZ, offset: 3, size: 3)
+        #expect(jf.asked == ["page@0", "page@3"], "the precondition: the shorter list is through")
+        sub.fails = true
+        await #expect(throws: Stand.Down.self, "a list that broke off stands as whole") {
+            _ = try await union.albumPage(sort: .nameAZ, offset: 6, size: 3)
+        }
+        sub.fails = false
+        var rest: [String] = []
+        for offset in [6, 9] { rest += Self.titles(try await union.albumPage(sort: .nameAZ, offset: offset, size: 3)) }
+        #expect(rest == Array(reference[6...]))
+        #expect(union.failedSources.isEmpty)
+    }
+
     @Test("a first page both sources fail says why, not that no server was found")
     func aFirstPageBothFailSaysWhy() async {
         let (union, sub, jf) = Self.pair()

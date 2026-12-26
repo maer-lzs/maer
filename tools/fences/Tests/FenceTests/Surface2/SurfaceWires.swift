@@ -190,7 +190,7 @@ extension SourceFences.SurfacePlaceFenceTests {
                 otherwise: "a transcript that says it is too long is loaded"),
         Passage(text: "if PodcastTranscript.stopsReading(received: data.count) { stopped = true break", places: ["Sources/Providers/PodcastTranscript.swift": 1],
                 otherwise: "a transcript is read without an end"),
-        Passage(text: "let (songIds, unloaded) = await Self.songs(of: ids) { await music.songIds(forItemId: $0) }",
+        Passage(text: "let (songIds, unloaded) = await MusicSongsFailure.$note.withValue(note) { await Self.songs(of: ids) { await music.songIds(forItemId: $0) } }",
                 places: ["Sources/Views/Music/AddToPlaylistSheet.swift": 1], otherwise: "titles without songs drop out in silence"),
         Passage(text: "let appeared = await Self.awaitedEpisode { await abs.refresh()", places: ["Sources/Networking/PodcastServerSave.swift": 1],
                 otherwise: "the saved episode is awaited beside its one way"),

@@ -38,3 +38,8 @@ nonisolated enum FailureReason {
         return "\(ns.domain)=\(ns.code) under=\(under.domain)=\(under.code)"
     }
 }
+
+/// An error that carries what a failure left beside the failure itself.
+nonisolated protocol CarriesCause: Error {
+    var cause: any Error { get }
+}

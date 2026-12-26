@@ -67,8 +67,8 @@ extension SourceFences {
             }
         }
 
-        /// The places that put an access into an address, by file: the query
-        /// item of Jellyfin's stream alone. No address of a picture holds one.
+        /// The places that put an access of the two into an address, by file:
+        /// none, a stream and a picture carry it in the header.
         static func accessesInAddresses(_ files: [TreeFile]) -> [String] {
             let forms = ["mediaAuthQueryItem(token: accessToken)", "name: Self.mediaTokenName", "name: APIClient.mediaTokenName",
                          "name: JellyfinClient.mediaAuthQueryName"]
@@ -79,10 +79,10 @@ extension SourceFences {
                 if count > 0 { counts[file.name] = count }
                 if file.declaration("func imageURL(")?.contains("mediaAuthQueryItem") == true { found.append("\(file.name): a picture's address holds the access") }
             }
-            return found + StockDrift.findings(counts: counts, stock: ["JellyfinClient.swift": 1])
+            return found + StockDrift.findings(counts: counts, stock: [:])
         }
 
-        @Test("no address of a picture is built with an access; only the stream of Jellyfin names it")
+        @Test("no address is built with an access of Audiobookshelf or Jellyfin, a picture's least of all")
         func noPictureAddressHoldsAnAccess() throws {
             let offenders = [
                 #"func coverURL() -> URL? { query.append(URLQueryItem(name: Self.mediaTokenName, value: token)) }"#,
