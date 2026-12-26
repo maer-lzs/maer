@@ -94,11 +94,11 @@ final class MaerPlaylists: ObservableObject {
         }
 
         /// What an entry carries: the snapshot, or the first-generation
-        /// title alone when only that travelled. A Gutenberg snapshot written
-        /// before its rules reads readable (`FreeCatalog.gutenbergReadable`).
+        /// title alone when only that travelled. A catalogue snapshot written
+        /// before its rules reads readable (`FreeCatalog.catalogReadable`).
         func carried(for itemId: String) -> CarriedItem? {
             (snapshots[itemId] ?? titles[itemId].map { CarriedItem(id: itemId, title: $0) })
-                .map(FreeCatalog.gutenbergReadable)
+                .map(FreeCatalog.catalogReadable)
         }
 
         /// A list with at least one rule is a routine: it stands on Start,

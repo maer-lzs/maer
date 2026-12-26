@@ -64,6 +64,9 @@ nonisolated struct CatalogStock: Codable, Sendable {
     /// asking the service, because a PARTIAL ranking would silently order a
     /// shelf by "what we happened to have fetched".
     var popularityComplete: Bool?
+    /// The whole ranking belongs to an earlier dump and is being gathered
+    /// anew. Optional, so an older stock decodes.
+    var popularityRenewing: Bool?
 
     /// The popularity of an entry, whoever knows it. The stock's own field
     /// first, because a source that states it is the better witness.
@@ -166,6 +169,12 @@ nonisolated enum CatalogStockRules {
         stock.popularityComplete = complete
         return stock
     }
+
+    /// The stock after a new dump.
+    static func renewingPopularity(_ current: CatalogStock) -> CatalogStock { current }
+
+    /// Whether the gathering of the popularity has nothing left to do.
+    static func popularityIsWhole(_ stock: CatalogStock) -> Bool { stock.popularityComplete == true }
 
     /// An unfinished stock: it carries the cursor and therefore says of
     /// itself that it is not whole. The stamp stays at zero until the run

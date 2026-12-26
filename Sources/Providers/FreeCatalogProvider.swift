@@ -114,10 +114,10 @@ final class FreeCatalogProvider: AudioProvider {
         await attaching?.value
     }
 
-    /// The kept titles as the document holds them; a Gutenberg title kept
-    /// before its rules existed reads readable too.
+    /// The kept titles as the document holds them; a title kept before
+    /// its rules existed reads readable too.
     private static func readKept(_ ablage: Ablage) -> [LibraryItem] {
-        (ablage.loadNow([LibraryItem].self, name: keptDocument).value ?? []).map(FreeCatalog.gutenbergReadable)
+        (ablage.loadNow([LibraryItem].self, name: keptDocument).value ?? []).map(FreeCatalog.catalogReadable)
     }
 
     /// The titles resolved for playback, with their metadata

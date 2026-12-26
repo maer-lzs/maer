@@ -99,6 +99,8 @@ extension SourceFences {
                 page.replacing("if counts { shelvesLoaded = true }", with: "shelvesLoaded = true"),
                 page.replacing("cancelled: Task.isCancelled,", with: "cancelled: false,"),
                 music.replacing("if !Task.isCancelled { shelvesLoaded = true }", with: "shelvesLoaded = true"),
+                page.replacing("shelfFailures = failures\n", with: "\n"),
+                music.replacing("shelfFailures = failures\n", with: "\n"),
                 music.replacing("let answer = try await CatalogShelfSource.musicPage(", with: "let answer = try? await CatalogShelfSource.musicPage("),
             ]) { file in
                 let text = file.squeezed
@@ -115,6 +117,7 @@ extension SourceFences {
                         && pass.hasSuffix("if counts { ")
                     if !byRule, !pass.hasSuffix("if !Task.isCancelled { ") { found.append("a cancelled pass booked as finished") }
                     if pass.contains("try? await") || !pass.contains("CatalogPageFailure.sentence(for:") { found.append("a failure of a shelf goes unsaid") }
+                    if !pass.contains("shelfFailures = failures ") { found.append("the page does not learn which shelves failed") }
                 }
                 return found
             }

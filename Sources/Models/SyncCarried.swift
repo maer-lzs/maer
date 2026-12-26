@@ -195,8 +195,8 @@ nonisolated enum SyncCarried {
     /// The item an on-demand id becomes without local stock: named by its
     /// snapshot, resolved on demand when played.
     static func stub(itemId: String, carried: CarriedItem?) -> LibraryItem {
-        // A snapshot written before the Gutenberg rules reads readable too.
-        guard let carried = carried.map(FreeCatalog.gutenbergReadable) else {
+        // A snapshot written before the catalogue's rules reads readable too.
+        guard let carried = carried.map(FreeCatalog.catalogReadable) else {
             return LibraryItem(id: itemId, media: nil, addedAt: nil)
         }
         return LibraryItem(

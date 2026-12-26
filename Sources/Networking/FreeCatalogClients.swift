@@ -319,9 +319,17 @@ nonisolated enum CatalogShelfSource {
         return !cancelled && !emptyAndSilent
     }
 
+    /// Whether a surface asks its shelves (again).
+    static func passIsDue(booked: Bool, failed: Int) -> Bool { !booked }
+
     /// One page of an archive.org query with the number behind it; a witness
     /// answers in its place.
     typealias ArchiveAsk = (_ query: String, _ rows: Int, _ page: CatalogPage) async throws -> (docs: [ArchivePopularDoc], total: Int?)
+
+    /// The same question as a page holds it for its shelves, which ask side
+    /// by side, and the app's answer to it.
+    typealias PageAsk = @Sendable (_ query: String, _ rows: Int, _ page: CatalogPage) async throws -> (docs: [ArchivePopularDoc], total: Int?)
+    static let network: PageAsk = { try await ArchiveOrgClient.popularAtWithTotal(query: $0, rows: $1, page: $2) }
 
     /// Which shelves the stored day KNOWS this source has. The warm visit
     /// can draw exactly those and fill them in place, so nothing moves and no

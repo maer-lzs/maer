@@ -591,6 +591,8 @@ struct FreeCatalogTests {
         #expect(try head(#"{"title":"HeiadV6YHLI"}"#, itemId: "lva:truyenmp3-HeiadV6YHLI")?.title == untitled, "an identifier shown as a title")
         let stated = try head(#"{"title":"Der Zauberlehrling","creator":"Goethe","description":"Ein Gedicht"}"#, itemId: "lva:witness")
         #expect(stated?.title == "Der Zauberlehrling" && stated?.authorName == "Goethe" && stated?.description == "Ein Gedicht")
+        #expect(try head(#"{"title":"Yours Truly, Johnny Dollar - Single Episodes"}"#, itemId: "lva:witness")?.title == "Yours Truly, Johnny Dollar",
+                "the head names the collection, the page the work")
         // The detail that replaces the head takes the first title and repairs the creator.
         let doubled = try head(#"{"title":["Der Zauberlehrling","The Apprentice"],"creator":"GÃ¶the"}"#, itemId: "lva:witness")
         #expect(doubled?.title == "Der Zauberlehrling" && doubled?.authorName == "Göthe",

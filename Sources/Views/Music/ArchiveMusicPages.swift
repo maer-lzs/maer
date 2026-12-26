@@ -19,15 +19,20 @@ struct ArchiveMusicPage: View {
     @Environment(\.pushMusicRoute) private var pushRoute
     let area: ArchiveMusicArea
     @ObservedObject var playerCoordinator: PlayerCoordinator
-    @State private var items: [LibraryItem] = []
+    /// Who answers for the genre shelves; a witness hands in its own.
+    var ask = CatalogShelfSource.network
+    @State var items: [LibraryItem] = []
     @State private var isLoading = false
     @State private var loadFailed = false
     @State private var page = 1
     @State private var reachedEnd = false
     /// The stock per shelf. The same construction as `CatalogShelfSource`:
     /// a shelf appears because the SOURCE has it.
-    @State private var shelfStock: [String: (items: [LibraryItem], total: Int?)] = [:]
-    @State private var shelvesLoaded = false
+    @State var shelfStock: [String: (items: [LibraryItem], total: Int?)] = [:]
+    @State var shelvesLoaded = false
+    /// Which shelves could not be ASKED, apart from the ones the source
+    /// does not have.
+    @State var shelfFailures: [String: String] = [:]
     @State private var shelvesLoading = false
     @ObservedObject private var stockService = CatalogStockService.shared
 
@@ -249,11 +254,13 @@ struct ArchiveMusicPage: View {
     /// gate AFTER the pass, a cancellation reopens it, and a failure is an
     /// answer instead of an empty shelf.
     private func loadShelves() async {
-        guard area.hasGenreShelves, !shelvesLoaded, !shelvesLoading else { return }
+        guard area.hasGenreShelves, !shelvesLoading,
+              CatalogShelfSource.passIsDue(booked: shelvesLoaded, failed: shelfFailures.count) else { return }
         guard AppStorageKeys.archiveServiceActive else { return }
         shelvesLoading = true
         defer { shelvesLoading = false }
         let area = area
+        let ask = ask
         // The same door, the same day store and the same cap as the book
         // shelves. The query used to be built here, which is why this surface
         // had neither of the two.
@@ -279,7 +286,7 @@ struct ArchiveMusicPage: View {
                         let answer = try await CatalogShelfSource.musicPage(
                             area: area, shelf: key, rows: RowPreview.limit,
                             storedDay: storedDay, keptStock: keptStock,
-                            keptIndex: keptIndex)
+                            keptIndex: keptIndex, ask: ask)
                         guard case .archive(let docs, let total) = answer else {
                             return (key, [], nil, nil)
                         }

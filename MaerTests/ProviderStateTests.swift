@@ -726,6 +726,47 @@ struct ProviderStateTests {
         #expect(importer.phase == .idle)
     }
 
+    enum LateEnd: CaseIterable { case libraryFailed, alreadyThere, noAudio }
+
+    /// The page of a book shows the importer's phase, so what a cancelled
+    /// import says late stands on the page of the next one.
+    @Test("a cancelled import that ends late says nothing over the next one, which stays the running import", arguments: LateEnd.allCases)
+    @MainActor
+    func aCancelledImportIsSilent(end: LateEnd) async throws {
+        final class Library {
+            var first: CheckedContinuation<Void, Never>?
+            var second: CheckedContinuation<Void, Never>?
+        }
+        let library = Library()
+        let importer = LibriVoxImporter(listing: { id in
+            guard id == "first" else {
+                await withCheckedContinuation { library.second = $0 }
+                return []
+            }
+            await withCheckedContinuation { library.first = $0 }
+            if end == .libraryFailed { throw URLError(.cancelled) }
+            return [LibraryItem(id: "held", media: LibraryItemMedia(
+                metadata: LibraryItemMetadata(title: "Witness", authorName: nil, narratorName: nil, seriesName: nil, genres: nil,
+                                              publishedYear: nil, description: nil),
+                duration: nil, chapters: nil, tracks: nil), addedAt: nil)]
+        })
+        let sound = ["https://archive.example/1.mp3"]
+        importer.start(book: Self.book(end == .noAudio ? [] : sound), itemId: "lv:1", libraryId: "first", folderId: "f")
+        // Without audio the import ends in its first step: it is cancelled before that.
+        if end != .noAudio { await eventually("the first import asks its library") { library.first != nil } }
+        importer.cancel()
+        importer.start(book: Self.book(sound), itemId: "lv:2", libraryId: "second", folderId: "f")
+        await eventually("the second import asks its library") { library.second != nil }
+        library.first?.resume()
+        // The end of the first runs on this actor without a wait of its own.
+        for _ in 0..<50 { await Task.yield() }
+        #expect(importer.phase == .checking, "the page of the second book reads \(importer.phase)")
+        importer.start(book: Self.book(sound), itemId: "lv:3", libraryId: "third", folderId: "f")
+        #expect(importer.activeBookId == "lv:2", "a third import started beside the second")
+        importer.cancel()
+        library.second?.resume()
+    }
+
     private static func book(_ addresses: [String?], id: String = "witness-\(UUID().uuidString)") -> LibriVoxBook {
         LibriVoxBook(id: id, title: "Witness", language: nil, totaltimesecs: nil, url_iarchive: nil, url_librivox: nil,
                      url_rss: nil, authors: nil,

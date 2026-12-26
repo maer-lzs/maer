@@ -42,7 +42,7 @@ struct ShelvesFailedLineTests {
                 sentence.append(name)
             }
         }
-        #expect(collecting.sorted() == ["CatalogSourcePage.swift", "MusicLibraryPages.swift"],
+        #expect(collecting.sorted() == ["ArchiveMusicPages.swift", "CatalogSourcePage.swift", "MusicLibraryPages.swift"],
                 "die Seiten mit Genre-Regalen: \(collecting)")
         #expect(silent.isEmpty, "eine Seite sammelt Fehlschlaege und zeigt sie nicht: \(silent)")
         #expect(sentence.isEmpty, "der Satz steht ausserhalb der einen Zeile: \(sentence)")

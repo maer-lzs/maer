@@ -26,6 +26,8 @@ struct CatalogSourcePage: View {
     let source: CatalogSource
     @ObservedObject var playerCoordinator: PlayerCoordinator
     @ObservedObject var store = FreeCatalogStore.shared
+    /// Who answers for the shelves of archive.org; a witness hands in its own.
+    var ask = CatalogShelfSource.network
 
     @State var paging = CatalogPaging()
     @State private var isLoading = false
@@ -38,7 +40,7 @@ struct CatalogSourcePage: View {
     @State private var shelvesLoading = false
     /// Which shelves could not be ASKED. Kept apart from a source that has
     /// nothing here, which looks identical on the surface but is not.
-    @State private var shelfFailures: [String: String] = [:]
+    @State var shelfFailures: [String: String] = [:]
     /// Which shelves the stored day says this source HAS. Read once
     /// when the page opens, so the warm visit can draw exactly those.
     @State private var knownShelfKeys: Set<String> = []
@@ -382,12 +384,14 @@ struct CatalogSourcePage: View {
     /// says it with how each answer came, so a pass that asks the network is
     /// told from one that only redraws.
     private func loadShelves(by caller: String) async {
-        guard hasChips, !shelvesLoaded, !shelvesLoading else { return }
+        guard hasChips, !shelvesLoading,
+              CatalogShelfSource.passIsDue(booked: shelvesLoaded, failed: shelfFailures.count) else { return }
         shelvesLoading = true
         defer { shelvesLoading = false }
         let keys = pageShelves.map(\.key)
         let languages = SuggestionLanguages.current()
         let source = source
+        let ask = ask
         let storedDay = CatalogShelfSource.storedDay(source: source)
         // The kept stock, read ONCE per pass. Where it answers, no shelf
         // asks the network at all.
@@ -442,7 +446,7 @@ struct CatalogSourcePage: View {
                         let (answer, way) = try await CatalogShelfSource.preview(
                             source: source, shelf: key, languages: languages,
                             rows: RowPreview.limit, storedDay: storedDay,
-                            keptStock: keptStock, keptIndex: keptIndex)
+                            keptStock: keptStock, keptIndex: keptIndex, ask: ask)
                         return (key, answer, nil, way)
                     } catch {
                         // A throw came from the network: the stock and the day

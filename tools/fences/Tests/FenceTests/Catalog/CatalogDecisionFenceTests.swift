@@ -92,6 +92,7 @@ extension SourceFences {
         static let outages = [
             OneDecision("ShelvesFailedLine.isShown(", in: "Sources/Views/ShelvesFailedLine.swift", askedIn: [
                 "Sources/Views/CatalogSourcePage.swift": ["ShelvesFailedLine.isShown(arrived: shelves.count, failed: shelfFailures.count)"],
+                "Sources/Views/Music/ArchiveMusicPages.swift": ["ShelvesFailedLine.isShown(arrived: genreShelves.count, failed: shelfFailures.count)"],
                 "Sources/Views/Music/MusicLibraryPages.swift": [
                     "ShelvesFailedLine.isShown(arrived: shelfRows.values.filter { !$0.isEmpty }.count, failed: shelfFailures.count)",
                 ],

@@ -1039,6 +1039,14 @@ nonisolated enum FreeCatalog {
         return read
     }
 
+    /// A catalogue title as it is read back from the device, in every
+    /// stored form (an item, a downloaded detail, a carried snapshot).
+    static func catalogReadable(_ item: LibraryItem) -> LibraryItem { gutenbergReadable(item) }
+
+    static func catalogReadable(_ detail: LibraryItemDetail) -> LibraryItemDetail { gutenbergReadable(detail) }
+
+    static func catalogReadable(_ carried: CarriedItem) -> CarriedItem { gutenbergReadable(carried) }
+
     private static func gutenbergReadable(_ media: LibraryItemMedia) -> LibraryItemMedia {
         guard var meta = media.metadata else { return media }
         meta.authorName = gutenbergAuthor(meta.authorName)
