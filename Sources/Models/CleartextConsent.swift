@@ -68,6 +68,17 @@ nonisolated enum CleartextConsent {
         }
         defaults.set(true, forKey: AppStorageKeys.cleartextConsentsSeeded)
     }
+
+    /// The second step of the update, once under a mark of its own: a build
+    /// whose first step did not know the Audiobookshelf server of the
+    /// keychain left it without the consent. `address` is the server this
+    /// device is signed in to now, nil when it is signed in to none; whoever
+    /// signs in later is asked.
+    static func seedSignedInServer(_ address: String?, defaults: UserDefaults = AppStorageKeys.store) {
+        guard !defaults.bool(forKey: AppStorageKeys.cleartextSignedInServerSeeded) else { return }
+        if let address, CleartextAddress.reach(of: address) == .public { give(address, defaults: defaults) }
+        defaults.set(true, forKey: AppStorageKeys.cleartextSignedInServerSeeded)
+    }
 }
 
 // MARK: - The login of a private feed

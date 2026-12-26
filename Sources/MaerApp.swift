@@ -376,19 +376,22 @@ struct MaerApp: App {
     /// A source set up over plain public http before this build keeps
     /// working: it has the consent, once, before the first client sends, and
     /// on the first return after a start that could not read the keychain.
+    /// Two steps, each under its own mark: every source, and the signed in
+    /// Audiobookshelf server for a device whose first step did not know it.
     static func seedCleartextConsents() {
-        guard !AppStorageKeys.store.bool(forKey: AppStorageKeys.cleartextConsentsSeeded) else { return }
-        let configured = KnownServers.configuredAddresses().map(\.url)
-        guard let addresses = addressesOfTheUpdate(configured: configured,
-                                                   server: KeychainStore.read(forKey: KeychainKey.serverURL),
-                                                   token: KeychainStore.read(forKey: KeychainKey.apiToken)) else {
+        let marks = [AppStorageKeys.cleartextConsentsSeeded, AppStorageKeys.cleartextSignedInServerSeeded]
+        guard !marks.allSatisfy({ AppStorageKeys.store.bool(forKey: $0) }) else { return }
+        guard let signedIn = addressesOfTheUpdate(configured: [],
+                                                  server: KeychainStore.read(forKey: KeychainKey.serverURL),
+                                                  token: KeychainStore.read(forKey: KeychainKey.apiToken)) else {
             Logger.library.notice("CLEARTEXT consents of the update wait: keychain not readable")
             return
         }
-        CleartextConsent.seedFromConfigured(addresses)
+        CleartextConsent.seedFromConfigured(KnownServers.configuredAddresses().map(\.url) + signedIn)
+        CleartextConsent.seedSignedInServer(signedIn.first)
     }
 
-    /// The addresses the step of the update counts as agreed. A server
+    /// The addresses the step of the update counts as allowed. A server
     /// signed in under an older build stands only in the keychain until
     /// `AuthViewModel` notes it, which comes later. Nil while the keychain
     /// does not answer: the step is done once and must not miss it.

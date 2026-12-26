@@ -441,6 +441,11 @@ does the widget.
 **A link does not go around your settings.** A shared link to a title no
 longer asks a catalogue you switched off.
 
+**An old sign-in to Audiobookshelf without encryption connects again.** If you
+signed in long ago to a server at an address with http, Mär could stop
+reaching it after an update, without a word. The server you are signed in to
+now goes on. A new or changed address still asks first.
+
 **New books show up in the device's search right away.** Books that were new
 in your library could appear there one load late, and books found when you
 came back to the app only after the next full load. This concerns iOS 27.
