@@ -669,6 +669,9 @@ nonisolated enum RadioStore {
         /// The rotation day the rows were composed for. A NEW day recomputes
         /// (showing this stale state until the fresh one lands, never blank).
         var day: Int
+
+        /// The kept rows for a question.
+        func rows(for ask: RadioDiscoveryAsk) -> (popular: [RadioStation], regional: [RadioStation]) { (popular, regional) }
     }
 
     /// What a discovery run does with its answer.
@@ -702,7 +705,7 @@ nonisolated enum RadioStore {
         return standing ? .keep : .failed
     }
 
-    static func saveDiscovery(popular: [RadioStation], regional: [RadioStation],
+    static func saveDiscovery(popular: [RadioStation], regional: [RadioStation], asked: RadioDiscoveryAsk = RadioDiscoveryAsk(),
                               day: Int, defaults: UserDefaults = AppStorageKeys.store) {
         let cache = DiscoveryCache(popular: popular, regional: regional, day: day)
         do {
@@ -1422,6 +1425,24 @@ nonisolated enum RadioFaviconGate {
     }
 }
 
+/// What a discovery run of the radio tab asks for: the country of the
+/// popular row, the region and its country.
+nonisolated struct RadioDiscoveryAsk: Equatable, Sendable {
+    /// nil asks for the most voted stations of the world.
+    var country: String?
+    var region: String?
+    var regionCountry: String?
+}
+
+/// The stations of the popular row with the country they were fetched for.
+nonisolated struct RadioCountryRows: Equatable, Sendable {
+    var stations: [RadioStation] = []
+    var country: String?
+
+    /// The stations that stand under `country`.
+    func under(_ country: String?) -> [RadioStation] { stations }
+}
+
 nonisolated enum RadioCountryCascade {
     /// The NATIONAL row's country. Its own explicit choice wins;
     /// without one it follows the shared cascade. Which IS the migration:
@@ -1485,6 +1506,12 @@ nonisolated enum RadioCatalog {
     static func showsPopular(isConnected: Bool, popular: [RadioStation]) -> Bool {
         isConnected && !popular.isEmpty
     }
+
+    /// Whether the popular row says that it loads or could not be loaded.
+    static func owesPopular(isConnected: Bool, rows: RadioCountryRows, country: String?, lastRunFailed: Bool) -> Bool { false }
+
+    /// Whether a load is due.
+    static func passIsDue(loaded: Bool, rows: RadioCountryRows, country: String?) -> Bool { !loaded }
 
     static func showsRegion(isConnected: Bool, regionCode: String?, regional: [RadioStation]) -> Bool {
         isConnected && (regionCode?.isEmpty == false) && !regional.isEmpty

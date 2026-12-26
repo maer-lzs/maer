@@ -190,7 +190,7 @@ struct CoListenedTests {
                                                          audioURL: "https://co.example/\(tag)/1.mp3",
                                                          pubDate: 1, duration: 60)])
         BrowsedEpisodes.shared.remember(show: show)
-        defer { BrowsedEpisodes.shared.forget(showId: id) }
+        defer { BrowsedEpisodes.shared.forget(feedURL: show.feedURL) }
         #expect(BrowsedEpisodes.shared.sessionShows().contains { $0.id == id })
         #expect(!PodcastSubscriptions.shared.shows.contains { $0.id == id })
         #expect(!PodcastAutoContinue.allShows().contains { $0.id == id })

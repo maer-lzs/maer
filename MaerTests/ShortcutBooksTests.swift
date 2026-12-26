@@ -34,7 +34,7 @@ struct ShortcutBooksTests {
         _ = try await store.replaceAll(LibraryDiskCache(items: [item("a", title: "Alpha"), item("b", title: "Beta"),
                                                                 item("c", title: nil)],
                                                         progress: [:]))
-        let books = await BookQuery.books(rows: store, tagOf: tagOf)
+        let books = BookQuery.books(from: await BookQuery.read(rows: store) ?? [], tagOf: tagOf)
         #expect(books.map(\.title) == ["Alpha", "Beta"], "a title is what makes a book; the one without stays out")
         #expect(books.first?.author == "A")
         #expect(books.map(\.itemId) == ["a", "b"])
@@ -45,8 +45,11 @@ struct ShortcutBooksTests {
     @Test("empty rows or none: no books, no error")
     func nothingIsNothing() async throws {
         let store = try await LibraryRowStore(connection: try SQLiteConnection(path: ":memory:"))
-        #expect(await BookQuery.books(rows: store, tagOf: tagOf).isEmpty)
-        #expect(await BookQuery.books(rows: nil, tagOf: tagOf).isEmpty)
+        for rows in [store, nil] {
+            let stock = BookStock(rows: { rows }, tags: { { _ in "tag" } })
+            let found = try await BookStock.$own.withValue(stock) { try await BookQuery().entities(matching: "alpha") }
+            #expect(found.isEmpty)
+        }
     }
 
     @Test("a book without an owner is not offered")
@@ -191,6 +194,7 @@ struct ShortcutBooksTests {
         let held = show("k1", title: "Zeitfragen", episodes: [("rss:k1:a", "Eins", 1)])
         var doors = SiriDoors()
         doors.shows = { [held] }
+        doors.showsLoaded = {}
         await SiriDoors.$own.withValue(doors) {
             let work = await PodcastEpisodeQuery.offMain { shows in (shows.map(\.id), Thread.isMainThread) }
             #expect(work.0 == ["k1"], "the work got other shows than the ones on offer")
@@ -198,6 +202,47 @@ struct ShortcutBooksTests {
             let found = await PodcastEpisodeQuery.answer(for: .search("eins"), lastPlayedId: nil)
             #expect(found.map(\.itemId) == ["rss:k1:a"])
         }
+    }
+
+    /// A question of Siri can start the app, and the subscriptions are read
+    /// after the start.
+    @Test("every question for a show or an episode waits for the read of the subscriptions")
+    @available(iOS 27, *)
+    @MainActor
+    func theQuestionsWaitForTheShows() async throws {
+        let held = show("k1", title: "Zeitfragen", episodes: [("rss:k1:a", "Eins", 1)])
+        final class Stock { var read = false; var resumed: [String] = [] }
+        func asked(_ question: (Stock) async throws -> Void) async rethrows -> [String] {
+            let stock = Stock()
+            var doors = SiriDoors()
+            doors.shows = { stock.read ? [held] : [] }
+            doors.showsLoaded = { stock.read = true }
+            doors.heard = { _ in .unplayed }
+            doors.resume = { itemId, _ in stock.resumed.append(itemId) }
+            doors.say = { sentence, _ in stock.resumed.append(sentence) }
+            try await SiriDoors.$own.withValue(doors) { try await question(stock) }
+            return stock.resumed
+        }
+        _ = try await asked { _ in
+            let found = try await PodcastShowQuery().entities(for: ["k1"])
+            #expect(found.map(\.id) == ["k1"])
+        }
+        _ = try await asked { _ in
+            let found = try await PodcastShowQuery().entities(matching: "zeit")
+            #expect(found.map(\.id) == ["k1"])
+        }
+        _ = try await asked { _ in
+            let found = try await PodcastShowQuery().suggestedEntities()
+            #expect(found.map(\.id) == ["k1"])
+        }
+        _ = try await asked { _ in
+            let found = try await PodcastEpisodeQuery().entities(matching: "eins")
+            #expect(found.count == 1)
+        }
+        let played = try await asked { _ in
+            try await SiriPlay.run(.show("k1"), shuffled: false) { true }
+        }
+        #expect(played == ["rss:k1:a"], "Siri says of a followed show that it has nothing to play")
     }
 
     /// A field that says where it was read: its text goes into the print.
@@ -228,6 +273,7 @@ struct ShortcutBooksTests {
         let held = show("k1", title: "Morgenmagazin", episodes: [("rss:k1:a", "Morgenlage", 2), ("rss:k1:b", "Wetter", 1)])
         var doors = SiriDoors()
         doors.shows = { [held] }
+        doors.showsLoaded = {}
         doors.stations = { [RadioStation(id: "radio:rb:m", name: "Morgenradio", streamURL: "https://a.example/s"),
                             RadioStation(id: "radio:rb:n", name: "Nachtradio", streamURL: "https://b.example/s")] }
         doors.lists = { lists }
@@ -301,6 +347,17 @@ struct ShortcutBooksTests {
         #expect(AudioAsk.stations(for: .unnamed, in: [cafe, swr], lastPlayedId: "radio:manual:swr").map(\.id) == ["radio:manual:swr"])
         #expect(AudioAsk.stations(for: .unnamed, in: [cafe, swr], lastPlayedId: "rss:a:b").isEmpty, "an episode last is no station")
         #expect(AudioAsk.stations(for: .unanswered, in: [cafe, swr], lastPlayedId: nil).isEmpty)
+    }
+
+    @Test("Siri names a station as the app shows it, and finds it by that name and by the catalog's whole one")
+    @available(iOS 27, *)
+    func aStationCarriesItsShownName() {
+        let raw = RadioStation(id: "radio:rb:dlf", name: "Deutschlandfunk AAC 192k | DLF", streamURL: "https://a.example/s")
+        let shown = RadioStationEntity(raw).title
+        #expect(shown == "Deutschlandfunk")
+        for text in [shown, "dlf"] {
+            #expect(AudioAsk.stations(for: .search(text), in: [raw], lastPlayedId: nil).count == 1, "\(text) finds nothing")
+        }
     }
 
     /// Siri's ask finds a list by its name; nothing named continues a
@@ -460,6 +517,7 @@ struct ShortcutBooksTests {
                        heard: Set<String> = []) -> SiriDoors {
         var doors = SiriDoors()
         doors.shows = { shows }
+        doors.showsLoaded = {}
         if let lists { doors.lists = { lists } }
         doors.heard = { heard.contains($0.guid) ? .played : .unplayed }
         doors.resume = { itemId, front in

@@ -26,9 +26,8 @@ extension SourceFences {
         // spells its form; why there is one place, `what` and the comment
         // above an entry say.
         static let places: [Place] = [
-            // The search page counts the same columns for its own grid.
             Place(what: "the columns of a cover grid", forms: ["(minColumnWidth + gridSpacing)", "(Self.minColumnWidth + Self.gridSpacing)"],
-                  stock: ["BookGridComponents.swift": 1, "SearchScreen.swift": 1]),
+                  stock: ["BookGridComponents.swift": 1]),
             Place(what: "the cut of the suggestions", forms: ["prefix(suggestionLimit)", "prefix(BookQuery.suggestionLimit)"],
                   stock: ["AppShortcuts.swift": 1]),
             Place(what: "the way of a command to the front", forms: ["continueInForeground("], stock: ["WidgetShared.swift": 1]),

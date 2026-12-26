@@ -128,6 +128,9 @@ struct ContinueBySourceTests {
         let station = RadioStation(id: stationId, name: "Sender", streamURL: "https://stream.example/live")
         let live = try #require(ContinueRowsWriter.card(for: stationId, entry: nil, item: nil, station: station, serverProgress: nil))
         #expect(live.isLive && live.title == "Sender" && live.local == nil && live.server == nil)
+        let raw = RadioStation(id: stationId, name: "Deutschlandfunk AAC 192k | DLF", streamURL: "https://stream.example/live")
+        #expect(ContinueRowsWriter.card(for: stationId, entry: nil, item: nil, station: raw, serverProgress: nil)?.title
+                == "Deutschlandfunk", "the widget names a station otherwise than the app")
         let bookId = "li_card-\(UUID().uuidString)"
         let metadata = try JSONDecoder().decode(LibraryItemMetadata.self,
                                                 from: Data(#"{"title":"Buch","authorName":"Autorin"}"#.utf8))

@@ -288,7 +288,7 @@ struct MaerApp: App {
         Self.stopWidgetPlayback()
         // A source set up over plain public http before this build keeps
         // working: it has the consent, once, before the first client sends.
-        CleartextConsent.seedFromConfigured(KnownServers.configuredAddresses().map(\.url))
+        Self.seedCleartextConsents()
         // The first start of this build, before any feed is asked: a feed
         // login this device stored before it is the old form.
         CleartextConsent.noteBuildStart()
@@ -373,6 +373,14 @@ struct MaerApp: App {
                 }
         }
     }
+
+    /// The step of the update: the sources set up before it have the consent.
+    static func seedCleartextConsents() {
+        CleartextConsent.seedFromConfigured(KnownServers.configuredAddresses().map(\.url))
+    }
+
+    /// The addresses the step of the update counts as agreed.
+    static func addressesOfTheUpdate(configured: [String], server: KeychainRead, token: KeychainRead) -> [String]? { configured }
 
     /// The app's two ends (going to background, terminating), one door. The
     /// totals write at most every 30 s, and a swiped-away or system-killed

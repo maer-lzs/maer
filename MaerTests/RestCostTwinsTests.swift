@@ -83,20 +83,16 @@ struct RestCostTwinsTests {
 
     // MARK: 50: no repeat on a repeat
 
-    @Test("point 50: a 503 the door already asked three times is not asked again above it; a timeout neither")
+    @Test("point 50: the first load asks its source once; the door has already asked three times", .ownStores)
     func noRepeatOnARepeat() async {
-        var calls = 0
-        _ = try? await withRetry(attempts: 3, backoff: [0, 0]) { () async throws -> Int in
-            calls += 1
-            throw APIError.http(503, "")
+        let server = MockProvider()
+        server.failsFromPage = 0
+        let shelf = LibraryViewModel(provider: server, database: OwnDatabase.make())
+        await shelf.loadLibrary()
+        for question in ["libraries", "page 0 mock-lib"] {
+            let calls = server.asked.count { $0 == question }
+            #expect(calls == 1, "\(question) was asked \(calls) times above the door")
         }
-        #expect(calls == 1, "the 503 was asked again above the door: \(calls) times, the door three times each")
-        calls = 0
-        _ = try? await withRetry(attempts: 3, backoff: [0, 0]) { () async throws -> Int in
-            calls += 1
-            throw URLError(.timedOut)
-        }
-        #expect(calls == 1, "the timeout was asked again above the door: \(calls) times, the door already asked it three times")
     }
 
     // MARK: 51: a deliberate question is not automatic

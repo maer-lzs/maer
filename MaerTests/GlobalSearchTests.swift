@@ -181,19 +181,8 @@ struct SearchRankingTests {
         #expect(SearchScope.initial(for: .home) == .library)
     }
 
-    // The limit of a quick source is far away, the slow source ends only by
-    // its cancellation: no case hangs on the pace of the machine.
-    @Test("the search timeout returns the fast result and nil for the slow one", .timeLimit(.minutes(1)))
-    func timeout() async {
-        let fast = await withSearchTimeout(.seconds(60)) { 42 }
-        #expect(fast == 42)
-        let slow: Int? = await withSearchTimeout(.milliseconds(50)) {
-            try await Task.sleep(for: .seconds(3_600))
-            return 1
-        }
-        #expect(slow == nil)
-    }
-
+    // The limit of a quick source is far away, and a slow one ends only when
+    // it is cancelled or opened: no case hangs on the pace of the machine.
     private struct Refused: Error {}
 
     @Test("a source that throws says it failed, not that it ran out of time")
@@ -215,6 +204,87 @@ struct SearchRankingTests {
             return 1
         }
         if case .timedOut = outcome {} else { Issue.record("\(outcome)") }
+    }
+
+    /// A source that does not hear its cancellation: it ends when the test
+    /// opens it, so a race that waits for it ends too.
+    private actor DeafSource {
+        private var waiting: CheckedContinuation<Void, Never>?
+        private var isOpen = false
+
+        func hits() async -> Int {
+            if !isOpen { await withCheckedContinuation { waiting = $0 } }
+            return 1
+        }
+
+        func open() {
+            isOpen = true
+            waiting?.resume()
+            waiting = nil
+        }
+    }
+
+    @Test("a source that does not hear its cancellation holds the search no longer than its limit", .timeLimit(.minutes(1)))
+    func aDeafSourceHoldsNobody() async {
+        let source = DeafSource()
+        let race = Task<SearchOutcome<Int>, Never> {
+            await searchOutcome(within: .milliseconds(50)) { await source.hits() }
+        }
+        let answered = await TaskWait.ends(race, within: 10)
+        await source.open()
+        #expect(answered, "the search waits for the source past its limit")
+        let outcome = await race.value
+        if case .timedOut = outcome {} else { Issue.record("\(outcome)") }
+    }
+
+    @Test("a cancelled search ends without waiting for a source that does not hear it", .timeLimit(.minutes(1)))
+    func aCancelledSearchEnds() async {
+        let source = DeafSource()
+        let race = Task<SearchOutcome<Int>, Never> {
+            await searchOutcome(within: .seconds(3_600)) { await source.hits() }
+        }
+        race.cancel()
+        let ended = await TaskWait.ends(race, within: 10)
+        await source.open()
+        #expect(ended, "a cancelled search waits for its source")
+    }
+
+    private actor Heard {
+        private(set) var cancellation = false
+        func note() { cancellation = true }
+    }
+
+    @Test("past the limit the source is told to stop", .timeLimit(.minutes(1)))
+    func theLimitCancelsTheSource() async {
+        let heard = Heard()
+        let outcome: SearchOutcome<Int> = await searchOutcome(within: .milliseconds(50)) {
+            do {
+                try await Task.sleep(for: .seconds(3_600))
+            } catch {
+                await heard.note()
+                throw error
+            }
+            return 1
+        }
+        if case .timedOut = outcome {} else { Issue.record("\(outcome)") }
+        await eventually("the source hears that it is cancelled") { await heard.cancellation }
+    }
+}
+
+/// Which sources the search asks.
+@MainActor
+struct AskedSourcesTests {
+    @Test("the shows are searched while any source holds one, also with RSS off; another source while it is available", .ownStores)
+    func theShowsOfTheServerAreSearched() {
+        AppStorageKeys.set(false, for: AppStorageKeys.rssEnabled)
+        #expect(!RSSProvider.shared.isAvailable, "the precondition: RSS is off")
+        func asks(_ provider: any AudioProvider, holdsShows: Bool) -> Bool { GlobalSearchModel.asks(provider, holdsShows: { holdsShows }) }
+        #expect(asks(RSSProvider.shared, holdsShows: true), "the search leaves out the shows of Audiobookshelf")
+        #expect(!asks(RSSProvider.shared, holdsShows: false))
+        let other = MockProvider()
+        #expect(asks(other, holdsShows: false))
+        other.available = false
+        #expect(!asks(other, holdsShows: true), "a source that is off is asked")
     }
 }
 
@@ -339,6 +409,44 @@ struct GlobalSearchModelTests {
         failing.queryChanged(activeTab: .home)
         await waitUntil { failing.allSourcesFailed }
         #expect(failing.allSourcesFailed)
+    }
+
+    @Test("a search says which part failed, the own sources or the catalog", arguments: [
+        (own: false, catalog: false), (own: true, catalog: false),
+        (own: false, catalog: true), (own: true, catalog: true),
+    ])
+    func theFailedPartIsNamed(fails: (own: Bool, catalog: Bool)) async {
+        let model = GlobalSearchModel(
+            providers: { [MockProvider(results: [], fails: fails.own), MockProvider(results: [])] },
+            catalog: { _, _ in
+                if fails.catalog { throw NSError(domain: "mock", code: 2) }
+                return []
+            })
+        model.debounceOverride = .zero
+        model.query = "xx"
+        model.queryChanged(activeTab: .home)
+        await waitUntil { !model.isSearching }
+        #expect(model.ownFailed == fails.own, "an own source that failed reads as one without a hit")
+        #expect(model.catalogFailed == fails.catalog, "a failed catalog reads as an empty one")
+        #expect(!model.allSourcesFailed, "one own source answered")
+    }
+
+    @Test("what one search failed at does not stand over the next text, nor over an emptied field", arguments: ["yy", ""])
+    func aNewTextForgetsTheFailures(next: String) async {
+        let model = GlobalSearchModel(
+            providers: { [MockProvider(results: [], fails: true)] },
+            catalog: { _, _ in throw NSError(domain: "mock", code: 2) })
+        model.debounceOverride = .zero
+        model.query = "xx"
+        model.queryChanged(activeTab: .home)
+        await waitUntil { !model.isSearching }
+        #expect(model.ownFailed && model.catalogFailed, "the precondition: both parts failed")
+        model.debounceOverride = .seconds(3_600)
+        model.query = next
+        model.queryChanged(activeTab: .home)
+        #expect(!model.ownFailed && !model.catalogFailed)
+        model.query = ""
+        model.queryChanged(activeTab: .home)
     }
 }
 #endif

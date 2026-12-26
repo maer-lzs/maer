@@ -139,7 +139,7 @@ struct PodcastShowModeTests {
                                chaptersURL: nil)
             ])
         BrowsedEpisodes.shared.remember(show: show)
-        defer { BrowsedEpisodes.shared.forget(showId: show.id) }
+        defer { BrowsedEpisodes.shared.forget(feedURL: show.feedURL) }
 
         ListeningStore.store(heard,
                              entry: ProgressMark.entry(position: 1800, duration: 1800,

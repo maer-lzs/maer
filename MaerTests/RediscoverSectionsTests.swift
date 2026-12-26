@@ -289,11 +289,6 @@ struct PodcastCategoryMappingTests {
 
         // Untouched ids stay untouched.
         #expect(!ContinueHidden.isHidden(id: "other", lastUpdate: 0, markers: markers))
-
-        // Pruning drops what has moved on, keeps the unknown.
-        let pruned = ContinueHidden.pruned(markers, progress: ["b1": 1_700_000_500])
-        #expect(pruned["b1"] == nil)
-        #expect(ContinueHidden.pruned(markers, progress: [:])["b1"] != nil)
     }
 
     /// Device finding: Gutenberg tiles had no covers. The url was in

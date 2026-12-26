@@ -102,9 +102,6 @@ extension SourceFences {
 
         /// The buttons without a name of their own, per file.
         static let unnamed: [String: (count: Int, reason: String)] = [
-            "BookDetailScreen.swift": (5, "a gap of the app: check again, delete, pause and twice cancel of a download"),
-            "PodcastSourceView.swift": (1, "a gap of the app: clear the search"),
-            "PodcastShowView.swift": (1, "a gap of the app: download an episode"),
             "SideColumnParts.swift": (1, "named on the round around it"),
         ]
 

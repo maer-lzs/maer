@@ -758,6 +758,12 @@ final class LibraryViewModel: ObservableObject {
     var testBeforeCachedApply: (@MainActor () async -> Void)?
     #endif
 
+    #if DEBUG
+    /// Test seam: awaited by a write of the rows before it writes; a
+    /// witness holds the write there, or lets it fail.
+    var testBeforeRowsWrite: (@MainActor () async throws -> Void)?
+    #endif
+
     /// Cache-first (stale-while-revalidate): render the last persisted
     /// library state IMMEDIATELY at cold start, before any network round-trip;
     /// `loadLibrary` then replaces it silently. Deliberately the FULL cached
@@ -946,8 +952,14 @@ final class LibraryViewModel: ObservableObject {
     /// offer; the fast way over the stored library never did.
     private func finishLoad(full: Set<String>?, bookLibraries: Int?) {
         cleanUpPerBook(full: full, bookLibraries: bookLibraries)
-        if full != nil { fullListLoaded() }
+        guard full != nil else { return }
+        fullListLoaded()
+        searchAsk = Task {}
     }
+
+    /// The asking after the last list taken; readable so a witness waits for
+    /// it instead of a time.
+    private(set) var searchAsk: Task<Void, Never>?
 
     /// What follows a full list: the pass of the device's search. A witness
     /// stands in for it.
@@ -1906,6 +1918,9 @@ final class LibraryViewModel: ObservableObject {
             return (read.cache, read.skipped)
         }, take: { [weak self] in self?.cacheToWrite }, apply: { [weak self] cache, base, _ in
             guard let self, let rows = await self.openRows() else { return .skipped }
+            #if DEBUG
+            try await self.testBeforeRowsWrite?()
+            #endif
             let started = Date()
             // Against what landed; without a known base against nothing,
             // which upserts and removes nothing. The one store that does not

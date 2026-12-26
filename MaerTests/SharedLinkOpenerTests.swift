@@ -104,6 +104,26 @@ struct SharedLinkOpenerTests {
                 == .refused(reason: "trackUnknown"))
     }
 
+    @Test("a title of a switched off catalog is not asked for; one this device holds opens, and a switched on one is asked", arguments: [
+        ("lv:1234", ExternalSources.librivox), ("gut:1342", ExternalSources.gutenberg),
+        ("lva:release_x", ExternalSources.internetArchive), ("lva:release_x#2", ExternalSources.internetArchive),
+        ("jam:1848357", ExternalSources.jamendo), ("mso:42", ExternalSources.musopen),
+    ])
+    func aSwitchedOffCatalogIsNotAsked(itemId: String, source: ExternalSource) async {
+        var asked: [String] = []
+        func opens(held: Bool, allowed: Bool) async -> Bool {
+            await SharedLinkOpener.lookUpTitle(itemId, holds: { _ in held },
+                                               isAllowed: { $0.key == source.key ? allowed : !allowed },
+                                               ask: { asked.append($0); return true })
+        }
+        #expect(await opens(held: false, allowed: false) == false)
+        #expect(asked.isEmpty, "\(source.key) is switched off and was asked")
+        #expect(await opens(held: true, allowed: false), "a title held here opens no more")
+        #expect(asked.isEmpty)
+        #expect(await opens(held: false, allowed: true))
+        #expect(asked == [itemId])
+    }
+
     @Test("A music title opens its page by the catalog's rule, a song its release; a refusal opens none")
     func aMusicTrackOpensItsPage() {
         guard case .catalogAlbum(let jamendo) = SharedLinkOpener.target(of: .track(itemId: "jam:1848357")) else {

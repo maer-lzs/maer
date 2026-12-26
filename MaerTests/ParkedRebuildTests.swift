@@ -53,4 +53,41 @@ struct ParkedRebuildTests {
         #expect(model.entries.map(\.id).sorted() == ["new", "old"], "the listening event put the older list back")
     }
 }
+
+/// The lists a rebuild hands over were built for the sort and the filter at
+/// its start. One chosen while it ran gets its own lists.
+@MainActor
+@Suite(.ownStores)
+struct ChoiceDuringRebuildTests {
+    private func book(_ id: String, addedAt: Double) -> LibraryItem {
+        LibraryItem(id: id, media: LibraryItemMedia(
+            metadata: LibraryItemMetadata(title: id, authorName: nil, narratorName: nil, seriesName: nil,
+                                          genres: nil, publishedYear: nil, description: nil),
+            duration: 100, chapters: nil, tracks: nil), addedAt: addedAt)
+    }
+
+    @Test("a sort chosen while a rebuild runs orders the list after it", arguments: [true, false])
+    func theChosenSortHolds(whileItRuns: Bool) async {
+        let provider = MockProvider()
+        provider.items = [book("alpha", addedAt: 1), book("beta", addedAt: 2)]
+        let model = LibraryViewModel(provider: provider, database: OwnDatabase.make())
+        model.notesChoice = { _, _ in }
+        model.sortOption = .titel
+        await model.loadLibrary()
+        #expect(model.sortedFilteredEntries.map(\.id) == ["alpha", "beta"], "the precondition: by title")
+        if whileItRuns {
+            model._testDuringRebuild = { [weak model] in
+                model?._testDuringRebuild = nil
+                model?.sortOption = .zuletztHinzugefuegt
+            }
+        } else {
+            model.sortOption = .zuletztHinzugefuegt
+        }
+        let built = model.entriesStamp
+        await model.refreshContinueRows()
+        await eventually("the rebuild is taken over") { model.entriesStamp > built }
+        #expect(model.sortedFilteredEntries.map(\.id) == ["beta", "alpha"], "the list stands in the sort of before")
+        #expect(model.seriesGroupedEntries.count == 2)
+    }
+}
 #endif

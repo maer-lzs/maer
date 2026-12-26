@@ -135,6 +135,12 @@ struct SharedLinkOpener {
         }
     }
 
+    /// Whether a catalog title opens.
+    static func lookUpTitle(_ itemId: String, holds: (String) -> Bool, isAllowed: (ExternalSource) -> Bool,
+                            ask: (String) async -> Bool) async -> Bool {
+        await ask(itemId)
+    }
+
     /// What a link's read of a feed gave: a feed that means sign in says its
     /// sentence, unless this device follows the feed, whose show then opens
     /// as the person's own; every other answer opens the show.

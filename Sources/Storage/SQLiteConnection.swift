@@ -62,6 +62,9 @@ nonisolated enum SQLiteError: Error, Equatable {
 /// table family in `MaerDatabase` (`schemaVersion(of:)`), not in the file's
 /// one `user_version`.
 actor SQLiteConnection {
+    /// What tells this connection from another one.
+    nonisolated var number: Int { Int(bitPattern: ObjectIdentifier(self)) }
+
     // unsafe because the handle is touched outside the actor only in
     // `deinit`, when no other reference to the connection exists any more.
     nonisolated(unsafe) private var db: OpaquePointer?

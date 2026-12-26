@@ -46,8 +46,9 @@ nonisolated enum OutwardServerTag {
 
     /// The tag of each library id's owner under `salt`; nil for an id the
     /// register does not name.
-    static func tagOf(owners: ItemOwners, salt: Data) -> (String) -> String? {
-        { itemId in owners.owner(of: itemId).flatMap { tag(owner: $0, salt: salt) } }
+    static func tagOf(owners: ItemOwners, salt: Data,
+                      working: @escaping (_ owner: String, _ salt: Data) -> String? = { tag(owner: $0, salt: $1) }) -> (String) -> String? {
+        { itemId in owners.owner(of: itemId).flatMap { working($0, salt) } }
     }
 
     /// The salt as the keychain answers: the stored one, a new one when

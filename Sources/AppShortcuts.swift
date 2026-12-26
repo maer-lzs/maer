@@ -160,7 +160,7 @@ struct BookQuery: EntityStringQuery {
     /// takes longer to read than a query may take.
     private static let memo = Mutex<(key: LibraryRowStore.ReadKey, items: [LibraryItem])?>(nil)
     /// How often the rows of a connection were read from the disk.
-    private static let loads = Mutex<[ObjectIdentifier: Int]>([:])
+    private static let loads = Mutex<[Int: Int]>([:])
 
     /// Whether a kept reading still holds: the same connection, nothing
     /// written since. Pure.
@@ -666,6 +666,8 @@ struct SiriDoors: Sendable {
 
     /// The shows as the podcast surface holds them.
     var shows: @MainActor @Sendable () -> [PodcastShow] = { PodcastShowSources.active() }
+    /// The read of the subscriptions at the start.
+    var showsLoaded: @MainActor @Sendable () async -> Void = { await PodcastSubscriptions.shared.ensureLoaded() }
     /// The stations the person keeps.
     var stations: @MainActor @Sendable () -> [RadioStation] = { RadioStore.onHand() }
     /// The lists of this device.

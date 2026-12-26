@@ -346,5 +346,43 @@ import Foundation
         #expect(Set(shelf.entries.map(\.id).filter { $0.hasPrefix(prefix) }) == ["\(prefix)-a", "\(prefix)-late"])
     }
 
+    @Test("a source that becomes another library while it answers is asked again at the next announcement")
+    @MainActor
+    func aLibraryThatChangesMidAnswerIsAskedAgain() async {
+        let prefix = UUID().uuidString
+        let shelf = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
+        let books = BooksSource(books: ["\(prefix)-a"], serving: "A")
+        func shown() -> [String] { shelf.entries.map(\.id).filter { $0.hasPrefix(prefix) } }
+        books.whileAsked = { [weak books] in
+            books?.books = ["\(prefix)-b"]
+            books?.serving = "B"
+        }
+        await shelf.refreshSecondarySources(from: [books])
+        #expect(shown() == ["\(prefix)-a"], "the precondition: the answer of the first library stands")
+        await shelf.refreshSecondarySources(from: [books])
+        #expect(shown() == ["\(prefix)-b"], "the books of the former library stay on the shelf")
+        #expect(books.asked == 2)
+        await shelf.refreshSecondarySources(from: [books])
+        #expect(books.asked == 2, "the same announcement asked once more")
+    }
+
+    @Test("a round over the sources that a later one overtook lays nothing down")
+    @MainActor
+    func anOvertakenRoundLaysNothingDown() async {
+        let prefix = UUID().uuidString
+        let shelf = LibraryViewModel(provider: MockProvider(), database: OwnDatabase.make())
+        let books = BooksSource(books: ["\(prefix)-a"], serving: "A")
+        func shown() -> [String] { shelf.entries.map(\.id).filter { $0.hasPrefix(prefix) } }
+        // The load asks the app's own sources, which do not hold this one.
+        books.whileAsked = { [weak books] in
+            guard books?.asked == 1 else { return }
+            await shelf.loadLibrary()
+        }
+        await shelf.refreshSecondarySources(from: [books])
+        #expect(shown().isEmpty, "the older round went over the newer one")
+        await shelf.refreshSecondarySources(from: [books])
+        #expect(books.asked == 2, "the older round left its mark, so the source is not asked again")
+        #expect(shown() == ["\(prefix)-a"])
+    }
 }
 #endif

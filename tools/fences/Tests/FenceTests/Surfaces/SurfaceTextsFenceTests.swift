@@ -103,5 +103,18 @@ extension TextGate {
             // A character written by its number is that character in the catalog.
             #expect(missing(TreeFile(path: "", text: #"Text("\u{2018}No\u{2019} such")"#)) == ["\u{2018}No\u{2019} such"])
         }
+
+        /// A `Label` shows a `String` as it stands, so a source named in
+        /// words has to look its name up; a product keeps its own.
+        static let products: Set<String> = ["Audiobookshelf", "Subsonic", "Jellyfin", "gpodder", "Pinchflat", "Radio Browser"]
+
+        @Test("a source on a media type's page is named in the person's language unless it is a product")
+        func theSourcesAreNamedInThePersonsLanguage() throws {
+            let file = try Tree.shared.file("Sources/Models/MediaTypeSources.swift")
+            Fence.eachFile([file], offenders: [file.replacing("String(localized: \"Local Files\")", with: "\"Local Files\"")]) { file in
+                file.code.matches(of: /title:\s*"([^"]*)"/).map { String($0.1) }
+                    .filter { !Self.products.contains($0) }.map { "\($0) is shown untranslated" }
+            }
+        }
     }
 }

@@ -36,6 +36,10 @@ final class GlobalSearchModel: ObservableObject {
     @Published private(set) var isSearching = false
     /// Every source failed or timed out. The UI shows a visible error state.
     @Published private(set) var allSourcesFailed = false
+    /// At least one of the person's own sources failed or timed out.
+    @Published private(set) var ownFailed = false
+    /// The catalog failed or timed out.
+    @Published private(set) var catalogFailed = false
 
     static let debounce: Duration = .milliseconds(300)
     static let providerTimeout: Duration = .seconds(5)
@@ -61,15 +65,18 @@ final class GlobalSearchModel: ObservableObject {
         self.catalog = catalog
     }
 
+    /// Whether the search asks a source. Radio answers with saved and own
+    /// stations also while its catalog is off (`RadioSearchRule`).
+    static func asks(_ provider: any AudioProvider, holdsShows: @MainActor () -> Bool = { PodcastShowSources.hasAny() }) -> Bool {
+        provider is RadioProvider ? RadioProvider.searchScope != .off : provider.isAvailable
+    }
+
     /// The app-wide instance: all active providers + the podcast catalog.
     static func production() -> GlobalSearchModel {
         GlobalSearchModel(
             providers: {
                 AppSession.shared.allProviders.compactMap { provider in
-                    // Radio answers with saved and own stations also while
-                    // its catalog is off (`RadioSearchRule`).
-                    let asked = provider is RadioProvider ? RadioProvider.searchScope != .off : provider.isAvailable
-                    guard asked else { return nil }
+                    guard asks(provider) else { return nil }
                     return provider as? any SearchableProvider
                 }
             },

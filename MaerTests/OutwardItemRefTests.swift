@@ -39,6 +39,23 @@ struct OutwardItemRefTests {
         #expect(OutwardItemRef.ref(itemId: "", serverTag: tagOf("a")) == nil)
     }
 
+    /// The label is a keyed hash of one name, and a list asks it per book.
+    @Test("the label is worked out once per server, however many books ask")
+    func theTagIsWorkedOutOncePerOwner() throws {
+        var worked: [String] = []
+        let books = Dictionary(uniqueKeysWithValues: (0..<40).map { ("book-\($0)", $0.isMultiple(of: 2) ? Self.serverA : Self.serverB) })
+        let owners = Self.owners(books)
+        let tagOf = OutwardServerTag.tagOf(owners: owners, salt: Self.saltA) { owner, salt in
+            worked.append(owner)
+            return OutwardServerTag.tag(owner: owner, salt: salt)
+        }
+        for (id, server) in books {
+            #expect(tagOf(id) == OutwardServerTag.tag(owner: server, salt: Self.saltA), "\(id) carries the label of another server")
+        }
+        #expect(tagOf("unowned") == nil)
+        #expect(worked.count == 2, "forty books of two servers worked out \(worked.count) labels")
+    }
+
     @Test("two servers and two salts give two labels")
     func twoServersTwoSalts() throws {
         let tagA = try #require(OutwardServerTag.tag(owner: Self.serverA, salt: Self.saltA))

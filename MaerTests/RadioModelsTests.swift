@@ -876,7 +876,7 @@ struct RadioStateQueryTests {
                                     countryCode: "DE")]
         let regional = [RadioStation(id: "radio:rb:r1", name: "Antenne", streamURL: "https://s/2",
                                      countryCode: "DE")]
-        RadioStore.saveDiscovery(popular: popular, regional: regional,
+        RadioStore.saveDiscovery(popular: popular, regional: regional, asked: RadioDiscoveryAsk(country: "DE"),
                                  day: 20_260_803, defaults: defaults)
         let cached = RadioStore.cachedDiscovery(defaults: defaults)
         #expect(cached?.popular.map(\.id) == ["radio:rb:p1"])
@@ -886,7 +886,7 @@ struct RadioStateQueryTests {
         #expect(cached?.day == 20_260_803)
 
         // A later composition overwrites in place (no growth, no merge).
-        RadioStore.saveDiscovery(popular: [], regional: regional,
+        RadioStore.saveDiscovery(popular: [], regional: regional, asked: RadioDiscoveryAsk(country: "DE"),
                                  day: 20_260_804, defaults: defaults)
         #expect(RadioStore.cachedDiscovery(defaults: defaults)?.popular.isEmpty == true)
         defaults.removePersistentDomain(forName: "discovery-cache-test")
@@ -902,7 +902,7 @@ struct RadioStateQueryTests {
             faviconURL: "https://mangoradio.de/favicon-192.webp",
             homepage: "https://mangoradio.de",
             countryCode: "DE", tags: ["pop"], bitrate: 128, codec: "MP3", votes: 500)
-        RadioStore.saveDiscovery(popular: [station], regional: [], day: 20_260_804,
+        RadioStore.saveDiscovery(popular: [station], regional: [], asked: RadioDiscoveryAsk(country: "DE"), day: 20_260_804,
                                  defaults: defaults)
         let restored = RadioStore.cachedDiscovery(defaults: defaults)?.popular.first
         // Without these two the logo chain has NO first stage. The second

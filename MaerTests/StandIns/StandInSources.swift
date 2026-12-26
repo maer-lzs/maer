@@ -56,6 +56,8 @@ final class MockProvider: AudioProvider {
     var failWrites = false
     /// Library ids whose item fetch fails (simulates a vanished library).
     var failForLibraryIds: Set<String> = []
+    /// Every list of a library fails with this.
+    var listFailure: (any Error)?
     /// Pages from this number on fail (a connection lost while loading on).
     var failsFromPage = Int.max
     /// The detail fetch fails as if the device were offline, not with a 404.
@@ -67,6 +69,9 @@ final class MockProvider: AudioProvider {
     var unknownAccess = false
     var accessUnknown: Bool { unknownAccess }
     var refusesWithoutAccess = false
+    /// Runs once while the answer of the whole list travels, which holds
+    /// what the server had when it was asked.
+    var whileItemsTravel: (@MainActor () async -> Void)?
 
     // MARK: What it was asked
 
@@ -82,6 +87,7 @@ final class MockProvider: AudioProvider {
     }
 
     private func list(_ libraryId: String) throws -> [LibraryItem] {
+        if let listFailure { throw listFailure }
         if failForLibraryIds.contains(libraryId) { throw NSError(domain: "mock", code: 404) }
         if itemsByLibrary.isEmpty { return items }
         guard let own = itemsByLibrary[libraryId] else { throw APIError.http(404, "") }
@@ -96,7 +102,11 @@ final class MockProvider: AudioProvider {
     }
     func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] {
         try answer("items", libraryId)
-        return try list(libraryId)
+        let listed = try list(libraryId)
+        let meanwhile = whileItemsTravel
+        whileItemsTravel = nil
+        await meanwhile?()
+        return listed
     }
     func fetchLibraryItemsPage(libraryId: String, limit: Int, page: Int) async throws
         -> (items: [LibraryItem], total: Int) {

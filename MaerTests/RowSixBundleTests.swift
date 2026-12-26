@@ -19,7 +19,7 @@ struct RowSixBundleTests {
     func theDiscoveryRowsAreKept() {
         let own = OwnDefaults()
         defer { own.remove() }
-        RadioStore.saveDiscovery(popular: [Self.station], regional: [], day: 7, defaults: own.defaults)
+        RadioStore.saveDiscovery(popular: [Self.station], regional: [], asked: RadioDiscoveryAsk(country: "DE"), day: 7, defaults: own.defaults)
         let kept = RadioStore.cachedDiscovery(defaults: own.reopened)
         #expect(kept?.popular.map(\.id) == ["radio:rb:witness"] && kept?.day == 7)
     }

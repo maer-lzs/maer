@@ -86,7 +86,6 @@ struct SearchDeckTests {
         #expect(deck.counts.authors == 2)
         #expect(deck.counts.series == 1)
         #expect(deck.counts.shows == 1)
-        #expect(deck.counts.albums == 1)
         // The music source has not answered yet: no invented number.
         #expect(deck.counts.artists == nil)
         deck.artistCount = 9

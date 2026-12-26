@@ -47,12 +47,12 @@ actor LibraryRowStore {
     /// The connection under the rows and its change count: a reading of
     /// the rows holds while the key stays the same.
     nonisolated struct ReadKey: Equatable, Sendable {
-        let connection: ObjectIdentifier
+        let connection: Int
         let changes: Int64
     }
 
     func readKey() async -> ReadKey {
-        ReadKey(connection: ObjectIdentifier(connection), changes: await connection.totalChanges())
+        ReadKey(connection: connection.number, changes: await connection.totalChanges())
     }
 
     struct Counts: Equatable, Sendable {

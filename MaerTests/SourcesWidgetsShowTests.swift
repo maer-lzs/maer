@@ -105,17 +105,15 @@ struct SourcesWidgetsShowTests {
     // MARK: The rows a query of Siri or the search reads
 
     @Test("a kept reading holds while nothing was written on its connection")
-    func aKeptReadingHolds() {
-        // Both objects live to the end, so their identities differ.
-        let first = NSObject()
-        let second = NSObject()
-        let connection = ObjectIdentifier(first)
+    func aKeptReadingHolds() throws {
+        // The first is closed before the second opens, which may then lie at its address.
+        let connection = try SQLiteConnection(path: ":memory:").number
+        let second = try SQLiteConnection(path: ":memory:").number
         let key = LibraryRowStore.ReadKey(connection: connection, changes: 7)
         #expect(BookQuery.memoHolds(cached: key, now: key), "every query reads the whole library from the disk")
         #expect(!BookQuery.memoHolds(cached: key, now: LibraryRowStore.ReadKey(connection: connection, changes: 8)))
-        #expect(!BookQuery.memoHolds(cached: key, now: LibraryRowStore.ReadKey(connection: ObjectIdentifier(second), changes: 7)))
+        #expect(!BookQuery.memoHolds(cached: key, now: LibraryRowStore.ReadKey(connection: second, changes: 7)))
         #expect(!BookQuery.memoHolds(cached: nil, now: key))
-        withExtendedLifetime((first, second)) {}
     }
 
     @Test("two queries read the rows once, a write reads them again")

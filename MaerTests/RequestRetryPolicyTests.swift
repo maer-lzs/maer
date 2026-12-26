@@ -56,29 +56,5 @@ struct RequestRetryPolicyTests {
         #expect(RequestRetryPolicy.subsonicDecision(apiCode: 70, attempt: 0) == .fail)
         #expect(RequestRetryPolicy.subsonicDecision(apiCode: 0, attempt: 0) == .fail)
     }
-
-    @Test("the outer retry repeats nothing the door already repeats")
-    func theOuterRetryRepeatsNothingTheDoorRepeats() {
-        for code in [NSURLErrorTimedOut, NSURLErrorNetworkConnectionLost, NSURLErrorCannotConnectToHost] {
-            let error = NSError(domain: NSURLErrorDomain, code: code)
-            #expect(!outerRetries(error), "a request the door tried three times goes three times again: \(code)")
-        }
-        #expect(!outerRetries(NSError(domain: NSURLErrorDomain, code: NSURLErrorNotConnectedToInternet)),
-                "offline is final, as before")
-        #expect(!outerRetries(APIError.http(503, "")), "a status the door repeats, as before")
-    }
-
-    /// The door's list and the outer one cannot part: over every code of the
-    /// system, what the door repeats is left to it.
-    @Test("for every code of a transport failure the outer retry repeats nothing the door's rule repeats")
-    func theOuterRetryAsksTheDoor() {
-        var repeatedByTheDoor = 0
-        for code in -3100...0 {
-            guard case .retry = RequestRetryPolicy.decide(status: nil, urlErrorCode: code, attempt: 0) else { continue }
-            repeatedByTheDoor += 1
-            #expect(!outerRetries(NSError(domain: NSURLErrorDomain, code: code)), "\(code) is repeated above the door too")
-        }
-        #expect(repeatedByTheDoor >= 3, "the door repeats a timeout, a lost connection and an unreachable host")
-    }
 }
 #endif

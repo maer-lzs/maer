@@ -14,7 +14,7 @@ import Foundation
 /// switching the scope, would only have shown at the finger.
 struct SearchDeckTilesTests {
     private let counts = SearchDeckCounts(authors: 7, series: 3, genres: 5,
-                                          shows: 11, albums: 42, artists: 9)
+                                          shows: 11, artists: 9)
 
     @Test("The books scope offers authors, series and genres with their stock")
     func audiobooksOfferTheThreeGroups() {
@@ -37,7 +37,7 @@ struct SearchDeckTilesTests {
                                     "music-playlists", "music-genres", "music-downloaded"])
         #expect(tiles.map(\.destination) == [.artists, .albums, .songs, .playlists, .genres, .downloaded])
         // The stock renders where the deck holds it; the pages load fresh.
-        #expect(tiles.map(\.count) == [9, 42, nil, nil, nil, 0])
+        #expect(tiles.map(\.count) == [9, nil, nil, nil, nil, 0])
     }
 
     @Test("Downloaded is the sixth tile and carries the number from the count")
@@ -58,6 +58,7 @@ struct SearchDeckTilesTests {
     func theLibraryScopeSwitchesInsteadOfNavigating() {
         let tiles = SearchDeckTiles.tiles(scope: .library, counts: counts)
         #expect(tiles.map(\.id) == ["authors", "series", "genres", "shows", "artists", "albums"])
+        #expect(tiles.map(\.count) == [7, 3, 5, 11, 9, nil], "the albums this run loaded stand as the stock")
         // This is the difference that would break silently: on the library
         // scope shows and albums lead to their scope, not to a music page.
         #expect(tiles.first { $0.id == "shows" }?.destination == .scope(.podcasts))

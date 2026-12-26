@@ -69,6 +69,37 @@ struct CleartextConsentTests {
                 "a source set up after the update got the consent without the question")
     }
 
+    @Test("the step of the update counts the server an older build signed in to, and waits while the keychain does not answer")
+    @MainActor
+    func theUpdateKnowsTheServerOfTheKeychain() {
+        let music = "http://music.example.com", books = "http://books.example.com"
+        func counted(_ server: KeychainRead, _ token: KeychainRead) -> [String]? {
+            MaerApp.addressesOfTheUpdate(configured: [music], server: server, token: token)
+        }
+        let address = KeychainRead.value(Secret(books)), token = KeychainRead.value(Secret("t"))
+        #expect(counted(address, token) == [music, books], "the signed in server breaks off after the update")
+        #expect(counted(address, .missing) == [music], "a server signed out of has the consent without the question")
+        #expect(counted(.missing, .missing) == [music])
+        #expect(counted(.unreadable, .unreadable) == nil, "the step ran without knowing the server")
+        #expect(counted(address, .unreadable) == nil)
+    }
+
+    @Test("the step of the update leaves no mark while the keychain is locked, and gives the signed in server its consent once it opens")
+    @MainActor
+    func theStepWaitsForTheKeychain() throws {
+        let own = try #require(OwnStores.current)
+        let books = "http://books.example.com"
+        KeychainStore.save(books, forKey: KeychainKey.serverURL)
+        KeychainStore.save("t", forKey: KeychainKey.apiToken)
+        own.keychain.lock()
+        MaerApp.seedCleartextConsents()
+        #expect(!own.defaults.bool(forKey: AppStorageKeys.cleartextConsentsSeeded), "the step ran without knowing the server")
+        own.keychain.lock(false)
+        MaerApp.seedCleartextConsents()
+        #expect(CleartextConsent.isGiven(books), "the signed in server breaks off after the update")
+        #expect(own.defaults.bool(forKey: AppStorageKeys.cleartextConsentsSeeded))
+    }
+
     @Test("without consent the Pinchflat door sends nothing and says why")
     func aDoorRefusesWithoutConsent() async throws {
         let base = try #require(URL(string: "http://pinchflat-\(UUID().uuidString.prefix(8).lowercased()).example.com"))

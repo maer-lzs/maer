@@ -11,14 +11,9 @@ import Testing
 /// Before the library has a stock, the rows say nothing; Spotlight must
 /// not read that as an empty library and empty its index.
 struct SpotlightUnreadTests {
-    @Test("no stock yet is no reading; an empty stock is an empty library")
-    func noStockIsNoReading() {
-        #expect(BookQuery.readItems(nil) == nil, "no stock read as an empty library")
-        #expect(BookQuery.readItems([])?.isEmpty == true, "an empty stock is no empty library")
-    }
-
-    @Test("rows without a stock give no reading, rows with a stock give theirs")
+    @Test("no rows and rows without a stock give no reading, rows with an empty stock an empty library")
     func theRowsWithoutAStockGiveNoReading() async throws {
+        #expect(await BookQuery.read(rows: nil) == nil, "no rows are read as an empty library")
         let rows = try await LibraryRowStore(connection: try SQLiteConnection(path: ":memory:"))
         #expect(await BookQuery.read(rows: rows) == nil, "the rows' reading makes an empty library of no stock")
         _ = try await rows.replaceAll(LibraryDiskCache(items: [SourcesWidgetsShowTests.item("a")], progress: [:]))
