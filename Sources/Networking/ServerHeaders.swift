@@ -376,6 +376,7 @@ nonisolated enum ServerHeaders {
             bare.timeoutInterval = request.timeoutInterval
             // A download for Wi-Fi only stays one at the other host.
             bare.allowsCellularAccess = request.allowsCellularAccess
+            bare.allowsExpensiveNetworkAccess = request.allowsExpensiveNetworkAccess
             return bare
         }
         var kept = request
