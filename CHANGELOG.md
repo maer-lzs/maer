@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## v3.11.7 (Build 79)
 
 **Podcasts from Audiobookshelf no longer end the app.** With the podcasts of
 your Audiobookshelf server switched on, the app could close by itself right
