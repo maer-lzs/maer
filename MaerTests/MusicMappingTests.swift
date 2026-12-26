@@ -57,6 +57,14 @@ struct ArtistPortraitLookupTests {
         #expect(!ArtistPortraitLookup.chainAllowed(musicBrainzOn: false, wikimediaOn: true))
     }
 
+    @Test("only a JSON object counts as an answer: the page of a hotel's network says nothing about an artist")
+    func aForeignPageIsNoAnswer() {
+        #expect(ArtistPortraitLookup.isAnswer(Data(#"{"artists": []}"#.utf8)))
+        for body in ["<html><body>Wi-Fi sign-in</body></html>", "", "[]", #"{"artists": ["#] {
+            #expect(!ArtistPortraitLookup.isAnswer(Data(body.utf8)), "\(body) was remembered as: no portrait")
+        }
+    }
+
     /// A picture the service already keeps is the witness, so nothing is
     /// asked: with either switch off it neither shows nor loads it, the
     /// server's own image passes always.

@@ -8,7 +8,7 @@ import Testing
 import Foundation
 @testable import Maer
 
-/// Etappe 2: the pure wire→domain mapping at the Jellyfin boundary.
+/// The pure wire→domain mapping at the Jellyfin boundary.
 struct JellyfinMappingTests {
     private func jfItem(id: String = "i1", name: String? = "Name", type: String? = nil,
                         ticks: Double? = nil, year: Int? = nil, albumArtist: String? = nil,
@@ -87,15 +87,16 @@ struct JellyfinMappingTests {
     }
 
     @Test("Authorization header: handshake carries no token, authorized calls carry it as Token")
-    func authorizationHeaderCarriesTheToken() {
+    func authorizationHeaderCarriesTheToken() throws {
+        let version = try #require(Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String)
         let handshake = JellyfinClient.authorizationHeader(deviceId: "dev1")
-        #expect(handshake == "MediaBrowser Client=\"Maer\", Device=\"iPhone\", DeviceId=\"dev1\", Version=\"2.6\"")
+        #expect(handshake == "MediaBrowser Client=\"Maer\", Device=\"iPhone\", DeviceId=\"dev1\", Version=\"\(version)\"")
         #expect(!handshake.contains("Token="))
         // Jellyfin 12 turned off the legacy X-Emby-Token header; the token now
         // travels inside the Authorization header as Token="…", a form older
         // servers accept too.
         let authorized = JellyfinClient.authorizationHeader(deviceId: "dev1", token: "abc123")
-        #expect(authorized == "MediaBrowser Client=\"Maer\", Device=\"iPhone\", DeviceId=\"dev1\", Version=\"2.6\", Token=\"abc123\"")
+        #expect(authorized == "MediaBrowser Client=\"Maer\", Device=\"iPhone\", DeviceId=\"dev1\", Version=\"\(version)\", Token=\"abc123\"")
     }
 
     @Test("Media URL auth: the token rides as the ApiKey query item, not the legacy api_key")

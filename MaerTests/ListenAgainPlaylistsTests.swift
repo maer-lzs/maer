@@ -78,7 +78,7 @@ struct ListenAgainPlaylistsTests {
         #expect(moments["l59"] == 100 && moments.count == PlaylistPlays.keep)
     }
 
-    @Test("a stored form this build does not know, or a broken one, reads as none and touches no list; the next moment is written")
+    @Test("a stored form this build does not know, or a broken one, reads as none and touches no list; the next moment goes over the broken one, not over the other form")
     func anUnknownStoredFormReadsAsNone() throws {
         let suite = "playlist-plays-\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suite))
@@ -88,6 +88,11 @@ struct ListenAgainPlaylistsTests {
             #expect(PlaylistPlaysStore.moments(defaults: defaults).isEmpty, "\(raw) was read as moments")
         }
         #expect(PlaylistPlays.decoded(["a": 1_000.0, "b": "x"]) == ["a": 1_000], "a valid entry beside a broken one is lost")
+        PlaylistPlaysStore.note("a", atMs: 2_000, defaults: defaults)
+        let kept = defaults.dictionary(forKey: AppStorageKeys.playlistPlays)
+        #expect(kept?["v"] as? Int == 2 && kept?["moments"] as? [String: Int] == ["a": 1],
+                "the moments of a later build are gone")
+        defaults.set("kaputt", forKey: AppStorageKeys.playlistPlays)
         PlaylistPlaysStore.note("a", atMs: 2_000, defaults: defaults)
         #expect(PlaylistPlaysStore.moments(defaults: defaults) == ["a": 2_000])
     }

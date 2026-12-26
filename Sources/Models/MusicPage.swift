@@ -46,6 +46,8 @@ nonisolated struct PagedList<Item: Identifiable> {
     private(set) var items: [Item] = []
     private(set) var received = 0
     private(set) var ended = false
+    /// Why the last page asked for did not come, as its sentence; nil when it did.
+    var failure: String?
 
     mutating func take(_ page: MusicPage<Item>, asked size: Int) {
         var held = Set(items.map(\.id))

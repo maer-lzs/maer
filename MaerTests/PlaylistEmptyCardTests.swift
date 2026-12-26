@@ -25,7 +25,7 @@ struct PlaylistEmptyCardTests {
     private func card(songCount: Int) throws -> ViewPicture {
         let source = PlaylistCardSource(
             id: "l-empty", title: "Test", changedAtMs: nil, songCount: songCount, durationSeconds: nil,
-            detailRoute: .maerPlaylist("l-empty"), open: { _ in }, shufflePool: { [] }, shuffleDraw: { .empty },
+            detailRoute: .maerPlaylist("l-empty"), open: { _ in }, shufflePool: { .empty }, shuffleDraw: { .empty },
             mosaic: { ([], []) }, rename: nil, delete: nil)
         return try ViewPicture(PlaylistCard(source: source, playerCoordinator: CoordinatorRig.make(provider: MockProvider())))
     }

@@ -85,6 +85,25 @@ struct RoutineCarryTests {
         }
     }
 
+    /// A list without a clock is one this build does not read.
+    @Test("a list this build does not read stays in the key-value store when another is written, until it is deleted")
+    func anUnreadListStaysInTheStore() {
+        let store = InMemoryCloudStore()
+        let key = KeyValuePlaylistCarrier.listsKey
+        store.set(["later": ["name": "Later", "form": 9]], forKey: key)
+        let carrier = KeyValuePlaylistCarrier(store: store)
+        var snapshot = carrier.held()
+        #expect(snapshot.lists.isEmpty, "the precondition: the list does not read")
+        snapshot.lists["own"] = MaerPlaylistMerge.Entry(name: "Own", updatedAt: 1_700_000_000, itemIds: ["jam:1"], titles: [:])
+        carrier.store(snapshot)
+        let after = store.dictionary(forKey: key)
+        #expect(Set(after?.keys.map { $0 } ?? []) == ["later", "own"], "the list of a later build is gone on every device")
+        #expect((after?["later"] as? [String: Any])?["form"] as? Int == 9)
+        snapshot.tombstones["later"] = 1_700_000_100
+        carrier.store(snapshot)
+        #expect(store.dictionary(forKey: key)?.keys.contains("later") == false, "a deleted list came back")
+    }
+
     @Test("a state without routines on the same carrier: the rules travel along, settled over five rounds no write on the carrier and none in a store")
     func aBuildWithoutRoutinesCarriesThemQuietly() throws {
         let directory = try scratchDirectory()

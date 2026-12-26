@@ -1250,7 +1250,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
 
     /// OpenSubsonic lyrics for a stored song id, through the door like
     /// every stored id. Best variant as `SongLyrics`.
-    func lyrics(songId: String) async -> SongLyrics? {
+    func lyrics(songId: String) async throws -> SongLyrics? {
         guard let client else { return nil }
         return Self.songLyrics(fromStructured: (try? await client.lyrics(songId: Self.serverId(songId))) ?? [])
     }

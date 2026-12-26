@@ -32,20 +32,29 @@ struct PodcastFolderTests {
         #expect(PlaylistHome.of(itemIds: ["show:a", "show:b"], isRoutine: false, markedForm: { _ in nil }) == .podcasts)
     }
 
-    @Test("a list of episodes becomes the folder of their shows: first appearance, no show twice, a show of another folder stays there; the unheard go to Up Next")
+    @Test("a list of episodes becomes the folder of their shows: first appearance, no show twice; the unheard go to Up Next")
     func migration() {
         let ids = ["rss:a:1", "rss:b:1", "rss:a:2", "rss:c:1", "rss:d:1"]
         let migrated = PodcastFolder.migrated(ids,
                                               feedKeyOf: { $0.split(separator: ":")[1].description },
                                               isHeard: { $0 == "rss:a:1" || $0 == "rss:c:1" },
-                                              inOtherFolders: ["d"])
-        #expect(migrated.entries == ["show:a", "show:b", "show:c"])
+                                              inOtherFolders: ["x"])
+        #expect(migrated.entries == ["show:a", "show:b", "show:c", "show:d"])
         #expect(migrated.toUpNext == ["rss:b:1", "rss:a:2", "rss:d:1"])
         let again = PodcastFolder.migrated(migrated.entries, feedKeyOf: { _ in nil }, isHeard: { _ in false }, inOtherFolders: [])
         #expect(again.entries == migrated.entries && again.toUpNext.isEmpty, "a second run changes nothing")
         #expect(!PodcastFolder.needsMigration(["show:a"]))
         #expect(PodcastFolder.needsMigration(["rss:a:1"]))
         #expect(!PodcastFolder.needsMigration(["rss:a:1", "sub:song:1"]), "a mixed list is no podcast list")
+    }
+
+    @Test("a list with a show that stands in another folder stays a list: no folder, nothing to Up Next", arguments: [["a"], ["b"], ["a", "b"]])
+    func aShowOfAnotherFolderKeepsTheList(others: Set<String>) {
+        let ids = ["rss:a:1", "rss:b:1", "rss:a:2"]
+        let migrated = PodcastFolder.migrated(ids, feedKeyOf: { $0.split(separator: ":")[1].description },
+                                              isHeard: { _ in false }, inOtherFolders: others)
+        #expect(migrated.entries == ids)
+        #expect(migrated.toUpNext.isEmpty)
     }
 
     @Test("a list with an episode whose show is not known stays a list: no folder, nothing to Up Next")
@@ -190,6 +199,37 @@ struct PodcastFolderSyncTests {
             c.fold()
             #expect(c.store.playlist(id: list.id)?.itemIds == folder)
             #expect(c.upNext.isEmpty, "a device that never held the list fills its Up Next")
+        }
+    }
+
+    /// Beside them a list without such a show, which becomes a folder.
+    @Test("a list with one show in another folder, or with all of them, stays a list on both devices, at every start: no removal mark, nothing in Up Next")
+    func aListWithAShowOfAnotherFolderStays() throws {
+        try withDevices(["Geraet-A", "Geraet-B"]) { carrier, devices in
+            let a = devices[0], b = devices[1]
+            let folder = a.store.create(name: "Ordner", itemIds: ["show:f", "show:g"])
+            let episodes = ["rss:f:e1", "rss:g:e2", "rss:f:e3:heard"]
+            let list = a.store.create(name: "Morgens", itemIds: episodes)
+            let mixedEpisodes = ["rss:f:e4", "rss:h:e5", "rss:h:e6:heard"]
+            let partly = a.store.create(name: "Abends", itemIds: mixedEpisodes)
+            let free = a.store.create(name: "Nachts", itemIds: ["rss:k:e7:heard"])
+            a.runner.reconcile()
+            for _ in 0..<3 {
+                a.fold()
+                a.runner.reconcile()
+                b.runner.reconcile()
+            }
+            for store in [a.store, b.store] {
+                #expect(store.playlist(id: list.id)?.itemIds == episodes, "the list became an empty folder")
+                #expect(store.playlist(id: list.id)?.removed.isEmpty == true, "a removal mark for an episode that lands in no folder")
+                #expect(store.playlist(id: folder.id)?.itemIds == ["show:f", "show:g"])
+                #expect(store.playlist(id: partly.id)?.itemIds == mixedEpisodes, "episodes of a show in another folder left the list")
+                #expect(store.playlist(id: partly.id)?.removed.isEmpty == true)
+                #expect(store.playlist(id: free.id)?.itemIds == ["show:k"], "a list with no such show no longer becomes a folder")
+            }
+            #expect(carrier.snapshot.lists[list.id]?.itemIds == episodes)
+            #expect(carrier.snapshot.lists[partly.id]?.itemIds == mixedEpisodes)
+            #expect(a.upNext.isEmpty && b.upNext.isEmpty, "a list that stays sends nothing to Up Next")
         }
     }
 

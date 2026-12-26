@@ -92,13 +92,13 @@ final class LyricsService: ObservableObject {
     static let shared = LyricsService()
 
     /// Asks the song's own server, by the item id and the server's song id.
-    private let askServer: @MainActor (_ itemId: String, _ songId: String) async -> SongLyrics?
+    private let askServer: @MainActor (_ itemId: String, _ songId: String) async throws -> SongLyrics?
     private let isConnected: @MainActor () -> Bool
     /// The folder of the kept answers; nil is the app's.
     private let folder: URL?
 
-    init(askServer: @escaping @MainActor (_ itemId: String, _ songId: String) async -> SongLyrics? = { itemId, songId in
-             await AppSession.shared.musicProvider(for: itemId).lyrics(songId: songId)
+    init(askServer: @escaping @MainActor (_ itemId: String, _ songId: String) async throws -> SongLyrics? = { itemId, songId in
+             try await AppSession.shared.musicProvider(for: itemId).lyrics(songId: songId)
          },
          isConnected: @escaping @MainActor () -> Bool = { NetworkMonitor.shared.isConnected },
          folder: URL? = nil) {
@@ -165,7 +165,12 @@ final class LyricsService: ObservableObject {
 
         // 1. The song's own server. Already mapped to SongLyrics at the
         // provider boundary (stage 1½).
-        var result = await askServer(itemId, songId)
+        var result: SongLyrics?
+        do {
+            result = try await askServer(itemId, songId)
+        } catch {
+            Logger.music.notice("LYRICS server did not answer: \(FailureReason.of(error), privacy: .public)")
+        }
         // The provider swallows its own failure (`try?` at the boundary),
         // so this side cannot yet tell "the server says none" from "the
         // server did not answer". Named as the remaining half, not

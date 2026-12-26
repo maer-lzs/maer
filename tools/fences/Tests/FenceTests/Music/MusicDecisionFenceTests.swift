@@ -172,6 +172,13 @@ extension SourceFences {
             Passage(#"LoadFailedView.saysNextPage(failed: loadFailed, showsNothing: rows.values.allSatisfy(\.isEmpty)) { LoadFailedView(form: .line, sentence: "Could not load more.")"#, [archive: 1]),
             Passage("let missing = Self.missing(in: rows)", [archive: 1]),
             Passage(#"if MusicPageLoad.superseded("jamendo shelf", runs.isCurrent(run)) { return }"#, [pages: 1]),
+            // Each list of a genre carries the failure of its own next page.
+            Passage("albumList.failure ?? songList.failure", [pages: 1]),
+            Passage("albumList = Self.landed(outcome, on: held)", [pages: 1]),
+            Passage("songList = Self.landed(outcome, on: held)", [pages: 1]),
+            // A row of an album or playlist takes its song from the detail
+            // when the server does not name it, and says when neither does.
+            Passage("await trackEntry(index)", [album: 3]),
             // The album page: the stored detail, the page offline, a refusal, the bars.
             Passage("let stored = albumDownloads.loadCachedDetail(forItemId: item.id)", [album: 1]),
             Passage("case .offlineMissing: loadFailure = .offline", [album: 1]),
@@ -184,20 +191,17 @@ extension SourceFences {
             // The one menu of a collection: who draws it, and each entry.
             Passage("CollectionMenuItems(", [card: 1, ownList: 1, tab: 2]),
             Passage(".musicItemMenu(item: item, playerCoordinator: playerCoordinator, isAlbum: true)", [tab: 1]),
-            Passage("if isAlbum { CollectionMenuItems( playerCoordinator: playerCoordinator, itemId: item.id, isPlayable: isPlayable, play: { await playerCoordinator.open(item: item) }, queueIds: { [item.id] }, songs: { await CollectionSongs.serverPool(item.id) }, knownTitles: [item.id: item.title], details: { pushRoute(.album(item)) })", [tab: 1]),
-            // As it stands, not as it should be: for a server playlist
-            // `shufflePool` hides a failure, so Play Next, Play Last and Add to
-            // Playlist then do nothing and say nothing, and the card offers
-            // them offline too. A known fault; the row changes with its repair.
-            Passage(#".contextMenu { CollectionMenuItems( playerCoordinator: playerCoordinator, itemId: source.id, isPlayable: offersShuffle, play: { await source.open(playerCoordinator) }, queueIds: { await source.shufflePool().map(\.id) }, songs: source.shuffleDraw,"#, [card: 1]),
-            Passage(#".contextMenu { CollectionMenuItems( playerCoordinator: playerCoordinator, itemId: source.id, isPlayable: PlaylistPresentation.offersShuffle(trackCount: source.songCount), play: { await source.open(playerCoordinator) }, queueIds: { await source.shufflePool().map(\.id) }, songs: source.shuffleDraw,"#, [ownList: 1]),
+            Passage("if isAlbum { CollectionMenuItems( playerCoordinator: playerCoordinator, itemId: item.id, isPlayable: isPlayable, play: { await playerCoordinator.open(item: item) }, queuePool: { .of([item]) }, songs: { await CollectionSongs.serverPool(item.id) }, knownTitles: [item.id: item.title], details: { pushRoute(.album(item)) })", [tab: 1]),
+            // The card of a server playlist offers to play what its cover does not dim.
+            Passage("MediaAvailabilityScope(itemId: source.id, anyOf: source.downloadIds) { unavailable, _ in CollectionMenuItems( playerCoordinator: playerCoordinator, itemId: source.id, isPlayable: offersShuffle && (source.isDeviceList || !unavailable), play: { await source.open(playerCoordinator) }, queuePool: source.shufflePool, songs: source.shuffleDraw, addPool: source.shufflePool,", [card: 1]),
+            Passage(#".contextMenu { CollectionMenuItems( playerCoordinator: playerCoordinator, itemId: source.id, isPlayable: PlaylistPresentation.offersShuffle(trackCount: source.songCount), play: { await source.open(playerCoordinator) }, queuePool: source.shufflePool, songs: source.shuffleDraw, addPool: source.shufflePool,"#, [ownList: 1]),
             Passage(".contextMenu { CollectionMenuItems.catalog(item, playerCoordinator: playerCoordinator)", [tab: 1, "Sources/Views/BrowseRow.swift": 1]),
             Passage(#"ForEach(entries, id: \.self) { button(for: $0) }"#, [tab: 1]),
             Passage(#"case .play: Button { Task { await play() } } label: { Label("Play", "#, [tab: 1]),
-            Passage(#"case .playNext: Button { Task { for id in await queueIds().reversed() { queue.playNext(id) } } } label: { Label("Play Next", "#, [tab: 1]),
-            Passage(#"case .playLast: Button { Task { for id in await queueIds() { queue.playLast(id) } } } label: { Label("Play Last", "#, [tab: 1]),
+            Passage(#"case .playNext: Button { Task { await Self.queueUp(queuePool, next: true, in: queue, isOnline: isOnline, coordinator: playerCoordinator) } } label: { Label("Play Next", "#, [tab: 1]),
+            Passage(#"case .playLast: Button { Task { await Self.queueUp(queuePool, next: false, in: queue, isOnline: isOnline, coordinator: playerCoordinator) } } label: { Label("Play Last", "#, [tab: 1]),
             Passage("case .shuffle: ShufflePlayButton(playerCoordinator: playerCoordinator, style: .menuItem, pool: songs)", [tab: 1]),
-            Passage("case .addToPlaylist: AddToPlaylistButton(itemId: itemId, knownTitles: knownTitles, resolve: addEntries)", [tab: 1]),
+            Passage("case .addToPlaylist: AddToPlaylistButton(itemId: itemId, knownTitles: knownTitles, resolve: resolveEntries)", [tab: 1]),
             Passage("case .catalogDetails: if let catalogDetails { CatalogDetailsButton(itemId: catalogDetails) }", [tab: 1]),
             Passage(#"case .details: if let details { Button { details() } label: { Label("Details", "#, [tab: 1]),
             Passage("case .download: downloadEntry", [tab: 1]),

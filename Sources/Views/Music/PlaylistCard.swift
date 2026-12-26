@@ -33,9 +33,10 @@ struct PlaylistCardSource: Identifiable {
     /// the card was handed instead of reaching for a global one: the card is
     /// injected, and a factory must not quietly widen that.
     let open: (PlayerCoordinator) async -> Void
-    /// The songs, for the shared shuffle path.
-    let shufflePool: () async -> [LibraryItem]
-    /// The same songs as a shuffle's pool, with why it is empty when it is.
+    /// The songs, for the queue and for another playlist, with why there
+    /// are none when there are none.
+    let shufflePool: () async -> ShufflePool
+    /// The same songs as a shuffle's draw, which counts as heard.
     let shuffleDraw: () async -> ShufflePool
     /// Mosaic covers and the most frequent artists, fetched together because
     /// they come from the same source.
@@ -215,12 +216,9 @@ struct PlaylistCard: View {
                 playerCoordinator: playerCoordinator, itemId: source.id,
                 isPlayable: offersShuffle,
                 play: { await source.open(playerCoordinator) },
-                queueIds: { await source.shufflePool().map(\.id) },
+                queuePool: source.shufflePool,
                 songs: source.shuffleDraw,
-                addEntries: {
-                    let songs = await source.shufflePool()
-                    return (songs.map(\.id), Dictionary(songs.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first }))
-                },
+                addPool: source.shufflePool,
                 details: { pushMusicRoute(source.detailRoute) })
             // A server playlist downloads as one, like an album.
             // A Mär list holds single songs and has no download of its own.
@@ -309,7 +307,7 @@ extension PlaylistCardSource {
             durationSeconds: PlaylistPresentation.knownSeconds(playlist.duration),
             detailRoute: .album(playlistLibraryItem(playlist)),
             open: { coordinator in await coordinator.open(item: playlistLibraryItem(playlist)) },
-            shufflePool: { await music.songItems(forItemId: itemId) },
+            shufflePool: { await serverPool(itemId) },
             // A drawn shuffle is the playlist heard: its moment for "Listen
             // Again" (an opened playlist has its stand).
             shuffleDraw: {
@@ -361,7 +359,7 @@ extension PlaylistCardSource {
             durationSeconds: nil,
             detailRoute: .maerPlaylist(list.id),
             open: { coordinator in await RoutinePlayback.start(list, in: store, on: coordinator) },
-            shufflePool: { items(of: list, in: store) },
+            shufflePool: { .of(items(of: list, in: store)) },
             shuffleDraw: {
                 let start = RoutinePlayback.held(list, in: store).start
                 let pool = ShufflePool.of(start.items, resuming: start.fromRule)

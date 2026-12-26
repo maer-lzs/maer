@@ -493,6 +493,14 @@ struct MusicGenreDetailPage: View {
         return list
     }
 
+    /// A list after its next page: what came, or the list held with the
+    /// sentence of a page that did not.
+    static func landed<Item: Identifiable>(_ outcome: MusicPageLoad.Outcome<PagedList<Item>>, on held: PagedList<Item>) -> PagedList<Item> {
+        var list = outcome.value ?? held
+        if let sentence = outcome.failure { list.failure = sentence }
+        return list
+    }
+
     private func loadMoreAlbums() async {
         guard !albumList.ended, let run = albumRuns.begin() else { return }
         defer { albumRuns.end(run) }

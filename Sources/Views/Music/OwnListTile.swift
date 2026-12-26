@@ -47,12 +47,9 @@ struct OwnListTile: View {
                 playerCoordinator: playerCoordinator, itemId: source.id,
                 isPlayable: PlaylistPresentation.offersShuffle(trackCount: source.songCount),
                 play: { await source.open(playerCoordinator) },
-                queueIds: { await source.shufflePool().map(\.id) },
+                queuePool: source.shufflePool,
                 songs: source.shuffleDraw,
-                addEntries: {
-                    let songs = await source.shufflePool()
-                    return (songs.map(\.id), Dictionary(songs.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first }))
-                },
+                addPool: source.shufflePool,
                 details: { pushMusicRoute(source.detailRoute) })
         }
     }

@@ -89,7 +89,7 @@ struct NavidromeDoorTests {
         #expect(stand.asked("getSong").map { $0.query("id") } == [Self.new])
         _ = await stand.provider.songItems(forItemId: "sub:playlist:\(Self.old)")
         #expect(stand.asked("getPlaylist").map { $0.query("id") } == [Self.new])
-        _ = await stand.provider.lyrics(songId: Self.old)
+        _ = try await stand.provider.lyrics(songId: Self.old)
         #expect(stand.asked("getLyricsBySongId").map { $0.query("id") } == [Self.new])
         let stream = try #require(stand.provider.streamURL(forContentPath: Self.old))
         #expect(URLComponents(url: stream, resolvingAgainstBaseURL: false)?.queryItems?.first { $0.name == "id" }?.value == Self.new)

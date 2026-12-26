@@ -388,7 +388,7 @@ final class MusicUnion: MusicProvider {
         await raw("topSongs").topSongs(artistId: artistId, count: count)
     }
     func coverURL(coverArtId: String, size: Int) -> URL? { sources[0].coverURL(coverArtId: coverArtId, size: size) }
-    func lyrics(songId: String) async -> SongLyrics? { await source(for: songId).lyrics(songId: songId) }
+    func lyrics(songId: String) async throws -> SongLyrics? { try await source(for: songId).lyrics(songId: songId) }
     /// A new server playlist needs ONE server, and the union is two: the
     /// create dialog asks "Where?" and creates on that server's provider.
     /// Asked here anyway, it creates nowhere instead of guessing.

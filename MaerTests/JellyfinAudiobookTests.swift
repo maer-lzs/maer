@@ -59,11 +59,19 @@ import Foundation
         #expect(item.media?.chapters == nil)
     }
 
+    /// The position of one book on the wire, through the rule the shelf and
+    /// the detail read by.
+    private func position(_ book: JFItem) -> Double? {
+        let total = JellyfinProvider.seconds(fromTicks: book.runTimeTicks) ?? 0
+        let track = ABSAudioTrack(index: 0, startOffset: 0, duration: total, contentUrl: book.id, metadata: nil)
+        return JellyfinBookFold.position(elements: [book], tracks: [track], total: total)?.currentTime
+    }
+
     /// The road that carries. 900 000 000 ticks = 90 s. Exactly the value
     /// written and read back on the measured instance.
     @Test func theListeningPositionComesBackFromUserData() throws {
         let book = try JSONDecoder().decode(JFItem.self, from: Data(bookWire.utf8))
-        #expect(JellyfinProvider.position(fromUserData: book.userData) == 90)
+        #expect(position(book) == 90)
     }
 
     /// No position is NOT position zero. A book at 0 would jump to the start.
@@ -73,8 +81,9 @@ import Foundation
          "UserData":{"PlaybackPositionTicks":0,"PlayCount":0}}
         """
         let book = try JSONDecoder().decode(JFItem.self, from: Data(wire.utf8))
-        #expect(JellyfinProvider.position(fromUserData: book.userData) == nil)
-        #expect(JellyfinProvider.position(fromUserData: nil) == nil)
+        #expect(position(book) == nil)
+        let bare = try JSONDecoder().decode(JFItem.self, from: Data(#"{"Id":"b2","Type":"AudioBook"}"#.utf8))
+        #expect(position(bare) == nil)
     }
 
     /// An older server answers no UserData fields at all. The wire type must
@@ -103,7 +112,7 @@ import Foundation
         let afterReset = untouched   // byte-identical — that IS the finding
         for wire in [untouched, afterReset] {
             let book = try JSONDecoder().decode(JFItem.self, from: Data(wire.utf8))
-            #expect(JellyfinProvider.position(fromUserData: book.userData) == nil)
+            #expect(position(book) == nil)
         }
     }
 
@@ -142,6 +151,14 @@ import Foundation
                 "the older backup of this device wins over the server's newer position")
     }
 
+    /// The walk over pages that lost no item.
+    private static func allPages(limit: Int, page: (Int, Int) async throws -> (items: [JFItem], total: Int?)) async throws -> [JFItem] {
+        try await JellyfinClient.allPagesCounted(limit: limit) { start, limit in
+            let answer = try await page(start, limit)
+            return (answer.items, answer.total, 0)
+        }.items
+    }
+
     /// The audiobooks of a library come page by page until the listing
     /// ends: 1200 files of three books in pages of 500 fold into three
     /// books, and a page that fails in the middle leaves no listing that
@@ -154,7 +171,7 @@ import Foundation
             return try JSONDecoder().decode(JFItem.self, from: Data(wire.utf8))
         }
         var asked: [Int] = []
-        let all = try await JellyfinClient.allPages(limit: 500) { start, limit in
+        let all = try await Self.allPages(limit: 500) { start, limit in
             asked.append(start)
             return (Array(files[min(start, files.count)..<min(start + limit, files.count)]), files.count)
         }
@@ -162,13 +179,13 @@ import Foundation
         #expect(all.count == 1200, "a page was lost: \(all.count)")
         #expect(JellyfinBookFold.fold(all).count == 3, "the fold did not find the three books")
         // Without a total the listing ends at the short page.
-        let untold = try await JellyfinClient.allPages(limit: 500) { start, limit in
+        let untold = try await Self.allPages(limit: 500) { start, limit in
             (Array(files[min(start, files.count)..<min(start + limit, files.count)]), nil)
         }
         #expect(untold.count == 1200)
         struct Cut: Error {}
         await #expect(throws: Cut.self, "a listing cut in the middle stood as the whole stock") {
-            _ = try await JellyfinClient.allPages(limit: 500) { start, limit in
+            _ = try await Self.allPages(limit: 500) { start, limit in
                 if start >= 500 { throw Cut() }
                 return (Array(files[start..<start + limit]), files.count)
             }
@@ -177,7 +194,7 @@ import Foundation
         // first page again: the second ask ends the listing, not the 1000th.
         var pages = 0
         await #expect(throws: URLError.self, "a server that ignores StartIndex was asked on") {
-            _ = try await JellyfinClient.allPages(limit: 500) { _, limit in
+            _ = try await Self.allPages(limit: 500) { _, limit in
                 pages += 1
                 return (Array(files[0..<limit]), nil)
             }
@@ -187,7 +204,7 @@ import Foundation
         // total and comes back once, and the next page starts where the
         // server's last one ended.
         var starts: [Int] = []
-        let twice = try await JellyfinClient.allPages(limit: 500) { start, limit in
+        let twice = try await Self.allPages(limit: 500) { start, limit in
             starts.append(start)
             if start == 0 { return (Array(files[0..<500]), 1001) }
             return (Array(files[499..<min(1000, files.count)]) + [files[1000]], 1001)

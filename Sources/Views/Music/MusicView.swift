@@ -620,13 +620,13 @@ struct CollectionMenuItems: View {
     var isPlayable = true
     let play: () async -> Void
     /// What the queue takes: an album as its one entry, a playlist as its
-    /// songs.
-    let queueIds: () async -> [String]
+    /// songs, with why there are none when there are none.
+    let queuePool: () async -> ShufflePool
     /// The songs Shuffle draws from.
     let songs: () async -> ShufflePool
-    /// The entries Add to Playlist adds; nil adds the collection itself
+    /// The songs Add to Playlist adds; nil adds the collection itself
     /// under `knownTitles`.
-    var addEntries: (() async -> (ids: [String], titles: [String: String]))? = nil
+    var addPool: (() async -> ShufflePool)? = nil
     var knownTitles: [String: String] = [:]
     /// A single song has nothing to shuffle.
     var offersShuffle = true
@@ -640,6 +640,7 @@ struct CollectionMenuItems: View {
     var musicDownload: String? = nil
     /// The global Up-Next queue both queue entries write to.
     private let queue = PlayQueue.shared
+    @Environment(\.isOnline) private var isOnline
 
     nonisolated enum Entry: Hashable {
         case play, playNext, playLast, shuffle, addToPlaylist, catalogDetails, details, download, removeFromListenAgain
@@ -679,16 +680,16 @@ struct CollectionMenuItems: View {
             } label: { Label("Play", systemImage: "play.fill") }
         case .playNext:
             Button {
-                Task { for id in await queueIds().reversed() { queue.playNext(id) } }
+                Task { await Self.queueUp(queuePool, next: true, in: queue, isOnline: isOnline, coordinator: playerCoordinator) }
             } label: { Label("Play Next", systemImage: "text.insert") }
         case .playLast:
             Button {
-                Task { for id in await queueIds() { queue.playLast(id) } }
+                Task { await Self.queueUp(queuePool, next: false, in: queue, isOnline: isOnline, coordinator: playerCoordinator) }
             } label: { Label("Play Last", systemImage: "text.append") }
         case .shuffle:
             ShufflePlayButton(playerCoordinator: playerCoordinator, style: .menuItem, pool: songs)
         case .addToPlaylist:
-            AddToPlaylistButton(itemId: itemId, knownTitles: knownTitles, resolve: addEntries)
+            AddToPlaylistButton(itemId: itemId, knownTitles: knownTitles, resolve: resolveEntries)
         case .catalogDetails:
             if let catalogDetails { CatalogDetailsButton(itemId: catalogDetails) }
         case .details:
@@ -702,6 +703,35 @@ struct CollectionMenuItems: View {
         case .removeFromListenAgain:
             ListenAgainRemoveButton()
         }
+    }
+
+    private var resolveEntries: (() async -> (ids: [String], titles: [String: String]))? {
+        guard let addPool else { return nil }
+        return { await Self.playlistEntries(addPool, isOnline: isOnline, coordinator: playerCoordinator) }
+    }
+
+    /// The songs of a pool.
+    static func drawn(from pool: () async -> ShufflePool, isOnline: Bool, coordinator: PlayerCoordinator) async -> [LibraryItem] {
+        await pool().items
+    }
+
+    /// Puts a pool into the queue in its order, behind what plays now or at
+    /// the end.
+    static func queueUp(_ pool: () async -> ShufflePool, next: Bool, in queue: PlayQueue,
+                        isOnline: Bool, coordinator: PlayerCoordinator) async {
+        let ids = await drawn(from: pool, isOnline: isOnline, coordinator: coordinator).map(\.id)
+        if next {
+            for id in ids.reversed() { queue.playNext(id) }
+        } else {
+            for id in ids { queue.playLast(id) }
+        }
+    }
+
+    /// The entries a playlist takes from a pool, with their titles.
+    static func playlistEntries(_ pool: () async -> ShufflePool, isOnline: Bool,
+                                coordinator: PlayerCoordinator) async -> (ids: [String], titles: [String: String]) {
+        let songs = await drawn(from: pool, isOnline: isOnline, coordinator: coordinator)
+        return (songs.map(\.id), Dictionary(songs.map { ($0.id, $0.title) }, uniquingKeysWith: { first, _ in first }))
     }
 
     @ViewBuilder
@@ -727,7 +757,7 @@ extension CollectionMenuItems {
         CollectionMenuItems(
             playerCoordinator: playerCoordinator, itemId: item.id,
             play: { await playerCoordinator.open(item: item) },
-            queueIds: { [item.id] },
+            queuePool: { .of([item]) },
             songs: { .fetched(await CatalogShuffleSongs.songs(of: item, albumSongs: albumSongs)) },
             knownTitles: [item.id: item.title],
             offersShuffle: shuffles(catalog: item.id),
@@ -770,7 +800,7 @@ private struct MusicItemMenu: ViewModifier {
                         playerCoordinator: playerCoordinator, itemId: item.id,
                         isPlayable: isPlayable,
                         play: { await playerCoordinator.open(item: item) },
-                        queueIds: { [item.id] },
+                        queuePool: { .of([item]) },
                         songs: { await CollectionSongs.serverPool(item.id) },
                         knownTitles: [item.id: item.title],
                         details: { pushRoute(.album(item)) })

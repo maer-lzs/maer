@@ -31,8 +31,6 @@ extension SourceFences {
             // Every way to start a Mär playlist, a folder's among them.
             OneDecision("RoutinePlayback.start(", in: "Sources/Providers/RoutinePlayback.swift",
                         askedIn: [
-                            "Sources/Views/Music/PlaylistCard.swift": ["RoutinePlayback.start(list, in: store, on: coordinator)"],
-                            "Sources/Views/Music/MusicLibraryPages.swift": ["RoutinePlayback.start(playlist, in: store, on: playerCoordinator)"],
                             "Sources/Views/LibraryView.swift": ["RoutinePlayback.start(list, in: lists, on: playerCoordinator)"],
                             "Sources/AppShortcuts.swift": ["RoutinePlayback.start(list, in: PlaylistQuery.lists(), on: SiriDoors.coordinator, shuffled: shuffled)"],
                         ]),
@@ -49,6 +47,8 @@ extension SourceFences {
                                 "RoutinePlayback.startOrSay(folder, in: store, on: playerCoordinator)",
                                 "RoutinePlayback.startOrSay(folder, in: store, on: playerCoordinator, shuffled: true)",
                             ],
+                            "Sources/Views/Music/PlaylistCard.swift": ["RoutinePlayback.startOrSay(list, in: store, on: $0)"],
+                            "Sources/Views/Music/MusicLibraryPages.swift": ["RoutinePlayback.startOrSay(playlist, in: store, on: playerCoordinator)"],
                         ]),
             // Once per pass of the page, and for the card's shuffle and cover.
             OneDecision("RoutinePlayback.held(", in: "Sources/Providers/RoutinePlayback.swift",

@@ -155,7 +155,7 @@ protocol MusicProvider: AudioProvider {
     // MARK: Lyrics
     /// The best lyrics variant for a song (synced preferred), already in the
     /// app's `SongLyrics` shape; nil when the provider/server has none.
-    func lyrics(songId: String) async -> SongLyrics?
+    func lyrics(songId: String) async throws -> SongLyrics?
 
     // MARK: Favorites
     func isStarred(itemId: String) async -> Bool

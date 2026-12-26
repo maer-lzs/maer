@@ -255,6 +255,31 @@ struct MusicUnionTests {
 
     // MARK: A failing source
 
+    @Test("a page both sources fail throws their own error, and the next ask goes on where the list stood")
+    func aPageBothSourcesFailIsAskedAgain() async throws {
+        let reference = try await Self.fromTheFront(size: 3)
+        let (union, sub, jf) = Self.pair()
+        _ = try await union.albumPage(sort: .nameAZ, offset: 0, size: 3)
+        sub.fails = true
+        jf.fails = true
+        await #expect(throws: Stand.Down.self, "a list that broke off stands as whole") {
+            _ = try await union.albumPage(sort: .nameAZ, offset: 3, size: 4)
+        }
+        sub.fails = false
+        jf.fails = false
+        let again = try await union.albumPage(sort: .nameAZ, offset: 3, size: 4)
+        #expect(Self.titles(again) == Array(reference[3..<7]))
+        #expect(union.failedSources.isEmpty)
+    }
+
+    @Test("a first page both sources fail says why, not that no server was found")
+    func aFirstPageBothFailSaysWhy() async {
+        let (union, sub, jf) = Self.pair()
+        sub.fails = true
+        jf.fails = true
+        await #expect(throws: Stand.Down.self) { _ = try await union.albumPage(sort: .nameAZ, offset: 0, size: 3) }
+    }
+
     @Test("if one source fails, the list of the other stays, and the failure is named")
     func aFailingSourceIsNamed() async throws {
         let (union, _, jf) = Self.pair()

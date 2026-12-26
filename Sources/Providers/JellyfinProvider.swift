@@ -1114,7 +1114,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
 
     // MARK: - Lyrics
 
-    func lyrics(songId: String) async -> SongLyrics? {
+    func lyrics(songId: String) async throws -> SongLyrics? {
         guard let client, let response = try? await client.lyrics(songId: songId) else { return nil }
         return Self.songLyrics(from: response)
     }

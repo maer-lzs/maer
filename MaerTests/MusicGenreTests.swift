@@ -47,6 +47,14 @@ struct MusicGenreTests {
         #expect(MusicGenreGlyphs.symbol(for: "Klassik") == "pianokeys")
     }
 
+    @Test("Glyphs: R&B is one word with its own symbol, and a pair joined by & still counts by its parts")
+    func glyphOfRhythmAndBlues() {
+        for name in ["R&B", "Contemporary R&B", "RnB"] {
+            #expect(MusicGenreGlyphs.symbol(for: name) == "sparkles", "\(name)")
+        }
+        #expect(MusicGenreGlyphs.symbol(for: "Obscuro&Rock") == "guitars")
+    }
+
     @Test("Glyphs: whole-word match for compounds; unknown → deterministic music.note")
     func glyphFallback() {
         #expect(MusicGenreGlyphs.symbol(for: "Progressive Rock") == "guitars")

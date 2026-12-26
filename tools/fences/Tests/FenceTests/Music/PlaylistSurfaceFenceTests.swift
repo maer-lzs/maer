@@ -18,12 +18,15 @@ extension SourceFences {
                             // The button is closed by the same answer that names the list.
                             "Sources/Views/Music/PlaylistCard.swift": ["PlaylistNaming.name(typed: renameText)", "PlaylistNaming.name(typed: renameText)"],
                             "Sources/Views/Music/MusicAlbumView.swift": ["PlaylistNaming.name(typed: renameText)", "PlaylistNaming.name(typed: renameText)"],
+                            "Sources/Views/Music/MusicLibraryPages.swift": ["PlaylistNaming.name(typed: newName)"],
                             "Sources/Providers/MaerPlaylists.swift": ["PlaylistNaming.name(typed: name)"],
                         ],
                         beside: [(#"renameText\.(?:isEmpty|trimming)"#, ".disabled(renameText.isEmpty)")]),
             OneDecision("PlaylistNaming.shown(", in: "Sources/Models/PlaylistNaming.swift",
-                        askedIn: ["Sources/Views/Music/MusicAlbumView.swift": ["PlaylistNaming.shown(renamed: renamedTitle, opened: item.title)"]],
-                        beside: [(#"renamedTitle \?\?"#, "DetailHeader(title: renamedTitle ?? item.title)")]),
+                        askedIn: ["Sources/Views/Music/MusicAlbumView.swift": ["PlaylistNaming.shown(renamed: renamedTitle, opened: item.title)",
+                                                                              "PlaylistNaming.shown(renamed: renamedTitle, opened: item.title)"]],
+                        beside: [(#"renamedTitle \?\?"#, "DetailHeader(title: renamedTitle ?? item.title)"),
+                                 (#"renameText = item\.title"#, "renameText = item.title")]),
             OneDecision("PlaylistPresentation.offersShuffle(", in: "Sources/Models/PlaylistPresentation.swift",
                         askedIn: ["Sources/Views/Music/PlaylistCard.swift": ["PlaylistPresentation.offersShuffle(trackCount: source.songCount)"],
                                   "Sources/Views/Music/OwnListTile.swift": ["PlaylistPresentation.offersShuffle(trackCount: source.songCount)"]],
@@ -114,6 +117,8 @@ extension SourceFences {
             "RecentShowInfo.loose(": ["Sources/Views/PodcastsView.swift": 2],
             // Covers a source learned draw the page of a list again.
             "router.learnCovers(ids) { coverRound += 1 }": ["Sources/Views/Music/MusicLibraryPages.swift": 1],
+            // The button that renames a list on its page is closed without a name.
+            "store.rename(playlistId: playlistId, to: newName) } .disabled(PlaylistNaming.name(typed: newName) == nil)": ["Sources/Views/Music/MusicLibraryPages.swift": 1],
             "let round = coverRound": ["Sources/Views/Music/MusicLibraryPages.swift": 1],
             // The music page and the section observe the lists; Start does not.
             "@ObservedObject private var maerPlaylists = MaerPlaylists.shared": ["Sources/Views/Music/MusicView.swift": 1, "Sources/Views/Music/PlaylistNameList.swift": 1],
