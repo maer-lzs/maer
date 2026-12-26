@@ -302,9 +302,9 @@ struct BrowsePage: View {
             return { await recommendations.refreshIfNeeded() }
         case .oldRecords:
             return {
-                guard let titles = await ShellacSection.rowTitles().value else { return }
-                oldRecords = titles
-                note(.oldRecords, failed: titles.isEmpty)
+                let answer = await ShellacSection.rowTitles()
+                if let titles = answer.value { oldRecords = titles }
+                note(.oldRecords, failed: answer.failed)
             }
         case .charts:
             return {

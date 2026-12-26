@@ -6,32 +6,73 @@
 import SwiftUI
 import OSLog
 
-/// Artists, variant B+C: an ENRICHED LIST. Every
-/// row carries a round thumbnail (server image, else the deterministic color
-/// circle with the initial), name and album count. Topped by the C row: a
-/// horizontal portrait strip of ONLY artists with a real image (no color
+/// The artists as a list. Every row carries a round thumbnail (server image,
+/// else the deterministic color circle with the initial), name and album
+/// count. Topped by the portrait row: a horizontal strip of ONLY artists with a real image (no color
 /// circles there; it appears from ~4 images up and degrades silently).
 /// Missing images resolve through the no-key chain in ArtistPortraitService
 /// (server → MusicBrainz → Wikidata → Commons), lazily per visible row.
 struct MusicArtistsView: View {
     @Environment(\.itemRouter) private var router
+    /// The artists the page was opened with; none also when they did not
+    /// come, and then the page asks for them itself.
     let artists: [MusicArtist]
     @ObservedObject var playerCoordinator: PlayerCoordinator
     /// Who answers for the lists; a witness hands in its own.
     var source: MusicSource = .live
+    /// The artists the page asked for itself; nil until an answer came.
+    @State private var asked: [MusicArtist]?
+    /// The switch of the music account the artists belong to.
+    @State private var loadedUnder: Int?
+    @State private var isLoading = false
+    @State private var runs = PageRuns()
+    @State private var failure: String?
+    @State private var serverMissing = false
     @State private var query = ""
-    /// C row content: artists with a RESOLVED real image (filled lazily as
-    /// rows resolve; the row appears once ≥4 exist).
+    /// Portrait row content: artists with a RESOLVED real image (filled lazily
+    /// as rows resolve; the row appears once ≥4 exist).
     @State private var portraitRow: [MusicArtist] = []
+    /// The width of a name under its portrait, growing with the text.
+    @ScaledMetric(relativeTo: .caption2) private var portraitNameWidth: CGFloat = 76
+
+    /// The artists on the page: the page's own answer over those it was
+    /// opened with, and none of a server that is not here.
+    static func held(asked: [MusicArtist]?, opened: [MusicArtist], serverMissing: Bool) -> [MusicArtist] {
+        serverMissing ? [] : asked ?? opened
+    }
+
+    private var held: [MusicArtist] { Self.held(asked: asked, opened: artists, serverMissing: serverMissing) }
+
+    /// Every call is a new generation: the newest load wins. The artists of
+    /// another account go first, also when the new one does not answer.
+    private func load() async {
+        let run = runs.reset()
+        let account = source.account()
+        if let loadedUnder, loadedUnder != account {
+            asked = []
+            portraitRow = []
+        }
+        loadedUnder = account
+        isLoading = true
+        defer { if runs.isCurrent(run) { isLoading = false } }
+        let outcome = await MusicPageLoad.run("artists", reachable: source.reachable(),
+                                              isCurrent: { runs.isCurrent(run) }) {
+            try await source.artists()
+        }
+        guard !outcome.isCancelled else { return }
+        serverMissing = outcome.isMissing
+        failure = outcome.failure
+        if let loaded = outcome.value { asked = loaded }
+    }
 
     private var shown: [MusicArtist] {
-        guard !query.isEmpty else { return artists }
-        return artists.filter { ($0.name ?? "").localizedCaseInsensitiveContains(query) }
+        guard !query.isEmpty else { return held }
+        return held.filter { ($0.name ?? "").localizedCaseInsensitiveContains(query) }
     }
 
     var body: some View {
         List {
-            if portraitRow.count >= 4, query.isEmpty {
+            if portraitRow.count >= 4, query.isEmpty, !serverMissing {
                 Section {
                     ScrollView(.horizontal) {
                         HStack(spacing: 14) {
@@ -42,7 +83,7 @@ struct MusicArtistsView: View {
                                         Text(artist.name ?? "")
                                             .font(.caption2)
                                             .lineLimit(1)
-                                            .frame(width: 76)
+                                            .frame(width: portraitNameWidth)
                                     }
                                 }
                                 .buttonStyle(.plain)
@@ -59,7 +100,7 @@ struct MusicArtistsView: View {
                     NavigationLink(value: MusicRoute.artist(artist)) {
                         HStack(spacing: 12) {
                             ArtistPortraitCircle(artist: artist, size: 44) { resolved in
-                                // Feed the C row as images resolve. Only real
+                                // Feed the portrait row as images resolve. Only real
                                 // images, first-come order, no duplicates.
                                 if resolved, !portraitRow.contains(where: { $0.id == artist.id }) {
                                     portraitRow.append(artist)
@@ -86,6 +127,19 @@ struct MusicArtistsView: View {
         .navigationTitle("Artists")
         .navigationBarTitleDisplayMode(.inline)
         .barAwareList()
+        .overlay {
+            if held.isEmpty {
+                MusicPageBody(state: .of(serverMissing: serverMissing, asked: runs.hasStarted, isEmpty: true,
+                                         isLoading: isLoading, failure: failure),
+                              emptyTitle: "No music", retry: { Task { await load() } }) { EmptyView() }
+            }
+        }
+        .task {
+            loadedUnder = loadedUnder ?? source.account()
+            if held.isEmpty { await load() }
+        }
+        .reasksOnSourcesChange(serverMissing: $serverMissing, asked: { runs.hasStarted }, reachable: { source.reachable() },
+                               reload: { await load() })
     }
 }
 
@@ -96,7 +150,7 @@ struct MusicArtistsView: View {
 struct ArtistPortraitCircle: View {
     let artist: MusicArtist
     var size: CGFloat = 44
-    /// Reports whether a REAL image resolved (feeds the C row).
+    /// Reports whether a REAL image resolved (feeds the portrait row).
     var onResolved: ((Bool) -> Void)? = nil
     @State private var imageURL: URL?
     /// The flip re-runs the task (id below). Off swaps to the
@@ -128,7 +182,7 @@ struct ArtistPortraitCircle: View {
                     musicBrainzId: info?.musicBrainzId)
             }
             // ONE policy decides what renders (and names the source
-            // in the log). The surfaces no longer each reason about it.
+            // in the log).
             let source = ArtistImagePolicy.source(serverImageURL: info?.imageURL,
                                                   webImageURL: resolved, webEnabled: webImages)
             Logger.music.notice(
@@ -192,8 +246,6 @@ struct MusicArtistView: View {
         }
         .untitledDetailPage()
         .task(id: artist.id) {
-            // The artist's own server answers, whichever the device uses.
-            let music = AppSession.shared.musicProvider(for: artist.itemId)
             await loadAlbums()
             let read = await music.artistInfo(artistId: artist.id)
             guard !Task.isCancelled else { return }
@@ -206,8 +258,9 @@ struct MusicArtistView: View {
             // Similar artists limited to those present in the own library.
             // Foreign names without library content would dead-end.
             if let similar = info?.similarArtistNames, !similar.isEmpty {
+                let library = await FetchAnswer.of("artists for the similar ones", logger: .music) { try await music.allArtists() }
                 let libraryNames = Dictionary(
-                    ((try? await music.allArtists()) ?? [])
+                    (library.value ?? [])
                         .compactMap { a in a.name.map { ($0.lowercased(), a) } },
                     uniquingKeysWith: { a, _ in a })
                 guard !Task.isCancelled else { return }
@@ -216,10 +269,12 @@ struct MusicArtistView: View {
         }
     }
 
+    /// The artist's own server answers, whichever the device uses.
+    private var music: any MusicProvider { AppSession.shared.musicProvider(for: artist.itemId) }
+
     /// The artist's albums from its own server; a failure says so on the
     /// page and keeps what was shown.
     private func loadAlbums() async {
-        let music = AppSession.shared.musicProvider(for: artist.itemId)
         switch await FetchAnswer.of("artist albums", logger: .music, { try await music.artistAlbums(artistId: artist.id) }) {
         case .value(let fetched):
             albums = fetched
@@ -341,10 +396,45 @@ struct MusicArtistView: View {
 /// detail view via a `sub:playlist:` item).
 struct MusicPlaylistsView: View {
     @Environment(\.itemRouter) private var router
-    let playlists: [MusicPlaylist]
+    /// The server's lists, first as the page was opened with them, then as
+    /// the server holds them after a rename, a delete or an added title.
+    @State private var playlists: [MusicPlaylist]
+    @ObservedObject private var maerPlaylists = MaerPlaylists.shared
     @ObservedObject var playerCoordinator: PlayerCoordinator
     /// Who answers for the lists; a witness hands in its own.
-    var source: MusicSource = .live
+    private let source: MusicSource
+    @State private var runs = PageRuns()
+    /// The switch of the music account the lists belong to.
+    @State private var loadedUnder: Int
+
+    init(playlists: [MusicPlaylist], playerCoordinator: PlayerCoordinator, source: MusicSource = .live) {
+        _playlists = State(initialValue: playlists)
+        _loadedUnder = State(initialValue: source.account())
+        self.playerCoordinator = playerCoordinator
+        self.source = source
+    }
+
+    /// Reads the lists again. Of two rereads at once the newer one decides,
+    /// and the lists of another account go before the question.
+    private func readAgain() {
+        if loadedUnder != source.account() {
+            loadedUnder = source.account()
+            playlists = []
+        }
+        let run = runs.reset()
+        Task {
+            let lists = await Self.reread(playlists, from: source)
+            if runs.isCurrent(run) { playlists = lists }
+        }
+    }
+
+    /// The lists as the server holds them now; a server that does not
+    /// answer leaves those shown, one that is not here leaves none.
+    static func reread(_ held: [MusicPlaylist], from source: MusicSource) async -> [MusicPlaylist] {
+        guard source.reachable() else { return [] }
+        let answer = await FetchAnswer.of("playlists after a change", logger: .music) { try await source.playlists() }
+        return answer.value.map(PlaylistPresentation.realPlaylists) ?? held
+    }
 
     var body: some View {
         // The server's lists and the Mär lists of the music place in one
@@ -361,8 +451,8 @@ struct MusicPlaylistsView: View {
                     Spacer()
                     // A count the server did not state stays away instead
                     // of reading as an empty list.
-                    if source.songCount > 0 {
-                        Text("\(source.songCount)").foregroundStyle(.secondary)
+                    if let count = source.songCount, count > 0 {
+                        Text("\(count)").foregroundStyle(.secondary)
                     }
                 }
             }
@@ -371,15 +461,9 @@ struct MusicPlaylistsView: View {
         .navigationTitle("Playlists")
         .navigationBarTitleDisplayMode(.inline)
         .barAwareList()
+        // Opened before the lists arrived, or after they failed: asked here.
+        .task { if playlists.isEmpty { readAgain() } }
+        .onReceive(source.changed()) { _ in readAgain() }
+        .onMusicSourcesChange { readAgain() }
     }
-}
-
-extension MusicArtistsView {
-    static func held(asked: [MusicArtist]?, opened: [MusicArtist], serverMissing: Bool) -> [MusicArtist] {
-        opened.isEmpty ? asked ?? [] : opened
-    }
-}
-
-extension MusicPlaylistsView {
-    static func reread(_ held: [MusicPlaylist], from source: MusicSource) async -> [MusicPlaylist] { held }
 }

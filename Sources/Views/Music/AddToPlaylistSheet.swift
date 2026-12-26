@@ -8,14 +8,9 @@ import Combine
 import OSLog
 
 /// THE playlist flow. One entry point, one sheet, one create dialog, for
-/// both worlds.
-///
-/// Before this there were three ways in (a music-tab alert, a server-only
-/// sheet, a device-only menu) and four create dialogs; which world a list
-/// ended up in depended on which surface you happened to long-press. The
-/// worlds still differ. A server playlist can only hold what the server owns.
-/// But that is now a stated choice in ONE place instead of a property of
-/// the route you took.
+/// both worlds. The worlds differ, a server playlist can only hold what the
+/// server owns, and that is a stated choice in ONE place, not a property of
+/// the surface that was long-pressed.
 ///
 /// A button inside a `contextMenu` or a swipe action can only flip a state:
 /// the presentation must hang OUTSIDE it, because the menu's hierarchy is
@@ -114,15 +109,30 @@ final class PlaylistPresenter: ObservableObject {
 
     // MARK: - Doing it
 
+    /// False when songs of a title did not come: then nothing is added, as on
+    /// a server's list, because an album is no entry of a list.
+    /// `server` answers for an id in place of its own source, `store` holds
+    /// the lists; a test hands both in.
+    @discardableResult
     func addToDevice(_ ids: [String], titles: [String: String], listId: String, listName: String,
-                     server: ((String) -> any MusicProvider)? = nil, store: MaerPlaylists? = nil) async {
+                     server: ((String) -> any MusicProvider)? = nil, store: MaerPlaylists? = nil) async -> Bool {
         let expanded = await Self.expandedForDevice(ids, titles: titles, server: server)
+        guard expanded.unloaded == 0 else {
+            Logger.library.error("PLAYLIST device add held: \(expanded.unloaded) of \(ids.count) titles gave no songs")
+            message = String(localized: "Could not add to the playlist.")
+            return false
+        }
+        guard !expanded.ids.isEmpty else {
+            message = String(localized: "Nothing to add.")
+            return true
+        }
         let outcome = (store ?? lists).add(itemIds: expanded.ids, to: listId, knownTitles: expanded.titles)
         // Every outcome is said as it is: a bulk that added nothing says
         // why, as one title does.
         message = Self.text(for: outcome, listName: listName)
         offeringDirection = RoutinePlayback.offerDirection(for: expanded.ids)
         if outcome == .added { offeringAutoDownload = RoutinePlayback.autoDownloadOffer(for: expanded.ids) }
+        return true
     }
 
     /// The songs of the titles in their order, and how many titles gave none.
@@ -208,21 +218,37 @@ final class PlaylistPresenter: ObservableObject {
         (true, added ? nil : String(localized: "Playlist created, but the title was not added."))
     }
 
+    /// `make`, and what asked for the list goes once it stands: the create
+    /// dialog, or the add sheet with the form pushed inside it. Left open, a
+    /// tap on the new list there added the same titles a second time.
+    func create(name: String, place: PlaylistPlace, server: MusicSourceRule.Server?,
+                ids: [String], titles: [String: String], answering: (any MusicProvider)? = nil) async -> Bool {
+        // A sheet pulled down while the server works may be followed by
+        // another one, which the late answer leaves standing.
+        let asked = (adding: adding?.id, creating: creating?.id)
+        let done = await make(name: name, place: place, server: server, ids: ids, titles: titles, answering: answering)
+        if done {
+            if adding?.id == asked.adding { adding = nil }
+            if creating?.id == asked.creating { creating = nil }
+        }
+        return done
+    }
+
     /// Create in the chosen world and put the carried entries in. Returns
     /// false when the playlist could not be created; the caller then keeps
     /// the form open. Once it stands, the form closes (`afterCreate`).
     /// `answering` is the server a test hands in for the chosen one.
-    func create(name rawName: String, place: PlaylistPlace, server: MusicSourceRule.Server?,
-                ids: [String], titles: [String: String], answering: (any MusicProvider)? = nil) async -> Bool {
+    private func make(name rawName: String, place: PlaylistPlace, server: MusicSourceRule.Server?,
+                      ids: [String], titles: [String: String], answering: (any MusicProvider)? = nil) async -> Bool {
         let trimmed = rawName.trimmingCharacters(in: .whitespacesAndNewlines)
         let name = trimmed.isEmpty ? String(localized: "Playlist") : trimmed
         switch place {
         case .device:
             let list = lists.create(name: name)
-            if !ids.isEmpty {
-                await addToDevice(ids, titles: titles, listId: list.id, listName: name)
-            }
-            return true
+            guard !ids.isEmpty else { return true }
+            let after = Self.afterCreate(added: await addToDevice(ids, titles: titles, listId: list.id, listName: name))
+            if let sentence = after.sentence { message = sentence }
+            return after.closes
         case .server:
             // The chosen server, never "the music provider": with two
             // servers that is the union, which has no one place to create in.
@@ -233,7 +259,8 @@ final class PlaylistPresenter: ObservableObject {
             }
             let music = answering ?? AppSession.shared.musicProvider(serving: .one(server))
             let account = MusicAccountSwitch.stored(at: server)
-            guard let playlistItemId = try? await music.createPlaylist(name: name) else {
+            let created = await FetchAnswer.of("playlist create", logger: .library) { try await music.createPlaylist(name: name) }
+            guard case .value(let named) = created else {
                 message = String(localized: "Could not create the playlist.")
                 return false
             }
@@ -241,13 +268,30 @@ final class PlaylistPresenter: ObservableObject {
             // only after the next sync.
             music.librarySynced.send()
             guard !ids.isEmpty else { return true }
-            let added = await addToServer(ids, playlistItemId: playlistItemId, of: account, on: answering)
+            // An unnamed list is looked for by its name; an account that
+            // changed meanwhile is refused by the add below, not here.
+            var playlistItemId = named
+            if playlistItemId == nil { playlistItemId = await Self.unnamedList(name, on: music) }
+            var added = false
+            if let playlistItemId { added = await addToServer(ids, playlistItemId: playlistItemId, of: account, on: answering) }
             let after = Self.afterCreate(added: added)
             // The add's own sentence gives way to the one that says the
             // playlist stands.
             if let sentence = after.sentence { message = sentence }
             return after.closes
         }
+    }
+
+    /// The list just made on a server that took the create without naming it
+    /// (older ones do): the only one of that name, or the one changed last.
+    /// Nil when several of the name stand and no moment tells them apart:
+    /// titles never land in a list the person did not mean.
+    private static func unnamedList(_ name: String, on music: any MusicProvider) async -> String? {
+        let lists = await FetchAnswer.of("created playlist", logger: .library) { try await music.allPlaylists() }
+        let namesakes = (lists.value ?? []).filter { $0.name == name }.sorted { ($0.changedAt ?? 0) > ($1.changedAt ?? 0) }
+        guard let first = namesakes.first else { return nil }
+        guard namesakes.count == 1 || (first.changedAt ?? 0) > (namesakes[1].changedAt ?? 0) else { return nil }
+        return first.itemId
     }
 
     // MARK: - Expansion (device world)
@@ -260,12 +304,17 @@ final class PlaylistPresenter: ObservableObject {
     /// The catalogue provider grew out of the AUDIOBOOK path, where one id IS
     /// the whole work. The playlist add inherited that assumption and asked
     /// the form switch only for catalogue ids, never for a server album.
-    static func expandedForDevice(_ ids: [String],
-                                  titles carried: [String: String] = [:],
+    ///
+    /// `unloaded` counts the containers whose songs did not come. They
+    /// contribute nothing: taken in as one entry, an album stood in the list
+    /// as if it were a song.
+    /// `router` answers for the detail of a catalogue release.
+    static func expandedForDevice(_ ids: [String], titles carried: [String: String] = [:],
                                   server: ((String) -> any MusicProvider)? = nil, router: ItemRouter = .live)
         async -> (ids: [String], titles: [String: String], unloaded: Int) {
         var out: [String] = []
         var titles = carried
+        var unloaded = 0
         for id in ids {
             // The id carries its source; the device's choice does not.
             let music = server?(id) ?? AppSession.shared.musicProvider(for: id)
@@ -274,9 +323,9 @@ final class PlaylistPresenter: ObservableObject {
             case .asIs:
                 out.append(id)
             case .serverContainer:
-                let songs = await music.songItems(forItemId: id)
-                guard !songs.isEmpty else { out.append(id); continue }
-                for song in songs {
+                let pool = await CollectionSongs.serverPool(id, from: music)
+                if case .unavailable = pool { unloaded += 1 }
+                for song in pool.items {
                     out.append(song.id)
                     if let title = MaerPlaylists.usableTitle(song.title, for: song.id) {
                         titles[song.id] = title
@@ -284,35 +333,37 @@ final class PlaylistPresenter: ObservableObject {
                 }
             case .catalogRelease:
                 let expanded = await expandedCatalogRelease(id, router: router)
+                if !expanded.loaded { unloaded += 1 }
                 out.append(contentsOf: expanded.ids)
                 titles.merge(expanded.titles) { old, _ in old }
             }
         }
-        return (out, titles, 0)
+        return (out, titles, unloaded)
     }
 
     /// The catalogue's album/work switch. A release only expands when the
     /// form says "album" AND it really carries several tracks.
     /// The detail is asked of `router`, the form of `archiveForm` (the
     /// catalogue's register, which that detail fills); both are the live ones
-    /// by default, a witness hands in its own.
+    /// by default, a witness hands in its own. Without an answer the detail
+    /// `stored` with a download says it, so a downloaded work goes in
+    /// offline. A release with neither gives nothing and says so (`loaded`).
     static func expandedCatalogRelease(_ id: String, router: ItemRouter = .live,
                                        archiveForm: (String) -> ArchiveItemForm? = {
                                            FreeCatalogProvider.shared.archiveForm(itemId: $0)
                                        },
-                                       stored: (String) -> LibraryItemDetail? = { _ in nil })
-        async -> (ids: [String], titles: [String: String], loaded: Bool) {
-        let source = router.provider(id)
-        var form = archiveForm(id)
-        if form == nil {
-            // The form is only known once the detail was seen. Ask for it
-            // rather than guessing from the id.
-            _ = try? await source.fetchItemDetail(itemId: id)
-            form = archiveForm(id)
+                                       stored: (String) -> LibraryItemDetail? = {
+                                           DownloadManager.shared.loadCachedDetail(forItemId: $0)
+                                       }) async -> (ids: [String], titles: [String: String], loaded: Bool) {
+        let form = archiveForm(id)
+        guard form == nil || form == .album else { return ([id], [:], true) }
+        // The form is only known once the detail was seen. Ask for it
+        // rather than guessing from the id.
+        let answer = await FetchAnswer.of("release for a playlist", logger: .library) {
+            try await router.provider(id).fetchItemDetail(itemId: id)
         }
-        guard form == .album,
-              let detail = try? await source.fetchItemDetail(itemId: id),
-              let tracks = detail.media.tracks, tracks.count > 1 else {
+        guard let detail = answer.value ?? stored(id) else { return ([], [:], false) }
+        guard form ?? archiveForm(id) == .album, let tracks = detail.media.tracks, tracks.count > 1 else {
             return ([id], [:], true)
         }
         var ids: [String] = []
@@ -394,15 +445,15 @@ struct AddToPlaylistButton: View {
         // Radio has no list entry. An endless stream is not one.
         if PlayQueue.canEnqueue(itemId) {
             Button {
+                let presenter = PlaylistPresenter.shared
                 guard let resolve else {
-                    PlaylistPresenter.shared.askToAdd(ids, titles: knownTitles, host: host)
+                    presenter.askToAdd(ids, titles: knownTitles, host: host)
                     return
                 }
                 Task {
                     let resolved = await resolve()
                     guard !resolved.ids.isEmpty else { return }
-                    PlaylistPresenter.shared.askToAdd(resolved.ids, titles: resolved.titles,
-                                                      host: host)
+                    presenter.askToAdd(resolved.ids, titles: resolved.titles, host: host)
                 }
             } label: {
                 if let label {
@@ -736,11 +787,11 @@ struct PlaylistCreateForm: View {
                 Button("Create") {
                     Task {
                         busy = true
-                        let done = await PlaylistPresenter.shared
+                        // Closes what asked for the list once it stands.
+                        _ = await PlaylistPresenter.shared
                             .create(name: name, place: place, server: server,
                                     ids: request.ids, titles: request.titles)
                         busy = false
-                        if done { dismiss() }
                     }
                 }
                 .disabled(busy)
@@ -762,8 +813,9 @@ struct PlaylistCreateForm: View {
         let pickedBefore = server.map { "\($0)" } ?? ""
         var stamped: [(server: MusicSourceRule.Server, changedAt: Double?)] = []
         for candidate in request.servers {
-            let lists = (try? await AppSession.shared.musicProvider(serving: .one(candidate)).allPlaylists()) ?? []
-            stamped += lists.map { (candidate, $0.changedAt) }
+            let provider = AppSession.shared.musicProvider(serving: .one(candidate))
+            let lists = await FetchAnswer.of("playlists for the preselection", logger: .music) { try await provider.allPlaylists() }
+            stamped += (lists.value ?? []).map { (candidate, $0.changedAt) }
         }
         // A server the person picked while the lists loaded stays picked.
         guard AskedStill.current(asked: pickedBefore, now: server.map { "\($0)" } ?? "") else { return }

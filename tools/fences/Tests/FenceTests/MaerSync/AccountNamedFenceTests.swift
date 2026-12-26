@@ -90,6 +90,7 @@ extension SourceFences {
             "LibriVoxImporter.swift run": (1, "Loads the cover from the catalogue; nothing goes to the server there."),
             "LocalLibrary.swift takeLengths": (1, "A title of this device, which has no account; it is found again by its id."),
             "MaerSyncCarriers.swift sendWhole": (1, "Writes what is in memory now under the name of the account signed in now."),
+            "MusicAlbumView.swift remove": (1, "The call itself is the first wait, the one above it only stands around it."),
             "MetricReceiver.swift write": (1, "The measurements of the system: a document of the device, whose is not asked."),
             "NavidromeRekeyRun.swift runIfDue": (1, "The server is in the key, and the pass moves ids only."),
             "PlaybackNotices.swift queueSave": (1, "The notices keep their own shelf; the document and what it holds were taken before the wait."),

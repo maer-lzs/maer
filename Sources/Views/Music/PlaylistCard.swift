@@ -6,11 +6,9 @@
 import SwiftUI
 import Combine
 
-/// THE playlist card. It lived `private` inside `MusicView`
-/// and was welded to `MusicPlaylist`. Which is why the device playlists could
-/// not have it, and why building them a second card was the thing worth
-/// waiting for (the mosaic, the artist line, the colour derivation and the
-/// height parity with the Featured cards are the card, not decoration).
+/// THE playlist card, for the server's and the device's lists. The mosaic, the
+/// artist line, the colour derivation and the height parity with the Featured
+/// cards are the card, not decoration.
 ///
 /// The split is deliberate: everything server-specific is a VALUE or a
 /// CLOSURE in `PlaylistCardSource`, the card itself knows neither provider nor
@@ -22,7 +20,8 @@ struct PlaylistCardSource: Identifiable {
     /// ms since 1970. The caption line ("changed 3 days ago"). Epoch, never
     /// a formatted string: zones exist in the display only.
     let changedAtMs: Double?
-    let songCount: Int
+    /// nil = the server did not state one, which is not an empty list.
+    let songCount: Int?
     /// nil = this world cannot state a running time without resolving every
     /// entry first; the meta line then carries the count alone instead of a
     /// zero that would read as "empty".
@@ -287,15 +286,23 @@ struct PlaylistCard: View {
     }
 
     private var metaLine: String {
-        // "tracks" (lowercase) is NOT a casing duplicate of "Tracks".
-        // This one sits INSIDE a sentence ("18 tracks · 1:12").
-        let count = "\(source.songCount) \(String(localized: "tracks"))"
-        guard let seconds = source.durationSeconds else { return count }
-        return "\(count) · \(PlaylistPresentation.durationText(seconds: seconds))"
+        // Blank keeps the line's height, as the artists' line does.
+        source.metaLine.isEmpty ? " " : source.metaLine
     }
 }
 
 extension PlaylistCardSource {
+    /// "18 tracks", "1 track", empty without a stated count.
+    var countText: String {
+        songCount.map { String(localized: "\($0) tracks") } ?? ""
+    }
+
+    /// The count and the running time ("18 tracks · 1:12"), each where stated.
+    var metaLine: String {
+        [countText, durationSeconds.map { PlaylistPresentation.durationText(seconds: $0) } ?? ""]
+            .filter { !$0.isEmpty }.joined(separator: " · ")
+    }
+
     /// The SERVER world's factory. Everything provider-bound lives here, so
     /// the card above stays free of it. Its songs come from `serverPool`,
     /// which says when they did not.
@@ -309,7 +316,7 @@ extension PlaylistCardSource {
             id: itemId,
             title: playlist.name ?? String(localized: "Playlist"),
             changedAtMs: playlist.changedAt,
-            songCount: playlist.songCount ?? 0,
+            songCount: playlist.songCount,
             durationSeconds: PlaylistPresentation.knownSeconds(playlist.duration),
             detailRoute: .album(playlistLibraryItem(playlist)),
             open: { coordinator in await coordinator.open(item: playlistLibraryItem(playlist)) },
@@ -437,10 +444,4 @@ extension PlaylistCardSource {
     static func items(of list: MaerPlaylists.Playlist, in store: MaerPlaylists) -> [LibraryItem] {
         RoutinePlayback.held(list, in: store).start.items
     }
-}
-
-extension PlaylistCardSource {
-    var countText: String { String(localized: "\(songCount) tracks") }
-
-    var metaLine: String { "\(songCount) \(String(localized: "tracks"))" }
 }

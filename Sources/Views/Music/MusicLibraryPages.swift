@@ -7,14 +7,8 @@ import Combine
 import SwiftUI
 import OSLog
 
-/// Musik-Tab-Neuordnung (30.07): the tab shows a library LIST (artists ·
-/// albums · songs · playlists · downloaded. The Apple-Music pattern); these
-/// are the three pages that had no own surface before. Albums reuses the
-/// full MusicViewModel pipeline (staged pages, sort, shuffle). The grid
-/// moved here from the tab body unchanged.
-/// THE music sort menu, at the surfaces it orders (albums + songs)
-/// instead of in the shared toolbar. Content unchanged, including the honest
-/// offline treatment: the sort is server-side (`search3` order), so offline it
+/// THE music sort menu, at the surfaces it orders (albums + songs) instead of
+/// in the shared toolbar. The sort is server-side (`search3` order), so offline it
 /// is disabled WITH a reason rather than silently doing nothing. A local sort
 /// over the loaded page would be a different order under the same name.
 struct MusicSortMenu: View {
@@ -34,6 +28,8 @@ struct MusicSortMenu: View {
     }
 }
 
+/// Every album of the library as a grid, through the tab's own model (staged
+/// pages, sort, shuffle).
 struct MusicAlbumsPage: View {
     @ObservedObject var playerCoordinator: PlayerCoordinator
     #if DEBUG
@@ -54,9 +50,8 @@ struct MusicAlbumsPage: View {
                       retry: { Task { await vm.reload() } }) {
                 ScrollView {
                     LazyVStack(alignment: .leading, spacing: TabContentLayout.sectionSpacing) {
-                        // The sort sits AT the grid it orders. It
-                        // used to live in the shared tab toolbar, two screens
-                        // away from what it changed.
+                        // The sort sits AT the grid it orders, not in the
+                        // shared tab toolbar two screens away.
                         HStack {
                             SectionSortControl(
                                 activeLabel: SortIndicator.part(musicSort.label,
@@ -533,11 +528,11 @@ struct MusicGenreDetailPage: View {
 }
 
 
-/// Welle 3 (DIE REGEL: every row has a page): ONE parameterised shelf page.
+/// Every row has a page; for the shelves it is ONE parameterised page.
 /// The full grid behind "Recently Played" and "Recently Added". Loads a wider
 /// cut than the 20-item row source (the shelf API has no paging; 100 is the
-/// honest upper request, the server may return less). Tap class stays
-/// NACHSCHLAGEN (AlbumCell → album page), inherited from the row.
+/// honest upper request, the server may return less). A tap opens the
+/// album page (`AlbumCell`), as in the row.
 struct MusicShelfPage: View {
     @Environment(\.pushMusicRoute) private var pushRoute
     let shelf: MusicShelf
@@ -597,7 +592,7 @@ struct MusicShelfPage: View {
     }
 }
 
-/// Welle 3: the free-music (Jamendo) page behind Home's row. Tile grid;
+/// The free-music (Jamendo) page behind Home's row. Tile grid;
 /// a tap plays, "Details" opens the title's page, which carries the
 /// ToS-mandated attribution as the player does.
 struct FreeJamendoPage: View {
@@ -682,9 +677,19 @@ struct FreeJamendoPage: View {
         }
         .bottomBarClearance()
         .task {
-            guard items.isEmpty else { return }
-            await loadAll()
+            if items.isEmpty {
+                await loadAll()
+            } else if Self.lacksShelves(rows: shelfRows, failures: shelfFailures) {
+                await loadShelves()
+            }
         }
+    }
+
+    /// Whether a shelf was never answered: neither a row, an empty one
+    /// included, nor a failure. A page left while its shelves loaded asks
+    /// for them again when it is back.
+    static func lacksShelves(rows: [String: [LibraryItem]], failures: [String: String]) -> Bool {
+        CatalogGenreAxis.musicShelves.contains { rows[$0.key] == nil && failures[$0.key] == nil }
     }
 
     private func loadAll() async {
@@ -696,19 +701,23 @@ struct FreeJamendoPage: View {
             case .failed: loadFailed = true
             case .cancelled: return
             }
-            // The failure TRAVELS instead of being swallowed: a page whose
-            // shelves could not be asked says so; a shelf that answered
-            // empty stays honestly absent. Each row shows as soon as its
-            // shelf answered, while the next one is still being asked.
-            let shelves = await JamendoLoader.shelves(using: clients) { key, row in shelfRows[key] = row }
-            shelfFailures = shelves.failures
+            await loadShelves()
+    }
+
+    /// The failure TRAVELS instead of being swallowed: a page whose shelves
+    /// could not be asked says so; a shelf that answered empty stays honestly
+    /// absent. Each row shows as soon as its shelf answered, while the next
+    /// one is still being asked.
+    private func loadShelves() async {
+        let shelves = await JamendoLoader.shelves(using: clients) { key, row in shelfRows[key] = row }
+        shelfFailures = shelves.failures
     }
 
     private func jamendoTileRow(_ rowItems: [LibraryItem]) -> some View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 14) {
                 ForEach(rowItems) { item in
-                    // Musik-Kachel. Tap spielt, Langdruck zeigt Details.
+                    // A music tile: a tap plays, "Details" opens the title's page.
                     FreeCatalogBookTile(
                         item: item,
                         placeholderSystemImage: "music.note",
@@ -830,20 +839,20 @@ struct JamendoShelfPage: View {
             HStack(spacing: 8) {
                 filterChip(title: String(localized: "Instrumental"),
                            selected: filter.instrumentalOnly) {
-                    var neu = filter; neu.instrumentalOnly.toggle(); applyFilter(neu)
+                    var next = filter; next.instrumentalOnly.toggle(); applyFilter(next)
                 }
                 ForEach(JamendoFilter.Tempo.allCases, id: \.rawValue) { tempo in
                     filterChip(title: Self.tempoTitle(tempo), selected: filter.tempo == tempo) {
-                        var neu = filter
-                        neu.tempo = filter.tempo == tempo ? nil : tempo
-                        applyFilter(neu)
+                        var next = filter
+                        next.tempo = filter.tempo == tempo ? nil : tempo
+                        applyFilter(next)
                     }
                 }
                 ForEach(JamendoFilter.Mood.allCases, id: \.rawValue) { mood in
                     filterChip(title: Self.moodTitle(mood), selected: filter.mood == mood) {
-                        var neu = filter
-                        neu.mood = filter.mood == mood ? nil : mood
-                        applyFilter(neu)
+                        var next = filter
+                        next.mood = filter.mood == mood ? nil : mood
+                        applyFilter(next)
                     }
                 }
             }
@@ -865,6 +874,8 @@ struct JamendoShelfPage: View {
         }
         .buttonStyle(.plain)
         .contentShape(Capsule())
+        // The color alone says it only to who sees it.
+        .accessibilityAddTraits(selected ? .isSelected : [])
     }
 
     private static func tempoTitle(_ tempo: JamendoFilter.Tempo) -> String {
@@ -887,9 +898,9 @@ struct JamendoShelfPage: View {
 
     /// Every change resets the page, otherwise filtered and unfiltered hits
     /// would mix in one grid.
-    private func applyFilter(_ neu: JamendoFilter) {
-        guard neu != filter else { return }
-        filter = neu
+    private func applyFilter(_ next: JamendoFilter) {
+        guard next != filter else { return }
+        filter = next
         items = []
         offset = 0
         reachedEnd = false
@@ -915,9 +926,8 @@ struct JamendoShelfPage: View {
             items += new.filter { seen.insert($0.id).inserted }
             offset += pageSize
             // "There is no more" is an answer only a SUCCESSFUL fetch can
-            // give. The failed first fetch used to set it too. The reload
-            // anchor vanished and the page never tried again: a black grid
-            // without a word.
+            // give: after a failed one the page keeps its anchor and tries
+            // again.
             if fetched < pageSize { reachedEnd = true }
         case .failed:
             loadFailed = true
@@ -937,6 +947,7 @@ struct JamendoShelfPage: View {
 /// device B would trim device A's list.
 struct MaerPlaylistPage: View {
     @Environment(\.itemRouter) private var router
+    @Environment(\.dismiss) private var dismiss
     let playlistId: String
     @ObservedObject var playerCoordinator: PlayerCoordinator
     /// The device's lists; a witness hands in its own.
@@ -1031,6 +1042,9 @@ struct MaerPlaylistPage: View {
             } label: { Label("Delete", systemImage: "trash") }
         }
         .asksBeforeDeletingPlaylist(isPresented: $deleting) { store.delete(playlistId: playlistId) }
+        // Deleted here or on another device: the page has nothing left to
+        // show and closes, as a server playlist's page does.
+        .onChange(of: playlist == nil) { _, gone in if gone { dismiss() } }
         .alert("Rename", isPresented: $renaming) {
             TextField("Name", text: $newName)
             Button("Save") { store.rename(playlistId: playlistId, to: newName) }
@@ -1129,8 +1143,4 @@ struct MaerPlaylistPage: View {
         case .routineRule: return String(localized: "A routine rule this version cannot read: the routine starts without it")
         }
     }
-}
-
-extension FreeJamendoPage {
-    static func lacksShelves(rows: [String: [LibraryItem]], failures: [String: String]) -> Bool { false }
 }

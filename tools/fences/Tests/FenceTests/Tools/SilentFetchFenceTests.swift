@@ -14,9 +14,7 @@ extension SourceFences {
         private static let silent = Pattern(#"\(try\? await [^?]*?\) \?\? \["#)
 
         static let stock: [String: (count: Int, reason: String)] = [
-            "AddToPlaylistSheet.swift": (1, "which server is chosen beforehand; one that fails is not preferred, and the lists themselves are asked through `FetchAnswer`"),
             "JellyfinProvider.swift": (1, "the folder names are the fallback of a title"),
-            "MusicBrowseViews.swift": (1, "which similar artists the library holds; the row stays away without them"),
         ]
 
         @Test("a fetch shows its failure as an empty list only where the stock names it")
@@ -39,8 +37,6 @@ extension SourceFences {
         /// Each place by its file and what it calls. An entry that begins
         /// with "Open" shows a failure as nothing found today.
         static let bindings: [String: (count: Int, reason: String)] = [
-            "AddToPlaylistSheet.swift music.createPlaylist": (1, "the sheet says that the playlist could not be created"),
-            "AddToPlaylistSheet.swift source.fetchItemDetail": (1, "Open: an album whose tracks did not arrive goes into the list as one entry"),
             "JellyfinProvider.swift client.views": (1, "the last known answer about the libraries stands"),
             "LocalLibrary.swift asset.load": (2, "a file on the device whose length or tags do not read"),
             "LocalLibrary.swift asset.loadChapterMetadataGroups": (1, "a file on the device whose chapters do not read"),

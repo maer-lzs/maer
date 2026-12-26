@@ -89,7 +89,7 @@ struct PlaylistNameRow: View {
                             .font(.body)
                             .foregroundStyle(.primary)
                             .lineLimit(2)
-                        Text("\(source.songCount) tracks")
+                        Text(source.countText)
                             .font(.subheadline)
                             .foregroundStyle(.secondary)
                     }

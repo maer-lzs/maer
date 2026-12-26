@@ -55,6 +55,10 @@ struct LyricsPanel: View {
                                     guard lyrics.synced, let start = line.start else { return }
                                     Task { await viewModel.seek(to: songStart + start) }
                                 }
+                                // A timed line is a button to VoiceOver, and
+                                // the one being sung is the chosen one.
+                                .accessibilityAddTraits(lyrics.synced && line.start != nil ? .isButton : [])
+                                .accessibilityAddTraits(index == activeIndex ? .isSelected : [])
                         }
                     }
                     .padding()

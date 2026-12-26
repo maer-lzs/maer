@@ -509,12 +509,14 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         let artist: String?
         let genre: String?
         var year: Int?
+        var namesNoTitles = false
         if let albumId = Self.id(itemId, kind: "album"), let album = try await client.album(id: albumId) {
             songs = album.song ?? []; title = album.name; artist = album.artist; genre = album.genre
             year = album.year
         } else if let playlistId = Self.id(itemId, kind: "playlist"),
                   let pl = try await client.playlist(id: playlistId) {
             songs = pl.entry ?? []; title = pl.name; artist = nil; genre = nil
+            namesNoTitles = DetailLoadPlan.namesNoTitles(count: pl.songCount, listed: songs.count, dropped: pl.entryDropped)
         } else if let songId = Self.id(itemId, kind: "song"),
                   let song = try await client.song(id: songId) {
             // Single song (top-songs tap-to-play): a one-track item.
@@ -548,7 +550,8 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         // it the title still plays from the place of this device, and the
         // detail says whether the server has none or did not answer.
         let resume = await playlistResumeProgress(itemId: itemId, total: total, in: state, with: client)
-        return LibraryItemDetail(id: itemId, media: media, userMediaProgress: resume.progress, progressIsUnread: resume.isUnread)
+        return LibraryItemDetail(id: itemId, media: media, userMediaProgress: resume.progress, progressIsUnread: resume.isUnread,
+                                 namesNoTitles: namesNoTitles)
     }
 
     /// The most-recent bookmark for a playlist, as a `MediaProgress` the player

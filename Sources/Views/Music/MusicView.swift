@@ -7,11 +7,10 @@ import SwiftUI
 import OSLog
 import Combine
 
-/// Music tab (Subsonic/Navidrome/Jellyfin). Musik-Tab-Neuordnung (30.07):
-/// playlist cards (shared card size) on top, then the grouped library list
-/// (Artists · Albums · Songs · Playlists · Downloads. Apple-Music pattern;
-/// the entries replace the old inline album grid), then two server shelves
-/// (recently played / recently added). Playback runs through the shared player.
+/// Music tab (Subsonic/Navidrome/Jellyfin): playlist cards on top, then what
+/// was heard, the library deck (artists, albums, songs, playlists, downloads),
+/// the newest albums and the free catalogs. Playback runs through the shared
+/// player.
 struct MusicView: View {
     @Environment(\.itemRouter) private var router
     @Environment(\.pushMusicRoute) private var pushRoute
@@ -47,10 +46,8 @@ struct MusicView: View {
 
     /// The gate is ALREADY composed in `AppStorageKeys` (master > area toggle
     /// at the "Free Catalogs" area of the source map > archive.org service
-    /// opt-out). These three used to re-compose it here and passed the
-    /// finished answer as `feature:`. Harmless, because both sides are ANDed,
-    /// but a second place that can drift, which is the exact defect the one
-    /// accessor per source was built to end. They read it now.
+    /// opt-out). These three only read it: composed here once more, the gate
+    /// would have a second place that can drift.
     private var netlabelsArea: Bool { AppStorageKeys.netlabelsActive }
     private var jamendoArea: Bool { AppStorageKeys.jamendoActive }
     /// The one seam every listening row hangs on: a bump re-renders the
@@ -65,10 +62,10 @@ struct MusicView: View {
     }
 
     var body: some View {
-        // The tab is no longer hostage to the server albums: the state used to
-        // be decided for the WHOLE tab, so an unreachable or empty server hid
-        // the catalogues and the playlists with it. The scroll always renders;
-        // the SERVER section carries its own three states inside `content`.
+        // The scroll always renders, and the SERVER section carries its own
+        // three states inside `content`: decided for the whole tab, an
+        // unreachable or empty server would hide the catalogues and the
+        // playlists with it.
         // `bottomBarClearance()` must sit INSIDE the ScrollView (on
         // the content), like the podcast and audiobook tabs, so the scroll
         // stays full-bleed and the content scrolls UNDER the glass bar.
@@ -79,10 +76,9 @@ struct MusicView: View {
                 UserChoiceCloudSync.shared.noteScalar(
                     key: AppStorageKeys.musicSortOption, value: new.rawValue)
             }
-            // Bind the Music tab to the shared BottomBarState like
-            // the other tabs. Without this its scroll never reported, so
-            // the bar stayed expanded (heavy/opaque look) and never
-            // collapsed. One binding, both symptoms.
+            // Bind the Music tab to the shared BottomBarState like the
+            // other tabs. Without this its scroll is never reported, and
+            // the bar stays expanded.
             .reportsBottomBarScroll(active: isActive)
         // Recently Played is read here, not in drawing: a listen or a new
         // shelf changes the key; a tab switch does not.
@@ -97,9 +93,9 @@ struct MusicView: View {
         .onChange(of: musicSort) { _, newSort in
             Task { await vm.setSort(newSort) }
         }
-        // "Sync Now" (settings) refreshed only the provider cache. A
-        // MOUNTED tab (tabs stay alive once visited) never re-read it. The
-        // sync signal re-runs the EXISTING load path into this live model.
+        // A MOUNTED tab (tabs stay alive once visited) does not read the
+        // provider cache again by itself. The sync signal re-runs the
+        // EXISTING load path into this live model.
         .onMusicSourcesChange { Task { await vm.sourcesChanged() } }
         .onReceive(AppSession.shared.musicProvider.librarySynced) { _ in
             Task { await vm.reload() }
@@ -108,15 +104,15 @@ struct MusicView: View {
         // gesture's cancellation. The staged reload continues as a background
         // task and replaces content silently (stale beats empty).
         .refreshable {
-            // Pull-to-refresh also pulls fresh artwork: a server-side re-tag
-            // keeps the cover id (and thus the URL key) unchanged, so without
-            // invalidation the cache would keep serving the old cover.
-            for item in vm.coversToRenew() {
-                if let url = router.coverURL(item.id) {
-                    Artwork.invalidate(url)
-                }
+            let work = Task {
+                // Pull-to-refresh also pulls fresh artwork: a server-side re-tag
+                // keeps the cover id (and thus the URL key) unchanged, so without
+                // invalidation the cache would keep serving the old cover.
+                await vm.refresh(renewing: { item in
+                    if let url = router.coverURL(item.id) { Artwork.invalidate(url) }
+                })
             }
-            let work = Task { await vm.reload() }
+            // bearable, because a wait cut short only ends the indicator early
             try? await Task.sleep(nanoseconds: 600_000_000)
             _ = work
         }
@@ -125,10 +121,9 @@ struct MusicView: View {
         }
     }
 
-    /// Is any music SERVER configured? The server section renders only
-    /// when it has a source behind it. The tab is on by default, so a
-    /// serverless user saw a sentence about "the connected music server"
-    /// that had no referent, with a retry that could never succeed.
+    /// Is any music SERVER configured? The server section renders only when it
+    /// has a source behind it: the tab is on by default, and without a server
+    /// the section's sentence and its retry would have nothing to stand on.
     private var serverConfigured: Bool { AppStorageKeys.musicServerActive }
 
     private var content: some View {
@@ -148,7 +143,7 @@ struct MusicView: View {
             recentlyPlayedRow
 
             // The free-music row lives ONCE, further down next to the
-            // other free areas. This spot used to carry a second one.
+            // other free areas.
 
             // The server section decides for ITSELF. Never for the tab.
             // And only WITH a server behind it. A section without a source
@@ -169,7 +164,7 @@ struct MusicView: View {
                 }
             }
 
-            // Welle 3: shelves have their page now. Chevron per COUNTING
+            // Each shelf has its page. Chevron per COUNTING
             // (the row source loads 20, shows 12; a 20-album library shows
             // no chevron on the page-sized cut, which is the rule working).
             if serverConfigured, !vm.newest.isEmpty { shelf("Recently Added", vm.newest, page: .shelfPage(.newest)) }
@@ -246,11 +241,10 @@ struct MusicView: View {
         }
         // THE free-music row. The chevron goes
         // straight to the Jamendo page (path and target share the name),
-        // it carries the shuffle, and it now asks the AREA switch as well.
-        // That switch is a privacy switch: off means no Jamendo request,
-        // so a row that ignored it kept fetching what the user had turned
-        // off. Reading `rows` starts the load, so the row no longer
-        // depends on a visit to Home; enabled-but-empty says why.
+        // it carries the shuffle, and it asks the AREA switch as well.
+        // That switch is a privacy switch: off means no Jamendo request.
+        // Reading `rows` starts the load, so the row does not depend on a
+        // visit to Home; enabled-but-empty says why.
         if jamendoArea && jamendoRowIsVisible {
             let rows = freeCatalogStore.rows
             VStack(alignment: .leading, spacing: 8) {
@@ -276,27 +270,26 @@ struct MusicView: View {
         GutenbergMusicRow(playerCoordinator: playerCoordinator, stockService: stockService, classical: false)
     }
 
-    /// The library entries as the SAME deck of tiles the search page shows
-    /// (decided product form), with a count where it is known cheaply. Always
-    /// complete: an empty target shows its own empty state instead of
-    /// hiding the entry. Counts: artists and albums from the loaded library
-    /// (nil until loaded), playlists = server lists plus the lists on the
-    /// devices, downloaded = the music items in the download stock; songs
+    /// The library entries as the SAME deck of tiles the search page shows,
+    /// with a count where it is known cheaply. Always complete: an empty
+    /// target shows its own empty state instead of hiding the entry. Counts:
+    /// artists from the loaded library (nil until loaded), albums once every
+    /// page came (`albumTotal`), playlists = server lists plus the lists on
+    /// the devices, downloaded = the music items in the download stock; songs
     /// and genres carry none (the server names no total in one answer).
     private var libraryList: some View {
         MusicLibraryDeck(entries: libraryEntries(downloaded:))
     }
 
     private func libraryEntries(downloaded: Int) -> [CategoryDeckEntry] {
-        MusicLibraryEntry.all(artists: vm.artists, albumCount: vm.albums.count, playlists: sortedPlaylists,
+        MusicLibraryEntry.all(artists: vm.artists, albumCount: vm.albumTotal, playlists: sortedPlaylists,
                               playlistCount: vm.playlists.count + musicLists.count, downloaded: downloaded).map { entry in
             CategoryDeckEntry(id: entry.route.accessibilityId, title: entry.title, systemImage: entry.systemImage,
                               count: entry.count, accessibilityId: entry.route.accessibilityId) { pushRoute(entry.route) }
         }
     }
 
-    /// Free-catalog tile row on the tab. NACHSCHLAGEN taps (detail
-    /// sheet with attribution), same tiles as Home.
+    /// Free-catalog tile row on the tab, the same tiles as Home.
     private func freeTileRow(_ items: [LibraryItem]) -> some View {
         ScrollView(.horizontal) {
             LazyHStack(alignment: .top, spacing: 14) {
@@ -306,7 +299,7 @@ struct MusicView: View {
                         placeholderSystemImage: "music.note",
                         // Tab parity: the rows follow the same tap convention
                         // as the full pages. One track plays, several open the
-                        // album page. They used to open a detail sheet instead.
+                        // album page.
                         onTap: {
                             Task {
                                 await CatalogTap.open(item: item, coordinator: playerCoordinator,
@@ -390,8 +383,8 @@ struct MusicView: View {
                        shown: RowPreview.cut(items).count, destination: page)
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 16) {
-                    // Music shelves ran UNCAPPED. Every shelf built
-                    // a cell per album of the library. A row is a preview.
+                    // Capped: a row is a preview, not a cell per album of
+                    // the library.
                     ForEach(RowPreview.cut(items)) { item in
                         AlbumCell(item: item, width: 150, playerCoordinator: playerCoordinator)
                     }
@@ -404,9 +397,8 @@ struct MusicView: View {
 
     /// ONE row for both playlist worlds, newest change first. The server
     /// lists and the device lists share the card; the device lists carry
-    /// the capsule "Mär" so one still knows what another client
-    /// of the same server will see (server titles only) and what may mix
-    /// everything. A second row per world was two rows for one question.
+    /// their capsule, so one still knows what another client of the same
+    /// server will see (server titles only) and what may mix everything.
     /// The device lists the Music tab shows: those whose home is music
     /// (`PlaylistHome`); the others stand on Start, in Podcasts or in the
     /// library.
@@ -417,8 +409,8 @@ struct MusicView: View {
     }
 
     private var playlistRow: some View {
-        // Device finding: CARDS, not tiles. The same
-        // card format as the other libraries' card rows (featuredCardWidth,
+        // CARDS, not tiles: the same card format as the other libraries'
+        // card rows (featuredCardWidth,
         // text block on the card color), with the mosaic as the cover face.
         VStack(alignment: .leading, spacing: 8) {
             let sources = playlistSources
@@ -427,9 +419,9 @@ struct MusicView: View {
                 ScrollView(.horizontal) {
                     HStack(alignment: .top, spacing: 16) {
                         ForEach(sources) { source in
-                            // The card names ITSELF. A name set here
-                            // landed on the container and swallowed the
-                            // names of the buttons inside it.
+                            // The card names ITSELF. A name set here lands on
+                            // the container and swallows the names of the
+                            // buttons inside it.
                             PlaylistCard(source: source, playerCoordinator: playerCoordinator)
                         }
                         // The entry point ONCE, at the end of the one row; the
@@ -442,8 +434,7 @@ struct MusicView: View {
             } else {
                 // Nothing to show yet, in neither world: ONE compact entry
                 // leads into the one dialog, which asks WHERE. A full-size
-                // ghost card with nothing beside it was a card-sized hole
-                // (measured on a device: the row was the card and a gap).
+                // ghost card with nothing beside it is a card-sized hole.
                 RowHeading.plain("Playlists")
                 Button {
                     askToCreate(serverConfigured ? .server : .device)
@@ -466,11 +457,6 @@ struct MusicView: View {
     }
 }
 
-/// A playlist as a vertical poster card. The 2×2 mosaic (coverOverride slot)
-/// over the name and a metadata line "18 tracks · 1:12".
-///
-/// The card TAP PLAYS: that is the ONE card gesture. The detail page rides
-/// the `CardDetailPill`, shuffle the corner badge.
 /// The dashed "New Playlist" card at the end of the row → create flow.
 private struct NewPlaylistCard: View {
     let onTap: () -> Void
@@ -816,10 +802,8 @@ private struct MusicItemMenu: ViewModifier {
                             queue.playLast(item.id)
                         } label: { Label("Play Last", systemImage: "text.append") }
                     }
-                    // ONE action, both worlds. The two targets used to sit here
-                    // as two entries, and which one you got depended on the
-                    // surface you long-pressed. The sheet states the choice
-                    // instead, and leaves out what the entry cannot reach.
+                    // ONE action, both worlds. The sheet states the choice,
+                    // and leaves out what the entry cannot reach.
                     AddToPlaylistButton(itemId: item.id,
                                         knownTitles: [item.id: item.title])
                 }

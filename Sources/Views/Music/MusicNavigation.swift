@@ -28,7 +28,7 @@ enum MusicRoute: Hashable {
     case artist(MusicArtist)
     case artists([MusicArtist])
     case playlists([MusicPlaylist])
-    // Musik-Tab-Neuordnung (30.07): the tab's library list pushes whole pages.
+    // The whole pages behind the tab's library deck.
     case albums
     case songs
     case downloaded
@@ -53,7 +53,7 @@ enum MusicRoute: Hashable {
     /// page; Home's "Recently Played (Music)" row targets the same .recent
     /// page, so there is no duplicate surface.
     case shelfPage(MusicShelf)
-    /// Welle 3: the free-music (Jamendo) full page behind Home's row.
+    /// The free-music (Jamendo) full page behind Home's row.
     case freeJamendo
     /// One Jamendo genre shelf (server-paged grid).
     case jamendoShelf(String)
@@ -125,7 +125,7 @@ enum MusicRoute: Hashable {
     }
 
     /// Locale-independent handle for the UI-test harness (the visible labels are
-    /// localized, e.g. "Künstler").
+    /// localized).
     var accessibilityId: String {
         switch self {
         case .album:     return "music-route-album"
@@ -163,9 +163,9 @@ struct MusicLibraryEntry {
     let route: MusicRoute
 
     /// The entries in their order. A count stands only where it is known:
-    /// none for the artists and the albums until they are loaded, none for
-    /// songs and genres. `playlistCount` is handed in apart from the list:
-    /// it counts the lists on the devices too.
+    /// none for the artists until they are loaded, none for the albums until
+    /// every page of them came, none for songs and genres. `playlistCount`
+    /// is handed in apart from the list: it counts the lists on the devices too.
     static func all(artists: [MusicArtist], albumCount: Int?, playlists: [MusicPlaylist], playlistCount: Int,
                     downloaded: Int) -> [MusicLibraryEntry] {
         // No free shelf here: the deck is

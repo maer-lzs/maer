@@ -35,7 +35,7 @@ struct OwnListTile: View {
                     }
                 Text(list.name).font(.subheadline)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1, reservesSpace: true)
-                Text("\(source.songCount) tracks").font(.caption).foregroundStyle(.secondary)
+                Text(source.countText).font(.caption).foregroundStyle(.secondary)
                     .lineLimit(dynamicTypeSize.isAccessibilitySize ? 2 : 1, reservesSpace: true)
             }
             .frame(width: width, alignment: .leading)

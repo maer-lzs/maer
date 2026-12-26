@@ -799,10 +799,14 @@ final class JellyfinClient {
     }
 
     func playlistSongs(playlistId: String) async throws -> [JFItem] {
+        try await playlistListing(playlistId: playlistId).items ?? []
+    }
+
+    /// The songs with what the server counts beside them.
+    func playlistListing(playlistId: String) async throws -> JFItemsResult {
         let (_, uid) = try await ensureAuth()
-        let result = try await get("Playlists/\(playlistId)/Items", ["userId": uid],
-                                   as: JFItemsResult.self)
-        return result.items ?? []
+        return try await get("Playlists/\(playlistId)/Items", ["userId": uid],
+                             as: JFItemsResult.self)
     }
 
     func createPlaylist(name: String) async throws -> String? {

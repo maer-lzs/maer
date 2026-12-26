@@ -66,15 +66,6 @@ struct SubsonicSourceView: View {
                                           id: "subsonic-url",
                                           service: .subsonic,
                                           asksBeforeCleartext: true)
-                // Another address stays a draft until the person signs in.
-                if SourcePageWrite.isDraft(field: serverURL, stored: AppStorageKeys.subsonicServerURLValue) {
-                    Text("Not saved yet.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("subsonic-draft-note")
-                } else if statusMessage == nil {
-                    ServerMovedLine(servers: [AppStorageKeys.subsonicServerURLValue])
-                }
                 CredentialField.username("Username", text: $username,
                                          id: "subsonic-username")
                 Picker("Sign in with", selection: $signInChoice) {
@@ -106,6 +97,16 @@ struct SubsonicSourceView: View {
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("subsonic-key-fallback")
+                }
+                // Another address, user, password or key stays a draft until
+                // the person signs in; below the fields, since it may be any.
+                if hasDraft {
+                    Text("Not saved yet.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("subsonic-draft-note")
+                } else if statusMessage == nil {
+                    ServerMovedLine(servers: [AppStorageKeys.subsonicServerURLValue])
                 }
             } header: {
                 Text("Subsonic Server")
@@ -250,11 +251,19 @@ struct SubsonicSourceView: View {
         }
     }
 
+    /// Whether the button stores the fields before it asks the server: a
+    /// draft, and an emptied key field, or the check still signs in with the
+    /// key the person took out.
+    nonisolated static func storesBeforeAsking(hasDraft: Bool, apiKey: String, apiKeyAtOpen: String) -> Bool {
+        hasDraft || (apiKey.isEmpty && !apiKeyAtOpen.isEmpty)
+    }
+
     /// Signs in with a draft (stores it, and the switch of server goes with
     /// it); without one it only asks the server with what is stored.
     private func testConnection() {
-        if hasDraft {
-            save(committed: true)
+        var dropped = false
+        if Self.storesBeforeAsking(hasDraft: hasDraft, apiKey: apiKey.text, apiKeyAtOpen: apiKeyAtOpen) {
+            dropped = save(committed: true)
             SourceDraft.clear(service: Self.draftService)
         }
         if sayNotStored() { return }
@@ -270,7 +279,7 @@ struct SubsonicSourceView: View {
                 service: .subsonic, storedAddress: AppStorageKeys.subsonicServerURLValue, fieldAddress: serverURL) {
                 await SubsonicProvider.shared.testConnection()
             }
-            setStatus(answer.message, isError: answer.isError)
+            setStatus(SourcePageWrite.afterSignIn(answer, dropped: dropped), isError: answer.isError)
             isTesting = false
             // A new account has libraries of its own to assign.
             if !answer.isError { loadLibrariesIfAssignmentBecameNecessary() }
@@ -354,25 +363,6 @@ struct SubsonicSourceView: View {
         choice == .key && passwordEmpty
     }
 
-    /// Whether the form says the server's offer of key sign-in: offered,
-    /// the key may travel there, and the person's key field is still empty.
-    static func keyOfferShown(address: String, keyFilled: Bool) -> Bool {
-        keyNote(address: address, keyFilled: keyFilled) == .offered
-    }
-
-    /// Whether the form says that the key needs an encrypted address: a key
-    /// is in play (the field filled, offered, or chosen before the field),
-    /// but the address is plain. Over http the wire takes the token.
-    static func keyNeedsEncryptionShown(address: String, keyFilled: Bool = false) -> Bool {
-        keyNote(address: address, keyFilled: keyFilled) == .needsEncryption
-    }
-
-    /// The key sign-in chosen at this address before the own key field,
-    /// when the key was the password; the step of the update reads it.
-    static func keySignInChosen(address: String) -> Bool {
-        signInServer(address).flatMap(SubsonicClient.negotiatedSignIn(server:)) == .apiKey
-    }
-
     /// The stored key into the field the person edits.
     private static func storedApiKey() -> String {
         AppStorageKeys.subsonicStoredApiKey?.reveal() ?? ""
@@ -450,7 +440,9 @@ struct SubsonicSourceView: View {
     /// stored account on leaving, a sync, the libraries). A switch moved while an address is half
     /// typed stores no address, user or password: asked with the half typed
     /// field, the rule of a switch forgot the password and the rows.
-    private func save(committed: Bool) {
+    /// Answers whether the stored address lost its encryption.
+    @discardableResult
+    private func save(committed: Bool) -> Bool {
         var dropped = false
         if committed {
             // An empty field reaches the address step as empty: it keeps
@@ -475,7 +467,7 @@ struct SubsonicSourceView: View {
             }
             guard !stored.refused else {
                 sayNotStored()
-                return
+                return false
             }
             let trimmedUser = SourcePageWrite.typed(username)
             if !trimmedUser.isEmpty {
@@ -510,24 +502,46 @@ struct SubsonicSourceView: View {
         // Via the session so BOTH music clients and the tab bar reconfigure.
         AppSession.shared.reconfigureSources()
         if dropped { setStatus(ErrorSentence.encryptionDropped, isError: true) }
+        return dropped
+    }
+
+    /// Why the libraries cannot be asked for now; nil when they can. The
+    /// provider without a client answers with the stored list as if the
+    /// server had said it. A page with a draft needs the sign-in first.
+    static func whyNotAsked(reachable: Bool, hasDraft: Bool) -> String? {
+        guard !reachable else { return nil }
+        if hasDraft { return String(localized: "Not saved yet.") }
+        let missing = SourceReadiness.missing(active: AppStorageKeys.subsonicActive,
+                                              sourceEnabled: AppStorageKeys.subsonicEnabledValue,
+                                              servesAnything: !AppStorageKeys.subsonicModes.isEmpty,
+                                              address: AppStorageKeys.subsonicServerURLValue,
+                                              username: AppStorageKeys.subsonicUsernameValue)
+        return (missing ?? .address).sentence
+    }
+
+    /// The sentence of libraries that did not come, with the code; nil for
+    /// every other answer.
+    static func sentence<Value: Sendable>(ofLibraries answer: FetchAnswer<Value>) -> String? {
+        guard case .failed(_, let code) = answer else { return nil }
+        return ErrorSentence.with(String(localized: "The library could not be reached. Check the server and try again."), code: code)
     }
 
     /// Fetch the server's libraries. The client is built from the STORED
-    /// credentials: a new password of the stored account is stored first,
-    /// another address stays a draft and the stored server is asked.
+    /// credentials: a draft in the fields (another address, user, password
+    /// or key) stays one, and the stored account is asked.
     private func loadLibraries() async {
         saveKeepingDraft()
+        if sayNotStored() { return }
+        let provider = SubsonicProvider.shared
+        if let why = Self.whyNotAsked(reachable: provider.isAvailable, hasDraft: hasDraft) {
+            return setStatus(why, isError: true)
+        }
         let before = assignment
         // A failure keeps the list shown and says so in the status line,
         // like the test and the sync.
-        switch await FetchAnswer.of("subsonic libraries", logger: .music, { try await SubsonicProvider.shared.refreshLibraries() }) {
-        case .value(let fetched):
-            libraries = fetched
-        case .failed:
-            setStatus(String(localized: "The library could not be reached. Check the server and try again."), isError: true)
-        case .cancelled:
-            break
-        }
+        let answer = await FetchAnswer.of("subsonic libraries", logger: .music) { try await provider.refreshLibraries() }
+        if let fetched = answer.value { libraries = fetched }
+        if let sentence = Self.sentence(ofLibraries: answer) { setStatus(sentence, isError: true) }
         // Pruning may have dropped assignments for libraries that are gone.
         // A choice made on the page during the load wins: it is written,
         // and the next load prunes it.
@@ -566,15 +580,5 @@ nonisolated extension SourcePageWrite {
     /// sign-in was removed: the server's refusal only follows from it.
     static func afterSignIn(_ answer: (message: String, isError: Bool), dropped: Bool) -> String {
         answer.isError && dropped ? "\(ErrorSentence.encryptionDropped) \(answer.message)" : answer.message
-    }
-}
-
-extension SubsonicSourceView {
-    nonisolated static func storesBeforeAsking(hasDraft: Bool, apiKey: String, apiKeyAtOpen: String) -> Bool { hasDraft }
-    static func whyNotAsked(reachable: Bool, hasDraft: Bool) -> String? { nil }
-
-    static func sentence<Value: Sendable>(ofLibraries answer: FetchAnswer<Value>) -> String? {
-        guard case .failed = answer else { return nil }
-        return String(localized: "The library could not be reached. Check the server and try again.")
     }
 }

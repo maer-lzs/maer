@@ -9,10 +9,8 @@ import OSLog
 /// THE "Old Records" row, rendered by the music tab AND by "Discover ·
 /// Music". One view for both, so the two cannot drift apart.
 ///
-/// It is an ordinary catalogue tile row now, built like the netlabels and
-/// Jamendo rows: a heading with a chevron, tiles below it. It used to carry
-/// three levels in one row (selection capsules that switched the shelf in
-/// place, and a second heading naming the selected shelf). The nine shelves
+/// It is an ordinary catalogue tile row, built like the netlabels and
+/// Jamendo rows: a heading with a chevron, tiles below it. The nine shelves
 /// live on the surface behind the chevron, which shows them below its own
 /// popular row.
 ///
@@ -92,38 +90,34 @@ struct ShellacSection: View {
         isLoading = true
         failed = false
         defer { isLoading = false }
-        guard let loaded = await Self.rowTitles().value else { return }
-        titles = loaded
-        failed = titles.isEmpty
+        let answer = await Self.rowTitles()
+        if let loaded = answer.value { titles = loaded }
+        failed = answer.failed
     }
 
     /// The row's titles, also the old-records lane of the music tab's
-    /// Browse row. Empty on failure (logged), nil when cancelled. `popular`
-    /// asks the source; a witness hands in its own.
+    /// Browse row; an answer without a title is no failure (logged).
+    /// `popular` asks the source; a witness hands in its own.
     static func rowTitles(popular: (ArchiveMusicArea, CatalogPage) async throws -> [ArchivePopularDoc] = { area, page in
         try await CatalogShelfSource.areaPopular(
             area: area, rows: 12, page: page, slot: ShellacSection.rowSlot,
             storedDay: CatalogShelfSource.storedDay(surface: area.key))
     }) async -> FetchAnswer<[LibraryItem]> {
-        guard let titles = await shownTitles(popular: popular) else { return .cancelled }
-        return .value(titles)
-    }
-
-    private static func shownTitles(popular: (ArchiveMusicArea, CatalogPage) async throws -> [ArchivePopularDoc]) async -> [LibraryItem]? {
         let area = ArchiveMusicCatalog.shellacAll
         // Same daily rotation as the other popularity rows: the all-time
         // ranking would otherwise never change.
         let page = CatalogPage.rotating(.init(fixedTotal: area.measuredTotal, day: Date(), salt: rowSalt))
         do {
             let docs = try await popular(area, page)
-            // A shown preview goes through the ONE probed entry point. This
-            // row was a sibling surface that kept showing withdrawn items.
-            return await FreeCatalogLoader.picks(docs, cap: RowPreview.limit,
-                                                 provider: FreeCatalogProvider.shared)
+            // A shown preview goes through the ONE probed entry point, so no
+            // withdrawn item shows.
+            return .value(await FreeCatalogLoader.picks(docs, cap: RowPreview.limit,
+                                                        provider: FreeCatalogProvider.shared))
         } catch {
-            guard !error.isCancellation else { return nil }
-            Logger.library.error("SHELLAC row \(area.key, privacy: .public) FAILED: \(FailureReason.of(error), privacy: .public)")
-            return []
+            if !error.isCancellation {
+                Logger.library.error("SHELLAC row \(area.key, privacy: .public) FAILED: \(FailureReason.of(error), privacy: .public)")
+            }
+            return .from(error)
         }
     }
 }

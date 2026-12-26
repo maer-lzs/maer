@@ -310,7 +310,9 @@ nonisolated struct LibraryItemDetail: Codable, Identifiable, Equatable, Sendable
     /// progress here then does not mean that the server holds none. About
     /// this one answer, so it is never kept with a download.
     var progressIsUnread = false
-    /// The server named this playlist as empty (`DetailLoadPlan.namesNoTitles`).
+    /// The server named this playlist as empty (`DetailLoadPlan.namesNoTitles`);
+    /// no titles here without it do not mean that the list has none. About
+    /// this one answer as well.
     var namesNoTitles = false
 
     private enum CodingKeys: String, CodingKey { case id, media, userMediaProgress }

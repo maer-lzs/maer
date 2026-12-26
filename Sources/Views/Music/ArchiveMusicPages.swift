@@ -268,8 +268,7 @@ struct ArchiveMusicPage: View {
         let area = area
         let ask = ask
         // The same door, the same day store and the same cap as the book
-        // shelves. The query used to be built here, which is why this surface
-        // had neither of the two.
+        // shelves.
         let storedDay = CatalogShelfSource.storedDay(surface: area.key)
         // The kept stock answers first where it can, read once per pass.
         let keptStock = await CatalogStockService.shared.awaitStock(area.key)

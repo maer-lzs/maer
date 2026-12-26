@@ -35,12 +35,19 @@ nonisolated enum DetailLoadPlan: Equatable {
     /// tracks: those files are on the device and play, and a server that
     /// answers empty for a moment took the downloaded playlist's page to
     /// "no tracks" online while it showed them offline. Without a stored
-    /// detail the empty answer is the page's truth and says so.
+    /// detail the empty answer is the page's truth and says so, and so it is
+    /// after the person took titles off the list here, or once its download
+    /// is deleted because the server named the list empty (`emptiedHere`).
     static func adopts(fetchedTrackCount: Int, storedTrackCount: Int?, emptiedHere: Bool = false) -> Bool {
         guard fetchedTrackCount == 0, let storedTrackCount else { return true }
-        return storedTrackCount == 0
+        return storedTrackCount == 0 || emptiedHere
     }
 
-    /// Whether a server named a playlist as empty.
-    static func namesNoTitles(count: Int?, listed: Int, dropped: Int) -> Bool { false }
+    /// Whether a server named a playlist as empty: it counts zero titles,
+    /// lists none, and none left the answer for want of an id (`dropped`).
+    /// A list that counts titles and brings none is broken, one without a
+    /// count says nothing: a download is deleted on this answer alone.
+    static func namesNoTitles(count: Int?, listed: Int, dropped: Int) -> Bool {
+        count == 0 && listed == 0 && dropped == 0
+    }
 }

@@ -237,7 +237,7 @@ extension SourceFences {
                 // The one page whose view asks itself: stored first, the
                 // answer would always be no.
                 if page.name == "JellyfinSourceView.swift", page.code.contains(store) {
-                    let head = "private func save(committed: Bool) {"
+                    let head = "private func save(committed: Bool) -> Bool {"
                     offenders.append(page.replacing(head, with: head + "\n        \(store)fields)"))
                 }
                 Fence.eachFile([page], offenders: offenders) { file in

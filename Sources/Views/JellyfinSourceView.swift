@@ -45,15 +45,6 @@ struct JellyfinSourceView: View {
                                           id: "jellyfin-url",
                                           service: .jellyfin,
                                           asksBeforeCleartext: true)
-                // Another address stays a draft until the person signs in.
-                if SourcePageWrite.isDraft(field: serverURL, stored: AppStorageKeys.jellyfinServerURLValue) {
-                    Text("Not saved yet.")
-                        .font(.footnote)
-                        .foregroundStyle(.secondary)
-                        .accessibilityIdentifier("jellyfin-draft-note")
-                } else if statusMessage == nil {
-                    ServerMovedLine(servers: [AppStorageKeys.jellyfinServerURLValue])
-                }
                 CredentialField.username("Username", text: $username,
                                          id: "jellyfin-username")
                 CredentialField.secret("Password", text: $password.typing,
@@ -64,6 +55,16 @@ struct JellyfinSourceView: View {
                         .foregroundStyle(.secondary)
                         .accessibilityIdentifier("jellyfin-secret-left")
                 }
+                // Another address, user or password stays a draft until the
+                // person signs in; below the fields, since it may be any.
+                if hasDraft {
+                    Text("Not saved yet.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                        .accessibilityIdentifier("jellyfin-draft-note")
+                } else if statusMessage == nil {
+                    ServerMovedLine(servers: [AppStorageKeys.jellyfinServerURLValue])
+                }
             } header: {
                 Text("Jellyfin Server")
             } footer: {
@@ -73,7 +74,9 @@ struct JellyfinSourceView: View {
                 }
             }
 
-            if quickConnectOffered {
+            // A sign-in under way stays on the page, with its code and its
+            // cancel, also when another address without an offer is typed.
+            if quickConnectOffered || quickConnectTask != nil {
                 Section {
                     if let quickConnectCode {
                         Text(verbatim: quickConnectCode)
@@ -90,7 +93,7 @@ struct JellyfinSourceView: View {
                         } label: {
                             Label("Sign in with Quick Connect", systemImage: "qrcode")
                         }
-                        .disabled(isTesting)
+                        .disabled(!Self.startsQuickConnect(running: quickConnectTask != nil, isTesting: isTesting))
                         .accessibilityIdentifier("jellyfin-quick-connect")
                     }
                 } footer: {
@@ -171,11 +174,12 @@ struct JellyfinSourceView: View {
     /// Signs in with a draft (stores it, and the switch of server goes with
     /// it); without one it only asks the server with what is stored.
     private func testConnection() {
+        var dropped = false
         if hasDraft {
             // This sign-in is the last word: a code still shown keeps no
             // other account over it.
             quickConnectTask?.cancel()
-            save(committed: true)
+            dropped = save(committed: true)
             SourceDraft.clear(service: Self.draftService)
         }
         if sayNotStored() { return }
@@ -191,7 +195,7 @@ struct JellyfinSourceView: View {
                 service: .jellyfin, storedAddress: AppStorageKeys.jellyfinServerURLValue, fieldAddress: serverURL) {
                 await JellyfinProvider.shared.testConnection()
             }
-            setStatus(answer.message, isError: answer.isError)
+            setStatus(SourcePageWrite.afterSignIn(answer, dropped: dropped), isError: answer.isError)
             // The sign-in of the test stores its token.
             if !answer.isError { sayNotStored() }
             isTesting = false
@@ -239,8 +243,10 @@ struct JellyfinSourceView: View {
     }
 
     /// `committed`: the fields are stored (signing in, or the stored
-    /// account); otherwise only the switch.
-    private func save(committed: Bool) {
+    /// account); otherwise only the switch. Answers whether the stored
+    /// address lost its encryption.
+    @discardableResult
+    private func save(committed: Bool) -> Bool {
         // Asked against the stored address, before `keep` writes the new one;
         // only stored fields can drop the encryption.
         let dropped = ServerAddressSwitch.dropsEncryption(from: AppStorageKeys.jellyfinServerURLValue, to: SourcePageWrite.typed(serverURL)) && committed
@@ -256,6 +262,7 @@ struct JellyfinSourceView: View {
         }
         JellyfinProvider.shared.reloadConfig()
         if dropped { setStatus(ErrorSentence.encryptionDropped, isError: true) }
+        return dropped
     }
 
     /// The one way an account is stored, from the fields and from Quick
@@ -299,12 +306,14 @@ struct JellyfinSourceView: View {
         return password
     }
 
+    /// One Quick Connect sign-in at a time: a second one, tapped before the
+    /// first had its code, left the first running with nothing to cancel it.
+    nonisolated static func startsQuickConnect(running: Bool, isTesting: Bool) -> Bool { !running && !isTesting }
+
     /// Shows a code and waits for its approval; the page keeps the account
     /// once it is approved. A cancel says nothing.
     private func startQuickConnect() {
-        // One at a time: a second press while the first asks for its code
-        // would leave a sign-in nobody can cancel.
-        guard quickConnectTask == nil else { return }
+        guard Self.startsQuickConnect(running: quickConnectTask != nil, isTesting: isTesting) else { return }
         let address = SourcePageWrite.typed(serverURL)
         // Not offered while the device id reads nowhere (the offer asks the
         // same client), so nothing is said here.
@@ -363,8 +372,4 @@ struct JellyfinSourceView: View {
         setStatus(sentence, isError: true)
         return true
     }
-}
-
-extension JellyfinSourceView {
-    nonisolated static func startsQuickConnect(running: Bool, isTesting: Bool) -> Bool { !isTesting }
 }

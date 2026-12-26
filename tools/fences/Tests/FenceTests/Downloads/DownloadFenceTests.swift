@@ -47,8 +47,9 @@ extension SourceFences {
             "Sources/Providers/AudiobookPreloader.swift": 1,    // AudiobookPreload.plan over its own downloads
             "Sources/Views/SettingsView.swift": 1,              // per kind, counted from downloadedItemIds
             // One and many, everything at once, and the remnants without a
-            // mark, which remnantClears judges.
-            "Sources/Networking/DownloadManager.swift": 5,
+            // mark, which remnantClears judges, and a list its server names
+            // as empty, which deleteEmptied judges.
+            "Sources/Networking/DownloadManager.swift": 6,
         ]
 
         @Test("every place that deletes a download is in the stock with what it asks first")

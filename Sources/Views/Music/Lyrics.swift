@@ -17,8 +17,7 @@ nonisolated struct LyricsLine: Equatable, Identifiable, Codable {
 /// Lyrics of one song. Synced (timestamps) or plain text.
 /// `fromWeb` marks LRCLIB results so the opt-out can gate cached
 /// entries too (off = neither load nor SHOW). Old disk entries decode with
-/// nil → treated as server lyrics (they age out via the 60-day TTL; honest
-/// deviation, named in the report).
+/// nil → treated as server lyrics (they age out via the 60-day TTL).
 nonisolated struct SongLyrics: Equatable, Codable {
     var synced: Bool
     var lines: [LyricsLine]
@@ -94,6 +93,9 @@ final class LyricsService: ObservableObject {
     /// Asks the song's own server, by the item id and the server's song id.
     private let askServer: @MainActor (_ itemId: String, _ songId: String) async throws -> SongLyrics?
     private let isConnected: @MainActor () -> Bool
+    /// The address of the server an item belongs to: a server's song ids are
+    /// its own, and another one counts from the same numbers.
+    private let serverOf: @MainActor (_ itemId: String) -> String?
     /// The folder of the kept answers; nil is the app's.
     private let folder: URL?
 
@@ -101,14 +103,19 @@ final class LyricsService: ObservableObject {
              try await AppSession.shared.musicProvider(for: itemId).lyrics(songId: songId)
          },
          isConnected: @escaping @MainActor () -> Bool = { NetworkMonitor.shared.isConnected },
-         serverOf: @escaping @MainActor (_ itemId: String) -> String? = { _ in nil },
+         serverOf: @escaping @MainActor (_ itemId: String) -> String? = { itemId in
+             MusicSourceRule.owner(itemId) == .jellyfin
+                 ? ServerAddressSwitch.serverKey(of: AppStorageKeys.jellyfinServerURLValue)
+                 : SubsonicProvider.configuredServerKey
+         },
          folder: URL? = nil) {
         self.askServer = askServer
+        self.serverOf = serverOf
         self.isConnected = isConnected
         self.folder = folder
     }
 
-    private var memory: [String: SongLyrics?] = [:]
+    private var memory: [String: CacheEntry] = [:]
 
     private nonisolated static var cacheDir: URL {
         let dir = FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0]
@@ -130,6 +137,27 @@ final class LyricsService: ObservableObject {
         /// question than the one asked after it is on. Old entries decode
         /// as nil and keep their meaning, see `LyricsCaching`.
         var webAsked: Bool? = nil
+
+        /// Whether the entry answers the question of now.
+        @MainActor var holds: Bool {
+            Date().timeIntervalSince1970 - fetchedAt < LyricsService.ttl
+                && !LyricsCaching.negativeIsOvertaken(hasLyrics: lyrics != nil, webAsked: webAsked,
+                                                      lookupEnabled: AppStorageKeys.musicLyricsOnlineLookupValue)
+        }
+    }
+
+    /// The answer kept on disk; none for a song not asked yet, and none for a
+    /// file that cannot be read, which the next answer replaces.
+    private nonisolated static func kept(at file: URL) -> CacheEntry? {
+        do {
+            return try JSONDecoder().decode(CacheEntry.self, from: Data(contentsOf: file))
+        } catch CocoaError.fileReadNoSuchFile {
+            // bearable, because a song not asked yet has no file
+            return nil
+        } catch {
+            Logger.music.error("LYRICS cache entry not read: \(FailureReason.of(error), privacy: .public)")
+            return nil
+        }
     }
 
     /// Generous TTL. Lyrics don't change; negative hits retry after expiry.
@@ -148,22 +176,26 @@ final class LyricsService: ObservableObject {
     /// server, never Jellyfin while Navidrome is set up too.
     func lyrics(songId: String, itemId: String, artist: String?, title: String?,
                 duration: Double) async -> SongLyrics? {
-        if let hit = memory[songId] { return Self.gated(hit) }
+        let key = PodcastIdentity.stableHash("lyrics:\(serverOf(itemId) ?? ""):\(songId)")
+        if let hit = memory[key], hit.holds { return Self.gated(hit.lyrics) }
 
         // Disk cache (positive AND negative). Off-main decode.
-        let key = PodcastIdentity.stableHash("lyrics:\(songId)")
-        let file = (folder ?? Self.cacheDir).appendingPathComponent("\(key).json")
+        let folder = folder ?? Self.cacheDir
+        let file = folder.appendingPathComponent("\(key).json")
+        // Words kept under the song's number alone do not say which server
+        // they are from. They answer only offline, where nobody can be asked,
+        // and are not taken over.
+        let unnamed = isConnected() ? nil
+            : folder.appendingPathComponent("\(PodcastIdentity.stableHash("lyrics:\(songId)")).json")
         // detached because the cache read is disk work off the MainActor
-        if let entry = await Task.detached(priority: .userInitiated, operation: { () -> CacheEntry? in
-            guard let data = try? Data(contentsOf: file) else { return nil }
-            return try? JSONDecoder().decode(CacheEntry.self, from: data)
-        }).value, Date().timeIntervalSince1970 - entry.fetchedAt < Self.ttl,
-           !LyricsCaching.negativeIsOvertaken(hasLyrics: entry.lyrics != nil,
-                                              webAsked: entry.webAsked,
-                                              lookupEnabled: AppStorageKeys.musicLyricsOnlineLookupValue) {
-            memory[songId] = entry.lyrics
+        let kept = await Task.detached(priority: .userInitiated) {
+            (own: Self.kept(at: file), unnamed: unnamed.flatMap { Self.kept(at: $0) })
+        }.value
+        if let entry = kept.own, entry.holds {
+            memory[key] = entry
             return Self.gated(entry.lyrics)
         }
+        if let entry = kept.unnamed, entry.lyrics != nil, entry.holds { return Self.gated(entry.lyrics) }
 
         // 1. The song's own server. Already mapped to SongLyrics at the
         // provider boundary. A server that did not answer throws, and says
@@ -206,8 +238,9 @@ final class LyricsService: ObservableObject {
         // as on disk. Sixty days are too long a sentence for a refusal, and
         // a round offline kept in memory held the lyrics away until the app
         // started again.
-        if LyricsCaching.keeps(hasLyrics: result != nil, outcomes: outcomes) { memory[songId] = result } else { return result }
+        guard LyricsCaching.keeps(hasLyrics: result != nil, outcomes: outcomes) else { return result }
         let entry = CacheEntry(fetchedAt: Date().timeIntervalSince1970, lyrics: result, webAsked: webAsked)
+        memory[key] = entry
         // detached because the cache write must finish once started
         Task.detached(priority: .utility) {
             do {
@@ -235,7 +268,11 @@ final class LyricsService: ObservableObject {
         return URLQueryItem(name: "duration", value: String(seconds))
     }
 
-    nonisolated static func outcome(status: Int?) -> LyricsCaching.Outcome { .failed }
+    /// What a status of LRCLIB other than 200 says about the song: a 404 is
+    /// its "no such track", a clean no; every other one is a refusal.
+    nonisolated static func outcome(status: Int?) -> LyricsCaching.Outcome {
+        status == 404 ? .answered : .failed
+    }
 
     private nonisolated static func fetchLRCLIB(artist: String, title: String, duration: Double) async -> FallbackAnswer {
         var comps = URLComponents(string: "https://lrclib.net/api/get")
@@ -247,27 +284,40 @@ final class LyricsService: ObservableObject {
         comps?.setQuery(items)
         guard let url = comps?.url else { return .init(lyrics: nil, outcome: .failed) }
         let request = URLRequest(url: url)
-        // A status that is not 200 is an ANSWER that refuses, and no
-        // answer at all is a failure. Neither says anything about the song.
-        guard let (data, http) = try? await RequestRetryPolicy.fetch(request, still: ExternalSources.still(ExternalSources.lrclib)) else {
+        // No answer at all is a failure and says nothing about the song;
+        // what a status says is `outcome(status:)`.
+        do {
+            let (data, http) = try await RequestRetryPolicy.fetch(request, still: ExternalSources.still(ExternalSources.lrclib))
+            guard http?.statusCode == 200 else {
+                Logger.music.notice("LYRICS lrclib refused status=\(http?.statusCode ?? -1)")
+                return .init(lyrics: nil, outcome: outcome(status: http?.statusCode))
+            }
+            return answer(of: data, duration: duration)
+        } catch {
+            Logger.music.notice("LYRICS lrclib did not answer: \(FailureReason.of(error), privacy: .public)")
             return .init(lyrics: nil, outcome: .failed)
         }
-        guard http?.statusCode == 200 else {
-            Logger.music.notice("LYRICS lrclib refused status=\(http?.statusCode ?? -1)")
-            return .init(lyrics: nil, outcome: .failed)
-        }
-        return answer(of: data, duration: duration)
     }
 
+    private nonisolated struct LRCLIBResponse: Decodable {
+        let syncedLyrics: String?
+        let plainLyrics: String?
+        let duration: Double?
+        let instrumental: Bool?
+    }
+
+    /// What the body of a 200 holds for a song of this length. One that does
+    /// not decode, such as the sign-in page of a public network, says nothing
+    /// about the song.
     nonisolated static func answer(of data: Data, duration: Double) -> FallbackAnswer {
-        struct LRCLIBResponse: Decodable {
-            let syncedLyrics: String?
-            let plainLyrics: String?
-            let duration: Double?
-            let instrumental: Bool?
+        let decoded: LRCLIBResponse
+        do {
+            decoded = try JSONDecoder().decode(LRCLIBResponse.self, from: data)
+        } catch {
+            Logger.music.notice("LYRICS lrclib answer not read: \(FailureReason.of(error), privacy: .public)")
+            return .init(lyrics: nil, outcome: .failed)
         }
-        guard let decoded = try? JSONDecoder().decode(LRCLIBResponse.self, from: data),
-              decoded.instrumental != true,
+        guard decoded.instrumental != true,
               LyricsParser.lrclibDurationAcceptable(result: decoded.duration, song: duration) else {
             // It answered, and what lies there is not this song's lyrics.
             // A clean no, and bookable.

@@ -164,6 +164,8 @@ protocol MusicProvider: AudioProvider {
     func lyrics(songId: String) async throws -> SongLyrics?
 
     // MARK: Favorites
+    /// Whether the album is a favourite on its server; nil when the server's
+    /// favourites could not be read.
     func isStarred(itemId: String) async -> Bool?
     /// Sets the album's favorite state on the server; throws when the server
     /// did not take it, and the cached state then stays as it was.

@@ -24,7 +24,7 @@ extension SourceFences {
         /// calls. A store hands its value out and the view decides when to
         /// take it; the stock is the rest that does not yet.
         /// STOCK WITHOUT SINGLE REASONS: each sets its loaded rows itself.
-        static let scheduling = ["MusicViewModel": 6, "FreeCatalogStore": 3, "LateMusicValues": 1, "OERRLiveStore": 1, "LibraryViewModel": 1]
+        static let scheduling = ["MusicViewModel": 5, "FreeCatalogStore": 3, "LateMusicValues": 1, "OERRLiveStore": 1, "LibraryViewModel": 1]
 
         /// The calls per type that is no view: the type is the nearest
         /// declaration at the left edge above the line.

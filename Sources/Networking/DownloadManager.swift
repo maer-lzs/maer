@@ -1723,8 +1723,19 @@ final class DownloadManager {
         deleteDownloads([itemId])
     }
 
-    /// Whether the download of a playlist its server named as empty went.
-    func deleteEmptied(_ answer: LibraryItemDetail, askedAs accounts: Accounts) -> Bool { false }
+    /// Deletes the finished download of a playlist its server named as empty
+    /// (`LibraryItemDetail.namesNoTitles`), and says whether it did. No other
+    /// answer deletes, nor one of an account that was left since it was asked
+    /// for (`accounts`), nor one about the list another server keeps under
+    /// the same id. Only the folder of this list goes: a title that also
+    /// lies here as itself or with an album stays there.
+    func deleteEmptied(_ answer: LibraryItemDetail, askedAs accounts: Accounts) -> Bool {
+        guard answer.namesNoTitles, accounts.hold(for: answer.id), isDeletableDownload(itemId: answer.id),
+              !MusicServerStampBook.isElsewhere(answer.id, kind: .download) else { return false }
+        Logger.library.notice("DOWNLOAD deleted, the server names its list empty: \(LogId.of(answer.id), privacy: .public)")
+        deleteDownload(itemId: answer.id)
+        return true
+    }
 
     /// The mark of a finished download whose files gave way to the title of
     /// the server signed in now, and the covers kept for it. Its kind stays:

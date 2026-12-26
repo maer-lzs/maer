@@ -712,6 +712,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         let artist: String?
         let genre: String?
         var year: Int?
+        var namesNoTitles = false
         if let albumId = Self.id(itemId, kind: "album") {
             songs = try await client.albumSongs(albumId: albumId)
             // Without the album's own entry the songs still play; its facts
@@ -723,7 +724,10 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
             genre = album?.genres?.first ?? seen?.genres?.first
             year = album?.productionYear ?? seen?.publishedYear.flatMap { Int($0.value) }
         } else if let playlistId = Self.id(itemId, kind: "playlist") {
-            songs = try await client.playlistSongs(playlistId: playlistId)
+            let listing = try await client.playlistListing(playlistId: playlistId)
+            songs = listing.items ?? []
+            namesNoTitles = DetailLoadPlan.namesNoTitles(count: listing.totalRecordCount, listed: songs.count,
+                                                         dropped: listing.itemsDropped)
             let pl = await IndexRunLine.measured("playlist", id: playlistId) { try await client.item(id: playlistId) } ?? nil
             title = pl?.name ?? (remembers(account) ? itemsById[itemId]?.media?.metadata?.title : nil)
             artist = nil; genre = nil
@@ -786,7 +790,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
             duration: total, chapters: chapters, tracks: tracks
         )
         remember([LibraryItem(id: itemId, media: media, addedAt: nil)], of: account)
-        return LibraryItemDetail(id: itemId, media: media, userMediaProgress: nil)
+        return LibraryItemDetail(id: itemId, media: media, userMediaProgress: nil, namesNoTitles: namesNoTitles)
     }
 
     /// The items stay by their id; `account` is the one that was asked.

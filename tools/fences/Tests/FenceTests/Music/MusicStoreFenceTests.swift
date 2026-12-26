@@ -159,7 +159,7 @@ extension SourceFences {
                 return (calls.isEmpty ? ["no page loads through the one shell any more"] : []) + calls.flatMap { call -> [String] in
                     let head = call.prefix { $0 != "{" }
                     let run = call.dropFirst(head.count).dropFirst().prefix { $0 != "}" }
-                    return (head.contains("reachable: provider.isAvailable,") ? [] : ["a load that does not ask the provider: \(head)"])
+                    return (["reachable: provider.isAvailable,", "reachable: source.reachable(),"].contains { head.contains($0) } ? [] : ["a load that does not ask the provider: \(head)"])
                         + (head.hasSuffix("isCurrent: ") && run.contains("uns.isCurrent(run)") ? [] : ["a load without its run: \(head)"])
                 }
             }

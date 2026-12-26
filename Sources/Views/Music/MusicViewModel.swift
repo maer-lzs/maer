@@ -70,10 +70,10 @@ extension MusicSource {
 }
 #endif
 
-/// Loads the Music tab from the Subsonic provider: two shelves (recently added,
-/// most played), the full alphabetical album list, plus artists and playlists
-/// for browsing. Album loading is critical (drives the error state); the rest is
-/// best-effort so a server without playlists/artists still shows albums.
+/// Loads the Music tab from the music server: two shelves (recently added,
+/// recently played), the full album list, plus artists and playlists for
+/// browsing. Album loading is critical (drives the error page); of the rest a
+/// failure leaves the albums standing and is said in the line above them.
 ///
 /// Error policy: a REAL error never discards loaded content (stale beats empty,
 /// like the book library), and a cancellation is not an error at all.
@@ -82,8 +82,7 @@ extension MusicSource {
 @MainActor
 final class MusicViewModel: ObservableObject {
     @Published var newest: [LibraryItem] = []
-    @Published var frequent: [LibraryItem] = []
-    /// Musik-Tab-Neuordnung: "Recently Played" shelf (server-side `recent`).
+    /// The "Recently Played" shelf (server-side `recent`).
     @Published var recent: [LibraryItem] = []
     @Published var albums: [LibraryItem] = []
     @Published var artists: [MusicArtist] = []
@@ -96,13 +95,16 @@ final class MusicViewModel: ObservableObject {
     /// A later album page failed: the grid holds the pages read so far and
     /// is not the whole library. The page says so below the grid.
     @Published private(set) var albumsIncomplete = false
+    /// How many albums the library holds, once every page came; nil while
+    /// pages are on their way, after one that failed or was cancelled, and
+    /// for a server that repeats its first page.
+    @Published private(set) var albumTotal: Int?
 
     private let source: MusicSource
     /// The attempt gate, in the CatalogLoadGate form: it counts ATTEMPTS, and
-    /// a CANCELLED first run is no attempt. `loaded = true` used to be set
-    /// before the run. A first load cancelled by a tab switch became final,
-    /// and the tab showed "No music" until a hard restart. Third instance of
-    /// the throw-is-not-the-end class.
+    /// a CANCELLED first run is no attempt. Counted as one, a first load
+    /// cancelled by a tab switch would be final, and the tab would show
+    /// "No music" until the app starts again.
     private var gate = CatalogLoadGate()
     /// Each reload is a new generation (`PageRuns`): a run that a new sort or
     /// reload has moved past decides nothing, so a page of the old sort never
@@ -114,9 +116,8 @@ final class MusicViewModel: ObservableObject {
     /// Active album-grid sort (server-side). Shelves stay fixed.
     var sort: MusicSortOption = .nameAZ
     /// How long the first album page may take before the page says the
-    /// server takes too long, with its retry. Measured before: no deadline
-    /// of its own, only the session's limits and the retry of the first
-    /// load, so a server that never answered kept the bar for minutes.
+    /// server takes too long, with its retry. With the session's limits
+    /// alone, a server that never answers would keep the bar for minutes.
     var firstPageDeadline: Duration = .seconds(15)
 
     /// The switch of the music account the page loaded under.
@@ -128,8 +129,17 @@ final class MusicViewModel: ObservableObject {
     }
 
     /// The titles whose covers a pull to refresh fetches anew: every shelf
-    /// of the tab.
-    func coversToRenew() -> [LibraryItem] { albums + newest + frequent + recent }
+    /// of the tab, once the server answered the last run. A server that did
+    /// not answer gives no new picture either, and the kept one stays.
+    func coversToRenew() -> [LibraryItem] { lastRunAnswered ? albums + newest + recent : [] }
+
+    /// Pull to refresh: the lists first, then every cover the server can
+    /// give anew. The other way round, a server that does not answer took
+    /// the covers and gave none.
+    func refresh(renewing renew: (LibraryItem) -> Void) async {
+        await reload()
+        coversToRenew().forEach(renew)
+    }
 
     /// Switch the album sort and re-query from the first page. Paging reset is
     /// inherent. `reload()` always starts at offset 0.
@@ -144,33 +154,59 @@ final class MusicViewModel: ObservableObject {
         defer { gate.finish() }
         await reload()
         // One quiet retry before surfacing the error state on first entry.
-        // The sporadic failure resolves itself on immediate re-request.
-        if errorText != nil, albums.isEmpty, !Task.isCancelled {
+        // The sporadic failure resolves itself on immediate re-request. An
+        // empty library whose albums were answered is not asked again for
+        // the sake of a list beside them.
+        if errorText != nil, !lastRunAnswered, albums.isEmpty, !Task.isCancelled {
+            // bearable, because a wait cut short is the cancellation read next
             try? await Task.sleep(nanoseconds: 1_000_000_000)
             if !Task.isCancelled {
                 Logger.music.info("first music load failed — retrying once")
                 await reload()
             }
         }
-        // A cancelled run decided nothing. The next appearance starts fresh
-        // instead of inheriting an empty forever. Both faces of the abort are
-        // covered: the task itself cancelled (tab switch) and the source
-        // throwing its cancellation into reload's silent exit.
-        if Task.isCancelled || lastRunCancelled { gate.reopen() }
-        // No server here decided nothing either: the next appearance asks
-        // again, after the address may have been added.
-        if serverMissingHere { gate.reopen() }
+        reopenIfUndecided()
     }
 
-    /// Staged loading: the shelves (small, parallel) render first, the
-    /// album grid pages in 100s (first page critical, rest appended silently),
-    /// artists/playlists arrive best-effort in parallel. Error policy unchanged:
-    /// full-screen error only when the FIRST album page fails on an empty
-    /// library; stale always beats empty; cancellation is silent.
-    /// Whether the LAST run ended in a cancellation. The silent exit above
+    /// A cancelled run decided nothing. The next appearance starts fresh
+    /// instead of inheriting an empty forever. Both faces of the abort are
+    /// covered: the task itself cancelled (tab switch) and the source
+    /// throwing its cancellation into reload's silent exit. No server here
+    /// decided nothing either: the next appearance asks again, after the
+    /// address may have been added.
+    private func reopenIfUndecided() {
+        if Task.isCancelled || lastRunCancelled || serverMissingHere { gate.reopen() }
+    }
+
+    /// Loads for another server or account than before. A first run still on
+    /// its way holds the gate until its server answers, but it has lost its
+    /// standing, so this load does not wait for it.
+    private func loadAnew() async {
+        guard gate.loading else {
+            gate.reopen()
+            return await loadIfNeeded()
+        }
+        await reload()
+        reopenIfUndecided()
+    }
+
+    /// Nothing of the server or account before stays, and nothing of it that
+    /// is still on its way lands.
+    private func dropLists() {
+        runs.reset()
+        newest = []; recent = []; albums = []; artists = []; playlists = []
+        isLoading = false
+        errorText = nil
+        albumsIncomplete = false
+        albumTotal = nil
+    }
+
+    /// Whether the LAST run ended in a cancellation. `reload`'s silent exit
     /// is right for the UI (no fake error), but the attempt gate must know:
     /// a cancelled run decided nothing, a completed empty one did.
     private(set) var lastRunCancelled = false
+    /// Whether the server answered the last run's albums.
+    private(set) var lastRunAnswered = false
 
     /// The sources changed (an address or account added or removed here):
     /// the reachability is asked again on every change, a page that said
@@ -183,21 +219,21 @@ final class MusicViewModel: ObservableObject {
                                               accountChanged: loadedUnder != source.account()) {
         case .showMissing:
             serverMissingHere = true
+            dropLists()
             // As in `loadIfNeeded`: a page without its server decided
             // nothing, so the attempt gate opens again and the server's
             // return (`.reload`) loads it.
             gate.reopen()
             Logger.music.notice("music server went away on this device")
         case .reload:
-            await loadIfNeeded()
+            await loadAnew()
         case .startOver:
             // The lists are the former account's: none of them stays, also
             // when the new account's load fails.
             loadedUnder = source.account()
-            newest = []; frequent = []; recent = []; albums = []; artists = []; playlists = []
+            dropLists()
             Logger.music.notice("music account switched: the page drops its lists and loads anew")
-            gate.reopen()
-            await loadIfNeeded()
+            await loadAnew()
         case .keep:
             break
         }
@@ -213,17 +249,18 @@ final class MusicViewModel: ObservableObject {
         errorText = nil
         albumsIncomplete = false
         lastRunCancelled = false
+        lastRunAnswered = false
         serverMissingHere = !source.reachable()
         guard !serverMissingHere else {
+            dropLists()
             Logger.music.notice("music on, but no server to ask on this device")
             return
         }
         isLoading = true
 
-        // Parallel best-effort extras. Assigned as they arrive; on failure/
-        // cancellation the previous state stays instead of blanking with [].
+        // Parallel extras. Assigned as they arrive; on failure/cancellation
+        // the previous state stays instead of blanking with [].
         async let newestTask = source.shelf(.newest, 20)
-        async let frequentTask = source.shelf(.frequent, 20)
         async let recentTask = source.shelf(.recent, 20)
         async let artistsTask = source.artists()
         async let playlistsTask = source.playlists()
@@ -239,7 +276,9 @@ final class MusicViewModel: ObservableObject {
             MusicPageLoad.logStep("albums first page", since: start, count: first.count)
             if MusicPageLoad.superseded("albums", isCurrent()) { return }
             albums = first.items
-            isLoading = false   // grid is on screen — the rest arrives silently
+            albumTotal = nil
+            lastRunAnswered = true
+            isLoading = false   // grid is on screen, the rest arrives silently
             // Remaining pages: append quietly; an abort keeps the partial list,
             // and a failed page says the list is not whole.
             // Pages end and move on by what CAME (`MusicPage.received`): a
@@ -248,13 +287,16 @@ final class MusicViewModel: ObservableObject {
             var offset = first.received
             var lastCount = first.received
             var seen = Set(first.items.map(\.id))
+            var isWhole = lastCount != pageSize
             while lastCount == pageSize {
                 let page = await FetchAnswer.of("album page offset=\(offset)", logger: .music) {
                     try await source.albumsPage(sort, offset, pageSize)
                 }
                 if MusicPageLoad.superseded("albums offset=\(offset)", isCurrent()) { return }
                 if page.failed { albumsIncomplete = true }
-                guard let next = page.value, next.received > 0 else { break }
+                guard let next = page.value else { break }
+                isWhole = next.received != pageSize
+                guard next.received > 0 else { break }
                 // A page that brings no album the list holds not yet is a
                 // server that ignores the offset: the walk ends there, and
                 // nothing stands twice.
@@ -270,6 +312,7 @@ final class MusicViewModel: ObservableObject {
                 offset += next.received
                 lastCount = next.received
             }
+            if isWhole { albumTotal = seen.count }
         } catch where MusicPageLoad.superseded("albums", isCurrent()) {
             // A failure of a run the page moved past is not the page's sentence.
             return
@@ -288,55 +331,49 @@ final class MusicViewModel: ObservableObject {
             // The deadline of the first page ends here as a timeout.
             MusicPageLoad.logStep("albums first page", since: start, failure: error)
             errorText = ErrorSentence.of(error)
+            // Said now: leaving waits for the lists beside the albums, and one
+            // that does not hear its cancellation would hold the page in its
+            // loading state.
+            if isCurrent() { isLoading = false }
             Logger.music.error("album page load failed: \(FailureReason.of(error), privacy: .public)")
             return
         }
 
-        // Late best-effort arrivals reshape the shelves. Same calm gate, and
-        // only while this run is the page's. A failure keeps the previous
-        // state and says so in its step line.
+        // Late arrivals reshape the shelves. Same calm gate, and only while
+        // this run is the page's. A failure keeps the previous state, says so
+        // in its step line, and the first one becomes the page's sentence: a
+        // list that did not come is not an empty one.
+        var failures: [any Error] = []
         do {
             let value = try await newestTask
             MusicPageLoad.logStep("shelf newest", since: start, count: value.count)
             ScrollCalm.run { [self] in if isCurrent() { newest = value } }
-        } catch { MusicPageLoad.logStep("shelf newest", since: start, failure: error) }
+        } catch { MusicPageLoad.logStep("shelf newest", since: start, failure: error); failures.append(error) }
         do {
             let value = try await recentTask
             MusicPageLoad.logStep("shelf recent", since: start, count: value.count)
             ScrollCalm.run { [self] in if isCurrent() { recent = value } }
-        } catch { MusicPageLoad.logStep("shelf recent", since: start, failure: error) }
-        do {
-            let value = try await frequentTask
-            MusicPageLoad.logStep("shelf frequent", since: start, count: value.count)
-            ScrollCalm.run { [self] in if isCurrent() { frequent = value } }
-        } catch { MusicPageLoad.logStep("shelf frequent", since: start, failure: error) }
+        } catch { MusicPageLoad.logStep("shelf recent", since: start, failure: error); failures.append(error) }
         do {
             let value = try await artistsTask
             MusicPageLoad.logStep("artists", since: start, count: value.count)
             ScrollCalm.run { [self] in if isCurrent() { artists = value } }
-        } catch { MusicPageLoad.logStep("artists", since: start, failure: error) }
+        } catch { MusicPageLoad.logStep("artists", since: start, failure: error); failures.append(error) }
         // Filter junk playlists (name == id / nameless, 0 songs) at THE one
         // feed, so both the playlist card row and the Playlists browse page are clean.
         do {
             let value = try await playlistsTask
             MusicPageLoad.logStep("playlists", since: start, count: value.count)
             ScrollCalm.run { [self] in if isCurrent() { playlists = PlaylistPresentation.realPlaylists(value) } }
-        } catch { MusicPageLoad.logStep("playlists", since: start, failure: error) }
+        } catch { MusicPageLoad.logStep("playlists", since: start, failure: error); failures.append(error) }
         // With two music servers, a list may carry only one server's half.
         // The inline hint names who did not answer.
         if MusicPageLoad.superseded("music shelves", isCurrent()) { return }
         if let sentence = source.failureSentence() {
             errorText = sentence
             Logger.music.notice("music source down, half shown")
+        } else if let failure = failures.first(where: { !$0.isCancellation }) {
+            errorText = ErrorSentence.of(failure)
         }
-    }
-}
-
-extension MusicViewModel {
-    var albumTotal: Int? { albums.count }
-
-    func refresh(renewing renew: (LibraryItem) -> Void) async {
-        coversToRenew().forEach(renew)
-        await reload()
     }
 }

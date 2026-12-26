@@ -55,7 +55,7 @@ extension SourceFences {
                           "Sources/Views/FreeCatalogRows.swift": 1,
                           "Sources/Views/HomeView.swift": 1,
                           "Sources/Views/MediaTile.swift": 2,
-                          "Sources/Views/Music/MusicBrowseViews.swift": 1,
+                          "Sources/Views/Music/MusicBrowseViews.swift": 2,
                           "Sources/Views/Music/MusicView.swift": 3,
                           "Sources/Views/Music/PlaylistCard.swift": 3,
                           "Sources/Views/Music/PlaylistNameList.swift": 1,

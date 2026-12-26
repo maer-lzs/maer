@@ -27,6 +27,7 @@ protocol AlbumFavourites: AnyObject {
 }
 
 extension AlbumFavourites {
+    /// Nil while the favourites were not read: that is no "no".
     func albumIsFavourite(itemId: String) async -> Bool? {
         guard let albumId = albumFavouriteId(of: itemId) else { return false }
         if albumFavouriteSet == nil {
@@ -41,7 +42,7 @@ extension AlbumFavourites {
                 Logger.music.notice("\(self.albumFavouriteLogName, privacy: .public) albums not read, asked again next time: \(FailureReason.of(error), privacy: .public)")
             }
         }
-        return albumFavouriteSet?.contains(albumId) ?? false
+        return albumFavouriteSet?.contains(albumId)
     }
 
     func setAlbumFavourite(itemId: String, on: Bool) async throws {

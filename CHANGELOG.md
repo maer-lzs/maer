@@ -559,6 +559,23 @@ opened from Spotlight comes to the front.
 **The bar of the player lets go.** When a call or a gesture of the system
 interrupts a drag, the bar no longer stays held, and VoiceOver can move it.
 
+**Playlists and lyrics show what is so.** A renamed or deleted playlist and a
+removed title change on the open page at once. A new playlist closes the sheet
+that asked for it. An album whose songs do not load no longer lands in a
+playlist as one entry. Lyrics belong to their server, and a song is asked about
+again once you turn the online lookup on. Refreshing without a network no
+longer takes covers away.
+
+**A playlist you emptied on your server frees its space here.** If you keep a
+playlist of your music server on this device and the server says that it is
+empty now, its download goes when you open the playlist. When the server does
+not answer, or its answer cannot be read or is not whole, everything stays.
+Songs you also keep with an album stay in any case.
+
+**The pages of your music server say more.** The music page says when a part of
+your library did not load, and counts your albums only once it has all of them.
+The pages for Navidrome and Jellyfin say when something is not saved yet.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

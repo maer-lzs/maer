@@ -97,7 +97,7 @@ extension SourceFences {
             "Sources/Models/WidgetShared.swift": 4, "Sources/Models/SubsonicModels.swift": 4,
             "Sources/Networking/JellyfinClient.swift": 3,
             "Sources/Networking/UserChoiceCloudSync.swift": 1, "Sources/Networking/ResolutionCacheStore.swift": 1,
-            "Sources/Providers/PodcastRecommendationsStore.swift": 2, "Sources/Views/Music/Lyrics.swift": 4,
+            "Sources/Providers/PodcastRecommendationsStore.swift": 2,
             "Sources/Providers/LibriVoxImporter.swift": 7,
         ]
         /// The files that keep none.
@@ -108,7 +108,7 @@ extension SourceFences {
             "Sources/Networking/RadioArtworkService.swift", "Sources/Providers/CatalogShuffle.swift",
             "Sources/Storage/SQLiteConnection.swift", "Sources/ViewModels/SearchDoor.swift", "Sources/Views/PlayQueueView.swift",
             "Sources/Views/Radio/RadioStationDetailView.swift", "Sources/Views/Radio/RadioComponents.swift",
-            "Sources/Providers/RSSProvider.swift",
+            "Sources/Providers/RSSProvider.swift", "Sources/Views/Music/Lyrics.swift",
         ]
 
         /// `try?` lines without a reason on the same or the previous line; a

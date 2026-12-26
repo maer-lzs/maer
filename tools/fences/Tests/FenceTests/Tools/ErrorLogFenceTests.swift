@@ -73,7 +73,7 @@ extension SourceFences {
             let translated = Pattern(#"isCancellation\b[^{}]*\{ return \(?(?:\[:?\]|""|false|true|0|\.empty)(?![A-Za-z0-9_.])"#)
             let row = try Tree.shared.file("Sources/Views/Music/ShellacSection.swift")
             Fence.stock(try Tree.shared.shipped(), Self.emptied.mapValues(\.count), offenders: [
-                row.replacing("guard !error.isCancellation else { return nil }", with: "guard !error.isCancellation else { return [] }"),
+                row.replacing("return .from(error)", with: "if error.isCancellation { return [] }\n            return .from(error)"),
                 .planted("if error.isCancellation {\n    return false\n}"), .planted("guard !error.isCancellation, !Task.isCancelled else { return ([], nil) }"),
             ]) { translated.count(in: $0.squeezed) }
         }

@@ -38,6 +38,10 @@ struct MusicAlbumView: View {
     enum LoadFailure { case transport(reason: String), gone, empty, offline }
     @State private var loadFailure: LoadFailure?
     @State private var starred = false
+    /// Whether the server said it; without that `starred` is a guess.
+    @State private var starredRead = false
+    /// A change of the favourite is on its way; the next one waits for it.
+    @State private var starring = false
     /// Album notes/description from getAlbumInfo2 (expandable).
     @State private var albumNotes: String?
     @State private var notesExpanded = false
@@ -167,10 +171,9 @@ struct MusicAlbumView: View {
                             if isPlaylist {
                                 Button(role: .destructive) {
                                     Task {
-                                        if let refusal = await ActionRefusal.of("playlist remove song", logger: .music, {
-                                            try await music.removeSongs(at: [index], fromPlaylistItemId: item.id)
-                                        }) { actionRefusal = refusal }
+                                        if let refusal = await Self.remove(trackAt: index, from: item.id, on: music) { actionRefusal = refusal }
                                         await loadDetail()
+                                        await loadMosaic()
                                     }
                                 } label: { Label("Remove from Playlist", systemImage: "minus.circle") }
                             }
@@ -281,14 +284,27 @@ struct MusicAlbumView: View {
                 Button {
                     // The entry names the state it changes; a server that
                     // does not take the change turns it back and says so.
+                    // One change at a time: a second one could read the
+                    // state before the first and send nothing.
+                    guard !starring else { return }
                     let target = !starred
                     starred = target
+                    starring = true
                     Task {
+                        defer { starring = false }
+                        // A state that was not read is asked for first: an
+                        // album that is a favourite already is not set again.
+                        if !starredRead, await music.isStarred(itemId: item.id) == target {
+                            starredRead = true
+                            return
+                        }
                         if let refusal = await ActionRefusal.of("favorite", logger: .music, {
                             try await music.setStar(itemId: item.id, starred: target)
                         }) {
                             starred = !target
                             actionRefusal = refusal
+                        } else {
+                            starredRead = true
                         }
                     }
                 } label: {
@@ -298,6 +314,7 @@ struct MusicAlbumView: View {
                         Label("Add Favorite", systemImage: "heart")
                     }
                 }
+                .disabled(starring)
             }
             if isPlaylist {
                 Button {
@@ -344,15 +361,15 @@ struct MusicAlbumView: View {
         .task(id: "\(item.id)-\(hiResCovers)") {
             if !hiResCovers { highResCover = nil }
             await loadDetail()
-            if isPlaylist {
-                // Same mosaic path as the cards. No second artwork builder.
-                                let ids = await music.playlistMosaicCoverIDs(forItemId: item.id)
-                mosaicCoverURLs = ids.compactMap { music.coverURL(coverArtId: $0) }
-            }
+            if isPlaylist { await loadMosaic() }
             if isAlbum {
                 let isStarred = await music.isStarred(itemId: item.id)
                 guard !Task.isCancelled else { return }
-                starred = isStarred ?? false
+                // Favourites that were not read leave the page as it is.
+                if let isStarred {
+                    starred = isStarred
+                    starredRead = true
+                }
                 // Notes + (via release MBID) a high-res cover. Both
                 // best-effort, on demand only.
                 let info = await music.albumInfo(itemId: item.id)
@@ -454,6 +471,36 @@ struct MusicAlbumView: View {
         }
     }
 
+    /// Same mosaic path as the cards. No second artwork builder.
+    private func loadMosaic() async {
+        let ids = await music.playlistMosaicCoverIDs(forItemId: item.id)
+        guard !Task.isCancelled else { return }
+        mosaicCoverURLs = ids.compactMap { music.coverURL(coverArtId: $0) }
+    }
+
+    /// The last removal of a title on this page, by playlist, until an answer
+    /// with titles follows it: an empty answer is then the truth, also over a
+    /// download. How many titles were left is not asked, because two taken
+    /// off quickly both see the count of before.
+    private(set) static var removedHere: [String: UUID] = [:]
+
+    /// Takes one title off the playlist on its server. The lists that show
+    /// the playlist read it again, after a refusal too.
+    static func remove(trackAt index: Int, from itemId: String, on music: any MusicProvider) async -> ActionRefusal? {
+        let refusal = await ActionRefusal.of("playlist remove song", logger: .music) {
+            try await music.removeSongs(at: [index], fromPlaylistItemId: itemId)
+        }
+        if refusal == nil { removedHere[itemId] = UUID() }
+        music.librarySynced.send()
+        return refusal
+    }
+
+    /// An answer that holds titles ends the mark that stood when it was asked
+    /// for (`removal`); a removal made since keeps its own.
+    static func answered(_ itemId: String, trackCount: Int, since removal: UUID?) {
+        if trackCount > 0, removedHere[itemId] == removal { removedHere[itemId] = nil }
+    }
+
     private func loadDetail() async {
         loadFailure = nil
         let stored = albumDownloads.loadCachedDetail(forItemId: item.id)
@@ -472,14 +519,21 @@ struct MusicAlbumView: View {
             break
         }
         do {
+            let removal = Self.removedHere[item.id]
+            let accounts = DownloadManager.Accounts()
             let fetched = try await router.provider(item.id).fetchItemDetail(itemId: item.id)
             let list = Self.trackList(of: fetched)
-            // A refresh takes nothing away from what is on the device.
+            // A refresh takes nothing away from what is on the device, but
+            // for the last title the person removed from the list here and
+            // a list its server names as empty.
+            let emptied = albumDownloads.deleteEmptied(fetched, askedAs: accounts)
             guard DetailLoadPlan.adopts(fetchedTrackCount: list.chapters.count,
-                                        storedTrackCount: stored.map { Self.trackList(of: $0).chapters.count }) else {
+                                        storedTrackCount: stored.map { Self.trackList(of: $0).chapters.count },
+                                        emptiedHere: emptied || Self.removedHere[item.id] != nil) else {
                 Logger.library.notice("ALBUM detail refresh empty, stored kept ns=\(ItemNamespace.of(item.id) ?? "-", privacy: .public)")
                 return
             }
+            Self.answered(item.id, trackCount: list.chapters.count, since: removal)
             detail = fetched
             // Every exit an end state: tracks, or "no tracks" said as such.
             // "Loading" never survives an answer.
@@ -611,16 +665,4 @@ struct ActiveAlbumPlayButton: View {
             viewModel.togglePlayPause()
         }
     }
-}
-
-extension MusicAlbumView {
-    private(set) static var removedHere: [String: UUID] = [:]
-
-    static func remove(trackAt index: Int, from itemId: String, on music: any MusicProvider) async -> ActionRefusal? {
-        await ActionRefusal.of("playlist remove song", logger: .music) {
-            try await music.removeSongs(at: [index], fromPlaylistItemId: itemId)
-        }
-    }
-
-    static func answered(_ itemId: String, trackCount: Int, since removal: UUID?) {}
 }
