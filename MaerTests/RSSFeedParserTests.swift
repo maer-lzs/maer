@@ -83,6 +83,52 @@ struct RSSFeedParserTests {
         #expect(show.episodes[0].duration == 0)           // unbekannt → 0
     }
 
+    /// Atom writes a title or a text as XHTML too: elements inside the
+    /// element, not text alone.
+    @Test("a title with elements inside is read whole, for a show and for an episode", arguments: [
+        ("<div xmlns=\"http://www.w3.org/1999/xhtml\">Whole <b>title</b></div>", "Whole title"),
+        ("<div xmlns=\"http://www.w3.org/1999/xhtml\"><b>Whole</b> title</div>", "Whole title"),
+        ("\n  <xhtml:div xmlns:xhtml=\"http://www.w3.org/1999/xhtml\">\n    Whole<xhtml:br/>title\n  </xhtml:div>\n", "Whole title"),
+        ("<div>One <title>title</title> and <link>more</link></div>", "One title and more"),
+        ("Plain title", "Plain title"),
+        ("Plain &lt;b&gt;title&lt;/b&gt;", "Plain <b>title</b>"),
+    ])
+    func aTitleWithElementsIsReadWhole(written: String, read: String) throws {
+        let show = try #require(parse("""
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <title type="xhtml">\(written)</title>
+          <link>https://example.com/show</link>
+          <entry>
+            <title type="xhtml">\(written)</title>
+            <id>e1</id>
+            <link>https://example.com/e1</link>
+            <enclosure url="https://example.com/1.mp3" type="audio/mpeg"/>
+          </entry>
+        </feed>
+        """))
+        #expect(show.title == read)
+        #expect(show.link == "https://example.com/show")
+        let episode = try #require(show.episodes.first)
+        #expect(episode.title == read)
+        #expect(episode.link == "https://example.com/e1", "an element inside the title counts as one of the episode")
+        #expect(episode.guid.hasSuffix(":e1") && episode.isPlayable)
+    }
+
+    @Test("a description with elements inside keeps its words, apart where they stood in blocks")
+    func aDescriptionWithElementsIsReadWhole() throws {
+        let show = try #require(parse("""
+        <rss><channel><title>S</title>
+          <description><p>About <i>the</i> show.</p><p>Second.</p></description>
+          <item><title>E</title><guid>g</guid>
+            <description><p>First.</p><p>Second.</p></description>
+            <enclosure url="https://example.com/a.mp3"/></item>
+        </channel></rss>
+        """))
+        func words(_ text: String?) -> [String] { (text ?? "").split(whereSeparator: \.isWhitespace).map(String.init) }
+        #expect(words(show.description) == ["About", "the", "show.", "Second."])
+        #expect(words(show.episodes.first?.description) == ["First.", "Second."])
+    }
+
     private func feed(duration: String) -> String {
         """
         <rss><channel><title>S</title>

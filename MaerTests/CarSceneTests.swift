@@ -353,6 +353,26 @@ struct CarSceneTests {
         #expect(started.count == 1, "a list that left the store starts")
     }
 
+    /// The start is the app's own here, not a stand-in.
+    @Test("a list with nothing to play now says so in the car instead of the player as it was", .ownStores,
+          arguments: ["show:unknown-here", "rule:newest:unknown-here"])
+    func aListWithNothingToPlaySaysSo(entry: String) async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let store = MaerPlaylists(database: own.database())
+        let player = CoordinatorRig.make(provider: MockProvider(),
+                                         notices: PlaybackNotices(ablage: Ablage(directory: own.file("notices"))))
+        let (scene, stack) = await Self.scene { scene in
+            scene.reads.lists = { store }
+            scene.reads.player = { player }
+        }
+        defer { scene.disconnect() }
+        let row = scene.playlistRow(store.create(name: "Runde", itemIds: [entry]))
+        try await Reachability.$assumed.withValue(false) { try await Self.tap(row) }
+        #expect(stack.hint?.titleVariants.isEmpty == false, "the tap says nothing")
+        #expect(stack.topTemplate !== CPNowPlayingTemplate.shared, "the player appears as it was")
+    }
+
     // MARK: The pages
 
     @Test("a page whose question failed says so with its code, an empty one says it holds nothing")

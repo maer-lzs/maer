@@ -294,6 +294,14 @@ enum RoutinePlayback {
         return (online, fresh)
     }
 
+    /// The start behind a button that is offered whether or not the list
+    /// holds something to play now.
+    @discardableResult
+    static func startOrSay(_ list: MaerPlaylists.Playlist, in store: MaerPlaylists,
+                           on coordinator: PlayerCoordinator, shuffled: Bool = false) async -> Bool {
+        await start(list, in: store, on: coordinator, shuffled: shuffled)
+    }
+
     /// The unheard episodes of a folder: a begun one is unheard too, so each
     /// resumes where it stands, like an episode a rule picked, and none is
     /// set back to its beginning.

@@ -306,13 +306,9 @@ extension SourceFences {
             try Fence.decision(Self.localNetwork, in: try Tree.shared.sources())
         }
 
-        /// The pages that ask the shared sentence and offer no way to the
-        /// settings. Each is a gap of the app; an entry goes with its repair.
-        static let withoutAWay: Set = ["Sources/Views/MaerSyncSettingsView.swift", "Sources/Views/PodcastSourceView.swift"]
-
         @Test("a page that may say the refused local network offers the way to the settings")
         func thePagesOfferTheWay() throws {
-            let asks = ["AccessGuard.sentence(", "SourceConnectionTest.run(", "viewModel.connect()"]
+            let asks = ["AccessGuard.sentence(", "PinchflatConnect.sentence(", "SourceConnectionTest.run(", "viewModel.connect()"]
             let way = "LocalNetworkSettingsButton("
             let setup = try Tree.shared.file("Sources/Views/SetupView.swift")
             let footer = try Tree.shared.file("Sources/Views/SourceStatusFooter.swift")
@@ -322,11 +318,10 @@ extension SourceFences {
                 form.replacing("SourceStatusFooter(", with: "Text("),
             ]) { files in
                 let footerOffers = try files.at(footer.path).code.contains(way)
-                let without = Set(files.filter { file in
+                return files.filter { file in
                     asks.contains { file.code.contains($0) } && !file.code.contains(way)
                         && !(footerOffers && file.code.contains("SourceStatusFooter("))
-                }.map(\.path))
-                return without.symmetricDifference(Self.withoutAWay).sorted()
+                }.map(\.path)
             }
         }
 

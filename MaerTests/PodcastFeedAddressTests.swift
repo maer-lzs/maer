@@ -161,6 +161,19 @@ struct PodcastFeedAddressTests {
         #expect(PodcastFeedAddress.requestURL("x.org/f", ownHosts: [])?.absoluteString == "https://x.org/f")
     }
 
+    @Test("an address that begins with a name and a password is read like one that begins with its host", arguments: [
+        "anna:word@pods.example/feed.xml", "Anna:Word@pods.example/feed.xml", "anna:word@nas.local:13378/feed",
+        "anna:word@nas.local:13378", "anna:word@pods.example/feed.xml?show=1",
+    ])
+    func aSignInBeforeTheHostIsNoScheme(raw: String) {
+        #expect(PodcastFeedAddress.requestURL(raw, ownHosts: [])?.absoluteString == "https://" + raw)
+    }
+
+    @Test("an address of mail is none of a feed", arguments: ["mailto:anna@pods.example", "mailto:anna@pods.example?subject=feed"])
+    func mailStaysMail(raw: String) {
+        #expect(PodcastFeedAddress.requestURL(raw, ownHosts: [])?.absoluteString == raw)
+    }
+
     @Test("the upgrade cannot create a subscription twin")
     func identityIsSchemeFree() {
         // The subscription identity strips the scheme, so raising the REQUEST

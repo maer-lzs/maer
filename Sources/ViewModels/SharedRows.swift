@@ -9,10 +9,28 @@ import Foundation
 /// a tab and the car never answer the same question from two copies.
 @MainActor
 enum SharedRows {
+    /// What the podcast server says about its episodes, by the item's id.
+    static var knownServerStands: [String: BookProgress] { ABSPodcastProvider.shared.episodeProgress }
+
     /// Last-played moment of an item from the local position store, 0 if
     /// none.
     static func localTimestamp(_ id: String) -> Double {
         ProgressMark.timestamp(ListeningStore.backup(id)) ?? 0
+    }
+
+    /// Takes an episode off Continue, from the entry of its menu.
+    static func hideEpisode(_ id: String, serverStands: [String: BookProgress] = knownServerStands) {
+        ContinueHiddenStore.hide(id: id, lastUpdate: localTimestamp(id))
+    }
+
+    /// The episodes that are not hidden from Continue, for the rows of the
+    /// podcast tab.
+    static func notHidden(_ episodes: [LibraryItem], hidden: [String: Double] = ContinueHiddenStore.markers(),
+                          serverStands: [String: BookProgress] = knownServerStands) -> [LibraryItem] {
+        guard !hidden.isEmpty else { return episodes }
+        return episodes.filter {
+            !ContinueHidden.isHidden(id: $0.id, lastUpdate: localTimestamp($0.id), markers: hidden)
+        }
     }
 
     /// The two streams of Continue, books and episodes, each on one clock
@@ -20,7 +38,8 @@ enum SharedRows {
     /// come filtered from the view model.
     static func continueStreams(books: [LibraryEntry], episodes followedEpisodes: [LibraryItem],
                                 hidden: [String: Double],
-                                browsed: [LibraryItem] = browsedEpisodes())
+                                browsed: [LibraryItem] = browsedEpisodes(),
+                                serverStands: [String: BookProgress] = knownServerStands)
         -> (books: [(id: String, ts: Double)], episodes: [(id: String, ts: Double)],
             episodesShown: [(id: String, ts: Double)]) {
         // The episodes of the followed shows, then the ones begun of shows
@@ -36,11 +55,10 @@ enum SharedRows {
         // The same moment the episode card names (local or server stand,
         // whichever is newer), so the row cannot rank by one clock and
         // show another.
-        let episodeProgress = ABSPodcastProvider.shared.episodeProgress
         let episodeStream = episodes.map {
             (id: $0.id, ts: HomeSections.lastPlayedMs(
                 local: localTimestamp($0.id),
-                server: episodeProgress[$0.id]?.lastUpdate ?? 0,
+                server: serverStands[$0.id]?.lastUpdate ?? 0,
                 // What plays IS the newest thing: its stand is written every
                 // thirty seconds, and between two writes a stand arriving
                 // from the other device used to push it down the row.

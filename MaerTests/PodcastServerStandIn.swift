@@ -33,6 +33,11 @@ nonisolated final class PodcastServerStandIn: Sendable {
         var feedPicture = "https://pictures.example.com/feed.jpg"
         /// The entries of the person's progress, as JSON.
         var progress = ""
+        /// The episodes of every show as JSON objects with commas between
+        /// them, in place of "ep1" and "ep2".
+        var heldEpisodes: String?
+        /// The episodes the server reads from a feed, as JSON.
+        var feedEpisodes = "[]"
     }
 
     /// Holds the state for the server's queue and the case at once.
@@ -119,14 +124,14 @@ nonisolated final class PodcastServerStandIn: Sendable {
             let show = request.path.split(separator: "/").last.map(String.init) ?? ""
             guard state.shows.contains(show) else { return .answer(.status(404)) }
             guard !state.failingShows.contains(show) else { return .answer(.status(state.refusal)) }
-            let episodes = (1...2).map {
+            let episodes = state.heldEpisodes ?? (1...2).map {
                 #"{"id":"ep\#($0)","title":"Episode \#($0)","publishedAt":\#($0)000,"duration":600,"guid":"guid-\#(show)-\#($0)","enclosure":{"url":"https://media.example.com/\#(show)-\#($0).mp3"}}"#
             }.joined(separator: ",")
             return .answer(.json(#"{"id":"\#(show)","media":{"metadata":{"title":"\#(show)","feedUrl":"\#(feed)?show=\#(show)"},"episodes":[\#(episodes)]}}"#))
         case .progress:
             return .answer(.json(#"{"id":"u","username":"u","mediaProgress":[\#(state.progress)]}"#))
         case .feed:
-            return .answer(.json(#"{"podcast":{"metadata":{"title":"New Show","image":"\#(state.feedPicture)","feedUrl":"\#(feed)?show=new"},"episodes":[]}}"#))
+            return .answer(.json(#"{"podcast":{"metadata":{"title":"New Show","image":"\#(state.feedPicture)","feedUrl":"\#(feed)?show=new"},"episodes":\#(state.feedEpisodes)}}"#))
         case .write, .create, .cover, .download, .delete:
             return .answer(.json("{}"))
         }

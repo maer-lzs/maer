@@ -52,6 +52,28 @@ struct PodcastTranscriptTests {
         #expect(parsed.lines.last?.start == 3600.5)
     }
 
+    @Test("VTT: a spoken line may begin like a comment or the header, a comment of several lines stays out")
+    func aSpokenLineIsNoComment() throws {
+        let vtt = """
+        WEBVTT - NOTES OF THE DAY
+
+        NOTE this block
+        NOTE is no speech
+
+        00:00.000 --> 00:03.000
+        NOTE THAT THIS IS SPOKEN
+
+        00:03.000 --> 00:06.000
+        PLEASE TAKE
+        NOTES WITH A PEN
+
+        00:06.000 --> 00:09.000
+        WEBVTT IS A FORMAT
+        """
+        let parsed = try #require(PodcastTranscript.parse(Data(vtt.utf8)))
+        #expect(parsed.lines.map(\.text) == ["NOTE THAT THIS IS SPOKEN", "PLEASE TAKE NOTES WITH A PEN", "WEBVTT IS A FORMAT"])
+    }
+
     @Test("Podcasting-2.0 JSON: segments map, empty bodies drop")
     func json() throws {
         let json = """

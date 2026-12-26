@@ -376,14 +376,7 @@ struct PodcastsView: View {
 
     /// The row without the manually hidden entries. Read at render
     /// time (the marker store is cheap) so hiding takes effect at once.
-    private var nextUpShown: [LibraryItem] {
-        let markers = ContinueHiddenStore.markers()
-        guard !markers.isEmpty else { return nextUp }
-        return nextUp.filter { item in
-            let stamp = ProgressMark.timestamp(ListeningStore.backup(item.id)) ?? 0
-            return !ContinueHidden.isHidden(id: item.id, lastUpdate: stamp, markers: markers)
-        }
-    }
+    private var nextUpShown: [LibraryItem] { SharedRows.notHidden(nextUp) }
 
     @ViewBuilder
     private var nextUpSection: some View {
@@ -984,11 +977,7 @@ struct PodcastContinuePage: View {
             let shows = PodcastAutoContinue.allShows()
             let snapshot = PodcastSections.snapshot(shows: shows)
             let sections = await PodcastSections.computeDetached(shows: shows, snapshot: snapshot)
-            let markers = ContinueHiddenStore.markers()
-            items = sections.nextUp.filter { item in
-                let stamp = ProgressMark.timestamp(ListeningStore.backup(item.id)) ?? 0
-                return !ContinueHidden.isHidden(id: item.id, lastUpdate: stamp, markers: markers)
-            }
+            items = SharedRows.notHidden(sections.nextUp)
         }
     }
 }

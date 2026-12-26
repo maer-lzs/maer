@@ -60,10 +60,7 @@ extension View {
             }
             if showsContinueHide {
                 Button {
-                    // Same local stamp the Continue rows sort by (the last
-                    // saved position), so hide/return use ONE clock.
-                    let stamp = ProgressMark.timestamp(ListeningStore.backup(item.id)) ?? 0
-                    ContinueHiddenStore.hide(id: item.id, lastUpdate: stamp)
+                    SharedRows.hideEpisode(item.id)
                 } label: {
                     Label("Don't show under Continue", systemImage: "eye.slash")
                 }

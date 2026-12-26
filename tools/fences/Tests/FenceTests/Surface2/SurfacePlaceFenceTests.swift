@@ -59,7 +59,7 @@ extension SourceFences {
             Passage(text: "KnownServers.remember(",
                     places: ["Sources/Networking/MaerSyncSignIn.swift": 1, "Sources/Networking/UserChoiceCloudSync.swift": 2,
                              "Sources/ViewModels/AuthViewModel.swift": 1, "Sources/ViewModels/SourceConnectionTest.swift": 2,
-                             "Sources/Views/JellyfinSourceView.swift": 1, "Sources/Views/PodcastSourceView.swift": 1],
+                             "Sources/Views/JellyfinSourceView.swift": 1, "Sources/ViewModels/PinchflatConnect.swift": 1],
                     otherwise: "a form remembers its field instead of the address that was tested"),
             // An access that cannot be read is not an absent one.
             Passage(text: "MaerSyncAccess.stored() != nil", otherwise: "an unreadable access reads as none"),

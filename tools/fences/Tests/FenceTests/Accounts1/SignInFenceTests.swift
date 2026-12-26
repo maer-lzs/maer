@@ -81,7 +81,7 @@ extension SourceFences {
         /// Where the check of a connection asks whether a guard stands in
         /// front of the server, and the forms that check through the one test.
         static let guarded: Set = ["Sources/ViewModels/AuthViewModel.swift", "Sources/ViewModels/SourceConnectionTest.swift",
-                                   "Sources/Views/PodcastSourceView.swift", "Sources/Views/MaerSyncSettingsView.swift"]
+                                   "Sources/ViewModels/PinchflatConnect.swift", "Sources/Views/MaerSyncSettingsView.swift"]
         static let tested: Set = ["SubsonicSourceView", "JellyfinSourceView", "GPodderSettingsView"].reduce(into: Set<String>()) {
             $0.insert("Sources/Views/\($1).swift")
         }

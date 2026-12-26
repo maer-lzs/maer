@@ -658,6 +658,7 @@ struct PodcastSourceView: View {
             ServerHeaders.finishAttempt(signedIn: false)
         }
         pinchflatStatus = nil
+        var signInAt: URL?
         if !reconnect {
             // Normalize (scheme-less input is the common case) and show
             // a visible form error on unusable input. The existing
@@ -667,66 +668,27 @@ struct PodcastSourceView: View {
                 return
             }
             pinchflatURL = url.absoluteString
-            // Read once: what is typed while the server answers belongs to
-            // the next press.
-            let (token, password) = (pinchflatToken, pinchflatPassword)
-            let kept: Bool
-            do {
-                kept = try await PinchflatClient.signIn(url: url, typedToken: SourcePageWrite.typed(token),
-                                                        typedUser: SourcePageWrite.typed(pinchflatUser),
-                                                        password: password)
-            } catch is CancellationError {
-                // bearable, because the person disconnected meanwhile:
-                // nothing is stored, so nothing is said
-                return
-            } catch {
-                pinchflatStatus = await pinchflatSentence(for: error)
-                return
-            }
-            // Without the token the server would answer 401, and the form
-            // would blame the server: it says what failed instead, and the
-            // fields keep what was typed.
-            guard kept else {
-                pinchflatStatus = KeychainStore.notStoredSentence(forKeys: PinchflatClient.signInKeys(for: url))
-                    ?? ErrorSentence.notStored(status: nil)
-                return
-            }
-            ServerHeaders.finishAttempt(signedIn: true)
-            if pinchflatToken == token { pinchflatToken = "" }
-            if pinchflatPassword == password { pinchflatPassword = "" }
+            signInAt = url
         }
-        do {
-            let count = try await PinchflatSync.mirror(asking: askOrigin)
-            // Only a WORKING address is remembered.
-            KnownServers.remember(pinchflatURL, service: .pinchflat)
+        let outcome = await PinchflatConnect.run({
+            .init(address: pinchflatURL, token: pinchflatToken, user: pinchflatUser, password: pinchflatPassword)
+        }, signingInAt: signInAt, stored: { asked in
+            ServerHeaders.finishAttempt(signedIn: true)
+            if pinchflatToken == asked.token { pinchflatToken = "" }
+            if pinchflatPassword == asked.password { pinchflatPassword = "" }
+        }, asking: askOrigin)
+        switch outcome {
+        case .ended:
+            return
+        case .connected(let count):
             pinchflatStatus = [String(localized: "Connected: \(count) channels in the group."),
                                PinchflatMirror.withoutLoginSentence(PinchflatSync.lastWithoutLogin)]
                 .compactMap { $0 }.joined(separator: " ")
-        } catch is CancellationError {
-            // bearable, because the pass was ended: disconnected, switched
-            // off, another account signed in, or its hand-over is held
-            return
-        } catch {
-            pinchflatStatus = await pinchflatSentence(for: error)
-        }
-    }
-
-    /// The sentence of a failed Pinchflat answer, for the try before storing
-    /// and for the mirror after it.
-    private func pinchflatSentence(for error: Error) async -> String {
-        switch error {
-        case PinchflatClient.FetchError.unauthorized:
-            return await AccessGuard.sentence(
-                after: ErrorSentence.with(String(localized: "The server rejected the token or login."), code: 401),
-                address: pinchflatURL)
-        case PinchflatClient.FetchError.badAnswer:
-            return await AccessGuard.sentence(after: String(localized: "The server answered, but not with a channel list."),
-                                              address: pinchflatURL)
-        case PinchflatClient.FetchError.redirected(let redirect):
-            return redirect.sentence
-        default:
-            // A mesh-only server being away is NORMAL, not an app defect.
-            return String(localized: "Server not reachable right now. Try again in your home network.")
+        case .notStored(let url):
+            pinchflatStatus = KeychainStore.notStoredSentence(forKeys: PinchflatClient.signInKeys(for: url))
+                ?? ErrorSentence.notStored(status: nil)
+        case .failed(let error, let address):
+            pinchflatStatus = await PinchflatConnect.sentence(for: error, address: address)
         }
     }
 

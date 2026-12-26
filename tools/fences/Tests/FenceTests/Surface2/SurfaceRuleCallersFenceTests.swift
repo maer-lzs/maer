@@ -198,9 +198,23 @@ extension SourceFences {
                 "Sources/Providers/SubscribeTap.swift": ["FeedSubscribeWay.goesToServer($0)"],
             ]),
             OneDecision("PinchflatClient.signIn(", in: "Sources/Networking/PinchflatClient.swift", askedIn: [
-                "Sources/Views/PodcastSourceView.swift": [
-                    "PinchflatClient.signIn(url: url, typedToken: SourcePageWrite.typed(token), typedUser: SourcePageWrite.typed(pinchflatUser), password: password)",
+                "Sources/ViewModels/PinchflatConnect.swift": [
+                    "PinchflatClient.signIn(url: url, typedToken: SourcePageWrite.typed(asked.token), typedUser: SourcePageWrite.typed(asked.user), password: asked.password)",
                 ],
+            ]),
+            OneDecision("PinchflatConnect.run(", in: "Sources/ViewModels/PinchflatConnect.swift", askedIn: [
+                "Sources/Views/PodcastSourceView.swift": [
+                    #"PinchflatConnect.run({ .init(address: pinchflatURL, token: pinchflatToken, user: pinchflatUser, password: pinchflatPassword) }, signingInAt: signInAt, stored: { asked in ServerHeaders.finishAttempt(signedIn: true) if pinchflatToken == asked.token { pinchflatToken = "" } if pinchflatPassword == asked.password { pinchflatPassword = "" } }, asking: askOrigin)"#,
+                ],
+            ]),
+            OneDecision("PinchflatConnect.sentence(", in: "Sources/ViewModels/PinchflatConnect.swift", askedIn: [
+                "Sources/Views/PodcastSourceView.swift": ["PinchflatConnect.sentence(for: error, address: address)"],
+            ]),
+            OneDecision("SharedRows.hideEpisode(", in: "Sources/ViewModels/SharedRows.swift", askedIn: [
+                "Sources/Views/Podcasts/PodcastHelpers.swift": ["SharedRows.hideEpisode(item.id)"],
+            ]),
+            OneDecision("SharedRows.notHidden(", in: "Sources/ViewModels/SharedRows.swift", askedIn: [
+                "Sources/Views/PodcastsView.swift": ["SharedRows.notHidden(nextUp)", "SharedRows.notHidden(sections.nextUp)"],
             ]),
             OneDecision("PodcastAutoDownloadRules.stillOwned(", in: "Sources/Models/ViewWriteRules.swift", askedIn: [
                 "Sources/Views/Podcasts/PodcastHelpers.swift": [
