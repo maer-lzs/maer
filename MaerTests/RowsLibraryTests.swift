@@ -73,7 +73,7 @@ struct RowsLibraryTests {
     }
 
     /// The selection moved to an empty library and the app ended before it
-    /// loaded: the next start shows the rows of the library before.
+    /// loaded: the next start reads the rows of the library before.
     @Test("the cold start takes the rows' own library before the selection: the empty answer of the new library is taken, one of the rows' own is not",
           .ownStores, arguments: [(rows: "left-lib", kept: false), (rows: "mock-lib", kept: true)])
     @MainActor func theStockLibraryIsTheRowsOwn(rows library: String, kept: Bool) async throws {
@@ -87,9 +87,12 @@ struct RowsLibraryTests {
         let model = LibraryViewModel(provider: MockProvider(), database: database)
         await model.showCachedLibraryIfAvailable()
         func shown() -> Set<String> { Set(model.entries.map(\.id)).intersection(["b1", "b2"]) }
-        try #require(shown() == ["b1", "b2"], "the precondition: the rows are shown at the start")
+        #expect(shown() == (kept ? ["b1", "b2"] : []), "the start shows the rows of \(library) for mock-lib")
         await model.loadLibrary()
+        await model._testAwaitCacheWrite()
         #expect(shown() == (kept ? ["b1", "b2"] : []), "rows of \(library), an empty answer of mock-lib")
+        let stored = try await store.loadAllCounted().cache?.items.map(\.id) ?? []
+        #expect(Set(stored) == (kept ? ["b1", "b2"] : []), "rows of \(library), an empty answer of mock-lib: \(stored)")
     }
 }
 #endif

@@ -30,6 +30,9 @@ nonisolated enum AppStorageKeys {
     static let warnCellularDownload = "warnCellularDownload"
     /// Library chosen in the settings; empty/unknown → first library.
     static let selectedLibraryId = "selectedLibraryId"
+    /// The chosen library the server did not list and the one the load took
+    /// in its place, as two ids (`LibraryChoice.shows`).
+    static let libraryInPlaceOfChosen = "libraryInPlaceOfChosen"
     /// Start the next unfinished book of the series when one ends (default OFF).
     static let autoPlayNextInSeries = "autoPlayNextInSeries"
     static let musicRepeatMode = "musicRepeatMode"

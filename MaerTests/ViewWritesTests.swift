@@ -120,6 +120,16 @@ struct ViewWritesTests {
         #expect(LibraryChoice.shown(selected: "b", answer: ["a", "b"]) == "b")
     }
 
+    @Test("kept books stand for the chosen library when they are its own, of the one loaded in its place, or do not say whose they are")
+    func keptBooksStandForTheChosenLibrary() {
+        #expect(!LibraryChoice.shows(booksOf: "a", selected: "b", inPlace: []), "the books of another library stand for the chosen one")
+        #expect(LibraryChoice.shows(booksOf: "b", selected: "b", inPlace: []))
+        #expect(LibraryChoice.shows(booksOf: "a", selected: "gone", inPlace: ["gone", "a"]), "the library loaded in place of the chosen one is hidden")
+        #expect(!LibraryChoice.shows(booksOf: "a", selected: "b", inPlace: ["gone", "a"]), "a new choice takes over what stood for the old one")
+        for selected in [nil, ""] as [String?] { #expect(LibraryChoice.shows(booksOf: "a", selected: selected, inPlace: [])) }
+        #expect(LibraryChoice.shows(booksOf: nil, selected: "b", inPlace: []))
+    }
+
     @Test("point 7: loading the libraries does not put back the assignment saved before it")
     func theAssignmentSurvivesTheLoad() {
         let before = SourceLibraryAssignment(byLibrary: ["lib1": .music])

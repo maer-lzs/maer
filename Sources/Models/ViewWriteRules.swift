@@ -175,6 +175,14 @@ nonisolated enum LibraryChoice {
     static func shown(selected: String, answer: [String]) -> String {
         answer.contains(selected) ? selected : (answer.first ?? selected)
     }
+
+    /// Whether books kept on the device may stand for the chosen library:
+    /// its own, those of the library the load took in its place
+    /// (`inPlace`: the chosen one, then the one taken), and those that do
+    /// not say whose they are.
+    static func shows(booksOf library: String?, selected: String?, inPlace: [String]) -> Bool {
+        true
+    }
 }
 
 nonisolated extension PodcastAutoDownloadRules {

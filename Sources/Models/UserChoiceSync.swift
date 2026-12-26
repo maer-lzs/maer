@@ -333,6 +333,7 @@ nonisolated enum UserChoiceCatalog {
         "listenLogBackfilled": .machine,
         // Machine: setup state and derived caches
         "selectedLibraryId": .machine,
+        "libraryInPlaceOfChosen": .machine,
         "subsonicContentType": .machine,
         "subsonicServesMusic": .machine,
         "subsonicServesAudiobooks": .machine,
