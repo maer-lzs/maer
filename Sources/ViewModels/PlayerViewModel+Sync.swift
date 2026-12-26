@@ -1058,7 +1058,7 @@ extension PlayerViewModel {
     /// held instead of lost, for a title whose stand lives in the pot alone.
     func beginsRunningPlay(of itemId: String) {
         guard PodcastCloudSync.potCarries(itemId), !asksTheServerFirst else { return }
-        let play = runningPlay ?? RunningPlay(itemId: itemId, place: currentTime)
+        let play = runningPlay ?? RunningPlay.left(itemId, at: currentTime, epoch: standEpoch) ?? RunningPlay(itemId: itemId, place: currentTime)
         runningPlay = play
         play.stands(sinceMs: ownStandMs ?? 0)
         play.plays(at: currentTime, beganMs: max(ownStandMs ?? 0, ListeningStore.mark(itemId)?.updatedAtMs ?? 0), epoch: standEpoch,

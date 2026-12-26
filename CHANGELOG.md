@@ -94,7 +94,8 @@ lies more than two minutes ahead, Mär tells you that you were further along
 and asks once whether to continue there or to stay here. If you
 pass it, choose a place yourself or listen here for ten minutes, your place
 here counts. Mark the title as played or unplayed in a list, and the mark
-counts.
+counts. This also holds when the news comes late, because you paused and
+played on, or went to another title while there was no network.
 
 **An older place no longer takes a title back.** When somebody signed in again
 at Audiobookshelf while a title was already open at the place their server

@@ -309,10 +309,10 @@ final class PodcastCloudSync {
         // stand stays, because "unsubscribed here" is not "unsubscribed
         // anywhere".
         let subscribed = carrier.hasRoomLimit ? subscribedShowKeys() : nil
-        let play = Self.wordOfThePlay(local: local, cloud: cloud, in: defaults)
+        let words = Self.wordsOfThePlays(local: local, cloud: cloud, in: defaults)
         waitsForTheServer = false
         var outcome = Self.exchange(local: local, cloud: cloud, isSubscribedShow: subscribed.map { keys in { keys.contains($0) } },
-                                    play: play, leaves: leaves)
+                                    words: words, leaves: leaves)
         // The pot still has the places of a user who left; they wait here
         // for them and begin nothing for the next one.
         outcome.toLocal = HeldStands(defaults: defaults).withoutHeld(outcome.toLocal)
@@ -408,10 +408,10 @@ final class PodcastCloudSync {
     /// longer travels is not written up either, or the next merge would undo
     /// the cleanup. `isSubscribedShow` is nil where nothing has to leave.
     nonisolated static func exchange(local: [String: [Double]], cloud: [String: [Double]], isSubscribedShow: ((String) -> Bool)?,
-                                     play: (id: String, word: RunningPlay.Word)? = nil,
+                                     words: [String: RunningPlay.Word] = [:],
                                      leaves: (String, [Double]) -> Bool = { _, _ in false })
         -> (toLocal: [String: [Double]], toCloud: [String: [Double]], removed: Set<String>) {
-        let merged = merge(local: local, cloud: cloud, play: play, leaves: leaves)
+        let merged = merge(local: local, cloud: cloud, words: words, leaves: leaves)
         guard let isSubscribedShow else { return (merged.toLocal, merged.toCloud, []) }
         let leaving = Set(cloud.keys).subtracting(cleaned(cloud: cloud, isSubscribedShow: isSubscribedShow).kept.keys)
         let toCloud = merged.toCloud.filter { travels(id: $0.key, entry: $0.value, isSubscribedShow: isSubscribedShow) }
@@ -439,11 +439,11 @@ final class PodcastCloudSync {
 
     /// Pure newest-wins merge (testable): per id the newer `updatedAtMs` wins;
     /// equal timestamps produce NO write on either side (no ping-pong).
-    /// Only the title that plays has a word of its own (`RunningPlay`).
+    /// Only a title heard here has a word of its own (`RunningPlay`).
     /// `leaves` names a newer entry of the pot that is not this person's
     /// (`StandPerson`): neither side is written.
     nonisolated static func merge(local: [String: [Double]], cloud: [String: [Double]],
-                                  play: (id: String, word: RunningPlay.Word)? = nil,
+                                  words: [String: RunningPlay.Word] = [:],
                                   leaves: (String, [Double]) -> Bool = { _, _ in false })
         -> (toLocal: [String: [Double]], toCloud: [String: [Double]]) {
         var toLocal: [String: [Double]] = [:]
@@ -451,7 +451,7 @@ final class PodcastCloudSync {
         for id in Set(local.keys).union(cloud.keys) {
             let lts = ProgressMark.timestamp(local[id]) ?? -1
             let cts = ProgressMark.timestamp(cloud[id]) ?? -1
-            let word = play?.id == id ? play?.word : nil
+            let word = words[id]
             if word == .leaves { continue }
             // The winner brings position and timestamp; the marked duration
             // survives from EITHER side. A device on an older build writes
@@ -480,17 +480,19 @@ final class PodcastCloudSync {
         return (toLocal, toCloud)
     }
 
-    /// What the title that plays says to its entry of the pot; nil when none
-    /// plays, the pot has none of it, or both sides name the same moment.
-    private static func wordOfThePlay(local: [String: [Double]], cloud: [String: [Double]], in defaults: UserDefaults)
-        -> (id: String, word: RunningPlay.Word)? {
-        guard let id = RunningPlay.titleNow, let arriving = cloud[id],
-              ProgressMark.timestamp(arriving) != ProgressMark.timestamp(local[id]) else { return nil }
-        let word = RunningPlay.word(on: arriving, of: id, epoch: ListeningStore.ownerEpoch(in: defaults))
-        if word == .takes {
-            Logger.library.notice("STAND held for the next start item=\(id, privacy: .private(mask: .hash)) place=\(WholeNumber.logged(arriving[0])): the title plays on behind it")
+    /// What the titles heard here say to their entries of the pot. None of a
+    /// title the pot has nothing of, or whose moment is the same on both sides.
+    private static func wordsOfThePlays(local: [String: [Double]], cloud: [String: [Double]], in defaults: UserDefaults) -> [String: RunningPlay.Word] {
+        var words: [String: RunningPlay.Word] = [:]
+        for id in RunningPlay.titles {
+            guard let arriving = cloud[id], ProgressMark.timestamp(arriving) != ProgressMark.timestamp(local[id]) else { continue }
+            let word = RunningPlay.word(on: arriving, of: id, epoch: ListeningStore.ownerEpoch(in: defaults))
+            words[id] = word
+            if word == .takes {
+                Logger.library.notice("STAND held for the next start item=\(id, privacy: .private(mask: .hash)) place=\(WholeNumber.logged(arriving[0])): the own place lies behind it")
+            }
         }
-        return (id, word)
+        return words
     }
 
     /// Decision of the single-id merge (pure, testable). Matches `merge` for
@@ -560,7 +562,7 @@ final class PodcastCloudSync {
         let names = EpisodeNames(document: pot.keys, known: { [id] })
         let cloudArr = names.stands(pot)[id]
         if let cloudArr, (ProgressMark.timestamp(cloudArr) ?? -1) > (ProgressMark.timestamp(localArr) ?? -1), leaves(id, cloudArr) { return true }
-        let word = Self.wordOfThePlay(local: localArr.map { [id: $0] } ?? [:], cloud: cloudArr.map { [id: $0] } ?? [:], in: defaults)?.word
+        let word = Self.wordsOfThePlays(local: localArr.map { [id: $0] } ?? [:], cloud: cloudArr.map { [id: $0] } ?? [:], in: defaults)[id]
         var step = Self.mergeSingle(local: localArr, cloud: cloudArr, word: word ?? .usual)
         if step == .pushTombstone, !pushing, !names.named.isEmpty, let cloudArr {
             // No round could place the name before this title was known, so
