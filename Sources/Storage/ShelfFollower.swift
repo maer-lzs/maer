@@ -53,7 +53,18 @@ final class ShelfFollower {
         settle((landed.owner, landed.replacement), settled: landed.settled)
     }
 
-    init(family: String, shelf: RestingShelf, label: String) {
+    /// Whether the stock holds what a person did at Audiobookshelf, whom the
+    /// account of the sync does not name: then who was signed in there is
+    /// noted beside what rests.
+    private let isOfAListener: Bool
+    private var listeners: String { family + "-listener" }
+    /// The holder whose note was asked and is done with.
+    private var askedListener: String?
+    /// A former listener was named, and the family has not laid their part down yet.
+    private var owesListener = false
+
+    init(family: String, shelf: RestingShelf, label: String, isOfAListener: Bool = false) {
+        self.isOfAListener = isOfAListener
         self.family = family
         self.shelf = shelf
         self.label = label
@@ -102,7 +113,14 @@ final class ShelfFollower {
             var began: (owner: String, replacement: String)?
             let step = try shelf.handOver(
                 family, to: scope, previous: previous, unread: unread, issuedHere: issued,
-                landed: landed, before: before, current: current, keeping: keeping,
+                landed: landed,
+                before: { holder in
+                    if isOfAListener, let listener = AccountStamp.now(.audiobookshelf) {
+                        try shelf.lay(listener, of: listeners, owner: holder)
+                    }
+                    (askedListener, owesListener) = (nil, false)
+                    try before(holder)
+                }, current: current, keeping: keeping,
                 replace: { rest, owner, name in
                     issued.insert(name)
                     // Known as open before its rows are asked to write, so a
@@ -123,6 +141,42 @@ final class ShelfFollower {
         } catch {
             Logger.library.error("\(self.label, privacy: .public) owner held reason=\(String(describing: error), privacy: .public)")
             return nil
+        }
+    }
+
+    /// The one signed in at Audiobookshelf when the stock that stands now
+    /// left with its account, where that is not the one signed in there now:
+    /// the part of Audiobookshelf in it is theirs, and the family lays it
+    /// down for them before anything reads, merges or sends it. Asked after
+    /// every hand-over; `formerSettled` ends it.
+    func formerListener() -> AccountStamp? {
+        guard isOfAListener, let holder = handedTo, askedListener != holder else { return nil }
+        do {
+            if let listener = try shelf.rest(AccountStamp.self, of: listeners, owner: holder), !HeldHistory.isBack(listener) {
+                owesListener = true
+                return listener
+            }
+            forgetListener(of: holder)
+        } catch {
+            Logger.library.error("\(self.label, privacy: .public) whose the stock was does not read: \(FailureReason.of(error), privacy: .public)")
+        }
+        return nil
+    }
+
+    /// The part of the former listener lies elsewhere now; nothing where
+    /// none was named.
+    func formerSettled() {
+        guard owesListener, let holder = handedTo else { return }
+        forgetListener(of: holder)
+    }
+
+    private func forgetListener(of holder: String) {
+        owesListener = false
+        do {
+            try shelf.forget(listeners, owner: holder)
+            askedListener = holder
+        } catch {
+            Logger.library.error("\(self.label, privacy: .public) note of the listener stays, asked again: \(FailureReason.of(error), privacy: .public)")
         }
     }
 

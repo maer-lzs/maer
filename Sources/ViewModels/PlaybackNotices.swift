@@ -77,7 +77,7 @@ final class PlaybackNotices: ObservableObject {
         self.ablage = ablage
         self.identity = identity
         self.now = now
-        follower = shelf.map { ShelfFollower(family: Self.shelfFamily, shelf: $0, label: "NOTICES") }
+        follower = shelf.map { ShelfFollower(family: Self.shelfFamily, shelf: $0, label: "NOTICES", isOfAListener: true) }
         let read = ablage.loadNow(NoticeLogLines.self, name: Self.documentName)
         if case .corrupt = read {
             // A document that does not decode lies aside by the rule of the
@@ -197,6 +197,12 @@ final class PlaybackNotices: ObservableObject {
         }
         // After the lines are in the log and their save is queued.
         keepHold()
+        // Lines that came back while somebody else is signed in at
+        // Audiobookshelf wait for the one they were said to.
+        if let former = follower.formerListener() {
+            layDown(for: former)
+            follower.formerSettled()
+        }
         settle()
         return true
     }

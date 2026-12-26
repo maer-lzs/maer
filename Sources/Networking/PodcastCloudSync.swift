@@ -60,7 +60,7 @@ final class PodcastCloudSync {
         self.identity = identity
         self.standsMarked = standsMarked
         self.serverWord = serverWord
-        self.follower = shelf.map { ShelfFollower(family: Self.shelfFamily, shelf: $0, label: "STAND") }
+        self.follower = shelf.map { ShelfFollower(family: Self.shelfFamily, shelf: $0, label: "STAND", isOfAListener: true) }
     }
 
     /// What Audiobookshelf said about an episode in this run.
@@ -125,6 +125,14 @@ final class PodcastCloudSync {
             return false
         case .moved:
             Logger.library.notice("STAND owner moved")
+            reloadProgress()
+        }
+        // Places that came back while somebody else is signed in at
+        // Audiobookshelf wait for the one who heard them, before a round
+        // merges or a start sends them.
+        if let former = follower.formerListener() {
+            guard HeldStands(defaults: defaults).layTravelling(for: former) else { return false }
+            follower.formerSettled()
             reloadProgress()
         }
         return true

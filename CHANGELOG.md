@@ -109,7 +109,8 @@ only a later place moves it.
 **Two people, one Audiobookshelf.** If two of you share a device, or one Mär
 Sync account on two devices, and each has a user of their own on the same
 Audiobookshelf server, each now keeps what is theirs. An episode no longer
-jumps to the place of the other one, and when one of you starts an episode
+jumps to the place of the other one, also when the account of Mär Sync or
+iCloud on the device changed in between, and when one of you starts an episode
 from the server, it no longer pauses the one the other is hearing, moves the
 place there or shows its title on the other device. This needs the new version
 on both devices. Places from a device with an older version say nothing about
@@ -123,6 +124,8 @@ your server". The time in total stays as it is, for Mär Sync counts it for the
 account and not for a person. Music, radio and podcasts you follow by their
 feed still belong to the account: started on one device, they pause the other.
 Free audiobooks and your own files stay for everybody on the device too.
+What was put away with another account of Mär Sync or iCloud before this
+version does not say whose it is, and shows once more as before.
 
 **A mark you set holds.** If the clock of your device was behind that of
 another one, marking an episode or a book as played or unplayed could be undone

@@ -258,8 +258,16 @@ nonisolated struct HeldStands {
         list[index].stands.add(part)
         guard save(list) else { return false }
         ListeningStore.takeAway(part, in: defaults)
-        Logger.library.notice("STAND \(part.backups.count) positions of nobody known laid away")
+        Logger.library.notice("STAND \(part.backups.count) positions laid away for the person before")
         return true
+    }
+
+    /// The places in episodes of `account`, the part of its titles that
+    /// rests with the account of the sync, wait here for it.
+    func layTravelling(for account: AccountStamp) -> Bool {
+        let owns = titles(of: account)
+        let part = stock { owns($0) && PodcastCloudSync.potCarries($0) }
+        return part.isEmpty || lay(part, for: account)
     }
 
     /// Stands that waited to be sent for accounts that left lie here, each

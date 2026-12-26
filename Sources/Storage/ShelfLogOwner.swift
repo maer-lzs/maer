@@ -63,7 +63,7 @@ final class ShelfLogOwner<Entry: Codable & Equatable & Sendable, Note: Codable &
         self.many = many
         self.keeper = keeper
         self.database = database
-        let follower = database.restingShelf.map { ShelfFollower(family: family, shelf: $0, label: label) }
+        let follower = database.restingShelf.map { ShelfFollower(family: family, shelf: $0, label: label, isOfAListener: true) }
         self.follower = follower
         keeper.mark = { [weak follower] in follower?.mark() }
         keeper.lateRead = { [weak self] in self?.stockChanged() }

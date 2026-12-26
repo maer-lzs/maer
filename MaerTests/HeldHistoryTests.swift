@@ -288,6 +288,122 @@ struct HeldHistoryTests {
         #expect(place(Self.episode) == 100, "Ben's place is \(String(describing: place(Self.episode)))")
     }
 
+    /// The places of a device with an account of the sync, on a shelf of their own.
+    @MainActor
+    private final class Places {
+        var scope = "account-a"
+        let shelf: RestingShelf
+        lazy var carrier = StandOwnerTests.AccountCarrier(scope: { [unowned self] in scope })
+        lazy var runner = start()
+        init(_ folder: OwnFolder) {
+            shelf = RestingShelf(directory: folder.url)
+            AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
+        }
+        /// The runner of a start of the app.
+        func start() -> PodcastCloudSync {
+            PodcastCloudSync(carrier: carrier, defaults: AppStorageKeys.store, identity: { [unowned self] in scope }, shelf: shelf,
+                             standsMarked: { _ in true })
+        }
+        func change(to next: String) {
+            scope = next
+            runner.reconcile()
+        }
+        static func of(_ id: String) -> Double? { ListeningStore.backup(id, in: AppStorageKeys.store)?.first }
+    }
+
+    @Test("the places came back while Ben is signed in: a start of the title sends Anna's place to nobody, also when the app ended before they were told apart",
+          .heldTrack, arguments: [false, true])
+    func nothingGoesOutForTheWrongPerson(endedBefore: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand(), folder = try OwnFolder()
+        defer { search.restore(); folder.remove() }
+        let server = try await LoopbackServer.start(SignIn.answers(SignIn.anna))
+        defer { server.stop() }
+        let device = SignIn.Device(at: server, user: SignIn.anna), places = Places(folder)
+        let bens = RestoreAsksFirstTests.Server(file: try HeldTrack.address(), id: "abspod:show:\(UUID().uuidString)", position: 20, minutesAgo: 600)
+        places.runner.reconcile()
+        ListeningStore.record(bens.id, position: 40, duration: 60, atMs: RestoreAsksFirstTests.ago(5), in: AppStorageKeys.store)
+        let annas = try #require(ListeningStore.backup(bens.id, in: AppStorageKeys.store)), stamp = try #require(AccountStamp.now(.audiobookshelf))
+        places.change(to: "account-b")
+        try await signsIn(SignIn.ben, server, device)
+        places.change(to: "account-a")
+        if endedBefore {
+            // The stock landed, the note still stands, and nothing was laid down.
+            _ = HeldStands(defaults: AppStorageKeys.store).save([])
+            ListeningStore.store(bens.id, entry: annas, epoch: nil, in: AppStorageKeys.store)
+            try places.shelf.lay(stamp, of: PodcastCloudSync.shelfFamily + "-listener", owner: "account-a")
+            places.runner = places.start()
+            places.runner.start()
+        }
+        let model = PlayerViewModel(provider: bens, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: try await bens.fetchItemDetail(itemId: bens.id))
+        #expect(abs(model.currentTime - 20) < 5, "Ben begins at \(model.currentTime)")
+        model.play(caller: "held places")
+        await model.reconcileWithServer()
+        model.stop()
+        await model.stopRound?.value // may be nil: nothing is asked of the round here
+        #expect(!bens.writes.contains { $0 > 35 }, "Anna's place went into Ben's account: \(bens.writes)")
+        try await signsIn(SignIn.anna, server, device)
+        #expect(Places.of(bens.id) == 40, "Anna's place is lost")
+    }
+
+    @Test("one person with one account of the sync, and with two: no place, no row and no line moves, also where the rest names nobody",
+          arguments: [true, false])
+    func onePersonMovesNothing(restNamesThem: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand(), stock = try Stock(account: "account-a"), folder = try OwnFolder()
+        defer { search.restore(); stock.folder.remove(); folder.remove() }
+        let (server, _) = try await annasDevice(stock)
+        defer { server.stop() }
+        let places = Places(folder)
+        ListeningStore.record(Self.episode, position: 600, duration: 3_600, atMs: Self.start, in: AppStorageKeys.store)
+        let all = stock.shown
+        func follow(_ owner: String, from previous: String?) {
+            #expect(stock.history.follow(owner: owner, previous: previous) && stock.log.follow(owner: owner, previous: previous))
+            stock.held.settle()
+            places.change(to: owner)
+        }
+        // The first start with the stock as it lay.
+        follow("account-a", from: nil)
+        #expect(stock.shown == all && Places.of(Self.episode) == 600, "the start moved something")
+        follow("account-b", from: "account-a")
+        await stock.landed()
+        if !restNamesThem {
+            // A rest of an earlier build.
+            for shelf in [places.shelf, stock.folder.database().restingShelf].compactMap({ $0 }) {
+                for family in try FileManager.default.contentsOfDirectory(atPath: shelf.directory.path) where family.hasSuffix("-listener") {
+                    try shelf.forget(family, owner: "account-a")
+                }
+            }
+        }
+        follow("account-a", from: "account-b")
+        #expect(stock.shown == all && Places.of(Self.episode) == 600, "the way back moved something: \(stock.shown)")
+        #expect(HeldStands(defaults: AppStorageKeys.store).entries.allSatisfy { $0.stands.isEmpty }, "places wait for somebody")
+    }
+
+    @Test("nobody is signed in at Audiobookshelf when the stock comes back: it waits, and is there once its person is")
+    func nobodyIsSignedIn() async throws {
+        let search = ABSSignInSwitchTests.Stand(), stock = try Stock(account: "account-a"), folder = try OwnFolder()
+        defer { search.restore(); stock.folder.remove(); folder.remove() }
+        let (server, device) = try await annasDevice(stock)
+        defer { server.stop() }
+        let places = Places(folder), all = stock.shown
+        func follow(_ owner: String, from previous: String?) {
+            #expect(stock.history.follow(owner: owner, previous: previous) && stock.log.follow(owner: owner, previous: previous))
+            stock.held.settle()
+            places.change(to: owner)
+        }
+        follow("account-a", from: nil)
+        ListeningStore.record(Self.episode, position: 600, duration: 3_600, atMs: Self.start, in: AppStorageKeys.store)
+        follow("account-b", from: "account-a")
+        await stock.landed()
+        let signedIn = AppStorageKeys.string(AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInServer)
+        follow("account-a", from: "account-b")
+        #expect(Set(stock.shown.keys) == Set(Self.elsewhere.map(\.id)) && Places.of(Self.episode) == nil, "it shows to nobody known")
+        AppStorageKeys.set(signedIn, for: AppStorageKeys.absSignedInServer)
+        try await signsIn(SignIn.anna, server, device)
+        #expect(stock.shown == all && Places.of(Self.episode) == 600, "Anna does not find hers: \(stock.shown)")
+    }
+
     @Test("the app ends after the history was laid down and before it left the pages: the next start takes it off them")
     func anEndBetweenTheTwoWrites() async throws {
         let search = ABSSignInSwitchTests.Stand(), stock = try Stock()

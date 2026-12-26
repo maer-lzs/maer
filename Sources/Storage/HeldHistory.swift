@@ -33,24 +33,17 @@ final class HeldHistory {
         /// what they hold up to then is still to be taken.
         var booksOwedUntil: Double?
         var episodesOwedUntil: Double?
-        /// This account was signed in when this stock was last settled: rows
-        /// of it that come back with the account of the sync are theirs,
-        /// whoever is signed in by then.
-        var hasBooks: Bool?
-        var hasEpisodes: Bool?
         /// The title that played on through the sign-in: heard to its end
         /// after it, it is this account's too.
         var playing: String?
 
-        var holdsNothing: Bool { playing == nil && books.isEmpty && episodes.isEmpty && booksOwedUntil == nil && episodesOwedUntil == nil && hasBooks == nil && hasEpisodes == nil }
+        var holdsNothing: Bool { playing == nil && books.isEmpty && episodes.isEmpty && booksOwedUntil == nil && episodesOwedUntil == nil }
 
         mutating func join(_ other: Entry) {
             books.merge(other.books) { ListenHistory.merged(read: $0, run: $1) }
             episodes.merge(other.episodes) { PodcastListenLog.merged(read: $0, run: $1) }
             booksOwedUntil = [booksOwedUntil, other.booksOwedUntil].compactMap { $0 }.max()
             episodesOwedUntil = [episodesOwedUntil, other.episodesOwedUntil].compactMap { $0 }.max()
-            hasBooks = hasBooks ?? other.hasBooks
-            hasEpisodes = hasEpisodes ?? other.hasEpisodes
             playing = playing ?? other.playing
         }
     }
@@ -60,14 +53,13 @@ final class HeldHistory {
         let log: Log
         let rows: WritableKeyPath<Entry, [String: Log.Entry]>
         let owed: WritableKeyPath<Entry, Double?>
-        let has: WritableKeyPath<Entry, Bool?>
     }
 
     nonisolated static let documentName = "held-history"
     /// Both logs are made at their first use: a start with nothing held
     /// reads no rows for it.
-    private lazy var books = Part(log: heard(history()), rows: \.books, owed: \.booksOwedUntil, has: \.hasBooks)
-    private lazy var episodes = Part(log: heard(log()), rows: \.episodes, owed: \.episodesOwedUntil, has: \.hasEpisodes)
+    private lazy var books = Part(log: heard(history()), rows: \.books, owed: \.booksOwedUntil)
+    private lazy var episodes = Part(log: heard(log()), rows: \.episodes, owed: \.episodesOwedUntil)
     private let history: () -> ListenHistory
     private let log: () -> PodcastListenLog
     /// The log of the notices, which holds its own lines about their titles.
@@ -161,26 +153,17 @@ final class HeldHistory {
         if rows == nil || part.log.shelfOwner.hold.target != nil {
             list[index][keyPath: part.owed] = max(list[index][keyPath: part.owed] ?? 0, until)
         }
-        if all { list[index][keyPath: part.has] = nil }
         let theirs = (rows ?? [:]).filter { Log.isOfAudiobookshelf($0.key) && (all || Log.moment(of: $0.value) <= until) }
         list[index][keyPath: part.rows].merge(theirs) { Log.merged(read: $0, run: $1) }
         return theirs
     }
 
-    /// The stock that stands in the log now can have come back with its
-    /// account of the sync while somebody else is signed in: its rows are of
-    /// the person noted for it, who takes them along. Then it is noted for
-    /// the one signed in now. Signed out the note stays as it is.
-    private func settleTheStock<Log>(_ part: Part<Log>, in list: inout [Entry]) -> [String: Log.Entry] {
-        guard let now = AccountStamp.now(.audiobookshelf) else { return [:] }
-        let scope = holder(part.log)
-        var left: [String: Log.Entry] = [:]
-        if let noted = list.first(where: { $0.scope == scope && $0[keyPath: part.has] == true })?.account, !Self.isBack(noted) {
-            left = lay(part, of: noted, until: Date().timeIntervalSince1970 * 1000, all: true, in: &list)
-        }
-        for index in list.indices where list[index].scope == scope { list[index][keyPath: part.has] = nil }
-        list[Self.place(of: now, scope: scope, in: &list)][keyPath: part.has] = true
-        return left
+    /// The rows of a stock that came back with its account of the sync while
+    /// somebody else is signed in wait for the person who heard them
+    /// (`ShelfFollower.formerListener`).
+    private func layFormer<Log>(_ part: Part<Log>, in list: inout [Entry]) -> [String: Log.Entry] {
+        guard let former = part.log.shelfOwner.follower?.formerListener() else { return [:] }
+        return lay(part, of: former, until: Date().timeIntervalSince1970 * 1000, all: true, in: &list)
     }
 
     /// The account of the sync whose stock stands in the log now.
@@ -217,18 +200,21 @@ final class HeldHistory {
         let late = waiting
         waiting = []
         for one in late { layDown(one.account, playing: one.playing, until: one.until, all: false) }
-        guard let before = document(), !before.isEmpty || AccountStamp.now(.audiobookshelf) != nil else { return }
+        guard let before = document() else { return }
         var list = settledStamps(before)
-        let restedBooks = settleTheStock(books, in: &list), restedEpisodes = settleTheStock(episodes, in: &list)
+        let formerBooks = layFormer(books, in: &list), formerEpisodes = layFormer(episodes, in: &list)
+        guard !before.isEmpty || !list.isEmpty else { return }
         let owedBooks = takeOwed(books, in: &list), owedEpisodes = takeOwed(episodes, in: &list)
         let playedBooks = takePlayed(books, in: &list), playedEpisodes = takePlayed(episodes, in: &list)
         // The question who plays on ends with the answer who is signed in.
         for index in list.indices where list[index].account.verdict() != .unknown { list[index].playing = nil }
         list.removeAll(where: \.holdsNothing)
         guard list == before || save(list) else { return }
-        books.log.leave(restedBooks.merging(owedBooks) { $1 }.merging(playedBooks) { $1 })
-        episodes.log.leave(restedEpisodes.merging(owedEpisodes) { $1 }.merging(playedEpisodes) { $1 })
-        var returned = !restedBooks.isEmpty || !restedEpisodes.isEmpty
+        books.log.leave(formerBooks.merging(owedBooks) { $1 }.merging(playedBooks) { $1 })
+        episodes.log.leave(formerEpisodes.merging(owedEpisodes) { $1 }.merging(playedEpisodes) { $1 })
+        books.log.shelfOwner.follower?.formerSettled()
+        episodes.log.shelfOwner.follower?.formerSettled()
+        var returned = !formerBooks.isEmpty || !formerEpisodes.isEmpty
         for entry in list {
             let isBack = Self.isBack(entry.account)
             returned = settle(books, of: entry, isBack: isBack) || returned

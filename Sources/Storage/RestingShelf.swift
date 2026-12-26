@@ -11,7 +11,7 @@ import OSLog
 /// one account's stock, and the stock of every other account it held rests
 /// here, one file per family and account, until that account comes back.
 ///
-/// Nothing here deletes. A resting set is replaced only by the same
+/// No stock is deleted here. A resting set is replaced only by the same
 /// account's next rest, and a rest is read back before the family replaces
 /// its stock, so a failed write leaves the stock where it was.
 nonisolated struct RestingShelf: Sendable {
@@ -69,6 +69,13 @@ nonisolated struct RestingShelf: Sendable {
     }
 
     struct NotLaid: Error {}
+
+    /// A note beside a stock goes (`ShelfFollower.formerSettled`), never a stock.
+    func forget(_ family: String, owner: String) throws {
+        let url = file(family, owner)
+        guard FileManager.default.fileExists(atPath: url.path) else { return }
+        try FileManager.default.removeItem(at: url)
+    }
 
     /// Whether any family holds or rests a stock of `owner`.
     /// A holding that does not decode names nobody; a folder that cannot be
