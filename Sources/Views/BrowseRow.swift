@@ -249,9 +249,12 @@ struct BrowsePage: View {
         }
     }
 
+    /// The lanes this page asks itself whose last answer was a failure.
+    @State var failedLanes: Set<BrowseLoad.Lane> = []
+
     /// Why a lane stands empty, where its store says so. Start drops the
     /// free music silently (with a log line); the page says why.
-    private func problem(_ section: BrowseSection) -> String? {
+    func problem(_ section: BrowseSection) -> String? {
         if section == .jamendo && AppStorageKeys.jamendoActive { return freeCatalogStore.rows.freeMusicProblem }
         if section == .musopen && AppStorageKeys.musopenActive { return freeCatalogStore.rows.problems[.musopen] }
         return nil

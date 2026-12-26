@@ -25,15 +25,11 @@ extension SourceFences {
 
         // MARK: Lists of stations
 
-        /// Readers that ask again by another way.
-        static let otherWays: [String: String] = [
-            "Sources/Views/HomeView.swift": "Start computes its rows with tokens of its own",
-        ]
         private static let keeps = Pattern(#"= RadioStore\.(?:favorites|recents|manualStations|mostPlayed|isFavorite)\("#)
 
         @Test("a view that keeps stations or a star from the store hears when they change")
         func theKeepersListen() throws {
-            let files = try Tree.shared.files(in: ["Sources/Views"]).filter { Self.otherWays[$0.path] == nil }
+            let files = try Tree.shared.files(in: ["Sources/Views"])
             Fence.eachFile(files, offenders: [.planted("favorites = RadioStore.favorites()")]) { file in
                 Self.keeps.isFound(in: file.squeezed) && !file.squeezed.contains("publisher(for: .radioStationsChanged)")
                     ? ["keeps stations and does not hear .radioStationsChanged"] : []

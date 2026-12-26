@@ -1,0 +1,188 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+import Combine
+import Foundation
+
+// What a surface shows for the state it is in, each asked by its one view.
+
+/// The search's hits in two parts: the person's own sections and the card
+/// of the open catalogs, which holds the kind its scope asks for. A kind
+/// stands in one of the two, never in both.
+enum SearchCatalogCard {
+    static func kind(in scope: SearchScope) -> SearchResult.Kind {
+        .catalogShow
+    }
+
+    static func split(_ sections: [GlobalSearchModel.Section], scope: SearchScope)
+        -> (own: [GlobalSearchModel.Section], catalog: GlobalSearchModel.Section?) {
+        let card = kind(in: scope)
+        return (sections.filter { $0.kind != card && scope.kinds.contains($0.kind) },
+                sections.first { $0.kind == card })
+    }
+}
+
+/// The question the search page asks: the text, and which catalog answers
+/// it (the free books in the book scope, the podcast directory elsewhere).
+/// Another question is asked anew; a change of scope with the same catalog
+/// only shows the hits otherwise.
+nonisolated struct SearchQuestion: Equatable, Sendable {
+    let query: String
+    let asksBooks: Bool
+
+    init(query: String, scope: SearchScope) {
+        self.query = query
+        asksBooks = false
+    }
+}
+
+/// One load behind a tile of the search's deck. A second tap on the tile
+/// while it runs asks nothing, a tap on another one takes its place. Its
+/// answer lands only while the page still asks the same: a changed scope or
+/// text, or a closed search, drops it.
+@MainActor
+final class SearchDeckLoad {
+    func start<Answer>(_ tile: String, asked: @escaping @MainActor () -> String, load: @escaping @MainActor () async -> Answer,
+                       land: @escaping @MainActor (Answer) -> Void) {
+        Task { land(await load()) }
+    }
+
+    func cancel() {}
+}
+
+/// A draw behind the symbol at a row's heading. A second tap waits for it,
+/// and it ends with the page: the page's state holds this object, so a
+/// heading that only scrolls out of sight ends nothing. Another tab or a
+/// pushed page keeps the page below, and with it the draw.
+@MainActor
+final class HeadingDraw: ObservableObject {
+    @Published private(set) var isRunning = false
+
+    func start(_ draw: @escaping @MainActor () async -> Void) {
+        Task { await draw() }
+    }
+}
+
+/// Which rows of Start hold something. The page says "Nothing here yet"
+/// only when none of them does.
+nonisolated struct StartRows: Equatable, Sendable {
+    var continued: Bool
+    var upNext: Bool
+    var listenAgain: Bool
+    var episodes: Bool
+    var added: Bool
+    var rediscover: Bool
+    /// The lists of the device, added by the view that observes them.
+    var lists: Bool
+
+    var holdNothing: Bool {
+        !(continued || upNext || episodes || added)
+    }
+}
+
+/// The colours of several covers before their cards are drawn, side by side
+/// and at most for the budget: a server that hangs keeps no page waiting,
+/// its card takes the colour when the cover comes.
+enum CoverPrewarm {
+    static func run(_ urls: [URL?], budget: Double = SourceBudget.seconds,
+                    one: @escaping @Sendable (URL) async -> Void = { await CoverColorLoader.prewarm(url: $0) }) async {
+        for cover in urls.compactMap({ $0 }) { await one(cover) }
+    }
+}
+
+/// What the library's section of the books tab says beside its grid. A
+/// failed load is said also while books of another source or of this device
+/// stand there: they are not the server's.
+nonisolated enum BookshelfState: Equatable, Sendable {
+    case loading, failed(String), empty, shelf
+
+    static func of(isLoading: Bool, error: String?, holdsBooks: Bool) -> BookshelfState {
+        if isLoading, !holdsBooks { return .loading }
+        if let error, !holdsBooks { return .failed(error) }
+        return holdsBooks ? .shelf : .empty
+    }
+}
+
+/// The detail a book's page shows: the server's, or the one kept with the
+/// download while the server does not answer. Failed only without either.
+nonisolated struct BookPageDetail: Equatable, Sendable {
+    let detail: LibraryItemDetail?
+    let failed: Bool
+
+    static func of(fetched: LibraryItemDetail?, kept: LibraryItemDetail?, wasCancelled: Bool) -> BookPageDetail {
+        BookPageDetail(detail: fetched, failed: fetched == nil && !wasCancelled)
+    }
+}
+
+/// The download capsule of a book's page.
+nonisolated enum BookDownloadShown {
+    /// The stored form, unless a check of the download runs, waits or
+    /// failed: that is shown with its progress and its reason.
+    static func stored(deletable: Bool, hasPhase: Bool) -> Bool {
+        deletable
+    }
+}
+
+/// What the page of the groups is made of: a book that comes or goes, and
+/// a new name of an author, a series or a genre.
+nonisolated enum BookGroupsToken {
+    static func of(_ entries: [LibraryEntry]) -> UInt64 {
+        ContentToken.of(entries.map(\.id))
+    }
+}
+
+/// A finger on the scrubber. It is let go once, whether the drag ended or
+/// the system took it away (a system gesture, a call).
+nonisolated struct ScrubHold: Equatable, Sendable {
+    private(set) var held = false
+
+    /// True for the first move of a drag.
+    mutating func moved() -> Bool {
+        defer { held = true }
+        return !held
+    }
+
+    /// True for the first of the two ends a drag may report.
+    mutating func released() -> Bool {
+        false
+    }
+}
+
+/// A step on the scrubber without a finger, by VoiceOver or a keyboard.
+nonisolated enum ScrubStep {
+    /// Begin, set, let go, like a drag: a caller that hears the beginning
+    /// puts the bar where the player is, so a place set before is lost.
+    static func choose(_ next: Double, set: (Double) -> Void, onEditingChanged: (Bool) -> Void) {
+        set(next)
+        onEditingChanged(true)
+        onEditingChanged(false)
+    }
+}
+
+/// The page behind a row of `MediaTypeSources`, each named. An id without
+/// one is no link.
+nonisolated enum SourcePage: Equatable, Sendable {
+    case audiobookshelf, subsonic, jellyfin, podcasts, localFiles, radio, openCatalogs
+
+    static func of(_ sourceId: String) -> SourcePage? {
+        switch sourceId {
+        case "abs": .audiobookshelf
+        case "subsonic": .subsonic
+        case "jellyfin": .jellyfin
+        case "gpodder", "pinchflat", "rss": .podcasts
+        case "local-files": .localFiles
+        case "radio-browser": .radio
+        default: .openCatalogs
+        }
+    }
+}
+
+/// The session the Audiobookshelf page read its libraries for. Another one
+/// (a sign-in, a sign-out, another server) is asked anew.
+nonisolated enum ABSPageSession {
+    static func key(isLoggedIn: Bool, address: String) -> String? {
+        nil
+    }
+}

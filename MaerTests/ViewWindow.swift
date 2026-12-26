@@ -87,20 +87,35 @@ struct ViewWindow {
         .sorted { $0.frame.minX < $1.frame.minX }
     }
 
-    /// Whether anything is drawn in `area`: its pixels are not all of one
-    /// colour. The layers are drawn, not the screen, so a window wider than
-    /// the screen shows all of itself.
-    func isDrawn(in area: CGRect) throws -> Bool {
-        window.layoutIfNeeded()
-        let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
-        format.preferredRange = .standard
-        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { context in
-            UIColor.white.setFill()
-            context.fill(window.bounds)
-            window.layer.render(in: context.cgContext)
+    /// The window as it is drawn now. The layers are drawn, not the screen,
+    /// so a window wider than the screen shows all of itself.
+    private var picture: CGImage {
+        get throws {
+            window.layoutIfNeeded()
+            let format = UIGraphicsImageRendererFormat()
+            format.scale = 1
+            format.preferredRange = .standard
+            let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { context in
+                UIColor.white.setFill()
+                context.fill(window.bounds)
+                window.layer.render(in: context.cgContext)
+            }
+            return try #require(image.cgImage)
         }
-        let picture = try #require(image.cgImage)
+    }
+
+    /// The pixels of the window now, to compare with those of another moment.
+    var drawn: Data {
+        get throws {
+            let picture = try self.picture
+            return try #require(picture.dataProvider?.data) as Data
+        }
+    }
+
+    /// Whether anything is drawn in `area`: its pixels are not all of one
+    /// colour.
+    func isDrawn(in area: CGRect) throws -> Bool {
+        let picture = try self.picture
         let data = try #require(picture.dataProvider?.data)
         let bytes = try #require(CFDataGetBytePtr(data))
         let pixel = picture.bitsPerPixel / 8

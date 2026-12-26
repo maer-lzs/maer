@@ -59,9 +59,11 @@ extension SourceFences {
                 CatalogPassage(Self.browse, "await BrowseLoad.together(wanted.map(step))"),
                 CatalogPassage(Self.browse, "case .sources: return { await freeCatalogStore.ensureSourcesLoaded() }"),
                 CatalogPassage(Self.browse, "case .recommendations: return { await recommendations.refreshIfNeeded() }"),
-                CatalogPassage(Self.browse, "case .oldRecords: return { if let titles = await ShellacSection.rowTitles() { oldRecords = titles } }"),
-                CatalogPassage(Self.browse, "case .charts: return { if let chip = CatalogGenreAxis.hoerspielChips.first, "
-                    + "let pool = await CatalogGenreAxis.chartPool(for: chip).value { charts = pool } }"),
+                CatalogPassage(Self.browse, "case .oldRecords: return { guard let titles = await ShellacSection.rowTitles() else { return } "
+                    + "oldRecords = titles note(.oldRecords, failed: titles.isEmpty) }"),
+                CatalogPassage(Self.browse, "case .charts: return { guard let chip = CatalogGenreAxis.hoerspielChips.first else { return } "
+                    + "let answer = await CatalogGenreAxis.chartPool(for: chip) if let pool = answer.value { charts = pool } "
+                    + "note(.charts, failed: answer.failed) }"),
             ])
         }
 
@@ -145,7 +147,7 @@ extension SourceFences {
         func theJamendoDrawTakesTheAppsKey() throws {
             try Fence.catalogPassages([
                 CatalogPassage("Sources/Providers/CatalogShuffle.swift", "clientId: String? = JamendoClient.clientId()"),
-                CatalogPassage(Self.layout, "Task { await CatalogShuffle.playJamendo(tags: tags, coordinator: coordinator) }"),
+                CatalogPassage(Self.layout, "copy.accessoryDraw = { await CatalogShuffle.playJamendo(tags: tags, coordinator: coordinator) }"),
             ])
         }
 

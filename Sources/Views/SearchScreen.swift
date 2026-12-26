@@ -245,7 +245,7 @@ struct SearchScreen: View {
     // MARK: - Results
 
     @ViewBuilder
-    private var resultsContent: some View {
+    var resultsContent: some View {
         let unnarrowed = model.sections.filter { $0.kind != .catalogShow && scope.kinds.contains($0.kind) }
         let own = Self.narrowed(unnarrowed, to: narrowedServer)
         let catalog = model.sections.first { $0.kind == .catalogShow }

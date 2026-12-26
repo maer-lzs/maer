@@ -1036,7 +1036,7 @@ private struct BookDownloadCapsule: View {
 /// Chapter list of the detail page (lazy List. Books sometimes have 400+ chapters).
 /// Tapping starts playback from this chapter; for the active book the current
 /// chapter is highlighted.
-private struct DetailChapterList: View {
+struct DetailChapterList: View {
     let bookTitle: String
     let chapters: [ABSChapter]
     @ObservedObject var coordinator: PlayerCoordinator
