@@ -475,6 +475,7 @@ struct SubscriptionOwnerTests {
         let feeds = Feeds(held: held, answer: answer)
         subs.serverShows = { [] }
         subs.serverShowsRead = { true }
+        subs.serverShowsWhole = { true }
         subs.notesSubscription = { _, _ in }
         subs._testFeedFetcher = { await feeds.fetch($0) }
         return (subs, feeds)

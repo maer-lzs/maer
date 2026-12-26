@@ -48,6 +48,44 @@ struct HeldNotesTests {
         #expect(read.target == "B" && read.previous == "A")
     }
 
+    /// What a hold on the disk held and this build could not read.
+    private func set(aside held: HeldNotes<String>) -> String? {
+        FileManager.default.contents(atPath: held.file.appendingPathExtension("corrupt").path)
+            .map { String(decoding: $0, as: UTF8.self) }
+    }
+
+    @Test("a hold that was not read whole is set aside before the next one is written, never replaced", arguments: [
+        "no hold at all",
+        #"{"target":"B","waiting":[{"scope":"B","note":"one"},{"scope":"C","note":7}]}"#,
+    ])
+    func whatWasNotReadIsSetAside(written: String) throws {
+        let folder = try directory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        var held = HeldNotes<String>(directory: folder, family: "listen-history")
+        try FileManager.default.createDirectory(at: held.file.deletingLastPathComponent(), withIntermediateDirectories: true)
+        try Data(written.utf8).write(to: held.file)
+        var next = held.restore()
+        next.target = "D"
+        next.waiting.append(.init(scope: "D", note: "new"))
+        held.keep(next, label: "WITNESS")
+        #expect(set(aside: held) == written, "what nobody read was replaced")
+        #expect(held.load() == next, "the new hold is not on the disk")
+        next.waiting.append(.init(scope: "D", note: "later"))
+        held.keep(next, label: "WITNESS")
+        #expect(set(aside: held) == written && held.load() == next, "a hold this build wrote went aside too")
+    }
+
+    @Test("a hold that was read whole is replaced and leaves nothing aside")
+    func aReadHoldIsReplaced() throws {
+        let folder = try directory()
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try HeldNotes<String>(directory: folder, family: "listen-history").save(.init(target: "B", waiting: [.init(scope: "B", note: "one")]))
+        var held = HeldNotes<String>(directory: folder, family: "listen-history")
+        #expect(held.restore().waiting.map(\.note) == ["one"])
+        held.keep(.init(target: "C"), label: "WITNESS")
+        #expect(held.load() == .init(target: "C") && set(aside: held) == nil)
+    }
+
     /// The hold of the notice log keeps the same lines across a change of
     /// account; a kind a later build wrote drops alone there too.
     @Test("a held notice line of an unknown kind drops alone, the others wait on")

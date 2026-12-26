@@ -727,6 +727,7 @@ struct GPodderHeldFeedsTests {
         await subs.ensureLoaded()
         subs.serverShows = { [] }
         subs.serverShowsRead = { true }
+        subs.serverShowsWhole = { true }
         subs.readServerShows = {}
         try await OwnSubscriptionStore.$current.withValue(subs) { try await body(subs, shelf) }
         await subs.awaitPendingWrites()

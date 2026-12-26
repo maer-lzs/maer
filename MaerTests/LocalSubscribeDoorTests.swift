@@ -37,6 +37,7 @@ struct LocalSubscribeDoorTests {
         let calls = Calls()
         subs.serverShows = { [ServerHeldImportTests.serverShow(feedURL: onServer, title: "Server Show")] }
         subs.serverShowsRead = { true }
+        subs.serverShowsWhole = { true }
         subs._testFeedFetcher = { url in
             await MainActor.run { calls.hosts.append(url.host ?? "-") }
             return .show(BulkImportTests.show(url, title: "Other Show"))
@@ -61,6 +62,7 @@ struct LocalSubscribeDoorTests {
         var heldThere: [PodcastShow] = []
         subs.serverShows = { heldThere }
         subs.serverShowsRead = { read }
+        subs.serverShowsWhole = { true }
         subs.readServerShows = { calls.reads += 1 }
         subs._testFeedFetcher = { url in
             await MainActor.run { calls.hosts.append(url.host ?? "-") }
@@ -184,6 +186,7 @@ struct LocalSubscribeDoorTests {
         let state = SettleSwitch()
         subs.serverShows = { state.heldThere }
         subs.serverShowsRead = { state.read }
+        subs.serverShowsWhole = { true }
         subs.readServerShows = {}
         subs._testFeedFetcher = { url in .show(BulkImportTests.show(url, title: "Feed Show")) }
         let server = ServerHeldImportTests.FakeServer()
@@ -334,6 +337,7 @@ struct LocalSubscribeDoorTests {
         let calls = Calls()
         subs.serverShows = { [] }
         subs.serverShowsRead = { false }
+        subs.serverShowsWhole = { true }
         subs.readServerShows = { calls.reads += 1 }
         subs._testFeedFetcher = { url in
             await MainActor.run { calls.hosts.append(url.host ?? "-") }

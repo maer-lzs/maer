@@ -74,7 +74,7 @@ struct ABSAvailableEpisodesTests {
         await provider.refresh()
         let show = try #require(provider.shows.first, "the precondition: the show was read")
         try #require(show.episodes.map(\.title) == [one.held.title], "the precondition: the server holds the one episode")
-        let offered = await provider.availableEpisodes(for: show)
+        let offered = try #require(await provider.availableEpisodes(for: show).value)
         #expect(offered.map(\.enclosureUrl) == one.offered.map { "https://media.example.com/\($0).mp3" })
     }
 }

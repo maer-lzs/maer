@@ -1662,14 +1662,15 @@ final class PodcastSubscriptions: ObservableObject {
     /// A refused feed gets a new link from the person: the new address is
     /// followed and stated, the old statement withdrawn. A new link that
     /// fails too marks the old one again, so nothing silently disappears.
-    func replaceAdoption(feedKey: String, newURL: String) {
-        guard takesActs() else { return }
-        guard let entry = feedsNotFollowed[feedKey] else { return }
+    @discardableResult
+    func replaceAdoption(feedKey: String, newURL: String) -> Task<SubscribeTap?, Never>? {
+        guard takesActs() else { return nil }
+        guard let entry = feedsNotFollowed[feedKey] else { return nil }
         FeedAdoptionPending.clear(feedKey: feedKey, defaults: defaults)
         feedsNotFollowed = FeedAdoptionPending.pending(defaults: defaults)
         let turn = stockTurn
-        Task { [weak self] in
-            guard let self else { return }
+        return Task { [weak self] in
+            guard let self else { return nil }
             let answer = await self.subscribeUnlessOnServer(urlString: newURL, notesCloud: true, adopting: false,
                                                             isSingleUserAct: true, turn: turn)
             switch answer {
@@ -1694,6 +1695,7 @@ final class PodcastSubscriptions: ObservableObject {
                                      statementT: entry.statementT)
             }
             Logger.rss.notice("SUBSCRIBE new link for refused feed: \(feedKey, privacy: .private(mask: .hash)) answer=\(answer.logName, privacy: .public)")
+            return nil
         }
     }
 
@@ -2458,6 +2460,8 @@ final class PodcastSubscriptions: ObservableObject {
     /// Whether `serverShows` answers for this session, and the read that
     /// makes it answer. A witness hands in its own.
     var serverShowsRead: () -> Bool = { PodcastShowSources.absShowsRead() }
+    /// Whether that answer named every show.
+    var serverShowsWhole: () -> Bool = { true }
     var readServerShows: () async -> Void = { await PodcastShowSources.readAbsShows() }
 
     /// The server those shows live on, for their states. A witness hands

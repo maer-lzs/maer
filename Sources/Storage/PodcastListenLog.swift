@@ -545,6 +545,9 @@ final class PodcastListenLog {
         return out
     }
 
+    /// Whether the rows could not be read.
+    var rowsUnread: Bool { false }
+
     #if DEBUG
     /// Test seam: reset in-memory state (file untouched).
     func _resetForTest() { entries = [:]; loaded = true }

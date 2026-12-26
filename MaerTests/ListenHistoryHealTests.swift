@@ -55,6 +55,28 @@ struct ListenHistoryHealTests {
         #expect(log.entries[guid]?.playedAt == real, "the moment did not move: no new listen was booked")
     }
 
+    @Test("the first to ask for the entries reads them from the rows: an unread log is not an empty one")
+    func theFirstReaderReadsTheRows() async {
+        let database = OwnDatabase.make()
+        let guid = "rss:read:\(UUID().uuidString)"
+        let writer = PodcastListenLog(database: database, identity: { nil })
+        writer.noteIfPlayed(guid: guid, duration: 600, episodeTitle: "Folge", showTitle: "Sendung", feedURL: "", written: [600, real])
+        await writer.awaitPendingWrites()
+        #expect(PodcastListenLog(database: database, identity: { nil }).entries[guid]?.showTitle == "Sendung")
+    }
+
+    @Test("a sync that brings many heard episodes at once writes the log once", .ownStores)
+    func aSyncWritesOnce() {
+        let log = PodcastListenLog(database: OwnDatabase.make(), identity: { nil })
+        let guids = (1...5).map { "rss:sync:\(UUID().uuidString)-\($0)" }
+        for guid in guids { ListeningStore.store(guid, entry: [600, real, 600], epoch: nil) }
+        log.noteReconciled(guids: guids, before: [:])
+        #expect(Set(log.entries.keys) == Set(guids), "the precondition: every episode is in the log")
+        #expect(log.rowWrites == 1)
+        log.noteReconciled(guids: guids, before: [:])
+        #expect(log.rowWrites == 1, "a sync without news writes")
+    }
+
     @Test("The history fills in on reading what is resolvable today; what is not resolvable stays empty and is named")
     func theHistoryFillsWhatResolves() throws {
         let log = PodcastListenLog(database: OwnDatabase.make(), identity: { nil })

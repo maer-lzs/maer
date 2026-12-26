@@ -71,6 +71,21 @@ struct ForeignStateMatcherTests {
         #expect(p.matches.first?.step == .enclosure)
     }
 
+    @Test("where the path names no file, the query tells the episodes apart", arguments: [
+        ("https://a.example/get.php?id=7", "https://a.example/get.php?id=12", false),
+        ("https://a.example/get.php?id=7&token=x", "http://a.example/get.php?utm_source=app&id=7", true),
+        ("https://a.example/?p=12", "https://a.example/?p=13", false),
+        ("https://a.example/play?id=7", "https://a.example/play?id=7", true),
+        ("https://cdn.example/1.mp3?id=7", "https://cdn.example/1.mp3?id=8", true),
+    ])
+    func theQueryNamesTheEpisode(foreign: String, ours: String, same: Bool) {
+        let byFile = plan([state(enclosure: foreign)], [target("e1", enclosure: ours, title: "One")])
+        #expect(byFile.matches.map(\.targetID) == (same ? ["e1"] : []), "by its file")
+        let byLink = plan([state(enclosure: "https://drifted/1.mp3", link: foreign)],
+                          [target("e1", enclosure: "https://cdn/1.mp3", link: ours, title: "One")])
+        #expect(byLink.matches.map(\.targetID) == (same ? ["e1"] : []), "by its page")
+    }
+
     @Test("the twin bridge leads a free enclosure to the premium episode")
     func twinRung() {
         let premium = target("p1", enclosure: "https://premium.example/1.mp3?token=x", title: "One")
@@ -112,6 +127,37 @@ struct ForeignStateMatcherTests {
         let open = plan([state(feed: nil, enclosure: "https://gone/x.mp3", title: "Doppelt")], [twinA, twinB])
         #expect(open.matches.isEmpty)
         #expect(open.unmatched.count == 1)
+    }
+
+    /// The show a state names beside the title of our one episode.
+    nonisolated enum Named: CaseIterable, Sendable { case none, empty, own, freeTwin, movedAddress, another, anotherByName }
+
+    @Test("a title alone names no episode of another show than the one the state names", arguments: Named.allCases)
+    func aTitleStaysInItsShow(named: Named) {
+        var one = target("e1", enclosure: "https://cdn/1.mp3", title: "Episode 1")
+        one.twinFeedKey = key("https://free.example/rss")
+        one.showTitle = "Our Show"
+        let feed: String? = switch named {
+        case .none: nil
+        case .empty: ""
+        case .own: "https://a.example/rss"
+        case .freeTwin: "https://free.example/rss"
+        case .movedAddress, .another, .anotherByName: "https://old.example/rss"
+        }
+        var foreign = state(feed: feed, enclosure: "https://gone/1.mp3", title: "Episode 1")
+        foreign.showTitle = named == .movedAddress ? "our show" : named == .anotherByName ? "Their Show" : nil
+        let refused = named == .another || named == .anotherByName
+        let p = plan([foreign], [one])
+        #expect(p.matches.map(\.targetID) == (refused ? [] : ["e1"]))
+        #expect(p.matches.allSatisfy { $0.step == .title })
+        #expect(p.unmatched.count == (refused ? 1 : 0) && p.whyUnmatched == (refused ? [.showUnknown] : []))
+    }
+
+    @Test("the file of an episode still names it across shows, whatever show the state names")
+    func aFileCrossesShows() {
+        let p = plan([state(feed: "https://old.example/rss", enclosure: "https://cdn/1.mp3", title: "Episode 1")],
+                     [target("e1", enclosure: "https://cdn/1.mp3", title: "Episode 1")])
+        #expect(p.matches.map(\.step) == [.enclosure])
     }
 
     @Test("the rungs apply in their order: a GUID beats an enclosure")

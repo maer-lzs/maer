@@ -430,7 +430,7 @@ extension SourceFences {
             // Only a refresh that is adopted moves the known episodes, and its
             // arrivals go once the bridge to the feeds is new.
             Caller(path: "Sources/Providers/ABSPodcastProvider.swift", head: "if ABSPodcastRefreshRule.adopts(",
-                   asks: ["known.adopt(loaded)", "replaceShows(loaded,", "UpNextArrivals.take(found: found, queue: upNext)"], leaves: []),
+                   asks: ["known.adopt(loaded, complete: fetched.failures == 0)", "replaceShows(loaded,", "UpNextArrivals.take(found: found, queue: upNext)"], leaves: []),
             // The planner and the gate wait in the one line.
             Caller(path: "Sources/ViewModels/StreamPlanner.swift", head: "final class StreamPlanner {", asks: ["TurnLine"], leaves: ["private var turns:"]),
             Caller(path: "Sources/Networking/SizingGate.swift", head: "SizingGate", asks: ["TurnLine"], leaves: ["private var waiting:"]),

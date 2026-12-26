@@ -89,6 +89,29 @@ struct BulkImportTests {
         #expect(!subs.shows.contains { $0.feedURL.contains("free.example") }, "the twin is not subscribed")
     }
 
+    @Test("a state of another show with the title of our episode is not placed, one of the free twin of a held paid show is")
+    func aTitleOfAnotherShowIsNotPlaced() async throws {
+        let (subs, defaults, cleanup) = try await Self.storeAndDefaults()
+        defer { cleanup() }
+        let run = UUID().uuidString.prefix(8)
+        let paid = "https://paid-\(run).example/feed.xml?token=abc"
+        let twin = "https://free-\(run).example/feed.xml"
+        subs._testFeedFetcher = { url in .show(Self.show(url, title: "Twin Show")) }
+        try #require(await subs.subscribe(urlString: paid, notesCloud: false))
+        func state(_ feed: String, _ title: String) -> ForeignListeningState {
+            ForeignListeningState(feedURL: feed, episodeGUID: nil, enclosureURL: nil, episodeLink: nil,
+                                  episodeTitle: title, position: 30, duration: 60, finished: false, stampedAt: 1_000)
+        }
+        let result = await subs.importForeignLibrary(ForeignLibrary(feedURLs: [twin], states: [
+            state(twin, "Twin Show 0"), state("https://elsewhere-\(run).example/feed.xml", "Twin Show 1"),
+        ]))
+        try #require(result.freeTwinsSkipped == 1, "the precondition: the twin is known as one")
+        #expect(result.progressApplied == 1 && result.unmatched == ["Twin Show 1"])
+        #expect(result.unmatchedGroups.map(\.reasons) == [[.showUnknown: 1]], "the summary does not count it as unplaced")
+        let placed = (0..<2).map { ListeningStore.backup("rss:bulk:paid-\(run).example-\($0)", in: defaults)?.first }
+        #expect(placed == [30, nil], "\(placed)")
+    }
+
     // MARK: - States per show (slice 2)
 
     /// Holds a fetch until the witness has looked.

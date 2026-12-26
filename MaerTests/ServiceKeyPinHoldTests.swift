@@ -311,6 +311,7 @@ struct ServiceKeyPinHoldTests {
         await subs.ensureLoaded()
         subs.serverShows = { [] }
         subs.serverShowsRead = { true }
+        subs.serverShowsWhole = { true }
         let choices = UserChoiceCloudSync(defaults: defaults, cloud: UserChoiceFakeCloud(), syncEnabled: { syncOn },
                                           identity: now, shelf: shelf, idFormSettled: { true })
         choices.sourcesAdopted = {}

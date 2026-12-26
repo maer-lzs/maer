@@ -676,7 +676,7 @@ struct PodcastShowView: View {
                     Button {
                         Task {
                             loadingAvailable = true
-                            available = await absPodcast.availableEpisodes(for: show)
+                            available = await absPodcast.availableEpisodes(for: show).value ?? []
                             availableLoaded = true
                             loadingAvailable = false
                         }

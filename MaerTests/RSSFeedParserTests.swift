@@ -83,6 +83,50 @@ struct RSSFeedParserTests {
         #expect(show.episodes[0].duration == 0)           // unbekannt → 0
     }
 
+    @Test("an Atom entry brings its enclosure as a link and a date with fractions of a second", arguments: [
+        "2026-01-02T10:00:00Z", "2026-01-02T10:00:00.5Z", "2026-01-02T11:00:00.123456789+01:00",
+    ])
+    func anAtomEntryPlays(published: String) throws {
+        let show = try #require(parse("""
+        <feed xmlns="http://www.w3.org/2005/Atom">
+          <title>Atom</title>
+          <entry>
+            <title>One</title>
+            <id>e1</id>
+            <published>\(published)</published>
+            <link rel="alternate" type="text/html" href="https://example.com/e1"/>
+            <link rel="enclosure" type="image/png" href="https://example.com/1.png"/>
+            <link rel="enclosure" type="audio/mpeg" href="/audio/1.mp3"/>
+          </entry>
+        </feed>
+        """))
+        let episode = try #require(show.episodes.first)
+        #expect(URL(string: episode.audioURL)?.path == "/audio/1.mp3" && URL(string: episode.audioURL)?.host != nil, "\(episode.audioURL)")
+        #expect(episode.pubDate == 1_767_348_000_000, "\(episode.pubDate)")
+    }
+
+    @Test("of several transcripts the first one the app can read is taken, and its address and the chapters' are read against the feed", arguments: [
+        (#"<podcast:transcript url="/t.html" type="text/html"/><podcast:transcript url="/t.vtt" type="text/vtt"/><podcast:transcript url="/t.srt" type="application/x-subrip"/>"#, "/t.vtt"),
+        (#"<podcast:transcript url="/t.txt" type="text/plain"/><podcast:transcript url="/t.srt"/>"#, "/t.srt"),
+        (#"<podcast:transcript url="/t.html" type="text/html"/>"#, "/t.html"),
+        (#"<podcast:transcript url="/t.json" type="application/json"/><podcast:transcript url="/t.vtt" type="text/vtt"/>"#, "/t.json"),
+    ])
+    func theReadableTranscriptIsTaken(tags: String, taken: String) throws {
+        let show = try #require(parse("""
+        <rss version="2.0" xmlns:podcast="https://podcastindex.org/namespace/1.0"><channel><title>T</title>
+          <item><title>One</title><guid>e1</guid><enclosure url="https://example.com/1.mp3" type="audio/mpeg"/>
+          <podcast:chapters url="/c.json" type="application/json+chapters"/>\(tags)</item>
+        </channel></rss>
+        """))
+        let episode = try #require(show.episodes.first)
+        let transcriptAddress = try #require(episode.transcriptURL)
+        let transcript = try #require(URL(string: transcriptAddress))
+        #expect(transcript.path == taken && transcript.host != nil, "\(transcript)")
+        let chaptersAddress = try #require(episode.chaptersURL)
+        let chapters = try #require(URL(string: chaptersAddress))
+        #expect(chapters.path == "/c.json" && chapters.host != nil, "\(chapters)")
+    }
+
     /// Atom writes a title or a text as XHTML too: elements inside the
     /// element, not text alone.
     @Test("a title with elements inside is read whole, for a show and for an episode", arguments: [

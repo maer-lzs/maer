@@ -147,6 +147,7 @@ struct WireCorpusTests {
         let subs = PodcastSubscriptions(fileURL: folder.file("podcast_subscriptions.json"), database: folder.database(),
                                         defaults: own.defaults, isTheApp: false)
         subs.serverShowsRead = { true }
+        subs.serverShowsWhole = { true }
         await subs.ensureLoaded()
         #expect(subs.shows.isEmpty, "a broken row became a show")
         let feed = try #require(URL(string: "https://feeds.example.org/new.xml"))

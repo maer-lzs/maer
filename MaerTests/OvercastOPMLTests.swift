@@ -72,6 +72,15 @@ struct OvercastOPMLTests {
         #expect(doc.states[2].feedURL == "https://b.example/rss")
     }
 
+    @Test("a state names its show by the title the file gives the feed, and none where the file gives none")
+    func aStateNamesItsShow() throws {
+        let named = try #require(OvercastOPML.parse(Self.oneEpisode(progress: "120"))?.states.first)
+        #expect(named.showTitle == "Show", "the title beside the feed is not handed on")
+        let untitled = Data(#"<opml version="1.0"><body><outline type="rss" xmlUrl="https://example.test/feed.xml"><outline type="podcast-episode" title="E" progress="120"/></outline></body></opml>"#.utf8)
+        let state = try #require(OvercastOPML.parse(untitled)?.states.first)
+        #expect(state.showTitle == nil)
+    }
+
     @Test("the own export file reads back with GUID and milliseconds")
     func ownExportFixture() throws {
         let data = try CorpusFixture.data("maer-export", ext: "opml", subdirectory: "ForeignImport")

@@ -47,7 +47,6 @@ extension SourceFences {
             "MaerSyncCarriers.swift": (1, device),
             "MetricReceiver.swift": (1, device),
             "PlaybackNotices.swift": (1, device),
-            "PodcastImport.swift": (1, "a file the person picked"),
             "PodcastRowStore.swift": (1, device),
             "LocalAddress.swift": (1, "the OPML file on the device"),
             "PodcastSubscriptions.swift": (3, device),

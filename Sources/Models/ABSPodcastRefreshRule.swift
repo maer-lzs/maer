@@ -12,7 +12,7 @@ import Foundation
 /// stays. A run that loaded something is taken as before, even with a
 /// failed fetch beside it.
 nonisolated enum ABSPodcastRefreshRule {
-    static func adopts(everyFetchAnswered: Bool, loadedAny: Bool, holdsShows: Bool) -> Bool {
+    static func adopts(everyFetchAnswered: Bool, loadedAny: Bool, holdsShows: Bool = true) -> Bool {
         everyFetchAnswered || loadedAny || !holdsShows
     }
 

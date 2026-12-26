@@ -48,6 +48,14 @@ struct SimilarShowsTests {
                 == [.podroll([podroll[0]])])
     }
 
+    @Test("a kept answer leaves out what was subscribed since")
+    func aKeptAnswerFollowsTheSubscriptions() {
+        let picks = ["one", "two"].map { SimilarShows.Pick(feedURL: "https://\($0).example/feed.xml", title: $0, artworkURL: nil, fromPodroll: false) }
+        let kept = SimilarShowsLoader.Answer(heading: "Similar", picks: picks)
+        #expect(kept.without([]) == kept)
+        #expect(kept.without(["https://one.example/feed.xml"]).picks == [picks[1]])
+    }
+
     @Test("a feed with access data asks no directory, only its own podroll")
     func planGuarded() {
         let podroll = [PodcastRemoteItem(feedGuid: nil, feedUrl: "https://one.example/feed.xml", title: "One")]

@@ -57,6 +57,15 @@ struct StandbyLiveRefreshTests {
         #expect(PodcastIdentity.twinEpisodeId(for: "abs:book", among: guids) == nil, "not an rss id")
     }
 
+    @Test("a guid that only counts names no twin in another feed, one made to be unique does", arguments: [
+        ("42", false), ("ep-7", false), ("2026-12-01", false),
+        ("6f1c1c4e-9d7a-4a60-9d3f-0f5a8f9c2b11", true), ("Buzzsprout-1234567", true), ("https://a.example/1", true),
+    ])
+    func aCountingGuidNamesNoTwin(guid: String, twin: Bool) {
+        let other = "rss:other-show:\(guid)"
+        #expect(PodcastIdentity.twinEpisodeId(for: "rss:show:\(guid)", among: [other]) == (twin ? other : nil))
+    }
+
     @Test("A held pointer that turned finished clears the standby live")
     func heldFinishedClearsLive() async {
         let id = "rss:standby-test:\(UUID().uuidString)"

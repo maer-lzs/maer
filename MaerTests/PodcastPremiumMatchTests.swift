@@ -263,6 +263,16 @@ struct PodcastFeedBlockTests {
             feedHead: "<channel><podcast:block value=\"no\"/>"))
     }
 
+    @Test("podcast:block: each element answers for itself, a yes bound to one service is none of the one before it", arguments: [
+        ("<podcast:block>no</podcast:block><podcast:block id=\"spotify\">yes</podcast:block>", false),
+        ("<podcast:block value=\"no\"/><podcast:block platform=\"amazon\">yes</podcast:block>", false),
+        ("<podcast:block>no</podcast:block><podcast:block>yes</podcast:block>", true),
+        ("<podcast:block id=\"spotify\">no</podcast:block><podcast:block> Yes </podcast:block>", true),
+    ])
+    func eachBlockAnswersForItself(written: String, blocked: Bool) {
+        #expect(PodcastFeedBlock.isBlocked(feedHead: "<channel>\(written)<title>X</title>") == blocked)
+    }
+
     @Test("the premium test reads the recorded signal; membership hosts stay data", .ownStores)
     func premiumTestUsesSignal() {
         let defaults = AppStorageKeys.store

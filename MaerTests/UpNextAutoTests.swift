@@ -222,6 +222,22 @@ struct UpNextAutoTests {
         #expect(Set(again.known.keys) == ["abspod:keep"], "rows: \(again.known.keys.sorted())")
     }
 
+    @Test("Audiobookshelf: a show a refresh could not read keeps what was known of it, and what came meanwhile arrives", .ownStores, .timeLimit(.minutes(1)))
+    func aShowThatDidNotReadKeepsItsEpisodes() async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["one", "two"])
+        defer { server.stop() }
+        let known = ABSKnownEpisodes(database: nil)
+        let provider = ABSPodcastProvider(upNext: nil, known: known, heldUnfinished: HeldUnfinished(database: nil, kind: .absEpisodes),
+                                          server: APIClient(baseURL: server.server.url(), token: "token-1"))
+        await provider.refresh()
+        try #require(Set(known.known.keys) == ["abspod:one", "abspod:two"], "the precondition: both shows are known")
+        // "two" is named by its library and does not read; "one" does.
+        server.change { $0.failingShows = ["two"] }
+        await provider.refresh()
+        try #require(provider.shows.map(\.id) == ["abspod:one"], "the precondition: a part of the shows came")
+        #expect(known.known["abspod:two"]?.count == 2, "its next episodes would count as its backlog")
+    }
+
     @Test("Audiobookshelf: a server that leaves the device takes the known episodes along, the next account meets its shows anew")
     func aLeavingServerForgetsTheKnownEpisodes() async throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("absknown-\(UUID().uuidString)")

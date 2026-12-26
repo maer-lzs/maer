@@ -161,7 +161,7 @@ enum PodcastImport {
     /// show's feed and lands the moment that show is followed; a row without
     /// a show, or a schema without the column, leaves the feed nil and the
     /// ladder searches every show at the end.
-    nonisolated static func readAppleLibrary(at url: URL) -> ForeignLibrary? {
+    nonisolated static func readAppleLibrary(at url: URL, say: (String) -> Void = { _ in }) -> ForeignLibrary? {
         var db: OpaquePointer?
         // `immutable=1`: the copied file does not change → SQLite reads without
         // locks/WAL side files (usually missing after copying) and never writes

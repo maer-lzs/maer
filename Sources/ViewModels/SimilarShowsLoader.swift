@@ -13,6 +13,9 @@ enum SimilarShowsLoader {
     struct Answer: Equatable {
         let heading: String
         let picks: [SimilarShows.Pick]
+
+        /// The answer beside the shows subscribed now.
+        func without(_ subscribed: Set<String>) -> Answer { self }
     }
 
     private static var kept: [String: (at: Date, answer: Answer)] = [:]

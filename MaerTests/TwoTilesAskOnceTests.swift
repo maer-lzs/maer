@@ -62,6 +62,16 @@ struct TwoTilesAskOnceTests {
         #expect(host.asked == 1, "two tiles fetched the same head: \(host.asked)")
     }
 
+    @Test("the head of a feed ends the reading, also where the server sends the whole feed", .ownStores, .timeLimit(.minutes(1)))
+    func aWholeFeedIsNotRead() async throws {
+        let feed = Data(repeating: 0x20, count: 2_000_000)
+        let server = try await LoopbackServer.start { _ in .answer(.init(body: feed)) }
+        defer { server.stop() }
+        let (data, response) = try await FeedArtworkService.head(URLRequest(url: server.url("/feed.xml")))
+        #expect(response?.statusCode == 200)
+        #expect(data.count >= FeedArtworkLookup.headByteCount && data.count < feed.count, "read \(data.count) bytes")
+    }
+
     @Test("two tiles of one station before the first answer run its chain once", .ownStores)
     func twoTilesOfOneStationRunOnce() async {
         let suites = ["radio-once-a-\(UUID().uuidString)", "radio-once-b-\(UUID().uuidString)"]

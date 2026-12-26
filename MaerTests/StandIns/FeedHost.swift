@@ -144,6 +144,7 @@ enum OwnSubscriptions {
         // The server's shows count as read, whatever the host's switch says;
         // a witness of the unread server sets its own.
         subs.serverShowsRead = { true }
+        subs.serverShowsWhole = { true }
         return (subs, defaults, {
             defaults.removePersistentDomain(forName: suite)
             try? FileManager.default.removeItem(at: folder)

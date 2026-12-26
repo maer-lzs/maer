@@ -87,6 +87,8 @@ struct SubscriptionMirrorSeamTests {
         var covers: [String] = []
         var steps: [String] = []
         var autoDownloads: [Bool] = []
+        /// What the server answers to a create instead of taking it.
+        var refusal: String?
         /// Runs while a create is under way.
         var onCreate: () -> Void = {}
         /// Runs while the shows are read.
@@ -104,7 +106,7 @@ struct SubscriptionMirrorSeamTests {
             created.append(feedURL)
             autoDownloads.append(autoDownload)
             onCreate()
-            return nil
+            return refusal
         }
         func pushLocalHistoryToServer() async { steps.append("history") }
     }
@@ -144,6 +146,22 @@ struct SubscriptionMirrorSeamTests {
         _ = await PodcastSubscriptionSync.reconcile(refreshExistingCovers: true, server: server, localShows: { local },
                                                     reason: Self.free)
         #expect(server.covers == ["srv-2"], "the asked cover did not go")
+    }
+
+    @Test("what was not created and why stands in the line of the page")
+    func theLineNamesWhatFailed() async {
+        let missed = Server()
+        missed.lastRefreshMissed = 1
+        missed.shows = [show("srv", "https://feed.example/held.xml")]
+        let unread = String(localized: "The library could not be reached. Check the server and try again.")
+        let held = await PodcastSubscriptionSync.reconcile(server: missed, localShows: { [show("n", "https://feed.example/new.xml")] }, reason: Self.free)
+        #expect(held.summary == [String(localized: "\(1) failed"), unread].joined(separator: "\n"))
+        let synced = await PodcastSubscriptionSync.reconcile(server: missed, localShows: { [show("h", "https://feed.example/held.xml")] }, reason: Self.free)
+        #expect(synced.summary == [String(localized: "\(1) already synced"), unread].joined(separator: "\n"), "an unread server reads as compared")
+        let refusing = Server()
+        refusing.refusal = "No (507)"
+        let refused = await PodcastSubscriptionSync.reconcile(server: refusing, localShows: { [show("n", "https://feed.example/new.xml")] }, reason: Self.free)
+        #expect(refused.summary == [String(localized: "\(1) failed"), "n: No (507)"].joined(separator: "\n"))
     }
 
     @Test("after a refresh that missed a show nothing is created")

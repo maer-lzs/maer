@@ -98,6 +98,11 @@ actor FeedArtworkService {
         return resolved
     }
 
+    /// The answer a feed's picture is looked for in.
+    @Sendable static func head(_ request: URLRequest) async throws -> (Data, HTTPURLResponse?) {
+        try await RequestRetryPolicy.fetch(request)
+    }
+
     /// The flights on their way, by the key of the address.
     private var inFlight: [String: Task<URL?, Never>] = [:]
 

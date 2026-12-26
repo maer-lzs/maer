@@ -19,10 +19,10 @@ struct ABSPodcastRefreshTests {
                           userMediaProgress: nil)
     }
 
-    /// What the provider decides from one run, for a device that holds shows.
+    /// What the provider decides from one run.
     private func adopts(_ fetched: ABSPodcastProvider.FetchedShows) -> Bool {
         ABSPodcastRefreshRule.adopts(everyFetchAnswered: fetched.failures == 0,
-                                     loadedAny: !fetched.details.isEmpty, holdsShows: true)
+                                     loadedAny: !fetched.details.isEmpty)
     }
 
     @Test("the last show deleted: every fetch answers empty, the list becomes empty")
@@ -57,8 +57,6 @@ struct ABSPodcastRefreshTests {
             detail: { id in if id == "b" { throw Down() }; return Self.detail(id) })
         #expect(fetched.failures == 2 && fetched.details.map(\.id) == ["a"])
         #expect(adopts(fetched))
-        #expect(ABSPodcastRefreshRule.adopts(everyFetchAnswered: false, loadedAny: false, holdsShows: false),
-                "a device without shows takes even an empty failed run, as before")
     }
 
     /// A run whose failures are all absences ends as an answer: the server
@@ -106,6 +104,36 @@ struct ABSPodcastRefreshTests {
         server.change { $0.failing = []; $0.shows = [] }
         await provider.refresh()
         #expect(provider.shows.isEmpty, "a deleted last show stays visible")
+    }
+
+    @Test("a first refresh whose shows did not come is no answer, one that missed a show answers for the shows it named",
+          .ownStores, .timeLimit(.minutes(1)))
+    func aFailedFirstReadIsNoAnswer() async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["one", "two"])
+        defer { server.stop() }
+        let provider = server.provider()
+        server.change { $0.failing = [.detail] }
+        await provider.refresh()
+        #expect(!provider.showsRead, "nothing came, and the server counts as read")
+        server.change { $0.failing = [] }
+        await provider.refresh()
+        #expect(provider.showsRead && provider.shows.count == 2)
+        server.change { $0.failing = [.libraries] }
+        await provider.refresh()
+        #expect(provider.lastRefreshMissed > 0, "a refresh without the list of libraries reads as whole: the mirror would create a show twice")
+    }
+
+    @Test("a server that did not name all its shows says nothing about one it did not name", .ownStores)
+    func aPartialAnswerIsNoAbsence() async throws {
+        try await OwnPodcastStore.run { own in
+            own.serverShows = { [PodcastShow(id: "abspod:one", title: "One", author: nil, artworkURL: nil, description: nil,
+                                             feedURL: "https://feeds.example/one.xml", episodes: [])] }
+            let one = PodcastIdentity.feedKey("https://feeds.example/one.xml"), two = PodcastIdentity.feedKey("https://feeds.example/two.xml")
+            own.serverShowsWhole = { false }
+            #expect(own.serverHolding(feedKey: one) == .held(title: "One") && own.serverHolding(feedKey: two) == .unread)
+            own.serverShowsWhole = { true }
+            #expect(own.serverHolding(feedKey: two) == .notThere)
+        }
     }
 
     /// The token is what the surfaces read their caches by, and the throttle
@@ -299,7 +327,7 @@ struct ABSPodcastRefreshTests {
             #expect(await provider.subscribeOnServer(feedURL: PodcastServerStandIn.feed) != nil, "a refused show is told as subscribed")
         case .coverOfTheNewShow: _ = await provider.subscribeOnServer(feedURL: "\(PodcastServerStandIn.feed)?show=new")
         case .cover: await provider.updateShowCover(showId: held.id, coverURL: "https://pictures.example.com/large.jpg")
-        case .episodes: #expect(await provider.availableEpisodes(for: held).isEmpty)
+        case .episodes: #expect(await provider.availableEpisodes(for: held).failed, "a feed that did not read is told as all on the server")
         case .download:
             let one = FeedEpisode(id: "g", title: "t", publishedAt: 1, duration: 1, enclosureUrl: "u", raw: ["title": "t"])
             #expect(await provider.downloadEpisode(showId: held.id, episode: one) != nil, "a refused download is told as done")

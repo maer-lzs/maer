@@ -41,6 +41,7 @@ struct ImportSummaryLineTests {
         subs._testImportSummary = { lines.append($0) }
 
         subs.serverShowsRead = { false }
+        subs.serverShowsWhole = { true }
         _ = await subs.importForeignLibrary(ForeignLibrary(feedURLs: [feed], states: []))
         subs.serverShowsRead = { true }
         _ = await subs.importForeignLibrary(ForeignLibrary(feedURLs: [feed], states: []))

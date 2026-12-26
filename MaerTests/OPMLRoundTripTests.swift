@@ -16,7 +16,7 @@ struct OPMLRoundTripTests {
 
     private func state(_ feed: String, guid: String, position: Double, finished: Bool = false,
                        at stamp: Double? = 1_706_781_600_500) -> ForeignListeningState {
-        ForeignListeningState(feedURL: feed, episodeGUID: guid,
+        ForeignListeningState(feedURL: feed, showTitle: [free, premium].first { $0.feedURL == feed }?.title, episodeGUID: guid,
                               enclosureURL: "https://cdn.example/\(guid).mp3",
                               episodeLink: "https://free.example/episodes/\(guid)",
                               episodeTitle: "Episode <\(guid)> & more",

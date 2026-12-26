@@ -130,6 +130,21 @@ struct PinchflatOwnSubscriptionTests {
         }
     }
 
+    @Test("a channel the mirror brought and the person then follows is theirs: it leaves the group and stays when the server drops it")
+    func aMirroredChannelFollowedByHandIsTheirs() async throws {
+        let server = try await LoopbackServer.start { _ in Self.list([Self.own, Self.new]) }
+        try await Self.with(server) { subs in
+            try #require(try await PinchflatSync.mirror() == 2, "the precondition: the mirror brought both")
+            _ = await subs.subscribeUnlessOnServer(urlString: Self.own, notesCloud: false)
+            #expect(subs.isFollowedByHand(feedURL: Self.own), "the channel stayed the group's")
+            #expect(try await PinchflatSync.mirror() == 1, "the next pass took it back")
+            #expect(Self.group(subs) == [Self.new], "\(Self.group(subs))")
+            server.reply { _ in Self.list([Self.other]) }
+            #expect(try await PinchflatSync.mirror() == 1)
+            #expect(Set(subs.shows.map(\.feedURL)) == [Self.own, Self.other], "the server took a channel the person follows")
+        }
+    }
+
     @Test("the group moves with its server to a new address and goes on leaving when the server drops a channel; one followed by hand stays")
     func theGroupMovesWithTheServer() async throws {
         let server = try await LoopbackServer.start { _ in Self.list([Self.own, Self.new, Self.other]) }

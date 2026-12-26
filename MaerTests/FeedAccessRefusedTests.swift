@@ -128,6 +128,7 @@ struct FeedAccessRefusedTests {
         let subs = PodcastSubscriptions(fileURL: folder.file("podcast_subscriptions.json"), database: folder.database(),
                                         defaults: own, isTheApp: false)
         subs.serverShowsRead = { true }
+        subs.serverShowsWhole = { true }
         await subs.ensureLoaded()
         var asked: [String] = []
         subs._testFeedFetcher = { url in

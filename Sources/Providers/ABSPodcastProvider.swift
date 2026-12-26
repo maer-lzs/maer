@@ -937,7 +937,11 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// Feed episodes of an ABS show that are NOT yet on the server (loadable).
     /// Matched by the feed's own handles, since a show may give every
     /// episode the same title; by title where no handle stands on both sides.
-    func availableEpisodes(for show: PodcastShow) async -> [FeedEpisode] {
+    func availableEpisodes(for show: PodcastShow) async -> FetchAnswer<[FeedEpisode]> {
+        .value(await availableList(for: show))
+    }
+
+    private func availableList(for show: PodcastShow) async -> [FeedEpisode] {
         guard !show.feedURL.isEmpty else { return [] }
         let raw: [[String: Any]]
         do {

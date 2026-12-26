@@ -167,6 +167,8 @@ struct ProviderShowTests {
         #expect(PodcastRecommendationsStore.lands(failedQueries: 0, held: 0, sameRound: true) == (true, true))
         let failed = PodcastRecommendationsStore.lands(failedQueries: 2, held: 12, sameRound: true)
         #expect(failed.take == false && failed.stamp == false, "a thin pool replaced a good list for six hours")
+        #expect(PodcastRecommendationsStore.lands(failedQueries: 2, held: 0, sameRound: true) == (true, false),
+                "a first pool with questions missing counts as fresh for six hours")
         let moved = PodcastRecommendationsStore.lands(failedQueries: 0, held: 12, sameRound: false)
         #expect(moved.take == false && moved.stamp == false, "a change of language during the run was written over")
     }
@@ -176,6 +178,8 @@ struct ProviderShowTests {
     private final class Charts {
         var shows = ["https://feeds.example/one.xml"]
         var isDown = false
+        /// The picture of every show, none when nil.
+        var artwork: String?
         var redirects: [RedirectGuard] = []
         /// Runs while a chart is under way.
         var meanwhile: (() -> Void)?
@@ -185,7 +189,8 @@ struct ProviderShowTests {
                 self.redirects.append(redirects)
                 meanwhile?()
                 if isDown { throw URLError(.notConnectedToInternet) }
-                let named = shows.map { "{\"collectionName\": \"\($0)\", \"feedUrl\": \"\($0)\"}" }.joined(separator: ",")
+                let picture = artwork.map { ", \"artworkUrl600\": \"\($0)\"" } ?? ""
+                let named = shows.map { "{\"collectionName\": \"\($0)\", \"feedUrl\": \"\($0)\"\(picture)}" }.joined(separator: ",")
                 let answer = request.url?.path.contains("lookup") == true
                     ? "{\"results\": [\(named)]}"
                     : #"{"feed": {"entry": [{"id": {"attributes": {"im:id": "1"}}}]}, "results": []}"#
@@ -211,13 +216,98 @@ struct ProviderShowTests {
         charts.isDown = false
         charts.meanwhile = { charts.meanwhile = nil; store.invalidateForLanguageChange() }
         await store.refreshIfNeeded()
-        #expect(store.results.map(\.feedURL) == ["https://feeds.example/one.xml"], "a pool for the former language replaced the list")
-
-        await store.refreshIfNeeded()
-        #expect(store.results.map(\.feedURL) == ["https://feeds.example/two.xml"], "a refresh that did not land counted as fresh")
+        #expect(store.results.map(\.feedURL) == ["https://feeds.example/two.xml"],
+                "the caller that brought the language found a refresh running, and nobody asked for it again")
         let asked = charts.redirects.count
         await store.refreshIfNeeded()
         #expect(charts.redirects.count == asked, "a list that landed is asked again at once")
+    }
+
+    @Test("a pool for a former language does not land: the one asked after the change does")
+    @MainActor
+    func theFormerLanguageDoesNotLand() async throws {
+        let charts = Charts()
+        let store = PodcastRecommendationsStore(directory: { charts.directory })
+        charts.meanwhile = {
+            charts.meanwhile = nil
+            charts.shows = ["https://feeds.example/late.xml"]
+            store.invalidateForLanguageChange()
+        }
+        let before = store.contentVersion
+        await store.refreshIfNeeded()
+        #expect(store.results.map(\.feedURL) == ["https://feeds.example/late.xml"])
+        #expect(store.contentVersion == before + 1, "the pool for the former language stood in between")
+    }
+
+    @Test("a show hidden while a refresh runs does not come back with it", .timeLimit(.minutes(1)))
+    @MainActor
+    func hiddenMeanwhileStaysOut() async throws {
+        let charts = Charts()
+        let store = PodcastRecommendationsStore(directory: { charts.directory })
+        await store.refreshIfNeeded()
+        let shown = try #require(store.results.first, "the precondition: a list is held")
+        charts.shows = [shown.feedURL, "https://feeds.example/two.xml"]
+        store.invalidateForLanguageChange()
+        // The pool is filtered before its pictures are asked for: the tap
+        // comes while the first picture has no answer yet.
+        let pictures = try await LoopbackServer.start { _ in .silence }
+        defer { pictures.stop() }
+        charts.artwork = pictures.url("/cover.jpg").absoluteString
+        let refresh = Task { await store.refreshIfNeeded() }
+        while pictures.requests.isEmpty { await Task.yield() }
+        store.hide(shown)
+        pictures.reply { _ in .answer(.status(200)) }
+        pictures.dropConnections()
+        await refresh.value
+        #expect(store.results.map(\.feedURL) == ["https://feeds.example/two.xml"], "\(store.results.map(\.feedURL))")
+    }
+
+    @Test("the list that stands keeps its reasons while a refresh runs and when it lands nothing", .timeLimit(.minutes(1)))
+    @MainActor
+    func theReasonsStayWithTheirList() async throws {
+        try await OwnPodcastStore.run { subs in
+            let feed = "https://feeds.example/theirs.xml"
+            let mine = PodcastShow(id: "rss:mine", title: "Mine", author: "Example Radio", artworkURL: nil, description: nil,
+                                   feedURL: "https://feeds.example/mine.xml", episodes: [])
+            subs._seedForUITest([mine])
+            let answers = Searches(answer: [PodcastSearchResult(title: "Theirs", author: "Example Radio", artworkURL: nil, feedURL: feed)])
+            let store = PodcastRecommendationsStore(directory: { answers })
+            await store.refreshIfNeeded()
+            let shown = try #require(store.results.first, "the precondition: a list is held")
+            let known = PodcastRecommendationsStore.Reason.sameAuthor("Example Radio", likeShow: "Mine")
+            try #require(store.reason(for: shown) == known, "the precondition: the reason is known")
+            answers.answer = nil
+            var meanwhile: PodcastRecommendationsStore.Reason?
+            answers.meanwhile = { meanwhile = store.reason(for: shown) }
+            store.invalidateForLanguageChange()
+            await store.refreshIfNeeded()
+            #expect(meanwhile == known, "the reason went while the refresh asked")
+            #expect(store.reason(for: shown) == known, "a refresh that landed nothing took the reason away")
+        }
+    }
+
+    /// A directory of searches alone; nil is one that does not answer.
+    @MainActor
+    private final class Searches: PodcastDirectory {
+        var answer: [PodcastSearchResult]?
+        var meanwhile: (() -> Void)?
+        init(answer: [PodcastSearchResult]?) { self.answer = answer }
+        func search(_ term: String) async throws -> [PodcastSearchResult] {
+            meanwhile?()
+            guard let answer else { throw URLError(.notConnectedToInternet) }
+            return answer
+        }
+    }
+
+    @Test("a stored list of hidden shows that is no list is set aside before the next one is written")
+    @MainActor
+    func anUnreadableHiddenListIsSetAside() throws {
+        let hiddenList = "podcastRecommendationsHidden"
+        AppStorageKeys.set(["https://feeds.example/old.xml": 7], for: hiddenList)
+        let store = PodcastRecommendationsStore(directory: { nil })
+        store.hide(PodcastSearchResult(title: "New", author: nil, artworkURL: nil, feedURL: "https://feeds.example/new.xml"))
+        #expect(AppStorageKeys.dictionary(hiddenList) as? [String: String] == store.hiddenByFeed && store.hiddenByFeed.count == 1)
+        #expect(AppStorageKeys.dictionary(CorruptStore.asideKey(hiddenList)) != nil, "the list that did not read is gone for good")
     }
 
     @Test("charts whose every storefront failed are a failure, not an empty list")

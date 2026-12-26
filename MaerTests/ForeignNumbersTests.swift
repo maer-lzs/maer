@@ -12,6 +12,36 @@ import Foundation
 /// server's chapter end) reaches no conversion to whole seconds: `Int(_:)`
 /// on 1e300 stops the app.
 struct ForeignNumbersTests {
+    /// What stands behind the address of the chapters.
+    nonisolated enum Chapters: CaseIterable, Sendable { case sound, tooLong, neverComes, aFile }
+
+    @Test("an episode waits for its chapters only a moment, and takes no file of any size or of the device",
+          .timeLimit(.minutes(1)), arguments: Chapters.allCases)
+    @MainActor
+    func chaptersAreBounded(_ kind: Chapters) async throws {
+        let url = try #require(URL(string: kind == .aFile ? "file:///chapters.json" : "https://chapters.example/c.json"))
+        let (never, held) = AsyncThrowingStream<Data, Error>.makeStream()
+        defer { held.finish() }
+        let sound = Data(#"{"chapters":[{"startTime":0,"title":"One"}]}"#.utf8)
+        var asked = 0
+        let found = await RSSProvider.loadChapters(url: url, duration: 60, budget: kind == .neverComes ? 0.05 : 30) { _ in
+            asked += 1
+            let body = switch kind {
+            case .neverComes: never
+            case .tooLong:
+                AsyncThrowingStream<Data, Error> { out in
+                    out.yield(sound)
+                    out.yield(Data(repeating: 0x20, count: PodcastTranscript.maxBytes))
+                    out.finish()
+                }
+            case .sound, .aFile: AsyncThrowingStream<Data, Error> { out in out.yield(sound); out.finish() }
+            }
+            return (nil, body)
+        }
+        #expect(found?.map(\.title) == (kind == .sound ? ["One"] : nil))
+        #expect(asked == (kind == .aFile ? 0 : 1))
+    }
+
     @Test("Foreign numbers: a chapter mark 1e300 drops out, the ordinary ones stay")
     func aHugeChapterMarkIsLeftOut() throws {
         let json = #"{"chapters":[{"startTime":0,"title":"A"},{"startTime":1e300,"title":"B"},{"startTime":-5,"title":"C"},{"startTime":60,"title":"D"}]}"#

@@ -44,6 +44,16 @@ struct AntennaPodDatabaseTests {
         #expect(s.episodeLink == "https://www.deutschlandfunk.de/e1.html")
     }
 
+    @Test("a state names its show by the title of its feed, and none where the feed has none")
+    func aStateNamesItsShow() {
+        var untitled = dlf
+        untitled.title = nil
+        for (feed, title) in [(dlf, "Das war der Tag"), (untitled, nil)] as [(AntennaPodDatabase.Feed, String?)] {
+            let library = AntennaPodDatabase.library(feeds: [feed], items: [item(1, read: 1)], media: [media(1)])
+            #expect(library.states.map(\.showTitle) == [title])
+        }
+    }
+
     @Test("played: read=1 with completion time")
     func played() {
         let lib = AntennaPodDatabase.library(
@@ -134,12 +144,14 @@ struct AntennaPodDatabaseTests {
     /// The files an import reads nothing from, each with the word its line
     /// names the reason by.
     nonisolated enum Unreadable: CaseIterable, Sendable {
-        case noFile, noDatabase, noFeeds, feeds, episodes, media, brokenOff
+        case noFile, noDatabase, noFeeds, noEpisodes, noMedia, feeds, episodes, media, brokenOff
 
         var reason: String {
             switch self {
             case .noFile: "does not open"
             case .noDatabase, .noFeeds: "no table Feeds"
+            case .noEpisodes: "no table FeedItems with feed"
+            case .noMedia: "no table FeedMedia with feeditem"
             case .feeds: "table Feeds does not read"
             case .episodes: "table FeedItems does not read"
             case .media: "table FeedMedia does not read"
@@ -158,6 +170,8 @@ struct AntennaPodDatabaseTests {
                 try Data(repeating: 0x61, count: 8_192).write(to: gone)
                 return gone
             case .noFeeds: return try AntennaPodNumberTests.file("CREATE TABLE Other (id INTEGER);")
+            case .noEpisodes: return try AntennaPodNumberTests.file(feeds + "CREATE TABLE FeedItems (id INTEGER);" + media)
+            case .noMedia: return try AntennaPodNumberTests.file(feeds + items)
             case .feeds: return try AntennaPodNumberTests.file("CREATE TABLE Feeds (id INTEGER, download_url TEXT);" + items + media)
             case .episodes:
                 return try AntennaPodNumberTests.file(feeds + "CREATE TABLE FeedItems (id INTEGER, feed INTEGER, link TEXT, read INTEGER);" + media)
@@ -186,6 +200,31 @@ struct AntennaPodDatabaseTests {
         #expect(PodcastImport.readAntennaPodDatabase(at: url, say: { said.append($0) }) == nil)
         #expect(said.count == 1 && said.first?.hasPrefix("ANTENNAPOD import: ") == true
                 && said.first?.contains(kind.reason) == true, "\(kind): \(said)")
+    }
+
+    /// The files the Apple Podcasts import reads nothing from, each with the
+    /// word its line names the reason by.
+    @Test("a file that is no Apple Podcasts database gives no library and one line that names the reason", .timeLimit(.minutes(1)))
+    func anUnreadableAppleFileSays() throws {
+        let noDatabase = FileManager.default.temporaryDirectory.appendingPathComponent("apple-junk-\(UUID().uuidString).sqlite")
+        try Data(repeating: 0x61, count: 8_192).write(to: noDatabase)
+        let gone = noDatabase.appendingPathExtension("gone")
+        let other = try AntennaPodNumberTests.file("CREATE TABLE Other (id INTEGER);")
+        let broken = try AntennaPodNumberTests.file("""
+            CREATE TABLE ZMTPODCAST (Z_PK INTEGER, ZFEEDURL TEXT, ZSUBSCRIBED INTEGER);
+            WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 2000)
+            INSERT INTO ZMTPODCAST SELECT i, 'https://example.org/a-long-enough-address/' || i, 1 FROM n;
+            """)
+        var bytes = try Data(contentsOf: broken)
+        bytes.replaceSubrange((bytes.count - 4_096)..., with: Data(count: 4_096))
+        try bytes.write(to: broken)
+        defer { for url in [noDatabase, other, broken] { try? FileManager.default.removeItem(at: url) } }
+        for (url, reason) in [(gone, "does not open"), (noDatabase, "neither shows"), (other, "neither shows"), (broken, "broke off after")] {
+            var said: [String] = []
+            let library = PodcastImport.readAppleLibrary(at: url, say: { said.append($0) })
+            #expect(library == nil, "\(reason): an unreadable file reads as an empty library")
+            #expect(said.count == 1 && said.first?.hasPrefix("APPLE import: ") == true && said.first?.contains(reason) == true, "\(said)")
+        }
     }
 }
 #endif

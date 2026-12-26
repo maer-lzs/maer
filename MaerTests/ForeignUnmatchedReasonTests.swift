@@ -28,10 +28,9 @@ struct ForeignUnmatchedReasonTests {
         let targets = [target("e1", title: "One", feedKey: "f1"), target("e2", title: "Two", feedKey: "f1"),
                        target("e3", title: "Dup", feedKey: "f1"), target("e4", title: "Dup", feedKey: "f1")]
         let states = [
-            // A show we do not have. (A unique title would still match
-            // across shows, that is the ladder's title rung; so no title
-            // of ours.)
-            state(feed: "f9", title: "Zero"),
+            // A show we do not have; the title is one of ours, and it is
+            // no episode of that show.
+            state(feed: "f9", title: "One"),
             state(feed: "f1", title: nil),                                  // no handle at all
             state(feed: "f1", title: "Dup", enclosure: "https://x/dup.mp3"),   // title twice on our side
             state(feed: "f1", title: "Nine", enclosure: "https://x/nine.mp3")   // simply not in the feed

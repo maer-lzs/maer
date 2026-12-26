@@ -24,6 +24,7 @@ enum OwnPodcastStore {
         await subs.ensureLoaded()
         subs.serverShows = { [] }
         subs.serverShowsRead = { true }
+        subs.serverShowsWhole = { true }
         subs.readServerShows = {}
         return try await OwnSubscriptionStore.$current.withValue(subs) {
             let result = try await body(subs)

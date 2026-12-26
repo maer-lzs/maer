@@ -17,6 +17,10 @@ nonisolated struct ForeignMatchTarget: Sendable, Equatable {
     /// The key of the show this episode belongs to, as the caller
     /// computes it for feed addresses.
     var feedKey: String
+    /// The key of the free feed this show stands for, if it stands for one.
+    var twinFeedKey: String? = nil
+    /// The title of that show.
+    var showTitle: String? = nil
 }
 
 /// The ladder from a foreign state to one of our episodes, the same for

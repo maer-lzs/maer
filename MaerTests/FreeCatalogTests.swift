@@ -826,6 +826,27 @@ struct PodcastWorkOrderTests {
         #expect(Self.order.count == 19)
     }
 
+    @Test("a show that numbers its own episodes is no container: its list keeps the order it came in", arguments: [
+        ["Name Folge 412: C", "Name Folge 411: B", "Name Folge 410: A"],
+        ["Name Folge 3: C", "Trailer", "Name Folge 2: B", "Name Folge 1: A"],
+    ])
+    func aNumberedShowKeepsItsOrder(titles: [String]) {
+        #expect(PodcastWorkOrder.ordered(titles) { $0 } == titles)
+        #expect(PodcastWorkOrder.ordered(titles.reversed()) { $0 } == titles.reversed())
+    }
+
+    @Test("a feed that is one work in parts stands in the order of the work, also without a total")
+    func oneWorkAloneStandsInItsOrder() {
+        #expect(PodcastWorkOrder.ordered(["Buch Teil 3", "Buch Teil 2: Das Meer", "Buch Teil 1"]) { $0 }
+                == ["Buch Teil 1", "Buch Teil 2: Das Meer", "Buch Teil 3"])
+    }
+
+    @Test("two works without a total are still two works, each in its order")
+    func worksWithoutATotalStayWorks() {
+        #expect(PodcastWorkOrder.ordered(["A Teil 2", "B Teil 2", "A Teil 1", "B Teil 1"]) { $0 }
+                == ["A Teil 1", "A Teil 2", "B Teil 1", "B Teil 2"])
+    }
+
     @Test("shared cases: PodcastWorkOrder answers per case as the file says", arguments: order)
     func order(_ c: SharedCase) throws {
         switch c.ask {

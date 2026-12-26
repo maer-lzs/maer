@@ -81,6 +81,24 @@ struct ListenLogUnreadRowsTests {
         #expect(log.entries[guid]?.isPlayed == false, "the memory did not take the tombstone")
     }
 
+    @Test("rows that could not be read are told apart from an empty log, and the page that opens reads them again")
+    func unreadRowsAreNoEmptyHistory() async throws {
+        let directory = try NavidromeRekeyTests.temporaryDirectory("listenlog-page")
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let database = try await NavidromeRekeyTests.unreadableDatabase(
+            ["listen_log"], at: directory.appendingPathComponent("maer.sqlite").path)
+        let log = PodcastListenLog(database: database)
+        #expect(log.history(resolve: { _ in nil }).isEmpty && log.rowsUnread, "unread rows read as an empty history")
+
+        let guid = "listenlog-page-\(UUID().uuidString)"
+        let connection = try database.connection()
+        try await connection.execute("DROP TABLE listen_log")
+        let rows = try await KeyedRowStore<PodcastListenLog.Entry>(connection: connection, table: .listenLog)
+        _ = try await rows.apply(previous: [:], current: [guid: entry(guid, playedAt: 1_700_000_000_000)])
+        #expect(log.history(resolve: { _ in nil }).map(\.guid) == [guid], "the page does not read again")
+        #expect(!log.rowsUnread)
+    }
+
     /// "Mark unplayed" over unread rows was a silent no-op; now the choice
     /// is kept and survives the adoption.
     @Test("marked unplayed over unread rows: the choice stays and survives the read")
