@@ -9,10 +9,9 @@ import SwiftUI
 /// colour instead of the brand accent.
 ///
 /// **Why a shared BUILDING BLOCK and not a shared STATE.** The obvious route is
-/// one line at the root (`.toggleStyle(…)`, or the UIKit appearance proxy), and
-/// the order asked for exactly that: one place, not 53. Both were built and
-/// both were MEASURED not to arrive. A screenshot of the running app still
-/// showed anthracite switches in Settings. Settings live in a SHEET, and a
+/// one line at the root (`.toggleStyle(…)`, or the UIKit appearance proxy).
+/// Both were MEASURED not to arrive: a screenshot of the running app showed
+/// anthracite switches in Settings. Settings live in a SHEET, and a
 /// sheet is its own presentation host; only a `.tint` on the toggle itself
 /// reached the control (verified with a red probe and a pixel read).
 ///
@@ -25,7 +24,7 @@ import SwiftUI
 /// there the accent works, because the alternatives calibrate it. A switch shows
 /// a two-valued state with nothing to compare against. And grey is the colour
 /// iOS uses for *inactive* everywhere else, so a grey ON reads as OFF. That is
-/// a statement about HUE, not about contrast ratio: measured on the user'
+/// a statement about HUE, not about contrast ratio: measured on a
 /// screen, the anthracite ON track sits at 3,65:1 against the OFF track and the
 /// system green at 2,90:1. The number does not decide this; the meaning does.
 struct AppSwitch<Label: View>: View {

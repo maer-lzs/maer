@@ -25,10 +25,13 @@ struct MediaTypeSourcesSection: View {
     var body: some View {
         Section {
             ForEach(MediaTypeSources.all(for: area)) { source in
-                NavigationLink {
-                    destination(for: source.id)
-                } label: {
-                    Label(source.title, systemImage: source.symbol)
+                Group {
+                    if let page = SourcePage.of(source.id) {
+                        NavigationLink { destination(page) } label: { Label(source.title, systemImage: source.symbol) }
+                    } else {
+                        // No page is named for it: the row stands, without a way in.
+                        Label(source.title, systemImage: source.symbol)
+                    }
                 }
                 .accessibilityIdentifier(source.accessibilityId)
             }
@@ -44,17 +47,17 @@ struct MediaTypeSourcesSection: View {
     /// the model: the model stays Foundation-only (the shared-core rule), and
     /// the pages live here anyway.
     @ViewBuilder
-    private func destination(for sourceId: String) -> some View {
-        switch sourceId {
-        case "abs":            absDestination()
-        case "subsonic":       SubsonicSourceView()
-        case "jellyfin":       JellyfinSourceView()
-        case "gpodder", "pinchflat", "rss": PodcastSourceView()
-        case "local-files":    LocalFilesView()
-        case "radio-browser":  RadioSourceView()
+    private func destination(_ page: SourcePage) -> some View {
+        switch page {
+        case .audiobookshelf: absDestination()
+        case .subsonic:       SubsonicSourceView()
+        case .jellyfin:       JellyfinSourceView()
+        case .podcasts:       PodcastSourceView()
+        case .localFiles:     LocalFilesView()
+        case .radio:          RadioSourceView()
         // The free catalogues have no account page of their own. Their
         // services (and their opt-outs) live on the sources page.
-        default:               SourcesSettingsView()
+        case .openCatalogs:   SourcesSettingsView()
         }
     }
 }

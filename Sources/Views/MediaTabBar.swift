@@ -236,7 +236,7 @@ nonisolated private struct TabRowCandidate: View {
                                       weight: .semibold))
                         // The colour changes with the selection, and inside
                         // the switch's animation the symbol was drawn not at
-                        // all for a frame at its start (GT-MINIBAR, measured
+                        // all for a frame at its start (measured on
                         // frames); with no transition of its own it still
                         // lacked one. It takes its new colour at once, as in
                         // the system's bars; the pill still glides.

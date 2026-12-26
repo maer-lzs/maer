@@ -42,7 +42,7 @@ extension SourceFences {
             Wire(ask: "PlayerDismiss.closes(", places: ["FullPlayerOverlay.swift": 1]),
             Wire(ask: ".highPriorityGesture(dismissGesture(minimumDistance: 0, onHandle: true))", places: ["FullPlayerOverlay.swift": 1]),
             Wire(ask: ".accessibilityAction(.escape) { slideOutAndDismiss() }", places: ["FullPlayerOverlay.swift": 1]),
-            Wire(ask: "Self.height(held: dragging)", places: ["PlatformScrubber.swift": 1]),
+            Wire(ask: "Self.height(held: hold.held)", places: ["PlatformScrubber.swift": 1]),
             Wire(ask: "ScrubberMath.stepped(", places: ["PlatformScrubber.swift": 1]),
             // What the player and the bar show while a title changes, and
             // that a held one takes no input of any kind.

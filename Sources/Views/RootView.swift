@@ -65,7 +65,8 @@ struct RootView: View {
         }
         .task { Self.measureOnLaunch() }
         .sheet(isPresented: $showNextSteps, onDismiss: { nextStepsDismissed = true }) {
-            NextStepsSheet(authViewModel: authViewModel, coordinator: Self.session.playerCoordinator)
+            NextStepsSheet(authViewModel: authViewModel, coordinator: Self.session.playerCoordinator,
+                           libraryViewModel: Self.session.libraryViewModel)
                 .followsAppearanceChoice()
         }
         // The playlist dialogs belong HERE and nowhere else: they are

@@ -41,7 +41,7 @@ struct BookGroupsScreen: View {
         }
         .navigationTitle(kind.title)
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: ContentToken.of(entries.map(\.id))) {
+        .task(id: BookGroupsToken.of(entries)) {
             let grouped = await LibraryViewModel.groupsOffMain(kind, of: entries)
             guard !Task.isCancelled else { return }
             groups = grouped

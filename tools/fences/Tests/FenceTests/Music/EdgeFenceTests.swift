@@ -54,7 +54,7 @@ extension SourceFences {
             // two sibling buttons, which keep their look.
             "Button(\"Retry\"": ["Sources/Views/Podcasts/NotFollowedRow.swift": 1],
             // Read without a parenthesis: some calls take a closure alone.
-            "RetryPill": ["Sources/Views/LoadFailedView.swift": 2, "Sources/Views/GPodderConflictResolutionView.swift": 1, "Sources/Views/SearchScreen.swift": 1, "Sources/Views/CatalogDetailExtras.swift": 2,
+            "RetryPill": ["Sources/Views/LoadFailedView.swift": 2, "Sources/Views/GPodderConflictResolutionView.swift": 1, "Sources/Views/SearchScreen.swift": 2, "Sources/Views/CatalogDetailExtras.swift": 2,
                           "Sources/Views/Music/MusicPageBody.swift": 1, "Sources/Views/Music/MusicView.swift": 1, "Sources/Views/Music/MusicAlbumView.swift": 2],
             // The three forms of a failure draw the one pill.
             "retryPill": ["Sources/Views/LoadFailedView.swift": 4],

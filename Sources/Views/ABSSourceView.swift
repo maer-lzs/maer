@@ -5,15 +5,16 @@
 
 import SwiftUI
 
-/// Etappe E: Audiobookshelf as ONE source page like every other service.
+/// Audiobookshelf as ONE source page like every other service.
 /// The shared source pattern: access (connect/log out), per-source sync
 /// button, source-specific extras (library picker). Reached from the
-/// tab-independent source map (Areas → Audiobooks); the old per-tab Server/Sync scatter is
-/// gone.
+/// tab-independent source map (Areas → Audiobooks).
 struct ABSSourceView: View {
     @ObservedObject private var authViewModel = AppSession.shared.authViewModel
     @ObservedObject var coordinator: PlayerCoordinator
-    var libraryViewModel: LibraryViewModel?
+    /// The books a choice of library loads. Every host has one, so none
+    /// leaves the choice stored and the old library standing.
+    let libraryViewModel: LibraryViewModel
     let onLogout: () -> Void
 
     @State private var showABSSetup = false
@@ -114,7 +115,7 @@ struct ABSSourceView: View {
                             Label("Library", systemImage: "books.vertical")
                         }
                         .onChange(of: selectedLibraryId) { _, _ in
-                            Task { await libraryViewModel?.loadLibrary() }
+                            Task { await libraryViewModel.loadLibrary() }
                         }
                     }
                 } else if librariesFailed {
@@ -128,7 +129,12 @@ struct ABSSourceView: View {
         .navigationTitle("Audiobookshelf")
         .navigationBarTitleDisplayMode(.inline)
         .bottomBarClearance()
-        .task {
+        // Another session: the libraries of the last one are no choice here.
+        .onChange(of: sessionKey) {
+            availableLibraries = []
+            librariesFailed = false
+        }
+        .task(id: sessionKey) {
             pendingSyncCount = SyncQueue.shared.sendableCount(where: ItemNamespace.isAudiobookshelf) + authViewModel.waitingBesideStands
             await loadLibraries()
         }
@@ -147,6 +153,10 @@ struct ABSSourceView: View {
             Button("Log Out", role: .destructive) { onLogout() }
             Button("Cancel", role: .cancel) {}
         }
+    }
+
+    private var sessionKey: String? {
+        ABSPageSession.key(isLoggedIn: authViewModel.isLoggedIn, address: authViewModel.serverAddress)
     }
 
     /// The server's book libraries for the picker. ONLY book libraries:

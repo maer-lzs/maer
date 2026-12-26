@@ -399,6 +399,8 @@ struct BookDownloadRow: View {
             entry: entry, playerCoordinator: playerCoordinator, libraryViewModel: libraryViewModel))
     }
 
+    @ScaledMetric(relativeTo: .title) private var playGlyph: CGFloat = 30
+
     private var playButton: some View {
         Button {
             if isPlayingThis { playerCoordinator.viewModel?.pause() }
@@ -406,9 +408,9 @@ struct BookDownloadRow: View {
             else { Task { await playerCoordinator.open(item: entry.item) } }
         } label: {
             Image(systemName: isPlayingThis ? "pause.circle.fill" : "play.circle.fill")
-                .font(.system(size: 30))
+                .font(.system(size: playGlyph))
                 .foregroundStyle(.secondary)
-                .frame(width: 44, height: 44)
+                .frame(minWidth: 44, minHeight: 44)
                 .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
@@ -672,7 +674,7 @@ struct BookDownloadMenuItems: View {
             case .failed, nil:
                 // Only a source that CAN download gets the offer. An imported
                 // local file is already on the device and has no download
-                // capability; before this check it was offered „Save for
+                // capability; before this check it was offered "Save for
                 // Offline" and would have fetched its detail from the library
                 // provider, which does not know it.
                 if isOnline, MediaDownloadOffer.isPossible(router.provider(itemId).capabilities,

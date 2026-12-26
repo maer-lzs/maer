@@ -120,8 +120,9 @@ extension SourceFences {
             // The button that renames a list on its page is closed without a name.
             "store.rename(playlistId: playlistId, to: newName) } .disabled(PlaylistNaming.name(typed: newName) == nil)": ["Sources/Views/Music/MusicLibraryPages.swift": 1],
             "let round = coverRound": ["Sources/Views/Music/MusicLibraryPages.swift": 1],
-            // The music page and the section observe the lists; Start does not.
-            "@ObservedObject private var maerPlaylists = MaerPlaylists.shared": ["Sources/Views/Music/MusicView.swift": 1, "Sources/Views/Music/PlaylistNameList.swift": 1],
+            // The music page and the section observe the lists; of Start only
+            // the small view that says nothing is here yet.
+            "@ObservedObject private var maerPlaylists = MaerPlaylists.shared": ["Sources/Views/HomeView.swift": 1, "Sources/Views/Music/MusicView.swift": 1, "Sources/Views/Music/PlaylistNameList.swift": 1],
             // A heard list or a hidden title draws the rows again.
             "publisher(for: .continueHiddenChanged)) { _ in hiddenRevision += 1 }": ["Sources/Views/HomeView.swift": 1, "Sources/Views/PodcastsView.swift": 1],
         ]

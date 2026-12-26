@@ -107,6 +107,9 @@ struct MediaTile<Corner: View, CoverOverride: View>: View {
         VStack(alignment: .leading, spacing: 6) {
             Button(action: onTap) { image }
                 .buttonStyle(.plain)
+                // The title below is the same button with a name; VoiceOver
+                // meets the tile once.
+                .accessibilityHidden(true)
                 // The kind, the lock and the offline disc stand in the one
                 // stack at the top right, in this order, so no mark lies over
                 // another. The bottom right carries the tile's control.

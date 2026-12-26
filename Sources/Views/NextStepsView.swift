@@ -45,6 +45,7 @@ struct NextStepsSheet: View {
     /// The coordinator the source page needs, handed in by the root: the
     /// sheet must not reach for a singleton the settings host gets passed.
     let coordinator: PlayerCoordinator
+    let libraryViewModel: LibraryViewModel
     @Environment(\.dismiss) private var dismiss
 
     var body: some View {
@@ -56,7 +57,7 @@ struct NextStepsSheet: View {
                 case .loginForm:
                     return AnyView(ABSLoginPage(viewModel: authViewModel))
                 case .sourcePage:
-                    return AnyView(ABSSourceView(coordinator: coordinator, libraryViewModel: nil,
+                    return AnyView(ABSSourceView(coordinator: coordinator, libraryViewModel: libraryViewModel,
                                                  onLogout: authViewModel.logout))
                 }
             })

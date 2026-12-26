@@ -824,6 +824,7 @@ struct PlayerView: View {
                         if let target { Task { await viewModel.seek(to: target) } }
                     }
                 },
+                onCancelled: { scrubGrip = nil },
                 // White, or the colour of what plays (`SurfaceTint`).
                 color: playerTint
             )

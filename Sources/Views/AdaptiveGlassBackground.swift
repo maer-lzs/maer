@@ -48,7 +48,7 @@ struct AdaptiveGlassBackground<S: Shape>: ViewModifier {
     /// (default) = the cheap look. Callers opt INTO glass, never out.
     var tier: GlassTier = .material
     var forceDark: Bool = false
-    /// Native glass-morph identity (24.07). When a `.glass` surface lives inside
+    /// Native glass-morph identity. When a `.glass` surface lives inside
     /// a `GlassEffectContainer` and carries a `morphID` + `morphNamespace`, iOS 26
     /// morphs the GLASS SHAPE itself between two surfaces sharing the id (e.g. the
     /// media pill ↔ the round home button) instead of cross-fading two

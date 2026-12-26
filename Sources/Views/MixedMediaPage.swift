@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
+import Combine
 import SwiftUI
 
 /// The full list behind a capped Home row.
@@ -100,6 +101,8 @@ struct MixedMediaPage: View {
     private static let cellSpacing: CGFloat = 16
     private static let sideMargin: CGFloat = 16
     @State private var pageWidth: CGFloat = 0
+    /// Counts the changes of the stations, so the page reads them again.
+    @State private var stationsRound = 0
 
     private var grid: GridColumns.Layout {
         GridColumns.layout(available: pageWidth - 2 * Self.sideMargin,
@@ -119,8 +122,10 @@ struct MixedMediaPage: View {
         RadioStore.recents()
     }
     private var listenAgainEntries: [RecentlyPlayedRow.Entry] {
-        SharedRows.listenAgain(albums: listenAgainAlbums, continued: Set(continueIds),
-                               limit: Self.listenAgainLimit).entries
+        // Reading the count draws the page again when a station changes.
+        let _ = stationsRound
+        return SharedRows.listenAgain(albums: listenAgainAlbums, continued: Set(continueIds),
+                                      limit: Self.listenAgainLimit).entries
     }
 
     var body: some View {
@@ -198,6 +203,7 @@ struct MixedMediaPage: View {
             .bottomBarClearance()
         }
         .onGeometryChange(for: CGFloat.self, of: { $0.size.width }) { pageWidth = $0 }
+        .onReceive(NotificationCenter.default.publisher(for: .radioStationsChanged).receive(on: RunLoop.main)) { _ in stationsRound += 1 }
         .navigationTitle(route.title)
         .navigationBarTitleDisplayMode(.inline)
     }

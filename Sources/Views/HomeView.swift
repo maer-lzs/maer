@@ -45,6 +45,9 @@ struct HomeView: View {
     /// Radio on Home: recently played stations (RadioStore recents, loaded in
     /// the same compute pass as the other sections. No extra observer).
     @State private var radioRecents: [RadioStation] = []
+    /// Counts the changes of the stations: one heard again keeps the ring as
+    /// it is and moves only its moment.
+    @State private var stationsRound = 0
     /// "Listen Again" as last read (`readListenAgain`): the preview and
     /// how many the sources carry.
     @State private var listenAgainShown: [RecentlyPlayedRow.Entry] = []
@@ -65,7 +68,6 @@ struct HomeView: View {
     // download-progress tick would re-render the whole page and every
     // section, so each tile's availability lives in its own MediaAvailabilityScope.
     @Environment(\.pushPodcastRoute) private var pushRoute
-    @Environment(\.pushBookDetail) private var pushBook
     /// "Recently Added": newly added books + albums, mixed by added time.
     /// Each rendered with its own tab's tile (BookGridCell / AlbumCell).
     @State private var recentlyAddedItems: [LibraryItem] = []
@@ -73,8 +75,6 @@ struct HomeView: View {
     /// compute() (retry rides the recompute token like everything else).
     /// Shared store. The audiobooks tab row reads the same fill.
     @ObservedObject var freeCatalogStore = FreeCatalogStore.shared
-    /// Book detail via the ONE route (the mini sheet fell).
-    @Environment(\.pushFreeAudiobooksRoute) private var pushFreeAudiobooksRoute
     @Environment(\.isOnline) private var isOnline
     @ObservedObject private var lateMusic = LateMusicValues.shared
     /// Row flips hide the Home surfaces live (loaded rows stay
@@ -177,7 +177,7 @@ struct HomeView: View {
                     // below-the-fold view never ran its own task reliably),
                     // the row renders dumb.
                     if browseVisible { browseSection }
-                    if isEmpty { emptyState }
+                    StartEmptyState(rows: filledRows)
                 }
                 // Each element in the colour of its medium when Start is
                 // in colour (`startElementTint`).
@@ -263,18 +263,31 @@ struct HomeView: View {
         // tile, a new album on the shelf, a new station or what continues
         // changes the key; a tab switch does not.
         .task(id: ListenAgainKey.home(albums: recentMusicItems.map(\.id), continued: continueIds,
-                                      radio: radioRecents.map(\.id), revision: revision.value,
+                                      radio: radioRecents.map(\.id) + [String(stationsRound)], revision: revision.value,
                                       hidden: hiddenRevision)) {
             readListenAgain()
+        }
+        // A station heard, removed or come from another device.
+        .onReceive(NotificationCenter.default.publisher(for: .radioStationsChanged).receive(on: RunLoop.main)) { _ in
+            ScrollCalm.run {
+                radioRecents = RadioStore.recents()
+                stationsRound += 1
+            }
         }
         .sheet(isPresented: $showQueueSheet) {
             PlayQueueSheet(playerCoordinator: playerCoordinator)
                 .followsAppearanceChoice()
         }
+        // A book's page asked from Spotlight stands in front of the queue.
+        .onReceive(NotificationCenter.default.publisher(for: BookPageRequest.asked)) { _ in showQueueSheet = false }
     }
 
-    private var isEmpty: Bool {
-        continueIds.isEmpty && queue.isEmpty && recentEpisodeItems.isEmpty && recentlyAddedItems.isEmpty
+    /// What the rows hold, the lists of the device apart: their own section
+    /// observes them, and so does `StartEmptyState`.
+    private var filledRows: StartRows {
+        StartRows(continued: !continueIds.isEmpty, upNext: !queue.isEmpty, listenAgain: !listenAgainShown.isEmpty,
+                  episodes: !recentEpisodeItems.isEmpty, added: recentlyAddedRowVisible && !recentlyAddedItems.isEmpty,
+                  rediscover: rediscoverRowVisible && !rediscoverPicks.isEmpty, lists: false)
     }
 
     // MARK: - Sections (reused components only)
@@ -359,14 +372,6 @@ RowHeading<LibraryListRoute>.action("Up Next") { showQueueSheet = true }
     /// reference density; both classes take it, and `alignment: .top` gives
     /// the covers and their captions one baseline.
     private static let recentlyPlayedTileWidth: CGFloat = 150
-
-    /// Catalogue titles started as album tracks. The third class of this row.
-    /// Read from the ONE stock, where the play event left the form.
-    private var catalogTracks: [ContinueSources.Extra] {
-        ContinueSources.positionless(positions: ListeningStore.positions(),
-                                     serverKnows: [],
-                                     hiddenMarkers: ContinueHiddenStore.markers())
-    }
 
     /// Reads "Listen Again" once for the row: its preview and what the
     /// SOURCES carry, for the counted chevron. Holdings display follows the
@@ -628,19 +633,10 @@ RowHeading(title: "Rediscover",
             .startElementTint(MediaFamily.kind(for: item.id))
     }
 
-    private var emptyState: some View {
-        EmptyStateView(
-            "Nothing here yet",
-            systemImage: "house",
-            description: Text("Start listening. Your books, podcasts and music show up here.")
-        )
-        .frame(maxWidth: .infinity, minHeight: 240)
-    }
-
     // MARK: - Snapshot compute (off the body)
 
     private func compute() async {
-        // 🟡 The sources no longer hold each other hostage. Every await
+        // The sources do not hold each other hostage. Every await
         // below used to sit in ONE serial chain in front of ONE apply, so a
         // hanging source (an unreachable homeserver!) kept the WHOLE start
         // page empty. "source instead of start", the hostage class one
@@ -769,11 +765,6 @@ RowHeading(title: "Rediscover",
             hiddenMarks=\(hidden.count, privacy: .public)
             """)
 
-        // Radio on Home: cheap sync read of the HOLDINGS. The source
-        // switch stops future traffic only; what was heard keeps showing
-        // (empty holdings hide the section, no placeholder).
-        let radio = RadioStore.recents()
-
         // "Latest Episodes": the newest episode of each show, newest first.
         // The shared pure derivation, capped at 30 so the six-row expansion
         // has content (a cap of 8 starved it).
@@ -841,9 +832,7 @@ RowHeading(title: "Rediscover",
         let allAddedItems = allAddedIds.compactMap { byId[$0] }
 
         // Precompute the continue-card accents before they render.
-        for id in rankedContinue {
-            await CoverColorLoader.prewarm(url: router.coverURL(id))
-        }
+        await CoverPrewarm.run(rankedContinue.map { router.coverURL($0) })
         let rediscover: [RediscoverSections.Pick]
         var pool = RediscoverSections.Pool()
         if rediscoverRowVisible {
@@ -864,7 +853,9 @@ RowHeading(title: "Rediscover",
             // Only the newest pass lands: a later one that overtook this
             // one while it computed brings its own rows.
             guard HomePass.mayApply(pass: pass, latest: lateMusic.latestPass) else { return }
-            radioRecents = radio
+            // Read now, not when the pass began: a change it slept through
+            // would be taken back.
+            radioRecents = RadioStore.recents()
             continueIds = rankedContinue
             continueIdsAll = allContinue
             recentlyAddedAll = allAddedItems
@@ -1095,6 +1086,30 @@ struct RediscoverPoolPage: View {
                 }
                 .padding(.horizontal)
             }
+        }
+    }
+}
+
+/// "Nothing here yet", while no row of Start holds anything. It observes the
+/// device lists as their section does, so a list that comes takes it away.
+private struct StartEmptyState: View {
+    let rows: StartRows
+    @ObservedObject private var maerPlaylists = MaerPlaylists.shared
+
+    private var all: StartRows {
+        var all = rows
+        all.lists = !PodcastFolder.nameLists(SharedRows.playlists(at: .start), itemIds: \.itemIds).isEmpty
+        return all
+    }
+
+    var body: some View {
+        if all.holdNothing {
+            EmptyStateView(
+                "Nothing here yet",
+                systemImage: "house",
+                description: Text("Start listening. Your books, podcasts and music show up here.")
+            )
+            .frame(maxWidth: .infinity, minHeight: 240)
         }
     }
 }

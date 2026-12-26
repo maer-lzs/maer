@@ -20,7 +20,7 @@ extension EnvironmentValues {
     }
 }
 
-/// ARCHITECTURE (25.07): the reserved clearance is a CONSTANT per composition.
+/// The reserved clearance is a CONSTANT per composition.
 /// Never a live measurement of the (morphing) bar. This CUTS the feedback
 /// circle offset → bar state → bar height → content padding → contentSize →
 /// offset for good: the bar can morph freely, content geometry never moves.

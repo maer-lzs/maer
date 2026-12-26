@@ -40,6 +40,8 @@ struct SearchScreen: View {
     @Environment(\.pushPodcastRoute) private var pushPodcastRoute
     @Environment(\.pushFreeAudiobooksRoute) private var pushFreeAudiobooksRoute
     @State private var drill: [SearchDeckDrill] = []
+    /// The one load behind a tile of the deck (`SearchDeckLoad`).
+    @State private var deckLoad = SearchDeckLoad()
     /// The drill was set together with the change of scope (the artists
     /// tile): the scope's task leaves it (`SearchDrill`).
     @State private var drillCameWithScope = false
@@ -132,9 +134,9 @@ struct SearchScreen: View {
                     .onChange(of: geo.size.width) { _, w in pageWidth = w }
             }
         }
-        .task(id: model.query) {
+        .task(id: SearchQuestion(query: model.query, scope: scope)) {
             model.queryChanged(activeTab: rankingTab)
-            // A new query resets the per-query view state.
+            // A new question resets the view state of the last one.
             showCatalog = false
             expandedSections = []
             recents = RecentSearches.list()
@@ -145,6 +147,7 @@ struct SearchScreen: View {
             if SearchDrill.clearsOnScopeChange(drillCameWithChange: drillCameWithScope) { drill = [] }
             drillCameWithScope = false
             showCatalog = false
+            deckLoad.cancel()
             if scope == .music || scope == .library {
                 let count = await SearchDoor.artistCount()
                 guard !Task.isCancelled else { return }
@@ -158,6 +161,7 @@ struct SearchScreen: View {
             built.artistCount = deck.artistCount
             deck = built
         }
+        .onDisappear { deckLoad.cancel() }
     }
 
     // MARK: - Standing scope bar (single select, gliding pill)
@@ -246,9 +250,8 @@ struct SearchScreen: View {
 
     @ViewBuilder
     var resultsContent: some View {
-        let unnarrowed = model.sections.filter { $0.kind != .catalogShow && scope.kinds.contains($0.kind) }
+        let (unnarrowed, catalog) = SearchCatalogCard.split(model.sections, scope: scope)
         let own = Self.narrowed(unnarrowed, to: narrowedServer)
-        let catalog = model.sections.first { $0.kind == .catalogShow }
         // The catalog steps in when the library has nothing, not when one
         // server has nothing: that is said in its own line below.
         let emptyLine = SearchEmptyLine.of(libraryEmpty: unnarrowed.isEmpty, shownEmpty: own.isEmpty,
@@ -261,7 +264,9 @@ struct SearchScreen: View {
                 "Search unavailable",
                 systemImage: "wifi.exclamationmark",
                 description: Text("No source answered. Check your connection.")
-            )
+            ) {
+                RetryPill(identifier: "search-retry") { model.queryChanged(activeTab: rankingTab) }
+            }
             .padding(.top, 24)
         } else if showCatalog || autoCatalog {
             // Explicit catalog view (row tap) or automatic on zero own hits.
@@ -565,7 +570,7 @@ struct SearchScreen: View {
                     .lineLimit(1)
                     .frame(maxWidth: 260, alignment: .leading)
                     .padding(.horizontal, 12)
-                    .frame(height: 44)
+                    .frame(minHeight: 44)
                     .background(Capsule().fill(Color.primary.opacity(0.08)))
                     .contentShape(Capsule())
             }
@@ -658,8 +663,7 @@ struct SearchScreen: View {
             // the search comes back when the person returns.
             onOpenLibraryPage(.groups(kind))
         case .artists:
-            Task {
-                let artists = await SearchDoor.artists()
+            deckLoad.start("artists", asked: deckQuestion) { await SearchDoor.artists() } land: { artists in
                 withAnimation(.snappy(duration: 0.2)) {
                     // The artist drill lives on the music scope, so a tap in
                     // the mixed library deck moves there first.
@@ -681,8 +685,8 @@ struct SearchScreen: View {
             // provider access point (junk-cleaned like everywhere).
             // A failed fetch stays on the deck and says so; the page would
             // claim there are no playlists.
-            Task { @MainActor in
-                if let lists = await SearchDoor.playlists() {
+            deckLoad.start("playlists", asked: deckQuestion) { await SearchDoor.playlists() } land: { lists in
+                if let lists {
                     onOpenMusicRoute(.playlists(lists))
                 } else {
                     withAnimation(.snappy(duration: 0.2)) {
@@ -698,6 +702,9 @@ struct SearchScreen: View {
             onOpenMusicRoute(.archiveMusic(area))
         }
     }
+
+    /// What the page asks while a tile's load runs: its scope and text.
+    private func deckQuestion() -> String { "\(scope)\n\(model.query)" }
 
     /// Drilldown sub-level row (still a row. The drilled list of artists is
     /// long, not a tile grid). Only the upper ENTRY tier is tiles.

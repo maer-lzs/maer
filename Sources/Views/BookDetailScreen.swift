@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import SwiftUI
+import Combine
 import OSLog
 import UIKit
 
@@ -83,7 +84,7 @@ struct BookDetailScreen: View {
     @State private var errorMessage: String?
     @StateObject private var colorLoader = CoverColorLoader()
     /// Label column scales with Dynamic Type. 90pt fixed broke
-    /// "Erzähler/Erschienen" mid-word at AX sizes.
+    /// the longer labels mid-word at AX sizes.
     @ScaledMetric(relativeTo: .caption) private var infoLabelWidth: CGFloat = 90
     /// What the two buttons under the main one take side by side, at the
     /// current type size (`DetailButtonRow`).
@@ -577,16 +578,21 @@ struct BookDetailScreen: View {
     }
 
     /// The detail of the book (description, chapters, the download's
-    /// tracks). A failure has its line and turns the page's empty
-    /// description into the retry; a cancellation is no failure.
+    /// tracks). A downloaded book shows the detail kept with it at once, and
+    /// keeps it while the server does not answer (`BookPageDetail`). A
+    /// failure has its line and, without a kept detail, turns the page's
+    /// empty description into the retry; a cancellation is no failure.
     private func loadDetail() async {
         isLoading = true
         detailFailed = false
+        await downloadManager.ensureScanned()
+        let kept = detail ?? downloadManager.loadCachedDetail(forItemId: entry.id)
+        detail = kept
         do {
             detail = try await detailProvider.fetchItemDetail(itemId: entry.id)
         } catch {
+            detailFailed = BookPageDetail.of(fetched: nil, kept: kept, wasCancelled: error.isCancellation).failed
             if !error.isCancellation {
-                detailFailed = true
                 Logger.library.notice("BOOK detail failed item=\(entry.id, privacy: .private(mask: .hash)) reason=\(FailureReason.of(error), privacy: .public)")
             }
         }
@@ -728,7 +734,7 @@ struct BookDetailScreen: View {
 
     /// Read the CURRENT library entry, not the navigation-time snapshot, so
     /// a restart that cleared the finished flag (markUnfinishedLocally) is
-    /// reflected here immediately. Otherwise the page kept showing 'gehört'.
+    /// reflected here immediately. Otherwise the page kept showing the book as finished.
     private var currentProgress: BookProgress? {
         // A catalog title's progress lives on the DEVICE (localPosition),
         // not in any library list. Same witness the continue rows read.
@@ -809,6 +815,9 @@ struct BookDetailScreen: View {
     }
 
     private func askAndDownload() async {
+        // Without its detail nothing can be checked: it is asked first, and
+        // the page says when that fails.
+        if detail == nil { await loadDetail() }
         guard let detail else { return }
         // The provider that PRODUCED this detail, not the one that happens to
         // play. `detailProvider` already routes a catalog title by its id for
@@ -850,6 +859,9 @@ private struct BookDownloadCapsule: View {
     let compact: Bool
     let start: () async -> Void
 
+    /// The room for "100 %" beside the running bar, grown with the text.
+    @ScaledMetric(relativeTo: .caption) private var percentWidth: CGFloat = 36
+
     init(itemId: String, canStart: Bool, compact: Bool, start: @escaping () async -> Void) {
         self.itemId = itemId
         self.canStart = canStart
@@ -860,7 +872,8 @@ private struct BookDownloadCapsule: View {
 
     var body: some View {
         Group {
-            if downloadManager.isDeletableDownload(itemId: itemId) {
+            if BookDownloadShown.stored(deletable: downloadManager.isDeletableDownload(itemId: itemId),
+                                        hasPhase: downloadManager.phase[itemId] != nil) {
                 // Same visual language as the neighbouring buttons: glass
                 // capsule, primary/secondary text. No signal colors.
                 // Compact: the stored glyph + size says it all. The full label
@@ -937,7 +950,7 @@ private struct BookDownloadCapsule: View {
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                                 .monospacedDigit()
-                                .frame(width: 36, alignment: .trailing)
+                                .frame(width: percentWidth, alignment: .trailing)
                         }
                         Button { downloadManager.pauseDownload(itemId: itemId) } label: {
                             Image(systemName: "pause.circle")
@@ -1045,7 +1058,15 @@ struct DetailChapterList: View {
     /// own: no title of its own, the page's ground shows through.
     var embedded = false
 
+    /// The running chapter, heard from the player: the coordinator says
+    /// nothing when only the chapter changes, and the player says too much.
+    @State private var runningChapter: ABSChapter?
+
     private var isActiveBook: Bool { coordinator.activeItem?.id == entry.id }
+
+    private var chapterChanges: AnyPublisher<ABSChapter?, Never> {
+        coordinator.viewModel?.$currentChapter.eraseToAnyPublisher() ?? Just<ABSChapter?>(nil).eraseToAnyPublisher()
+    }
 
     var body: some View {
         if embedded {
@@ -1060,6 +1081,10 @@ struct DetailChapterList: View {
     }
 
     private var rows: some View {
+        list.onReceive(chapterChanges) { if runningChapter != $0 { runningChapter = $0 } }
+    }
+
+    private var list: some View {
         List(chapters) { chapter in
             Button {
                 Task { await play(chapter) }
@@ -1077,7 +1102,7 @@ struct DetailChapterList: View {
                         }
                     }
                     Spacer()
-                    if isActiveBook, coordinator.viewModel?.currentChapter == chapter {
+                    if isActiveBook, runningChapter == chapter {
                         Image(systemName: "speaker.wave.2.fill")
                             .foregroundStyle(AppTheme.accent)
                     } else {

@@ -48,7 +48,7 @@ struct SubsonicSourceView: View {
     @State private var statusMessage: String?
     @State private var statusIsError = false
     /// The question before a sign-in at a public http address, and the
-    /// action it holds until „Sign In Anyway“.
+    /// action it holds until "Sign In Anyway".
     @State private var askingCleartext = false
     @State private var cleartextSignIn: (() -> Void)?
     @State private var headers = CustomHeadersDraft()

@@ -154,6 +154,7 @@ extension SourceFences {
                 ],
                 "Sources/Views/Radio/RadioView.swift": ["AskedStill.current(asked: asked, now: discoveryKey)"],
                 "Sources/Views/SearchScreen.swift": [#"AskedStill.current(asked: asked, now: "\(scope)")"#],
+                "Sources/Views/SurfaceStateRules.swift": ["AskedStill.current(asked: question, now: asked())"],
             ]),
             OneDecision("running.shows(", in: "Sources/Models/ViewWriteRules.swift", askedIn: [
                 "Sources/Views/PodcastSourceView.swift": ["running.shows(now: question)"],

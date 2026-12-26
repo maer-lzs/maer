@@ -39,25 +39,15 @@ struct TabSectionStack<Content: View>: View {
     }
 }
 
-/// Device finding: the poster/tile card family is 10%
-/// narrower so at least two cards fit side by side on the largest iPhone (17
-/// Pro Max). ONE central home for the fixed card widths so they never drift per
-/// surface. The Featured card and the Recommended tile were each used at two
-/// sizes.
-/// THE cap for horizontal preview rows. Until now caps were the
-/// exception. `prefix(` appeared once in HomeView, three times in
-/// LibraryView, once in PodcastsView and NOT AT ALL in Music and Radio, with
-/// scattered numbers (5, 15) that shared no basis. That explains several
-/// findings of this week at once: "Fortsetzen" grew without bound, the radio
-/// cold start was sluggish, the audiobook page loaded endlessly.
+/// THE cap for horizontal preview rows, one number for every tab: a row
+/// without one grows without bound and makes its page slow to draw.
 ///
 /// A row is the PREVIEW of a page. The complete stock belongs
 /// behind the chevron, not in the preview.
 nonisolated enum RowPreview {
     /// 12 shows four screens' worth on a phone (3 columns) and two on a
     /// regular width (6). Enough to feel like a shelf, few enough to scroll
-    /// past in a flick. Deliberately BELOW the 15 that "Recently added"
-    /// happened to use, because that number was never chosen either.
+    /// past in a flick.
     static let limit = 12
 
     /// The chevron appears ONLY when there is more than the row shows.
@@ -84,7 +74,7 @@ struct RowHeading<Destination: Hashable>: View {
     /// Three real variants make the number-bending (total:1/shown:0)
     /// obsolete. The variant carries the decision.
     enum Variant {
-        /// Chevron by pure COUNTING (DIE REGEL): visible iff total > shown.
+        /// Chevron by pure COUNTING: visible iff total > shown.
         case counted(total: Int, shown: Int)
         /// Area entry: the chevron is earned by the target's existence.
         case entry
@@ -110,22 +100,16 @@ struct RowHeading<Destination: Hashable>: View {
     /// top of the content. nil = no accessory, which is every other row.
     var accessorySymbol: String?
     var accessoryLabel: LocalizedStringKey = ""
-    var accessoryAction: (@MainActor () -> Void)?
+    /// The draw behind the symbol, run as the button's own task
+    /// (`HeadingDrawButton`).
+    var accessoryDraw: (@MainActor () async -> Void)?
 
     var body: some View {
-        if let accessorySymbol, let accessoryAction {
+        if let accessorySymbol, let accessoryDraw {
             HStack(spacing: 8) {
                 headingBody
                 Spacer(minLength: 4)
-                Button(action: accessoryAction) {
-                    Image(systemName: accessorySymbol)
-                        .font(.subheadline.weight(.semibold))
-                        .foregroundStyle(.secondary)
-                        .padding(.horizontal)
-                        .contentShape(.rect)
-                }
-                .buttonStyle(.plain)
-                .accessibilityLabel(Text(accessoryLabel))
+                HeadingDrawButton(symbol: accessorySymbol, label: accessoryLabel, draw: accessoryDraw)
             }
         } else {
             headingBody
@@ -166,7 +150,7 @@ struct RowHeading<Destination: Hashable>: View {
         HStack(spacing: 6) {
             label.font(font).bold()
             // The stock surfaces name their TOTAL in the chevron
-            // ("Alle Bücher · 221 ›"). Opt-in via `showsTotal`, rendered
+            // ("All Books · 221 ›"). Opt-in via `showsTotal`, rendered
             // HERE so no call site invents its own number formatting.
             if showsTotal, case .counted(let total, _) = variant {
                 Text(verbatim: "· \(total)")
@@ -253,6 +237,8 @@ extension RowHeading {
     }
 }
 
+/// The fixed widths of the cards, in one place, so no surface has its own:
+/// two of them stand side by side on the largest iPhone.
 enum CardMetrics {
     /// Large "Featured" continue-cards. Books AND podcasts share this, so the
     /// two never drift apart (235 → 211, ×0.9).
@@ -301,6 +287,31 @@ extension View {
 
 // MARK: - Shuffle gesture as a shared extension
 
+/// The symbol button of a row's heading that draws something at random
+/// (`HeadingDraw`); it shows while the draw runs.
+private struct HeadingDrawButton: View {
+    let symbol: String
+    let label: LocalizedStringKey
+    let draw: @MainActor () async -> Void
+    @StateObject private var run = HeadingDraw()
+
+    var body: some View {
+        Button { run.start(draw) } label: {
+            Image(systemName: symbol)
+                .font(.subheadline.weight(.semibold))
+                .foregroundStyle(.secondary)
+                .opacity(run.isRunning ? 0 : 1)
+                .accessibilityHidden(run.isRunning)
+                .overlay { if run.isRunning { ProgressView() } }
+                .padding(.horizontal)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(run.isRunning)
+        .accessibilityLabel(Text(label))
+    }
+}
+
 extension RowHeading {
     /// Shuffle play on an archive.org music row, drawing from the WHOLE
     /// shelf rather than from the preview. The row is today's pick from the
@@ -311,7 +322,7 @@ extension RowHeading {
         var copy = self
         copy.accessorySymbol = "shuffle"
         copy.accessoryLabel = "Play something at random"
-        copy.accessoryAction = { Task { await CatalogShuffle.play(area: area, coordinator: coordinator) } }
+        copy.accessoryDraw = { await CatalogShuffle.play(area: area, coordinator: coordinator) }
         return copy
     }
 
@@ -322,7 +333,7 @@ extension RowHeading {
         var copy = self
         copy.accessorySymbol = "shuffle"
         copy.accessoryLabel = "Play something at random"
-        copy.accessoryAction = { Task { await CatalogShuffle.playJamendo(tags: tags, coordinator: coordinator) } }
+        copy.accessoryDraw = { await CatalogShuffle.playJamendo(tags: tags, coordinator: coordinator) }
         return copy
     }
 }

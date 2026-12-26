@@ -28,9 +28,9 @@ extension EnvironmentValues {
     }
 }
 
-/// Replacement for SwiftUI's `AsyncImage` that caches loaded images and retries
-/// once automatically on a failed attempt. Solves the "sometimes there,
-/// sometimes not" problem AsyncImage shows in scrollable grids/lists.
+/// Replacement for SwiftUI's `AsyncImage` that shows a cached image at once
+/// and asks the one door for a cover (`Artwork`), which keeps what it loads.
+/// A failed attempt is not repeated here; the next appearance asks again.
 struct CachedAsyncImage<Content: View, Placeholder: View>: View {
     let url: URL?
     /// True for small cells (grid, rows, mini player): display a ~400 px

@@ -43,13 +43,10 @@ struct SettingsView: View {
         // in the radio view itself, where you change them WHILE browsing.
         // Moving them into a settings pill would take them away from the
         // moment they are used. A pill with NOTHING but a link would be worse
-        // than none. That reasoning held while radio had no pill content at
-        // all; since the pills name the sources of their type, a radio pill
-        // carries the same thing every other one does (the directory and the
-        // user's own streams), and the finding behind the whole order was
-        // "it bothers me EVERYWHERE". The station-scoping controls (country,
-        // region) stay at the row they act on. That is a separate, deliberate
-        // decision and unchanged.
+        // than none; the pills name the sources of their type, so the radio
+        // pill carries what every other one does (the directory and the own
+        // streams). The station-scoping controls (country, region) stay at
+        // the row they act on.
         case general, audiobooks, podcasts, music, radio
         var id: String { rawValue }
         var label: LocalizedStringKey {
@@ -149,9 +146,10 @@ struct SettingsView: View {
     /// This device refuses notifications while the switch is on: said at
     /// the switch, never silently swallowed.
     @State private var notificationsDenied = false
+    @Environment(\.scenePhase) private var scenePhase
     @AppStorage(AppStorageKeys.podcastNewEpisodeNotifications) private var newEpisodeNotifications = false
 
-    // TF bib-toggles: two-level library toggles. Tab masters (default ON) +
+    // Two-level library toggles. Tab masters (default ON) +
     // per-source (absAudiobooks/rss default ON; the opt-in sources default OFF).
     // Every change routes through `AppSession.reconfigureSources()`.
     @AppStorage(AppStorageKeys.audiobooksTabEnabled) private var audiobooksTab = true
@@ -211,6 +209,35 @@ struct SettingsView: View {
         }
         .task {
             coverCacheBytes = Artwork.cacheSizeBytes()
+        }
+        // On the page, not on the section of the switch: what hangs on a
+        // section runs once for each of its rows.
+        .onAppear {
+            // An access that does not read yet is the service's all the
+            // same, as for the families: the iCloud switch stays locked.
+            maerSyncConfigured = MaerSyncAccess.read().servesFamilies
+            maerSyncStanding = MaerSyncStandingReader.current().standing
+        }
+        .onChange(of: podcastICloudSync) { _, on in
+            maerSyncStanding = MaerSyncStandingReader.current().standing
+            if on {
+                PodcastCloudSync.shared.start()
+                ListeningStatsStore.shared.start()
+                MaerPlaylistCloudSync.shared.start()
+                UserChoiceCloudSync.shared.start()
+                PlaybackClaimSync.shared.start()
+                // The seventh runner, under the same switch as the six:
+                // it asks the switch itself on every round, so off needs
+                // no call here, and on starts it or nudges a round.
+                FeedAuthSync.shared.startIfConfigured(by: "switch")
+            } else {
+                PlaybackClaimSync.shared.withdrawAtSwitchOff()
+            }
+            // The switch is the third edge of the shared keychain
+            // items' way (the sign-in and the sign-out are the other
+            // two): off keeps own items here and leaves the shared ones,
+            // on brings the newer ones there.
+            SharedKeychain.followWay(by: "switch")
         }
         // The sections at the bottom of the side column, the library's tab
         // bar upright, on the axis of the system's own column.
@@ -332,7 +359,7 @@ struct SettingsView: View {
     }
 
     /// The sections as the library's tab bar, upright: one cell per pill,
-    /// General with the cog (decided for the column), the same handles.
+    /// General with the cog, the same handles.
     private var sectionColumn: some View {
         MediaTabBar(
             cells: visibleTabs.map { t in
@@ -590,7 +617,7 @@ struct SettingsView: View {
     /// destination and not a look-alike.
     private func absPage() -> AnyView {
         AnyView(ABSSourceView(coordinator: coordinator,
-                              libraryViewModel: libraryViewModel,
+                              libraryViewModel: libraryViewModel ?? AppSession.shared.libraryViewModel,
                               onLogout: onLogout))
     }
 
@@ -614,13 +641,13 @@ struct SettingsView: View {
         }
     }
 
-    /// TF bib-toggles: the tab-master row (bold). Flipping it reconfigures.
+    /// The tab-master row (bold). Flipping it reconfigures.
     private func tabMasterToggle(_ title: LocalizedStringKey, isOn: Binding<Bool>) -> some View {
         AppSwitch(isOn: isOn) { Text(title).fontWeight(.semibold) }
             .onChange(of: isOn.wrappedValue) { AppSession.shared.reconfigureSources() }
     }
 
-    /// Etappe E: the GLOBAL sync section. The history shows all services, so
+    /// The GLOBAL sync section. The history shows all services, so
     /// it lives tab-independent; per-source sync buttons sit on the source
     /// pages (one pattern, no scattered "Sync Now" variants).
     private var globalSyncSection: some View {
@@ -676,33 +703,6 @@ struct SettingsView: View {
             case .iCloud:
                 Text("Syncs over iCloud: listening positions, listening statistics, Mär playlists, your subscriptions and settings, the logins of private feeds, and the custom headers of your servers. One switch for everything. The device must have iCloud turned on.")
             }
-        }
-        .onAppear {
-            // An access that does not read yet is the service's all the
-            // same, as for the families: the iCloud switch stays locked.
-            maerSyncConfigured = MaerSyncAccess.read().servesFamilies
-            maerSyncStanding = MaerSyncStandingReader.current().standing
-        }
-        .onChange(of: podcastICloudSync) { _, on in
-            maerSyncStanding = MaerSyncStandingReader.current().standing
-            if on {
-                PodcastCloudSync.shared.start()
-                ListeningStatsStore.shared.start()
-                MaerPlaylistCloudSync.shared.start()
-                UserChoiceCloudSync.shared.start()
-                PlaybackClaimSync.shared.start()
-                // The seventh runner, under the same switch as the six:
-                // it asks the switch itself on every round, so off needs
-                // no call here, and on starts it or nudges a round.
-                FeedAuthSync.shared.startIfConfigured(by: "switch")
-            } else {
-                PlaybackClaimSync.shared.withdrawAtSwitchOff()
-            }
-            // The switch is the third edge of the shared keychain
-            // items' way (the sign-in and the sign-out are the other
-            // two): off keeps own items here and leaves the shared ones,
-            // on brings the newer ones there.
-            SharedKeychain.followWay(by: "switch")
         }
     }
 
@@ -867,9 +867,6 @@ struct SettingsView: View {
         }
     }
 
-    /// The SOURCES page: whom may this app ask. Its own entry (the order
-    /// decided it must not hide under network services); it inherits the
-    /// old network-services slot in the placement rule.
     #if DEBUG
     /// The developer-diagnostics home, only in builds from Xcode: a release
     /// build does not even compile the way in (`DebugOnlyFenceTests`).
@@ -885,6 +882,7 @@ struct SettingsView: View {
     }
     #endif
 
+    /// The SOURCES page: whom may this app ask, with an entry of its own.
     private var networkServicesSection: some View {
         Section {
             NavigationLink {
@@ -919,7 +917,7 @@ struct SettingsView: View {
                 Label("Recommendations", systemImage: "sparkles")
             }
             // The release path. "not interested" is permanent, so
-            // there must be a place where the decision can be taken back.
+            // there must be a place where it can be taken back.
             NavigationLink {
                 HiddenRecommendationsView()
             } label: {
@@ -994,8 +992,8 @@ struct SettingsView: View {
         }
     }
 
-    /// Statistics moved from the Audiobooks pill to General. Labelled with
-    /// their source (today only Audiobookshelf listening data).
+    /// The listening statistics: the app's own count of everything it
+    /// played (`ListeningStatsStore`), whatever the source.
     private var statsSection: some View {
         Section {
             NavigationLink {
@@ -1029,9 +1027,14 @@ struct SettingsView: View {
                     if granted { PodcastRefreshService.schedule() }
                 }
             }
-            .task {
+            // Again on every return to the app: the permission is given in
+            // the Settings app.
+            .task(id: scenePhase) {
+                guard scenePhase == .active else { return }
                 guard newEpisodeNotifications else { notificationsDenied = false; return }
-                notificationsDenied = await PodcastRefreshService.notificationStatus() == .denied
+                let status = await PodcastRefreshService.notificationStatus()
+                guard !Task.isCancelled else { return }
+                notificationsDenied = status == .denied
             }
             if newEpisodeNotifications, notificationsDenied {
                 HintLine(systemImage: "exclamationmark.triangle.fill") {

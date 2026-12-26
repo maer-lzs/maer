@@ -122,7 +122,7 @@ struct LibraryView: View {
     /// Scroll-driven collapsing of the bottom zone (Apple-Music-like): scrolling
     /// in the library turns it into a compact row.
     @Namespace private var barNS
-    /// Native glass-morph namespace (24.07): the bottom-bar `.glass` surfaces live
+    /// Native glass-morph namespace: the bottom-bar `.glass` surfaces live
     /// in ONE `GlassEffectContainer` (shared sampling region) and morph via
     /// `glassEffectID` in this namespace. Media pill ↔ home button, magnifier ↔
     /// search field. Instead of cross-fading independent glass surfaces.
@@ -132,13 +132,13 @@ struct LibraryView: View {
     // fullScreenCover trigger needs the re-render. While active, the library
     // is covered anyway.
     @ObservedObject private var driveMode = DriveModeController.shared
-    // HITCH ROOT (26.07): LibraryView must NOT observe BottomBarState. It
+    // LibraryView must NOT observe BottomBarState. It
     // hosts all five tab trees, and every collapse flip re-evaluated them all
     // (the bump that survived every bisect part-effect switch). Only the
     // small `BottomBarCollapseReader` leaves observe `collapsed`; state
     // mutations go through method calls on the shared instance.
     /// Lag applied to the bottom bar's collapse spring so it follows the top
-    /// icons out of frame instead of vanishing in the same frame (24.07 decouple).
+    /// icons out of frame instead of vanishing in the same frame.
     private static let barCollapseLag: TimeInterval = 0.12
     /// Vertical drag offset of the full player while dismissing downward
     /// (0 at rest).
@@ -149,10 +149,9 @@ struct LibraryView: View {
     /// taking no input, until the new one is ready (`PlayerScreenContent`,
     /// the rule the full player holds by).
     @State private var miniShown: PlayerScreen.ShownSession?
-    // ARCHITECTURE (25.07): the bottom clearance is the CONSTANT
-    // `BottomBarReserve`. The whole live-measurement path (GeometryReader,
-    // bottomBarHeight state, settle-debounce, fire-time re-validation) is
-    // GONE; the bar cannot perturb scroll geometry by construction.
+    // The bottom clearance is the CONSTANT `BottomBarReserve`, never a live
+    // measurement: the bar cannot perturb scroll geometry by construction.
+
     /// Settings as a modal sheet (NOT pushed onto the library stack). Otherwise
     /// the mini-player overlay lies over it and its media pills trigger a jump
     /// back to the library from within the settings.
@@ -162,10 +161,8 @@ struct LibraryView: View {
     @State private var selectedMediaType: MediaType = .home
     // Per-tab sort/filter, shared with the tab content via the same
     // AppStorage keys (audiobooks keep using LibraryViewModel's own state).
-    // The podcast/music sort state no longer lives here. It moved to
-    // the surfaces that own it (PodcastsView, MusicAlbumsPage). LibraryView
-    // used to hold it only because the toolbar button sat here. Persistence and
-    // the keys are unchanged, so the stored preference survives the move.
+    // The sort state of podcasts and music lives on the surfaces that own it
+    // (PodcastsView, MusicAlbumsPage).
     @Environment(\.horizontalSizeClass) private var horizontalSizeClass
     /// Tabs that have been shown at least once. They stay mounted (hidden)
     /// afterwards so their state/tasks survive switching. Never-visited tabs
@@ -185,11 +182,11 @@ struct LibraryView: View {
     /// it stays until after 3.1.
 
     /// Every tab has the same name on top as below. The exception before
-    /// called the audiobook tab „Bibliothek" while its button said
-    /// „Hoerbuecher"; four of five tabs wore their own label, this one did
+    /// called the audiobook tab "Library" while its button said
+    /// "Audiobooks"; four of five tabs wore their own label, this one did
     /// not. The word was taken as well: the MIXED search scope has that
     /// name, books plus shows plus music, and that is the true superset.
-    /// In CarPlay „Bibliothek" stays right, there it is the root of the
+    /// In CarPlay "Library" stays right, there it is the root of the
     /// whole offer.
     private static func title(for type: MediaType) -> String {
         type.label
@@ -503,7 +500,7 @@ struct LibraryView: View {
         self.onLogout = onLogout
         _viewModel = ObservedObject(wrappedValue: AppSession.shared.libraryViewModel)
         _playerCoordinator = ObservedObject(wrappedValue: AppSession.shared.playerCoordinator)
-        // Letzter-Tab (01.08): start on the last selected tab. But only when
+        // Start on the last selected tab, but only when
         // its MASTER toggle is still on (availability is irrelevant here, the
         // A transiently unreachable tab shows its own state).
         // Every start of the harness keeps the deterministic Home start (a
@@ -564,7 +561,7 @@ struct LibraryView: View {
                     // A search set aside on another tab does not come back here.
                     searchReturn.forget()
                     mountedTabs.insert(newValue)
-                    // Letzter-Tab: remember the choice across launches.
+                    // The choice is remembered across launches.
                     AppStorageKeys.lastSelectedTabValue = newValue.rawValue
                     // The title no longer moves at all (every stack names its
                     // own), so there is nothing left to retarget. The nudge
@@ -586,7 +583,7 @@ struct LibraryView: View {
                     // Diagnosis (log-first, device-readable): full source
                     // state at every bump, so a thrown selection is traceable.
                     let subs = podcastSubs
-                    Logger.library.notice("Y37 sources changed → tabs \(availableMediaTypes.map(\.rawValue).joined(separator: ","), privacy: .public) selected=\(selectedMediaType.rawValue, privacy: .public) masters(a/p/m/r)=\(AppStorageKeys.audiobooksTabEnabledValue)/\(AppStorageKeys.podcastsTabEnabledValue)/\(AppStorageKeys.musicTabEnabledValue)/\(AppStorageKeys.radioTabEnabledValue) absPod=\(AppStorageKeys.absPodcastsActive)/\(ABSPodcastProvider.shared.hasPodcasts) rss=\(AppStorageKeys.rssActive)/\(subs.hasSubscriptions)")
+                    Logger.library.notice("TABS sources changed → tabs \(availableMediaTypes.map(\.rawValue).joined(separator: ","), privacy: .public) selected=\(selectedMediaType.rawValue, privacy: .public) masters(a/p/m/r)=\(AppStorageKeys.audiobooksTabEnabledValue)/\(AppStorageKeys.podcastsTabEnabledValue)/\(AppStorageKeys.musicTabEnabledValue)/\(AppStorageKeys.radioTabEnabledValue) absPod=\(AppStorageKeys.absPodcastsActive)/\(ABSPodcastProvider.shared.hasPodcasts) rss=\(AppStorageKeys.rssActive)/\(subs.hasSubscriptions)")
                     // A source can start serving books after the start (a
                     // Jellyfin books library is a server answer). Without this
                     // the shelf keeps the mix it made before that answer.
@@ -598,7 +595,7 @@ struct LibraryView: View {
                     if TabSelectionPolicy.shouldFallBackToHome(
                         selected: selectedMediaType,
                         masterEnabled: selectedMediaType.userMasterEnabled) {
-                        Logger.library.notice("Y37 fallback → home (user deactivated \(selectedMediaType.rawValue, privacy: .public))")
+                        Logger.library.notice("TABS fallback → home (user deactivated \(selectedMediaType.rawValue, privacy: .public))")
                         // The HOME path is the one that must stand at its
                         // root here, not the one of the tab being left: we
                         // are going to Home, and what the old tab held is
@@ -707,8 +704,7 @@ struct LibraryView: View {
                 // Slightly crisper collapse/expand spring (less floaty).
                 // The mini-player keeps its matchedGeometry morph across it, the
                 // extra rows cross-fade.
-                // GT: gentler/slower bottom-bar collapse (was response 0.42).
-                // Decouple (24.07): the top icons (`toolbarGlassIcon`) react to the
+                // The collapse is slower than the expand: the top icons (`toolbarGlassIcon`) react to the
                 // SAME `barCollapsed` flip immediately; the bar itself waits
                 // `Self.barCollapseLag` on COLLAPSE only, so it visibly follows the
                 // icons out instead of vanishing in the same frame. Expand (return
@@ -949,7 +945,7 @@ struct LibraryView: View {
         }
     }
 
-    /// Gate 2: the ONE navigation handler for full-player → source-page taps.
+    /// The ONE navigation handler for full-player → source-page taps.
     /// The player MINIMIZES (never stops) and the target page is pushed on
     /// the library stack in the matching tab, through the SAME value routes
     /// the global search uses. Log-first: paired with the tap/route logs in
@@ -958,13 +954,21 @@ struct LibraryView: View {
     private func registerPlayerSourceRouter() {
         PlayerSourceRouter.shared.handler = { target in
             Logger.library.notice("PLAYERSOURCE handling target in LibraryView")
-            withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {
-                isShowingFullPlayer = false
-            }
-            if isShowingSearch { closeSearch() }
-            selectedMediaType = target.tab
-            pushToActive(target.route)
+            showPage(of: target)
         }
+    }
+
+    /// A page asked from outside its tab, in front: the player, the
+    /// settings, the queue and the search step aside for it.
+    private func showPage(of target: PlayerSourceTarget) {
+        withAnimation(.spring(response: 0.4, dampingFraction: 0.86)) {
+            isShowingFullPlayer = false
+        }
+        showSettings = false
+        showQueueSheet = false
+        if isShowingSearch { closeSearch() }
+        selectedMediaType = target.tab
+        pushToActive(target.route)
     }
 
     // MARK: - Bottom zone (scroll-driven collapsible)
@@ -1069,8 +1073,16 @@ struct LibraryView: View {
         }
     }
 
-    @ViewBuilder
+    /// The playback bar in its one slot, with a session or without; the
+    /// side search stands on its measured middle in both forms.
     private func miniPlayer(collapsed barCollapsed: Bool) -> some View {
+        ZStack { playbackBar(collapsed: barCollapsed) }
+            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midY } action: { miniPlayerMidY = $0 }
+            .onDisappear { miniPlayerMidY = nil }
+    }
+
+    @ViewBuilder
+    private func playbackBar(collapsed barCollapsed: Bool) -> some View {
         if let session = miniDisplayed {
             MiniPlayerBar(
                 coordinator: playerCoordinator, viewModel: session.viewModel, item: session.item,
@@ -1103,8 +1115,6 @@ struct LibraryView: View {
                 .accessibilityIdentifier("mini-queue-entry")
             }
             .matchedGeometryEffect(id: "player", in: barNS)
-            .onGeometryChange(for: CGFloat.self) { $0.frame(in: .global).midY } action: { miniPlayerMidY = $0 }
-            .onDisappear { miniPlayerMidY = nil }
         } else {
             // The mini player always stands: without a session it names
             // what waits or what was heard last, and opens Up Next.
@@ -1487,16 +1497,18 @@ struct LibraryView: View {
     /// The library section's own three states. Inline, each with a way out.
     @ViewBuilder
     private var librarySectionState: some View {
-        if viewModel.isLoading && viewModel.entries.isEmpty {
+        switch BookshelfState.of(isLoading: viewModel.isLoading, error: viewModel.errorMessage,
+                                 holdsBooks: !viewModel.entries.isEmpty) {
+        case .loading:
             ProgressView("Loading library…")
                 .frame(maxWidth: .infinity, minHeight: 120)
-        } else if let error = viewModel.errorMessage, viewModel.entries.isEmpty {
+        case .failed(let error):
             LoadFailedView(form: .row, sentence: Text(error)) {
                 Task { await viewModel.loadLibrary() }
             }
             .frame(maxWidth: .infinity)
             .padding()
-        } else if viewModel.entries.isEmpty {
+        case .empty:
             // Connected, but the server has no books (yet).
             EmptyStateView("No Audiobooks", systemImage: "books.vertical",
                            description: Text(viewModel.isShowingOfflineCache
@@ -1507,6 +1519,8 @@ struct LibraryView: View {
                 }
             }
             .frame(maxWidth: .infinity)
+        case .shelf:
+            EmptyView()
         }
     }
 
@@ -1535,7 +1549,7 @@ struct LibraryView: View {
                 // are hearing, your stock, and the offer from outside at
                 // the bottom.
                 if session.authViewModel.isLoggedIn {
-                    // 🔴 A doubted session says so first. The tab keeps
+                    // A doubted session says so first. The tab keeps
                     // its content (the token is intact, the server is
                     // merely unreachable), and the line names the state
                     // instead of the library silently looking empty. It
@@ -1713,7 +1727,7 @@ struct LibraryView: View {
 
     // MARK: All Books
 
-    /// The tab shows a PREVIEW (9 tiles, counted chevron WITH the total:
+    /// The tab shows a PREVIEW (`AudiobookStockGrid.previewLimit`, counted chevron WITH the total:
     /// "All Books · 221 ›"); the endless grid + sort/filter control moved to
     /// `AllBooksPage` behind it. This drops the last "the section IS the full
     /// list" exception. Every tab root is previews now. A cap would make
@@ -1722,7 +1736,7 @@ struct LibraryView: View {
     ///
     /// Count rule: `total` is the WHOLE stock, `shown` the preview's books.
     /// So a persisted filter with zero hits still leaves the chevron (the way
-    /// to the control on the page), and a small library (≤ 9)
+    /// to the control on the page), and a small library
     /// drops it by pure counting, no special case.
     private var allBooksSection: some View {
         VStack(alignment: .leading, spacing: 10) {
@@ -1785,7 +1799,6 @@ struct LibraryView: View {
 
     // MARK: Resume from outside (quick action / Siri)
 
-    /// Executes a pending "continue listening" request (home-screen quick
     /// The tap on a new-episode message, carried out where tab and navigation
     /// path live.
     ///
@@ -1813,6 +1826,7 @@ struct LibraryView: View {
         }
     }
 
+    /// Executes a pending "continue listening" request (home-screen quick
     /// action or Siri shortcut): open the last played book and play.
     private func handlePendingResumeRequest() async {
         switch ResumeRequest.order(routineId: ResumeRequest.pendingRoutineId, pending: ResumeRequest.pending,
@@ -1878,8 +1892,7 @@ struct LibraryView: View {
     /// once; nothing plays.
     private func openAskedBookPage() {
         guard let itemId = BookPageRequest.take() else { return }
-        selectedMediaType = .audiobooks
-        push(itemId, to: .audiobooks)
+        showPage(of: .book(itemId: itemId))
     }
 
     private func routineRequestFailed(_ sentence: String) {

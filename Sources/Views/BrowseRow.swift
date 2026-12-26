@@ -252,12 +252,29 @@ struct BrowsePage: View {
     /// The lanes this page asks itself whose last answer was a failure.
     @State var failedLanes: Set<BrowseLoad.Lane> = []
 
-    /// Why a lane stands empty, where its store says so. Start drops the
-    /// free music silently (with a log line); the page says why.
+    /// Why a lane stands empty, as its load said. Start drops an empty share
+    /// silently (with a log line); the page says why, and the tile leads to
+    /// the source's page with its retry. No section without a word: a new
+    /// one does not compile before it names where its failure stands.
     func problem(_ section: BrowseSection) -> String? {
-        if section == .jamendo && AppStorageKeys.jamendoActive { return freeCatalogStore.rows.freeMusicProblem }
-        if section == .musopen && AppStorageKeys.musopenActive { return freeCatalogStore.rows.problems[.musopen] }
-        return nil
+        let rows = freeCatalogStore.rows
+        func unread(_ failed: Bool) -> String? { failed ? String(localized: "The catalogs could not be loaded.") : nil }
+        func source(_ source: CatalogSource) -> String? { unread(freeCatalogStore.sourcesFailures[source] != nil) }
+        switch section {
+        case .jamendo: return AppStorageKeys.jamendoActive ? rows.freeMusicProblem : nil
+        case .musopen: return AppStorageKeys.musopenActive ? rows.problems[.musopen] : nil
+        case .classical: return AppStorageKeys.freeClassicalActive ? rows.problems[.classical] : nil
+        case .netlabels: return AppStorageKeys.netlabelsActive ? rows.problems[.netlabels] : nil
+        case .oldRecords: return unread(AppStorageKeys.shellacActive && failedLanes.contains(.oldRecords))
+        case .charts: return unread(failedLanes.contains(.charts))
+        case .librivox: return source(.librivox)
+        case .gutenberg: return source(.gutenberg)
+        case .archiveBooks: return source(.archiveBooks)
+        case .oldTimeRadio: return source(.oldTimeRadio)
+        // The curated feeds need no answer; the recommendations and the
+        // stock of the Gutenberg music keep no failure to say.
+        case .publicFeeds, .independentFeeds, .recommendations, .gutenbergMusic: return nil
+        }
     }
 
     /// What the stores do not hold yet: the catalogs' sources, the
@@ -284,13 +301,23 @@ struct BrowsePage: View {
         case .recommendations:
             return { await recommendations.refreshIfNeeded() }
         case .oldRecords:
-            return { if let titles = await ShellacSection.rowTitles() { oldRecords = titles } }
+            return {
+                guard let titles = await ShellacSection.rowTitles() else { return }
+                oldRecords = titles
+                note(.oldRecords, failed: titles.isEmpty)
+            }
         case .charts:
             return {
-                if let chip = CatalogGenreAxis.hoerspielChips.first,
-                   let pool = await CatalogGenreAxis.chartPool(for: chip).value { charts = pool }
+                guard let chip = CatalogGenreAxis.hoerspielChips.first else { return }
+                let answer = await CatalogGenreAxis.chartPool(for: chip)
+                if let pool = answer.value { charts = pool }
+                note(.charts, failed: answer.failed)
             }
         }
+    }
+
+    private func note(_ lane: BrowseLoad.Lane, failed: Bool) {
+        if failed { failedLanes.insert(lane) } else { failedLanes.remove(lane) }
     }
 
     /// A source's tile leads to the surface its covers come from

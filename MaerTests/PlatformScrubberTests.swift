@@ -18,7 +18,7 @@ struct PlatformScrubberTests {
     @Test("the drawn bar has one thickness from end to end and one change, from played to unplayed", arguments: [0.25, 0.5, 0.8])
     @MainActor
     func theBarHasNoThumbAndNoTicks(played: Double) throws {
-        let bar = PlatformScrubber(value: .constant(played * 120), range: 0...120, onEditingChanged: { _ in })
+        let bar = PlatformScrubber(value: .constant(played * 120), range: 0...120, onEditingChanged: { _ in }, onCancelled: {})
             .frame(width: 300)
         let drawn = try DrawnPixels(bar, scale: 2)
         try #require(drawn.width == 600)

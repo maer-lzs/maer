@@ -55,11 +55,11 @@ extension CardStatusLine {
         return joined([remaining, heard].compactMap { $0 })
     }
 
-    /// The parts of a line, each kept whole: a wrap falls after a separator,
+    /// The parts of a line that say something, each kept whole: a wrap falls after a separator,
     /// never inside "vor 1 Stunde". The spaces inside a part and the one
     /// before the separator do not break; only the one after it does.
     nonisolated static func joined(_ parts: [String]) -> String {
-        parts.map { $0.replacingOccurrences(of: " ", with: "\u{00A0}") }
+        parts.filter { !$0.isEmpty }.map { $0.replacingOccurrences(of: " ", with: "\u{00A0}") }
             .joined(separator: "\u{00A0}· ")
     }
 

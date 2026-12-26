@@ -543,6 +543,22 @@ even when you had switched its source off meanwhile. Now it is dropped, and
 the search does not call that an error. A shuffle that meets such a source
 says that it is off. The title you started keeps playing.
 
+**A page shows what is there, and says what is not.** Start says that it is
+empty only when none of its rows holds anything. The search finds the free
+books when you change to Audiobooks, and offers to try again when no source
+answered. The library says when a server failed, also beside other books,
+and Browse says why a source is empty. After you sign in to Audiobookshelf
+the libraries appear at once, also in the first steps. Start and the page
+behind Listen Again show a changed radio station at once.
+
+**The page of a book.** A downloaded book shows its description and its
+chapters offline, and checking a download shows how far it is, or why it
+failed. The list of the chapters follows the one that is playing. A book
+opened from Spotlight comes to the front.
+
+**The bar of the player lets go.** When a call or a gesture of the system
+interrupts a drag, the bar no longer stays held, and VoiceOver can move it.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

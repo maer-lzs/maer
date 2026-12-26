@@ -94,6 +94,7 @@ struct SoundChoiceSections: View {
                                      setting.gain = SoundSurface.gain(percent: draft)
                                      draftPercent = nil
                                  },
+                                 onCancelled: { draftPercent = nil },
                                  color: Color.primary)
                     .accessibilityElement()
                     .accessibilityLabel(Text("Volume boost"))

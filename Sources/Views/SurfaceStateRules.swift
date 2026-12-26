@@ -13,13 +13,13 @@ import Foundation
 /// stands in one of the two, never in both.
 enum SearchCatalogCard {
     static func kind(in scope: SearchScope) -> SearchResult.Kind {
-        .catalogShow
+        scope == .audiobooks ? .catalogBook : .catalogShow
     }
 
     static func split(_ sections: [GlobalSearchModel.Section], scope: SearchScope)
         -> (own: [GlobalSearchModel.Section], catalog: GlobalSearchModel.Section?) {
         let card = kind(in: scope)
-        return (sections.filter { $0.kind != card && scope.kinds.contains($0.kind) },
+        return (sections.filter { $0.kind != card && $0.kind != .catalogShow && scope.kinds.contains($0.kind) },
                 sections.first { $0.kind == card })
     }
 }
@@ -34,7 +34,7 @@ nonisolated struct SearchQuestion: Equatable, Sendable {
 
     init(query: String, scope: SearchScope) {
         self.query = query
-        asksBooks = false
+        asksBooks = scope == .audiobooks
     }
 }
 
@@ -44,12 +44,28 @@ nonisolated struct SearchQuestion: Equatable, Sendable {
 /// text, or a closed search, drops it.
 @MainActor
 final class SearchDeckLoad {
+    private var running: (tile: String, task: Task<Void, Never>)?
+    private var turn = 0
+
     func start<Answer>(_ tile: String, asked: @escaping @MainActor () -> String, load: @escaping @MainActor () async -> Answer,
                        land: @escaping @MainActor (Answer) -> Void) {
-        Task { land(await load()) }
+        guard running?.tile != tile else { return }
+        cancel()
+        let own = turn, question = asked()
+        running = (tile, Task {
+            let answer = await load()
+            guard own == turn, !Task.isCancelled else { return }
+            running = nil
+            guard AskedStill.current(asked: question, now: asked()) else { return }
+            land(answer)
+        })
     }
 
-    func cancel() {}
+    func cancel() {
+        turn += 1
+        running?.task.cancel()
+        running = nil
+    }
 }
 
 /// A draw behind the symbol at a row's heading. A second tap waits for it,
@@ -59,10 +75,18 @@ final class SearchDeckLoad {
 @MainActor
 final class HeadingDraw: ObservableObject {
     @Published private(set) var isRunning = false
+    private var running: Task<Void, Never>?
 
     func start(_ draw: @escaping @MainActor () async -> Void) {
-        Task { await draw() }
+        guard !isRunning else { return }
+        isRunning = true
+        running = Task { [weak self] in
+            await draw()
+            self?.isRunning = false
+        }
     }
+
+    deinit { running?.cancel() }
 }
 
 /// Which rows of Start hold something. The page says "Nothing here yet"
@@ -78,7 +102,7 @@ nonisolated struct StartRows: Equatable, Sendable {
     var lists: Bool
 
     var holdNothing: Bool {
-        !(continued || upNext || episodes || added)
+        !(continued || upNext || listenAgain || episodes || added || rediscover || lists)
     }
 }
 
@@ -88,7 +112,13 @@ nonisolated struct StartRows: Equatable, Sendable {
 enum CoverPrewarm {
     static func run(_ urls: [URL?], budget: Double = SourceBudget.seconds,
                     one: @escaping @Sendable (URL) async -> Void = { await CoverColorLoader.prewarm(url: $0) }) async {
-        for cover in urls.compactMap({ $0 }) { await one(cover) }
+        let covers = urls.compactMap { $0 }
+        _ = await SourceBudget.value(default: false, label: "cover colours", budget: budget, onLate: nil) {
+            await withTaskGroup(of: Void.self) { group in
+                for cover in covers { group.addTask { await one(cover) } }
+            }
+            return true
+        }
     }
 }
 
@@ -100,7 +130,7 @@ nonisolated enum BookshelfState: Equatable, Sendable {
 
     static func of(isLoading: Bool, error: String?, holdsBooks: Bool) -> BookshelfState {
         if isLoading, !holdsBooks { return .loading }
-        if let error, !holdsBooks { return .failed(error) }
+        if let error { return .failed(error) }
         return holdsBooks ? .shelf : .empty
     }
 }
@@ -112,7 +142,8 @@ nonisolated struct BookPageDetail: Equatable, Sendable {
     let failed: Bool
 
     static func of(fetched: LibraryItemDetail?, kept: LibraryItemDetail?, wasCancelled: Bool) -> BookPageDetail {
-        BookPageDetail(detail: fetched, failed: fetched == nil && !wasCancelled)
+        let detail = fetched ?? kept
+        return BookPageDetail(detail: detail, failed: detail == nil && !wasCancelled)
     }
 }
 
@@ -121,7 +152,7 @@ nonisolated enum BookDownloadShown {
     /// The stored form, unless a check of the download runs, waits or
     /// failed: that is shown with its progress and its reason.
     static func stored(deletable: Bool, hasPhase: Bool) -> Bool {
-        deletable
+        deletable && !hasPhase
     }
 }
 
@@ -129,7 +160,11 @@ nonisolated enum BookDownloadShown {
 /// a new name of an author, a series or a genre.
 nonisolated enum BookGroupsToken {
     static func of(_ entries: [LibraryEntry]) -> UInt64 {
-        ContentToken.of(entries.map(\.id))
+        ContentToken.of(entries.map { entry in
+            let facts = entry.item.media?.metadata
+            return ([entry.id, entry.item.author ?? "", facts?.seriesName ?? ""] + (facts?.genres ?? []))
+                .joined(separator: "\n")
+        })
     }
 }
 
@@ -146,7 +181,8 @@ nonisolated struct ScrubHold: Equatable, Sendable {
 
     /// True for the first of the two ends a drag may report.
     mutating func released() -> Bool {
-        false
+        defer { held = false }
+        return held
     }
 }
 
@@ -155,8 +191,8 @@ nonisolated enum ScrubStep {
     /// Begin, set, let go, like a drag: a caller that hears the beginning
     /// puts the bar where the player is, so a place set before is lost.
     static func choose(_ next: Double, set: (Double) -> Void, onEditingChanged: (Bool) -> Void) {
-        set(next)
         onEditingChanged(true)
+        set(next)
         onEditingChanged(false)
     }
 }
@@ -174,7 +210,8 @@ nonisolated enum SourcePage: Equatable, Sendable {
         case "gpodder", "pinchflat", "rss": .podcasts
         case "local-files": .localFiles
         case "radio-browser": .radio
-        default: .openCatalogs
+        case "free-catalogs": .openCatalogs
+        default: nil
         }
     }
 }
@@ -183,6 +220,6 @@ nonisolated enum SourcePage: Equatable, Sendable {
 /// (a sign-in, a sign-out, another server) is asked anew.
 nonisolated enum ABSPageSession {
     static func key(isLoggedIn: Bool, address: String) -> String? {
-        nil
+        isLoggedIn ? address : nil
     }
 }

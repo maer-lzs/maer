@@ -46,8 +46,9 @@ extension SourceFences {
             // growing text, or a cell that changes its height while it scrolls.
             Form(name: "a measure that grows with the text", pattern: #"@ScaledMetric"#,
                  offender: "@ScaledMetric var width: CGFloat = 22",
-                 places: ["Sources/Views/BookDetailScreen.swift": 3,
+                 places: ["Sources/Views/BookDetailScreen.swift": 4,
                           "Sources/Views/BookFeaturedCard.swift": 3,
+                          "Sources/Views/BookGridComponents.swift": 1,
                           "Sources/Views/CardDownloadBadge.swift": 1,
                           "Sources/Views/CategoryTile.swift": 1,
                           "Sources/Views/CoverCapsule.swift": 1,

@@ -336,17 +336,19 @@ struct DriveModeView: View {
 
     // MARK: - Idle: continue tiles (only when nothing plays)
 
+    @State private var idleItems: [LibraryItem] = []
+
     private var idleTiles: some View {
         VStack(spacing: 16) {
             Text("Keep Listening")
                 .font(.title2.weight(.bold))
                 .foregroundStyle(.white)
-            ForEach(libraryViewModel.continueListening.prefix(3)) { entry in
+            ForEach(idleItems) { idle in
                 Button {
-                    Task { await coordinator.open(item: entry.item) }
+                    Task { await coordinator.open(item: idle) }
                     controller.touched()
                 } label: {
-                    Text(entry.item.title)
+                    Text(idle.title)
                         .font(.title3.weight(.semibold))
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, minHeight: 88)
@@ -356,12 +358,18 @@ struct DriveModeView: View {
                 }
                 .buttonStyle(.plain)
             }
-            if libraryViewModel.continueListening.isEmpty {
+            if idleItems.isEmpty {
                 Text("Nothing in progress.")
                     .foregroundStyle(.white.opacity(0.6))
             }
         }
         .padding(24)
+        // What Start continues, books and episodes alike.
+        .task(id: libraryViewModel.continueListening.map(\.id)) {
+            let ids = await SharedRows.continueIds(limit: 3)
+            guard !Task.isCancelled else { return }
+            idleItems = ids.compactMap { router.item($0) }
+        }
     }
 
     private var exitButton: some View {
