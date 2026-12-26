@@ -78,11 +78,12 @@ nonisolated enum StandPerson {
 
     /// The server answered: what was heard since the question opened is of
     /// the one signed in, and gets their number with its own moment. A server
-    /// that names nobody leaves it without one. Asked once the places of
-    /// somebody else left the stock.
-    static func isAnswered(in defaults: UserDefaults = AppStorageKeys.store) {
+    /// that names nobody leaves it without one, and so does a place of
+    /// somebody nobody ever named (`isUnnamed`), which whoever is signed in
+    /// uses. Asked once the places of somebody else left the stock.
+    static func isAnswered(isUnnamed: (String) -> Bool, in defaults: UserDefaults = AppStorageKeys.store) {
         guard since(in: defaults) != nil else { return }
-        for (id, entry) in ListeningStore.positions(in: defaults) where namesNobody(entry, of: id, in: defaults) {
+        for (id, entry) in ListeningStore.positions(in: defaults) where namesNobody(entry, of: id, in: defaults) && !isUnnamed(id) {
             guard let person = now(for: id, in: defaults) else { continue }
             let named = ProgressMark.entry(position: entry[0], duration: ProgressMark.markedDuration(entry) ?? 0, nowMs: entry[1],
                                            form: ProgressMark.markedForm(entry), person: person)

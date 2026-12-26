@@ -779,7 +779,7 @@ final class AuthViewModel: ObservableObject {
             if answer == .notRead { StandPerson.opens() }
             places.settleLastTitles()
             places.settle()
-            if answer != .notRead { StandPerson.isAnswered() }
+            if answer != .notRead { StandPerson.isAnswered(isUnnamed: places.isUnnamed) }
             heldHistory?.settle()
             apiToken = ""
             password = ""
@@ -899,7 +899,7 @@ final class AuthViewModel: ObservableObject {
             if noted.isEmpty { syncQueue.nameOwn(as: AccountStamp.now(.audiobookshelf)) }
             HeldStands(defaults: AppStorageKeys.store).settleLastTitles()
             HeldStands(defaults: AppStorageKeys.store).settle()
-            StandPerson.isAnswered()
+            StandPerson.isAnswered(isUnnamed: HeldStands(defaults: AppStorageKeys.store).isUnnamed)
             heldHistory?.settle()
             return
         }
@@ -916,7 +916,7 @@ final class AuthViewModel: ObservableObject {
         if another { ServerLeaving.endPlayer(ItemNamespace.isAudiobookshelf, replaced: true, player: nil) }
         HeldStands(defaults: AppStorageKeys.store).settleLastTitles()
         HeldStands(defaults: AppStorageKeys.store).settle()
-        StandPerson.isAnswered()
+        StandPerson.isAnswered(isUnnamed: HeldStands(defaults: AppStorageKeys.store).isUnnamed)
         heldHistory?.settle()
         // What nobody can tell apart stays and waits, only another person's goes.
         guard another else { return }
