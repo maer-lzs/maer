@@ -221,6 +221,37 @@ struct HeldHistoryTests {
         #expect(stock.shown == all, "the history did not come back with its account: \(stock.shown)")
     }
 
+    @Test("the account of the sync changes first and Audiobookshelf after it: each person finds theirs, and nobody the other's")
+    func theSyncChangesFirst() async throws {
+        let search = ABSSignInSwitchTests.Stand(), stock = try Stock(account: "account-a")
+        defer { search.restore(); stock.folder.remove() }
+        func follow(_ owner: String, from previous: String?) {
+            #expect(stock.history.follow(owner: owner, previous: previous) && stock.log.follow(owner: owner, previous: previous))
+        }
+        follow("account-a", from: nil)
+        let (server, device) = try await annasDevice(stock)
+        defer { server.stop() }
+        // The start of the app.
+        stock.held.settle()
+        let all = stock.shown
+        follow("account-b", from: "account-a")
+        await stock.landed()
+        try await signsIn(SignIn.ben, server, device)
+        stock.hears("li_ben", at: Self.start + 6_000)
+        await stock.landed()
+
+        follow("account-a", from: "account-b")
+        #expect(Set(stock.shown.keys) == Set(Self.elsewhere.map(\.id)), "Ben sees what Anna heard: \(stock.shown.keys.sorted())")
+        await stock.landed()
+        try await signsIn(SignIn.anna, server, device)
+        #expect(stock.shown == all, "Anna's history is Ben's now: \(stock.shown.keys.sorted())")
+        try await signsIn(SignIn.ben, server, device)
+        #expect(Set(stock.shown.keys) == Set(Self.elsewhere.map(\.id)), "Ben sees what Anna heard: \(stock.shown.keys.sorted())")
+        await stock.landed()
+        follow("account-b", from: "account-a")
+        #expect(stock.shown == ["li_ben": Self.start + 6_000], "Ben's own is not there: \(stock.shown)")
+    }
+
     @Test("the app ends after the history was laid down and before it left the pages: the next start takes it off them")
     func anEndBetweenTheTwoWrites() async throws {
         let search = ABSSignInSwitchTests.Stand(), stock = try Stock()
