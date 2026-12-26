@@ -279,7 +279,9 @@ nonisolated enum RadioBrowserClient {
             for (index, code) in countryCodes.enumerated() {
                 group.addTask {
                     do {
-                        return (index, .hit(try await byTag(tag: tag, countryCode: code, limit: limit)))
+                        // The answer goes into a `let` before the tuple (`ToolSourceFormFenceTests`).
+                        let stations = try await byTag(tag: tag, countryCode: code, limit: limit)
+                        return (index, .hit(stations))
                     } catch {
                         return (index, error.isCancellation ? .cancelled : .failed)
                     }
