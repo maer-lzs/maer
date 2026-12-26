@@ -396,6 +396,30 @@ struct HeldHistoryTests {
         #expect(Places.of(Self.episode) == 600)
     }
 
+    @Test("what somebody heard whom the server never named gets no number of the person who signs in after them")
+    func aPlaceOfNobodyKnownGetsNoName() async throws {
+        let search = ABSSignInSwitchTests.Stand(), folder = try OwnFolder()
+        defer { search.restore(); folder.remove() }
+        let server = try await LoopbackServer.start(SignIn.answers(""))
+        defer { server.stop() }
+        let device = SignIn.Device(at: server, user: nil), places = Places(folder)
+        AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInServer)
+        places.runner.start()
+        try await signsIn("", server, device)
+        ListeningStore.record(Self.episode, position: 600, duration: 3_600, atMs: Date().timeIntervalSince1970 * 1000 + 1_000,
+                              in: AppStorageKeys.store)
+        // Another access, which has ended: it says no more to whom it was given.
+        KeychainStore.save("token-of-before", forKey: KeychainKey.apiToken)
+        device.auth.apiClient.updateToken("token-of-before")
+        server.reply(SignIn.answersTheNewAccess(SignIn.ben))
+        try await device.signIn(at: server)
+        try #require(HeldStands(defaults: AppStorageKeys.store).isUnnamed(Self.episode), "the precondition: the place is of nobody known")
+        let kept = try #require(ListeningStore.backup(Self.episode, in: AppStorageKeys.store))
+        #expect(kept.first == 600 && StandPerson.number(in: kept) == nil, "Ben's name on a place Ben did not hear: \(kept)")
+        let sent = places.carrier.pots["account-a"]?[Self.episode]
+        #expect(sent.flatMap(StandPerson.number(in:)) == nil, "it went out under Ben's name")
+    }
+
     @Test("what this device says it plays goes out without its place while the server has not said who is signed in, and with it from the answer on", arguments: ["abspod:show:one", "li_book"])
     func aClaimWaitsForItsPerson(title: String) async throws {
         let search = ABSSignInSwitchTests.Stand()
