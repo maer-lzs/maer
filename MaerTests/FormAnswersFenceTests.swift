@@ -69,14 +69,16 @@ struct FormAnswersFenceTests {
     }
 
     @Test("pulling to refresh renews the covers of every shelf, Recently Played too")
-    func refreshRenewsRecentCovers() {
+    func refreshRenewsRecentCovers() async {
         func title(_ id: String) -> LibraryItem { LibraryItem(id: id, media: nil, addedAt: nil) }
-        let model = MusicViewModel()
-        model.albums = [title("sub:album:a")]
-        model.newest = [title("sub:album:n")]
-        model.frequent = [title("sub:album:f")]
-        model.recent = [title("sub:album:r")]
-        #expect(Set(model.coversToRenew().map(\.id)) == ["sub:album:a", "sub:album:n", "sub:album:f", "sub:album:r"])
+        let album = title("sub:album:a"), newest = title("sub:album:n"), recent = title("sub:album:r")
+        let model = MusicViewModel(source: MusicSource(
+            albumsPage: { _, _, _ in [album] },
+            shelf: { shelf, _ in [shelf == .newest ? newest : recent] },
+            artists: { [] }, playlists: { [] }))
+        await model.reload()
+        await eventually("the shelves stand") { model.coversToRenew().count == 3 }
+        #expect(Set(model.coversToRenew().map(\.id)) == ["sub:album:a", "sub:album:n", "sub:album:r"])
     }
 
     @Test("the playlists of the music place are the server's and Mär's in one list, newest change first, a Mär list with its capsule")

@@ -31,6 +31,11 @@ struct MusicSource {
     /// travels between devices, the access does not), and then every list
     /// is empty without a server having said so.
     var reachable: @MainActor @Sendable () -> Bool = { true }
+    /// Which music account answers now, as a count of its switches.
+    var account: @MainActor @Sendable () -> Int = { MusicAccountSwitch.generation }
+    /// Fires when the server's lists changed (a sync, a playlist renamed,
+    /// deleted or filled here).
+    var changed: @MainActor @Sendable () -> PassthroughSubject<Void, Never> = { MusicSource.music.librarySynced }
 
     /// The library's lists ask the device's music provider: none of them
     /// names a title, so there is no id that could answer instead.
@@ -115,10 +120,11 @@ final class MusicViewModel: ObservableObject {
     var firstPageDeadline: Duration = .seconds(15)
 
     /// The switch of the music account the page loaded under.
-    private var loadedUnder = MusicAccountSwitch.generation
+    private var loadedUnder: Int
 
     init(source: MusicSource = .live) {
         self.source = source
+        loadedUnder = source.account()
     }
 
     /// The titles whose covers a pull to refresh fetches anew: every shelf
@@ -174,7 +180,7 @@ final class MusicViewModel: ObservableObject {
     func sourcesChanged() async {
         switch MusicPageState.onSourcesChange(reachableNow: source.reachable(), wasMissing: serverMissingHere,
                                               asked: hasAsked,
-                                              accountChanged: loadedUnder != MusicAccountSwitch.generation) {
+                                              accountChanged: loadedUnder != source.account()) {
         case .showMissing:
             serverMissingHere = true
             // As in `loadIfNeeded`: a page without its server decided
@@ -187,7 +193,7 @@ final class MusicViewModel: ObservableObject {
         case .startOver:
             // The lists are the former account's: none of them stays, also
             // when the new account's load fails.
-            loadedUnder = MusicAccountSwitch.generation
+            loadedUnder = source.account()
             newest = []; frequent = []; recent = []; albums = []; artists = []; playlists = []
             Logger.music.notice("music account switched: the page drops its lists and loads anew")
             gate.reopen()
@@ -323,5 +329,14 @@ final class MusicViewModel: ObservableObject {
             errorText = sentence
             Logger.music.notice("music source down, half shown")
         }
+    }
+}
+
+extension MusicViewModel {
+    var albumTotal: Int? { albums.count }
+
+    func refresh(renewing renew: (LibraryItem) -> Void) async {
+        coversToRenew().forEach(renew)
+        await reload()
     }
 }

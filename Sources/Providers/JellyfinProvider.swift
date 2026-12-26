@@ -1189,7 +1189,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
 
     // MARK: - Favorites
 
-    func isStarred(itemId: String) async -> Bool { await albumIsFavourite(itemId: itemId) }
+    func isStarred(itemId: String) async -> Bool? { await albumIsFavourite(itemId: itemId) }
 
     /// Sets the album's favorite state on the server; the cached set follows
     /// only what the server took (`AlbumFavourites`).

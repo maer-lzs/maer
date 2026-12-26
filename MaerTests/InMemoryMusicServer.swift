@@ -34,6 +34,10 @@ final class InMemoryMusicServer: MusicProvider {
     var refuses: Set<Call> = []
     /// The answer of a refused call.
     var refusal: any Error = SubsonicClient.SubsonicError.http(503)
+    /// Whether a create answers the new list; older servers only say it worked.
+    var namesNewLists = true
+    /// Runs inside a create, before its answer.
+    var whileCreating: (() -> Void)?
     private(set) var calls: [Call] = []
     let librarySynced = PassthroughSubject<Void, Never>()
 
@@ -56,10 +60,11 @@ final class InMemoryMusicServer: MusicProvider {
                                          songCount: $0.value.songs.count, duration: nil, changedAt: nil) }
     }
     func createPlaylist(name: String) async throws -> String? {
+        whileCreating?()
         try take(.create)
         let id = "list-\(lists.count + 1)"
         lists[id] = List(name: name, songs: [])
-        return itemId(playlistId: id)
+        return namesNewLists ? itemId(playlistId: id) : nil
     }
     private func rawId(_ itemId: String) -> String { String(itemId.dropFirst("\(prefix):playlist:".count)) }
     func addSongs(_ songIds: [String], toPlaylistItemId playlistItemId: String) async throws {
@@ -110,7 +115,7 @@ final class InMemoryMusicServer: MusicProvider {
     func trackPlayCounts(forItemId itemId: String) -> [Int?] { [] }
     func coverURL(coverArtId: String, size: Int) -> URL? { nil }
     func lyrics(songId: String) async -> SongLyrics? { nil }
-    func isStarred(itemId: String) async -> Bool { starred.contains(itemId) }
+    func isStarred(itemId: String) async -> Bool? { starred.contains(itemId) }
     func setStar(itemId: String, starred isOn: Bool) async throws {
         try take(.star)
         if isOn { starred.insert(itemId) } else { starred.remove(itemId) }

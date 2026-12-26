@@ -14,7 +14,7 @@ nonisolated enum PlaylistPresentation {
     /// a tap with nothing is worse than a missing one: there is no way to
     /// tell "did not work" from "did nothing". The way INTO an empty list
     /// stays (its detail pill), so it is never a dead end either.
-    static func offersShuffle(trackCount: Int) -> Bool { trackCount > 0 }
+    static func offersShuffle(trackCount: Int?) -> Bool { (trackCount ?? 0) > 0 }
 
     /// What of a playlist is on the device: a server list is ONE download
     /// (its own id), a Mär list is its entries. `anyHere` feeds the

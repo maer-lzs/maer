@@ -102,7 +102,7 @@ struct MusicUnionTests {
         func songItems(forItemId itemId: String) async -> [LibraryItem] { [] }
         func shuffleLibrarySongItems(limit: Int) async -> [LibraryItem] { Array(albums.prefix(limit)) }
         func lyrics(songId: String) async -> SongLyrics? { nil }
-        func isStarred(itemId: String) async -> Bool { false }
+        func isStarred(itemId: String) async -> Bool? { false }
         /// A server that does not take the favorite throws this.
         var starError: Error?
         func setStar(itemId: String, starred: Bool) async throws {

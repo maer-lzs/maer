@@ -114,10 +114,10 @@ final class PlaylistPresenter: ObservableObject {
 
     // MARK: - Doing it
 
-    func addToDevice(_ ids: [String], titles: [String: String],
-                     listId: String, listName: String) async {
-        let expanded = await Self.expandedForDevice(ids, titles: titles)
-        let outcome = lists.add(itemIds: expanded.ids, to: listId, knownTitles: expanded.titles)
+    func addToDevice(_ ids: [String], titles: [String: String], listId: String, listName: String,
+                     server: ((String) -> any MusicProvider)? = nil, store: MaerPlaylists? = nil) async {
+        let expanded = await Self.expandedForDevice(ids, titles: titles, server: server)
+        let outcome = (store ?? lists).add(itemIds: expanded.ids, to: listId, knownTitles: expanded.titles)
         // Every outcome is said as it is: a bulk that added nothing says
         // why, as one title does.
         message = Self.text(for: outcome, listName: listName)
@@ -261,12 +261,14 @@ final class PlaylistPresenter: ObservableObject {
     /// the whole work. The playlist add inherited that assumption and asked
     /// the form switch only for catalogue ids, never for a server album.
     static func expandedForDevice(_ ids: [String],
-                                  titles carried: [String: String] = [:]) async -> (ids: [String], titles: [String: String]) {
+                                  titles carried: [String: String] = [:],
+                                  server: ((String) -> any MusicProvider)? = nil, router: ItemRouter = .live)
+        async -> (ids: [String], titles: [String: String], unloaded: Int) {
         var out: [String] = []
         var titles = carried
         for id in ids {
             // The id carries its source; the device's choice does not.
-            let music = AppSession.shared.musicProvider(for: id)
+            let music = server?(id) ?? AppSession.shared.musicProvider(for: id)
             let kind = music.owns(itemId: id) ? music.kind(of: id) : nil
             switch PlaylistDestination.expansion(for: id, serverKind: kind) {
             case .asIs:
@@ -281,12 +283,12 @@ final class PlaylistPresenter: ObservableObject {
                     }
                 }
             case .catalogRelease:
-                let expanded = await expandedCatalogRelease(id)
+                let expanded = await expandedCatalogRelease(id, router: router)
                 out.append(contentsOf: expanded.ids)
                 titles.merge(expanded.titles) { old, _ in old }
             }
         }
-        return (out, titles)
+        return (out, titles, 0)
     }
 
     /// The catalogue's album/work switch. A release only expands when the
@@ -297,7 +299,9 @@ final class PlaylistPresenter: ObservableObject {
     static func expandedCatalogRelease(_ id: String, router: ItemRouter = .live,
                                        archiveForm: (String) -> ArchiveItemForm? = {
                                            FreeCatalogProvider.shared.archiveForm(itemId: $0)
-                                       }) async -> (ids: [String], titles: [String: String]) {
+                                       },
+                                       stored: (String) -> LibraryItemDetail? = { _ in nil })
+        async -> (ids: [String], titles: [String: String], loaded: Bool) {
         let source = router.provider(id)
         var form = archiveForm(id)
         if form == nil {
@@ -309,7 +313,7 @@ final class PlaylistPresenter: ObservableObject {
         guard form == .album,
               let detail = try? await source.fetchItemDetail(itemId: id),
               let tracks = detail.media.tracks, tracks.count > 1 else {
-            return ([id], [:])
+            return ([id], [:], true)
         }
         var ids: [String] = []
         var titles: [String: String] = [:]
@@ -320,7 +324,7 @@ final class PlaylistPresenter: ObservableObject {
                 titles[songId] = stated
             }
         }
-        return (ids, titles)
+        return (ids, titles, true)
     }
 
     /// Every outcome gets a sentence. Including "was already in

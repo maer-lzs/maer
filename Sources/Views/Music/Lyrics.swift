@@ -101,6 +101,7 @@ final class LyricsService: ObservableObject {
              try await AppSession.shared.musicProvider(for: itemId).lyrics(songId: songId)
          },
          isConnected: @escaping @MainActor () -> Bool = { NetworkMonitor.shared.isConnected },
+         serverOf: @escaping @MainActor (_ itemId: String) -> String? = { _ in nil },
          folder: URL? = nil) {
         self.askServer = askServer
         self.isConnected = isConnected
@@ -234,6 +235,8 @@ final class LyricsService: ObservableObject {
         return URLQueryItem(name: "duration", value: String(seconds))
     }
 
+    nonisolated static func outcome(status: Int?) -> LyricsCaching.Outcome { .failed }
+
     private nonisolated static func fetchLRCLIB(artist: String, title: String, duration: Double) async -> FallbackAnswer {
         var comps = URLComponents(string: "https://lrclib.net/api/get")
         var items = [
@@ -253,7 +256,10 @@ final class LyricsService: ObservableObject {
             Logger.music.notice("LYRICS lrclib refused status=\(http?.statusCode ?? -1)")
             return .init(lyrics: nil, outcome: .failed)
         }
+        return answer(of: data, duration: duration)
+    }
 
+    nonisolated static func answer(of data: Data, duration: Double) -> FallbackAnswer {
         struct LRCLIBResponse: Decodable {
             let syncedLyrics: String?
             let plainLyrics: String?

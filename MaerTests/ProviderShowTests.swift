@@ -21,7 +21,7 @@ struct ProviderShowTests {
         defer { sub.stop() }
         let list = "sub:playlist:p"
         _ = try await sub.provider.fetchItemDetail(itemId: list)
-        #expect(await sub.provider.albumIsFavourite(itemId: "sub:album:a1"))
+        #expect(await sub.provider.albumIsFavourite(itemId: "sub:album:a1") == true)
         #expect(sub.provider.trackPlayCounts(forItemId: list) == [4])
         #expect(await sub.provider.songIds(forItemId: list) == ["s1"])
         #expect(await sub.provider.playlistMosaicCoverIDs(forItemId: list) == ["c1"])
@@ -41,7 +41,7 @@ struct ProviderShowTests {
         defer { jf.stop() }
         let other = "jf:playlist:p"
         _ = try await jf.provider.fetchItemDetail(itemId: other)
-        #expect(await jf.provider.albumIsFavourite(itemId: "jf:album:a1"))
+        #expect(await jf.provider.albumIsFavourite(itemId: "jf:album:a1") == true)
         #expect(jf.provider.trackPlayCounts(forItemId: other) == [4])
         #expect(await jf.provider.songIds(forItemId: other) == ["s1"])
         jf.provider.reloadConfig()
@@ -81,18 +81,18 @@ struct ProviderShowTests {
         let sub = try await SubsonicStand.start(["getStarred2": #""starred2": {"album": [{"id": "a1", "name": "A"}]}"#])
         defer { sub.stop() }
         sub.block("getStarred2")
-        #expect(await !sub.provider.albumIsFavourite(itemId: "sub:album:a1"))
+        #expect(await sub.provider.albumIsFavourite(itemId: "sub:album:a1") == nil, "a failed fetch says the album is not starred")
         #expect(sub.provider.albumFavouriteSet == nil, "a failed fetch of the starred albums counts as none starred")
         sub.block("getStarred2", false)
-        #expect(await sub.provider.albumIsFavourite(itemId: "sub:album:a1"))
+        #expect(await sub.provider.albumIsFavourite(itemId: "sub:album:a1") == true)
 
         let jf = try await JellyfinStand.start(["/Users/u/Items": #"{"Items": [{"Id": "a1", "Name": "A"}]}"#])
         defer { jf.stop() }
         jf.block("/Users/u/Items")
-        #expect(await !jf.provider.albumIsFavourite(itemId: "jf:album:a1"))
+        #expect(await jf.provider.albumIsFavourite(itemId: "jf:album:a1") == nil, "a failed fetch says the album is no favorite")
         #expect(jf.provider.albumFavouriteSet == nil, "a failed fetch of the favorite albums counts as none")
         jf.block("/Users/u/Items", false)
-        #expect(await jf.provider.albumIsFavourite(itemId: "jf:album:a1"))
+        #expect(await jf.provider.albumIsFavourite(itemId: "jf:album:a1") == true)
     }
 
     @Test("a source that failed keeps its last stands in the union's progress")

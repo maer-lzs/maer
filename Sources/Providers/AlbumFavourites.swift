@@ -27,7 +27,7 @@ protocol AlbumFavourites: AnyObject {
 }
 
 extension AlbumFavourites {
-    func albumIsFavourite(itemId: String) async -> Bool {
+    func albumIsFavourite(itemId: String) async -> Bool? {
         guard let albumId = albumFavouriteId(of: itemId) else { return false }
         if albumFavouriteSet == nil {
             let account = MusicAccountSwitch.stored(for: itemId)

@@ -36,8 +36,11 @@ nonisolated enum DetailLoadPlan: Equatable {
     /// answers empty for a moment took the downloaded playlist's page to
     /// "no tracks" online while it showed them offline. Without a stored
     /// detail the empty answer is the page's truth and says so.
-    static func adopts(fetchedTrackCount: Int, storedTrackCount: Int?) -> Bool {
+    static func adopts(fetchedTrackCount: Int, storedTrackCount: Int?, emptiedHere: Bool = false) -> Bool {
         guard fetchedTrackCount == 0, let storedTrackCount else { return true }
         return storedTrackCount == 0
     }
+
+    /// Whether a server named a playlist as empty.
+    static func namesNoTitles(count: Int?, listed: Int, dropped: Int) -> Bool { false }
 }

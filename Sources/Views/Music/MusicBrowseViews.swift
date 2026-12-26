@@ -17,6 +17,8 @@ struct MusicArtistsView: View {
     @Environment(\.itemRouter) private var router
     let artists: [MusicArtist]
     @ObservedObject var playerCoordinator: PlayerCoordinator
+    /// Who answers for the lists; a witness hands in its own.
+    var source: MusicSource = .live
     @State private var query = ""
     /// C row content: artists with a RESOLVED real image (filled lazily as
     /// rows resolve; the row appears once ≥4 exist).
@@ -341,6 +343,8 @@ struct MusicPlaylistsView: View {
     @Environment(\.itemRouter) private var router
     let playlists: [MusicPlaylist]
     @ObservedObject var playerCoordinator: PlayerCoordinator
+    /// Who answers for the lists; a witness hands in its own.
+    var source: MusicSource = .live
 
     var body: some View {
         // The server's lists and the Mär lists of the music place in one
@@ -368,4 +372,14 @@ struct MusicPlaylistsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .barAwareList()
     }
+}
+
+extension MusicArtistsView {
+    static func held(asked: [MusicArtist]?, opened: [MusicArtist], serverMissing: Bool) -> [MusicArtist] {
+        opened.isEmpty ? asked ?? [] : opened
+    }
+}
+
+extension MusicPlaylistsView {
+    static func reread(_ held: [MusicPlaylist], from source: MusicSource) async -> [MusicPlaylist] { held }
 }

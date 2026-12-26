@@ -390,7 +390,7 @@ final class MusicUnion: MusicProvider {
         await source(for: itemId).playlistArtistNames(forItemId: itemId)
     }
     func songItems(forItemId itemId: String) async -> [LibraryItem] { await source(for: itemId).songItems(forItemId: itemId) }
-    func isStarred(itemId: String) async -> Bool { await source(for: itemId).isStarred(itemId: itemId) }
+    func isStarred(itemId: String) async -> Bool? { await source(for: itemId).isStarred(itemId: itemId) }
     func setStar(itemId: String, starred: Bool) async throws {
         try await source(for: itemId).setStar(itemId: itemId, starred: starred)
     }

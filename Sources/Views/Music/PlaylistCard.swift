@@ -438,3 +438,9 @@ extension PlaylistCardSource {
         RoutinePlayback.held(list, in: store).start.items
     }
 }
+
+extension PlaylistCardSource {
+    var countText: String { String(localized: "\(songCount) tracks") }
+
+    var metaLine: String { "\(songCount) \(String(localized: "tracks"))" }
+}

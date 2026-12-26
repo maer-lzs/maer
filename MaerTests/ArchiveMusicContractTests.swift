@@ -85,7 +85,17 @@ struct ArchiveMusicContractTests {
             return [doc]
         }
         #expect(asked == [ArchiveMusicCatalog.shellacAll])
-        #expect(titles?.map(\.id) == [FreeCatalog.archivePrefix + (doc.identifier ?? "")])
+        #expect(titles.value?.map(\.id) == [FreeCatalog.archivePrefix + (doc.identifier ?? "")])
+    }
+
+    @Test("the 78s row tells an answer without a title from a source that did not answer", .ownStores, .ownCatalog)
+    @MainActor func anEmptyOldRecordsRowIsNoFailure() async {
+        let empty = await ShellacSection.rowTitles { _, _ in [] }
+        #expect(!empty.failed && empty.value == [], "an answer without a title counts as a failure")
+        let refused = await ShellacSection.rowTitles { _, _ in throw URLError(.timedOut) }
+        #expect(refused.failed && refused.value == nil, "a source that did not answer reads as an empty shelf")
+        let cancelled = await ShellacSection.rowTitles { _, _ in throw CancellationError() }
+        #expect(!cancelled.failed && cancelled.value == nil)
     }
 
     /// The row in the tab and the Popular row on the surface behind it

@@ -568,3 +568,13 @@ nonisolated extension SourcePageWrite {
         answer.isError && dropped ? "\(ErrorSentence.encryptionDropped) \(answer.message)" : answer.message
     }
 }
+
+extension SubsonicSourceView {
+    nonisolated static func storesBeforeAsking(hasDraft: Bool, apiKey: String, apiKeyAtOpen: String) -> Bool { hasDraft }
+    static func whyNotAsked(reachable: Bool, hasDraft: Bool) -> String? { nil }
+
+    static func sentence<Value: Sendable>(ofLibraries answer: FetchAnswer<Value>) -> String? {
+        guard case .failed = answer else { return nil }
+        return String(localized: "The library could not be reached. Check the server and try again.")
+    }
+}

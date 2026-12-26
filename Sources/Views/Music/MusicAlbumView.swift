@@ -352,7 +352,7 @@ struct MusicAlbumView: View {
             if isAlbum {
                 let isStarred = await music.isStarred(itemId: item.id)
                 guard !Task.isCancelled else { return }
-                starred = isStarred
+                starred = isStarred ?? false
                 // Notes + (via release MBID) a high-res cover. Both
                 // best-effort, on demand only.
                 let info = await music.albumInfo(itemId: item.id)
@@ -611,4 +611,16 @@ struct ActiveAlbumPlayButton: View {
             viewModel.togglePlayPause()
         }
     }
+}
+
+extension MusicAlbumView {
+    private(set) static var removedHere: [String: UUID] = [:]
+
+    static func remove(trackAt index: Int, from itemId: String, on music: any MusicProvider) async -> ActionRefusal? {
+        await ActionRefusal.of("playlist remove song", logger: .music) {
+            try await music.removeSongs(at: [index], fromPlaylistItemId: itemId)
+        }
+    }
+
+    static func answered(_ itemId: String, trackCount: Int, since removal: UUID?) {}
 }

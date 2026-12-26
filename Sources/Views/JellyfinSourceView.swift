@@ -364,3 +364,7 @@ struct JellyfinSourceView: View {
         return true
     }
 }
+
+extension JellyfinSourceView {
+    nonisolated static func startsQuickConnect(running: Bool, isTesting: Bool) -> Bool { !isTesting }
+}

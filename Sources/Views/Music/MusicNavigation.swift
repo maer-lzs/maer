@@ -166,7 +166,7 @@ struct MusicLibraryEntry {
     /// none for the artists and the albums until they are loaded, none for
     /// songs and genres. `playlistCount` is handed in apart from the list:
     /// it counts the lists on the devices too.
-    static func all(artists: [MusicArtist], albumCount: Int, playlists: [MusicPlaylist], playlistCount: Int,
+    static func all(artists: [MusicArtist], albumCount: Int?, playlists: [MusicPlaylist], playlistCount: Int,
                     downloaded: Int) -> [MusicLibraryEntry] {
         // No free shelf here: the deck is
         // the way into the OWN library, and one of ten Archive shelves sat

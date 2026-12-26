@@ -1723,6 +1723,9 @@ final class DownloadManager {
         deleteDownloads([itemId])
     }
 
+    /// Whether the download of a playlist its server named as empty went.
+    func deleteEmptied(_ answer: LibraryItemDetail, askedAs accounts: Accounts) -> Bool { false }
+
     /// The mark of a finished download whose files gave way to the title of
     /// the server signed in now, and the covers kept for it. Its kind stays:
     /// the new download has set its own.

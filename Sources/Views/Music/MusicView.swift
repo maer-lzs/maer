@@ -216,7 +216,7 @@ struct MusicView: View {
             }
         }
         .task {
-            guard shellacArea, shellacTitles.isEmpty, let titles = await ShellacSection.rowTitles() else { return }
+            guard shellacArea, shellacTitles.isEmpty, let titles = await ShellacSection.rowTitles().value else { return }
             shellacTitles = titles
         }
     }

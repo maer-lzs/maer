@@ -92,7 +92,7 @@ struct ShellacSection: View {
         isLoading = true
         failed = false
         defer { isLoading = false }
-        guard let loaded = await Self.rowTitles() else { return }
+        guard let loaded = await Self.rowTitles().value else { return }
         titles = loaded
         failed = titles.isEmpty
     }
@@ -104,7 +104,12 @@ struct ShellacSection: View {
         try await CatalogShelfSource.areaPopular(
             area: area, rows: 12, page: page, slot: ShellacSection.rowSlot,
             storedDay: CatalogShelfSource.storedDay(surface: area.key))
-    }) async -> [LibraryItem]? {
+    }) async -> FetchAnswer<[LibraryItem]> {
+        guard let titles = await shownTitles(popular: popular) else { return .cancelled }
+        return .value(titles)
+    }
+
+    private static func shownTitles(popular: (ArchiveMusicArea, CatalogPage) async throws -> [ArchivePopularDoc]) async -> [LibraryItem]? {
         let area = ArchiveMusicCatalog.shellacAll
         // Same daily rotation as the other popularity rows: the all-time
         // ranking would otherwise never change.

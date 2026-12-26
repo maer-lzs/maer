@@ -41,7 +41,7 @@ extension SourceFences {
         static let libraryEntries = OneDecision(
             "MusicLibraryEntry.all(",
             in: "Sources/Views/Music/MusicNavigation.swift",
-            askedIn: ["Sources/Views/Music/MusicView.swift": ["MusicLibraryEntry.all(artists: vm.artists, albumCount: vm.albums.count, playlists: sortedPlaylists, playlistCount: vm.playlists.count + musicLists.count, downloaded: downloaded)"]])
+            askedIn: ["Sources/Views/Music/MusicView.swift": ["MusicLibraryEntry.all(artists: vm.artists, albumCount: vm.albumTotal, playlists: sortedPlaylists, playlistCount: vm.playlists.count + musicLists.count, downloaded: downloaded)"]])
 
         @Test("the music tab takes the entries of its library from the one rule, with what it has loaded")
         func theTabTakesTheOneRule() throws {

@@ -110,10 +110,13 @@ struct SubsonicKeyChoiceTests {
         #expect(sentence != SubsonicClient.SubsonicError.keySignInNeedsEncryption.errorDescription)
         let host = Self.fresh()
         defer { Self.forget("\(host)/sub") }
-        #expect(!SubsonicSourceView.keyOfferShown(address: "https://\(host)/sub", keyFilled: false), "ohne Angebot kein Satz")
+        func note(keyFilled: Bool) -> SubsonicKeyNote? {
+            SubsonicSourceView.keyNote(address: "https://\(host)/sub", keyFilled: keyFilled)
+        }
+        #expect(note(keyFilled: false) != .offered, "a sentence without an offer")
         AppStorageKeys.set("1", for: "subsonicKeyOffered.\(host)/sub")
-        #expect(SubsonicSourceView.keyOfferShown(address: "https://\(host)/sub", keyFilled: false), "nach dem Angebot der Satz")
-        #expect(!SubsonicSourceView.keyOfferShown(address: "https://\(host)/sub", keyFilled: true), "mit Feld kein Satz mehr")
+        #expect(note(keyFilled: false) == .offered, "no sentence after the offer")
+        #expect(note(keyFilled: true) != .offered, "the sentence stays with a filled field")
         // The line the form draws for each note.
         #expect(SubsonicSourceView.sentence(of: .offered) == sentence, "the offer does not say its sentence")
         #expect(SubsonicSourceView.sentence(of: .needsEncryption) == SubsonicClient.SubsonicError.keySignInNeedsEncryption.errorDescription)

@@ -1319,7 +1319,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     // MARK: - Favorites (star)
 
     /// Whether an album item is starred; loads the starred set once and caches it.
-    func isStarred(itemId: String) async -> Bool { await albumIsFavourite(itemId: itemId) }
+    func isStarred(itemId: String) async -> Bool? { await albumIsFavourite(itemId: itemId) }
 
     /// Sets the album's starred state on the server; the cached set follows
     /// only what the server took (`AlbumFavourites`).

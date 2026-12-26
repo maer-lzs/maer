@@ -38,10 +38,10 @@ struct SubsonicKeyDropTests {
         let host = Self.fresh()
         defer { Self.forget(host) }
         Self.storeChoice(host)
-        #expect(!SubsonicSourceView.keyOfferShown(address: "http://\(host)/sub", keyFilled: false), "kein Angebot ueber http")
-        #expect(SubsonicSourceView.keyNeedsEncryptionShown(address: "http://\(host)/sub"), "der https-Satz steht")
-        #expect(SubsonicSourceView.keyNeedsEncryptionShown(address: "http://\(Self.fresh())/sub", keyFilled: true),
-                "ein gefuelltes Feld ueber http sagt den https-Satz")
+        #expect(SubsonicSourceView.keyNote(address: "http://\(host)/sub", keyFilled: false) == .needsEncryption,
+                "over http the form offers the key or says nothing about https")
+        #expect(SubsonicSourceView.keyNote(address: "http://\(Self.fresh())/sub", keyFilled: true) == .needsEncryption,
+                "a filled field over http does not say the sentence about https")
     }
 
     @Test("over https an old choice stands and signs in with the key, without the https sentence")
@@ -49,11 +49,11 @@ struct SubsonicKeyDropTests {
         let host = Self.fresh()
         defer { Self.forget(host) }
         Self.storeChoice(host)
-        #expect(SubsonicSourceView.keySignInChosen(address: "https://\(host)/sub"))
+        #expect(SubsonicClient.negotiatedSignIn(server: "\(host)/sub") == .apiKey)
         #expect(Self.firstName("https://\(host)/sub") == "apiKey")
-        #expect(!SubsonicSourceView.keyNeedsEncryptionShown(address: "https://\(host)/sub"))
-        #expect(!SubsonicSourceView.keyNeedsEncryptionShown(address: "http://\(Self.fresh())/sub"),
-                "ohne Angebot, Wahl und Feld kein Satz")
+        #expect(SubsonicSourceView.keyNote(address: "https://\(host)/sub", keyFilled: false) == .offered)
+        #expect(SubsonicSourceView.keyNote(address: "http://\(Self.fresh())/sub", keyFilled: false) == nil,
+                "a sentence without an offer, a choice or a filled field")
     }
 
     @Test("the same server saved over http forgets the key chosen and offered; the way up keeps them")
@@ -84,7 +84,7 @@ struct SubsonicKeyDropTests {
         defer { Self.forget(host) }
         Self.storeChoice(host)
         for address in ["https://\(host)/sub", "http://\(host)/sub"] {
-            let needsHttps = SubsonicSourceView.keyNeedsEncryptionShown(address: address)
+            let needsHttps = SubsonicSourceView.keyNote(address: address, keyFilled: false) == .needsEncryption
             #expect(needsHttps == (Self.firstName(address) != "apiKey"), "\(address): https-Satz \(needsHttps)")
         }
     }

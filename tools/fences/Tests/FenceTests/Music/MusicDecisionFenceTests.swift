@@ -34,7 +34,9 @@ extension SourceFences {
         private static let mixed = "Sources/Views/MixedMediaPage.swift"
         private static let car = "Sources/CarPlay/CarPlaySceneDelegate.swift"
         private static let library = "Sources/Views/LibraryView.swift"
+        private static let gpodderPage = "Sources/Views/GPodderSettingsView.swift"
         private static let jellyfinPage = "Sources/Views/JellyfinSourceView.swift"
+        private static let subsonicPage = "Sources/Views/SubsonicSourceView.swift"
         private static let address = "Sources/Views/CredentialFields.swift"
         private static let show = "Sources/Views/Podcasts/PodcastShowSettingsSheet.swift"
         private static let scope = "Sources/Views/MediaAvailabilityScope.swift"
@@ -67,7 +69,7 @@ extension SourceFences {
                 album: ["DetailLoadPlan.decide(hasStored: stored != nil, isConnected: isOnline)"],
             ]),
             OneDecision("DetailLoadPlan.adopts(", in: detailPlan, askedIn: [
-                album: ["DetailLoadPlan.adopts(fetchedTrackCount: list.chapters.count, storedTrackCount: stored.map { Self.trackList(of: $0).chapters.count })"],
+                album: ["DetailLoadPlan.adopts(fetchedTrackCount: list.chapters.count, storedTrackCount: stored.map { Self.trackList(of: $0).chapters.count }, emptiedHere: emptied || Self.removedHere[item.id] != nil)"],
             ]),
             OneDecision("MusicPopularity.bars(", in: "Sources/Models/MusicModels.swift", askedIn: [
                 album: ["MusicPopularity.bars(playCounts: music.trackPlayCounts(forItemId: item.id))"],
@@ -259,7 +261,33 @@ extension SourceFences {
             // The player keeps it for an open that may fail.
             Passage("heardLast: AppStorageKeys.heardLastItemIdValue", [library: 1, "Sources/ViewModels/PlayerCoordinator.swift": 1]),
             Passage(".quickConnectOffered()", [jellyfinPage: 1]),
-            Passage("if quickConnectOffered {", [jellyfinPage: 1]),
+            Passage("if quickConnectOffered || quickConnectTask != nil {", [jellyfinPage: 1]),
+            // The pages of the two servers: a draft says so, a lost encryption
+            // is said first, and nothing is asked that cannot be answered.
+            Passage("if hasDraft { Text(\"Not saved yet.\")", [gpodderPage: 1, jellyfinPage: 1, subsonicPage: 1]),
+            Passage("SourcePageWrite.afterSignIn(answer, dropped: dropped)", [gpodderPage: 1, jellyfinPage: 1, subsonicPage: 1]),
+            Passage("if Self.storesBeforeAsking(hasDraft: hasDraft, apiKey: apiKey.text, apiKeyAtOpen: apiKeyAtOpen) {", [subsonicPage: 1]),
+            Passage("Self.whyNotAsked(reachable: provider.isAvailable, hasDraft: hasDraft)", [subsonicPage: 1]),
+            Passage("if let sentence = Self.sentence(ofLibraries: answer) { setStatus(sentence, isError: true) }", [subsonicPage: 1]),
+            Passage("guard Self.startsQuickConnect(running: quickConnectTask != nil, isTesting: isTesting) else { return }", [jellyfinPage: 1]),
+            Passage(".disabled(!Self.startsQuickConnect(running: quickConnectTask != nil, isTesting: isTesting))", [jellyfinPage: 1]),
+            // What a page asks again, and whose answer it takes.
+            Passage("else if Self.lacksShelves(rows: shelfRows, failures: shelfFailures) { await loadShelves() }", [pages: 1]),
+            Passage("await loadDetail() await loadMosaic()", [album: 1]),
+            Passage("Self.answered(item.id, trackCount: list.chapters.count, since: removal)", [album: 1]),
+            Passage("if !starredRead, await music.isStarred(itemId: item.id) == target { starredRead = true return }", [album: 1]),
+            Passage("if let isStarred { starred = isStarred starredRead = true }", [album: 1]),
+            Passage("guard !starring else { return } let target = !starred starred = target starring = true Task { defer { starring = false }", [album: 1]),
+            Passage("} else { starredRead = true }", [album: 1]),
+            Passage("Self.held(asked: asked, opened: artists, serverMissing: serverMissing)", [browse: 1]),
+            Passage("if let loadedUnder, loadedUnder != account { asked = [] portraitRow = [] }", [browse: 1]),
+            Passage("if loadedUnder != source.account() { loadedUnder = source.account() playlists = [] }", [browse: 1]),
+            Passage("if runs.isCurrent(run) { playlists = lists }", [browse: 1]),
+            Passage(".task { if playlists.isEmpty { readAgain() } }", [browse: 1]),
+            Passage(".onReceive(source.changed()) { _ in readAgain() } .onMusicSourcesChange { readAgain() }", [browse: 1]),
+            // What is chosen or can be tapped is said to VoiceOver too.
+            Passage(".accessibilityAddTraits(selected ? .isSelected : [])", [pages: 1]),
+            Passage(".accessibilityAddTraits(lyrics.synced && line.start != nil ? .isButton : [])", ["Sources/Views/Music/LyricsPanel.swift": 1]),
         ]
 
         @Test("every music surface does with the answer what it must, and no other file does it beside the table")

@@ -93,6 +93,18 @@ struct OfflineDetailTests {
         #expect(DetailLoadPlan.adopts(fetchedTrackCount: 11, storedTrackCount: 12), "a real change is taken")
         #expect(DetailLoadPlan.adopts(fetchedTrackCount: 0, storedTrackCount: nil), "nothing stored: empty is the truth")
         #expect(DetailLoadPlan.adopts(fetchedTrackCount: 0, storedTrackCount: 0))
+        #expect(DetailLoadPlan.adopts(fetchedTrackCount: 0, storedTrackCount: 1, emptiedHere: true),
+                "the last title removed here comes back from the download")
+        #expect(!DetailLoadPlan.adopts(fetchedTrackCount: 0, storedTrackCount: 12, emptiedHere: false))
+    }
+
+    @Test("a server names a playlist as empty only with a count of zero and nothing in the list")
+    func onlyACountOfZeroNamesAnEmptyList() {
+        #expect(DetailLoadPlan.namesNoTitles(count: 0, listed: 0, dropped: 0))
+        #expect(!DetailLoadPlan.namesNoTitles(count: nil, listed: 0, dropped: 0), "a list without a count says nothing")
+        #expect(!DetailLoadPlan.namesNoTitles(count: 12, listed: 0, dropped: 0), "a list that lost its titles counts as empty")
+        #expect(!DetailLoadPlan.namesNoTitles(count: 0, listed: 0, dropped: 1), "titles without an id count as none")
+        #expect(!DetailLoadPlan.namesNoTitles(count: 0, listed: 3, dropped: 0))
     }
 
     // MARK: - The log keeps its reason

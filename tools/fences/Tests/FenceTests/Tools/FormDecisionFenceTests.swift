@@ -18,8 +18,8 @@ extension SourceFences {
             OneDecision("SyncHistory.progressSourceName(", in: "Sources/Models/SyncHistory.swift", askedIn: [
                 "Sources/Networking/SyncQueue.swift": ["SyncHistory.progressSourceName(key: key, musicName: musicNames[key])"],
             ]),
-            OneDecision("vm.coversToRenew(", in: "Sources/Views/Music/MusicViewModel.swift", askedIn: [
-                "Sources/Views/Music/MusicView.swift": ["vm.coversToRenew()"],
+            OneDecision("vm.refresh(", in: "Sources/Views/Music/MusicViewModel.swift", askedIn: [
+                "Sources/Views/Music/MusicView.swift": ["vm.refresh(renewing: { item in if let url = router.coverURL(item.id) { Artwork.invalidate(url) } })"],
             ]),
             OneDecision("PodcastFeedAuth.refusal(", in: "Sources/Networking/PodcastFeedAuth.swift", askedIn: [
                 "Sources/Views/PodcastSourceView.swift": ["PodcastFeedAuth.refusal(storing: feedKey, user: SourcePageWrite.typed(user), password: password)"],

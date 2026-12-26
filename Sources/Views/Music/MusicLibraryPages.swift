@@ -939,7 +939,8 @@ struct MaerPlaylistPage: View {
     @Environment(\.itemRouter) private var router
     let playlistId: String
     @ObservedObject var playerCoordinator: PlayerCoordinator
-    @ObservedObject private var store = MaerPlaylists.shared
+    /// The device's lists; a witness hands in its own.
+    @ObservedObject var store = MaerPlaylists.shared
     // What a routine's rule picks moves with these besides the list, so the
     // page draws its lines again on each.
     @ObservedObject private var answerSources = RoutineAnswerSources.shared
@@ -1128,4 +1129,8 @@ struct MaerPlaylistPage: View {
         case .routineRule: return String(localized: "A routine rule this version cannot read: the routine starts without it")
         }
     }
+}
+
+extension FreeJamendoPage {
+    static func lacksShelves(rows: [String: [LibraryItem]], failures: [String: String]) -> Bool { false }
 }

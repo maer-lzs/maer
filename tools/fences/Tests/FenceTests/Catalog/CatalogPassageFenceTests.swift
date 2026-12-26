@@ -59,8 +59,8 @@ extension SourceFences {
                 CatalogPassage(Self.browse, "await BrowseLoad.together(wanted.map(step))"),
                 CatalogPassage(Self.browse, "case .sources: return { await freeCatalogStore.ensureSourcesLoaded() }"),
                 CatalogPassage(Self.browse, "case .recommendations: return { await recommendations.refreshIfNeeded() }"),
-                CatalogPassage(Self.browse, "case .oldRecords: return { guard let titles = await ShellacSection.rowTitles() else { return } "
-                    + "oldRecords = titles note(.oldRecords, failed: titles.isEmpty) }"),
+                CatalogPassage(Self.browse, "case .oldRecords: return { let answer = await ShellacSection.rowTitles() "
+                    + "if let titles = answer.value { oldRecords = titles } note(.oldRecords, failed: answer.failed) }"),
                 CatalogPassage(Self.browse, "case .charts: return { guard let chip = CatalogGenreAxis.hoerspielChips.first else { return } "
                     + "let answer = await CatalogGenreAxis.chartPool(for: chip) if let pool = answer.value { charts = pool } "
                     + "note(.charts, failed: answer.failed) }"),
