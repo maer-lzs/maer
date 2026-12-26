@@ -32,7 +32,9 @@ struct ForeignRedirectTests {
             }
         }
         var isMove: Bool { self == .moved || self == .movedUnderAFolder }
-        func finding(port: UInt16) -> ForeignRedirect { isMove ? .moved(to: "localhost:\(port)") : .signInAhead }
+        /// The address to enter at the other host.
+        func address(port: UInt16) -> String { "localhost:\(port)" + (self == .movedUnderAFolder ? "/media" : "") }
+        func finding(port: UInt16) -> ForeignRedirect { isMove ? .moved(to: address(port: port)) : .signInAhead }
     }
 
     nonisolated private static func atTheOther(_ request: LoopbackServer.Request) -> Bool {
@@ -52,8 +54,8 @@ struct ForeignRedirectTests {
         return server
     }
 
-    private static func movedSentence(_ port: UInt16) -> String {
-        String(localized: "Your server redirects to \("localhost:\(port)"). If that is your server, enter this address.")
+    private static func movedSentence(_ port: UInt16, _ way: Way = .moved) -> String {
+        String(localized: "Your server redirects to \(way.address(port: port)). If that is your server, enter this address.")
     }
     private static let guardSentence = String(localized: "A sign-in stands in front of the server (Cloudflare Access, for example). Enter what it asks for under Custom Headers.")
 
@@ -86,8 +88,11 @@ struct ForeignRedirectTests {
         let ping = "/rest/ping.view?u=anna&t=0a1b&s=salt"
         #expect(try found("https://example.org\(ping)", "https://www.example.org\(ping)") == .moved(to: "www.example.org"))
         #expect(try found("https://example.org\(ping)", "https://new.example:8443\(ping)") == .moved(to: "new.example:8443"), "an address to enter needs its port")
-        #expect(try found("https://example.org\(ping)", "https://new.example/music\(ping)") == .moved(to: "new.example"))
+        #expect(try found("https://example.org\(ping)", "https://new.example/music\(ping)") == .moved(to: "new.example/music"), "an address to enter needs its folder")
         #expect(try found("https://example.org/music\(ping)", "https://new.example\(ping)", server: "https://example.org/music/") == .moved(to: "new.example"))
+        #expect(try found("https://example.org/music\(ping)", "https://new.example/music\(ping)", server: "https://example.org/music") == .moved(to: "new.example/music"))
+        #expect(try found("https://example.org/a/music\(ping)", "https://new.example/music\(ping)", server: "https://example.org/a/music") == .moved(to: "new.example/music"))
+        #expect(try found("https://example.org\(ping)", "https://new.example/my%20music\(ping)") == .moved(to: "new.example/my%20music"))
         #expect(try found("https://example.org\(ping)", "https://[2001:db8::1]:4533\(ping)") == .moved(to: "[2001:db8::1]:4533"))
         for page in ["https://auth.example.org/?rd=https%3A%2F%2Fexample.org%2Frest%2Fping.view", "https://auth.example.org/", "https://auth.example.org",
                      "https://team.cloudflareaccess.com/cdn-cgi/access/login/example.org?kid=1&redirect_url=%2Frest%2Fping.view",
@@ -105,6 +110,20 @@ struct ForeignRedirectTests {
                 == String(localized: "Your server redirects to \("www.example.org"). If that is your server, enter this address."))
     }
 
+    @Test("the address named contains the folder, and entering it is no other server; without the folder it is none either",
+          arguments: ["https://old.example", "https://old.example/abs"])
+    func theFolderBelongsToTheAddress(old: String) throws {
+        let server = try #require(URL(string: old)), asked = server.appending(path: "api/libraries")
+        let target = try #require(URL(string: "https://new.example/media/api/libraries"))
+        // A server that hands on every path as asked keeps the old folder in it.
+        let reached = old.hasSuffix("/abs") ? try #require(URL(string: "https://new.example/media/abs/api/libraries")) : target
+        let folder = old.hasSuffix("/abs") ? "/media/abs" : "/media"
+        NamedAddress.note(ForeignRedirect.of(asked: asked, target: reached, server: server), server: server)
+        #expect(NamedAddress.isNamed("https://new.example\(folder)", for: old), "the address the app named is another server")
+        #expect(NamedAddress.isNamed("https://new.example", for: old))
+        #expect(!NamedAddress.isNamed("https://new.example/other", for: old))
+    }
+
     // MARK: - The clients
 
     @Test("a redirect to another host is said as what it is, not as a failed request, and the other host is never asked",
@@ -116,7 +135,7 @@ struct ForeignRedirectTests {
         let error = try #require(await Self.ask(service, at: address))
         let expected = way.finding(port: server.port)
         #expect((error as? any SaysForeignRedirect)?.foreignRedirect == expected, "\(ErrorSentence.of(error))")
-        #expect(ErrorSentence.of(error) == (way.isMove ? Self.movedSentence(server.port) : Self.guardSentence))
+        #expect(ErrorSentence.of(error) == (way.isMove ? Self.movedSentence(server.port, way) : Self.guardSentence))
         #expect(!server.requests.isEmpty && !server.requests.contains(where: Self.atTheOther), "another host was asked")
         #expect(RedirectFindings.shared.finding(at: address) == expected)
         // What waits for the server goes on waiting.
@@ -174,7 +193,7 @@ struct ForeignRedirectTests {
             await Self.ask(service, at: address).map(ErrorSentence.of)
         }
         #expect(answer.isError)
-        #expect(answer.message == (way.isMove ? Self.movedSentence(server.port) : Self.guardSentence))
+        #expect(answer.message == (way.isMove ? Self.movedSentence(server.port, way) : Self.guardSentence))
         #expect(KnownServers.all(defaults: own.defaults).isEmpty)
     }
 
@@ -190,7 +209,7 @@ struct ForeignRedirectTests {
         auth.password = "secret-7"
         auth.apiToken = "token-7"
         await auth.connect()
-        #expect(auth.errorMessage == (way.isMove ? Self.movedSentence(server.port) : Self.guardSentence))
+        #expect(auth.errorMessage == (way.isMove ? Self.movedSentence(server.port, way) : Self.guardSentence))
         #expect(!auth.isLoggedIn && !server.requests.contains(where: Self.atTheOther), "the password went to another host")
     }
 
