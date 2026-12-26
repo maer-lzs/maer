@@ -52,6 +52,7 @@ struct TabSettingsTests {
                 unset: MusicSortOption.nameAZ.rawValue, changed: MusicSortOption.neu.rawValue),
         bool("music", "jamendoRowIsVisible", "jamendoRowVisible", unset: true) { MusicTabSettings(defaults: $0).jamendoRowIsVisible },
         bool("radio", "catalogRowVisible", "rowRadioCatalogVisible", unset: true) { RadioTabSettings(defaults: $0).catalogRowVisible },
+        bool("radio", "sourceOn", "radioEnabled", unset: true) { RadioTabSettings(defaults: $0).sourceOn },
     ]
 
     @Test("a changed setting changes its tab's value, so the tab draws it; without an entry the old default holds",
@@ -73,13 +74,14 @@ struct TabSettingsTests {
                    AppStorageKeys.rowHomeRecentlyAddedVisible, AppStorageKeys.rowPodcastsRadioPlaysVisible,
                    AppStorageKeys.rowPodcastsRecommendedVisible, AppStorageKeys.podcastsPinchflatInSubscriptions,
                    AppStorageKeys.podcastsPremiumInSubscriptions, AppStorageKeys.podcastSortOption,
-                   AppStorageKeys.musicSortOption, AppStorageKeys.jamendoRowVisible, AppStorageKeys.rowRadioCatalogVisible]
+                   AppStorageKeys.musicSortOption, AppStorageKeys.jamendoRowVisible, AppStorageKeys.rowRadioCatalogVisible,
+                   AppStorageKeys.radioEnabled]
         #expect(Self.all.map(\.key) == app)
     }
 
     @Test("the list holds every setting the shells keep, each once")
     func theListIsComplete() {
-        #expect(Self.all.count == 14)
+        #expect(Self.all.count == 15)
         #expect(Set(Self.all.map(\.key)).count == Self.all.count)
     }
 

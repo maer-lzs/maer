@@ -183,6 +183,39 @@ nonisolated enum RadioGenreCuration {
     }
 }
 
+/// What a genre page shows.
+nonisolated struct RadioGenreRows {
+    enum Face: Equatable { case offline, loading, failed, empty, rows }
+
+    private(set) var stations: [RadioStation] = []
+    private var loading = false
+    private var loadedKey: String?
+    private var loadFailed = false
+
+    func face(online: Bool, key: String) -> Face {
+        guard online else { return .offline }
+        if loading && stations.isEmpty { return .loading }
+        if loadFailed { return .failed }
+        return stations.isEmpty ? .empty : .rows
+    }
+
+    func owes(_ key: String) -> Bool { loadedKey != key || stations.isEmpty }
+
+    mutating func begin() -> Int {
+        loading = true
+        return 0
+    }
+
+    mutating func land(_ found: [RadioStation], for key: String, partial: Bool, run asked: Int) {
+        (stations, loadedKey, loadFailed, loading) = (found, key, false, false)
+    }
+
+    mutating func fail(_ key: String, cancelled: Bool = false, run asked: Int) {
+        if !cancelled { loadFailed = true }
+        loading = false
+    }
+}
+
 /// The ONE observed source of the genre-country selection.
 ///
 /// The selection is app-wide (one UserDefaults key, all genre pages), but each

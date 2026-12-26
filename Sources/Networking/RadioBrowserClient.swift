@@ -238,6 +238,19 @@ nonisolated enum RadioBrowserClient {
     /// from "could not load".
     static func byTag(tag: String, countryCodes: [String],
                       limit: Int = catalogLimit) async throws -> [RadioStation] {
+        try await union(countryCodes: countryCodes, limit: limit) {
+            try await byTag(tag: tag, countryCode: $0, limit: $1)
+        }.stations
+    }
+
+    struct TagUnion: Sendable {
+        let stations: [RadioStation]
+        var missing: [String] = []
+    }
+
+    static func union(countryCodes: [String], limit: Int,
+                      language: String? = Locale.current.language.languageCode?.identifier,
+                      ask: @escaping @Sendable (String?, Int) async throws -> [RadioStation]) async throws -> TagUnion {
         guard !countryCodes.isEmpty else {
             // Worldwide is TWO pots. The global top by votes AND the
             // device language's top. One pot alone caps before the bonus: the
@@ -254,18 +267,16 @@ nonisolated enum RadioBrowserClient {
             // ignores an uppercase parameter altogether (measured live).
             // One request also removes the second transport, so the pot can
             // no longer degrade separately. The pot log stays the witness.
-            let broad = try await byTag(tag: tag, countryCode: nil,
-                                        limit: max(limit * 5, 200))
+            let broad = try await ask(nil, max(limit * 5, 200))
             let worldwide = Array(broad.prefix(limit))
             var union = worldwide
-            if let language = Locale.current.language.languageCode?.identifier,
-               !language.isEmpty {
+            if let language, !language.isEmpty {
                 let wanted = language.lowercased()
                 let languagePot = broad.filter { RadioGenreCuration.speaks($0, wanted) }
                 union += languagePot
                 Logger.library.notice("RADIO worldwide pots: global=\(worldwide.count) lang(\(language, privacy: .public))=\(languagePot.count)")
             }
-            return union
+            return TagUnion(stations: union)
         }
         // Each country reports WHAT happened. A refresh cancelling
         // the in-flight group produced three swallowed cancels, an all-nil
@@ -279,7 +290,7 @@ nonisolated enum RadioBrowserClient {
             for (index, code) in countryCodes.enumerated() {
                 group.addTask {
                     do {
-                        return (index, .hit(try await byTag(tag: tag, countryCode: code, limit: limit)))
+                        return (index, .hit(try await ask(code, limit)))
                     } catch {
                         return (index, error.isCancellation ? .cancelled : .failed)
                     }
@@ -302,8 +313,8 @@ nonisolated enum RadioBrowserClient {
             throw URLError(.cannotConnectToHost)
         case .union: break
         }
-        return hits.flatMap { $0 }
-            .sorted { ($0.votes ?? 0) > ($1.votes ?? 0) }
+        return TagUnion(stations: hits.flatMap { $0 }
+            .sorted { ($0.votes ?? 0) > ($1.votes ?? 0) })
     }
 
     /// The group's failure semantics, pure: a cancel is not a failure. Not

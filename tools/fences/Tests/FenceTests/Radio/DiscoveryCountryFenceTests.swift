@@ -20,7 +20,7 @@ extension SourceFences {
             OneDecision(".rows(for:", in: rules, askedIn: [tab: [".rows(for: ask)"]],
                         beside: [(#"RadioStore\.cachedDiscovery\(\)(?!\?\.rows\(for:)"#, "let cached = RadioStore.cachedDiscovery()?.popular")]),
             OneDecision("RadioCatalog.owesPopular(", in: rules, askedIn: [tab: [
-                "RadioCatalog.owesPopular(isConnected: isOnline, rows: popularRows, country: nationalEffectiveCode, lastRunFailed: popularFailed)",
+                "RadioCatalog.owesPopular(isConnected: catalogAnswers, rows: popularRows, country: nationalEffectiveCode, lastRunFailed: popularFailed)",
             ]]),
             OneDecision("RadioCatalog.passIsDue(", in: rules, askedIn: [tab: [
                 "RadioCatalog.passIsDue(loaded: discoveryLoaded, rows: popularRows, country: ask.country)",

@@ -19,7 +19,13 @@ final class RadioProvider: AudioProvider {
     /// handed in, else the app's, asked at every read.
     private let given: UserDefaults?
     private var defaults: UserDefaults { given ?? AppStorageKeys.store }
-    init(defaults: UserDefaults? = nil) { given = defaults }
+    /// The measured listening time per station, asked at every play.
+    private let listened: @MainActor () -> [String: Int]
+    init(defaults: UserDefaults? = nil,
+         listened: @escaping @MainActor () -> [String: Int] = { ListeningStatsStore.shared.radioSeconds() }) {
+        given = defaults
+        self.listened = listened
+    }
 
     var providerId: String { "radio" }
     var mediaTypes: Set<MediaType> { [.radio] }

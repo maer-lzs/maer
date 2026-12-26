@@ -458,3 +458,19 @@ struct RadioArtwork: View {
         }
     }
 }
+
+/// The pictures of one tile.
+struct RadioTilePictures {
+    private var face: UIImage?
+    private var badge: UIImage?
+
+    func face(of id: String) -> UIImage? { face }
+    func badge(of id: String) -> UIImage? { badge }
+
+    mutating func begin(_ id: String) {}
+    mutating func show(icon: UIImage, for id: String) {
+        if face == nil { face = icon }
+    }
+    mutating func show(badge small: UIImage, for id: String) { badge = small }
+    mutating func show(logo: UIImage, for id: String) { (face, badge) = (logo, nil) }
+}

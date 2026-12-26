@@ -31,7 +31,8 @@ actor RadioLogoService {
 
     init(wire: @escaping Wire = { try await HTTP.data(for: $0, lane: .stream) },
          suite: String? = nil,
-         switchOn: @escaping @Sendable () -> Bool = { AppStorageKeys.radioLogoChainEnabledValue }) {
+         switchOn: @escaping @Sendable () -> Bool = { AppStorageKeys.radioLogoChainEnabledValue },
+         catalogOn: @escaping @Sendable () -> Bool = { ExternalSources.isAllowed(ExternalSources.radioBrowser) }) {
         self.wire = wire
         self.switchOn = switchOn
         self.defaults = suite.flatMap { UserDefaults(suiteName: $0) } ?? AppStorageKeys.store
@@ -85,7 +86,7 @@ actor RadioLogoService {
     /// stations covered by exactly this rule, 0 false heads. An OWN entry
     /// always wins (order, not
     /// luck). And truncated catalog heads ("…") never match a prefix.
-    nonisolated static func curatedFile(forName name: String) -> String? {
+    nonisolated static func curatedFile(forName name: String, countryCode: String? = nil) -> String? {
         if let file = RadioLogoData.commonsFile(forName: name) { return file }
         let lowered = name.lowercased()
         var best: (key: String, file: String)?
@@ -247,12 +248,16 @@ actor RadioLogoService {
         Logger.library.notice("RADIO stored result discarded (\(reason, privacy: .public)): \(LogId.of(stationID), privacy: .public) — chain re-decides")
     }
 
-    func noteDisplayFailure(stationID: String) {
+    func noteDisplayFailure(stationID: String, shown: URL? = nil) {
         if Self.registerDisplayFailure(stationID: stationID) {
             cache.removeValue(forKey: stationID)
             givenUpThisSession.remove(stationID)
             Logger.library.notice("RADIO stored result discarded (did not load twice): \(LogId.of(stationID), privacy: .public) — chain re-decides")
         }
+    }
+
+    func noteDisplayed(stationID: String, shown: URL) {
+        Self.clearDisplayStrikes(stationID: stationID)
     }
 
     private func persistResult(stationID: String, url: URL?, commonsFile: String?) {

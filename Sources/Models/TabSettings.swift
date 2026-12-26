@@ -38,4 +38,5 @@ nonisolated struct MusicTabSettings: Equatable {
 
 nonisolated struct RadioTabSettings: Equatable {
     var catalogRowVisible = true
+    var sourceOn = true
 }

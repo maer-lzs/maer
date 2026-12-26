@@ -755,7 +755,8 @@ nonisolated enum RadioStore {
     /// The trim keeps stations without a count too (`RadioRanking.trimmed`):
     /// counts that do not decode read as none, and the ranking of the row
     /// would have kept only the station just played.
-    static func recordPlay(_ station: RadioStation, defaults: UserDefaults = AppStorageKeys.store) {
+    static func recordPlay(_ station: RadioStation, seconds: [String: Int] = [:],
+                           defaults: UserDefaults = AppStorageKeys.store) {
         var counts = playCounts(defaults: defaults)
         counts[station.id, default: 0] += 1
         var stored = load(mostPlayedKey, defaults: defaults)
@@ -1515,6 +1516,11 @@ nonisolated enum RadioCatalog {
     static func deviceRegionCode(locale: Locale = .current) -> String? {
         guard let cc = locale.region?.identifier, !cc.isEmpty else { return nil }
         return cc.uppercased()
+    }
+
+    /// Whether the station catalog can answer at all.
+    static func answers(isConnected: Bool, sourceOn: Bool) -> Bool {
+        isConnected
     }
 
     // Section-visibility gates (pure): the catalog sections need the network,

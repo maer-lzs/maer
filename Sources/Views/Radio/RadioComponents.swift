@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
+import Combine
 import SwiftUI
 import OSLog
 
@@ -835,5 +836,40 @@ struct RadioCountryPickerList: View {
             countries = curatedList
             loadFailed = curatedList.isEmpty
         }
+    }
+}
+
+/// The countries of the picker, asked until they are there.
+@MainActor
+final class RadioCountryStock: ObservableObject {
+    @Published private(set) var countries: [RadioCountryList.Country] = []
+    @Published private(set) var failed = false
+    private let ask: () async throws -> [RadioBrowserClient.RBCountry]
+
+    init(ask: @escaping () async throws -> [RadioBrowserClient.RBCountry] = { try await RadioBrowserClient.countries() }) {
+        self.ask = ask
+    }
+
+    func load() async {
+        guard countries.isEmpty else { return }
+        failed = false
+        let raw: [RadioBrowserClient.RBCountry]
+        do {
+            raw = try await ask()
+        } catch {
+            // A page that left asks for nothing and failed nothing.
+            guard !Task.isCancelled else { return }
+            Logger.library.notice("RADIO country list not read: \(FailureReason.of(error), privacy: .public)")
+            failed = true
+            return
+        }
+        let mapped = raw.compactMap { entry -> (code: String, name: String, count: Int)? in
+            guard let code = entry.iso_3166_1, !code.isEmpty,
+                  let name = entry.name?.trimmingCharacters(in: .whitespacesAndNewlines),
+                  !name.isEmpty else { return nil }
+            return (code.uppercased(), name, entry.stationcount ?? 0)
+        }
+        countries = RadioCountryList.curated(mapped) { Locale.current.localizedString(forRegionCode: $0) }
+        failed = countries.isEmpty
     }
 }
