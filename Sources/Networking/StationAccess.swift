@@ -8,8 +8,10 @@ import OSLog
 
 /// The sign-in of a station whose address was entered with a name and a
 /// password (`https://name:password@host/stream`): it stands in the keychain
-/// of this device alone, under the station's id. The lists and what travels
-/// carry the bare address; another device asks once the server refuses.
+/// of this device alone, under the station's id, beside the address it was
+/// entered for: a station another device gives another server asks anew. The
+/// lists and what travels carry the bare address; another device asks once
+/// the server refuses.
 nonisolated enum StationAccess {
     static func account(_ stationId: String) -> String { "stationAuth." + stationId }
 
@@ -18,13 +20,19 @@ nonisolated enum StationAccess {
     /// station as it is, and the next write or start tries again.
     static func kept(_ station: RadioStation) -> RadioStation {
         guard let found = StationSignIn.of(station.streamURL) else { return station }
-        guard set(station.id, user: found.user, password: found.password) else { return station }
+        guard set(station, user: found.user, password: found.password) else { return station }
         return StationSignIn.bare(station)
     }
 
-    /// Says whether the keychain holds it as written.
-    static func set(_ stationId: String, user: String, password: String) -> Bool {
-        let line = CredentialLine.line(user: user, password: password)
+    /// The sign-in for the station's address of now; empty fields take it
+    /// away. Says whether the keychain holds it as written.
+    static func set(_ station: RadioStation, user: String, password: String) -> Bool {
+        let stationId = station.id
+        guard !(user.isEmpty && password.isEmpty) else {
+            forget(stationId)
+            return !isHeld(stationId)
+        }
+        let line = KnownServers.withoutSignIn(station.streamURL) + "\n" + CredentialLine.line(user: user, password: password)
         guard KeychainStore.save(line, forKey: account(stationId)),
               KeychainStore.read(forKey: account(stationId)) == .value(Secret(line)) else {
             Logger.library.error("RADIO sign-in of a station not taken by the keychain id=\(LogId.of(stationId), privacy: .public)")
@@ -33,8 +41,12 @@ nonisolated enum StationAccess {
         return true
     }
 
-    /// Whether a sign-in entered now for this address asks first.
-    static func asksFirst(_ address: String, user: String, password: String) -> Bool { false }
+    /// Whether a sign-in entered now for this address asks first: one for a
+    /// public http address, as at a feed, until its origin has the consent.
+    /// What was kept before the update goes on without a question.
+    static func asksFirst(_ address: String, user: String, password: String) -> Bool {
+        CleartextConsent.feedAsksBeforeLogin(address, user: user, password: password)
+    }
 
     /// A list as it is written over the one that lies there. A sign-in that
     /// still stands in an address there goes to the keychain before a bare
@@ -60,8 +72,9 @@ nonisolated enum StationAccess {
     static func forget(_ stationId: String) { KeychainStore.delete(forKey: account(stationId)) }
 
     /// The headers of a stream of the station for one address: the sign-in
-    /// at the station's own host and never from https down to http, none for
-    /// every other address, nil while it cannot be read.
+    /// at the station's own host, where that is the one it was entered for,
+    /// and never from https down to http, none for every other address, nil
+    /// while it cannot be read.
     static func headers(for station: RadioStation, to url: URL) -> [String: String]? {
         guard SignInReach.mayCarry(own: URL(string: station.streamURL), target: url) else { return [:] }
         switch KeychainStore.read(forKey: account(station.id)) {
@@ -69,7 +82,9 @@ nonisolated enum StationAccess {
         // A damaged one never heals: the station asks for its sign-in anew.
         case .missing, .undecodable: return [:]
         case .value(let secret):
-            guard let login = CredentialLine.split(secret.reveal()) else { return [:] }
+            // The address, then the line of the sign-in, split the same way.
+            guard let held = CredentialLine.split(secret.reveal()), SignInReach.mayCarry(own: URL(string: held.user), target: url),
+                  let login = CredentialLine.split(held.password) else { return [:] }
             return ["Authorization": "Basic " + Data("\(login.user):\(login.password)".utf8).base64EncodedString()]
         }
     }

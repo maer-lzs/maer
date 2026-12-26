@@ -21,6 +21,25 @@ struct CleartextHint: View {
     }
 }
 
+/// The button that gives the consent to an address's origin and goes on: in
+/// the question before a login, and in the form of a station's sign-in,
+/// which says the sentence itself.
+struct CleartextSendAnyway: View {
+    static let feedSentence: LocalizedStringKey = "This feed is reached over http, so its login is sent unencrypted."
+    static let stationSentence: LocalizedStringKey = "This station is reached over http, so its login is sent unencrypted."
+
+    let address: String?
+    let send: () -> Void
+
+    var body: some View {
+        Button("Send Anyway") {
+            if let address { CleartextConsent.giveOrigin(address) }
+            send()
+        }
+        .accessibilityIdentifier("cleartext-feed-login-anyway")
+    }
+}
+
 extension View {
     /// The one question before a sign-in at a public http address: only
     /// „Sign In Anyway“ sends, and it is the one place that gives the
@@ -43,22 +62,22 @@ extension View {
     /// address: „Send Anyway“ gives the consent to the address's origin
     /// (scheme, host and port), so every feed there is covered; „Cancel“
     /// gives none and says so through `answer(false)`. The address is the
-    /// feed's or the origin's; nil hides the question.
-    func cleartextFeedLoginQuestion(address: Binding<String?>, answer: @escaping (Bool) -> Void) -> some View {
+    /// feed's or the origin's; nil hides the question. `message` names what
+    /// is reached there.
+    func cleartextFeedLoginQuestion(address: Binding<String?>, message: LocalizedStringKey = CleartextSendAnyway.feedSentence,
+                                    answer: @escaping (Bool) -> Void) -> some View {
         alert("Send the login without encryption?", isPresented: Binding(
             get: { address.wrappedValue != nil }, set: { if !$0 { address.wrappedValue = nil } })) {
-            Button("Send Anyway") {
-                if let shown = address.wrappedValue { CleartextConsent.giveOrigin(shown) }
+            CleartextSendAnyway(address: address.wrappedValue) {
                 address.wrappedValue = nil
                 answer(true)
             }
-            .accessibilityIdentifier("cleartext-feed-login-anyway")
             Button("Cancel", role: .cancel) {
                 address.wrappedValue = nil
                 answer(false)
             }
         } message: {
-            Text("This feed is reached over http, so its login is sent unencrypted.")
+            Text(message)
         }
     }
 }

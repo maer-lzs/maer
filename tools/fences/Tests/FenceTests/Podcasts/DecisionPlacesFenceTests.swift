@@ -157,6 +157,10 @@ extension SourceFences {
                     "CleartextConsent.feedAsksBeforeLogin(url, user: login.user, password: login.password)",
                     "CleartextConsent.feedAsksBeforeLogin(show.feedURL, user: SourcePageWrite.typed(user), password: password)",
                 ],
+                // a station's sign-in follows the rule of a feed's
+                "Sources/Networking/StationAccess.swift": [
+                    "CleartextConsent.feedAsksBeforeLogin(address, user: user, password: password)",
+                ],
             ]),
             // a removed login takes its consent along
             OneDecision("CleartextConsent.forgetOrigin(", in: "Sources/Models/CleartextConsent.swift", askedIn: [
@@ -168,6 +172,9 @@ extension SourceFences {
                     ".cleartextFeedLoginQuestion(address: $originQuestion)",
                     ".cleartextFeedLoginQuestion(address: $feedLoginQuestion)",
                     ".cleartextFeedLoginQuestion(address: $loginQuestion)",
+                ],
+                "Sources/Views/RadioSourceView.swift": [
+                    ".cleartextFeedLoginQuestion(address: $loginQuestion, message: CleartextSendAnyway.stationSentence)",
                 ],
                 "Sources/Views/Podcasts/PodcastShowView.swift": [".cleartextFeedLoginQuestion(address: $consentAddress)"],
                 "Sources/Views/PodcastsView.swift": [".cleartextFeedLoginQuestion(address: $consentAddress)"],

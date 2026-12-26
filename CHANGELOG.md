@@ -220,6 +220,10 @@ keychain of this device, and your other devices get the address alone. There
 Mär tells you when the station asks for a sign-in, and you enter it in the
 settings under Radio. Please update all your devices: one with an older
 version loses the password of the station as soon as this one has moved it.
+The password goes only to the server you entered it for: when another device
+gives the station another address, Mär asks for it anew. Before a new one goes
+unencrypted over http across the internet, Mär asks whether it may. Save the
+sign-in with both fields empty, and it is gone.
 
 **A password in your server's address no longer stands there.** If your
 Navidrome or Subsonic server is behind a password you typed into its address,

@@ -41706,6 +41706,35 @@
         }
       }
     },
+    "This station is reached over http, so its login is sent unencrypted." : {
+      "comment" : "Message of the question before a station's login goes over plain http.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Sender wird über http erreicht, sein Login wird also unverschlüsselt gesendet."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta emisora se alcanza por http, así que su inicio de sesión se envía sin cifrar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Cette station est jointe en http, son identifiant est donc envoyé sans chiffrement."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Questa stazione si raggiunge via http, quindi il login viene inviato senza crittografia."
+          }
+        }
+      }
+    },
     "This title has no file that can be played." : {
       "localizations" : {
         "de" : {

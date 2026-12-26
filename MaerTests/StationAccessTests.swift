@@ -185,7 +185,7 @@ struct StationAccessTests {
     @Test("empty fields take the sign-in away")
     func emptyFieldsTakeItAway() throws {
         RadioStore.addManual(station(Self.withAccess))
-        #expect(StationAccess.set(Self.id, user: "", password: ""))
+        #expect(StationAccess.set(station(Self.bare), user: "", password: ""))
         #expect(KeychainStore.read(forKey: StationAccess.account(Self.id)) == .missing, "an empty sign-in is held")
         #expect(try headers() == [:])
     }
@@ -210,7 +210,7 @@ struct StationAccessTests {
         RadioStore.addManual(station(server.url("/live").absoluteString))
         let provider = RadioProvider()
         #expect(await provider.asksForSignIn(itemId: Self.id), "the 401 is not told from a station that is away")
-        #expect(StationAccess.set(Self.id, user: "anna", password: "ge:heim"))
+        #expect(StationAccess.set(station(server.url("/live").absoluteString), user: "anna", password: "ge:heim"))
         #expect(await !provider.asksForSignIn(itemId: Self.id))
         #expect(try headers(server.url("/live").absoluteString) == ["Authorization": wanted])
     }

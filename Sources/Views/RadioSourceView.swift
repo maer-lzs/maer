@@ -17,6 +17,8 @@ struct RadioSourceView: View {
     @State private var signingIn: RadioStation?
     @State private var user = ""
     @State private var password = ""
+    /// The address of the station to add, while the question for it stands.
+    @State private var loginQuestion: String?
 
     var body: some View {
         Form {
@@ -56,19 +58,14 @@ struct RadioSourceView: View {
                     .autocorrectionDisabled()
                     .keyboardType(.URL)
                 Button {
-                    guard let station = RadioMapping.manualStation(name: newName, urlString: newURL) else {
-                        addError = String(localized: "Enter a name and a valid stream URL (http/https).")
-                        return
-                    }
-                    RadioStore.addManualNoting(station)
-                    manualStations = RadioStore.manualStations()
-                    newName = ""
-                    newURL = ""
-                    addError = nil
+                    addStation()
                 } label: {
                     Label("Add Station", systemImage: "plus")
                 }
                 .accessibilityIdentifier("radio-manual-add")
+                .cleartextFeedLoginQuestion(address: $loginQuestion, message: CleartextSendAnyway.stationSentence) { allowed in
+                    if allowed { addStation() }
+                }
                 .disabled(SourcePageWrite.typed(newName).isEmpty || SourcePageWrite.typed(newURL).isEmpty)
                 if let addError {
                     Text(addError).font(.footnote).foregroundStyle(.red)
@@ -89,14 +86,43 @@ struct RadioSourceView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
             SecureField("Password", text: $password)
-            Button("Save") {
-                let taken = StationAccess.set(station.id, user: SourcePageWrite.typed(user), password: password)
-                addError = taken ? nil : ErrorSentence.notStored(status: KeychainStore.failedStatus(forKey: StationAccess.account(station.id)))
-                manualStations = RadioStore.manualStations()
+            if asksFirst(station) {
+                CleartextSendAnyway(address: station.streamURL) { signIn(to: station) }
+            } else {
+                Button("Save") { signIn(to: station) }
             }
             Button("Cancel", role: .cancel) {}
-        } message: { _ in
-            Text("The sign-in stays on this device.")
+        } message: { station in
+            Text(asksFirst(station) ? CleartextSendAnyway.stationSentence : "The sign-in stays on this device.")
         }
+    }
+
+    /// Asked for the address, whatever the fields hold: the sentence stands
+    /// before anything is typed.
+    private func asksFirst(_ station: RadioStation) -> Bool {
+        StationAccess.asksFirst(station.streamURL, user: "-", password: "")
+    }
+
+    /// Adds the typed station. Asked again after the question gave the consent.
+    private func addStation() {
+        guard let station = RadioMapping.manualStation(name: newName, urlString: newURL) else {
+            addError = String(localized: "Enter a name and a valid stream URL (http/https).")
+            return
+        }
+        if let login = StationSignIn.of(station.streamURL), StationAccess.asksFirst(station.streamURL, user: login.user, password: login.password) {
+            loginQuestion = station.streamURL
+            return
+        }
+        RadioStore.addManualNoting(station)
+        manualStations = RadioStore.manualStations()
+        newName = ""
+        newURL = ""
+        addError = nil
+    }
+
+    private func signIn(to station: RadioStation) {
+        let taken = StationAccess.set(station, user: SourcePageWrite.typed(user), password: password)
+        addError = taken ? nil : ErrorSentence.notStored(status: KeychainStore.failedStatus(forKey: StationAccess.account(station.id)))
+        manualStations = RadioStore.manualStations()
     }
 }
