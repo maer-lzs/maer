@@ -494,6 +494,7 @@ struct SubscriptionOwnerTests {
         let shelf = try #require(rig.database.restingShelf)
         try shelf.lay(PodcastSubscriptions.Resting(shows: [Self.show("moor", episodes: 1)], waiting: nil),
                       of: PodcastSubscriptions.shelfFamily, owner: "account-b")
+        let since = Date()
         subs._testSetLoaded(false)
         let adopting = subs.adoptCloudSubscriptions(added: Self.statements("hafen"),
                                                     removed: [PodcastIdentity.feedKey(Self.feed("moor"))])
@@ -503,6 +504,8 @@ struct SubscriptionOwnerTests {
         #expect(subs.shows.map(\.title) == ["moor"], "A's statements changed B's shows: \(subs.shows.map(\.title))")
         #expect(feeds.asked.isEmpty, "a feed of A was asked under B: \(feeds.asked)")
         #expect(PodcastSubscriptions.userRemovedFeeds(defaults: rig.defaults).isEmpty, "gpodder would hear of a removal of B's")
+        let dropped = try AppLogLines.rss(since: since, prefix: "SUBSCRIBE cloud change dropped")
+        #expect(dropped.contains { $0.contains("offered=1 removed=1") }, "what fell away leaves no count: \(dropped)")
         await subs.awaitPendingWrites()
     }
 

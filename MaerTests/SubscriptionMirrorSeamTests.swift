@@ -82,6 +82,7 @@ struct SubscriptionMirrorSeamTests {
         var shows: [PodcastShow] = []
         var archivedShowIds: Set<String> = []
         var lastRefreshMissed = 0
+        var unreadFeedKeys: Set<String> = []
         var created: [String] = []
         var reactivated: [String] = []
         var covers: [String] = []
@@ -162,6 +163,17 @@ struct SubscriptionMirrorSeamTests {
         refusing.refusal = "No (507)"
         let refused = await PodcastSubscriptionSync.reconcile(server: refusing, localShows: { [show("n", "https://feed.example/new.xml")] }, reason: Self.free)
         #expect(refused.summary == [String(localized: "\(1) failed"), "n: No (507)"].joined(separator: "\n"))
+    }
+
+    @Test("a show the server names and could not read is not created a second time, the others are")
+    func aNamedShowIsNotCreatedTwice() async {
+        let server = Server()
+        server.unreadFeedKeys = [PodcastIdentity.feedKey("https://feed.example/broken.xml")]
+        let report = await PodcastSubscriptionSync.reconcile(server: server, localShows: {
+            [show("b", "https://feed.example/broken.xml"), show("n", "https://feed.example/new.xml")]
+        }, reason: Self.free)
+        #expect(server.created == ["https://feed.example/new.xml"], "\(server.created)")
+        #expect(report.heldBack == 1 && !report.serverRead, "the page does not say why one was held back")
     }
 
     @Test("after a refresh that missed a show nothing is created")

@@ -196,6 +196,16 @@ enum PodcastRefreshService {
         }
     }
 
+    /// Hands the message to the notification centre.
+    static func handOver(_ message: NewEpisodeDigest.Message, budget: Double = SourceBudget.seconds,
+                         add: @escaping @Sendable () async throws -> Void) async {
+        do {
+            try await add()
+        } catch {
+            Logger.rss.error("PODCAST notify: the message was not added: \(FailureReason.of(error), privacy: .public)")
+        }
+    }
+
     /// What the system is handed. The target rides ALONG with the message:
     /// the tap must not have to guess what the message was about.
     static func content(of message: NewEpisodeDigest.Message) -> UNMutableNotificationContent {
@@ -225,8 +235,13 @@ enum PodcastRefreshService {
     /// that adopted the switch has to ask for
     /// itself, and a refusal is said at the switch instead of silently
     /// sending nothing.
-    static func notificationStatus() async -> UNAuthorizationStatus {
-        await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+    static func notificationStatus(
+        budget: Double = SourceBudget.seconds,
+        ask: @escaping @Sendable () async -> UNAuthorizationStatus = {
+            await UNUserNotificationCenter.current().notificationSettings().authorizationStatus
+        }
+    ) async -> UNAuthorizationStatus? {
+        await ask()
     }
 
     /// Asks ONCE per device when the switch is on and nobody has decided

@@ -19,6 +19,10 @@ struct ABSPodcastRefreshTests {
                           userMediaProgress: nil)
     }
 
+    nonisolated private static func listed(_ ids: String...) -> [ABSPodcastProvider.ListedShow] {
+        ids.map { ABSPodcastProvider.ListedShow(id: $0) }
+    }
+
     /// What the provider decides from one run.
     private func adopts(_ fetched: ABSPodcastProvider.FetchedShows) -> Bool {
         ABSPodcastRefreshRule.adopts(everyFetchAnswered: fetched.failures == 0,
@@ -44,7 +48,7 @@ struct ABSPodcastRefreshTests {
     @Test("all details fail: the state stays")
     func failedDetailsKeepTheShows() async {
         let fetched = await ABSPodcastProvider.fetchShows(
-            libraryIds: ["lib"], items: { _ in ["a", "b", "c"] }, detail: { _ in throw Down() })
+            libraryIds: ["lib"], items: { _ in Self.listed("a", "b", "c") }, detail: { _ in throw Down() })
         #expect(fetched.failures == 3 && fetched.details.isEmpty)
         #expect(!adopts(fetched), "failed details emptied the shows")
     }
@@ -53,7 +57,7 @@ struct ABSPodcastRefreshTests {
     func aPartialRunTakesWhatCame() async {
         let fetched = await ABSPodcastProvider.fetchShows(
             libraryIds: ["one", "two"],
-            items: { library in if library == "two" { throw Down() }; return ["a", "b"] },
+            items: { library in if library == "two" { throw Down() }; return Self.listed("a", "b") },
             detail: { id in if id == "b" { throw Down() }; return Self.detail(id) })
         #expect(fetched.failures == 2 && fetched.details.map(\.id) == ["a"])
         #expect(adopts(fetched))
@@ -67,7 +71,7 @@ struct ABSPodcastRefreshTests {
     @Test("a round of nothing but absences is an answer: the state is adopted, never neither adopted nor blocked")
     func aRunOfAbsencesAloneIsAnAnswer() async {
         let detailsGone = await ABSPodcastProvider.fetchShows(
-            libraryIds: ["lib"], items: { _ in ["a", "b"] }, detail: { _ in throw APIError.http(404, "") })
+            libraryIds: ["lib"], items: { _ in Self.listed("a", "b") }, detail: { _ in throw APIError.http(404, "") })
         #expect(detailsGone.failures == 0 && detailsGone.gone == 2 && detailsGone.details.isEmpty,
                 "the precondition: every detail answered gone")
         #expect(adopts(detailsGone), "a run of gone shows was not adopted")
@@ -77,7 +81,7 @@ struct ABSPodcastRefreshTests {
         #expect(adopts(libraryGone), "a run with its library gone was not adopted")
         // Gone beside a real failure: the failure holds back, as before.
         let mixed = await ABSPodcastProvider.fetchShows(
-            libraryIds: ["lib"], items: { _ in ["gone", "down"] },
+            libraryIds: ["lib"], items: { _ in Self.listed("gone", "down") },
             detail: { id in throw id == "gone" ? APIError.http(404, "") : APIError.http(503, "") })
         #expect(mixed.failures == 1 && mixed.gone == 1 && mixed.holdsBack)
         #expect(!adopts(mixed), "a real failure beside an absence emptied the shows")
@@ -99,7 +103,7 @@ struct ABSPodcastRefreshTests {
         server.change { $0.failing = [.detail] }
         await provider.refresh()
         #expect(provider.shows.count == 2, "failed details emptied the shows")
-        #expect(provider.lastRefreshMissed == 2, "the shows that did not read are not counted: \(provider.lastRefreshMissed)")
+        #expect(provider.lastRefreshMissed == 0, "shows known by their ids count as missing: \(provider.lastRefreshMissed)")
 
         server.change { $0.failing = []; $0.shows = [] }
         await provider.refresh()
@@ -123,6 +127,101 @@ struct ABSPodcastRefreshTests {
         #expect(provider.lastRefreshMissed > 0, "a refresh without the list of libraries reads as whole: the mirror would create a show twice")
     }
 
+    @Test("a show that never reads keeps its held version and stops nothing; one this device does not know leaves the answer open",
+          .ownStores, .timeLimit(.minutes(1)))
+    func aKnownShowThatFailsIsStillNamed() async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["one", "two"])
+        defer { server.stop() }
+        let provider = server.provider()
+        await provider.refresh()
+        let read = provider.shows.first { $0.id == "abspod:two" }
+        let held = try #require(read, "the precondition: the show was read")
+        let episode = PodcastServerStandIn.episode(1, of: "two"), twin = PodcastServerStandIn.feedEpisode(1, of: "two")
+
+        server.change { $0.failingShows = ["two"] }
+        await provider.refresh()
+        #expect(provider.shows.first { $0.id == held.id } == held, "the show left with its failed read")
+        #expect(provider.showsReadWhole, "one show that fails stops every following by a mechanism")
+        #expect(provider.equivalentIds(episode) == [episode, twin] && provider.equivalentIds(twin) == [twin, episode]
+                && provider.episodeHandles[episode] != nil, "its episodes lost their feed")
+
+        server.change { $0.shows = ["one", "two", "three"]; $0.failingShows = ["two", "three"] }
+        await provider.refresh()
+        #expect(provider.lastRefreshMissed == 1 && !provider.showsReadWhole, "a show nobody here knows was passed over")
+
+        server.change { $0.shows = ["one"]; $0.failingShows = [] }
+        await provider.refresh()
+        #expect(provider.shows.map(\.id) == ["abspod:one"], "a show deleted on the server stays")
+    }
+
+    private static func feedKey(_ show: String) -> String { PodcastIdentity.feedKey("\(PodcastServerStandIn.feed)?show=\(show)") }
+
+    @Test("after a start a show that does not read is told apart by the feed its list names; without one the answer stays open",
+          .ownStores, .timeLimit(.minutes(1)), arguments: [true, false])
+    func anUnknownShowThatFailsIsNamedByItsList(named: Bool) async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["one", "two"])
+        defer { server.stop() }
+        server.change { $0.failingShows = ["two"]; $0.listNamesFeeds = named }
+        let provider = server.provider()
+        await provider.refresh()
+        try #require(provider.shows.map(\.id) == ["abspod:one"], "the precondition: one show did not read")
+        #expect(provider.showsReadWhole == named, "one broken show stops every following in each session")
+        #expect(provider.unreadFeedKeys == (named ? [Self.feedKey("two")] : []))
+        server.change { $0.failingShows = [] }
+        await provider.refresh()
+        #expect(provider.unreadFeedKeys.isEmpty && provider.showsReadWhole && provider.shows.count == 2)
+    }
+
+    @Test("a library whose list does not read keeps its shows; one the server says is gone goes", .ownStores, .timeLimit(.minutes(1)))
+    func aFailedListTakesNoShowsAlong() async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["one", "deleted"])
+        defer { server.stop() }
+        server.change { $0.otherShows = ["far"] }
+        let provider = server.provider()
+        await provider.refresh()
+        try #require(Set(provider.shows.map(\.id)) == ["abspod:one", "abspod:deleted", "abspod:far"], "the precondition: both libraries were read")
+        // The list of the first library names a show the server lost since.
+        server.change { $0.otherListFails = true; $0.failingShows = ["deleted"]; $0.refusal = 404 }
+        await provider.refresh()
+        #expect(Set(provider.shows.map(\.id)) == ["abspod:one", "abspod:far"],
+                "a library that did not read took its shows along, or a show that is gone stays: \(provider.shows.map(\.id))")
+        #expect(!provider.showsReadWhole, "a list that did not come counts as an answer")
+        server.change { $0.otherListFails = false; $0.otherShows = [] }
+        await provider.refresh()
+        #expect(provider.shows.map(\.id) == ["abspod:one"], "a show no list names any more stays")
+    }
+
+    @Test("a refresh left while a list is on its way says nothing about the server", .ownStores, .timeLimit(.minutes(1)))
+    func aRefreshLeftAtTheListIsNoFailure() async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["one"])
+        defer { server.stop() }
+        let provider = server.provider()
+        await provider.refresh()
+        try #require(provider.showsReadWhole, "the precondition: the server was read whole")
+        server.change { $0.silent = [.items] }
+        let asked = server.server.requests.filter { $0.path.hasSuffix("/items") }.count
+        let left = Task { await provider.refresh() }
+        await eventually("the list is asked") { server.server.requests.filter { $0.path.hasSuffix("/items") }.count > asked }
+        left.cancel()
+        await left.value
+        #expect(provider.showsReadWhole, "a cancelled read counts as a missed show")
+        #expect(provider.shows.count == 1)
+    }
+
+    @Test("a refresh the person left says nothing about the server", .ownStores, .timeLimit(.minutes(1)))
+    func aLeftRefreshIsNoFailure() async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["one"])
+        defer { server.stop() }
+        let provider = server.provider()
+        await provider.refresh()
+        try #require(provider.showsReadWhole, "the precondition: the server was read whole")
+        let left = Task { await provider.refresh() }
+        left.cancel()
+        await left.value
+        #expect(provider.showsReadWhole, "a cancelled read counts as a missed show")
+        #expect(provider.shows.count == 1)
+    }
+
     @Test("a server that did not name all its shows says nothing about one it did not name", .ownStores)
     func aPartialAnswerIsNoAbsence() async throws {
         try await OwnPodcastStore.run { own in
@@ -133,6 +232,9 @@ struct ABSPodcastRefreshTests {
             #expect(own.serverHolding(feedKey: one) == .held(title: "One") && own.serverHolding(feedKey: two) == .unread)
             own.serverShowsWhole = { true }
             #expect(own.serverHolding(feedKey: two) == .notThere)
+            own.serverUnreadFeedKeys = { [two] }
+            #expect(own.serverHolding(feedKey: two) == .unread, "a show that is only named reads as absent, or as held with nothing to bridge to")
+            #expect(own.serverHolding(feedKey: PodcastIdentity.feedKey("https://feeds.example/three.xml")) == .notThere)
         }
     }
 
@@ -186,7 +288,7 @@ struct ABSPodcastRefreshTests {
         // The classes, through the fetch itself: a deleted show holds
         // nothing, a failing server holds, a cancellation holds nothing.
         func run(_ error: Error) async -> ABSPodcastProvider.FetchedShows {
-            await ABSPodcastProvider.fetchShows(libraryIds: ["lib"], items: { _ in ["gone"] },
+            await ABSPodcastProvider.fetchShows(libraryIds: ["lib"], items: { _ in Self.listed("gone") },
                                                 detail: { _ in throw error })
         }
         let deleted = await run(APIError.http(404, ""))

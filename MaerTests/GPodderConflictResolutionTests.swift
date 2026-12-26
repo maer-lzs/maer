@@ -74,6 +74,7 @@ struct GPodderConflictResolutionTests {
             let feed = "https://resolve.example/feed.xml"
             let norm = PodcastIdentity.normalizeFeedURL(feed)
             subs.serverShowsRead = { why != .setOut }
+            subs.serverShowsWhole = { true }
             subs.serverShows = { why == .held ? [ServerHeldImportTests.serverShow(feedURL: feed, title: "Server Show")] : [] }
             subs._testFeedFetcher = { _ in .failed(.timeout) }
             let snapshot = GPodderSync.ConflictSnapshot(localNorms: [], serverNorms: [norm], localRaw: [:], serverRaw: [norm: feed])

@@ -5,6 +5,7 @@
 
 #if canImport(Testing)
 import Testing
+import UserNotifications
 import Foundation
 @testable import Maer
 
@@ -33,6 +34,23 @@ struct BackgroundRefreshHandlerTests {
 
         #expect(ranOnMain.get())
         #expect(completed.get())
+    }
+
+    @Test("a notification centre that never answers ends no run: its answer is unknown, neither allowed nor refused",
+          .timeLimit(.minutes(1)))
+    @MainActor
+    func aSilentNotificationCentreHoldsNothing() async {
+        let (never, held) = AsyncStream<Void>.makeStream()
+        defer { held.finish() }
+        let asked = await PodcastRefreshService.notificationStatus(budget: 0.05) {
+            for await _ in never {}
+            return .authorized
+        }
+        #expect(asked == nil)
+        let refused = await PodcastRefreshService.notificationStatus(budget: 30) { .denied }
+        #expect(refused == .denied)
+        let message = NewEpisodeDigest.Message(title: "t", body: "b", target: .latestEpisodes)
+        await PodcastRefreshService.handOver(message, budget: 0.05) { for await _ in never {} }
     }
 
     @Test("an expired (cancelled) work task still completes — BGTask contract")

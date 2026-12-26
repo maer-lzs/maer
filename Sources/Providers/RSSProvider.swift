@@ -112,7 +112,8 @@ final class RSSProvider: AudioProvider {
     /// one source, and plays without. The size is bounded as for a
     /// transcript, and only a web address is asked, never a file of the
     /// device the feed names.
-    static func loadChapters(url: URL, duration: Double, budget: Double = SourceBudget.seconds,
+    static func loadChapters(url: URL, duration: Double, shelf: FeedChapterShelf = FeedChapterShelf(),
+                             budget: Double = SourceBudget.seconds,
                              read: @escaping FeedSideFile.Read = FeedSideFile.overTheNetwork) async -> [ABSChapter]? {
         guard ["https", "http"].contains(url.scheme?.lowercased() ?? ""), !(url.host ?? "").isEmpty else { return nil }
         let found: [ABSChapter]? = await SourceBudget.value(default: nil, budget: budget, onLate: nil) {

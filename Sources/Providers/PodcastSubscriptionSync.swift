@@ -14,6 +14,8 @@ protocol SubscriptionMirrorServer: AnyObject {
     var shows: [PodcastShow] { get }
     var archivedShowIds: Set<String> { get }
     var lastRefreshMissed: Int { get }
+    /// The feeds of shows that did not read and are only named by a list.
+    var unreadFeedKeys: Set<String> { get }
     func refresh() async
     func setArchived(_ showId: String, _ archived: Bool)
     func updateShowCover(showId: String, coverURL: String) async

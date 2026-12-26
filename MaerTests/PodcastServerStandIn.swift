@@ -23,6 +23,14 @@ nonisolated final class PodcastServerStandIn: Sendable {
         var failing: Set<Endpoint> = []
         /// Shows the library names and whose detail is refused.
         var failingShows: Set<String> = []
+        /// The shows of a second podcast library, "lib2"; none, no such library.
+        var otherShows: [String] = []
+        /// Whether the list of the second library is refused.
+        var otherListFails = false
+        /// Whether the list of a library carries the feed address of each show.
+        var listNamesFeeds = false
+        /// Endpoints that take the request and never answer.
+        var silent: Set<Endpoint> = []
         /// What a failing endpoint answers.
         var refusal = 400
         /// A server whose podcast library was taken away.
@@ -108,21 +116,29 @@ nonisolated final class PodcastServerStandIn: Sendable {
 
     private static func answer(_ request: LoopbackServer.Request, _ state: State) -> LoopbackServer.Reply {
         guard let endpoint = endpoint(request.method, request.path) else { return .answer(.status(404)) }
+        guard !state.silent.contains(endpoint) else { return .silence }
         guard !state.failing.contains(endpoint) else { return .answer(.status(state.refusal)) }
         switch endpoint {
         case .libraries:
             let named = state.listNamesFolders ? ",\(folders)" : ""
+            let other = state.otherShows.isEmpty ? "" : #",{"id":"lib2","name":"More","mediaType":"podcast"}"#
             return .answer(.json(state.hasLibrary
-                ? #"{"libraries":[{"id":"lib","name":"Podcasts","mediaType":"podcast"\#(named)}]}"#
+                ? #"{"libraries":[{"id":"lib","name":"Podcasts","mediaType":"podcast"\#(named)}\#(other)]}"#
                 : #"{"libraries":[]}"#))
         case .library:
             return .answer(.json(#"{"id":"lib",\#(folders)}"#))
         case .items:
-            let rows = state.shows.map { #"{"id":"\#($0)"}"# }.joined(separator: ",")
-            return .answer(.json(#"{"results":[\#(rows)],"total":\#(state.shows.count)}"#))
+            let isOther = request.path.contains("/lib2/")
+            guard !(isOther && state.otherListFails) else { return .answer(.status(400)) }
+            let shows = isOther ? state.otherShows : state.shows
+            let rows = shows.map {
+                let media = state.listNamesFeeds ? #","media":{"metadata":{"title":"\#($0)","feedUrl":"\#(feed)?show=\#($0)"}}"# : ""
+                return #"{"id":"\#($0)"\#(media)}"#
+            }.joined(separator: ",")
+            return .answer(.json(#"{"results":[\#(rows)],"total":\#(shows.count)}"#))
         case .detail:
             let show = request.path.split(separator: "/").last.map(String.init) ?? ""
-            guard state.shows.contains(show) else { return .answer(.status(404)) }
+            guard state.shows.contains(show) || state.otherShows.contains(show) else { return .answer(.status(404)) }
             guard !state.failingShows.contains(show) else { return .answer(.status(state.refusal)) }
             let episodes = state.heldEpisodes ?? (1...2).map {
                 #"{"id":"ep\#($0)","title":"Episode \#($0)","publishedAt":\#($0)000,"duration":600,"guid":"guid-\#(show)-\#($0)","enclosure":{"url":"https://media.example.com/\#(show)-\#($0).mp3"}}"#

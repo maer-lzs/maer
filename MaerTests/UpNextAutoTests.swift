@@ -235,7 +235,7 @@ struct UpNextAutoTests {
         // "two" is named by its library and does not read; "one" does.
         server.change { $0.failingShows = ["two"] }
         await provider.refresh()
-        try #require(provider.shows.map(\.id) == ["abspod:one"], "the precondition: a part of the shows came")
+        try #require(provider.shows.count == 2, "the precondition: the show stays with its held version")
         #expect(known.known["abspod:two"]?.count == 2, "its next episodes would count as its backlog")
     }
 

@@ -152,6 +152,24 @@ struct PodcastServerSaveTests {
         await SyncQueue.shared.remove(itemId: handed.server, ifStill: queued)
     }
 
+    @Test("a stand the server did not take waits at the moment it was heard, from the hand over and from a later write", .ownStores)
+    func aFailedWriteWaitsAtItsMoment() async {
+        let handed = Handed()
+        handed.save.push = { _, _, _, _ in throw URLError(.networkConnectionLost) }
+        let heard = (Date().timeIntervalSince1970 * 1000).rounded() - 120_000
+        handed.hear(90, at: heard)
+        await handed.handOver()
+        let first = SyncQueue.shared.pendingUpdate(itemId: handed.server)
+        #expect(first?.queuedAt == heard && first?.currentTime == 90,
+                "it waits as heard when it was queued, and goes over what was heard elsewhere in between")
+        handed.hear(120, at: heard + 30_000)
+        handed.follow()
+        await handed.save.following?.value // may be nil: the expectation below then fails
+        let second = SyncQueue.shared.pendingUpdate(itemId: handed.server)
+        #expect(second?.queuedAt == heard + 30_000 && second?.currentTime == 120)
+        await SyncQueue.shared.remove(itemId: handed.server, ifStill: second)
+    }
+
     @Test("an episode that appears after another account signed in is not handed over", .ownStores)
     func aLateEpisodeIsNotHandedOver() async {
         let handed = Handed()

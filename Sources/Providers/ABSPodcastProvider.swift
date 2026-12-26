@@ -329,6 +329,10 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// creates nothing while one is missing.
     private(set) var lastRefreshMissed = 0
 
+    /// The feeds of shows the last refresh could not read and the list of
+    /// their library names.
+    var unreadFeedKeys: Set<String> { [] }
+
     /// Whether a show missing from `shows` is missing on the server too:
     /// the last answer named every show.
     var showsReadWhole: Bool { showsRead && lastRefreshMissed == 0 }
@@ -418,7 +422,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         let client = self.client
         let fetched = await Self.fetchShows(
             libraryIds: libraries.map(\.id),
-            items: { try await client.fetchLibraryItems(libraryId: $0).map(\.id) },
+            items: { try await client.fetchLibraryItems(libraryId: $0).map { ListedShow(id: $0.id) } },
             detail: { try await client.fetchItemDetail(itemId: $0) })
         guard stillAsked(turn) else { return }
         lastRefreshMissed = fetched.failures
@@ -478,6 +482,11 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         return true
     }
 
+    /// A show as the list of its library names it.
+    nonisolated struct ListedShow: Sendable, Equatable {
+        var id: String
+    }
+
     /// What one refresh fetched: the show details that came back, how many
     /// fetches (item lists and details) failed, how many answered that
     /// their library or show is gone, and whether one of the failures earns
@@ -497,7 +506,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// answers "gone" counts as an answer (`gone`).
     nonisolated static func fetchShows(
         libraryIds: [String],
-        items: @escaping @Sendable (String) async throws -> [String],
+        items: @escaping @Sendable (String) async throws -> [ListedShow],
         detail: @escaping @Sendable (String) async throws -> LibraryItemDetail
     ) async -> FetchedShows {
         var failures = 0
@@ -506,7 +515,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         var itemIds: [String] = []
         for libraryId in libraryIds {
             do {
-                itemIds.append(contentsOf: try await items(libraryId))
+                itemIds.append(contentsOf: try await items(libraryId).map(\.id))
             } catch {
                 if FreeCatalog.isGone(error) { gone += 1 } else { failures += 1 }
                 if FetchHoldback.starts(after: error) { holdsBack = true }

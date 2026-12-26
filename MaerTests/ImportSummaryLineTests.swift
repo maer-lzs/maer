@@ -54,5 +54,47 @@ struct ImportSummaryLineTests {
             "read=0 followed=0 already=0 onServer=0 notReached=0 paid=0 states=1 applied=0 serverUnread=false inSource=-",
         ])
     }
+
+    @Test("an import goes on while a show of the server is missing that nothing names, and notes what it follows for the next read",
+          .timeLimit(.minutes(1)))
+    @MainActor
+    func aPartialAnswerHoldsNoImport() async throws {
+        let (subs, cleanup) = try await OwnSubscriptions.store()
+        defer { cleanup() }
+        subs.serverShows = { [] }
+        subs.serverShowsRead = { true }
+        var isWhole = false
+        subs.serverShowsWhole = { isWhole }
+        var asked = 0
+        subs.readServerShows = { asked += 1 }
+        let feed = "https://summary.example/partial.xml", key = PodcastIdentity.feedKey(feed)
+        subs._testFeedFetcher = { _ in .show(OwnPodcastStore.show(feed)) }
+        let result = await subs.importForeignLibrary(ForeignLibrary(feedURLs: [feed], states: []))
+        #expect(asked == 1, "the server is not asked again")
+        #expect(!result.serverUnread && result.subscribed == 1, "one broken show on the server holds every import")
+        #expect(subs.uncheckedFeedKeys() == [key], "the next read does not settle it")
+        isWhole = true
+        await subs.settleUnchecked()
+        #expect(subs.uncheckedFeedKeys().isEmpty && subs.shows.count == 1)
+    }
+
+    @Test("an import leaves out the one feed whose show on the server did not read, says so, and follows the others",
+          .timeLimit(.minutes(1)))
+    @MainActor
+    func aNamedShowIsLeftOut() async throws {
+        let (subs, cleanup) = try await OwnSubscriptions.store()
+        defer { cleanup() }
+        let broken = "https://summary.example/broken.xml", other = "https://summary.example/other.xml"
+        subs.serverShows = { [] }
+        subs.serverShowsRead = { true }
+        subs.serverShowsWhole = { true }
+        subs.serverUnreadFeedKeys = { [PodcastIdentity.feedKey(broken)] }
+        subs.readServerShows = {}
+        subs._testFeedFetcher = { url in .show(OwnPodcastStore.show(url.absoluteString)) }
+        let result = await subs.importForeignLibrary(ForeignLibrary(feedURLs: [broken, other], states: []))
+        #expect(subs.shows.map(\.feedURL) == [other], "\(subs.shows.map(\.feedURL))")
+        #expect(result.serverUnread && result.subscribed == 1, "the summary does not say why one is missing")
+        #expect(subs.uncheckedFeedKeys().isEmpty)
+    }
 }
 #endif

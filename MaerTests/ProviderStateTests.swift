@@ -273,16 +273,17 @@ struct ProviderStateTests {
         #expect(Self.queuedMarks == [Shelf.episode: false], "the last word is gone: \(Self.queuedMarks)")
     }
 
-    @Test("a mark of a show the read missed waits for the read that names it", .timeLimit(.minutes(1)))
+    @Test("a mark of a show the read missed waits for the read that names it, also when the list of the library names the show",
+          .timeLimit(.minutes(1)), arguments: [false, true])
     @MainActor
-    func aMarkWaitsForItsShow() async throws {
+    func aMarkWaitsForItsShow(listed: Bool) async throws {
         let server = try await PodcastServerStandIn.start(shows: ["one", "two"])
         defer { server.stop() }
         let provider = server.provider()
         let episode = PodcastServerStandIn.episode(1, of: "two")
         AppStorageKeys.set([episode: true], for: AppStorageKeys.absPendingPlayedWrites)
         func writes() -> Int { server.server.requests.filter { $0.method == "PATCH" }.count }
-        server.change { $0.failingShows = ["two"] }
+        server.change { $0.failingShows = ["two"]; $0.listNamesFeeds = listed }
         await provider.refresh()
         #expect(writes() == 0 && Self.queuedMarks == [episode: true], "the mark went out without the length of its episode")
         server.change { $0.failingShows = [] }
@@ -430,6 +431,27 @@ struct ProviderStateTests {
         shelf.answer(me: me(1_000))
         await provider.pushLocalHistoryToServer()
         #expect(shelf.writes.map(\.path) == ["/api/me/progress/i/e"])
+    }
+
+    @Test("the history of one account ends when another one signs in while it goes out, before the shows of the first are forgotten",
+          .timeLimit(.minutes(1)))
+    @MainActor
+    func theRestOfTheHistoryStays() async throws {
+        AbsSignIn.hold()
+        let server = try await PodcastServerStandIn.start(shows: ["one"])
+        defer { server.stop() }
+        let provider = server.provider()
+        await provider.refresh()
+        for number in 1...2 { ListeningStore.store(PodcastServerStandIn.feedEpisode(number, of: "one"), entry: [120, 2_000], epoch: nil) }
+        func written() -> Set<String> { Set(server.server.requests.filter { $0.method == "PATCH" }.map(\.path)) }
+        server.change { $0.silent = [.write] }
+        let running = Task { await provider.pushLocalHistoryToServer() }
+        await eventually("the first stand is on its way") { written().count == 1 }
+        AbsSignIn.replace()
+        server.change { $0.silent = [] }
+        server.server.dropConnections()
+        await running.value
+        #expect(written().count == 1, "what was heard under one account went to the next one: \(written())")
     }
 
     @Test("a queued stand holds while the server's stand is not known")

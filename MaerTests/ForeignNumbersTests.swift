@@ -42,6 +42,33 @@ struct ForeignNumbersTests {
         #expect(asked == (kind == .aFile ? 0 : 1))
     }
 
+    @Test("the chapters of an address are asked once: a late answer stands for the next opening, a failure waits out its holdback",
+          .timeLimit(.minutes(1)))
+    @MainActor
+    func theWaitForChaptersIsPaidOnce() async throws {
+        let url = try #require(URL(string: "https://chapters.example/late.json"))
+        let shelf = FeedChapterShelf()
+        let (body, held) = AsyncThrowingStream<Data, Error>.makeStream()
+        var asked = 0
+        func open(_ url: URL, budget: Double = 30, _ body: AsyncThrowingStream<Data, Error>?) async -> [String]? {
+            await RSSProvider.loadChapters(url: url, duration: 60, shelf: shelf, budget: budget) { _ in
+                asked += 1
+                guard let body else { throw URLError(.cannotFindHost) }
+                return (nil, body)
+            }?.map(\.title)
+        }
+        #expect(await open(url, budget: 0.05, body) == nil, "the precondition: the answer is late")
+        held.yield(Data(#"{"chapters":[{"startTime":0,"title":"One"}]}"#.utf8))
+        held.finish()
+        await eventually("the late answer stands on the shelf") { shelf.held(url, duration: 60) != nil }
+        #expect(await open(url, nil) == ["One"] && asked == 1, "the late chapters are lost, the wait is paid again")
+
+        let dead = try #require(URL(string: "https://chapters.example/dead.json"))
+        #expect(await open(dead, nil) == nil && asked == 2)
+        #expect(await open(dead, nil) == nil && asked == 2, "a failed address is asked at every opening")
+        #expect(shelf.mayAsk(dead, now: Date().addingTimeInterval(FetchHoldback.seconds + 1)), "a failure stands for the session")
+    }
+
     @Test("Foreign numbers: a chapter mark 1e300 drops out, the ordinary ones stay")
     func aHugeChapterMarkIsLeftOut() throws {
         let json = #"{"chapters":[{"startTime":0,"title":"A"},{"startTime":1e300,"title":"B"},{"startTime":-5,"title":"C"},{"startTime":60,"title":"D"}]}"#

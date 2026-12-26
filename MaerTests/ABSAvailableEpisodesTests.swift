@@ -17,12 +17,13 @@ struct ABSAvailableEpisodesTests {
         var title: String
         var guid: String?
         var enclosure: String?
+        var publishedAt = 1000
 
         func json(id: String? = nil) -> String {
-            var fields = [#""title":"\#(title)","publishedAt":1000,"duration":600"#]
+            var fields = [#""title":"\#(title)","publishedAt":\#(publishedAt),"duration":600"#]
             if let id { fields.append(#""id":"\#(id)""#) }
             if let guid { fields.append(#""guid":"\#(guid)""#) }
-            if let enclosure { fields.append(#""enclosure":{"url":"https://media.example.com/\#(enclosure).mp3"}"#) }
+            if let enclosure { fields.append(#""enclosure":{"url":"https://media.example.com/\#(enclosure)"}"#) }
             return "{\(fields.joined(separator: ","))}"
         }
     }
@@ -48,7 +49,22 @@ struct ABSAvailableEpisodesTests {
              feed: [Episode(title: "After", guid: "g-new", enclosure: "1")], offered: []),
         Case(testDescription: "a feed without guids tells its episodes by their files",
              held: Episode(title: "News", guid: "g-1", enclosure: "1"),
-             feed: [Episode(title: "News", enclosure: "1"), Episode(title: "News", enclosure: "2")], offered: ["2"]),
+             feed: [Episode(title: "News", enclosure: "1"), Episode(title: "News", enclosure: "2", publishedAt: 2000)], offered: ["2"]),
+        Case(testDescription: "a guid the feed gives twice names no episode",
+             held: Episode(title: "First", guid: "g-1", enclosure: "1"),
+             feed: [Episode(title: "First", guid: "g-1", enclosure: "1"), Episode(title: "Second", guid: "g-1", enclosure: "2")],
+             offered: ["2"]),
+        Case(testDescription: "a file address with a new key is the same file",
+             held: Episode(title: "News", enclosure: "1.mp3?key=old"),
+             feed: [Episode(title: "News, renamed", guid: "g-1", enclosure: "1.mp3?key=new", publishedAt: 2000)], offered: []),
+        Case(testDescription: "two files that differ in their query alone stay two",
+             held: Episode(title: "One", guid: "g-1", enclosure: "play.mp3?id=1"),
+             feed: [Episode(title: "One", guid: "g-1", enclosure: "play.mp3?id=1"), Episode(title: "Two", guid: "g-2", enclosure: "play.mp3?id=2")],
+             offered: ["play.mp3?id=2"]),
+        Case(testDescription: "a new file address without a guid: the title and the date tell",
+             held: Episode(title: "News", enclosure: "a1"),
+             feed: [Episode(title: "News", guid: "g-1", enclosure: "b1"), Episode(title: "News", guid: "g-2", enclosure: "b2", publishedAt: 2000)],
+             offered: ["b2"]),
         Case(testDescription: "without a handle on the server the title tells",
              held: Episode(title: "News"),
              feed: [Episode(title: "News", guid: "g-1", enclosure: "1"), Episode(title: "Other", guid: "g-2", enclosure: "2")],
@@ -75,7 +91,8 @@ struct ABSAvailableEpisodesTests {
         let show = try #require(provider.shows.first, "the precondition: the show was read")
         try #require(show.episodes.map(\.title) == [one.held.title], "the precondition: the server holds the one episode")
         let offered = try #require(await provider.availableEpisodes(for: show).value)
-        #expect(offered.map(\.enclosureUrl) == one.offered.map { "https://media.example.com/\($0).mp3" })
+        #expect(Set(offered.map(\.id)).count == offered.count, "two rows of the list share an id")
+        #expect(offered.map(\.enclosureUrl) == one.offered.map { "https://media.example.com/\($0)" })
     }
 }
 #endif

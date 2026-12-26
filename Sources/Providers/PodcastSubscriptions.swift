@@ -2494,6 +2494,8 @@ final class PodcastSubscriptions: ObservableObject {
     /// Whether that answer named every show: only then is a show it does
     /// not name none of the server's.
     var serverShowsWhole: () -> Bool = { PodcastShowSources.absShowsReadWhole() }
+    /// The feeds of server shows that did not read and are only named.
+    var serverUnreadFeedKeys: () -> Set<String> = { [] }
     var readServerShows: () async -> Void = { await PodcastShowSources.readAbsShows() }
 
     /// The server those shows live on, for their states. A witness hands
