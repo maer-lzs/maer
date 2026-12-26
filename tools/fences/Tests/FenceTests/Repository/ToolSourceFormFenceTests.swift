@@ -372,27 +372,33 @@ extension SourceFences {
         }
 
         /// The optimizer of Swift 6.4 breaks a returned tuple that holds the
-        /// bare result of `try await`: the task group is torn down while its
-        /// children run, and the app ends. Taken into a value first, or
-        /// wrapped in a case, it stays whole.
-        static func bareTryAwaitReturns(in code: String) -> [Int] {
+        /// result of `try await`: the task group is torn down while its
+        /// children run, and the app ends. Measured with `-O` on iOS 18.6
+        /// and 27, inside `do` and `catch`: bare and wrapped in a case both
+        /// end the app, a debug build never does. Taken into a value first
+        /// it stays whole, so the rule allows no other form. A closure
+        /// inside the tuple has a body of its own and does not count.
+        static func tryAwaitReturns(in code: String) -> [Int] {
             guard code.contains("await") else { return [] }
             let chars = Array(code)
             var lines: [Int] = []
             for open in chars.indices where chars[open] == "(" && returnsATuple(chars, at: open) {
                 var depth = 1
-                var elements = [""]
+                var closures = 0
+                var commas = 0
+                var own = ""
                 for char in chars[(open + 1)...] {
                     if "([{".contains(char) { depth += 1 }
                     if ")]}".contains(char) { depth -= 1 }
                     if depth == 0 { break }
-                    if depth == 1, char == "," { elements.append("") } else { elements[elements.count - 1].append(char) }
+                    if char == "{" { closures += 1 }
+                    if closures == 0 { own.append(char) }
+                    if char == "}" { closures -= 1 }
+                    if depth == 1, char == "," { commas += 1 }
                 }
-                let bare = elements.contains { part in
-                    let trimmed = part.trimmingCharacters(in: .whitespacesAndNewlines)
-                    return ["try await", "try? await", "try! await"].contains { trimmed.hasPrefix($0) }
-                }
-                if elements.count > 1, bare { lines.append(chars[..<open].count { $0 == "\n" } + 1) }
+                let words = own.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+                let awaits = ["try await", "try? await", "try! await"].contains { words.contains($0) }
+                if commas > 0, awaits { lines.append(chars[..<open].count { $0 == "\n" } + 1) }
             }
             return lines
         }
@@ -409,24 +415,30 @@ extension SourceFences {
             return ["return", "in"].contains(String(chars[(index + 1)...max(index + 1, end)].prefix(end - index)))
         }
 
-        @Test("no tuple of the sources returns a bare try await")
-        func noTupleReturnsABareTryAwait() throws {
-            try Fence.eachFile(Tree.shared.sources(), offenders: [Self.planted("do { return (key, try await ask(key), nil) } catch { }")]) { file in
+        @Test("no tuple of the sources returns the result of a try await")
+        func noTupleReturnsATryAwait() throws {
+            try Fence.eachFile(Tree.shared.sources(), offenders: [
+                "do { return (key, try await ask(key), nil) } catch { }",
+                "do { return (key, .success(try await ask(key))) } catch { return (key, .failure(error)) }",
+            ].map { Self.planted($0) }) { file in
                 // Comment lines are emptied, not dropped, so a finding names its line.
                 let code = file.lines.map { $0.trimmingCharacters(in: .whitespaces).hasPrefix("//") ? "" : $0 }.joined(separator: "\n")
-                return Self.bareTryAwaitReturns(in: code).map { "line \($0)" }
+                return Self.tryAwaitReturns(in: code).map { "line \($0)" }
             }
         }
 
         @Test("the reader finds the breaking tuple and leaves the whole ones alone")
         func theReaderTellsTheForms() {
-            #expect(Self.bareTryAwaitReturns(in: "return (\n    key,\n    try? await ask(key))") == [1])
-            #expect(Self.bareTryAwaitReturns(in: "flights.value(for: id) { [self] in\n    (try await self.lookup(id), 0)\n}") == [2])
-            #expect(Self.bareTryAwaitReturns(in: "group.addTask { (key, try? await ask(key)) }") == [1])
-            for whole in ["return (index, .success(try await ask(key)))", "let tracks = try await ask(key)\nreturn (key, tracks, nil)",
+            #expect(Self.tryAwaitReturns(in: "return (\n    key,\n    try? await ask(key))") == [1])
+            #expect(Self.tryAwaitReturns(in: "flights.value(for: id) { [self] in\n    (try await self.lookup(id), 0)\n}") == [2])
+            #expect(Self.tryAwaitReturns(in: "group.addTask { (key, try? await ask(key)) }") == [1])
+            #expect(Self.tryAwaitReturns(in: "return (index, .success(try await ask(key)))") == [1])
+            #expect(Self.tryAwaitReturns(in: "return (index, .hit(try await ask(\n    key, limit: 3)))") == [1])
+            #expect(Self.tryAwaitReturns(in: "both { source in\n    (source: 0, genres: try await source.genres())\n}") == [2])
+            for whole in ["let answer = try await ask(key)\nreturn (index, .success(answer))", "return (index, { try await ask(key) })", "let tracks = try await ask(key)\nreturn (key, tracks, nil)",
                           "return (try await decode(data)).folders", "list.map { (name, value) in try await name }",
                           "let x = call(a, (b, try await c))"] {
-                #expect(Self.bareTryAwaitReturns(in: whole).isEmpty, "\(whole)")
+                #expect(Self.tryAwaitReturns(in: whole).isEmpty, "\(whole)")
             }
         }
     }
