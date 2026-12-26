@@ -378,6 +378,9 @@ extension SourceFences {
         /// end the app, a debug build never does. Taken into a value first
         /// it stays whole, so the rule allows no other form. A closure
         /// inside the tuple has a body of its own and does not count.
+        /// Without a tuple nothing ends: a case, a struct or an optional
+        /// that takes the result, twenty runs each on both systems, the
+        /// shapes of the search among them. Those are free.
         static func tryAwaitReturns(in code: String) -> [Int] {
             guard code.contains("await") else { return [] }
             let chars = Array(code)
