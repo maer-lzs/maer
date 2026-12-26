@@ -67,15 +67,16 @@ extension SourceFences {
             }
         }
 
-        @Test("only the question gives the consent, and the step of the update runs in one place")
+        @Test("only the question gives the consent, and the steps of the update run in one place")
         func onlyTheQuestionGives() throws {
             Fence.wholeSet(try Tree.shared.sources(), offenders: [
                 TreeFile(path: "Sources/X.swift", text: "CleartextConsent.give(address)"),
                 TreeFile(path: "Sources/X.swift", text: "CleartextConsent.giveOrigin(address)"),
                 TreeFile(path: "Sources/X.swift", text: "CleartextConsent.seedFromConfigured([])"),
+                TreeFile(path: "Sources/X.swift", text: "CleartextConsent.seedSignedInServer(address)"),
             ]) { files in
                 let giving = files.filter { $0.code.contains(#/CleartextConsent\.give(Origin)?\(/#) && $0.name != "CleartextHint.swift" }
-                let seeding = files.filter { $0.code.contains("CleartextConsent.seedFromConfigured(") }
+                let seeding = files.filter { $0.code.contains(#/CleartextConsent\.seed(FromConfigured|SignedInServer)\(/#) }
                 return giving.map { "\($0.path) gives the consent" }
                     + (seeding.count == 1 ? [] : ["the step runs in \(seeding.map(\.path))"])
             }

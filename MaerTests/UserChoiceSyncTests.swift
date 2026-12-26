@@ -1199,9 +1199,10 @@ struct UserChoiceGateTests {
             "driveModeCarRouteUID", "driveModeCarRouteName", "driveModeAutoStart",
             "lastSelectedTab",
             // The public plain http addresses the person agreed to send to on
-            // this device, and the mark of the step of the update: another
+            // this device, and the marks of the steps of the update: another
             // device asks its own question.
-            "cleartextConsents", "cleartextConsentsSeeded", "cleartextFeedConsentsSeeded", "cleartextFeedStepSince",
+            "cleartextConsents", "cleartextConsentsSeeded", "cleartextSignedInServerSeeded",
+            "cleartextFeedConsentsSeeded", "cleartextFeedStepSince",
             // This device signed out of the sync service at an address; a
             // sign-in on another device does not sign this one in.
             "maerSyncSignedOut",

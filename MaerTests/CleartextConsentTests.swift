@@ -100,6 +100,68 @@ struct CleartextConsentTests {
         #expect(own.defaults.bool(forKey: AppStorageKeys.cleartextConsentsSeeded))
     }
 
+    /// A device of a build whose step ran and left out the server of the
+    /// keychain, with that server signed in.
+    private func deviceAfterTheFirstStep(signedInTo server: String) throws -> OwnStores {
+        let own = try #require(OwnStores.current)
+        own.defaults.set(true, forKey: AppStorageKeys.cleartextConsentsSeeded)
+        KeychainStore.save(server, forKey: KeychainKey.serverURL)
+        KeychainStore.save("t", forKey: KeychainKey.apiToken)
+        return own
+    }
+
+    @Test("a device whose first step left out the signed in server gives it the consent, once, and to no other source")
+    @MainActor
+    func theSecondStepKnowsTheSignedInServer() throws {
+        let books = "http://books.example.com", music = "http://music.example.com"
+        _ = try deviceAfterTheFirstStep(signedInTo: books)
+        AppStorageKeys.subsonicServerURLValue = music
+        MaerApp.seedCleartextConsents()
+        #expect(CleartextConsent.isGiven(books), "the signed in server stays without a connection")
+        #expect(!CleartextConsent.isGiven(music), "the second step agreed for another source")
+        CleartextConsent.forget(books)
+        MaerApp.seedCleartextConsents()
+        #expect(!CleartextConsent.isGiven(books), "the second step ran twice")
+    }
+
+    @Test("after the second step a changed address is asked, also one that stands signed in at the next start")
+    @MainActor
+    func theSecondStepLeavesAChangedAddressToTheQuestion() throws {
+        let changed = "http://books.example.com:8080"
+        _ = try deviceAfterTheFirstStep(signedInTo: "http://books.example.com")
+        MaerApp.seedCleartextConsents()
+        #expect(CleartextAddress.asksBeforeSignIn(changed), "another port has the consent of the signed in server")
+        KeychainStore.save(changed, forKey: KeychainKey.serverURL)
+        MaerApp.seedCleartextConsents()
+        #expect(CleartextAddress.asksBeforeSignIn(changed), "a changed address got the consent without the question")
+    }
+
+    @Test("the second step waits while the keychain does not answer, and leaves no mark")
+    @MainActor
+    func theSecondStepWaitsForTheKeychain() throws {
+        let books = "http://books.example.com"
+        let own = try deviceAfterTheFirstStep(signedInTo: books)
+        own.keychain.lock()
+        MaerApp.seedCleartextConsents()
+        #expect(!own.defaults.bool(forKey: AppStorageKeys.cleartextSignedInServerSeeded), "the step ran without knowing the server")
+        own.keychain.lock(false)
+        MaerApp.seedCleartextConsents()
+        #expect(CleartextConsent.isGiven(books), "the signed in server stays without a connection")
+    }
+
+    @Test("a device signed in to no server has the second step behind it, so a later sign-in is asked")
+    @MainActor
+    func theSecondStepCountsWithoutASignIn() throws {
+        let own = try #require(OwnStores.current)
+        let books = "http://books.example.com"
+        own.defaults.set(true, forKey: AppStorageKeys.cleartextConsentsSeeded)
+        MaerApp.seedCleartextConsents()
+        KeychainStore.save(books, forKey: KeychainKey.serverURL)
+        KeychainStore.save("t", forKey: KeychainKey.apiToken)
+        MaerApp.seedCleartextConsents()
+        #expect(CleartextAddress.asksBeforeSignIn(books), "a sign-in after the update got the consent without the question")
+    }
+
     @Test("without consent the Pinchflat door sends nothing and says why")
     func aDoorRefusesWithoutConsent() async throws {
         let base = try #require(URL(string: "http://pinchflat-\(UUID().uuidString.prefix(8).lowercased()).example.com"))

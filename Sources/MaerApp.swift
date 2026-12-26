@@ -388,7 +388,7 @@ struct MaerApp: App {
         CleartextConsent.seedFromConfigured(addresses)
     }
 
-    /// The addresses the step of the update counts as allowed. A server
+    /// The addresses the step of the update counts as agreed. A server
     /// signed in under an older build stands only in the keychain until
     /// `AuthViewModel` notes it, which comes later. Nil while the keychain
     /// does not answer: the step is done once and must not miss it.

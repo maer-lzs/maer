@@ -1085,6 +1085,9 @@ nonisolated enum AppStorageKeys {
     static let cleartextConsents = "cleartextConsents"
     /// The step of the update ran: sources set up before have the consent.
     static let cleartextConsentsSeeded = "cleartextConsentsSeeded"
+    /// The second step of the update ran: the Audiobookshelf server this
+    /// device was signed in to has the consent the first step left out.
+    static let cleartextSignedInServerSeeded = "cleartextSignedInServerSeeded"
     /// The step of the update ran for feeds: a feed with a login at a
     /// public http address before has the consent of its origin.
     static let cleartextFeedConsentsSeeded = "cleartextFeedConsentsSeeded"
