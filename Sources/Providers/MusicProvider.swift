@@ -125,7 +125,8 @@ protocol MusicProvider: AudioProvider {
     // MARK: Playlists
     func allPlaylists() async throws -> [MusicPlaylist]
     /// Create a server playlist; returns its namespaced item id when the
-    /// server echoed it, else nil (the caller re-fetches).
+    /// server echoed it, else nil (the caller re-fetches). Without a client
+    /// nothing was made: it throws.
     func createPlaylist(name: String) async throws -> String?
     func addSongs(_ songIds: [String], toPlaylistItemId playlistItemId: String) async throws
     /// Rename/remove/delete. Playlist basics; server truth: callers reload

@@ -157,7 +157,7 @@ extension SourceFences {
         static let addressAccesses: [String: (count: Int, reason: String, sending: Sending)] = [
             "Sources/Models/SubsonicSignIn.swift": (3, "the protocol wants token and salt, or the key, in every address",
                                                     .onItsOwnHost("Sources/Networking/SubsonicClient.swift")),
-            "Sources/Networking/JellyfinClient.swift": (2, "the token of a stream, which takes no header, and the secret of a look at Quick Connect",
+            "Sources/Networking/JellyfinClient.swift": (1, "the secret of a look at Quick Connect",
                                                         .onItsOwnHost("Sources/Networking/JellyfinClient.swift")),
             "Sources/Networking/PinchflatClient.swift": (1, "the server takes its route token only there",
                                                          .onItsOwnHost("Sources/Networking/PinchflatClient.swift")),

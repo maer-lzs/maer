@@ -898,7 +898,7 @@ struct SubsonicClient {
     /// Add songs to an existing playlist (Subsonic `updatePlaylist`, repeated
     /// `songIdToAdd`). Removal is index-based in Subsonic and deferred.
     func updatePlaylist(id: String, songIdsToAdd: [String]) async throws {
-        for part in MusicAddressParts.of(songIdsToAdd) {
+        try await MusicAddressParts.add(songIdsToAdd) { part in
             _ = try await get("updatePlaylist", ["playlistId": id], extraItems: Self.addSongItems(part))
         }
     }

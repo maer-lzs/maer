@@ -15,8 +15,12 @@ nonisolated enum ProgressAnswer {
         fetched ?? known
     }
 
-    /// The same for the failure itself.
-    static func after(_ error: any Error, known: [String: BookProgress]) -> [String: BookProgress] { known }
+    /// The same for the failure itself: a source that did not answer hands
+    /// over the stands of this device (`ProgressUnread`), and the younger of
+    /// one and the known one holds.
+    static func after(_ error: any Error, known: [String: BookProgress]) -> [String: BookProgress] {
+        known.merging((error as? ProgressUnread)?.own ?? [:]) { kept, own in own.lastUpdate > kept.lastUpdate ? own : kept }
+    }
 }
 
 /// The server's stands did not read; `own` are those this device kept.

@@ -678,7 +678,7 @@ RowHeading(title: "Rediscover",
             default: [String: BookProgress]?.none,
             onLate: { late in await MainActor.run { LateMusicValues.shared.setProgress(late, pass: pass) } }
         ) {
-            await Self.answer("progress") { try await musicProvider.fetchAllProgress() }
+            await Self.answer("progress") { try await LateMusicValues.shared.stands(from: musicProvider) }
         }
         async let newAlbumsTask = SourceBudget.value(
             default: [LibraryItem]?.none,

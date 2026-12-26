@@ -148,13 +148,30 @@ final class PlayQueue: ObservableObject {
         isPlayable(ItemNamespace.bookOrSelf(id))
     }
 
-    func playNext(_ id: String) {
-        guard isQueueable(id) else { return }
-        guard Self.canHold(id) else { return }
-        removeMatching(id)
-        ids.insert(id, at: 0)
-        if persists { MusicServerStampBook.stamp(id, kind: .queue) }
+    func playNext(_ id: String) { playNext([id]) }
+
+    /// Several titles to the front in their order, each once under any
+    /// face, with one write: a playlist of thousands of songs does not hold
+    /// the interface.
+    func playNext(_ titles: [String]) {
+        var faces: Set<String> = []
+        let fresh = joining(titles, held: &faces)
+        guard !fresh.isEmpty else { return }
+        ids = fresh + ids.filter { !faces.contains($0) }
+        if persists { MusicServerStampBook.stamp(fresh, kind: .queue) }
         save()
+    }
+
+    /// The titles that may join, in their order, each once: none whose face
+    /// is `held` already. `held` takes the faces of those that join.
+    private func joining(_ titles: [String], held: inout Set<String>) -> [String] {
+        titles.filter { id in
+            guard isQueueable(id), Self.canHold(id) else { return false }
+            let faces = Set(equivalents(id)).union([id])
+            guard held.isDisjoint(with: faces) else { return false }
+            held.formUnion(faces)
+            return true
+        }
     }
 
     /// The way back hands the song it left to the orders, at the front and
@@ -166,12 +183,16 @@ final class PlayQueue: ObservableObject {
     }
 
     /// To the end of the queue (no-op if already present under any face).
-    func playLast(_ id: String) {
-        guard isQueueable(id) else { return }
-        guard Self.canHold(id) else { return }
-        guard !contains(id) else { return }
-        ids.append(id)
-        if persists { MusicServerStampBook.stamp(id, kind: .queue) }
+    func playLast(_ id: String) { playLast([id]) }
+
+    /// Several titles to the end in their order, with one write; one that is
+    /// there under any face stays where it is.
+    func playLast(_ titles: [String]) {
+        var held = Set(ids)
+        let fresh = joining(titles, held: &held)
+        guard !fresh.isEmpty else { return }
+        ids += fresh
+        if persists { MusicServerStampBook.stamp(fresh, kind: .queue) }
         save()
     }
 

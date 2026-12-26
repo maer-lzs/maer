@@ -182,6 +182,11 @@ nonisolated enum ItemNamespace {
         musicServerNamespaces.contains { itemId.hasPrefix($0 + "song:") }
     }
 
+    /// A playlist of a music server (`sub:playlist:…`, `jf:playlist:…`).
+    static func isServerPlaylist(_ itemId: String) -> Bool {
+        musicServerNamespaces.contains { itemId.hasPrefix($0 + "playlist:") }
+    }
+
     /// The server namespace of an album or server playlist, nil for
     /// anything else.
     static func songHolderNamespace(_ itemId: String) -> String? {

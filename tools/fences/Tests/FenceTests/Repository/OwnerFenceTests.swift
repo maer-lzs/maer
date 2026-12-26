@@ -258,6 +258,7 @@ extension SourceFences {
                 "Lyrics.swift": "everything but 200 is a failed outcome that the lyrics cache already refuses to remember",
                 "HostCourtesyRule.swift": "429 and 503 both tell the whole host to rest; for the rule 503 is a failing server, here it is a pause",
                 "HostCourtesy.swift": "any answer below 400 ends a host's rest; a range of the courtesy, not a meaning of a refusal",
+                "ServerHeaders.swift": "any answer below 500 says a host is there while a stream's first byte is awaited, a 200 as well as a 401; the meaning has no word for it",
                 "PodcastFeedLiveness.swift": "the status a directory saw last, not an answer to us: 0 never reached and 400 up stuck are gone, which only orders a row",
                 "MaerSyncFrame.swift": "a frame's status is checked to be a status at all (100 to 599) before the answer reads it",
                 "MaerSyncSignIn.swift": "the sign-in probe of the service: 200 reached, 403 blocked on this network, the service's own sentences",
@@ -456,8 +457,8 @@ extension SourceFences {
         /// file of the door: when the first number fell and the second did
         /// not, it was a move and nothing was decoupled. Both are written
         /// back as counted.
-        static let sharedInViews = 384
-        static let sharedInSources = 835
+        static let sharedInViews = 381
+        static let sharedInSources = 836
 
         @Test("the lines that reach a singleton stand at their stock, in the views and in all sources")
         func singletonsStandAtTheirStock() throws {

@@ -85,14 +85,14 @@ struct BookContextMenuItems: View {
             }
             // Global Up-Next queue. Same actions as the podcast/music menus.
             Button {
-                PlayQueue.shared.playNext(entry.id)
+                Task { await UpNextDoor.add([entry.id], next: true, isOnline: isOnline, coordinator: playerCoordinator) }
             } label: {
                 Label("Play Next", systemImage: "text.insert")
             }
             AddToPlaylistButton(itemId: entry.id,
                                 knownTitles: [entry.id: entry.item.title])
             Button {
-                PlayQueue.shared.playLast(entry.id)
+                Task { await UpNextDoor.add([entry.id], next: false, isOnline: isOnline, coordinator: playerCoordinator) }
             } label: {
                 Label("Play Last", systemImage: "text.append")
             }

@@ -964,8 +964,14 @@ final class UserChoiceCloudSync {
                       let entry = UserChoiceEntry.from(plist: raw) else { return nil }
                 return (String(key.dropFirst(UserChoiceCatalog.playlistPlayPrefix.count)), entry)
             }
-            CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: AppStorageKeys.playlistPlays, defaults: defaults, label: "PLAYLIST moments")
-            defaults.set(PlaylistPlays.merged(elements: elements), forKey: AppStorageKeys.playlistPlays)
+            // A table of a later build's form stays as it is: written over,
+            // that build would find its moments gone.
+            if PlaylistPlays.isOfAnotherForm(defaults.object(forKey: AppStorageKeys.playlistPlays)) {
+                Logger.library.error("PLAYS moments not adopted: the stored moments have a form this build does not read")
+            } else {
+                CorruptStore.setAsideUnlessTable(of: Double.self, defaultsKey: AppStorageKeys.playlistPlays, defaults: defaults, label: "PLAYLIST moments")
+                defaults.set(PlaylistPlays.merged(elements: elements), forKey: AppStorageKeys.playlistPlays)
+            }
         }
         // Subscriptions offered in this pass: handed over once, the store
         // follows the feeds in the background and writes the sync history

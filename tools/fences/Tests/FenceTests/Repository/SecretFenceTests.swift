@@ -81,7 +81,7 @@ extension SourceFences {
                 "FeedKeyStore.swift": (1, "the key of the feed block, decoded from base64"),
                 "FormSecret.swift": (1, "the stored password of the forms of Subsonic, Jellyfin and gPodder into the field the person edits"),
                 "GPodderClient.swift": (1, "the gpodder password in the Basic header of every request"),
-                "JellyfinClient.swift": (4, "the Jellyfin token in the header and in the address of a stream, the password in the sign-in body, the Quick Connect secret in its request"),
+                "JellyfinClient.swift": (3, "the Jellyfin token in the header, the password in the sign-in body, the Quick Connect secret in its request"),
                 "JellyfinProvider.swift": (1, "the Jellyfin token into the keychain after a sign-in"),
                 "PodcastDirectory.swift": (1, "the PodcastIndex secret into the SHA1 signature of a request; only the hash travels"),
                 "PodcastSourceView.swift": (1, "the stored PodcastIndex secret into the field the person edits"),

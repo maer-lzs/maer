@@ -23,10 +23,13 @@ import Foundation
 /// 3. Anything else stays its TYPE name. A Swift error's description would
 ///    print its associated values, and those carry addresses; the promise in
 ///    the first line of this comment is worth more than a case name.
+/// An error that hands its catcher something beside the failure says its
+/// cause (`CarriesCause`), by the same rule.
 nonisolated enum FailureReason {
     /// Taken from the error's `userInfo`, never from a free-text field: a
     /// domain and a number cannot carry a host or a token.
     static func of(_ error: Error) -> String {
+        if let carrier = error as? any CarriesCause { return of(carrier.cause) }
         if let urlError = error as? URLError { return "urlError=\(urlError.code.rawValue)" }
         guard type(of: error) is NSError.Type else { return String(describing: type(of: error)) }
         let ns = error as NSError

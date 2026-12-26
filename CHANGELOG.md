@@ -288,6 +288,33 @@ turned a playlist of podcast episodes into a folder also when one of its shows
 was already in another folder, and the episodes of that show left the
 playlist. Now such a playlist stays as it is, with all its episodes.
 
+**Adding many songs can be repeated.** When adding a long list to a server
+playlist breaks off, the next try sends only the rest. And a server that does
+not answer no longer looks like an empty playlist.
+
+**A list an older version emptied leaves a copy.** An older version of Mär on
+another device can empty a playlist of podcast episodes. This device then
+keeps a copy with all its episodes.
+
+**Streams from Jellyfin keep your sign-in out of the address.** It no longer
+stands in the address of streams and downloads, so it does not appear in the
+log of a server in between.
+
+**Mär waits for a slow file.** When a server takes long before a file begins,
+for example because it converts it first, Mär waits up to a minute instead of
+saying that the title could not be loaded.
+
+**A playlist goes into Up Next as its songs.** Wherever you queue a playlist
+of your music server, its songs now stand there one by one.
+
+**What you just heard stays in front when your music server is silent.** An
+album you heard on this device kept its former place in Listen Again on the
+start page while the server did not answer. Now it moves up.
+
+**A music list that breaks off says so.** With two music servers, a list
+ended as if it were whole when one of them stopped answering halfway. Now the
+page says so.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

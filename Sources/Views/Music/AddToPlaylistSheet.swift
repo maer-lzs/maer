@@ -71,6 +71,12 @@ final class PlaylistPresenter: ObservableObject {
     /// where it is being shown.
     @Published private(set) var host: UUID = PlaylistHostID.root
 
+    /// How far a long add came before a part of it failed (`PartlyAdded`):
+    /// the next add of the same songs to the same list sends the rest alone,
+    /// in the same sheet or from the title again (a list just made closes
+    /// its form).
+    private var partlyAdded: (playlist: String, songIds: [String], landed: Int)?
+
     func askToAdd(_ ids: [String], titles: [String: String] = [:],
                   host: UUID = PlaylistHostID.root) {
         self.host = host
@@ -144,7 +150,24 @@ final class PlaylistPresenter: ObservableObject {
         // THIS playlist's server, and expanding an album against another
         // one would answer with nothing.
         let music = server ?? AppSession.shared.musicProvider(for: playlistItemId)
-        let (songIds, unloaded) = await Self.songs(of: ids) { await music.songIds(forItemId: $0) }
+        // Songs that did not come are no songs that are not there.
+        let note = MusicSongsFailure.Note()
+        let (songIds, unloaded) = await MusicSongsFailure.$note.withValue(note) {
+            await Self.songs(of: ids) { await music.songIds(forItemId: $0) }
+        }
+        var landed = partlyAdded.flatMap { $0.playlist == playlistItemId && $0.songIds == songIds ? $0.landed : nil } ?? 0
+        if landed > 0 {
+            // What landed counts while it still ends the list: a person may
+            // have changed the list since. The part that failed may have
+            // landed too, with its answer lost, so the longest beginning
+            // that ends the list counts.
+            let held = await MusicSongsFailure.$note.withValue(note) { await music.songIds(forItemId: playlistItemId) }
+            landed = (landed...songIds.count).last { held.suffix($0).elementsEqual(songIds.prefix($0)) } ?? 0
+        }
+        guard !note.failed else {
+            message = String(localized: "Could not add to the playlist.")
+            return false
+        }
         guard !songIds.isEmpty else {
             message = String(localized: "Nothing to add.")
             return false
@@ -162,10 +185,15 @@ final class PlaylistPresenter: ObservableObject {
             return false
         }
         do {
-            try await music.addSongs(songIds, toPlaylistItemId: playlistItemId)
+            try await music.addSongs(Array(songIds.dropFirst(landed)), toPlaylistItemId: playlistItemId)
+            partlyAdded = nil
             music.librarySynced.send()
             return true
         } catch {
+            if let partly = error as? PartlyAdded {
+                partlyAdded = (playlistItemId, songIds, landed + partly.landed)
+                music.librarySynced.send()
+            }
             Logger.library.error("PLAYLIST server add failed reason=\(FailureReason.of(error), privacy: .public)")
             message = String(localized: "Could not add to the playlist.")
             return false

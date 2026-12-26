@@ -55,6 +55,7 @@ extension SourceFences {
             "Sources/Providers/MusicUnion.swift": 2,
             // Per address: the token only to the server's own host.
             "Sources/Providers/ABSProvider.swift": 1,
+            "Sources/Providers/JellyfinProvider.swift": 1,
             // Per address: forwards to the server's client.
             "Sources/Providers/ABSPodcastProvider.swift": 1,
             // Per title only whether the login can be read; per address the

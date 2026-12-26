@@ -387,8 +387,12 @@ nonisolated enum ServerHeaders {
     /// How long the ask for the end of a stream's redirects may stay
     /// without an answer: a start, a jump and a rebuild wait for it, so a
     /// host that accepts and never answers holds them this long and no
-    /// longer (the request's own default is 60 s).
+    /// longer.
     nonisolated static let endAskLimit: TimeInterval = 10
+    /// How long it may stay so at a host that answers another question
+    /// meanwhile: that one works on the file, a transcoder before its first
+    /// byte, and is waited for as long as a request waits by default.
+    nonisolated static let slowEndLimit: TimeInterval = 60
 
     #if DEBUG
     /// For witnesses: a shorter limit of the ask, so a witness of the limit
@@ -407,15 +411,72 @@ nonisolated enum ServerHeaders {
     /// server that ignores the range sends the whole file, or a transcoded
     /// stream without end. The door drops `Authorization` at a redirect, so
     /// the question itself carries a sign-in to no other host.
+    ///
+    /// A slow answer is no refusal: past `endAskLimit` a host that is there
+    /// (`isThere`) is waited for, up to `slowEndLimit`; any other is let go.
     static func endAddress(of request: URLRequest) async -> URL? {
         guard let url = request.url else { return nil }
+        #if DEBUG
+        let limit = _testEndAskLimit ?? endAskLimit
+        #else
+        let limit = endAskLimit
+        #endif
+        return await withTaskGroup(of: EndNews.self) { group in
+            group.addTask { .end(await askedEnd(of: request, at: url)) }
+            group.addTask { await isThere(url, within: limit) ? .slow : .silent }
+            for await news in group {
+                switch news {
+                case .end(let end):
+                    group.cancelAll()
+                    return end
+                case .slow:
+                    Logger.library.notice("SERVERHEADERS end still asked, the host is there and slow with it: host=\(url.host ?? "-", privacy: .public)")
+                case .silent:
+                    group.cancelAll()
+                    return nil
+                }
+            }
+            return nil
+        }
+    }
+
+    /// What the wait for an end learns.
+    private enum EndNews: Sendable {
+        case end(URL?)
+        case slow, silent
+    }
+
+    /// Whether the host of `url` answers a question for its root, put after
+    /// half of `limit` and without a sign-in. A no comes at `limit` and not
+    /// before, so the end keeps its time. An answer of 500 and above is a
+    /// no: a proxy whose server is gone.
+    private static func isThere(_ url: URL, within limit: TimeInterval) async -> Bool {
+        let end = ContinuousClock.now + .seconds(limit)
+        await WaitLimit.pause(.seconds(limit / 2))
+        guard !Task.isCancelled else { return false }
+        var root = URLComponents()
+        root.scheme = url.scheme
+        root.host = url.host
+        root.port = url.port
+        root.path = "/"
+        if let address = root.url {
+            do {
+                let (bytes, response) = try await HTTP.bytes(for: URLRequest(url: address, timeoutInterval: limit / 2))
+                bytes.task.cancel()
+                if let status = (response as? HTTPURLResponse)?.statusCode, status < 500 { return true }
+            } catch {
+                Logger.library.notice("SERVERHEADERS host does not answer either host=\(url.host ?? "-", privacy: .public) reason=\(FailureReason.of(error), privacy: .public)")
+            }
+        }
+        await WaitLimit.pause(max(.zero, ContinuousClock.now.duration(to: end)))
+        return false
+    }
+
+    /// The one question for the end; nil when it failed.
+    private static func askedEnd(of request: URLRequest, at url: URL) async -> URL? {
         var probe = request
         probe.setValue("bytes=0-0", forHTTPHeaderField: "Range")
-        #if DEBUG
-        probe.timeoutInterval = _testEndAskLimit ?? endAskLimit
-        #else
-        probe.timeoutInterval = endAskLimit
-        #endif
+        probe.timeoutInterval = slowEndLimit
         do {
             let (bytes, response) = try await HTTP.bytes(for: probe)
             bytes.task.cancel()

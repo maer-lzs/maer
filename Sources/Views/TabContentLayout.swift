@@ -393,15 +393,17 @@ struct CatalogQueueButtons: View {
     var chain: PlayerCoordinator?
     var title: String?
 
+    @Environment(\.isOnline) private var isOnline
+
     private var ids: [String] { itemIds ?? [itemId] }
 
     var body: some View {
         if PlayQueue.canEnqueue(itemId) {
             Button {
-                for id in ids.reversed() { PlayQueue.shared.playNext(id) }
+                Task { await UpNextDoor.add(ids, next: true, isOnline: isOnline) }
             } label: { Label("Play Next", systemImage: "text.line.first.and.arrowtriangle.forward") }
             Button {
-                for id in ids { PlayQueue.shared.playLast(id) }
+                Task { await UpNextDoor.add(ids, next: false, isOnline: isOnline) }
             } label: { Label("Play Last", systemImage: "text.line.last.and.arrowtriangle.forward") }
             // The playlist action exists EXACTLY ONCE. A second
             // copy here carried the same defect twice.

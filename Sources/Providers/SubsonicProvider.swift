@@ -452,7 +452,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     }
 
     /// Cache the items by id (for `AppSession.libraryItem(forId:)`) and pass them
-    /// through unchanged.
+    /// through unchanged; `state` is that of the account asked.
     @discardableResult
     private func remember(_ items: [LibraryItem], in state: SubsonicAccountState) -> [LibraryItem] {
         for item in items { state.itemsById[item.id] = item }
@@ -690,8 +690,9 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
 
     /// Create a server playlist; returns its namespaced item id when the
     /// server echoed the created playlist, else nil (the caller re-fetches).
+    /// Without a client nothing was made, which throws.
     func createPlaylist(name: String) async throws -> String? {
-        guard let client else { return nil }
+        guard let client else { throw SubsonicClient.SubsonicError.network }
         let created = try await client.createPlaylist(name: name)
         return created.map { Self.itemId(playlistId: $0.id) }
     }
@@ -1048,9 +1049,14 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         let name = Self.songCatalogName(for: client)
         if name != songCatalogName {
             songCatalogName = name
-            songCatalogKept = await keptSongList(name)
-            songCatalogCheckedAt = nil
-            sortedSongs = [:]
+            let loaded = await keptSongList(name)
+            // Another server can have taken its place during the read: then
+            // the list stands nowhere.
+            if songCatalogName == name {
+                songCatalogKept = loaded
+                songCatalogCheckedAt = nil
+                sortedSongs = [:]
+            }
             do {
                 try await Ablage.documents.remove(name: Self.songCatalogNameWithoutUser(forAddress: client.baseURL))
             } catch {
@@ -1059,10 +1065,12 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         }
         // A list read from other folders than the music's now is no answer.
         let folders = folderScope(for: .music).sorted()
-        let fits = songCatalogKept.map { SongCatalogRule.fits($0, folders: folders) } ?? true
-        if fits, let kept = songCatalogKept, !opening { return kept }
-        if fits, let kept = songCatalogKept, let checked = songCatalogCheckedAt,
-           Date().timeIntervalSince(checked) < 60 { return kept }
+        // Only this server's own: another one's can stand there by now.
+        var held = songCatalogName == name ? songCatalogKept : nil
+        let fits = held.map { SongCatalogRule.fits($0, folders: folders) } ?? true
+        if fits, let held, !opening { return held }
+        if fits, let held, let checked = songCatalogCheckedAt,
+           Date().timeIntervalSince(checked) < 60 { return held }
         let status: SubsonicScanStatus?
         do {
             status = try await client.scanStatus()
@@ -1076,24 +1084,28 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         // The count is the whole server's: it tells a change, and only for
         // a list of the whole server how long the list should be.
         let expected = folders.isEmpty ? status?.count : nil
-        let step = SongCatalogRule.step(kept: fits ? songCatalogKept : nil, count: status?.count,
+        // And again: the status was asked meanwhile.
+        held = songCatalogName == name ? songCatalogKept : nil
+        let step = SongCatalogRule.step(kept: fits ? held : nil, count: status?.count,
                                         lastScan: status?.lastScan, now: now)
         let next: SongCatalog
         do {
             switch step {
             case .keep:
-                next = songCatalogKept!
+                // The rule keeps only a list it was given.
+                guard let held else { throw SubsonicClient.SubsonicError.decoding }
+                next = held
             case .whole:
-                next = try await wholeSongCatalog(client: client, folders: folders, kept: fits ? songCatalogKept : nil,
+                next = try await wholeSongCatalog(client: client, folders: folders, kept: fits ? held : nil,
                                                   status: status, now: now)
             case .addNew(let since):
                 next = try await songCatalogAddingNew(client: client, folders: folders, since: since, status: status)
             }
         } catch {
-            Logger.music.error("SONGS \(String(describing: step), privacy: .public) failed reason=\(FailureReason.of(error), privacy: .public) kept=\(self.songCatalogKept?.entries.count ?? 0)")
+            Logger.music.error("SONGS \(String(describing: step), privacy: .public) failed reason=\(FailureReason.of(error), privacy: .public) kept=\(held?.entries.count ?? 0)")
             // A kept list of these folders stays, and the page says how old
             // it is; without one the failure goes to the page as a sentence.
-            if fits, let kept = songCatalogKept { return kept }
+            if fits, let held { return held }
             throw error
         }
         // A list fetched before the server changed is its caller's answer
@@ -1518,6 +1530,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
                 return read.stands.merging(own) { server, _ in server }
             }
         } catch {
+            if error.isCancellation { throw error }
             Logger.music.error("BOOKMARK read failed by=progress reason=\(FailureReason.of(error), privacy: .public): the local positions answer")
             // Before the next wait: another read may answer meanwhile.
             state.standsAnswered = state.bookmarks.hasNone
@@ -1527,8 +1540,8 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         }
         let local = await localPlaylistProgress(in: state, with: client)
         // The server answered nothing: the caller keeps what it had, and
-        // the positions of this device do not pass for the server's.
-        if let unanswered, !local.answered { throw unanswered }
+        // the positions of this device go along as its own.
+        if let unanswered, !local.answered { throw ProgressUnread(own: local.stands, cause: unanswered) }
         return local.stands
     }
 

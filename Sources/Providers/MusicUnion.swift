@@ -90,7 +90,9 @@ final class MergedList<Item: Sendable> {
             streams = working
             produced += step.items.map(\.item)
             let silent = failed.union(step.failed)
-            if silent.count == sources, let reason {
+            // The others are through, and one broke off behind its first pages.
+            let brokeOff = step.items.count < size && step.failed.contains { working[$0].offset > 0 }
+            if silent.count == sources || brokeOff, let reason {
                 // Nobody is left to page on: a failure, not the end. What
                 // came stays in the sequence, and the sources that failed
                 // just now are asked again.
@@ -492,12 +494,17 @@ final class MusicUnion: MusicProvider {
                 if error is CancellationError || (error as? URLError)?.code == .cancelled { throw error }
                 failed.insert(source.providerId)
                 lastError = error
+                // What this device kept of the source since its last answer.
+                lastProgress[source.providerId] = ProgressAnswer.after(error, known: lastProgress[source.providerId] ?? [:])
                 Logger.music.notice("MUSICUNION source \(source.providerId, privacy: .public) progress failed, last kept: \(FailureReason.of(error), privacy: .public)")
             }
         }
         failedSources = failed.sorted()
         progressFailed = failed
-        if answers.isEmpty, let lastError { throw lastError }
+        if answers.isEmpty, let lastError {
+            throw ProgressUnread(own: Self.progress(answers: [:], failed: failed, last: lastProgress),
+                                 cause: (lastError as? ProgressUnread)?.cause ?? lastError)
+        }
         lastProgress.merge(answers) { _, fresh in fresh }
         return Self.progress(answers: answers, failed: failed, last: lastProgress)
     }

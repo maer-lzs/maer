@@ -722,11 +722,7 @@ struct CollectionMenuItems: View {
     static func queueUp(_ pool: () async -> ShufflePool, next: Bool, in queue: PlayQueue,
                         isOnline: Bool, coordinator: PlayerCoordinator) async {
         let ids = await drawn(from: pool, isOnline: isOnline, coordinator: coordinator).map(\.id)
-        if next {
-            for id in ids.reversed() { queue.playNext(id) }
-        } else {
-            for id in ids { queue.playLast(id) }
-        }
+        if next { queue.playNext(ids) } else { queue.playLast(ids) }
     }
 
     /// The entries a playlist takes from a pool, with their titles.
@@ -797,12 +793,13 @@ private struct MusicItemMenu: ViewModifier {
                 if isAlbum {
                     // An album is one multi-track item: the queue takes it
                     // as one entry that plays its songs as a group, Shuffle
-                    // draws from its songs.
+                    // draws from its songs. A heard playlist stands on such
+                    // a tile too; the queue takes its songs.
                     CollectionMenuItems(
                         playerCoordinator: playerCoordinator, itemId: item.id,
                         isPlayable: isPlayable,
                         play: { await playerCoordinator.open(item: item) },
-                        queuePool: { .of([item]) },
+                        queuePool: { await UpNextDoor.pool(for: item) },
                         songs: { await CollectionSongs.serverPool(item.id) },
                         knownTitles: [item.id: item.title],
                         details: { pushRoute(.album(item)) })

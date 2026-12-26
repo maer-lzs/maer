@@ -91,7 +91,14 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         return accessUnknown ? .unknown : client == nil ? .notKept : .kept
     }
     var capabilities: ProviderCapabilities { [.passwordLogin, .remoteSearch, .downloadable] }
-    var streamAuthHeaders: [String: String] { [:] }
+    /// The token goes as the header of a stream or a download, never in its
+    /// address, and only to this server (`JellyfinClient.streamAuthorization`).
+    var streamAuthHeaders: [String: String] {
+        client?.streamAuthorization().map { ["Authorization": $0] } ?? [:]
+    }
+    func streamAuthHeaders(forItemId itemId: String, to url: URL) -> [String: String]? {
+        client?.streamAuthorization(for: url).map { ["Authorization": $0] } ?? [:]
+    }
 
     var isAvailable: Bool {
         AppStorageKeys.jellyfinActive && client != nil
@@ -998,8 +1005,9 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         return try await client.playlists().map(Self.domainPlaylist)
     }
 
+    /// Without a client nothing was made, which throws.
     func createPlaylist(name: String) async throws -> String? {
-        guard let client else { return nil }
+        guard let client else { throw JellyfinClient.JellyfinError.network }
         return (try await client.createPlaylist(name: name)).map { Self.itemId(playlistId: $0) }
     }
 
@@ -1041,10 +1049,14 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
             throw PlaylistRemoval.Changed()
         }
         let entryIds = indices.compactMap { songs.indices.contains($0) ? songs[$0].playlistItemId : nil }
+        // Also after a failure: a long removal goes in parts, and some landed.
+        defer {
+            if remembers(account) {
+                forgetCard(of: rawId)
+                songsByItemId[playlistItemId] = nil
+            }
+        }
         try await client.removeFromPlaylist(playlistId: rawId, entryIds: entryIds)
-        guard remembers(account) else { return }
-        forgetCard(of: rawId)
-        songsByItemId[playlistItemId] = nil
     }
 
     func deletePlaylist(itemId: String) async throws {
@@ -1204,7 +1216,8 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     private var playlistsSeen: [MusicPlaylist] = []
 
     /// Throws when the server answered nothing of what was asked, so the
-    /// caller keeps what it had; one part that failed is said in the log.
+    /// caller keeps what it had and takes the stands this device kept
+    /// (`ProgressUnread`); one part that failed is said in the log.
     func fetchAllProgress() async throws -> [String: BookProgress] {
         guard client != nil else { return [:] }
         let account = rowsAccount
@@ -1224,12 +1237,14 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
             }
         }
         let playlists: [MusicPlaylist]
+        var unanswered: (any Error)?
         do {
             playlists = try await allPlaylists()
             if remembers(account) { playlistsSeen = playlists }
         } catch {
+            if error.isCancellation { throw error }
             Logger.music.notice("JELLYFIN playlists not read for the progress, the last ones stand: \(FailureReason.of(error), privacy: .public)")
-            guard booksAnswered else { throw error }
+            if !booksAnswered { unanswered = error }
             playlists = remembers(account) ? playlistsSeen : []
         }
         var result: [String: BookProgress] = [:]
@@ -1246,6 +1261,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
             result[album.id] = BookmarkProgressMath.progress(fromStand: ListeningStore.backup(album.id),
                                                              duration: album.media?.duration)
         }
+        if let unanswered { throw ProgressUnread(own: result, cause: unanswered) }
         return result
     }
 

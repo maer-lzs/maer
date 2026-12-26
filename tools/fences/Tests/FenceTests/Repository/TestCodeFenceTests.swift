@@ -178,6 +178,7 @@ extension SourceFences {
             "FlawsFromThreeEightTests.swift": (2, "two music servers asked for a cover's address, no player gets them"),
             "GutenbergFirstSoundTests.swift": (6, "the works a player loads lie at the held host (OnThisMachine asks it); the names of the record's format and the one record of a real address are only read"),
             "GutenbergPlaceTests.swift": (1, "every part lies at the held host (OnThisMachine asks it)"),
+            "JellyfinStreamAccessTests.swift": (1, "a music server on the loopback, its songs are streamed from there"),
             "LocalProviderTests.swift": (2, "a library of the case, its one file lies in the folder of the case"),
             "MusopenComposerTests.swift": (1, "its one track is the held one (OnThisMachine asks it)"),
             "RestoreAsksFirstTests.swift": (1, "a source of server episodes over the loopback server, asked for a moment; no player gets it"),

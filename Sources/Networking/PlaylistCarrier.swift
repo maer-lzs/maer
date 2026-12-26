@@ -131,17 +131,23 @@ final class KeyValuePlaylistCarrier: PlaylistCarrier {
         }
     }
 
-    func held() -> MaerPlaylistMerge.Snapshot {
-        var cloud = MaerPlaylistMerge.Snapshot()
-        if let raw = store.dictionary(forKey: blobKey) {
-            for (id, value) in raw {
-                if let entry = Self.entry(from: value) {
-                    cloud.lists[id] = entry
-                } else {
-                    Logger.library.error("KVS list does not read, it stays in the store id=\(id, privacy: .private(mask: .hash))")
-                }
-            }
+    /// The lists of the blob, and those this build does not read, as they
+    /// lie there.
+    private func stored() -> (lists: [String: MaerPlaylistMerge.Entry], unread: [String: Any]) {
+        var lists: [String: MaerPlaylistMerge.Entry] = [:]
+        var unread: [String: Any] = [:]
+        for (id, value) in store.dictionary(forKey: blobKey) ?? [:] {
+            if let entry = Self.entry(from: value) { lists[id] = entry } else { unread[id] = value }
         }
+        return (lists, unread)
+    }
+
+    func held() -> MaerPlaylistMerge.Snapshot {
+        let (lists, unread) = stored()
+        for id in unread.keys {
+            Logger.library.error("KVS list does not read, it stays in the store id=\(id, privacy: .private(mask: .hash))")
+        }
+        var cloud = MaerPlaylistMerge.Snapshot(lists: lists)
         if let raw = store.dictionary(forKey: tombKey) {
             for (id, value) in raw {
                 if let stamp = (value as? NSNumber)?.doubleValue { cloud.tombstones[id] = stamp }
@@ -155,9 +161,7 @@ final class KeyValuePlaylistCarrier: PlaylistCarrier {
         // A list this build does not read goes back as it lies there: the
         // snapshot does not know it, and left out it would be gone on every
         // device. One deleted here leaves.
-        var blob = (store.dictionary(forKey: blobKey) ?? [:]).filter { id, value in
-            snapshot.tombstones[id] == nil && Self.entry(from: value) == nil
-        }
+        var blob = stored().unread.filter { snapshot.tombstones[$0.key] == nil }
         for (id, entry) in snapshot.lists {
             // The blob names this device for a list that carries no device.
             blob[id] = Self.payload(of: entry, device: entry.device ?? Self.deviceName)

@@ -59,14 +59,16 @@ final class LateMusicValues: ObservableObject {
     func setNewAlbums(_ value: [LibraryItem]?, pass: Int) { land(\.newAlbums, value, pass: pass) }
     func setProgress(_ value: [String: BookProgress]?, pass: Int) { land(\.progress, value, pass: pass) }
 
-    /// The stands of a music source for a pass; the ones that landed when
-    /// its server did not say.
+    /// The stands of a music source for a pass. When its server did not say,
+    /// those this device kept join the ones that landed, the younger of two
+    /// holding: an album heard here meanwhile keeps its place in the row. A
+    /// failure without stands of its own is thrown on.
     func stands(from source: any MusicProvider) async throws -> [String: BookProgress] {
         do {
             return try await source.fetchAllProgress()
-        } catch {
-            Logger.library.notice("HOME music progress not read, the last ones stand: \(FailureReason.of(error), privacy: .public)")
-            return progress
+        } catch let unread as ProgressUnread {
+            Logger.library.notice("HOME music progress not read, this device's stands taken: \(FailureReason.of(unread), privacy: .public)")
+            return ProgressAnswer.after(unread, known: progress)
         }
     }
 

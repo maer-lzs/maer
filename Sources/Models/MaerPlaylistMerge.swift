@@ -20,11 +20,12 @@ import OSLog
 /// **The name merges by its own clock** (`nameUpdatedAt`), because the list
 /// clock moves on every content change and cannot say whose name is newer.
 ///
-/// **Rescue copies remain the net for the unknown.** The union has no losing
-/// side, so nothing is rescued today; the machinery stays so a future case
-/// that cannot be united still hands the older version back instead of
-/// dropping it, and it never rescues a version whose entries all stand in
-/// the winner (nothing was lost).
+/// **Rescue copies hand back what the union cannot keep.** The one case is a
+/// list an app without `PodcastFolder`'s rule for shows in other folders
+/// emptied (`lostToAFold`, `foldedWithoutMarks`): kept in the merge, that
+/// app would empty it again after every round. The fuller version becomes a
+/// copy that stays on the device; never one whose entries all stand in
+/// another list (nothing was lost).
 ///
 /// **Deletions of a whole list need a mark.** Without one, a list deleted
 /// here comes back from iCloud on the next reconcile. A tombstone carries the
@@ -105,8 +106,7 @@ nonisolated enum MaerPlaylistMerge {
         var lists: [String: Entry] = [:]
         /// Deletion marks both sides carry from now on.
         var tombstones: [String: Double] = [:]
-        /// Versions that lost and could not be united. Empty by construction
-        /// today; kept as the net for the unknown.
+        /// Versions that lost and could not be united (`lostToAFold`).
         var rescued: [Entry] = []
 
         /// The state both sides converge to, as a snapshot.
@@ -151,6 +151,17 @@ nonisolated enum MaerPlaylistMerge {
                 var united = unite(m, t, list: id)
                 // A list stays deleted unless it was touched AFTER the deletion.
                 if let deletedAt = outcome.tombstones[id], deletedAt >= united.updatedAt { continue }
+                if let fuller = foldedWithoutMarks(m, t) {
+                    outcome.rescued.append(fuller)
+                    // The fuller side taken, that app would empty it anew
+                    // at each of its rounds.
+                    united.itemIds = []
+                    united.added = [:]
+                    united.titles = [:]
+                    united.snapshots = [:]
+                } else if let fuller = lostToAFold(m, t, united: united) {
+                    outcome.rescued.append(fuller)
+                }
                 united.removed = Self.aged(united.removed, itemIds: united.itemIds, oldest: oldest)
                 outcome.lists[id] = united
             case let (one?, nil), let (nil, one?):
@@ -163,6 +174,40 @@ nonisolated enum MaerPlaylistMerge {
             }
         }
         return outcome
+    }
+
+    /// The version that still holds the episodes another app's fold took out
+    /// of the other one without giving it a show. Such a fold marks every
+    /// episode at the moment of the list clock and leaves the clock; a person
+    /// removes one at a time, each with a moment of its own that becomes the
+    /// clock. So a lost episode is the fold's when its mark stands at the
+    /// clock of the version that holds it, or shares its moment with another.
+    /// One episode alone in a list changed since reads as removed by hand. A
+    /// version that holds or held a show is a folder, whose episodes went
+    /// into it.
+    static func lostToAFold(_ a: Entry, _ b: Entry, united: Entry) -> Entry? {
+        let kept = Set(united.itemIds)
+        for (fuller, other) in [(a, b), (b, a)] {
+            guard !(other.itemIds + other.removed.keys).contains(where: ItemNamespace.standsForShow) else { continue }
+            let marks = fuller.itemIds
+                .filter { !kept.contains($0) && MediaFamily.of($0) == .podcast }
+                .compactMap { other.removed[$0] }
+            if marks.contains(fuller.updatedAt) || Set(marks).count < marks.count { return fuller }
+        }
+        return nil
+    }
+
+    /// The same fold of a list last changed longer ago than a mark lives
+    /// (`removalMarkMaxAge`): its marks aged out before they travelled, so
+    /// the other side is empty, without a mark, at the clock of the version
+    /// that holds the episodes. A removal by hand moves the clock.
+    static func foldedWithoutMarks(_ a: Entry, _ b: Entry) -> Entry? {
+        guard a.updatedAt == b.updatedAt else { return nil }
+        for (fuller, other) in [(a, b), (b, a)] {
+            guard other.itemIds.isEmpty, other.removed.isEmpty, !fuller.itemIds.isEmpty else { continue }
+            if fuller.itemIds.allSatisfy({ MediaFamily.of($0) == .podcast && !ItemNamespace.standsForShow($0) }) { return fuller }
+        }
+        return nil
     }
 
     /// Two versions of ONE list become one: the union of both sides in the

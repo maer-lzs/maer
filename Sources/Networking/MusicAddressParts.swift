@@ -16,4 +16,26 @@ nonisolated enum MusicAddressParts {
     static func of(_ ids: [String]) -> [[String]] {
         stride(from: 0, to: ids.count, by: most).map { Array(ids[$0..<min($0 + most, ids.count)]) }
     }
+
+    /// Adds the songs part by part; one that fails behind parts that landed
+    /// throws how far the list came (`PartlyAdded`).
+    @MainActor static func add(_ songIds: [String], send: ([String]) async throws -> Void) async throws {
+        var landed = 0
+        for part in of(songIds) {
+            do {
+                try await send(part)
+            } catch {
+                guard landed > 0 else { throw error }
+                throw PartlyAdded(landed: landed, cause: error)
+            }
+            landed += part.count
+        }
+    }
+}
+
+/// The first `landed` songs of a long list are in the playlist, the rest is
+/// not: who adds again sends the rest alone, or those stand twice.
+nonisolated struct PartlyAdded: Error, CarriesCause {
+    let landed: Int
+    let cause: any Error
 }

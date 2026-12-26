@@ -9,10 +9,11 @@ import OSLog
 /// The books the secondary audiobook sources put on the shelf in one round
 /// (local files, a Subsonic or Jellyfin source set to audiobooks). A source
 /// whose list could not be fetched keeps its entries of the round before,
-/// books AND bars, whatever its progress answers (a Subsonic progress fetch
-/// practically never throws, so a fresh answer would wipe the bars of the
-/// books it kept); a source whose progress could not be fetched keeps the
-/// bars it had: a failure is no answer, so it empties nothing. A list that
+/// books AND bars, whatever its progress answers (stands of this device
+/// alone would replace the bars of the books it kept); a source whose
+/// progress could not be fetched keeps the bars it had and takes the stands
+/// this device kept of it (`ProgressUnread`): a failure is no answer, so it
+/// empties nothing. A list that
 /// comes back empty is an answer, and it empties that source.
 nonisolated enum SecondaryShelf {
     /// One source of the round: its key (the owner of its item ids) and its
@@ -55,14 +56,13 @@ nonisolated enum SecondaryShelf {
             Logger.library.error("LIBRARY secondary items failed source=\(source.key, privacy: .public) kept=\(kept.count): \(FailureReason.of(error), privacy: .public)")
             return kept
         }
-        let fetched: [String: BookProgress]?
+        let progress: [String: BookProgress]
         do {
-            fetched = try await source.progress()
+            progress = try await source.progress()
         } catch {
             Logger.library.error("LIBRARY secondary progress failed, last known kept: \(FailureReason.of(error), privacy: .public)")
-            fetched = nil
+            progress = ProgressAnswer.after(error, known: known)
         }
-        let progress = ProgressAnswer.of(fetched, known: known)
         return items.map { LibraryEntry(item: $0, progress: progress[$0.id]) }
     }
 }

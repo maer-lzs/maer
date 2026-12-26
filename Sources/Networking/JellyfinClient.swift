@@ -9,10 +9,9 @@ import UIKit
 
 /// Minimal Jellyfin API client for music and audiobooks: token auth via
 /// `/Users/AuthenticateByName`, then the token in the `Authorization:
-/// MediaBrowser` header on every request. Media URLs
-/// of a stream carry the token as the `ApiKey` query parameter, since AVPlayer
-/// takes a plain address; a picture's carries none (`imageAuthorization`). Same shape as the
-/// Subsonic client.
+/// MediaBrowser` header on every request, a stream and a download included
+/// (`streamAuthorization`). No address carries it, a picture's neither
+/// (`imageAuthorization`). Same shape as the Subsonic client.
 /// Endpoints per the official API reference:
 /// https://api.jellyfin.org/. Items, Artists, Playlists, UserLibrary,
 /// Audio/universal, Lyrics.
@@ -163,21 +162,9 @@ final class JellyfinClient {
         JellyfinClient.authorizationHeader(deviceId: deviceId, device: UIDevice.current.model, token: token)
     }
 
-    /// The query item that authorizes a stream's address. AVPlayer takes a
-    /// plain URL and sets no headers, so the token
-    /// rides in the query. Jellyfin 12 reads it under `ApiKey` and no longer
-    /// under the Emby-legacy `api_key`; the server reads `ApiKey` since 10.7
-    /// (`AuthorizationContext`), so this one name carries every server the
-    /// source supports.
-    /// The door of the token in the stream's address, which goes to the
-    /// player and the downloads. A picture's address carries none
-    /// (`imageAuthorization`).
-    nonisolated static func mediaAuthQueryItem(token: Secret) -> URLQueryItem {
-        URLQueryItem(name: mediaAuthQueryName, value: token.reveal())
-    }
-
-    /// The name of that item. It names no picture, so no cover file name
-    /// carries it (`ImageCache.signInQueryNames`).
+    /// The name an access has in an address of this server, which addresses
+    /// of covers carried once. No cover file name takes it in
+    /// (`ImageCache.signInQueryNames`).
     nonisolated static let mediaAuthQueryName = "ApiKey"
 
     /// Whether a path is one of this client's image addresses
@@ -834,7 +821,7 @@ final class JellyfinClient {
 
     func addToPlaylist(playlistId: String, songIds: [String]) async throws {
         let (_, uid) = try await ensureAuth()
-        for part in MusicAddressParts.of(songIds) {
+        try await MusicAddressParts.add(songIds) { part in
             // A second append adds the songs twice: sent once.
             _ = try await post("Playlists/\(playlistId)/Items",
                                ["Ids": part.joined(separator: ","), "UserId": uid], repeatable: false)
@@ -894,17 +881,29 @@ final class JellyfinClient {
         try await get("Audio/\(songId)/Lyrics", [:], as: JFLyricsResponse.self)
     }
 
-    // MARK: - Media URLs (query-param auth, like the Subsonic client)
+    // MARK: - Media URLs
 
+    /// The access of a stream or a download, for the `Authorization` header
+    /// of its request; nil without a token, for an address that is not this
+    /// server's (`SignInReach`), and for a public plain address without the
+    /// consent. Without an address: for the server itself.
+    func streamAuthorization(for url: URL? = nil) -> String? {
+        // bearable, because an address without a host has no stream to sign in to
+        guard let accessToken, let base = try? base(), SignInReach.mayCarry(own: base, target: url ?? base),
+              CleartextConsent.mayReach(base.absoluteString) else { return nil }
+        return authorizationHeader(token: accessToken)
+    }
+
+    /// The address of a stream, without the token: the player and the
+    /// downloads send it as a header. Nil without a token.
     func streamURL(songId: String) -> URL? {
-        // The address carries the token: none to a public plain address
-        // without the consent.
-        guard let accessToken, let userId, let base = try? base(),
+        // The token goes along with the address: none to a public plain
+        // address without the consent.
+        guard accessToken != nil, let userId, let base = try? base(),
               CleartextConsent.mayReach(base.absoluteString) else { return nil }
         var comps = URLComponents(url: base.appendingPathComponent("Audio/\(songId)/universal"),
                                   resolvingAgainstBaseURL: false)
         comps?.setQuery([
-            Self.mediaAuthQueryItem(token: accessToken),
             URLQueryItem(name: "userId", value: userId),
             URLQueryItem(name: "deviceId", value: deviceId),
             // Direct-play the common containers; the server transcodes the rest.
