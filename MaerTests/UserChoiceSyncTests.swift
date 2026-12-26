@@ -820,6 +820,54 @@ struct UserChoiceCloudSyncTests {
                 "the removed station came back")
     }
 
+    @Test("a station heard again and a term searched again come first, here and on the other device")
+    func againComesFirst() {
+        let phone = UserChoiceFakeCloud(), tablet = phone.anotherDevice()
+        let a = device(phone, now: 1000)
+        let b = device(tablet, now: 2000)
+        defer { cleanup(a.suite); cleanup(b.suite) }
+        let x = RadioStation(id: "radio:rb:x", name: "X", streamURL: "http://x")
+        let y = RadioStation(id: "radio:rb:y", name: "Y", streamURL: "http://y")
+        // The app's encoder leaves the order of the fields open, so the same
+        // station is the same statement only now and then.
+        a.sync.stationEncode = {
+            let encoder = JSONEncoder()
+            encoder.outputFormatting = .sortedKeys
+            return try encoder.encode($0)
+        }
+        for station in [x, y, x] {
+            RadioStore.recordRecent(station, defaults: a.defaults)
+            a.sync.noteRecentStation(station, removed: false)
+        }
+        for term in ["dlf", "zeit", "dlf"] {
+            a.defaults.set([term] + RecentSearches.list(defaults: a.defaults).filter { $0 != term }, forKey: RecentSearches.storageKey)
+            a.sync.noteSearch(term, removed: false)
+        }
+        tablet.deliver()
+        b.sync.reconcile()
+        a.sync.reconcile()
+        for (name, defaults) in [("here", a.defaults), ("on the other device", b.defaults)] {
+            #expect(RadioStore.recents(defaults: defaults).map(\.id) == ["radio:rb:x", "radio:rb:y"], "the station heard last, \(name)")
+            #expect(RecentSearches.list(defaults: defaults) == ["dlf", "zeit"], "the term searched last, \(name)")
+        }
+    }
+
+    @Test("what another device heard is taken without a word of its own: its moment stays")
+    func takingIsNoPlay() {
+        let phone = UserChoiceFakeCloud(), tablet = phone.anotherDevice()
+        let a = device(phone, now: 1000)
+        let b = device(tablet, now: 2000)
+        defer { cleanup(a.suite); cleanup(b.suite) }
+        let x = RadioStation(id: "radio:rb:x", name: "X", streamURL: "http://x")
+        a.sync.noteRecentStation(x, removed: false)
+        tablet.deliver()
+        let before = tablet.storage[UserChoiceCloudSync.blobKey] as? NSDictionary
+        b.sync.reconcile()
+        b.sync.reconcile()
+        #expect(RadioStore.recents(defaults: b.defaults).map(\.id) == ["radio:rb:x"], "the precondition: it was taken")
+        #expect(tablet.storage[UserChoiceCloudSync.blobKey] as? NSDictionary == before, "taking the station said it again")
+    }
+
     @Test("Recent searches: union by event time, explicit remove travels")
     func searchesTravel() {
         let phone = UserChoiceFakeCloud(), tablet = phone.anotherDevice()
