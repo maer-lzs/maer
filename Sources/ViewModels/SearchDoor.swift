@@ -159,6 +159,10 @@ enum SearchDoor {
         async -> [PodcastSearchResult]? {
         do {
             return try await ask(genreId, limit)
+        } catch where error.isCancellation && !AppStorageKeys.appleCatalogEnabledValue {
+            // bearable, because a source switched off while the question waited
+            // answers as one that was off before.
+            return []
         } catch {
             logFailure("genreShows", error)
             return nil

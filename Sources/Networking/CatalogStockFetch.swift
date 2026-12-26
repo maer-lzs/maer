@@ -67,7 +67,11 @@ nonisolated enum CatalogStockFetch {
         var request = URLRequest(url: url)
         // A mass route answers in seconds, not in the app's usual window.
         request.timeoutInterval = 60
-        let (data, http) = try await HTTP.data(for: request, lane: .mass)
+        // The stock of LibriVox needs both switches, as its run does
+        // (`CatalogStockSurfaces.mayRun`).
+        let (data, http) = try await HTTP.data(
+            for: request, lane: .mass,
+            still: ExternalSources.still(ArchiveOrgClient.source(ofQuery: query), ExternalSources.internetArchive))
         if let http, http.statusCode >= 400 {
             throw APIError.http(http.statusCode, "")
         }
@@ -330,7 +334,7 @@ nonisolated enum CatalogStockFetch {
     /// The door, chunk by chunk: the mirror as for every file of www, and
     /// the bytes of a slice as they arrive, so a tear keeps them.
     static let dumpOpen: DumpOpen = { request in
-        let (response, chunks) = try await HTTP.chunks(for: request, lane: .mass)
+        let (response, chunks) = try await HTTP.chunks(for: request, lane: .mass, still: ExternalSources.still(ExternalSources.gutenberg))
         return DumpAnswer(response: response, chunks: chunks)
     }
 
@@ -728,7 +732,7 @@ nonisolated enum CatalogStockFetch {
         var request = URLRequest(url: comp.url!)
         // A cold page is the service COMPUTING, not the wire being slow.
         request.timeoutInterval = 120
-        let (data, http) = try await HTTP.data(for: request, lane: .mass)
+        let (data, http) = try await HTTP.data(for: request, lane: .mass, still: ExternalSources.still(ExternalSources.gutenberg))
         if let http, http.statusCode >= 400 {
             throw APIError.http(http.statusCode, "")
         }

@@ -73,11 +73,12 @@ actor ArchiveRuntimeService {
     func runtimeSeconds(identifier: String, of source: ExternalSource = ExternalSources.internetArchive) async -> Double? {
         loadIfNeeded()
         if let cached = cache[identifier] { return cached }
+        guard ExternalSources.isAllowed(source) else { return nil }
         if askedThisSession.contains(identifier) { return nil }
         guard await Reachability.isConnected() else { return nil }
         // A tile stays a moment before the flight starts (`TileDwell`), in
         // the tile's own task: a tile that left asks nothing and books nothing.
-        guard await TileDwell.stood(TileDwell.lookup) else { return nil }
+        guard await TileDwell.stood(TileDwell.lookup), ExternalSources.isAllowed(source) else { return nil }
         // bearable, because the failure is already named in `lookup` and a caller that left needs no answer
         return try? await lookups.value(for: identifier) { [self] in
             // The answer goes into a `let` before the tuple (`ToolSourceFormFenceTests`).

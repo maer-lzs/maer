@@ -537,6 +537,12 @@ stands there from the start.
 device was broken inside, the start page and the catalogs could keep nothing
 any more. Now Mär finds that at the next start and loads the titles again.
 
+**A source you switch off falls silent at once.** A request that was still
+waiting for its turn, or for a second try after an error, used to go out
+even when you had switched its source off meanwhile. Now it is dropped, and
+the search does not call that an error. A shuffle that meets such a source
+says that it is off. The title you started keeps playing.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

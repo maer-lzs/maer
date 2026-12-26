@@ -473,7 +473,8 @@ final class FreeCatalogProvider: AudioProvider {
     /// title of its collection, which archive.org only serves, otherwise the
     /// Internet Archive.
     func archiveSource(itemId: String) -> ExternalSource {
-        ExternalSources.internetArchive
+        CatalogIndexShelf.source(ofCollections: itemCollections[itemId] ?? []) == ExternalSources.librivox.key
+            ? ExternalSources.librivox : ExternalSources.internetArchive
     }
 
     /// Is this item a radio-play series bundle (the class that gets

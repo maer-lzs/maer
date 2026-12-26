@@ -97,6 +97,8 @@ nonisolated enum RequestRetryPolicy {
                 }
                 answered = (data, response as? HTTPURLResponse)
             } catch let resting as HostCourtesy.Resting {
+                // The rest ends the request before `still` is asked at the gate.
+                if still?() == false { throw CancellationError() }
                 if let lastAnswer { return lastAnswer }
                 throw resting
             } catch let urlError as URLError {
@@ -142,6 +144,10 @@ nonisolated enum RequestRetryPolicy {
                                    through courtesy: HostCourtesy = .shared,
                                    _ ask: () async throws -> (Value, URLResponse)) async throws -> (Value, URLResponse) {
         let pass = try await courtesy.enter(request.url)
+        if let still, !still() {
+            await courtesy.leave(pass, status: nil, retryAfter: nil)
+            throw CancellationError()
+        }
         do {
             let answer = try await ask()
             let http = answer.1 as? HTTPURLResponse

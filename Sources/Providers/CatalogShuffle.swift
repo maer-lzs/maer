@@ -83,7 +83,12 @@ enum CatalogShuffle {
             Logger.library.notice("SHUFFLE area=\(area.key, privacy: .public) page=\(page) got=\(items.count)")
             await start(items, after: mark, coordinator: coordinator, sourceTitle: area.title, from: FreeCatalog.archivePrefix, asSongs: true, ends: ends)
         } catch {
-            guard !error.isCancellation, !Task.isCancelled else { return }
+            guard !error.isCancellation, !Task.isCancelled else {
+                if let off = switchedOff(allowed: ExternalSources.isAllowed(ExternalSources.internetArchive)) {
+                    sayFailure(off, coordinator: coordinator, title: area.title, from: FreeCatalog.archivePrefix)
+                }
+                return
+            }
             Logger.library.error("SHUFFLE area=\(area.key, privacy: .public) page=\(page) FAILED: \(FailureReason.of(error), privacy: .public)")
             sayFailure(ErrorSentence.of(error), coordinator: coordinator, title: area.title, from: FreeCatalog.archivePrefix)
         }
@@ -113,7 +118,12 @@ enum CatalogShuffle {
             await start(items, after: mark, coordinator: coordinator,
                         sourceTitle: String(localized: "Music (Jamendo)"), from: FreeCatalog.jamendoPrefix, ends: ends)
         } catch {
-            guard !error.isCancellation, !Task.isCancelled else { return }
+            guard !error.isCancellation, !Task.isCancelled else {
+                if let off = switchedOff(allowed: ExternalSources.isAllowed(ExternalSources.jamendo)) {
+                    sayFailure(off, coordinator: coordinator, title: String(localized: "Music (Jamendo)"), from: FreeCatalog.jamendoPrefix)
+                }
+                return
+            }
             Logger.library.error("SHUFFLE jamendo FAILED: \(FailureReason.of(error), privacy: .public)")
             sayFailure(ErrorSentence.of(error), coordinator: coordinator,
                        title: String(localized: "Music (Jamendo)"), from: FreeCatalog.jamendoPrefix)
@@ -196,6 +206,7 @@ enum CatalogShuffle {
         } catch {
             guard !error.isCancellation, !Task.isCancelled else {
                 Logger.library.notice("SHUFFLE books source=\(source.rawValue, privacy: .public) cancelled")
+                if let off = switchedOff(allowed: source.isAllowed) { fail(off) }
                 return
             }
             Logger.library.error("SHUFFLE books source=\(source.rawValue, privacy: .public) FAILED: \(FailureReason.of(error), privacy: .public)")
@@ -289,6 +300,12 @@ enum CatalogShuffle {
                                             play: { await ends.play($0, sourceTitle, coordinator) },
                                             songs: { await CatalogShuffleSongs.songs(of: $0, albumSongs: ends.albumSongs) })
         }
+    }
+
+    /// What a draw that was called off says: nothing when its page was left,
+    /// the one sentence when its source is off and refused the question.
+    private static func switchedOff(allowed: Bool) -> String? {
+        Task.isCancelled || allowed ? nil : FreeCatalog.SourceSwitchedOff().errorDescription
     }
 
     /// A shuffle that starts nothing says why in the notice channel, like

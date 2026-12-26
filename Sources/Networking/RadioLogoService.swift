@@ -31,7 +31,7 @@ actor RadioLogoService {
     /// The switch of the station catalog, asked before every search in it.
     private let catalogOn: @Sendable () -> Bool
 
-    init(wire: @escaping Wire = { try await HTTP.data(for: $0, lane: .stream) },
+    init(wire: @escaping Wire = { try await HTTP.data(for: $0, lane: .stream, still: RadioLogoService.still($0.url)) },
          suite: String? = nil,
          switchOn: @escaping @Sendable () -> Bool = { AppStorageKeys.radioLogoChainEnabledValue },
          catalogOn: @escaping @Sendable () -> Bool = { ExternalSources.isAllowed(ExternalSources.radioBrowser) }) {
@@ -41,8 +41,15 @@ actor RadioLogoService {
         self.defaults = suite.flatMap { UserDefaults(suiteName: $0) } ?? AppStorageKeys.store
     }
 
-    /// The question for a request of the chain that waits at the door.
-    nonisolated static func still(_ url: URL?) -> StillAllowed { ExternalSources.still(ExternalSources.wikimedia) }
+    /// The question for a request of the chain that waits at the door: the
+    /// switch of Wikimedia, and at a server of Radio Browser that of the
+    /// station catalog as well.
+    nonisolated static func still(_ url: URL?) -> StillAllowed {
+        guard let host = url?.host()?.lowercased(), ExternalSources.radioBrowser.hosts.contains(host) else {
+            return ExternalSources.still(ExternalSources.wikimedia)
+        }
+        return ExternalSources.still(ExternalSources.wikimedia, ExternalSources.radioBrowser)
+    }
 
     private var cache: [String: URL?] = [:]   // stationID → resolved logo URL (nil = negative)
 
@@ -556,6 +563,7 @@ actor RadioLogoService {
     /// The chain proper. Deliberately NOT cancellable from the outside.
     private func runChain(stationID: String, name: String, countryCode: String?,
                           homepage: String?, stream: String?) async -> URL? {
+        let began = (switchOn: switchOn(), catalogOn: catalogOn())
         let outcome = await resolve(name: name, countryCode: countryCode, homepage: homepage, stream: stream)
         // The table's file served, or gave no answer: only one that is gone
         // or no usable picture stays passed over.
@@ -576,6 +584,12 @@ actor RadioLogoService {
             }
             return url
         case .skip(let stage):
+            // A run a switch cut short says nothing about the station: it
+            // leaves no strike, and the station is asked with the switch on.
+            if (began.switchOn && !switchOn()) || (began.catalogOn && !catalogOn()) {
+                Logger.library.notice("RADIO logo chain: switched off at stage=\(stage, privacy: .public) for \(name, privacy: .private)")
+                return nil
+            }
             // Nothing is stored. Not even in the session cache, so a later
             // appearance may try again (`rests`). But the DIAGNOSIS has to be able
             // to tell this apart from "never got its turn": both look like

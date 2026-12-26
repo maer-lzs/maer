@@ -136,7 +136,8 @@ actor ArtistPortraitService {
     private func politeFetch(_ url: URL) async -> Fetched {
         let request = URLRequest(url: url)
         do {
-            let (data, http) = try await RequestRetryPolicy.fetch(request)
+            let (data, http) = try await RequestRetryPolicy.fetch(
+                request, still: ExternalSources.still(ExternalSources.musicBrainz, ExternalSources.wikimedia))
             if let status = http?.statusCode, !(200...299).contains(status) {
                 return StatusMeaning.from(status: status).isAbsence ? .absent : .failed
             }

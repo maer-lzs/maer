@@ -302,6 +302,9 @@ final class GlobalSearchModel: ObservableObject {
             // Partial results appear as each source lands.
             for await (source, isCatalog, outcome) in group {
                 if Task.isCancelled { return }
+                // A source switched off meanwhile refuses the question: it
+                // has no hit, and nothing failed.
+                if case .failed(let error) = outcome, error.isCancellation { continue }
                 if case .hits = outcome {} else if isCatalog { catalogFell = true } else { ownFailures += 1 }
                 switch outcome {
                 case .hits(let results):

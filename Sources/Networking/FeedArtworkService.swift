@@ -101,7 +101,7 @@ actor FeedArtworkService {
     /// The head of an answer: the reading ends once enough arrived, which
     /// cancels the rest of a feed whose server ignores the range.
     @Sendable static func head(_ request: URLRequest) async throws -> (Data, HTTPURLResponse?) {
-        let (response, chunks) = try await HTTP.chunks(for: request, lane: .api)
+        let (response, chunks) = try await HTTP.chunks(for: request, lane: .api, still: ExternalSources.still(ExternalSources.feedArtwork))
         var data = Data()
         for try await chunk in chunks {
             data.append(chunk)

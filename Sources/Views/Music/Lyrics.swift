@@ -246,7 +246,7 @@ final class LyricsService: ObservableObject {
         let request = URLRequest(url: url)
         // A status that is not 200 is an ANSWER that refuses, and no
         // answer at all is a failure. Neither says anything about the song.
-        guard let (data, http) = try? await RequestRetryPolicy.fetch(request) else {
+        guard let (data, http) = try? await RequestRetryPolicy.fetch(request, still: ExternalSources.still(ExternalSources.lrclib)) else {
             return .init(lyrics: nil, outcome: .failed)
         }
         guard http?.statusCode == 200 else {

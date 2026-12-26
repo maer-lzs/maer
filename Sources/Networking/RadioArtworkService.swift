@@ -26,7 +26,7 @@ actor RadioArtworkService {
     private let lookUp: @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse?)
     private let verdict: @Sendable (URL) async -> Artwork.Verdict
 
-    init(lookUp: @escaping @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse?) = { try await RequestRetryPolicy.fetch($0) },
+    init(lookUp: @escaping @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse?) = { try await RequestRetryPolicy.fetch($0, still: ExternalSources.still(ExternalSources.musicBrainz)) },
          verdict: @escaping @Sendable (URL) async -> Artwork.Verdict = { await Artwork.verdict(for: $0) }) {
         self.lookUp = lookUp
         self.verdict = verdict

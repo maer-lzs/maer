@@ -107,7 +107,7 @@ typealias DirectoryFetch = (_ request: URLRequest, _ redirects: RedirectGuard) a
 
 struct ITunesDirectory: PodcastDirectory {
     /// How this directory asks; a witness hands in its own answers.
-    var fetch: DirectoryFetch = { try await RequestRetryPolicy.fetch($0, redirects: $1) }
+    var fetch: DirectoryFetch = { try await RequestRetryPolicy.fetch($0, redirects: $1, still: ExternalSources.still(ExternalSources.appleCatalog)) }
 
     private struct Response: Decodable {
         struct Item: Decodable {
@@ -184,11 +184,15 @@ struct ITunesDirectory: PodcastDirectory {
         for language in languages.prefix(3) {
             for storefront in SuggestionLanguages.storefronts(for: language) {
                 queried.append(storefront)
-                // bearable, because one storefront that fails leaves the others; all failing throws below
-                if let chart = try? await topPodcasts(storefront: storefront, genreId: genreId, limit: limit) {
+                // One storefront that fails leaves the others; all failing
+                // throws below. A cancelled one ends the charts as cancelled.
+                do {
+                    perLanguage.append(try await topPodcasts(storefront: storefront, genreId: genreId, limit: limit))
                     answered += 1
-                    perLanguage.append(chart)
-                } else {
+                } catch where error.isCancellation {
+                    throw error
+                } catch {
+                    Logger.rss.notice("RECO chart storefront=\(storefront, privacy: .public) failed: \(FailureReason.of(error), privacy: .public)")
                     perLanguage.append([])
                 }
             }
@@ -272,7 +276,7 @@ struct PodcastIndexDirectory: PodcastDirectory {
     /// always did.
     let secret: Secret?
     /// How this directory asks; a witness hands in its own answers.
-    var fetch: DirectoryFetch = { try await RequestRetryPolicy.fetch($0, redirects: $1) }
+    var fetch: DirectoryFetch = { try await RequestRetryPolicy.fetch($0, redirects: $1, still: ExternalSources.still(ExternalSources.podcastIndex)) }
 
     /// SHA1 hex of key+secret+date. The Authorization header. Extracted and
     /// unit-tested (signature errors would otherwise only surface at the server).

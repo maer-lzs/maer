@@ -25,7 +25,8 @@ enum GutenbergMirror {
 
     /// One request through `ask`; a server error or a rest of www asks the
     /// mirror once with the same headers. When the mirror fails too, the
-    /// answer of www stands (or its error), never a second round.
+    /// answer of www stands (or its error), never a second round. A cancelled
+    /// second question ends the whole request as cancelled.
     static func fetch(_ request: URLRequest, rests: (URL) -> Bool = wwwRests,
                       ask: (URLRequest) async throws -> (Data, HTTPURLResponse?)) async throws -> (Data, HTTPURLResponse?) {
         try await open(request, rests: rests, status: { $0.1?.statusCode }, ask: ask)
@@ -67,6 +68,8 @@ enum GutenbergMirror {
             let secondStatus = status(second)
             if let secondStatus, (200...299).contains(secondStatus) { return second }
             Logger.library.notice("GUTENBERG mirror status=\(secondStatus ?? 0) too")
+        } catch where error.isCancellation {
+            throw error
         } catch {
             Logger.library.notice("GUTENBERG mirror failed too: \(FailureReason.of(error), privacy: .public)")
         }

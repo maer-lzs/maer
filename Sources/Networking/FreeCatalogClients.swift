@@ -27,7 +27,7 @@ nonisolated enum LibriVoxClient {
             URLQueryItem(name: "title", value: "^" + title),
         ])
         guard let url = comp.url else { return [] }
-        let (data, _) = try await RequestRetryPolicy.fetch(URLRequest(url: url))
+        let (data, _) = try await RequestRetryPolicy.fetch(URLRequest(url: url), still: ExternalSources.still(ExternalSources.librivox))
         return try decodeFeed(data)
     }
 
@@ -53,7 +53,7 @@ nonisolated enum LibriVoxClient {
     /// bare form brings it back. Since the pass publishes per finished source,
     /// arriving late costs no other row anything.
     static func newBooks(sinceDays: Int, limit: Int,
-                         fetch: (URLRequest) async throws -> (Data, HTTPURLResponse?) = { try await RequestRetryPolicy.fetch($0) })
+                         fetch: (URLRequest) async throws -> (Data, HTTPURLResponse?) = { try await RequestRetryPolicy.fetch($0, still: ExternalSources.still(ExternalSources.librivox)) })
         async throws -> [LibriVoxBook] {
         let since = Int(Date().timeIntervalSince1970) - sinceDays * 86_400
         var comp = URLComponents(string: "https://librivox.org/api/feed/audiobooks/")!
@@ -112,7 +112,7 @@ nonisolated enum GutenbergClient {
 
     static func audiobooksWithTotal(languages: [String], page: Int = 1,
                                     search: String? = nil, topic: String? = nil,
-                                    fetch: (URLRequest) async throws -> (Data, HTTPURLResponse?) = { try await RequestRetryPolicy.fetch($0) })
+                                    fetch: (URLRequest) async throws -> (Data, HTTPURLResponse?) = { try await RequestRetryPolicy.fetch($0, still: ExternalSources.still(ExternalSources.gutenberg)) })
         async throws -> (books: [Book], total: Int?) {
         var comp = URLComponents(string: "https://gutendex.com/books/")!
         var items = [URLQueryItem(name: "mime_type", value: "audio/mpeg"),
@@ -1088,8 +1088,12 @@ nonisolated enum ArchiveOrgClient {
         }
     }
 
-    /// The source whose switch a search at archive.org hangs on.
-    static func source(ofQuery query: String) -> ExternalSource { ExternalSources.internetArchive }
+    /// The source whose switch a search at archive.org hangs on: LibriVox for
+    /// its own collection, which archive.org only serves, otherwise the
+    /// Internet Archive.
+    static func source(ofQuery query: String) -> ExternalSource {
+        query.hasPrefix("collection:librivoxaudio") ? ExternalSources.librivox : ExternalSources.internetArchive
+    }
 
     static func audiobooksOutsideLibriVox(
         rows: Int, languageCodes: [String], page: CatalogPage = 1, unfiltered: Bool = false,
@@ -1183,7 +1187,8 @@ nonisolated enum ArchiveOrgClient {
         // The host's rest after a refusal is kept by the courtesy gate that
         // every way to archive.org passes, this one included.
         // At most four at once, the limit of every host (`HostCourtesyRule`).
-        let (data, response) = try await RequestRetryPolicy.fetch(URLRequest(url: url))
+        let still = ExternalSources.still(source(ofQuery: query))
+        let (data, response) = try await RequestRetryPolicy.fetch(URLRequest(url: url), still: still)
         // Shared artifact filter for BOTH rows (books + classical).
         // Dropped docs are logged upstream via the count difference.
         do {
@@ -1427,7 +1432,7 @@ nonisolated enum JamendoClient {
         guard let id = await clientId() else { return [] }
         let allTags = tags + filter.extraTags
         guard let url = popularURL(clientId: id, limit: limit, allTags: allTags, offset: offset, filter: filter) else { return [] }
-        let (data, http) = try await RequestRetryPolicy.fetch(URLRequest(url: url))
+        let (data, http) = try await RequestRetryPolicy.fetch(URLRequest(url: url), still: ExternalSources.still(ExternalSources.jamendo))
         // The retry policy RETURNS a non-2xx once its ladder is exhausted,
         // it does not throw. Unchecked, a 429 body flowed into the decoder
         // and came out as an empty list; a throttle looked like an empty

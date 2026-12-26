@@ -373,7 +373,7 @@ nonisolated enum RadioBrowserClient {
             // The API asks clients to identify themselves; the fetch does.
             let request = URLRequest(url: url)
             do {
-                let (data, http) = try await RequestRetryPolicy.fetch(request)
+                let (data, http) = try await RequestRetryPolicy.fetch(request, still: ExternalSources.still(ExternalSources.radioBrowser))
                 if let status = http?.statusCode, !(200...299).contains(status) {
                     // The policy has already waited for a 429 twice. A pause
                     // that survives it is the service saying "not now", and

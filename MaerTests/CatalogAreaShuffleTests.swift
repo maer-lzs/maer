@@ -40,6 +40,33 @@ struct CatalogAreaShuffleTests {
         #expect(coordinator.loadError == sentence, "the draw asks Jamendo without a key and says it found nothing")
     }
 
+    /// The page stays open while the switch of its source goes off; the
+    /// question of the draw is then refused at the network door.
+    @Test("a shuffle its source refused says that the source is off; one called off with the source on says nothing",
+          .ownStores, arguments: ["music", "jamendo", "book"], [true, false])
+    @MainActor func aRefusedDrawSaysWhy(draw: String, isOn: Bool) async throws {
+        let own = try OwnFolder()
+        defer { own.remove() }
+        let source = switch draw {
+        case "music": ExternalSources.internetArchive
+        case "jamendo": ExternalSources.jamendo
+        default: ExternalSources.gutenberg
+        }
+        AppStorageKeys.store.set(isOn, forKey: source.storageKey)
+        let coordinator = CoordinatorRig.make(provider: MockProvider(), notices: PlaybackNotices(ablage: Ablage(directory: own.url)))
+        var ends = CatalogShuffle.Ends()
+        ends.context = PlaybackContext()
+        ends.archive = { _, _, _ in throw CancellationError() }
+        ends.heldTracks = { _ in nil }
+        ends.jamendo = { _, _, _ in throw CancellationError() }
+        switch draw {
+        case "music": await CatalogShuffle.play(area: ArchiveMusicCatalog.netlabels, coordinator: coordinator, ends: ends)
+        case "jamendo": await CatalogShuffle.drawJamendo(tags: [], coordinator: coordinator, ends: ends)
+        default: await CatalogShuffle.playBook(source: .gutenberg, coordinator: coordinator, draw: { throw CancellationError() })
+        }
+        #expect(coordinator.loadError == (isOn ? nil : FreeCatalog.SourceSwitchedOff().errorDescription))
+    }
+
     /// What the ends of a book draw were asked.
     @MainActor private final class Ends {
         var opened: [String] = []

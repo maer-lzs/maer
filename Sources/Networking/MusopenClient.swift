@@ -15,8 +15,10 @@ nonisolated enum MusopenClient {
         let retryAfter: String?
     }
 
-    static func page(_ url: URL) async throws -> MusopenCatalog.Page {
-        let (data, http) = try await RequestRetryPolicy.fetch(URLRequest(url: url))
+    /// `still` asks whether the source may still speak; nil for a recording
+    /// that is asked by its number, which a started one needs with the source off.
+    static func page(_ url: URL, still: StillAllowed?) async throws -> MusopenCatalog.Page {
+        let (data, http) = try await RequestRetryPolicy.fetch(URLRequest(url: url), still: still)
         if let status = http?.statusCode, !(200...299).contains(status) {
             throw Failure(status: status, retryAfter: http?.value(forHTTPHeaderField: "Retry-After"))
         }
@@ -26,20 +28,21 @@ nonisolated enum MusopenClient {
     /// The row of the day: one answer of the main category from the day's letter.
     static func row(on date: Date, limit: Int) async throws -> MusopenCatalog.Page {
         try await page(MusopenCatalog.categoryURL(MusopenCatalog.categories[0], token: nil,
-                                                  startingAt: MusopenCatalog.rowLetter(on: date), limit: limit))
+                                                  startingAt: MusopenCatalog.rowLetter(on: date), limit: limit),
+                       still: ExternalSources.still(ExternalSources.musopen))
     }
 
     /// The next answer from where the reader stands; the cursor after it is
     /// nil once the last category is read to its end.
     static func next(from cursor: MusopenCatalog.Cursor) async throws -> (page: MusopenCatalog.Page, next: MusopenCatalog.Cursor?) {
         let category = MusopenCatalog.categories[cursor.category]
-        let page = try await page(MusopenCatalog.categoryURL(category, token: cursor.token))
+        let page = try await page(MusopenCatalog.categoryURL(category, token: cursor.token), still: ExternalSources.still(ExternalSources.musopen))
         return (page, MusopenCatalog.cursor(after: cursor, token: page.token))
     }
 
     /// One recording by its page number; nil when the file is gone or no
     /// longer one of the catalog's.
     static func recording(pageId: Int) async throws -> MusopenCatalog.Recording? {
-        try await page(MusopenCatalog.fileURL(pageId: pageId)).recordings.first
+        try await page(MusopenCatalog.fileURL(pageId: pageId), still: nil).recordings.first
     }
 }

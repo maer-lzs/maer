@@ -21,7 +21,7 @@ extension SourceFences {
             "Sources/ViewModels/AuthViewModel.swift": (1, "the sign-in at the person's Audiobookshelf"),
             "Sources/Networking/HTTP.swift": (1, "the door's own way for a sign-in, which only own servers take"),
             "Sources/Networking/AccessGuard.swift": (1, "looks what stands in front of an own server"),
-            "Sources/Networking/ServerHeaders.swift": (1, "tries the headers of an own server"),
+            "Sources/Networking/ServerHeaders.swift": (2, "asks where the stream of an own server ends, and whether its host is there"),
             "Sources/Networking/SubsonicClient.swift": (2, "the person's Subsonic server"),
             "Sources/Networking/JellyfinClient.swift": (1, "the person's Jellyfin server"),
             "Sources/Networking/PinchflatClient.swift": (1, "the person's Pinchflat server"),
@@ -29,8 +29,7 @@ extension SourceFences {
             "Sources/Networking/MaerSyncClient.swift": (1, "the person's sync service"),
             "Sources/Networking/PocketCastsClient.swift": (1, "an import the person starts with their own account"),
             // What a followed feed names is the feed's, not a source's.
-            "Sources/Providers/PodcastTranscript.swift": (1, "the transcript a followed feed names"),
-            "Sources/Providers/RSSProvider.swift": (1, "the chapters a followed feed names"),
+            "Sources/Providers/PodcastTranscript.swift": (1, "the transcript and the chapters a followed feed names"),
             // The stream of a station the person keeps or plays.
             "Sources/Providers/RadioProvider.swift": (1, "whether a station the person keeps asks for a sign-in"),
             "Sources/Networking/RadioDiagnostics.swift": (1, "the stream of a station that plays"),

@@ -312,7 +312,8 @@ final class PodcastRecommendationsStore: ObservableObject {
         // index gave up on. An order, never a filter: a directory having a bad
         // day must not be able to empty the row.
         let byHealth = PodcastFeedLiveness.demotingDoubtful(ranked) { $0.liveness }
-        let probed = await Self.preferLoadableArtwork(byHealth, shown: Self.shownRowLength)
+        let source = directory is PodcastIndexDirectory ? ExternalSources.podcastIndex : ExternalSources.appleCatalog
+        let probed = await Self.preferLoadableArtwork(byHealth, shown: Self.shownRowLength, still: ExternalSources.still(source))
         // The before/after witness. Shares of the SHOWN cut under
         // the old order, logged next to the new one below.
         let beforeShares = Self.reasonShares(Array(probed.prefix(Self.shownRowLength)),
@@ -346,26 +347,28 @@ final class PodcastRecommendationsStore: ObservableObject {
 
     /// Move entries whose artwork demonstrably does not load behind the
     /// others. Only for the FEW that are shown, and only reordering: nothing
-    /// is dropped, so a wholesale outage costs order, not content.
-    static func preferLoadableArtwork(_ entries: [PodcastSearchResult],
-                                      shown: Int, still: StillAllowed? = nil) async -> [PodcastSearchResult] {
+    /// is dropped, so a wholesale outage costs order, not content. `still`
+    /// is the switch of the directory the entries came from: off, no cover
+    /// is asked for and the order stays.
+    static func preferLoadableArtwork(_ entries: [PodcastSearchResult], shown: Int,
+                                      still: @escaping StillAllowed) async -> [PodcastSearchResult] {
         var good: [PodcastSearchResult] = []
         var deferred: [PodcastSearchResult] = []
         for entry in entries.prefix(shown * 2) {
-            if await artworkLoads(entry) { good.append(entry) } else { deferred.append(entry) }
+            if await artworkLoads(entry, still: still) { good.append(entry) } else { deferred.append(entry) }
             if good.count >= shown { break }
         }
         let probedIDs = Set((good + deferred).map(\.id))
         return good + deferred + entries.filter { !probedIDs.contains($0.id) }
     }
 
-    private static func artworkLoads(_ entry: PodcastSearchResult) async -> Bool {
+    private static func artworkLoads(_ entry: PodcastSearchResult, still: @escaping StillAllowed) async -> Bool {
         guard let raw = entry.artworkURL, let url = URL(string: raw) else { return false }
         var request = URLRequest(url: url)
         request.httpMethod = "HEAD"
         request.timeoutInterval = 6
         // bearable, because unknown stays usable: only a clear no takes the tile.
-        guard let (_, http) = try? await HTTP.data(for: request, lane: .stream),
+        guard let (_, http) = try? await HTTP.data(for: request, lane: .stream, still: still),
               let http else { return true }   // unknown stays usable
         return (200...299).contains(http.statusCode)
     }

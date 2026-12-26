@@ -64,7 +64,8 @@ struct CatalogFacts: Sendable {
         librivoxBook: { _ in nil },
         jamendoTrack: { _ in nil },
         sourceURL: { _ in nil },
-        curatedSeries: { _ in nil })
+        curatedSeries: { _ in nil },
+        archiveSource: { _ in ExternalSources.internetArchive })
 
     /// The one decision five tiles made word for word: an item with a parts
     /// list opens the list, every other item its own page.

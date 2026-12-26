@@ -129,8 +129,9 @@ struct FreeCatalogBookTile: View {
             guard item.media?.duration == nil,
                   item.id.hasPrefix(FreeCatalog.archivePrefix) else { return }
             let identifier = FreeCatalog.archiveIdentifier(of: item.id) ?? item.id
+            let source = catalogFacts.archiveSource(item.id)
             // The tile stays a moment before the runtime is asked (`TileDwell`).
-            let seconds = await TileDwell.standing { await ArchiveRuntimeService.shared.runtimeSeconds(identifier: identifier) }
+            let seconds = await TileDwell.standing { await ArchiveRuntimeService.shared.runtimeSeconds(identifier: identifier, of: source) }
             guard !Task.isCancelled else { return }
             resolvedDuration = seconds
         }

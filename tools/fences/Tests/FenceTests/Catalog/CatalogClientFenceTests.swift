@@ -158,7 +158,7 @@ extension SourceFences {
         func theStockTakesTheMassLane() throws {
             let fetch = try Tree.shared.file("Sources/Networking/CatalogStockFetch.swift")
             Fence.eachFile([fetch], offenders: [
-                fetch.replacing("HTTP.chunks(for: request, lane: .mass)", with: "HTTP.chunks(for: request, lane: .api)"),
+                fetch.replacing("HTTP.chunks(for: request, lane: .mass,", with: "HTTP.chunks(for: request, lane: .api,"),
                 fetch.appending("\nlet more = try await HTTP.data(for: request)"),
             ]) { file in
                 let asked = Self.question.matches(in: file.squeezed).map { $0[0] }

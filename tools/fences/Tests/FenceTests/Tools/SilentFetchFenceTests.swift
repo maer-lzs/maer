@@ -50,7 +50,6 @@ extension SourceFences {
             "MaerSyncClient.swift line.unseal": (1, "a missed notice only costs speed, the next round brings its content"),
             "PlayerViewModel+Sync.swift provider.serverProgress": (3, "the moment known before stays, and a line says so"),
             "PlayerViewModel.swift item.load": (1, "one title a station sends along its stream"),
-            "PodcastDirectory.swift topPodcasts": (1, "one country of several; all failing throws"),
             "PodcastRecommendationsStore.swift it.topPodcasts": (1, "counted as a failed question, with a line"),
             "PodcastRecommendationsStore.swift pi.trending": (1, "counted as a failed question, with a line"),
         ]

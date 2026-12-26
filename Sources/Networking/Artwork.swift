@@ -343,7 +343,8 @@ enum Artwork {
             var request = URLRequest(url: ServerPicturePath.withoutAccess(url))
             request.setValue(access, forHTTPHeaderField: "Authorization")
             return try await HTTP.data(for: request, lane: .cover, retry: access == nil, probesRefusal: server == nil,
-                                       redirects: access == nil ? nil : .followingNone())
+                                       redirects: access == nil ? nil : .followingNone(),
+                                       still: stillAllowed(url))
         }
         if let server, serversWantingAccess.contains(server), let access = authorization(for: url) { return try await ask(access) }
         let open = try await ask()
@@ -354,8 +355,16 @@ enum Artwork {
         return signedIn
     }
 
-    /// The question for a cover that waits at the door.
-    static func stillAllowed(_ url: URL) -> StillAllowed? { nil }
+    /// The question for a cover that waits at the door: the Cover Art Archive
+    /// and the portraits and logos of Wikimedia speak only while their source
+    /// is on. Every other cover belongs to a title or a station on the screen
+    /// and hangs on no switch here.
+    static func stillAllowed(_ url: URL) -> StillAllowed? {
+        guard let host = url.host()?.lowercased(),
+              let source = [ExternalSources.musicBrainz, ExternalSources.wikimedia].first(where: { $0.hosts.contains(host) })
+        else { return nil }
+        return ExternalSources.still(source)
+    }
 
     private static func refuses(_ response: HTTPURLResponse?) -> Bool {
         response.map { StatusMeaning.from(status: $0.statusCode) == .signIn } ?? false
