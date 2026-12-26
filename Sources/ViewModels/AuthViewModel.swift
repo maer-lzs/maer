@@ -184,6 +184,7 @@ final class AuthViewModel: ObservableObject {
         AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInName)
         AppStorageKeys.set("", for: AppStorageKeys.absUserByServer)
         AppStorageKeys.set(true, for: AppStorageKeys.absUserUnanswered)
+        StandPerson.opens()
         Logger.library.notice("AUTH the notes were of a sign-in that did not stand: the server is asked who is signed in")
         // Later: the session this model belongs to may still be built.
         Task { [heldHistory] in heldHistory?.layDown(for: leaving) }
@@ -775,8 +776,10 @@ final class AuthViewModel: ObservableObject {
             if goesOn { queue.leftAccounts.settleMarks() }
             // Only what waits for the answer needs the question again.
             noteOpen(answer == .notRead && (open || verdict != .same))
+            if answer == .notRead { StandPerson.opens() }
             places.settleLastTitles()
             places.settle()
+            if answer != .notRead { StandPerson.isAnswered() }
             heldHistory?.settle()
             apiToken = ""
             password = ""
@@ -896,6 +899,7 @@ final class AuthViewModel: ObservableObject {
             if noted.isEmpty { syncQueue.nameOwn(as: AccountStamp.now(.audiobookshelf)) }
             HeldStands(defaults: AppStorageKeys.store).settleLastTitles()
             HeldStands(defaults: AppStorageKeys.store).settle()
+            StandPerson.isAnswered()
             heldHistory?.settle()
             return
         }
@@ -912,6 +916,7 @@ final class AuthViewModel: ObservableObject {
         if another { ServerLeaving.endPlayer(ItemNamespace.isAudiobookshelf, replaced: true, player: nil) }
         HeldStands(defaults: AppStorageKeys.store).settleLastTitles()
         HeldStands(defaults: AppStorageKeys.store).settle()
+        StandPerson.isAnswered()
         heldHistory?.settle()
         // What nobody can tell apart stays and waits, only another person's goes.
         guard another else { return }

@@ -230,7 +230,7 @@ final class PlaybackClaimSync: ObservableObject {
         let signpost = PerfSignpost.syncRound(.claim, signpostCarrier)
         defer { signpost.end() }
         let claim = PlaybackClaim(deviceId: lasting, itemId: itemId, t: stampMs(itemId),
-                                  position: position, duration: duration, title: title,
+                                  position: Self.goingPlace(position, of: itemId, person: person), duration: duration, title: title,
                                   playAt: playAt, deviceName: deviceName(), person: person)
         // The write is the witness of the takeover chain: the other
         // device's log names the same item, or the chain broke here. The
@@ -256,6 +256,13 @@ final class PlaybackClaimSync: ObservableObject {
         return true
     }
 
+    /// The place a claim carries: none while nobody can say who is signed in
+    /// at Audiobookshelf. A device that cannot tell whose it is would start
+    /// its own person there; what plays here it learns all the same.
+    private static func goingPlace(_ position: Double?, of itemId: String, person: Double?) -> Double? {
+        person == nil && StandPerson.isOpen(for: itemId) ? nil : position
+    }
+
     /// Active withdrawal on pause: the hint on the other device
     /// dies in delivery seconds instead of the 90-s ageing (which stays the
     /// fallback for crash/dead-zone/app-kill). Only the OWN key is written;
@@ -271,7 +278,7 @@ final class PlaybackClaimSync: ObservableObject {
         // catches up to it when it arrives after playback started there.
         let claim = PlaybackClaim(deviceId: lasting, itemId: itemId,
                                   t: stampMs(itemId), released: true,
-                                  position: position, duration: duration, person: person)
+                                  position: Self.goingPlace(position, of: itemId, person: person), duration: duration, person: person)
         current = claim
         refreshHint()
         carrier.write(claim)

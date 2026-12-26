@@ -134,7 +134,9 @@ from the server, it no longer pauses the one the other is hearing, moves the
 place there or shows its title on the other device. This needs the new version
 on both devices. Places from a device with an older version say nothing about
 who heard them; they count once your server has answered and holds nothing
-later. What one of you heard on the server leaves the history and the page
+later. While your server has not said who is signed in, such a place waits on
+this device and goes out once it has; you hear on here as always. What one of
+you heard on the server leaves the history and the page
 Notices when somebody else signs in, and is back, each title with its own
 date, when its owner signs in again. The most listened shows name a podcast of
 the server only when you have a place in it there or heard it on this device;

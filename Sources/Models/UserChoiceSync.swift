@@ -315,6 +315,7 @@ nonisolated enum UserChoiceCatalog {
         "absAccountChanges": .machine,
         "absSignedInName": .machine,
         "absUserUnanswered": .machine,
+        "absPersonOpenSince": .machine,
         "absSignInUnfinished": .machine,
         "syncQueueLeftAccounts": .machine,
         "heldStands": .machine,

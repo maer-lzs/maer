@@ -16,6 +16,10 @@ nonisolated enum StandPerson {
     /// signed in at Audiobookshelf, or the server named them only now.
     static let becameKnown = Notification.Name("StandPersonBecameKnown")
 
+    /// Posted on the main actor when the server answered who is signed in,
+    /// also that it names nobody: what waited for that goes out.
+    static let answered = Notification.Name("StandPersonAnswered")
+
     /// What Audiobookshelf said about an episode in this run.
     enum ServerWord: Equatable, Sendable {
         case unanswered
@@ -42,6 +46,50 @@ nonisolated enum StandPerson {
     static func now(for itemId: String, in defaults: UserDefaults = AppStorageKeys.store) -> Double? {
         guard ItemNamespace.isABSPodcast(itemId) else { return nil }
         return number(ofUser: AccountStamp.now(.audiobookshelf, in: defaults)?.user)
+    }
+
+    /// The question who is signed in has no answer. An earlier moment stays:
+    /// what was heard since then still names nobody.
+    static func opens(in defaults: UserDefaults = AppStorageKeys.store, nowMs: Double = Date().timeIntervalSince1970 * 1000) {
+        guard since(in: defaults) == nil else { return }
+        defaults.set(nowMs, forKey: AppStorageKeys.absPersonOpenSince)
+    }
+
+    private static func since(in defaults: UserDefaults) -> Double? {
+        defaults.object(forKey: AppStorageKeys.absPersonOpenSince) as? Double
+    }
+
+    /// Whether nobody can say who hears an episode of the server now.
+    static func isOpen(for itemId: String, in defaults: UserDefaults = AppStorageKeys.store) -> Bool {
+        since(in: defaults) != nil && ItemNamespace.isABSPodcast(itemId)
+            && AccountStamp.now(.audiobookshelf, in: defaults) != nil && now(for: itemId, in: defaults) == nil
+    }
+
+    /// Whether a place waits on this device: heard here since the question
+    /// is open. A device that got it would take it for its own person's.
+    static func waits(_ entry: [Double], of itemId: String, in defaults: UserDefaults = AppStorageKeys.store) -> Bool {
+        namesNobody(entry, of: itemId, in: defaults) && isOpen(for: itemId, in: defaults)
+    }
+
+    private static func namesNobody(_ entry: [Double], of itemId: String, in defaults: UserDefaults) -> Bool {
+        guard ItemNamespace.isABSPodcast(itemId), number(in: entry) == nil, let since = since(in: defaults) else { return false }
+        return (ProgressMark.timestamp(entry) ?? 0) >= since
+    }
+
+    /// The server answered: what was heard since the question opened is of
+    /// the one signed in, and gets their number with its own moment. A server
+    /// that names nobody leaves it without one. Asked once the places of
+    /// somebody else left the stock.
+    static func isAnswered(in defaults: UserDefaults = AppStorageKeys.store) {
+        guard since(in: defaults) != nil else { return }
+        for (id, entry) in ListeningStore.positions(in: defaults) where namesNobody(entry, of: id, in: defaults) {
+            guard let person = now(for: id, in: defaults) else { continue }
+            let named = ProgressMark.entry(position: entry[0], duration: ProgressMark.markedDuration(entry) ?? 0, nowMs: entry[1],
+                                           form: ProgressMark.markedForm(entry), person: person)
+            ListeningStore.store(id, entry: named, epoch: nil, in: defaults)
+        }
+        defaults.removeObject(forKey: AppStorageKeys.absPersonOpenSince)
+        NotificationCenter.default.post(name: answered, object: nil)
     }
 
     /// Whether a claim that names `person` is somebody else's: the number is

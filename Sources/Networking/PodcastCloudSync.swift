@@ -247,8 +247,22 @@ final class PodcastCloudSync {
         guard !didStart else { reconcile(); return }
         didStart = true
         observerRegistrations += 1
+        // Who is signed in at Audiobookshelf is answered: what waited goes out.
+        NotificationCenter.default.addObserver(forName: StandPerson.answered, object: nil, queue: .main) { [weak self] _ in
+            MainActor.assumeIsolated { self?.reconcile(caller: "person answered") }
+        }
         startCarrier(by: "start")
         reconcile()
+    }
+
+    /// The places that go out now. One heard while nobody can say who is
+    /// signed in at Audiobookshelf stays here until that is answered.
+    private func going(_ places: [String: [Double]]) -> [String: [Double]] {
+        let out = places.filter { !StandPerson.waits($0.value, of: $0.key, in: defaults) }
+        if out.count < places.count {
+            Logger.library.notice("STAND \(places.count - out.count) positions wait: the server has not said who is signed in")
+        }
+        return out
     }
 
     private func startCarrier(by caller: String) {
@@ -324,7 +338,7 @@ final class PodcastCloudSync {
         // The pot still has the places of a user who left; they wait here
         // for them and begin nothing for the next one.
         outcome.toLocal = HeldStands(defaults: defaults).withoutHeld(outcome.toLocal)
-        let toCloud = outcome.toCloud
+        let toCloud = pushing ? going(outcome.toCloud) : outcome.toCloud
         var removed = names.entries(of: outcome.removed, in: pot.keys)
         if let subscribed {
             // The cleanup asks the show, and a name nobody knows here names it too.
@@ -594,6 +608,7 @@ final class PodcastCloudSync {
                 guard Self.travels(id: id, entry: value,
                                    isSubscribedShow: { keys.contains($0) }) else { break }
             }
+            guard !going([id: value]).isEmpty else { break }
             carrier.write(upserts: names.written([id: value]), removing: [], by: caller)
         case .pushTombstone:
             // Local delete (mark unplayed) wins only with a fresh timestamp we
@@ -607,6 +622,7 @@ final class PodcastCloudSync {
             if let cloudArr, HeldStands(defaults: defaults).withoutHeld([id: cloudArr]).isEmpty { break }
             let nowMs = SyncRules.hybridStamp(nowMs: Date().timeIntervalSince1970 * 1000, seenMs: ProgressMark.timestamp(cloudArr))
             let zero = ProgressMark.entry(position: 0, duration: 0, nowMs: nowMs, person: StandPerson.now(for: id, in: defaults))
+            guard !going([id: zero]).isEmpty else { break }
             carrier.write(upserts: names.written([id: zero]), removing: [], by: caller)
         case .none:
             break

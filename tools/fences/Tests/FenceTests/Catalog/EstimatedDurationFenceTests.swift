@@ -16,6 +16,7 @@ extension SourceFences {
         /// whose source estimates nothing.
         static let carriers: [String: String] = [
             "Sources/UITestSeed.swift": "seeds of a journey",
+            "Sources/Models/StandPerson.swift": "a stand of a podcast episode as it stands, with its person's number",
             "Sources/Networking/PodcastCloudSync.swift": "a stand of another device",
             "Sources/Networking/PodcastServerSave.swift": "the player's stand of a podcast episode, carried to the same episode on its server",
             "Sources/Providers/PodcastSubscriptions.swift": "a stand under a new name, or from another app",

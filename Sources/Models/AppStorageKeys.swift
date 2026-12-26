@@ -1050,6 +1050,10 @@ nonisolated enum AppStorageKeys {
     /// Set while the question who signed in has no answer yet
     /// (`AuthViewModel.learnUser`).
     static let absUserUnanswered = "absUserUnanswered"
+    /// Since when (ms) nobody knows who is signed in, also after the first
+    /// sign-in of all; gone with the server's answer, whoever it names
+    /// (`StandPerson.isOpen`).
+    static let absPersonOpenSince = "absPersonOpenSince"
     /// Set while server and user are noted for a sign-in whose last step the
     /// keychain did not take: the next start puts the one before back, and
     /// the notes are not of that one (`ABSStoredAccess.wasTakenBack`).
