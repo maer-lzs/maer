@@ -99,6 +99,9 @@ struct ArchiveMusicPage: View {
                             if showsShelfPlaceholder {
                                 ShelfPlaceholderRow(title: String(localized: "Loading genres…"))
                             }
+                            if ShelvesFailedLine.isShown(arrived: genreShelves.count, failed: shelfFailures.count) {
+                                ShelvesFailedLine { Task { await loadShelves() } }
+                            }
                         } else {
                             CoverGrid(columns: columns) {
                             ForEach(items) { item in
@@ -259,6 +262,9 @@ struct ArchiveMusicPage: View {
         guard AppStorageKeys.archiveServiceActive else { return }
         shelvesLoading = true
         defer { shelvesLoading = false }
+        // The line of a failed pass goes, the placeholder comes back.
+        shelvesLoaded = false
+        shelfFailures = [:]
         let area = area
         let ask = ask
         // The same door, the same day store and the same cap as the book
@@ -268,7 +274,7 @@ struct ArchiveMusicPage: View {
         // The kept stock answers first where it can, read once per pass.
         let keptStock = await CatalogStockService.shared.awaitStock(area.key)
         let keptIndex = CatalogStockService.shared.index(area.key)
-        var failures = 0
+        var failures: [String: String] = [:]
         await withTaskGroup(of: (String, [ArchivePopularDoc], Int?, String?).self) { group in
             var started = 0
             for shelf in CatalogGenreAxis.musicShelves {
@@ -308,17 +314,18 @@ struct ArchiveMusicPage: View {
         shelfStock = CatalogRotation.twinFree(
             shelfStock, order: CatalogGenreAxis.musicShelves.map(\.key),
             previewLimit: RowPreview.limit)
+        shelfFailures = failures
         if !Task.isCancelled { shelvesLoaded = true }
-        Logger.library.notice("FREECAT shelves area=\(area.key, privacy: .public) gefuellt=\(shelfStock.count) fehlgeschlagen=\(failures)")
+        Logger.library.notice("FREECAT shelves area=\(area.key, privacy: .public) gefuellt=\(shelfStock.count) fehlgeschlagen=\(failures.count)")
     }
 
     /// One answered shelf into the surface. Its own function because the cap
     /// consumes answers in TWO places: while filling up, and when draining.
     private func applyMusicShelf(_ answered: (String, [ArchivePopularDoc], Int?, String?),
-                                 failures: inout Int) {
+                                 failures: inout [String: String]) {
         let (key, docs, total, reason) = answered
         if let reason {
-            failures += 1
+            failures[key] = reason
             Logger.library.error("FREECAT shelf=\(key, privacy: .public) area=\(area.key, privacy: .public) FAILED: \(reason, privacy: .public)")
             return
         }

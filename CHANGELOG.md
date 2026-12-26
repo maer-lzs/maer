@@ -473,6 +473,22 @@ an outage no longer counts as "no logo".
 change a favorite on another page, and a station you listen to for hours
 stays there, however rarely you start it.
 
+**The open catalogs name a title the same way everywhere.** A title of
+LibriVox, Jamendo or the Internet Archive is now called in the player and on
+the lock screen as on its tile. For a song of the Internet Archive the player
+names the license of its release.
+
+**A catalog page says when something could not be loaded.** When the genres
+of the Internet Archive's music or the new readings of LibriVox do not come,
+the page says so, and Retry asks again.
+
+**New Gutenberg books find their place.** The order by popularity is gathered
+again every 30 days. Before, new books stayed at the end for good.
+
+**A cancelled LibriVox import is silent.** When you cancelled an import and
+started another one, the page of the new book could say for a moment that the
+library could not be reached. Now it does not.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

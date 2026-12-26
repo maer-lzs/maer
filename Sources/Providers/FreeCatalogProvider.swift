@@ -117,7 +117,21 @@ final class FreeCatalogProvider: AudioProvider {
     /// The kept titles as the document holds them; a title kept before
     /// its rules existed reads readable too.
     private static func readKept(_ ablage: Ablage) -> [LibraryItem] {
-        (ablage.loadNow([LibraryItem].self, name: keptDocument).value ?? []).map(FreeCatalog.catalogReadable)
+        (ablage.loadNow([LibraryItem].self, name: keptDocument).value ?? []).map(FreeCatalog.catalogReadable).map(Self.jamendoReadable)
+    }
+
+    /// A kept Jamendo title whose names still carry HTML entities, as text;
+    /// one without them is text already and passes unchanged.
+    private static func jamendoReadable(_ item: LibraryItem) -> LibraryItem {
+        guard item.id.hasPrefix(FreeCatalog.jamendoPrefix), var meta = item.media?.metadata else { return item }
+        func text(_ stored: String) -> String {
+            htmlEntities.contains { stored.contains($0.entity) } ? htmlPlainText(stored) : stored
+        }
+        meta.title = meta.title.map(text)
+        meta.authorName = meta.authorName.map(text)
+        var read = item
+        read.media?.metadata = meta
+        return read
     }
 
     /// The titles resolved for playback, with their metadata
@@ -408,7 +422,7 @@ final class FreeCatalogProvider: AudioProvider {
         // in other countries" (LibriVox's own words), so the label says where.
         licences[id] = String(localized: "Public domain in the USA")
         // ONE normalization at the intake. Every surface shows it.
-        let normalized = book.title.map(FreeCatalog.normalizedTitle)
+        let normalized = book.title.map { FreeCatalog.sourceTitle($0, itemId: id) }
         readingVersions[id] = normalized?.version
         let item = LibraryItem(
             id: id,
@@ -477,10 +491,10 @@ final class FreeCatalogProvider: AudioProvider {
 
     func readingVersion(forItemId id: String) -> Int? { readingVersions[id] }
 
-    func licence(forItemId id: String) -> String? { licences[id] }
+    /// A song of a release answers with the release's: the source states it
+    /// there and nowhere on the file.
+    func licence(forItemId id: String) -> String? { licences[id] ?? licences[CatalogSongID.album(of: id)] }
 
-    /// A Gutenberg audiobook as a library item. Non-audiobooks
-    /// (music examples inside scholarly texts) are filtered by path.
     /// A music work of the kept stock as a tile of the classical area: the
     /// composer as author, the performers as narrators (`GutenbergMusic`).
     /// The title stays a Gutenberg title; it opens and plays as every other.
@@ -500,6 +514,8 @@ final class FreeCatalogProvider: AudioProvider {
         return item
     }
 
+    /// A Gutenberg audiobook as a library item. Non-audiobooks
+    /// (music examples inside scholarly texts) are filtered by path.
     /// `includingMusic`: search finds a music work too; every audiobook
     /// surface leaves out what the kept stock knows as music.
     func remember(gutenberg book: GutenbergClient.Book, includingMusic: Bool = false) -> LibraryItem? {
@@ -635,15 +651,7 @@ final class FreeCatalogProvider: AudioProvider {
             licences[id] = String(localized: "Public domain in the USA")
         }
         rememberCollections(doc.collection?.values, forItemId: id)
-        // Archive rows carry the same LibriVox title pattern (the
-        // librivoxaudio collection). Same one-place normalization.
-        // The OTR bundles additionally carry archive.org COLLECTION
-        // housekeeping in the title (`… - Single Episodes`), which pushes the
-        // work's name out of the tile. Same family, applied first.
-        let normalized = doc.title?.first
-            .map(FreeCatalog.repairedMojibake)
-            .map(FreeCatalog.normalizedCollectionTitle)
-            .map(FreeCatalog.normalizedTitle)
+        let normalized = doc.title?.first.map { FreeCatalog.sourceTitle($0, itemId: id) }
         readingVersions[id] = normalized?.version
         let item = LibraryItem(
             id: id,
@@ -672,21 +680,25 @@ final class FreeCatalogProvider: AudioProvider {
         guard let trackId = track.id else { return nil }
         let id = FreeCatalog.jamendoPrefix + trackId
         jamendoTracks[id] = track
+        let names = Self.names(of: track)
         let item = LibraryItem(
             id: id,
             media: LibraryItemMedia(
                 metadata: LibraryItemMetadata(
-                    // Jamendo delivers names HTML-encoded. Decode at the
-                    // ONE intake through the existing text preparation, not
-                    // in a second decoder. Title AND artist.
-                    title: FreeCatalog.shownTitle(track.name.map(htmlPlainText), itemId: id),
-                    authorName: track.artist_name.map(htmlPlainText),
+                    title: FreeCatalog.shownTitle(names.title, itemId: id),
+                    authorName: names.artist,
                     narratorName: nil,
                     seriesName: nil, genres: nil, publishedYear: nil, description: nil),
                 duration: track.duration.map(Double.init), chapters: nil, tracks: nil),
             addedAt: nil)
         itemsById[id] = item
         return item
+    }
+
+    /// Title and artist of a Jamendo track as text: Jamendo delivers names
+    /// HTML-encoded, and the tile and the opened track read them here.
+    private static func names(of track: JamendoTrack) -> (title: String?, artist: String?) {
+        (track.name.map(htmlPlainText), track.artist_name.map(htmlPlainText))
     }
 
     /// A Musopen recording as a catalog title: composer, work and
@@ -782,7 +794,9 @@ final class FreeCatalogProvider: AudioProvider {
             narratorName: known?.narratorName,
             seriesName: known?.seriesName,
             genres: known?.genres,
-            publishedYear: known?.publishedYear,
+            // The files of a release state no year; a song takes its release's.
+            publishedYear: known?.publishedYear
+                ?? itemsById[CatalogSongID.album(of: itemId)]?.media?.metadata?.publishedYear,
             // The metadata API's description reaches the detail.
             description: description ?? known?.description)
     }
@@ -987,13 +1001,15 @@ final class FreeCatalogProvider: AudioProvider {
         let single = ABSAudioTrack(index: 0, startOffset: 0, duration: track.duration,
                                    contentUrl: track.contentUrl, metadata: track.metadata)
         let performer = file.creator ?? meta.metadata?.creator?.joined
+        let release = meta.metadata?.title?.first
+            .map { FreeCatalog.sourceTitle($0, itemId: CatalogSongID.album(of: songId)).title }
         let songDetail = LibraryItemDetail(
             id: songId,
             media: LibraryItemMedia(
                 metadata: detailMetadata(itemId: songId,
                                          title: FreeCatalog.trackTitle(file),
                                          authorName: performer,
-                                         description: file.album ?? meta.metadata?.title?.first),
+                                         description: file.album ?? release),
                 duration: track.duration, chapters: nil, tracks: [single]),
             userMediaProgress: nil)
         rememberResolved(songDetail)
@@ -1062,10 +1078,12 @@ final class FreeCatalogProvider: AudioProvider {
             guard let book = found else { throw URLError(.resourceUnavailable) }
             let tracks = FreeCatalog.tracks(from: book.sections)
             guard !tracks.isEmpty else { throw URLError(.resourceUnavailable) }
+            let named = book.title.map { FreeCatalog.sourceTitle($0, itemId: itemId) }
+            readingVersions[itemId] = named?.version
             let detail = LibraryItemDetail(
                 id: itemId,
                 media: LibraryItemMedia(
-                    metadata: detailMetadata(itemId: itemId, title: book.title,
+                    metadata: detailMetadata(itemId: itemId, title: named?.title,
                                              authorName: FreeCatalog.authorLine(book.authors)),
                     duration: book.totaltimesecs.map(Double.init), chapters: nil,
                     tracks: tracks),
@@ -1095,16 +1113,17 @@ final class FreeCatalogProvider: AudioProvider {
             guard let track = jamendoTracks[itemId], let audio = track.audio, !audio.isEmpty else {
                 throw URLError(.resourceUnavailable)
             }
+            let names = Self.names(of: track)
             let detail = LibraryItemDetail(
                 id: itemId,
                 media: LibraryItemMedia(
-                    metadata: detailMetadata(itemId: itemId, title: track.name,
-                                             authorName: track.artist_name),
+                    metadata: detailMetadata(itemId: itemId, title: names.title,
+                                             authorName: names.artist),
                     duration: track.duration.map(Double.init), chapters: nil,
                     tracks: [ABSAudioTrack(index: 0, startOffset: 0,
                                            duration: track.duration.map(Double.init),
                                            contentUrl: audio,
-                                           metadata: ABSFileMetadata(size: nil, title: track.name.map(htmlPlainText)))]),
+                                           metadata: ABSFileMetadata(size: nil, title: names.title))]),
                 userMediaProgress: nil)
             rememberResolved(detail)
             return detail
@@ -1149,12 +1168,14 @@ final class FreeCatalogProvider: AudioProvider {
             throw URLError(.resourceUnavailable)
         }
         let total = tracks.compactMap(\.duration).reduce(0, +)
+        let named = meta.metadata?.title?.first.map { FreeCatalog.sourceTitle($0, itemId: itemId) }
+        if let named { readingVersions[itemId] = named.version }
         let detail = LibraryItemDetail(
             id: itemId,
             media: LibraryItemMedia(
                 // The hand-rescued title fallback is covered by the helper.
                 metadata: detailMetadata(itemId: itemId,
-                                         title: meta.metadata?.title?.first,
+                                         title: named?.title,
                                          authorName: meta.metadata?.creator?.joined.map(FreeCatalog.repairedMojibake),
                                          description: meta.metadata?.description?.joined),
                 duration: total > 0 ? total : nil, chapters: nil, tracks: tracks),

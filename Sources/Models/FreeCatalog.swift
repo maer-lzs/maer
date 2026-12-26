@@ -428,6 +428,25 @@ nonisolated enum FreeCatalog {
         return (title, version)
     }
 
+    /// The title of a LibriVox reading or of an archive.org item as every
+    /// surface shows it, with the version it named. A song of a release keeps
+    /// the title of its file, and any other source its own.
+    static func sourceTitle(_ raw: String, itemId: String) -> (title: String, version: Int?) {
+        if itemId.hasPrefix(librivoxPrefix) { return normalizedTitle(raw) }
+        guard itemId.hasPrefix(archivePrefix), !CatalogSongID.isSong(itemId) else { return (raw, nil) }
+        // The OTR bundles carry archive.org COLLECTION housekeeping in the
+        // title (`… - Single Episodes`), which pushes the work's name out of
+        // the tile; the rest is the LibriVox pattern.
+        return normalizedTitle(normalizedCollectionTitle(repairedMojibake(raw)))
+    }
+
+    /// The same title read back from the device: one stored before the rule
+    /// reads like its tile, one the rule leaves nothing of stays.
+    static func storedTitle(_ stored: String, itemId: String) -> String {
+        let title = sourceTitle(stored, itemId: itemId).title
+        return title.isEmpty ? stored : title
+    }
+
     /// May a COPY be taken of this entry? Only with a declared licence.
     /// Showing and streaming are untouched by this; that is the same act as a
     /// visitor's browser performing it.
@@ -1041,11 +1060,31 @@ nonisolated enum FreeCatalog {
 
     /// A catalogue title as it is read back from the device, in every
     /// stored form (an item, a downloaded detail, a carried snapshot).
-    static func catalogReadable(_ item: LibraryItem) -> LibraryItem { gutenbergReadable(item) }
+    static func catalogReadable(_ item: LibraryItem) -> LibraryItem {
+        var read = gutenbergReadable(item)
+        read.media = read.media.map { titled($0, itemId: item.id) }
+        return read
+    }
 
-    static func catalogReadable(_ detail: LibraryItemDetail) -> LibraryItemDetail { gutenbergReadable(detail) }
+    static func catalogReadable(_ detail: LibraryItemDetail) -> LibraryItemDetail {
+        var read = gutenbergReadable(detail)
+        read.media = titled(read.media, itemId: detail.id)
+        return read
+    }
 
-    static func catalogReadable(_ carried: CarriedItem) -> CarriedItem { gutenbergReadable(carried) }
+    static func catalogReadable(_ carried: CarriedItem) -> CarriedItem {
+        var read = gutenbergReadable(carried)
+        read.title = storedTitle(carried.title, itemId: carried.id)
+        return read
+    }
+
+    private static func titled(_ media: LibraryItemMedia, itemId: String) -> LibraryItemMedia {
+        guard var meta = media.metadata, let title = meta.title else { return media }
+        meta.title = storedTitle(title, itemId: itemId)
+        var read = media
+        read.metadata = meta
+        return read
+    }
 
     private static func gutenbergReadable(_ media: LibraryItemMedia) -> LibraryItemMedia {
         guard var meta = media.metadata else { return media }

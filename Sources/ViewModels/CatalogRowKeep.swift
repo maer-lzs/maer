@@ -76,13 +76,15 @@ enum CatalogRowKeep {
         var failed: [CatalogRowStore.Key: String] = [:]
         for (source, reason) in rows.failures {
             switch source {
-            case .librivox: failed[.librivoxNew] = reason; failed[.librivoxPopular] = reason
+            case .librivox: failed[.librivoxPopular] = reason
             case .archiveBooks: failed[.archiveBooks] = reason
             case .gutenberg: failed[.gutenberg] = reason
             case .oldTimeRadio: failed[.oldTimeRadio] = reason
             case .oerr, .independents: break
             }
         }
+        // Its own failure: the source's stands for the popular row.
+        failed[.librivoxNew] = rows.librivoxNewFailure
         return failed
     }
 

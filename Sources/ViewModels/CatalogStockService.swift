@@ -315,7 +315,7 @@ final class CatalogStockService: ObservableObject {
         Logger.library.notice("STOCK load surface=\(surface, privacy: .public) file=\(loaded.file, privacy: .public) entries=\(kept?.entries.count ?? 0) takenAt=\(takenAt, privacy: .public) cursor=\(kept?.fetchCursor != nil ? "yes" : "no", privacy: .public) verdict=\(CatalogStockRules.loadVerdict(kept, isDump: archiveQuery == nil), privacy: .public)")
         if let kept, !CatalogStockRules.needsRun(kept, isDump: archiveQuery == nil) {
             states[surface] = .ready(kept.entries.count)
-            if Self.resumesPopularity(surface: surface, complete: kept.popularityComplete == true) {
+            if Self.resumesPopularity(surface: surface, complete: CatalogStockRules.popularityIsWhole(kept)) {
                 Task { await self.gatherGutenbergPopularity() }
             }
             return
@@ -551,6 +551,9 @@ final class CatalogStockService: ObservableObject {
         stock.watermark = CatalogStockFetch.watermark(from: entries, previous: previous)
         // The run is whole, so the resume mark goes away.
         stock.fetchCursor = nil
+        // A Gutenberg stock is only ever fetched whole, and its new works
+        // have no count yet.
+        if surface == CatalogSource.gutenberg.rawValue { stock = CatalogStockRules.renewingPopularity(stock) }
         guard persist(stock) else {
             states[surface] = .failed
             return false
@@ -593,7 +596,7 @@ final class CatalogStockService: ObservableObject {
     func gatherGutenbergPopularity() async {
         let surface = CatalogSource.gutenberg.rawValue
         guard let start = await fileRead(surface).stock else { return }
-        guard start.popularityComplete != true else { return }
+        guard !CatalogStockRules.popularityIsWhole(start) else { return }
         guard await onWiFi() else { return }
         var page = start.popularityPage ?? 1
         var counts = start.popularity ?? [:]
@@ -606,7 +609,17 @@ final class CatalogStockService: ObservableObject {
                 // the loop would carry its old entries, its old stamp and
                 // its resume cursor back over the finished run. Then the
                 // next start would index the whole collection again.
-                guard let current = await fileRead(surface).stock else { return }
+                guard let current = await fileRead(surface).stock,
+                      !CatalogStockRules.popularityIsWhole(current) else { return }
+                // The stock's own page decides: a new dump began the ranking
+                // again while this page was asked, and its first pages have
+                // no answer yet.
+                let due = current.popularityPage ?? 1
+                guard due == page else {
+                    page = due
+                    counts = current.popularity ?? [:]
+                    continue
+                }
                 let stock = CatalogStockRules.withPopularity(
                     current, counts: counts, nextPage: page + 1, complete: !answer.hasMore)
                 guard persist(stock) else { return }

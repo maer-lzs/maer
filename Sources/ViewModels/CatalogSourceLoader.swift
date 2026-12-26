@@ -216,6 +216,9 @@ enum CatalogSourceLoader {
             // Reason is short and URL-free by construction (failureReason).
             Logger.library.error("FREECAT source=\(source.rawValue, privacy: .public) FAILED: \(reason, privacy: .public)")
         }
+        if let reason = rows.librivoxNewFailure {
+            Logger.library.error("FREECAT new readings of LibriVox FAILED: \(reason, privacy: .public)")
+        }
         Logger.library.notice("FREECAT sources lvNew=\(rows.librivoxNew.count) lvPop=\(rows.librivoxPopular.count) ia=\(rows.archiveBooks.count) gut=\(rows.gutenberg.count) otr=\(rows.oldTimeRadio.count)")
         return rows
     }

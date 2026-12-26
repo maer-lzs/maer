@@ -65,7 +65,8 @@ nonisolated struct CatalogStock: Codable, Sendable {
     /// shelf by "what we happened to have fetched".
     var popularityComplete: Bool?
     /// The whole ranking belongs to an earlier dump and is being gathered
-    /// anew. Optional, so an older stock decodes.
+    /// anew from its first page. The old counts order the shelves until the
+    /// new ones are whole. Optional, so an older stock decodes.
     var popularityRenewing: Bool?
 
     /// The popularity of an entry, whoever knows it. The stock's own field
@@ -161,20 +162,30 @@ nonisolated enum CatalogStockRules {
     /// the popularity fields move, entries, stamp and cursor stay whatever
     /// the file holds now. The gatherer reloads before every page, so a
     /// fetch that finished in between is never written over.
+    /// Once a ranking was whole it stays in use while it is renewed.
     static func withPopularity(_ current: CatalogStock, counts: [String: Int],
                                nextPage: Int, complete: Bool) -> CatalogStock {
         var stock = current
         stock.popularity = counts
         stock.popularityPage = nextPage
-        stock.popularityComplete = complete
+        stock.popularityComplete = complete || current.popularityComplete == true
+        if complete { stock.popularityRenewing = nil }
         return stock
     }
 
-    /// The stock after a new dump.
-    static func renewingPopularity(_ current: CatalogStock) -> CatalogStock { current }
+    /// The stock after a new dump: its ranking is gathered from the first
+    /// page again, and the counts it has stay until then.
+    static func renewingPopularity(_ current: CatalogStock) -> CatalogStock {
+        var stock = current
+        stock.popularityPage = 1
+        stock.popularityRenewing = current.popularityComplete == true ? true : nil
+        return stock
+    }
 
     /// Whether the gathering of the popularity has nothing left to do.
-    static func popularityIsWhole(_ stock: CatalogStock) -> Bool { stock.popularityComplete == true }
+    static func popularityIsWhole(_ stock: CatalogStock) -> Bool {
+        stock.popularityComplete == true && stock.popularityRenewing != true
+    }
 
     /// An unfinished stock: it carries the cursor and therefore says of
     /// itself that it is not whole. The stamp stays at zero until the run

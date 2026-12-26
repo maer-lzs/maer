@@ -319,8 +319,11 @@ nonisolated enum CatalogShelfSource {
         return !cancelled && !emptyAndSilent
     }
 
-    /// Whether a surface asks its shelves (again).
-    static func passIsDue(booked: Bool, failed: Int) -> Bool { !booked }
+    /// Whether a surface asks its shelves: no pass is booked yet, or the
+    /// booked one left shelves that could not be asked. Booked, a failed
+    /// pass takes the placeholder down; it is no answer for the next visit
+    /// nor for "Retry".
+    static func passIsDue(booked: Bool, failed: Int) -> Bool { !booked || failed > 0 }
 
     /// One page of an archive.org query with the number behind it; a witness
     /// answers in its place.

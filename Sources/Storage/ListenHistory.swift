@@ -102,13 +102,14 @@ final class ListenHistory {
 
     // MARK: - The rules (pure)
 
-    /// An entry as it is read back: a Gutenberg author written before the
-    /// rules reads readable (`FreeCatalog.gutenbergAuthor`, which leaves a
-    /// readable name as it is).
+    /// An entry as it is read back: a catalogue title and a Gutenberg author
+    /// written before their rules read readable (`FreeCatalog.storedTitle`,
+    /// `FreeCatalog.gutenbergAuthor`, which leave a readable name as it is).
     nonisolated static func readable(_ entry: Entry) -> Entry {
-        guard entry.id.hasPrefix(FreeCatalog.gutenbergPrefix),
-              let author = FreeCatalog.gutenbergAuthor(entry.subtitle) else { return entry }
         var read = entry
+        read.title = FreeCatalog.storedTitle(entry.title, itemId: entry.id)
+        guard entry.id.hasPrefix(FreeCatalog.gutenbergPrefix),
+              let author = FreeCatalog.gutenbergAuthor(entry.subtitle) else { return read }
         read.subtitle = author
         return read
     }

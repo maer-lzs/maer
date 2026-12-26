@@ -273,7 +273,10 @@ final class LibriVoxImporter: ObservableObject {
         return false
     }
 
+    /// Every wait of the run is followed by the question whether it was
+    /// cancelled: `phase` belongs to the next import then.
     private func run(book: LibriVoxBook, libraryId: String, folderId: String, for account: AccountStamp?) async {
+        if Task.isCancelled { return }
         let client = AppSession.shared.apiClient
         let title = book.title ?? "LibriVox \(book.id)"
         // The sections come BEFORE the server is asked: a book without
@@ -292,6 +295,7 @@ final class LibriVoxImporter: ObservableObject {
         do {
             existing = try await listing(libraryId)
         } catch {
+            if Task.isCancelled { return }
             Logger.library.notice("LIBRIVOX duplicate check failed, nothing imported: \(FailureReason.of(error), privacy: .public)")
             phase = .failed(String(localized: "The library could not be reached. Check the server and try again."))
             return
@@ -359,6 +363,7 @@ final class LibriVoxImporter: ObservableObject {
                 author: FreeCatalog.authorLine(book.authors),
                 description: pd,
                 files: files)
+            if Task.isCancelled { return }
             phase = .done
         } catch {
             if Task.isCancelled || error is CancellationError

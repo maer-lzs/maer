@@ -237,7 +237,10 @@ final class FreeCatalogStore: ObservableObject {
             self?.publish(apply)
         })
         sourcesFailures = loaded.failures
-        publish { $0.failures = loaded.failures }
+        publish {
+            $0.failures = loaded.failures
+            $0.librivoxNewFailure = loaded.librivoxNewFailure
+        }
         await keep(written: CatalogRowKeep.written(loaded), failed: CatalogRowKeep.failed(loaded))
         // The index of the signed-in Mär Sync service, once a day per source
         // (`CatalogIndexRun`); without Mär Sync nothing runs.

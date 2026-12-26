@@ -332,7 +332,7 @@ nonisolated struct ABSAuthorRef: Codable, Identifiable, Equatable {
 }
 
 nonisolated struct LibraryItemMetadata: Codable, Equatable {
-    let title: String?
+    var title: String?
     var authorName: String?
     /// Authors with server ids (expanded payload only). Default nil keeps
     /// existing memberwise-init callers valid.

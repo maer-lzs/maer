@@ -204,6 +204,12 @@ struct CatalogSourcePage: View {
             if source == .librivox, let fresh = rows.byKey[Self.newRowKey], !fresh.isEmpty {
                 RowHeading.plain("New at LibriVox")
                 previewStrip(fresh)
+            } else if source == .librivox, store.sourceRows.librivoxNew.isEmpty,
+                      store.sourceRows.librivoxNewFailure != nil {
+                // Without a kept row the failure is all there is to say.
+                RowHeading.plain("New at LibriVox")
+                LoadFailedView(form: .line) { Task { await store.retrySources() } }
+                    .padding(.horizontal)
             }
             // Genres are the STANDARD FORM where the
             // axis carries. Tile row per filled shelf, counting chevron onto
@@ -224,10 +230,7 @@ struct CatalogSourcePage: View {
                     shelfPlaceholderRow(title: String(localized: "Loading genres…"))
                 }
                 if ShelvesFailedLine.isShown(arrived: shelves.count, failed: shelfFailures.count) {
-                    ShelvesFailedLine {
-                        shelfFailures = [:]
-                        Task { await loadShelves(by: "retry") }
-                    }
+                    ShelvesFailedLine { Task { await loadShelves(by: "retry") } }
                 }
             }
         }
@@ -388,6 +391,9 @@ struct CatalogSourcePage: View {
               CatalogShelfSource.passIsDue(booked: shelvesLoaded, failed: shelfFailures.count) else { return }
         shelvesLoading = true
         defer { shelvesLoading = false }
+        // The line of the failed pass goes, the placeholder comes back.
+        shelvesLoaded = false
+        shelfFailures = [:]
         let keys = pageShelves.map(\.key)
         let languages = SuggestionLanguages.current()
         let source = source
@@ -983,7 +989,7 @@ struct ArchiveSeriesPage: View {
             id: itemId,
             media: LibraryItemMedia(
                 metadata: LibraryItemMetadata(
-                    title: FreeCatalog.shownTitle(meta.title?.first, itemId: itemId),
+                    title: FreeCatalog.shownTitle(meta.title?.first.map { FreeCatalog.sourceTitle($0, itemId: itemId).title }, itemId: itemId),
                     authorName: meta.creator?.joined.map(FreeCatalog.repairedMojibake),
                     narratorName: nil, seriesName: nil, genres: nil,
                     publishedYear: nil, description: meta.description?.joined),
