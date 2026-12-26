@@ -41,6 +41,9 @@ actor RadioLogoService {
         self.defaults = suite.flatMap { UserDefaults(suiteName: $0) } ?? AppStorageKeys.store
     }
 
+    /// The question for a request of the chain that waits at the door.
+    nonisolated static func still(_ url: URL?) -> StillAllowed { ExternalSources.still(ExternalSources.wikimedia) }
+
     private var cache: [String: URL?] = [:]   // stationID → resolved logo URL (nil = negative)
 
     /// Resolved chain results PERSIST, in the door's one directory under

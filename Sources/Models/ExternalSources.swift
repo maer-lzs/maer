@@ -71,6 +71,11 @@ nonisolated struct ExternalSource: Identifiable, Sendable {
     }
 }
 
+/// Whether the source a request asks may still speak. A caller hands this
+/// question to the network door, which asks it after its waits, right before
+/// the request leaves. The door itself knows no source.
+typealias StillAllowed = @Sendable () -> Bool
+
 /// The catalogue of foreign sources, as data. A fence holds it against the
 /// hosts the code names.
 nonisolated enum ExternalSources {
@@ -230,5 +235,11 @@ nonisolated enum ExternalSources {
         // exactly the scattered-defaults class its fence guards against,
         // and the fence caught this line on its first run.
         AppStorageKeys.boolValue(source.storageKey, in: defaults)
+    }
+
+    /// The question for a request that waits: are all of these sources still
+    /// switched on at the moment it is asked?
+    static func still(_ sources: ExternalSource...) -> StillAllowed {
+        { sources.allSatisfy { isAllowed($0) } }
     }
 }

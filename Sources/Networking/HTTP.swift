@@ -81,11 +81,13 @@ nonisolated enum HTTP {
     /// (401 once, 429 and 5xx twice, transient URL errors twice); on the
     /// stream lane never, and not for a caller that runs a loop of its own
     /// (`retry: false`). `probesRefusal: false` takes the first 401 as final,
-    /// for a caller that answers it itself. A failure is logged with its
-    /// reason and rethrown.
+    /// for a caller that answers it itself. `still` asks before every attempt
+    /// whether the source may still speak (`RequestRetryPolicy.courteously`).
+    /// A failure is logged with its reason and rethrown.
     static func data(for request: URLRequest, lane: Lane = .api,
                      retry: Bool = true, repeatable: Bool = true, probesRefusal: Bool = true,
-                     redirects: RedirectGuard? = nil) async throws -> (Data, HTTPURLResponse?) {
+                     redirects: RedirectGuard? = nil,
+                     still: StillAllowed? = nil) async throws -> (Data, HTTPURLResponse?) {
         let prepared = prepare(request, lane: lane)
         do {
             try ServerHeaders.admit(prepared)
@@ -93,13 +95,13 @@ nonisolated enum HTTP {
             // rests (covers, the catalog dump, every file of www).
             return try await GutenbergMirror.fetch(prepared) { prepared in
                 if lane == .stream || !retry {
-                    let (data, response) = try await courteously(prepared) {
+                    let (data, response) = try await courteously(prepared, still: still) {
                         try await session(lane).data(for: prepared, delegate: redirects ?? RedirectGuard.following())
                     }
                     return (data, response as? HTTPURLResponse)
                 }
                 return try await RequestRetryPolicy.fetch(prepared, session: session(lane), redirects: redirects, repeatable: repeatable,
-                                                          probesRefusal: probesRefusal)
+                                                          probesRefusal: probesRefusal, still: still)
             }
         } catch {
             log(failure: error, request: prepared, lane: lane)
@@ -129,12 +131,13 @@ nonisolated enum HTTP {
     /// A body read in chunks as it arrives (the catalogue dump): a tear
     /// ends the chunks with its error after those that came. Gutenberg's
     /// mirror as in `data`; no retry, the caller runs a loop of its own.
-    static func chunks(for request: URLRequest, lane: Lane) async throws -> (HTTPURLResponse?, AsyncThrowingStream<Data, Error>) {
+    /// `still` as in `data`, once, before the answer is opened.
+    static func chunks(for request: URLRequest, lane: Lane, still: StillAllowed? = nil) async throws -> (HTTPURLResponse?, AsyncThrowingStream<Data, Error>) {
         let prepared = prepare(request, lane: lane)
         do {
             try ServerHeaders.admit(prepared)
             return try await GutenbergMirror.open(prepared) { asked in
-                let (bytes, response) = try await courteously(asked) {
+                let (bytes, response) = try await courteously(asked, still: still) {
                     try await session(lane).bytes(for: asked, delegate: RedirectGuard.following())
                 }
                 return (response as? HTTPURLResponse, chunks(of: bytes))
@@ -285,9 +288,9 @@ nonisolated enum HTTP {
 
     /// The ways that ask their session once pass the same courtesy gate as
     /// each attempt of the retrying way.
-    private static func courteously<Value>(_ request: URLRequest,
+    private static func courteously<Value>(_ request: URLRequest, still: StillAllowed? = nil,
                                            _ ask: () async throws -> (Value, URLResponse)) async throws -> (Value, URLResponse) {
-        try await RequestRetryPolicy.courteously(request, ask)
+        try await RequestRetryPolicy.courteously(request, still: still, ask)
     }
 
     // MARK: - What every request gets

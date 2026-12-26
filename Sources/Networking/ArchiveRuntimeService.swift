@@ -68,7 +68,9 @@ actor ArchiveRuntimeService {
     private let lookups = CoalescedFlights<Double?>(capacity: .none)
 
     /// Total runtime of an archive.org item in seconds; nil when unknown.
-    func runtimeSeconds(identifier: String) async -> Double? {
+    /// `source` is the one whose switch the item hangs on: off, what is kept
+    /// still answers and nothing is asked or booked.
+    func runtimeSeconds(identifier: String, of source: ExternalSource = ExternalSources.internetArchive) async -> Double? {
         loadIfNeeded()
         if let cached = cache[identifier] { return cached }
         if askedThisSession.contains(identifier) { return nil }

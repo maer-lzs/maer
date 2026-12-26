@@ -127,6 +127,27 @@ struct RadioLogoDoubtTests {
         #expect(stored.isEmpty, "a run the switch cut short was booked")
     }
 
+    @Test("runs the switch cut short leave no strike: with the switch on again the station is asked", .ownStores)
+    func aRunCutShortIsNoStrike() async {
+        let asked = OSAllocatedUnfairLock(initialState: [String]())
+        let on = OSAllocatedUnfairLock(initialState: true), goesOff = OSAllocatedUnfairLock(initialState: true)
+        let world = Self.world(.nothing)
+        let service = RadioLogoService(wire: Self.noting(asked) { request in
+            if goesOff.withLock({ $0 }) { on.withLock { $0 = false } }
+            return try await world(request)
+        }, switchOn: { on.withLock { $0 } })
+        func ask() async -> Bool {
+            on.withLock { $0 = true }
+            asked.withLock { $0 = [] }
+            _ = await service.logoURL(stationID: "one", name: "Zzzunknownwave", homepage: "https://www.radio.test/live", stream: nil)
+            return asked.withLock { !$0.isEmpty }
+        }
+        for round in 1...3 { #expect(await ask(), "run \(round) was not made") }
+        #expect(await service.sessionState().failed.isEmpty, "the switch counts as a failure of the station")
+        goesOff.withLock { $0 = false }
+        #expect(await ask(), "the station is given up for the session because the switch was off for a moment")
+    }
+
     @Test("a run that went to its end with a doubt is not repeated in the session", .ownStores)
     func aDoubtIsAskedOnce() async {
         let asked = OSAllocatedUnfairLock(initialState: [String]())

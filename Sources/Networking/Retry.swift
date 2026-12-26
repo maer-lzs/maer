@@ -51,6 +51,9 @@ nonisolated enum RequestRetryPolicy {
     /// someone else handed over (a shared link): the headers this device
     /// keeps for a server do not travel with it.
     ///
+    /// `still` asks before every attempt whether the source may still speak
+    /// (`courteously`).
+    ///
     /// `pause` is the wait between two attempts, in milliseconds; a witness
     /// notes it instead of waiting.
     static func fetch(_ request: URLRequest,
@@ -60,6 +63,7 @@ nonisolated enum RequestRetryPolicy {
                       repeatable: Bool = true,
                       probesRefusal: Bool = true,
                       carriesServerHeaders: Bool = true,
+                      still: StillAllowed? = nil,
                       pause: (Int) async -> Void = { ms in
                           // bearable, because a cancelled pause ends in the courtesy gate or the request right after
                           try? await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
@@ -88,7 +92,7 @@ nonisolated enum RequestRetryPolicy {
             // it, so the caller reads the status as before.
             let answered: (Data, HTTPURLResponse?)
             do {
-                let (data, response) = try await courteously(request) {
+                let (data, response) = try await courteously(request, still: still) {
                     try await session.data(for: request, delegate: redirects)
                 }
                 answered = (data, response as? HTTPURLResponse)
@@ -126,9 +130,17 @@ nonisolated enum RequestRetryPolicy {
     /// before the request and left with its answer, whatever the outcome.
     /// Every way out passes here: `fetch` per attempt, and the ways of the
     /// HTTP door that ask their session once.
+    ///
+    /// `still` is asked here once more, after the pause of a repeat and the
+    /// turn of the host, because the person may have switched the source off
+    /// during either. Refused, the request ends as cancelled and nothing is
+    /// sent. A caller without the question sends as before; which callers
+    /// those are stands in `StillAllowedFenceTests`. A witness hands in its
+    /// own `courtesy`.
     static func courteously<Value>(_ request: URLRequest,
+                                   still: StillAllowed? = nil,
+                                   through courtesy: HostCourtesy = .shared,
                                    _ ask: () async throws -> (Value, URLResponse)) async throws -> (Value, URLResponse) {
-        let courtesy = HostCourtesy.shared
         let pass = try await courtesy.enter(request.url)
         do {
             let answer = try await ask()

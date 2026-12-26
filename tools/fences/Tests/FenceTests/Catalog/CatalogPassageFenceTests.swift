@@ -182,6 +182,16 @@ extension SourceFences {
             ])
         }
 
+        /// A LibriVox title is served by archive.org and hangs on LibriVox.
+        @Test("the tile of an archive.org title hands the source of the title to the runtime")
+        func theRuntimeKnowsItsSource() throws {
+            let tile = "Sources/Views/FeedArtwork.swift"
+            try Fence.catalogPassages([
+                CatalogPassage(tile, "let source = catalogFacts.archiveSource(item.id)"),
+                CatalogPassage(tile, "runtimeSeconds(identifier: identifier, of: source)"),
+            ])
+        }
+
         /// The folder is made and kept out of the backup on that way only.
         @Test("the app opens its catalogue database through its marked folder")
         func theAppsDatabaseLiesInItsFolder() throws {

@@ -45,6 +45,10 @@ struct CatalogFacts: Sendable {
     var curatedSeries: @MainActor @Sendable (String) -> Bool? = {
         CatalogFacts.register.isCuratedSeries(itemId: $0)
     }
+    /// The source whose switch an archive.org item hangs on.
+    var archiveSource: @MainActor @Sendable (String) -> ExternalSource = {
+        CatalogFacts.register.archiveSource(itemId: $0)
+    }
 
     /// The door's one grip on the register.
     @MainActor private static var register: FreeCatalogProvider { FreeCatalogProvider.shared }

@@ -28,7 +28,7 @@ extension SourceFences {
             let code = file.squeezed
             // Simple boundaries: the default ones see none behind the dot of `self.`.
             let asks = code.matches(of: #/(?:\bsession(?:\([^)]*\))?|\bURLSession\.\w+)\.(?:data|bytes|download|upload)\((?:for|from):/#.wordBoundaryKind(.simple)).count
-            let gated = code.matches(of: #/courteously\(\w+\) \{ try await session(?:\([^)]*\))?\.(?:data|bytes|download|upload)\(for:/#).count
+            let gated = code.matches(of: #/courteously\(\w+(?:, still: still)?\) \{ try await session(?:\([^)]*\))?\.(?:data|bytes|download|upload)\(for:/#).count
             return asks == gated ? [] : ["\(asks - gated) of \(asks) asks pass the gate by"]
         }
 
@@ -46,7 +46,7 @@ extension SourceFences {
             let files = try Tree.shared.sources()
             let gate = try files.at("Sources/Networking/Retry.swift")
             Fence.eachFile(files, offenders: [
-                gate.replacing("try await courteously(request) {", with: "try await plainly {"),
+                gate.replacing("try await courteously(request, still: still) {", with: "try await plainly {"),
                 TreeFile(path: "Sources/X.swift", text: "let answer = try await URLSession.shared.data(from: url)"),
                 TreeFile(path: "Sources/X.swift", text: "let answer = try await self.session.data(for: request)"),
             ], rule: Self.findings)

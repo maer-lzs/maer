@@ -469,6 +469,13 @@ final class FreeCatalogProvider: AudioProvider {
         return ArchiveItemForm.of(collections: collections)
     }
 
+    /// The source whose switch an archive.org item hangs on: LibriVox for a
+    /// title of its collection, which archive.org only serves, otherwise the
+    /// Internet Archive.
+    func archiveSource(itemId: String) -> ExternalSource {
+        ExternalSources.internetArchive
+    }
+
     /// Is this item a radio-play series bundle (the class that gets
     /// a SHOW PAGE with an episode list instead of the detail sheet)?
     /// The question is whether the item has PARTS, not whether it lies in

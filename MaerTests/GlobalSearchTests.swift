@@ -431,6 +431,17 @@ struct GlobalSearchModelTests {
         #expect(!model.allSourcesFailed, "one own source answered")
     }
 
+    @Test("a catalog whose source was switched off during the search has no hit and did not fail")
+    func aRefusedCatalogIsNoFailure() async {
+        let model = GlobalSearchModel(providers: { [] }, catalog: { _, _ in throw CancellationError() })
+        model.debounceOverride = .zero
+        model.query = "xx"
+        model.queryChanged(activeTab: .home)
+        await waitUntil { !model.isSearching }
+        #expect(!model.catalogFailed && !model.allSourcesFailed, "the switch reads as a search that failed")
+        #expect(model.sections.isEmpty)
+    }
+
     @Test("what one search failed at does not stand over the next text, nor over an emptied field", arguments: ["yy", ""])
     func aNewTextForgetsTheFailures(next: String) async {
         let model = GlobalSearchModel(

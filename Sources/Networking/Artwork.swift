@@ -354,6 +354,9 @@ enum Artwork {
         return signedIn
     }
 
+    /// The question for a cover that waits at the door.
+    static func stillAllowed(_ url: URL) -> StillAllowed? { nil }
+
     private static func refuses(_ response: HTTPURLResponse?) -> Bool {
         response.map { StatusMeaning.from(status: $0.statusCode) == .signIn } ?? false
     }

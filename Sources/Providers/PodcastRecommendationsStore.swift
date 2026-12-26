@@ -348,7 +348,7 @@ final class PodcastRecommendationsStore: ObservableObject {
     /// others. Only for the FEW that are shown, and only reordering: nothing
     /// is dropped, so a wholesale outage costs order, not content.
     static func preferLoadableArtwork(_ entries: [PodcastSearchResult],
-                                      shown: Int) async -> [PodcastSearchResult] {
+                                      shown: Int, still: StillAllowed? = nil) async -> [PodcastSearchResult] {
         var good: [PodcastSearchResult] = []
         var deferred: [PodcastSearchResult] = []
         for entry in entries.prefix(shown * 2) {

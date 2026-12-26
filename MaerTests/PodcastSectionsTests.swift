@@ -345,7 +345,7 @@ struct RecommendationSeedTests {
     func reorderingNeverDrops() async {
         // No artwork URL ⇒ moved to the back; nothing disappears.
         let entries = [result("a", artwork: nil), result("b", artwork: nil)]
-        let out = await PodcastRecommendationsStore.preferLoadableArtwork(entries, shown: 6)
+        let out = await PodcastRecommendationsStore.preferLoadableArtwork(entries, shown: 6, still: { true })
         #expect(out.count == entries.count)
         #expect(Set(out.map(\.id)) == Set(entries.map(\.id)))
     }
@@ -353,7 +353,7 @@ struct RecommendationSeedTests {
     @Test("untested candidates stay at the back in their order")
     func unprobedKeepTheirOrder() async {
         let entries = (1...20).map { result("e\($0)", artwork: nil) }
-        let out = await PodcastRecommendationsStore.preferLoadableArtwork(entries, shown: 2)
+        let out = await PodcastRecommendationsStore.preferLoadableArtwork(entries, shown: 2, still: { true })
         #expect(out.count == 20)
         // The tail (never tested) keeps its order.
         #expect(out.suffix(5).map(\.id) == entries.suffix(5).map(\.id))

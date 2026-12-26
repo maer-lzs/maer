@@ -1088,6 +1088,9 @@ nonisolated enum ArchiveOrgClient {
         }
     }
 
+    /// The source whose switch a search at archive.org hangs on.
+    static func source(ofQuery query: String) -> ExternalSource { ExternalSources.internetArchive }
+
     static func audiobooksOutsideLibriVox(
         rows: Int, languageCodes: [String], page: CatalogPage = 1, unfiltered: Bool = false,
         fetch: (String, Int, CatalogPage) async throws -> [ArchivePopularDoc] = { try await popularAt(query: $0, rows: $1, page: $2) }
