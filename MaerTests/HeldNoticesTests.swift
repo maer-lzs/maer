@@ -23,10 +23,12 @@ struct HeldNoticesTests {
         let notices: PlaybackNotices
         let held: HeldHistory
 
-        init(after former: Stock? = nil) throws {
+        /// `rests`: the lines follow the account of the sync, as in the app.
+        init(after former: Stock? = nil, rests: Bool = false) throws {
             let folder = try former?.folder ?? OwnFolder()
             let ablage = Ablage(directory: folder.url), database = folder.database()
-            let notices = PlaybackNotices(ablage: ablage)
+            let notices = PlaybackNotices(ablage: ablage, shelf: rests ? RestingShelf(directory: folder.url.appendingPathComponent("rest")) : nil,
+                                          identity: { nil })
             self.folder = folder
             self.notices = notices
             held = HeldHistory(history: ListenHistory(database: database, identity: { nil }), log: PodcastListenLog(database: database, identity: { nil }),
@@ -75,6 +77,27 @@ struct HeldNoticesTests {
         let next = SignIn.Device(at: server, user: SignIn.ben, heldHistory: later.held)
         try await signsIn(SignIn.anna, server, next)
         #expect(later.said == all, "Anna's lines did not come back as they were: \(later.said)")
+    }
+
+    @Test("the account of the sync changes first and Audiobookshelf after it: each person reads their own lines")
+    func theSyncChangesFirst() async throws {
+        let search = ABSSignInSwitchTests.Stand(), stock = try Stock(rests: true)
+        defer { search.restore(); stock.folder.remove() }
+        func follow(_ owner: String) { #expect(stock.notices.follow(owner: owner), "the lines do not follow") }
+        follow("account-a")
+        let (server, device) = try await annasDevice(stock)
+        defer { server.stop() }
+        let all = stock.said
+        follow("account-b")
+        try #require(stock.said.isEmpty, "the precondition: Anna's lines rest with the account")
+        try await signsIn(SignIn.ben, server, device)
+        follow("account-a")
+        #expect(stock.said == ["song", "station", "feed", "none"], "Ben reads \(stock.said)")
+        stock.notices.show(.saved, title: "bens", itemId: "li_ben")
+        try await signsIn(SignIn.anna, server, device)
+        #expect(stock.said == all, "Anna reads \(stock.said)")
+        try await signsIn(SignIn.ben, server, device)
+        #expect(stock.said == ["song", "station", "feed", "none", "bens"], "Ben reads \(stock.said)")
     }
 
     @Test("one person who signs in again keeps every line")

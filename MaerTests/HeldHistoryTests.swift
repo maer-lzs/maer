@@ -252,6 +252,42 @@ struct HeldHistoryTests {
         #expect(stock.shown == ["li_ben": Self.start + 6_000], "Ben's own is not there: \(stock.shown)")
     }
 
+    @Test("the places in episodes of the server: the account of the sync changes first and Audiobookshelf after it, each person finds theirs")
+    func thePlacesWhenTheSyncChangesFirst() async throws {
+        let search = ABSSignInSwitchTests.Stand(), folder = try OwnFolder()
+        defer { search.restore(); folder.remove() }
+        let server = try await LoopbackServer.start(SignIn.answers(SignIn.anna))
+        defer { server.stop() }
+        let device = SignIn.Device(at: server, user: SignIn.anna), defaults = AppStorageKeys.store
+        AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
+        var scope = "account-a"
+        let carrier = StandOwnerTests.AccountCarrier(scope: { scope })
+        let runner = PodcastCloudSync(carrier: carrier, defaults: defaults, identity: { scope },
+                                      shelf: RestingShelf(directory: folder.url), standsMarked: { _ in true })
+        func change(to next: String) {
+            scope = next
+            runner.reconcile()
+        }
+        func place(_ id: String) -> Double? { ListeningStore.backup(id, in: defaults)?.first }
+        func hears(_ id: String, _ position: Double, _ atMs: Double) {
+            ListeningStore.record(id, position: position, duration: 3_600, atMs: atMs, in: defaults)
+        }
+        runner.reconcile()
+        hears(Self.episode, 600, Self.start)
+        hears("rss:feed:one", 70, Self.start)
+        change(to: "account-b")
+        try #require(place(Self.episode) == nil, "the precondition: Anna's places rest with the account")
+        try await signsIn(SignIn.ben, server, device)
+        change(to: "account-a")
+        #expect(place(Self.episode) == nil, "Ben goes on at Anna's place")
+        #expect(place("rss:feed:one") == 70, "a feed is of the account of the sync")
+        hears(Self.episode, 100, Self.start + 9_000)
+        try await signsIn(SignIn.anna, server, device)
+        #expect(place(Self.episode) == 600, "Anna's place is \(String(describing: place(Self.episode)))")
+        try await signsIn(SignIn.ben, server, device)
+        #expect(place(Self.episode) == 100, "Ben's place is \(String(describing: place(Self.episode)))")
+    }
+
     @Test("the app ends after the history was laid down and before it left the pages: the next start takes it off them")
     func anEndBetweenTheTwoWrites() async throws {
         let search = ABSSignInSwitchTests.Stand(), stock = try Stock()

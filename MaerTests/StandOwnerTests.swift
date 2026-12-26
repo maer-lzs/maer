@@ -19,7 +19,7 @@ import Synchronization
 @Suite(.serialized, .ownStores)
 struct StandOwnerTests {
     /// One pot per account, with every write it got.
-    private final class AccountCarrier: StandCarrier {
+    final class AccountCarrier: StandCarrier {
         var name: String { "accounts" }
         let scope: () -> String?
         var pots: [String: [String: [Double]]] = [:]
