@@ -430,7 +430,7 @@ nonisolated struct SubsonicSong: SubsonicIdentified, Identifiable {
     let id: String
     let title: String?
     let album: String?
-    /// Album key for mosaic dedupe (Korrektur 01.08): per-SONG coverArt ids
+    /// Album key for mosaic dedupe: per-SONG coverArt ids
     /// (Navidrome `mf-…`) defeat cover-id dedupe. The album is the identity.
     let albumId: String?
     let artist: String?

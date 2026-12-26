@@ -25,13 +25,13 @@ nonisolated enum TabBarMetrics {
     static let symbolOnlyGlyphSize: CGFloat = 22
 
     enum Capsule {
-        /// Vertical inset of the label inside its capsule. This is what grew.
+        /// Vertical inset of the label inside its capsule.
         static let verticalPadding: CGFloat = 11
-        /// Unchanged on purpose: that width is exactly the room the longest
-        /// title needs, and taking it would undo the other order.
+        /// Exactly the room the longest title needs; a wider inset would
+        /// cut it.
         static let horizontalPadding: CGFloat = 8
-        /// The previous value, kept so the fence can state the change
-        /// instead of describing it.
+        /// The inset that proved too small to hit: `verticalPadding` stays
+        /// above it.
         static let previousVerticalPadding: CGFloat = 8
     }
 }

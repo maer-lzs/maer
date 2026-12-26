@@ -379,7 +379,6 @@ struct MusicGenreDetailPage: View {
     @State private var runs = PageRuns()
     @State private var albumRuns = PageRuns()
     @State private var songRuns = PageRuns()
-    @State private var failure: String?
     @State private var serverMissing = false
 
     static let albumPageSize = 100
@@ -387,6 +386,8 @@ struct MusicGenreDetailPage: View {
     private let albumColumns = CoverGridLayout.columns
     private var albums: [LibraryItem] { albumList.items }
     private var songs: [MusicTopSong] { songList.items }
+    /// Each list's own failure, so a page of one never hides that of the other.
+    private var failure: String? { albumList.failure ?? songList.failure }
 
     var body: some View {
         MusicPageBody(state: .of(serverMissing: serverMissing, asked: runs.hasStarted, isEmpty: albums.isEmpty && songs.isEmpty,
@@ -467,8 +468,7 @@ struct MusicGenreDetailPage: View {
         albumRuns.end(albumRun)
         guard !outcome.isCancelled else { return }
         serverMissing = outcome.isMissing
-        failure = outcome.failure
-        if let loaded = outcome.value { albumList = loaded }
+        albumList = Self.landed(outcome, on: albumList)
         guard !serverMissing else { return }
         songRuns.reset()
         songList = PagedList()
@@ -511,7 +511,9 @@ struct MusicGenreDetailPage: View {
                                               isCurrent: { albumRuns.isCurrent(run) }) {
             try await Self.moreAlbums(of: name, behind: held, from: provider)
         }
-        if let loaded = landed(outcome) { albumList = loaded }
+        guard !outcome.isCancelled else { return }
+        if outcome.isMissing { serverMissing = true }
+        albumList = Self.landed(outcome, on: held)
     }
 
     private func loadMoreSongs() async {
@@ -524,16 +526,9 @@ struct MusicGenreDetailPage: View {
                                               isCurrent: { songRuns.isCurrent(run) }) {
             try await Self.moreSongs(of: name, behind: held, from: provider)
         }
-        if let loaded = landed(outcome) { songList = loaded }
-    }
-
-    /// What a further page brought; a missing server and a failure are
-    /// noted for the page. The first failure wins the sentence: a failed
-    /// album half is not hidden by a later page.
-    private func landed<Value>(_ outcome: MusicPageLoad.Outcome<Value>) -> Value? {
+        guard !outcome.isCancelled else { return }
         if outcome.isMissing { serverMissing = true }
-        if let sentence = outcome.failure { failure = failure ?? sentence }
-        return outcome.value
+        songList = Self.landed(outcome, on: held)
     }
 }
 
@@ -1038,6 +1033,7 @@ struct MaerPlaylistPage: View {
         .alert("Rename", isPresented: $renaming) {
             TextField("Name", text: $newName)
             Button("Save") { store.rename(playlistId: playlistId, to: newName) }
+                .disabled(PlaylistNaming.name(typed: newName) == nil)
             Button("Cancel", role: .cancel) {}
         }
         // Entries added before the snapshots existed get theirs here, on the
@@ -1067,7 +1063,7 @@ struct MaerPlaylistPage: View {
         } actions: {
             HStack(spacing: 12) {
                 DetailMainButton(title: String(localized: "Play"), systemImage: "play.fill") {
-                    Task { await RoutinePlayback.start(playlist, in: store, on: playerCoordinator) }
+                    Task { await RoutinePlayback.startOrSay(playlist, in: store, on: playerCoordinator) }
                 }
                 .disabled(playable.isEmpty)
                 ShufflePlayButton(playerCoordinator: playerCoordinator, style: .icon) { .of(playable, resuming: start.fromRule) }

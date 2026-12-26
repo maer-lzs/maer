@@ -266,6 +266,28 @@ address holds a key or a login. Such a cover no longer goes to Audiobookshelf
 with its podcast, unless you let private feeds go there, and one with a login
 never does. It no longer travels with a playlist either.
 
+**Music says why nothing happens.** When a playlist or an album gives no
+songs to play, to queue or to add, Mär now says why, for music from a server
+and for the playlists on this device. When none of your music servers
+answers, the page says so instead of ending as if there were nothing more.
+
+**Changes to a server playlist show at once.** A copy of a server playlist
+also holds the songs you just added, and its picture follows the change.
+
+**Lyrics do not go missing over one bad moment.** A song no longer counts as
+one without lyrics because the server did not answer once. And a song without
+an artist and a title is no longer asked for anew after each start when the
+server has already said that it has no lyrics for it.
+
+**Large music libraries are complete.** A Jellyfin library with more than 500
+albums shows all of them, and a long list goes into a server playlist as a
+whole.
+
+**A playlist with a show from one of your folders stays a playlist.** Mär
+turned a playlist of podcast episodes into a folder also when one of its shows
+was already in another folder, and the episodes of that show left the
+playlist. Now such a playlist stays as it is, with all its episodes.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

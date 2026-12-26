@@ -37,17 +37,12 @@ nonisolated enum SyncRules {
     /// May the player write a podcast's LOCAL state (localPosition +
     /// gpodder push)?
     ///
-    /// The reviver, measured on the user' "Rest is History" episode: restoring
-    /// a loaded episode flushed the RESTORED state immediately. Position
-    /// 21:09 written with a FRESH timestamp, locally and to gpodder, on every
-    /// app start of whichever device still held the episode. The finished
-    /// mark (both roads: listening to the end AND marking by hand) was made
-    /// on another pass, so the freshly-stamped old position outvoted it on
-    /// every sync. Twice, which is what turned "a mark got lost" into "a
-    /// reviver keeps striking".
+    /// A restore that wrote the RESTORED position with a FRESH timestamp,
+    /// locally and to gpodder, on every app start of whichever device still
+    /// holds the episode, would outvote a finished mark made elsewhere on
+    /// every sync.
     ///
-    /// The rule is the Winterfell rule, one layer up: **the restore is a
-    /// witness of LOADING, not of LISTENING.** A state may only be written
+    /// **The restore is a witness of LOADING, not of LISTENING.** A state may only be written
     /// when something actually happened. Playback, a deliberate restart, or
     /// a deliberate seek. Merely holding an episode in the player is not an
     /// event, and writing it re-stamps old knowledge as new.

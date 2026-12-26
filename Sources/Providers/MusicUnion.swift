@@ -33,7 +33,13 @@ final class MergedList<Item: Sendable> {
     private var streams: [MusicMerge.Stream<Tagged>]
     private var done = false
     private var failed: Set<Int> = []
+    /// Why the source that failed last did.
+    private var reason: Error?
     private var flight: Task<Void, Never>?
+
+    /// `failure` is set when no source is left that answers: the list did
+    /// not end there, and the same question asks those that failed again.
+    typealias Answer = (items: [Item], failed: Set<Int>, failure: Error?)
 
     init(sources: Int, inOrder: @escaping (Tagged, Tagged) -> Bool) {
         self.sources = sources
@@ -46,9 +52,9 @@ final class MergedList<Item: Sendable> {
 
     /// The run is its own task on purpose: a caller that goes away (a page
     /// scrolled off) does not cancel it halfway, so the sequence stays whole.
-    func items(offset: Int, size: Int, fetch: @escaping Fetch) async -> (items: [Item], failed: Set<Int>) {
+    func items(offset: Int, size: Int, fetch: @escaping Fetch) async -> Answer {
         let previous = flight
-        let run = Task { () -> (items: [Item], failed: Set<Int>) in
+        let run = Task { () -> Answer in
             await previous?.value
             return await self.serve(offset: offset, size: size, fetch: fetch)
         }
@@ -56,7 +62,7 @@ final class MergedList<Item: Sendable> {
         return await run.value
     }
 
-    private func serve(offset: Int, size: Int, fetch: @escaping Fetch) async -> (items: [Item], failed: Set<Int>) {
+    private func serve(offset: Int, size: Int, fetch: @escaping Fetch) async -> Answer {
         if offset == 0 {
             produced = []
             streams = Array(repeating: MusicMerge.Stream<Tagged>(), count: sources)
@@ -70,17 +76,32 @@ final class MergedList<Item: Sendable> {
             // other question touches the streams meanwhile.
             var working = streams
             let step = await MusicMerge.page(size, streams: &working, inOrder: inOrder) { source, from, count in
-                let page = try await fetch(source, from, count)
+                let page: MusicPage<Item>
+                do {
+                    page = try await fetch(source, from, count)
+                } catch {
+                    Logger.music.notice("MUSICUNION page of source \(source) at \(from) failed: \(FailureReason.of(error), privacy: .public)")
+                    reason = error
+                    throw error
+                }
                 let tagged = page.items.enumerated().map { Tagged(item: $0.element, source: source, rank: from + $0.offset) }
                 return MusicPage(items: tagged, received: page.received)
             }
             streams = working
             produced += step.items.map(\.item)
-            failed.formUnion(step.failed)
+            let silent = failed.union(step.failed)
+            if silent.count == sources, let reason {
+                // Nobody is left to page on: a failure, not the end. What
+                // came stays in the sequence, and the sources that failed
+                // just now are asked again.
+                for source in step.failed { streams[source].exhausted = false }
+                return ([], silent, reason)
+            }
+            failed = silent
             if step.items.count < size { done = true }
         }
         let start = min(offset, produced.count)
-        return (Array(produced[start..<min(offset + size, produced.count)]), failed)
+        return (Array(produced[start..<min(offset + size, produced.count)]), failed, nil)
     }
 }
 
@@ -215,11 +236,11 @@ final class MusicUnion: MusicProvider {
         return made
     }
 
-    /// A paged answer: failures noted, and a list with nothing from anyone
-    /// because everyone failed throws like a single source would.
-    private func paged<T>(_ answer: (items: [T], failed: Set<Int>)) throws -> [T] {
+    /// A paged answer: failures noted, and a page nobody is left for throws
+    /// what the source that failed last threw, like a single source would.
+    private func paged<T>(_ answer: (items: [T], failed: Set<Int>, failure: Error?)) throws -> [T] {
         note(answer.failed)
-        if answer.items.isEmpty, answer.failed.count == sources.count { throw URLError(.cannotConnectToHost) }
+        if let failure = answer.failure { throw failure }
         return answer.items
     }
 

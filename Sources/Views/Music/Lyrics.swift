@@ -123,7 +123,8 @@ final class LyricsService: ObservableObject {
     private nonisolated struct CacheEntry: Codable {
         var fetchedAt: Double
         var lyrics: SongLyrics?   // nil = negative hit (remembered, no re-lookup)
-        /// Whether the open service was really consulted for this entry.
+        /// Whether the open service had its turn for this entry: it was
+        /// asked, or the lookup was on and the song names nothing to ask with.
         /// A no written while the lookup was off answers a narrower
         /// question than the one asked after it is on. Old entries decode
         /// as nil and keep their meaning, see `LyricsCaching`.
@@ -164,19 +165,18 @@ final class LyricsService: ObservableObject {
         }
 
         // 1. The song's own server. Already mapped to SongLyrics at the
-        // provider boundary (stage 1½).
+        // provider boundary. A server that did not answer throws, and says
+        // nothing about the song.
         var result: SongLyrics?
+        var outcomes: [LyricsCaching.Outcome] = []
         do {
             result = try await askServer(itemId, songId)
+            outcomes.append(.answered)
         } catch {
             Logger.music.notice("LYRICS server did not answer: \(FailureReason.of(error), privacy: .public)")
+            outcomes.append(.failed)
         }
-        // The provider swallows its own failure (`try?` at the boundary),
-        // so this side cannot yet tell "the server says none" from "the
-        // server did not answer". Named as the remaining half, not
-        // pretended away: a server that refuses still books a no.
-        var outcomes: [LyricsCaching.Outcome] = [.answered]
-        /// Was the open service really consulted in this round?
+        /// Did the open service have its turn in this round?
         var webAsked = false
 
         // 2. LRCLIB fallback. Only online, only when enabled (opt-out toggle).
@@ -196,6 +196,9 @@ final class LyricsService: ObservableObject {
             // The person turned the lookup off, or the song has no artist
             // and title to ask with. A deliberate choice, not a failure.
             outcomes.append(.notAsked)
+            // With the lookup on nothing is left to ask, so the server's no
+            // is the whole answer; with it off the switch can still turn.
+            webAsked = AppStorageKeys.musicLyricsOnlineLookupValue
         }
 
         // A negative is kept only when a source really answered, in memory

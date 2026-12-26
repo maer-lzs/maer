@@ -30,6 +30,13 @@ final class SubsonicAccountState {
         /// The covers and the artists of a playlist, by its raw id.
         var pictures: [String: [String]] = [:]
         var artistNames: [String: [String]] = [:]
+
+        /// The songs of a playlist changed: its card asks for the covers and
+        /// the artists again.
+        mutating func forgetCard(of rawId: String) {
+            pictures[rawId] = nil
+            artistNames[rawId] = nil
+        }
     }
     var lists = Lists()
 
@@ -66,4 +73,7 @@ final class SubsonicAccountState {
     /// The items with a bookmark whose songs the last `fetchAllProgress`
     /// did not get: their place is not known.
     var standsUnread: Set<String> = []
+    /// The playlists of the last answer: their stands lie on this device,
+    /// so a list that does not read now still names whose they are.
+    var playlistsSeen: [MusicPlaylist] = []
 }

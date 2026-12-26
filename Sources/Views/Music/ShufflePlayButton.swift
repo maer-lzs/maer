@@ -81,7 +81,13 @@ struct ShufflePlayButton: View {
             return
         }
         guard !Task.isCancelled else { return }
-        let (sentence, cause) = Self.sentence(for: drawn, isOnline: isOnline)
+        sayEmpty(drawn, isOnline: isOnline, coordinator: coordinator)
+    }
+
+    /// Says why a pool holds no song, for Shuffle and for every entry that
+    /// takes a list's songs.
+    static func sayEmpty(_ pool: ShufflePool, isOnline: Bool, coordinator: PlayerCoordinator) {
+        let (sentence, cause) = Self.sentence(for: pool, isOnline: isOnline)
         coordinator.sayOpenFailure(sentence, cause: cause, title: nil)
     }
 

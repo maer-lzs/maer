@@ -33,6 +33,7 @@ extension SourceFences {
             "FeedAuthSync.swift: step": (1, "the step of a hand-over, a word"),
             "FreeCatalogRows.swift: target": (1, "a page of the app; only catalogue ids reach the line"),
             "HomeView.swift: label": (1, "a static text"),
+            "JellyfinClient.swift: T.self": (1, "the name of a type"),
             "KeychainStore.swift: caller": (1, "a static text"),
             "KeychainStore.swift: file": (1, "a static text"),
             "LibraryViewModel.swift: base.plan": (1, "the plan of a save, a word"),

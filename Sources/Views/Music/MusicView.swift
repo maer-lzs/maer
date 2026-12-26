@@ -710,9 +710,11 @@ struct CollectionMenuItems: View {
         return { await Self.playlistEntries(addPool, isOnline: isOnline, coordinator: playerCoordinator) }
     }
 
-    /// The songs of a pool.
+    /// The songs of a pool; one without a song says why, as Shuffle does.
     static func drawn(from pool: () async -> ShufflePool, isOnline: Bool, coordinator: PlayerCoordinator) async -> [LibraryItem] {
-        await pool().items
+        let drawn = await pool()
+        if drawn.items.isEmpty { ShufflePlayButton.sayEmpty(drawn, isOnline: isOnline, coordinator: coordinator) }
+        return drawn.items
     }
 
     /// Puts a pool into the queue in its order, behind what plays now or at

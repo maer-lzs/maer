@@ -81,7 +81,7 @@ final class AppSession: ObservableObject {
     /// Subsonic/Navidrome music as a source of type `.music`.
     var subsonicProvider: SubsonicProvider { SubsonicProvider.shared }
 
-    /// Jellyfin music as a second source of type `.music` (Etappe 2).
+    /// Jellyfin music as a second source of type `.music`.
     var jellyfinProvider: JellyfinProvider { JellyfinProvider.shared }
 
     /// A music sign-in that cannot be read yet (the device not unlocked

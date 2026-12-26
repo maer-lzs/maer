@@ -158,7 +158,7 @@ extension SourceFences {
         // STOCK WITHOUT SINGLE REASONS: each is a cache, or asks before its next write.
         private static let decodeToEmpty: [String: Int] = [
             "Artwork+Memo.swift": 1, "KnownServers.swift": 1, "PodcastTranscript.swift": 1,
-            "RadioModels.swift": 2, "ResolutionCacheStore.swift": 1, "StandCarrier.swift": 1,
+            "RadioModels.swift": 2, "StandCarrier.swift": 1,
         ]
         /// The writes over a person's value that set an unreadable one aside.
         // STOCK WITHOUT SINGLE REASONS: each entry has the one reason of the line above.

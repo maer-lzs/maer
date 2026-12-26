@@ -34,14 +34,7 @@ nonisolated enum LyricsCaching {
     ///
     /// Both halves matter. Without the first, a refusal becomes a no for
     /// sixty days. Without the second, a round in which nobody was asked
-    /// (offline, and the device has no server either) would book a no that
-    /// no one ever said.
-    ///
-    /// The second half does NOT bite today: the caller opens its list with
-    /// the server's outcome, and the server cannot report a failure yet
-    /// (its provider swallows it one layer down). It is built for the
-    /// moment that changes, and it is named here so nobody reads it as a
-    /// guard that is already working.
+    /// would book a no that no one ever said.
     static func mayRemember(_ outcomes: [Outcome]) -> Bool {
         !outcomes.contains(.failed) && outcomes.contains(.answered)
     }

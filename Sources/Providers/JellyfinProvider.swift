@@ -7,16 +7,15 @@ import Foundation
 import Combine
 import OSLog
 
-/// Second `MusicProvider` implementation (Etappe 2): Jellyfin, music scope
-/// only (albums/artists/songs/playlists/covers/search/lyrics/favorites).
+/// The `MusicProvider` of a Jellyfin server
+/// (albums/artists/songs/playlists/covers/search/lyrics/favorites).
 /// ID namespace `jf:album:` / `jf:song:` / `jf:playlist:` / `jf:artist:`.
 /// Same scheme as Subsonic's `sub:…`. Audiobooks ride `jf:book:`: one file
 /// is one book, and the files of one folder fold into one (`JellyfinBookFold`).
 ///
 /// Positions-sync: Jellyfin has no bookmark API for per-song positions, so
 /// playlist continue-listening uses the LOCAL position backups only (the same
-/// fallback path Subsonic uses when its bookmark API is unusable). Noted in
-/// the report, no capability change needed.
+/// fallback path Subsonic uses when its bookmark API is unusable).
 @MainActor
 final class JellyfinProvider: AudioProvider, MusicProvider {
     static let shared = JellyfinProvider()
@@ -337,8 +336,8 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         return client
     }
 
-    /// Rebuild the client from the stored settings (TF bib-toggles: nil when
-    /// the source is not effectively active, so ALL calls stop).
+    /// Rebuild the client from the stored settings (nil when the source is
+    /// not effectively active, so ALL calls stop).
     func reloadConfig() {
         Self.followNamedMove()
         let configured = AppStorageKeys.jellyfinActive && !AppStorageKeys.jellyfinServerURLValue.isEmpty
@@ -391,6 +390,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         listingTotalByLibraryId = [:]
         lostFilesByLibraryId = [:]
         booksReadNow = false
+        playlistsSeen = []
     }
 
     /// Whether what a question of `account` brought may be remembered: the
@@ -479,7 +479,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         let account = rowsAccount
         await refreshKnownLibraries()
         do {
-            let albums = try await client.albums(sortBy: "SortName")
+            let albums = try await client.wholeAlbumList()
             remember(albums.map(Self.libraryItem(fromAlbum:)), of: account)
             historyStore.append(SyncHistory.entry(
                 service: .music, direction: .down,
@@ -504,10 +504,11 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
 
     /// The music library is always there (this source IS the music
     /// source); an audiobook library appears only when the server actually has
-    /// one. A books library is a plugin-side setup, not a given.
+    /// one. A books library is a plugin-side setup, not a given. Libraries
+    /// that cannot be read throw: they are no server without audiobooks.
     func fetchLibraries() async throws -> [ABSLibrary] {
         var libraries = [ABSLibrary(id: "jf", name: String(localized: "Music"), mediaType: "music")]
-        if let client, let books = Self.booksView(in: (try? await client.views()) ?? []) {
+        if let client, let books = Self.booksView(in: try await client.views()) {
             libraries.append(ABSLibrary(id: Self.libraryId(booksViewId: books.id),
                                         name: books.name ?? String(localized: "Audiobooks"),
                                         mediaType: "book"))
@@ -572,7 +573,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
                 }, uniquingKeysWith: { _, last in last })
             return items
         }
-        let albums = try await client.albums(sortBy: "SortName")
+        let albums = try await client.wholeAlbumList()
         historyStore.noteChecked(.music)
         return remember(albums.map(Self.libraryItem(fromAlbum:)), of: account)
     }
@@ -706,13 +707,19 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         var year: Int?
         if let albumId = Self.id(itemId, kind: "album") {
             songs = try await client.albumSongs(albumId: albumId)
-            let album = try? await client.item(id: albumId)
-            title = album?.name; artist = album?.albumArtist ?? songs.first?.albumArtist
-            genre = album?.genres?.first; year = album?.productionYear
+            // Without the album's own entry the songs still play; its facts
+            // stay the ones seen before, never none.
+            let album = await IndexRunLine.measured("album", id: albumId) { try await client.item(id: albumId) } ?? nil
+            let seen = remembers(account) ? itemsById[itemId]?.media?.metadata : nil
+            title = album?.name ?? seen?.title ?? songs.first?.album
+            artist = album?.albumArtist ?? seen?.authorName ?? songs.first?.albumArtist
+            genre = album?.genres?.first ?? seen?.genres?.first
+            year = album?.productionYear ?? seen?.publishedYear.flatMap { Int($0.value) }
         } else if let playlistId = Self.id(itemId, kind: "playlist") {
             songs = try await client.playlistSongs(playlistId: playlistId)
-            let pl = try? await client.item(id: playlistId)
-            title = pl?.name; artist = nil; genre = nil
+            let pl = await IndexRunLine.measured("playlist", id: playlistId) { try await client.item(id: playlistId) } ?? nil
+            title = pl?.name ?? (remembers(account) ? itemsById[itemId]?.media?.metadata?.title : nil)
+            artist = nil; genre = nil
         } else if let bookId = Self.id(itemId, kind: "book") {
             // A folded id names a folder and an album; anything else is the
             // single-file book of before, and a folder under such an id is
@@ -726,6 +733,9 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
             }
             // ONE file, no chapters. And the server's own reading
             // position travels back with it, over the measured road.
+            let duration = Self.seconds(fromTicks: book.runTimeTicks)
+            let tracks = [ABSAudioTrack(index: 0, startOffset: 0, duration: duration,
+                                        contentUrl: bookId, metadata: nil)]
             let media = LibraryItemMedia(
                 metadata: LibraryItemMetadata(
                     title: book.name, authorName: book.albumArtist ?? book.artists?.first,
@@ -733,20 +743,18 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
                     genres: book.genres?.isEmpty == false ? book.genres : nil,
                     publishedYear: book.productionYear.map { LenientString(String($0)) },
                     description: book.overview),
-                duration: Self.seconds(fromTicks: book.runTimeTicks), chapters: nil,
-                tracks: [ABSAudioTrack(index: 0, startOffset: 0,
-                                       duration: Self.seconds(fromTicks: book.runTimeTicks),
-                                       contentUrl: bookId, metadata: nil)])
+                duration: duration, chapters: nil, tracks: tracks)
             remember([LibraryItem(id: itemId, media: media, addedAt: nil)], of: account)
-            let position = Self.position(fromUserData: book.userData)
+            // The one rule of the shelf and of a folded book: a book marked
+            // played elsewhere is finished, also without a position.
+            let read = JellyfinBookFold.position(elements: [book], tracks: tracks, total: duration ?? 0)
             return LibraryItemDetail(
                 id: itemId, media: media,
-                userMediaProgress: position.map { seconds in
-                    let duration = Self.seconds(fromTicks: book.runTimeTicks)
-                    return MediaProgress(
-                        currentTime: seconds, duration: duration,
-                        progress: duration.map { $0 > 0 ? seconds / $0 : 0 },
-                        isFinished: book.userData?.played ?? false,
+                userMediaProgress: read.map { state in
+                    MediaProgress(
+                        currentTime: state.currentTime, duration: duration,
+                        progress: duration.map { $0 > 0 ? state.currentTime / $0 : 0 },
+                        isFinished: state.isFinished,
                         lastUpdate: Self.standMs([book.userData]))
                 })
         } else if let songId = Self.id(itemId, kind: "song"), let song = try await client.item(id: songId) {
@@ -848,7 +856,8 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
 
     func albumInfo(itemId: String) async -> MusicAlbumInfo? {
         guard let client, let albumId = Self.id(itemId, kind: "album"),
-              let album = try? await client.item(id: albumId) else { return nil }
+              let album = await IndexRunLine.measured("albumInfo", id: albumId, { try await client.item(id: albumId) }) ?? nil
+        else { return nil }
         // Jellyfin exposes no MusicBrainz id on the item by default. Notes only.
         guard let overview = album.overview, !overview.isEmpty else { return nil }
         return MusicAlbumInfo(notes: overview, musicBrainzId: nil)
@@ -905,8 +914,9 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
 
     func topSongs(artistId: String, count: Int) async -> [MusicTopSong] {
         let account = rowsAccount
-        guard let client, let songs = try? await client.topSongs(artistId: artistId, limit: count)
-        else { return [] }
+        guard let client, let songs = await IndexRunLine.measured("topSongs", id: artistId, {
+            try await client.topSongs(artistId: artistId, limit: count)
+        }) else { return [] }
         let result = songs.map { MusicTopSong(item: Self.songItem(from: $0), albumName: $0.album) }
         remember(result.map(\.item), of: account)
         return result
@@ -996,8 +1006,16 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     func addSongs(_ songIds: [String], toPlaylistItemId playlistItemId: String) async throws {
         guard let client, let rawId = Self.id(playlistItemId, kind: "playlist"), !songIds.isEmpty else { return }
         let account = rowsAccount
+        // Also after a failure: a long list goes in parts, and some landed.
+        defer { if remembers(account) { forgetCard(of: rawId) } }
         try await client.addToPlaylist(playlistId: rawId, songIds: songIds)
-        if remembers(account) { playlistMosaicCache[rawId] = nil }
+    }
+
+    /// What the card of a playlist shows of its songs, asked again once they
+    /// changed: the covers and the artists.
+    private func forgetCard(of rawId: String) {
+        playlistMosaicCache[rawId] = nil
+        playlistArtistCache[rawId] = nil
     }
 
     func renamePlaylist(itemId: String, newName: String) async throws {
@@ -1025,7 +1043,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         let entryIds = indices.compactMap { songs.indices.contains($0) ? songs[$0].playlistItemId : nil }
         try await client.removeFromPlaylist(playlistId: rawId, entryIds: entryIds)
         guard remembers(account) else { return }
-        playlistMosaicCache[rawId] = nil
+        forgetCard(of: rawId)
         songsByItemId[playlistItemId] = nil
     }
 
@@ -1034,23 +1052,46 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         let account = rowsAccount
         try await client.deletePlaylist(playlistId: rawId)
         guard remembers(account) else { return }
-        playlistMosaicCache[rawId] = nil
+        forgetCard(of: rawId)
         itemsById[itemId] = nil
     }
 
+    /// A playlist is asked each time, as on Subsonic: it changes here and
+    /// elsewhere, and the rows its page shows (`songsByItemId`) stay what a
+    /// removal is held against.
     func songIds(forItemId itemId: String) async -> [String] {
         if let songId = Self.id(itemId, kind: "song") { return [songId] }
+        if let playlistId = Self.id(itemId, kind: "playlist") {
+            guard let client else { MusicSongsFailure.notAsked(itemId: itemId); return [] }
+            do {
+                return try await client.playlistSongs(playlistId: playlistId).map(\.id)
+            } catch {
+                // The caller gets no songs and says so (`PlaylistPresenter.songs`).
+                MusicSongsFailure.log(itemId: itemId, error)
+                return []
+            }
+        }
         if let cached = songsByItemId[itemId] { return cached.map(\.id) }
         let account = rowsAccount
-        _ = try? await fetchItemDetail(itemId: itemId)
+        await learnSongs(of: itemId)
         // Another account's songs are no answer to the one that asked.
         guard remembers(account) else { return [] }
         return songsByItemId[itemId]?.map(\.id) ?? []
     }
 
+    /// Asks for the songs of an item; a failure is said in the log, and the
+    /// caller finds none.
+    private func learnSongs(of itemId: String) async {
+        do {
+            _ = try await fetchItemDetail(itemId: itemId)
+        } catch {
+            MusicSongsFailure.log(itemId: itemId, error)
+        }
+    }
+
     func songId(forItemId itemId: String, trackIndex: Int) async -> String? {
         let account = rowsAccount
-        if songsByItemId[itemId] == nil { _ = try? await fetchItemDetail(itemId: itemId) }
+        if songsByItemId[itemId] == nil { await learnSongs(of: itemId) }
         guard remembers(account), let songs = songsByItemId[itemId], songs.indices.contains(trackIndex) else { return nil }
         return songs[trackIndex].id
     }
@@ -1061,7 +1102,9 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         guard let client, let rawId = Self.id(itemId, kind: "playlist") else { return [] }
         if let cached = playlistArtistCache[rawId] { return cached }
         let account = rowsAccount
-        guard let songs = try? await client.playlistSongs(playlistId: rawId) else { return [] }
+        guard let songs = await IndexRunLine.measured("playlistArtists", id: rawId, {
+            try await client.playlistSongs(playlistId: rawId)
+        }) else { return [] }
         let names = songs.compactMap { $0.artists?.first }
         if remembers(account) { playlistArtistCache[rawId] = names }
         return names
@@ -1088,7 +1131,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     // MARK: - Shuffle / queue material
 
     func songItems(forItemId itemId: String) async -> [LibraryItem] {
-        guard let client else { return [] }
+        guard let client else { MusicSongsFailure.notAsked(itemId: itemId); return [] }
         let account = rowsAccount
         var songs: [JFItem] = []
         do {
@@ -1107,16 +1150,29 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     }
 
     func shuffleLibrarySongItems(limit: Int) async -> [LibraryItem] {
+        guard let client else { MusicSongsFailure.notAsked(itemId: providerId); return [] }
         let account = rowsAccount
-        guard let client, let songs = try? await client.randomSongs(limit: limit) else { return [] }
+        let songs: [JFItem]
+        do {
+            songs = try await client.randomSongs(limit: limit)
+        } catch {
+            MusicSongsFailure.log(itemId: providerId, error)
+            return []
+        }
         return remember(songs.map(Self.songItem(from:)), of: account)
     }
 
     // MARK: - Lyrics
 
+    /// Nil when the server says it has none, a throw when it did not answer.
     func lyrics(songId: String) async throws -> SongLyrics? {
-        guard let client, let response = try? await client.lyrics(songId: songId) else { return nil }
-        return Self.songLyrics(from: response)
+        guard let client else { throw JellyfinClient.JellyfinError.network }
+        do {
+            return Self.songLyrics(from: try await client.lyrics(songId: songId))
+        } catch where JellyfinClient.saysNotThere(error) {
+            // bearable, because the server itself says there are none.
+            return nil
+        }
     }
 
     // MARK: - Favorites
@@ -1143,23 +1199,39 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         booksReadNow || itemId.hasPrefix(Self.itemId(playlistId: "")) || cachedAlbumItems.contains { $0.id == itemId }
     }
 
+    /// The playlists of the last answer: their stands lie on this device,
+    /// so a list that does not read now still names whose they are.
+    private var playlistsSeen: [MusicPlaylist] = []
+
+    /// Throws when the server answered nothing of what was asked, so the
+    /// caller keeps what it had; one part that failed is said in the log.
     func fetchAllProgress() async throws -> [String: BookProgress] {
         guard client != nil else { return [:] }
         let account = rowsAccount
         // The books' stands come from their listing: it is read now.
         let booksViewId = AppStorageKeys.jellyfinBooksViewIdValue
+        var booksAnswered = false
         if booksViewId.isEmpty {
             booksReadNow = true
         } else {
             do {
                 _ = try await fetchLibraryItems(libraryId: Self.libraryId(booksViewId: booksViewId))
                 if remembers(account) { booksReadNow = true }
+                booksAnswered = true
             } catch {
                 if remembers(account) { booksReadNow = false }
                 Logger.music.notice("JELLYFIN book stands not read, queued book stands held: \(FailureReason.of(error), privacy: .public)")
             }
         }
-        let playlists = (try? await allPlaylists()) ?? []
+        let playlists: [MusicPlaylist]
+        do {
+            playlists = try await allPlaylists()
+            if remembers(account) { playlistsSeen = playlists }
+        } catch {
+            Logger.music.notice("JELLYFIN playlists not read for the progress, the last ones stand: \(FailureReason.of(error), privacy: .public)")
+            guard booksAnswered else { throw error }
+            playlists = remembers(account) ? playlistsSeen : []
+        }
         var result: [String: BookProgress] = [:]
         for pl in playlists {
             let itemId = Self.itemId(playlistId: pl.id)
@@ -1169,8 +1241,7 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
         // last listing. They are the one Jellyfin kind whose progress travels
         // between devices without the local fallback.
         result.merge(bookProgressByItemId) { _, book in book }
-        // Albums join the local fallback (Jellyfin continue stays local.
-        // No per-song bookmark API; honest capability note in the report).
+        // Albums join the local fallback: Jellyfin has no per-song bookmark API.
         for album in cachedAlbumItems {
             result[album.id] = BookmarkProgressMath.progress(fromStand: ListeningStore.backup(album.id),
                                                              duration: album.media?.duration)
@@ -1368,13 +1439,6 @@ final class JellyfinProvider: AudioProvider, MusicProvider {
     }
 
     nonisolated static func itemId(bookId: String) -> String { "jf:book:\(bookId)" }
-
-    /// The measured reading position of a book, in seconds. Nil when the
-    /// server knows none.
-    nonisolated static func position(fromUserData userData: JFUserData?) -> Double? {
-        guard let ticks = userData?.playbackPositionTicks, ticks > 0 else { return nil }
-        return ticks / 10_000_000
-    }
 
     /// Which of the user's libraries is the audiobook one. Measured key:
     /// `CollectionType: "books"`.

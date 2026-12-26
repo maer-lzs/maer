@@ -51,20 +51,21 @@ nonisolated enum PodcastFolder {
     }
 
     /// The folder of a list of episodes: its shows in the order they first
-    /// appear, each once, without a show that stands in another folder (it
-    /// stays there). The unheard episodes go to Up Next, those of a show
-    /// left out too, so nothing that waited is lost. The same input gives
-    /// the same folder on every device; a folder stays as it is.
+    /// appear, each once. The unheard episodes go to Up Next, so nothing
+    /// that waited is lost. A list with a show that stands in another folder
+    /// comes back as it is, with nothing for Up Next: a show stands in one
+    /// folder, and its episodes would leave the list without coming into
+    /// this one. The same input gives the same answer on every device; a
+    /// folder stays as it is.
     static func migrated(_ itemIds: [String], feedKeyOf: (String) -> String?, isHeard: (String) -> Bool,
                          inOtherFolders: Set<String>) -> Migration {
-        guard migrates(itemIds, feedKeyOf: feedKeyOf) else { return Migration(entries: itemIds, toUpNext: []) }
-        var seen: Set<String> = []
-        var entries: [String] = []
-        for id in itemIds {
-            guard let key = feedKeyOf(id), !inOtherFolders.contains(key), seen.insert(key).inserted else { continue }
-            entries.append(entry(feedKey: key))
+        let keys = itemIds.compactMap(feedKeyOf)
+        guard migrates(itemIds, feedKeyOf: feedKeyOf), inOtherFolders.isDisjoint(with: keys) else {
+            return Migration(entries: itemIds, toUpNext: [])
         }
-        return Migration(entries: entries, toUpNext: itemIds.filter { !isHeard($0) })
+        var seen: Set<String> = []
+        return Migration(entries: keys.filter { seen.insert($0).inserted }.map(entry(feedKey:)),
+                         toUpNext: itemIds.filter { !isHeard($0) })
     }
 
     /// The shows that stand in any folder.

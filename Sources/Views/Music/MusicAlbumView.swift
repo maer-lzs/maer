@@ -110,6 +110,16 @@ struct MusicAlbumView: View {
         guard MusicSourceRule.isServerMusic(item.id), let song = audioTrack(index)?.contentUrl else { return nil }
         return music.itemId(songId: song)
     }
+    /// The song of a row for the queue or a playlist: as the server names
+    /// it, else as the detail on this device does, so a downloaded album
+    /// offers its songs without the server. When neither names it, the
+    /// player's channel says so.
+    private func trackEntry(_ index: Int) async -> String? {
+        if let songId = await music.songId(forItemId: item.id, trackIndex: index) { return music.itemId(songId: songId) }
+        if let held = songItemId(index) { return held }
+        ShufflePlayButton.sayEmpty(.unavailable, isOnline: isOnline, coordinator: playerCoordinator)
+        return nil
+    }
     // Playlist basics: rename/delete with confirmation; server truth = reload.
     @State private var showRename = false
     @State private var renameText = ""
@@ -175,28 +185,20 @@ struct MusicAlbumView: View {
                             // Same actions as book/podcast/album menus.
                             Button {
                                 Task {
-                                                                        if let songId = await music.songId(forItemId: item.id, trackIndex: index) {
-                                        playQueue.playNext(music.itemId(songId: songId))
-                                    }
+                                    if let entry = await trackEntry(index) { playQueue.playNext(entry) }
                                 }
                             } label: { Label("Play Next", systemImage: "text.insert") }
                             Button {
                                 Task {
-                                                                        if let songId = await music.songId(forItemId: item.id, trackIndex: index) {
-                                        playQueue.playLast(music.itemId(songId: songId))
-                                    }
+                                    if let entry = await trackEntry(index) { playQueue.playLast(entry) }
                                 }
                             } label: { Label("Play Last", systemImage: "text.append") }
                             // The track's own address is only known after the
                             // server answered. The shared action takes a
                             // resolver so this row needs no second copy.
                             AddToPlaylistButton(itemId: item.id) {
-                                                                guard let songId = await music.songId(forItemId: item.id,
-                                                                      trackIndex: index) else {
-                                    return ([], [:])
-                                }
-                                let songItemId = music.itemId(songId: songId)
-                                return ([songItemId], [songItemId: track.title])
+                                guard let entry = await trackEntry(index) else { return ([], [:]) }
+                                return ([entry], [entry: track.title])
                             }
                             AlbumDownloadMenuItems(itemId: item.id, detail: detail,
                                                    provider: detail.map { router.provider($0.id) },
@@ -299,7 +301,7 @@ struct MusicAlbumView: View {
             }
             if isPlaylist {
                 Button {
-                    renameText = item.title
+                    renameText = PlaylistNaming.shown(renamed: renamedTitle, opened: item.title)
                     showRename = true
                 } label: { Label("Rename Playlist", systemImage: "pencil") }
                 Button(role: .destructive) {

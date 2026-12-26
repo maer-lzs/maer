@@ -234,11 +234,10 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     func reloadConfig() {
         Self.followNamedMove()
         let withoutPassword = AppStorageKeys.subsonicStoredPassword?.isEmpty ?? true
-        // TF bib-toggles: build the client ONLY when the source is effectively
-        // active (music tab ∧ subsonic on). Otherwise nil, so the existing
-        // `guard let client` in every method becomes THE one gate and ALL calls
-        // (including cross-tab callers like Home's albumShelf) stop. Fixes the
-        // "client is never nil when disabled" bug.
+        // Build the client ONLY when the source is effectively active (music
+        // tab ∧ subsonic on). Otherwise nil, so the `guard let client` in
+        // every method is THE one gate and ALL calls (including cross-tab
+        // callers like Home's albumShelf) stop.
         // Unknown never becomes empty: a password that cannot be read yet
         // holds the client instead of asking with an empty one.
         accessUnknown = AppStorageKeys.subsonicActive && Self.holdsSignIn()
@@ -549,12 +548,10 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
 
     /// The most-recent bookmark for a playlist, as a `MediaProgress` the player
     /// seeks to on open. Nil for non-playlists or when no usable bookmark exists.
-    /// Which items get bookmark-based continue-listening: playlists (music
-    /// package 3) and, in Booksonic mode, albums (each album IS a book).
-    /// Same bookmark machinery for both.
+    /// Which items get bookmark-based continue-listening: playlists and
+    /// albums (in Booksonic mode each album IS a book). Same bookmark
+    /// machinery for both.
     nonisolated static func continueScope(itemId: String) -> Bool {
-        // Albums get bookmark continue in MUSIC mode too. The
-        // Booksonic-only condition is gone; playlists unchanged (package 3).
         id(itemId, kind: "playlist") != nil || id(itemId, kind: "album") != nil
     }
 
@@ -697,19 +694,42 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// The Subsonic song ids that a music item contributes when added to a
     /// playlist: a single song → itself; an album/playlist → all its tracks
     /// (the track `contentUrl` IS the song id. Same mapping used for scrobble).
+    /// A playlist changes here and elsewhere, so it is asked each time; the
+    /// rows its page shows (the songs of the state) stay what a removal is
+    /// held against.
     func songIds(forItemId itemId: String) async -> [String] {
         if let songId = Self.id(itemId, kind: "song") { return [songId] }
         let state = self.state
+        if let playlistId = Self.id(itemId, kind: "playlist") {
+            guard let client else { MusicSongsFailure.notAsked(itemId: itemId); return [] }
+            do {
+                return try await client.playlist(id: playlistId)?.entry?.map(\.id) ?? []
+            } catch {
+                // The caller gets no songs and says so (`PlaylistPresenter.songs`).
+                MusicSongsFailure.log(itemId: itemId, error)
+                return []
+            }
+        }
         if let cached = state.lists.songs[itemId] { return cached.map(\.id) }
-        _ = try? await fetchItemDetail(itemId: itemId)   // populates the songs of the state
+        await learnSongs(of: itemId)
         return state.lists.songs[itemId]?.map(\.id) ?? []
+    }
+
+    /// Asks for the songs of an item, learned in the state; a failure is said
+    /// in the log, and the caller finds none.
+    private func learnSongs(of itemId: String) async {
+        do {
+            _ = try await fetchItemDetail(itemId: itemId)
+        } catch {
+            MusicSongsFailure.log(itemId: itemId, error)
+        }
     }
 
     /// The Subsonic song id for one track of an album/playlist item. Track lists
     /// and the songs of the state share the same ordering, so the row index maps directly.
     func songId(forItemId itemId: String, trackIndex: Int) async -> String? {
         let state = self.state
-        if state.lists.songs[itemId] == nil { _ = try? await fetchItemDetail(itemId: itemId) }
+        if state.lists.songs[itemId] == nil { await learnSongs(of: itemId) }
         guard let songs = state.lists.songs[itemId], songs.indices.contains(trackIndex) else { return nil }
         return songs[trackIndex].id
     }
@@ -719,11 +739,11 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     func addSongs(_ songIds: [String], toPlaylistItemId playlistItemId: String) async throws {
         guard let client, let rawId = Self.id(playlistItemId, kind: "playlist"), !songIds.isEmpty else { return }
         let state = self.state
-        try await client.updatePlaylist(id: rawId, songIdsToAdd: songIds)
-        // The cover mosaic is cached; drop it so it re-derives from the new
-        // tracks. The detail itself always re-fetches (fetchItemDetail is not
+        // The detail itself always re-fetches (fetchItemDetail is not
         // cached), so the track list refreshes on the next open on its own.
-        state.lists.pictures[rawId] = nil
+        // Also after a failure: a long list goes in parts, and some landed.
+        defer { state.lists.forgetCard(of: rawId) }
+        try await client.updatePlaylist(id: rawId, songIdsToAdd: songIds)
     }
 
     func renamePlaylist(itemId: String, newName: String) async throws {
@@ -754,7 +774,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
             throw PlaylistRemoval.Changed()
         }
         try await client.removePlaylistSongs(id: rawId, indices: indices)
-        state.lists.pictures[rawId] = nil
+        state.lists.forgetCard(of: rawId)
         state.lists.songs[playlistItemId] = nil   // stale order, fetched again on next use
     }
 
@@ -762,7 +782,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         guard let client, let rawId = Self.id(itemId, kind: "playlist") else { return }
         let state = self.state
         try await client.deletePlaylist(id: rawId)
-        state.lists.pictures[rawId] = nil
+        state.lists.forgetCard(of: rawId)
         state.itemsById[itemId] = nil
     }
 
@@ -781,8 +801,8 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         guard let client, let pl = await IndexRunLine.measured("mosaic", id: playlistRawId, {
             try await client.playlist(id: playlistRawId)
         }) ?? nil else { return [] }
-        // Korrektur 01.08: unique per ALBUM (pure, tested). Per-song cover
-        // ids built mosaics of three identical images.
+        // Unique per ALBUM: per-song cover ids would build mosaics of
+        // identical images.
         let ids = PlaylistPresentation.mosaicCoverIDs(
             (pl.entry ?? []).map { (albumKey: $0.albumId ?? $0.album, coverArt: $0.coverArt) })
         state.lists.pictures[playlistRawId] = ids
@@ -795,7 +815,9 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         guard let rawId = Self.id(itemId, kind: "playlist") else { return [] }
         let state = self.state
         if let cached = state.lists.artistNames[rawId] { return cached }
-        guard let client, let pl = try? await client.playlist(id: rawId) else { return [] }
+        guard let client, let pl = await IndexRunLine.measured("playlistArtists", id: rawId, {
+            try await client.playlist(id: rawId)
+        }) ?? nil else { return [] }
         let names = (pl.entry ?? []).compactMap(\.artist)
         state.lists.artistNames[rawId] = names
         return names
@@ -819,7 +841,10 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
 
     func albumInfo(itemId: String) async -> MusicAlbumInfo? {
         guard let client, let albumId = Self.id(itemId, kind: "album") else { return nil }
-        return (try? await client.albumInfo(id: albumId)).map(Self.domainAlbumInfo)
+        let info = await IndexRunLine.measured("albumInfo", id: albumId) {
+            try await client.albumInfo(id: albumId)
+        }
+        return (info ?? nil).map(Self.domainAlbumInfo)
     }
 
     func album(ofSong songItemId: String) async throws -> LibraryItem? {
@@ -849,8 +874,12 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         guard let client else { return [] }
         let server = Self.coverMemoServer
         var name = state.searchedArtistsById[artistId]?.name
-        if name == nil { name = (try? await client.artist(id: artistId))?.name }
-        guard let name, let songs = try? await client.topSongs(artist: name, count: count) else { return [] }
+        if name == nil {
+            name = (await IndexRunLine.measured("artistName", id: artistId) { try await client.artist(id: artistId) } ?? nil)?.name
+        }
+        guard let name, let songs = await IndexRunLine.measured("topSongs", id: artistId, {
+            try await client.topSongs(artist: name, count: count)
+        }) else { return [] }
         learnCovers(songs, askedOf: server)
         return songs.map { MusicTopSong(item: Self.songItem(from: $0), albumName: $0.album) }
     }
@@ -992,8 +1021,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     }
 
     /// The list for `client`'s server; a fetch for the same server that runs
-    /// already is awaited. Before, two calls fetched side by side and the
-    /// later overwrote the list.
+    /// already is awaited: side by side, the later would overwrite the list.
     private func songCatalog(client: SubsonicClient, opening: Bool) async throws -> SongCatalog {
         let name = Self.songCatalogName(for: client)
         if let running = songCatalogRunning, running.name == name { return try await running.task.value }
@@ -1214,7 +1242,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         // seeded song stands in for any album/playlist id.
         if UITestSeed.isActive { return [UITestSeed.seedSong] }
         #endif
-        guard let client else { return [] }
+        guard let client else { MusicSongsFailure.notAsked(itemId: itemId); return [] }
         let server = Self.coverMemoServer
         let state = self.state
         var songs: [SubsonicSong] = []
@@ -1238,21 +1266,31 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// server as playable items (cached like `songItems`). The final order is set
     /// by the shared `MediaShuffle` at the call site. This only supplies the pool.
     func shuffleLibrarySongItems(limit: Int = 100) async -> [LibraryItem] {
+        guard let client else { MusicSongsFailure.notAsked(itemId: providerId); return [] }
         let state = self.state
         let server = Self.coverMemoServer
-        guard let client,
-              let songs = try? await client.randomSongs(size: limit,
-                                                        musicFolderIds: folderScope(for: .music))
-        else { return [] }
+        let songs: [SubsonicSong]
+        do {
+            songs = try await client.randomSongs(size: limit, musicFolderIds: folderScope(for: .music))
+        } catch {
+            MusicSongsFailure.log(itemId: providerId, error)
+            return []
+        }
         learnCovers(songs, askedOf: server)
         return remember(songs.map(Self.songItem(from:)), in: state)
     }
 
     /// OpenSubsonic lyrics for a stored song id, through the door like
-    /// every stored id. Best variant as `SongLyrics`.
+    /// every stored id. Best variant as `SongLyrics`; nil when the server
+    /// says it has none, a throw when it did not answer.
     func lyrics(songId: String) async throws -> SongLyrics? {
-        guard let client else { return nil }
-        return Self.songLyrics(fromStructured: (try? await client.lyrics(songId: Self.serverId(songId))) ?? [])
+        guard let client else { throw SubsonicClient.SubsonicError.network }
+        do {
+            return Self.songLyrics(fromStructured: try await client.lyrics(songId: Self.serverId(songId)))
+        } catch where SubsonicClient.saysNotThere(error) {
+            // bearable, because the server itself says there are none.
+            return nil
+        }
     }
 
     // MARK: - Favorites (star)
@@ -1438,10 +1476,10 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
 
     // MARK: - Progress (scrobble + playlist continue-listening via bookmarks)
 
-    /// Continue-listening for PLAYLISTS. Server bookmarks are the source of
-    /// truth (cross-device); on any failure or none, the local per-second
-    /// position backups answer. Albums write bookmarks too
-    /// (`updateProgress`), this read answers playlists only.
+    /// Continue-listening for playlists and albums (`continueScope`). Server
+    /// bookmarks are the source of truth (cross-device); without one the
+    /// local per-second position backups answer. Throws when neither the
+    /// bookmarks nor the playlists read.
     func fetchAllProgress() async throws -> [String: BookProgress] {
         #if DEBUG
         // The mixed-continue journey needs a seeded music entry.
@@ -1453,6 +1491,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
             return [:]
         }
         let state = self.state
+        var unanswered: Error?
         do {
             let bookmarks = try await loadBookmarks(in: state, with: client)
             let read = await playlistProgress(from: bookmarks, in: state, with: client)
@@ -1460,14 +1499,26 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
             state.standsAnswered = true
             // Who asked for all of them compares each with its own place.
             state.bookmarksUnread = state.bookmarksUnread.filter { read.unread.contains(Self.canonicalItemId($0)) }
-            if !read.stands.isEmpty { return read.stands }
+            if !read.stands.isEmpty {
+                guard !read.unread.isEmpty else { return read.stands }
+                // An item whose songs did not come keeps its place here.
+                let own = await localPlaylistProgress(in: state, with: client).stands
+                    .filter { read.unread.contains(Self.canonicalItemId($0.key)) }
+                return read.stands.merging(own) { server, _ in server }
+            }
         } catch {
             Logger.music.error("BOOKMARK read failed by=progress reason=\(FailureReason.of(error), privacy: .public): the local positions answer")
             // Before the next wait: another read may answer meanwhile.
             state.standsAnswered = state.bookmarks.hasNone
             state.standsUnread = []
+            // A server that says it has none did answer.
+            if !state.bookmarks.hasNone { unanswered = error }
         }
-        return await localPlaylistProgress()
+        let local = await localPlaylistProgress(in: state, with: client)
+        // The server answered nothing: the caller keeps what it had, and
+        // the positions of this device do not pass for the server's.
+        if let unanswered, !local.answered { throw unanswered }
+        return local.stands
     }
 
     /// Whether the last `fetchAllProgress` says what the server holds of
@@ -1558,7 +1609,11 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         // recent). Best-effort; a song shared across playlists is a rare edge.
         let marked = state.songsInstead[itemId].flatMap { $0.refused == song.id ? ScrobbleTurn.song(at: currentTime, in: $0.songs) : nil } ?? song
         if let prev = state.lastBookmarkedSong[itemId], Self.serverId(prev) != Self.serverId(marked.id) {
-            try? await client.deleteBookmark(songId: Self.serverId(prev))
+            do {
+                try await client.deleteBookmark(songId: Self.serverId(prev))
+            } catch {
+                Logger.music.notice("BOOKMARK of the song before stays song=\(prev, privacy: .private(mask: .hash)) reason=\(FailureReason.of(error), privacy: .public)")
+            }
         }
         state.lastBookmarkedSong[itemId] = marked.id
         // The line says what happened, and the failure goes on to the
@@ -1775,11 +1830,19 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
     /// Fallback for servers without a usable bookmark API: continue progress from
     /// the per-second local position backups (written by the player) for the
     /// playlists we know. Storage TECHNIQUE mirrors `LocalProvider` (that provider
-    /// stays untouched. This is a self-contained copy).
-    private func localPlaylistProgress() async -> [String: BookProgress] {
-        let playlists = (try? await allPlaylists()) ?? []
+    /// stays untouched. This is a self-contained copy). `answered` is false
+    /// when the playlists did not read and the last ones stood in.
+    private func localPlaylistProgress(in state: SubsonicAccountState,
+                                       with client: SubsonicClient) async -> (stands: [String: BookProgress], answered: Bool) {
+        var answered = true
+        do {
+            state.playlistsSeen = try await client.playlists().map(Self.domainPlaylist)
+        } catch {
+            answered = false
+            Logger.music.notice("SUBSONIC playlists not read for the progress, the last ones stand: \(FailureReason.of(error), privacy: .public)")
+        }
         var result: [String: BookProgress] = [:]
-        for pl in playlists {
+        for pl in state.playlistsSeen {
             let itemId = Self.itemId(playlistId: pl.id)
             result[itemId] = BookmarkProgressMath.progress(fromStand: ListeningStore.backup(itemId), duration: pl.duration)
         }
@@ -1789,9 +1852,8 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
             result[album.id] = BookmarkProgressMath.progress(fromStand: ListeningStore.backup(album.id),
                                                              duration: album.media?.duration)
         }
-        return result
+        return (result, answered)
     }
-
 
     // MARK: - Bookmarks (unsupported)
 
@@ -1829,7 +1891,7 @@ final class SubsonicProvider: AudioProvider, MusicProvider {
         )
     }
 
-    // MARK: - Wire → domain (stage 1½ anti-corruption boundary; pure, tested)
+    // MARK: - Wire → domain (anti-corruption boundary; pure, tested)
 
     nonisolated static func domainArtist(_ wire: SubsonicArtist) -> MusicArtist {
         MusicArtist(id: wire.id, itemId: itemId(artistId: wire.id), name: wire.name, albumCount: wire.albumCount)
@@ -2060,7 +2122,8 @@ extension SubsonicProvider: SearchableProvider {
         // Search3 ships NO playlists. Filter the (junk-cleaned) playlist
         // list LOCALLY over the same match rule the podcast search uses.
         // Honest limit: this is a client-side name filter, not a server hit.
-        let lists = PlaylistPresentation.realPlaylists((try? await allPlaylists()) ?? [])
+        let known = await IndexRunLine.measured("searchPlaylists", id: providerId) { try await allPlaylists() }
+        let lists = PlaylistPresentation.realPlaylists(known ?? [])
             .filter { PodcastLocalSearch.matches($0.name ?? "", query) }
         for list in lists {
             let pid = Self.itemId(playlistId: list.id)

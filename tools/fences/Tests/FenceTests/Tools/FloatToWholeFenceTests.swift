@@ -79,6 +79,7 @@ extension SourceFences {
             "ImageCache.swift": (15, "\(geometry); the free space of the device and \(clock)"),
             "IndexRunLine.swift": (1, clock),
             "ItemNamespace.swift": (1, text),
+            "JellyfinProvider.swift": (1, text),
             "KeyedRowStore.swift": (1, database),
             "LibraryRowStore.swift": (3, database),
             "LibraryView.swift": (1, constant),

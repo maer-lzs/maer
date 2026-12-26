@@ -233,6 +233,7 @@ extension SourceFences {
             "PodcastSubscriptions.swift: entry <- feedsNotFollowed[feedKey] else { return nil }": (2, "the caller's name, a parameter; the definition followed is another entry of the file"),
             "PodcastSubscriptions.swift: feed": (1, "a count of episodes, or unasked or failed"),
             "PodcastSubscriptions.swift: summary <- result.summary(read: feeds.count, states: library.states.count)": (1, "the import's summary, numbers and a truth value, no address"),
+            "ResolutionCacheStore.swift: key": (1, "the name of a storage key, not a value"),
             "PodcastSubscriptions.swift: FeedRefusal.isLasting(record)": (1, "a truth value"),
             "PodcastSubscriptions.swift: freshLine <- PodcastIdentity.addressLine(fresh.feedURL)": (3, "a feed address, hashed"),
             "PodcastSubscriptions.swift: group.feedEpisodes": (1, "a count"),

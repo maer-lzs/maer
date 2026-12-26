@@ -5,7 +5,7 @@
 
 import Foundation
 
-// Jellyfin stage 1½: the neutral music DOMAIN types the `MusicProvider`
+// The neutral music DOMAIN types the `MusicProvider`
 // protocol speaks. In the spirit of `LibraryItem` (which already covers
 // albums/songs as items). Only the fields the UI actually uses; the wire
 // DTOs (`Subsonic*` Decodables) stay internal to their provider, which maps
@@ -267,7 +267,7 @@ nonisolated enum MusicGenreGlyphs {
         "techno": "waveform", "house": "waveform", "trance": "waveform", "dance": "waveform",
         "ambient": "moon.stars", "chillout": "moon.stars", "chill": "moon.stars", "lounge": "moon.stars",
         "hiphop": "headphones", "rap": "headphones",
-        "soul": "sparkles", "funk": "sparkles", "rnb": "sparkles", "disco": "sparkles",
+        "soul": "sparkles", "funk": "sparkles", "rnb": "sparkles", "rb": "sparkles", "disco": "sparkles",
         "folk": "leaf", "country": "leaf", "acoustic": "leaf",
         "reggae": "sun.max",
         "soundtrack": "film", "score": "film", "filmmusik": "film",
@@ -283,7 +283,7 @@ nonisolated enum MusicGenreGlyphs {
     ]
 
     /// Normalized key: lowercase, diacritics stripped, separators removed
-    /// ("Hip-Hop" → "hiphop", "R&B" → "rb". Mapped via "rnb" word rule below).
+    /// ("Hip-Hop" → "hiphop", "R&B" → "rb").
     static func normalized(_ name: String) -> String {
         name.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .lowercased()
@@ -292,10 +292,12 @@ nonisolated enum MusicGenreGlyphs {
 
     static func symbol(for name: String) -> String {
         if let exact = map[normalized(name)] { return exact }
-        // Whole words of the raw name, in order. First mapped word wins.
-        let words = name.split { !$0.isLetter && !$0.isNumber }
-        for word in words {
-            if let hit = map[normalized(String(word))] { return hit }
+        // Whole words of the raw name, in order. First mapped word wins. A
+        // word with an "&" counts whole ("R&B") before its parts ("Pop&Rock").
+        for word in name.split(whereSeparator: { !$0.isLetter && !$0.isNumber && $0 != "&" }) {
+            for part in [word] + word.split(separator: "&") {
+                if let hit = map[normalized(String(part))] { return hit }
+            }
         }
         return "music.note"
     }

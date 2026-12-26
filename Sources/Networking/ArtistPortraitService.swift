@@ -100,6 +100,7 @@ actor ArtistPortraitService {
             case .failed: return .failed
             case .absent: return .none
             case .data(let data):
+                // bearable, because a body that is no answer already ended in `politeFetch`
                 guard let response = try? JSONDecoder().decode(MBArtistSearchResponse.self, from: data)
                 else { return .none }
                 mbid = ArtistPortraitLookup.uniqueSearchHit(response, name: name)
@@ -111,6 +112,7 @@ actor ArtistPortraitService {
         case .failed: return .failed
         case .absent: return .none
         case .data(let artistData):
+            // bearable, because a body that is no answer already ended in `politeFetch`
             guard let artist = try? JSONDecoder().decode(MBArtistResponse.self, from: artistData),
                   let found = ArtistPortraitLookup.wikidataEntity(artist) else { return .none }
             entity = found
@@ -137,6 +139,10 @@ actor ArtistPortraitService {
             let (data, http) = try await RequestRetryPolicy.fetch(request)
             if let status = http?.statusCode, !(200...299).contains(status) {
                 return StatusMeaning.from(status: status).isAbsence ? .absent : .failed
+            }
+            guard ArtistPortraitLookup.isAnswer(data) else {
+                Logger.music.notice("ARTIST portrait hop answered no JSON host=\(url.host ?? "?", privacy: .public)")
+                return .failed
             }
             return .data(data)
         } catch {

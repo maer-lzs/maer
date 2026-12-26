@@ -5,7 +5,7 @@
 
 import Foundation
 
-// Jellyfin wire DTOs (Etappe 2). Internal to the Jellyfin client/provider
+// Jellyfin wire DTOs. Internal to the Jellyfin client/provider
 // boundary, exactly like the `Subsonic*` Decodables. Jellyfin JSON is
 // PascalCase; CodingKeys map to Swift names. Only the fields the provider
 // maps into the domain types.

@@ -20,6 +20,11 @@ nonisolated enum MusicItemKind {
 /// (`songItems(forItemId:)`): the caller then holds no songs and says so to
 /// the listener. A cancelled ask says nothing.
 nonisolated enum MusicSongsFailure {
+    /// No client was there to ask: a failure too, never an empty answer.
+    @MainActor static func notAsked(itemId: String) {
+        log(itemId: itemId, URLError(.userAuthenticationRequired))
+    }
+
     /// The failure goes into the note of the fetch running in this task
     /// (`ShufflePool.server(_:failed:)` reads it). One mark per album,
     /// shared by every fetch of it, let two fetches at once take each
@@ -39,15 +44,14 @@ nonisolated enum MusicSongsFailure {
     @TaskLocal static var note: Note?
 }
 
-/// The capability surface the MUSIC UI talks to. Jellyfin staging, stage 1:
-/// exactly what the music surface uses today, as a protocol, so the views and
-/// view models depend on `AppSession.shared.musicProvider` instead of a
-/// concrete server type. Subsonic is the only implementation; a future
-/// provider (Jellyfin) conforms here and the UI stays untouched. What a
+/// The capability surface the MUSIC UI talks to: exactly what the music
+/// surface uses, as a protocol, so the views and view models depend on
+/// `AppSession.shared.musicProvider` instead of a concrete server type. The
+/// Subsonic and Jellyfin providers and their union conform. What a
 /// provider cannot do is hidden via the established `capabilities` /
 /// `isAvailable` pattern, not via `if provider is X` branches.
 ///
-/// Stage 1½: the protocol speaks the NEUTRAL domain types (`MusicArtist`,
+/// The protocol speaks the NEUTRAL domain types (`MusicArtist`,
 /// `MusicPlaylist`, `MusicArtistInfo`, `MusicAlbumInfo`, `MusicTopSong`,
 /// `SongLyrics`, `LibraryItem`). The `Subsonic*` Decodables are wire DTOs
 /// internal to their provider, which maps at its boundary (anti-corruption).
@@ -154,7 +158,8 @@ protocol MusicProvider: AudioProvider {
 
     // MARK: Lyrics
     /// The best lyrics variant for a song (synced preferred), already in the
-    /// app's `SongLyrics` shape; nil when the provider/server has none.
+    /// app's `SongLyrics` shape; nil when the provider/server has none. A
+    /// server that did not answer throws.
     func lyrics(songId: String) async throws -> SongLyrics?
 
     // MARK: Favorites

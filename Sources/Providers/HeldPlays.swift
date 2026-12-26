@@ -163,7 +163,7 @@ extension HeldPlayRule {
         if failure is any EndedUnasked || failure is CleartextRefusal { return .waits }
         switch failure as? JellyfinClient.JellyfinError {
         case .http(let status): return fate(ofStatus: status)
-        case .network, .decoding: return .underway
+        case .network, .unreached, .decoding: return .underway
         case .badURL, .neverSent, .auth, .blockedHere, .redirected, .signInAgain, .accessUnknown: return .waits
         case nil: break
         }
@@ -171,7 +171,7 @@ extension HeldPlayRule {
         case .http(let status): return fate(ofStatus: status)
         // The song is not there, or a part of the request is missing.
         case .api(let code, _): return code == 70 || code == 10 ? .gone : .waits
-        case .network, .decoding: return .underway
+        case .network, .unreached, .decoding: return .underway
         case .badURL, .neverSent, .blockedHere, .redirected, .keySignInNeedsEncryption, .keySignInOffered: return .waits
         case nil: return .underway
         }

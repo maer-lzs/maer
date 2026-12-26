@@ -33,8 +33,13 @@ nonisolated struct MBArtistHit: Decodable, Sendable {
 /// CONSERVATIVE name search), its Wikidata relation, Wikidata P18, a Commons
 /// thumbnail. Same open-sources principle as Lyrics/LRCLIB and CAA.
 nonisolated enum ArtistPortraitLookup {
-    /// Whether a body with a 200 is an answer of these services.
-    static func isAnswer(_ body: Data) -> Bool { true }
+    /// Whether a body with a 200 is an answer of these services, a JSON
+    /// object: the sign-in page of a hotel's network is none, and says
+    /// nothing about an artist.
+    static func isAnswer(_ body: Data) -> Bool {
+        // bearable, because a body that does not read is exactly what is asked
+        (try? JSONSerialization.jsonObject(with: body)) is [String: Any]
+    }
 
     /// Whether the chain may be asked: it runs through MusicBrainz and
     /// then Wikidata and Commons, so it needs both sources on. With

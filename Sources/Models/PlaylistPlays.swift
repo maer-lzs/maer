@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 import Foundation
+import OSLog
 
 /// When a playlist was last heard on this device, by its id: the moment
 /// "Listen Again" ranks an own list by, and the one a server playlist
@@ -26,7 +27,7 @@ nonisolated enum PlaylistPlays {
         guard let table = raw as? [String: Any] else { return [:] }
         // A table or a list inside is another form (a later build's), not
         // a broken entry: none of it is read.
-        if table.values.contains(where: { $0 is [String: Any] || $0 is [Any] }) { return [:] }
+        if isOfAnotherForm(table) { return [:] }
         var moments: [String: Double] = [:]
         for (id, value) in table {
             // A number is a moment; anything else is a form this build
@@ -36,6 +37,13 @@ nonisolated enum PlaylistPlays {
             moments[id] = number.doubleValue
         }
         return moments
+    }
+
+    /// Whether the stored table has the form of a later build: a table or a
+    /// list inside. Nothing is written over it.
+    static func isOfAnotherForm(_ raw: Any?) -> Bool {
+        guard let table = raw as? [String: Any] else { return false }
+        return table.values.contains { $0 is [String: Any] || $0 is [Any] }
     }
 
     /// The moments from the statements of the document: both devices', the
@@ -64,6 +72,10 @@ enum PlaylistPlaysStore {
 
     static func note(_ id: String, atMs: Double = Date().timeIntervalSince1970 * 1000,
                      defaults: UserDefaults = AppStorageKeys.store) {
+        guard !PlaylistPlays.isOfAnotherForm(defaults.object(forKey: AppStorageKeys.playlistPlays)) else {
+            Logger.library.error("PLAYS moment not kept: the stored moments have a form this build does not read")
+            return
+        }
         defaults.set(PlaylistPlays.noting(id, atMs: atMs, in: moments(defaults: defaults)), forKey: AppStorageKeys.playlistPlays)
         // The moment travels like a heard station, and the rows read it
         // at once; sent with the store, so a witness can tell it.

@@ -84,8 +84,15 @@ nonisolated struct ResolutionCacheStore<Value: Codable & Sendable>: Sendable {
     /// (`nil`) gets the previous behaviour.
     func load(defaults: UserDefaults = AppStorageKeys.store, now: Date = Date(),
               rule: ((String) -> String)? = nil) -> [String: Value?] {
-        guard let data = defaults.data(forKey: key),
-              let stored = try? JSONDecoder().decode([String: Stored].self, from: data) else { return [:] }
+        guard let data = defaults.data(forKey: key) else { return [:] }
+        let stored: [String: Stored]
+        do {
+            stored = try JSONDecoder().decode([String: Stored].self, from: data)
+        } catch {
+            // A cache: what does not read is asked again.
+            Logger.library.notice("CACHE \(key, privacy: .public) does not read: \(FailureReason.of(error), privacy: .public)")
+            return [:]
+        }
         let nowSeconds = now.timeIntervalSince1970
         var out: [String: Value?] = [:]
         for (id, entry) in stored {

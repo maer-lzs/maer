@@ -135,7 +135,11 @@ final class KeyValuePlaylistCarrier: PlaylistCarrier {
         var cloud = MaerPlaylistMerge.Snapshot()
         if let raw = store.dictionary(forKey: blobKey) {
             for (id, value) in raw {
-                if let entry = Self.entry(from: value) { cloud.lists[id] = entry }
+                if let entry = Self.entry(from: value) {
+                    cloud.lists[id] = entry
+                } else {
+                    Logger.library.error("KVS list does not read, it stays in the store id=\(id, privacy: .private(mask: .hash))")
+                }
             }
         }
         if let raw = store.dictionary(forKey: tombKey) {
@@ -148,7 +152,12 @@ final class KeyValuePlaylistCarrier: PlaylistCarrier {
 
     func store(_ snapshot: MaerPlaylistMerge.Snapshot) {
         guard !stopped else { return }
-        var blob: [String: Any] = [:]
+        // A list this build does not read goes back as it lies there: the
+        // snapshot does not know it, and left out it would be gone on every
+        // device. One deleted here leaves.
+        var blob = (store.dictionary(forKey: blobKey) ?? [:]).filter { id, value in
+            snapshot.tombstones[id] == nil && Self.entry(from: value) == nil
+        }
         for (id, entry) in snapshot.lists {
             // The blob names this device for a list that carries no device.
             blob[id] = Self.payload(of: entry, device: entry.device ?? Self.deviceName)

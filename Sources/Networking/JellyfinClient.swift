@@ -5,14 +5,15 @@
 
 import Foundation
 import OSLog
+import UIKit
 
-/// Minimal Jellyfin API client for the music scope (Etappe 2): token auth via
+/// Minimal Jellyfin API client for music and audiobooks: token auth via
 /// `/Users/AuthenticateByName`, then the token in the `Authorization:
 /// MediaBrowser` header on every request. Media URLs
 /// of a stream carry the token as the `ApiKey` query parameter, since AVPlayer
 /// takes a plain address; a picture's carries none (`imageAuthorization`). Same shape as the
 /// Subsonic client.
-/// Endpoints per the official API reference (linked in the report):
+/// Endpoints per the official API reference:
 /// https://api.jellyfin.org/. Items, Artists, Playlists, UserLibrary,
 /// Audio/universal, Lyrics.
 @MainActor
@@ -33,21 +34,32 @@ final class JellyfinClient {
 
     enum JellyfinError: LocalizedError, Equatable, ReportedStatus, SaysForeignRedirect {
         var reportedCode: Int? {
+            switch self {
+            case .http(let code), .unreached(let code): return code
+            default: return nil
+            }
+        }
+        /// Only the HTTP status: the number of a request that got no answer
+        /// is the system's.
+        var reportedStatus: Int? {
             if case .http(let code) = self { return code }
             return nil
         }
-        /// The same number: an HTTP status is all this error reports.
-        var reportedStatus: Int? { reportedCode }
         nonisolated var foreignRedirect: ForeignRedirect? {
             if case .redirected(let redirect) = self { return redirect }
             return nil
         }
 
         case badURL
+        /// Nothing was asked, or the request ended without a reason of the
+        /// system's.
         case network
         /// A write the server applies each time it arrives, and which
         /// surely never left this device.
         case neverSent
+        /// The request got no answer; the number is the system's
+        /// (`URLError`): no name, no trust, no network, a timeout.
+        case unreached(Int)
         case auth
         /// The server answered, but not to this device from here. A
         /// self-hosted Jellyfin behind a proxy that serves LAN, mesh or VPN
@@ -75,7 +87,7 @@ final class JellyfinClient {
             case .accessUnknown: return String(localized: "The server access can be read once this device is unlocked.")
             case .signInAgain: return String(localized: "This Jellyfin sign-in is no longer valid. Sign in again.")
             case .badURL: return String(localized: "Invalid server URL.")
-            case .network, .neverSent: return String(localized: "The Jellyfin server could not be reached.")
+            case .network, .neverSent, .unreached: return String(localized: "The Jellyfin server could not be reached.")
             case .auth: return String(localized: "Jellyfin sign-in failed. Check username and password.")
             case .blockedHere: return String(localized: "The Jellyfin server is not reachable from this network.")
             // The status stands behind the sentence (`ErrorSentence.with`).
@@ -84,6 +96,13 @@ final class JellyfinClient {
             case .decoding: return String(localized: "Unexpected answer from the Jellyfin server.")
             }
         }
+    }
+
+    /// Whether a failure is the server's word that the thing asked for is
+    /// not there: HTTP 404 or 410.
+    nonisolated static func saysNotThere(_ error: Error) -> Bool {
+        guard case .http(let code) = error as? JellyfinError else { return false }
+        return code == 404 || code == 410
     }
 
     /// What a status that is not a success means. Pure, so the sentence is
@@ -129,15 +148,19 @@ final class JellyfinClient {
     /// authorization Jellyfin 12 accepts (the legacy `X-Emby-Token` header is
     /// off by default), and older servers accept it too, so it is the one
     /// shape for both the handshake and every authorized call.
+    /// The device and the version stand in the server's list of devices.
     /// The door of the token in the header: it comes out only here.
-    nonisolated static func authorizationHeader(deviceId: String, token: Secret? = nil) -> String {
-        var value = "MediaBrowser Client=\"Maer\", Device=\"iPhone\", DeviceId=\"\(deviceId)\", Version=\"2.6\""
+    nonisolated static func authorizationHeader(deviceId: String, device: String = "iPhone", token: Secret? = nil) -> String {
+        var value = "MediaBrowser Client=\"Maer\", Device=\"\(device)\", DeviceId=\"\(deviceId)\", Version=\"\(appVersion)\""
         if let token { value += ", Token=\"\(token.reveal())\"" }
         return value
     }
 
+    nonisolated private static let appVersion =
+        Bundle.main.object(forInfoDictionaryKey: "CFBundleShortVersionString") as? String ?? "0"
+
     private func authorizationHeader(token: Secret? = nil) -> String {
-        JellyfinClient.authorizationHeader(deviceId: deviceId, token: token)
+        JellyfinClient.authorizationHeader(deviceId: deviceId, device: UIDevice.current.model, token: token)
     }
 
     /// The query item that authorizes a stream's address. AVPlayer takes a
@@ -313,9 +336,24 @@ final class JellyfinClient {
         try resolveUnknownPassword()
         guard !(password?.isEmpty ?? true) else { throw username.isEmpty ? JellyfinError.auth : JellyfinError.signInAgain }
         guard !username.isEmpty else { throw JellyfinError.auth }
-        _ = try await authenticate()
+        try await signInOnce()
         guard let accessToken, let userId else { throw JellyfinError.auth }
         return (accessToken, userId)
+    }
+
+    /// The sign-in by name under way.
+    private var signingIn: Task<Void, Error>?
+
+    /// Signs in by name; questions that need it at the same time share one
+    /// sign-in. Each sign-in of a device hands out a new token, so side by
+    /// side one would end what the other was just given.
+    private func signInOnce() async throws {
+        let running = signingIn ?? Task {
+            defer { signingIn = nil }
+            try await authenticate()
+        }
+        signingIn = running
+        try await running.value
     }
 
     /// Reachability + credentials probe; nil on success, else user-facing
@@ -326,7 +364,7 @@ final class JellyfinClient {
                 _ = try await get("Users/Me", as: JFUser.self)
             } else {
                 try resolveUnknownPassword()
-                _ = try await authenticate()
+                try await signInOnce()
             }
             return nil
         } catch {
@@ -360,7 +398,9 @@ final class JellyfinClient {
             // Convention: cancellation propagates untranslated.
             if error.isCancellation { throw error }
             RedirectFindings.shared.note(nil, server: server)
-            throw !repeatable && RequestRetryPolicy.neverLeft(error) ? JellyfinError.neverSent : .network
+            Logger.music.notice("JELLYFIN request without an answer: \(FailureReason.of(error), privacy: .public)")
+            if !repeatable, RequestRetryPolicy.neverLeft(error) { throw JellyfinError.neverSent }
+            throw (error as? URLError).map { JellyfinError.unreached($0.code.rawValue) } ?? JellyfinError.network
         }
         let foreign = redirects.foreignRedirect(of: server)
         RedirectFindings.shared.note(foreign, server: server)
@@ -396,7 +436,9 @@ final class JellyfinClient {
             }
             let (data, http) = try await fetch(request, repeatable: repeatable)
             if http?.statusCode == 401, attempt == 0 {
-                accessToken = nil
+                // Another question may have signed in meanwhile: only the
+                // token the server refused goes.
+                if accessToken == token { accessToken = nil }
                 (token, _) = try await ensureAuth()
                 continue
             }
@@ -414,11 +456,15 @@ final class JellyfinClient {
         let data = try await authorized(method: nil, path: path, query: query, body: nil, repeatable: true)
         // Decode off-main. Album catalogs are large (same pattern as the
         // Subsonic client; the class is MainActor by project default).
-        // detached because the decode is CPU work and the client is MainActor by default
-        guard let decoded = try? await Task.detached(priority: .userInitiated, operation: {
-            try JSONDecoder().decode(T.self, from: data)
-        }).value else { throw JellyfinError.decoding }
-        return decoded
+        do {
+            // detached because the decode is CPU work and the client is MainActor by default
+            return try await Task.detached(priority: .userInitiated, operation: {
+                try JSONDecoder().decode(T.self, from: data)
+            }).value
+        } catch {
+            Logger.music.error("JELLYFIN answer does not read as \(String(describing: T.self), privacy: .public): \(FailureReason.of(error), privacy: .public)")
+            throw JellyfinError.decoding
+        }
     }
 
     /// A body with REAL JSON types.
@@ -498,7 +544,7 @@ final class JellyfinClient {
     }
 
     /// The audiobooks of one library: every file, page by page
-    /// (`allPages`). `AudioBook` is the type Jellyfin assigns to every audio
+    /// (`allPagesCounted`). `AudioBook` is the type Jellyfin assigns to every audio
     /// file in a `books` library; the provider folds the files of one book
     /// into one, so a listing cut after one page would cut books and make
     /// a leftover file a book of its own.
@@ -516,16 +562,6 @@ final class JellyfinClient {
     /// The most pages a listing is asked for: a server that answered full
     /// pages past this has not ended its listing, and a cut one is no whole.
     nonisolated static let mostPages = 1_000
-
-    /// Every item of a listing, without a count of the items lost.
-    nonisolated static func allPages(limit: Int,
-                                     page: (_ start: Int, _ limit: Int) async throws -> (items: [JFItem], total: Int?))
-        async throws -> [JFItem] {
-        try await allPagesCounted(limit: limit) { start, limit in
-            let next = try await page(start, limit)
-            return (next.items, next.total, 0)
-        }.items
-    }
 
     /// Every item of a listing: pages asked from where the last ended, until
     /// a page comes back short or empty or the server's total is reached. A
@@ -642,6 +678,14 @@ final class JellyfinClient {
         ], as: JFItemsResult.self)
         let items = result.items ?? []
         return (items, items.count + result.itemsDropped)
+    }
+
+    /// Every album of the server by name, however many pages that takes.
+    func wholeAlbumList(limit: Int = 500) async throws -> [JFItem] {
+        try await Self.allPagesCounted(limit: limit) { start, limit in
+            let page = try await self.albumsCounted(sortBy: "SortName", startIndex: start, limit: limit)
+            return (page.items, nil, page.received - page.items.count)
+        }.items
     }
 
     func albumSongs(albumId: String) async throws -> [JFItem] {
@@ -761,6 +805,8 @@ final class JellyfinClient {
         let (_, uid) = try await ensureAuth()
         let result = try await get("Users/\(uid)/Items", [
             "IncludeItemTypes": "Playlist", "Recursive": "true", "SortBy": "SortName",
+            // The number of songs comes only when it is asked for.
+            "Fields": "ChildCount",
         ], as: JFItemsResult.self)
         return result.items ?? []
     }
@@ -788,9 +834,11 @@ final class JellyfinClient {
 
     func addToPlaylist(playlistId: String, songIds: [String]) async throws {
         let (_, uid) = try await ensureAuth()
-        // A second append adds the songs twice: sent once.
-        _ = try await post("Playlists/\(playlistId)/Items",
-                           ["Ids": songIds.joined(separator: ","), "UserId": uid], repeatable: false)
+        for part in MusicAddressParts.of(songIds) {
+            // A second append adds the songs twice: sent once.
+            _ = try await post("Playlists/\(playlistId)/Items",
+                               ["Ids": part.joined(separator: ","), "UserId": uid], repeatable: false)
+        }
     }
 
     /// Rename (Jellyfin 10.9+: POST /Playlists/{id} updates the playlist).
@@ -800,9 +848,10 @@ final class JellyfinClient {
 
     /// Remove entries by their PlaylistItemIds (NOT song ids).
     func removeFromPlaylist(playlistId: String, entryIds: [String]) async throws {
-        guard !entryIds.isEmpty else { return }
-        _ = try await post("Playlists/\(playlistId)/Items",
-                           ["EntryIds": entryIds.joined(separator: ",")], method: "DELETE")
+        for part in MusicAddressParts.of(entryIds) {
+            _ = try await post("Playlists/\(playlistId)/Items",
+                               ["EntryIds": part.joined(separator: ",")], method: "DELETE")
+        }
     }
 
     func deletePlaylist(playlistId: String) async throws {

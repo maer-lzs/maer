@@ -48,8 +48,7 @@ nonisolated enum SurfaceTint {
     /// draws its own: in the light appearance a darker tone that carries
     /// white text and stands as text on white with at least 4.5:1
     /// (`TextContrast`); in the dark appearance nil, the system's light tone
-    /// stays. Start has none. The podcasts take the violet (chosen at the
-    /// pictures, 05.12.2026).
+    /// stays. Start has none. The podcasts take the violet.
     static func tone(_ type: MediaType, dark: Bool) -> [Double]? {
         guard !dark else { return nil }
         let hex: Int
@@ -102,11 +101,10 @@ nonisolated enum SurfaceTint {
     /// rendered ground is never exactly the one reckoned with.
     static let pillTarget = TextContrast.readable + 0.1
 
-    /// The grounds the word is reckoned on: the pill's own base. Measured in
-    /// the pictures of 05.12.2026, the pill on the glass alone took the
-    /// colour of what lay under the bar, and over a violet cover the word
-    /// of the podcasts fell to 2.75:1; on the opaque base the ground is the
-    /// same over any content.
+    /// The grounds the word is reckoned on: the pill's own base. A pill on
+    /// the glass alone takes the colour of what lies under the bar (over a
+    /// violet cover the word of the podcasts measured 2.75:1); on the
+    /// opaque base the ground is the same over any content.
     static func pillGrounds(dark: Bool) -> [[Double]] { [pillBase(dark: dark)] }
 
     /// The opaque neutral base under the chosen pill's tint, by appearance.

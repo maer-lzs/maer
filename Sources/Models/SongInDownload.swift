@@ -6,7 +6,9 @@
 import Foundation
 
 /// A single server song that lies on the device as a track of a downloaded
-/// album or server playlist of the SAME server. A song taken into a Mär list
+/// album or server playlist of its family (`sub:`, `jf:`). Whether that
+/// download came from the server set up now is asked beside it
+/// (`MusicServerStampBook`). A song taken into a Mär list
 /// keeps its own id (`sub:song:…`, `jf:song:…`) and was never downloaded by
 /// that id, so without this it counted as missing offline while its file sat
 /// in the album's folder. Pure: the downloader asks it and answers the one

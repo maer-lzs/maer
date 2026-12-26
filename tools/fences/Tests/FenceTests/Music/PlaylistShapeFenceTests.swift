@@ -28,7 +28,9 @@ extension SourceFences {
         /// How often each wire writes and reads through the pair.
         // STOCK WITHOUT SINGLE REASONS: a wire writes in one place and reads in
         // one place.
-        static let wires: [String: [Int]] = ["PlaylistCarrier.swift": [1, 1], "MaerSyncCarriers.swift": [1, 1],
+        /// The key-value store reads twice: what it holds, and at the write
+        /// which entries do not read and stay.
+        static let wires: [String: [Int]] = ["PlaylistCarrier.swift": [1, 2], "MaerSyncCarriers.swift": [1, 1],
                                              "CloudKitPlaylistCarrier.swift": [1, 1]]
 
         /// How often a source writes and reads through the pair. Outside the

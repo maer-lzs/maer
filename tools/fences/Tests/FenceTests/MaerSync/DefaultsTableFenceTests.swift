@@ -17,6 +17,7 @@ extension SourceFences {
         static let otherForm: [String: String] = [
             "StandCarrier.swift": "the iCloud store, no UserDefaults; the rule takes the defaults",
             "ChoiceCarrier.swift": "the iCloud store, no UserDefaults; the rule takes the defaults",
+            "PlaylistCarrier.swift": "the iCloud store, no UserDefaults; a list that does not read goes back as it lies there",
         ]
 
         /// Tables that are still lost when they cannot be read, by file; one

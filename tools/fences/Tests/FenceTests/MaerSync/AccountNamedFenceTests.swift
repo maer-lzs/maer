@@ -110,6 +110,7 @@ extension SourceFences {
             "StandMirror.swift note": (1, "The stock it is for is asked before the write is handed over (`followed`)."),
             "StandMirror.swift start": (4, "Each write names the stock it is for (`followed`), and the walk belongs to the start."),
             "SubsonicClient.swift get": (5, "What a server speaks, under the address it was asked at."),
+            "SubsonicClient.swift keyOfferAnswer": (1, "The version a server names, under the address it was asked at."),
             "SubsonicProvider.swift removeSongs": (1, "The client it began with is the account."),
             "SubsonicProvider.swift counter": (1, "The client it was made for is the account."),
             "SubsonicProvider.swift sendHeldPlays": (1, "The client it began with is the account, and only the plays of that account go through it."),

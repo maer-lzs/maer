@@ -54,6 +54,7 @@ nonisolated struct PagedList<Item: Identifiable> {
         let fresh = page.items.filter { held.insert($0.id).inserted }
         items += fresh
         received += page.received
+        failure = nil
         ended = page.received < size || (fresh.isEmpty && !page.items.isEmpty)
     }
 }

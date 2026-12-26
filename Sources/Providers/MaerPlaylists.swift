@@ -622,11 +622,11 @@ final class MaerPlaylists: ObservableObject {
 
     /// Every list of podcast episodes whose shows are all known becomes the
     /// folder of their shows (`PodcastFolder.migrated`), the same on every
-    /// device; the list clock
-    /// stays, so two devices that move the same list write the same folder
-    /// and settle on it. The unheard episodes of each list go
-    /// to Up Next (`enqueue`) once on this device, remembered by list id in
-    /// `enqueuedBefore`. Answers the ids of the lists that moved.
+    /// device; one with a show that stands in another folder stays a list.
+    /// The list clock stays, so two devices that move the same list write the
+    /// same folder and settle on it. The unheard episodes of each list that
+    /// moves go to Up Next (`enqueue`) once on this device, remembered by
+    /// list id in `enqueuedBefore`. Answers the ids of the lists that moved.
     @discardableResult
     func foldPodcastLists(isHeard: (String) -> Bool, enqueue: ([String]) -> Void,
                           enqueuedBefore: inout Set<String>) -> [String] {
@@ -639,6 +639,8 @@ final class MaerPlaylists: ObservableObject {
             guard !list.isRescue, PodcastFolder.migrates(list.itemIds, feedKeyOf: feedKeyOf) else { return list }
             let migration = PodcastFolder.migrated(list.itemIds, feedKeyOf: feedKeyOf,
                                                    isHeard: isHeard, inOtherFolders: folded)
+            // A list with a show of another folder comes back as it is.
+            guard migration.entries != list.itemIds else { return list }
             folded.formUnion(migration.entries.compactMap(PodcastFolder.feedKey(of:)))
             if enqueuedBefore.insert(list.id).inserted { enqueue(migration.toUpNext) }
             // The marks carry the list clock, so every device writes the

@@ -21,8 +21,7 @@ nonisolated enum UserChoiceClass {
 /// (`AppStorageKeys`, `RadioStore`, `RecentSearches`) and of the types that
 /// hold a key under their own constant (`StockOwner`, `ArtworkMemoKey`,
 /// `GPodderSync`) with its sync class.
-/// Membership of the travelling family is a decision, not an inference.
-/// The `travels` rows mirror the decided inventory exactly.
+/// A key travels only when it stands here as `travels`; nothing infers it.
 nonisolated enum UserChoiceCatalog {
 
     /// Static keys → class. Literals are the STORED key strings.
@@ -75,7 +74,6 @@ nonisolated enum UserChoiceCatalog {
         // The duration the sleep timer was last started with. It belongs to
         // the situation a device is used in, not to the person: half an hour
         // on the bedside phone says nothing about the tablet in the kitchen.
-        // The travelling set is a decided list, and this is not on it.
         "sleepTimerLastMinutes": .device,
         // Repeat in music belongs to this device, like shuffle.
         "musicRepeatMode": .device,
@@ -550,7 +548,7 @@ nonisolated enum UserChoiceCatalog {
     ///
     /// A seed id starts with its namespace, and only such an id is a seed.
     /// The bare names the harness gives library items (`seed-book-1`) are
-    /// none since 07.12.2026: a real title or a search can be called so, and
+    /// none: a real title or a search can be called so, and
     /// the consequence is a deletion on every device. A harness that puts a
     /// bare name into a family that travels gives it a namespace there; the
     /// app makes no exception.

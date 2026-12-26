@@ -204,10 +204,9 @@ nonisolated enum JellyfinBookFold {
         mark != planned
     }
 
-    /// The mark after the neighbours were written. Until 17.09.2026 the mark
-    /// was set BEFORE the neighbour writes, whose failures were swallowed,
-    /// so a neighbour that failed was booked as reconciled and a second
-    /// device read the book at the wrong place until the track moved again.
+    /// The mark after the neighbours were written: only when each landed.
+    /// Booked as reconciled in spite of a failed neighbour, a second device
+    /// would read the book at the wrong place until the track moves again.
     static func markAfterNeighbours(planned: Int, failed: Int) -> Int? {
         failed == 0 ? planned : nil
     }

@@ -60,7 +60,8 @@ struct PlaylistCardSource: Identifiable {
     /// on the capsule, now that server lists can carry one too.
     var isDeviceList = false
     /// What the mosaic task keys on: the device list's snapshots heal in
-    /// the background, so the mosaic re-runs when they land.
+    /// the background, so the mosaic re-runs when they land; a server list
+    /// says by its count and its moment that its songs changed.
     var mosaicKey: String = ""
     /// What must be on the device for the list to play offline: a server
     /// list's own id (it downloads as one), a Mär list's entries.
@@ -212,14 +213,18 @@ struct PlaylistCard: View {
             // The entries every album and playlist tile offers; the queue
             // and the playlist take the list's songs. A list without a
             // track offers nothing to play, the same gate as the corner.
-            CollectionMenuItems(
-                playerCoordinator: playerCoordinator, itemId: source.id,
-                isPlayable: offersShuffle,
-                play: { await source.open(playerCoordinator) },
-                queuePool: source.shufflePool,
-                songs: source.shuffleDraw,
-                addPool: source.shufflePool,
-                details: { pushMusicRoute(source.detailRoute) })
+            // A server playlist that its cover dims offers nothing to play,
+            // as an album tile does.
+            MediaAvailabilityScope(itemId: source.id, anyOf: source.downloadIds) { unavailable, _ in
+                CollectionMenuItems(
+                    playerCoordinator: playerCoordinator, itemId: source.id,
+                    isPlayable: offersShuffle && (source.isDeviceList || !unavailable),
+                    play: { await source.open(playerCoordinator) },
+                    queuePool: source.shufflePool,
+                    songs: source.shuffleDraw,
+                    addPool: source.shufflePool,
+                    details: { pushMusicRoute(source.detailRoute) })
+            }
             // A server playlist downloads as one, like an album.
             // A Mär list holds single songs and has no download of its own.
             if !source.isDeviceList {
@@ -292,7 +297,8 @@ struct PlaylistCard: View {
 
 extension PlaylistCardSource {
     /// The SERVER world's factory. Everything provider-bound lives here, so
-    /// the card above stays free of it. A shuffle draws from `serverPool`.
+    /// the card above stays free of it. Its songs come from `serverPool`,
+    /// which says when they did not.
     @MainActor
     static func server(_ playlist: MusicPlaylist, sourceLabel: String? = nil,
                        serverPool: @escaping (String) async -> ShufflePool = { await CollectionSongs.serverPool($0) }) -> PlaylistCardSource {
@@ -334,6 +340,7 @@ extension PlaylistCardSource {
             // Its server's name while two music servers are active; the
             // row asks its router and hands it in.
             placeCapsule: sourceLabel,
+            mosaicKey: "\(playlist.songCount ?? -1)|\(playlist.changedAt ?? 0)",
             downloadIds: [itemId])
     }
 
@@ -358,7 +365,7 @@ extension PlaylistCardSource {
             // provider. The count stands alone instead of guessing.
             durationSeconds: nil,
             detailRoute: .maerPlaylist(list.id),
-            open: { coordinator in await RoutinePlayback.start(list, in: store, on: coordinator) },
+            open: { await RoutinePlayback.startOrSay(list, in: store, on: $0) },
             shufflePool: { .of(items(of: list, in: store)) },
             shuffleDraw: {
                 let start = RoutinePlayback.held(list, in: store).start

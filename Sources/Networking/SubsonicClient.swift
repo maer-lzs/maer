@@ -141,18 +141,26 @@ struct SubsonicClient {
 
     /// Whether this server offered key sign-in, asked after a refused token
     /// or before the first sign-in with the key field filled. Only the fact
-    /// is kept; "0" is a server asked that did not offer it.
+    /// is kept; a "no" carries the version that gave it (`keyRefusal`).
     nonisolated static func keyOffered(server: String) -> Bool {
         AppStorageKeys.string("subsonicKeyOffered.\(server)") == "1"
     }
 
-    /// Whether the server was asked about key sign-in at all.
+    /// Whether the server was asked about key sign-in. A "no" holds for the
+    /// version that gave it: an updated server may offer the key and is
+    /// asked again.
     nonisolated static func keyOfferKnown(server: String) -> Bool {
-        AppStorageKeys.string("subsonicKeyOffered.\(server)") != nil
+        let kept = AppStorageKeys.string("subsonicKeyOffered.\(server)")
+        return kept == "1" || kept == keyRefusal(server: server)
     }
 
     nonisolated static func noteKeyNotOffered(server: String) {
-        AppStorageKeys.set("0", for: "subsonicKeyOffered.\(server)")
+        AppStorageKeys.set(keyRefusal(server: server), for: "subsonicKeyOffered.\(server)")
+    }
+
+    /// The "no" of a server at the version it reports now.
+    nonisolated private static func keyRefusal(server: String) -> String {
+        "0@\(reportedVersion(server: server) ?? "")"
     }
 
     /// Forgets the key sign-in of a server: the mode chosen and the offer.
@@ -214,6 +222,8 @@ struct SubsonicClient {
         /// A write the server applies each time it arrives, and which
         /// surely never left this device.
         case neverSent
+        /// No answer, with the number the system named (`URLError`).
+        case unreached(Int)
         /// The server answered, but not to this device from here: a proxy
         /// that serves LAN, mesh or VPN only gives 403 from outside.
         case blockedHere
@@ -237,7 +247,7 @@ struct SubsonicClient {
         var errorDescription: String? {
             switch self {
             case .badURL: return String(localized: "Invalid server URL.")
-            case .network, .neverSent: return String(localized: "Cannot reach the server.")
+            case .network, .neverSent, .unreached: return String(localized: "Cannot reach the server.")
             case .blockedHere: return String(localized: "The server is not reachable from this network.")
             // The status and the number of the answer stand behind the
             // sentence (`ErrorSentence.with`).
@@ -272,7 +282,7 @@ struct SubsonicClient {
 
         var reportedCode: Int? {
             switch self {
-            case .http(let code), .api(let code, _): return code
+            case .http(let code), .api(let code, _), .unreached(let code): return code
             default: return nil
             }
         }
@@ -281,7 +291,8 @@ struct SubsonicClient {
             return nil
         }
         /// Only the HTTP status: the number of Subsonic's answer (40, 70)
-        /// is the server's word, not a status of the transfer.
+        /// is the server's word and the number of no answer the system's,
+        /// not a status of the transfer.
         var reportedStatus: Int? {
             if case .http(let code) = self { return code }
             return nil
@@ -312,8 +323,9 @@ struct SubsonicClient {
 
     // MARK: - Requests
 
-    /// Builds `<base>/rest/<endpoint>.view` with auth + JSON params. A fresh salt
-    /// per call keeps the token from being replayable.
+    /// Builds `<base>/rest/<endpoint>.view` with auth + JSON params. The salt
+    /// is fresh per call, as the protocol asks; a server does not remember
+    /// it, so an address with its token signs in as long as the password holds.
     private func requestURL(_ endpoint: String, _ params: [String: String] = [:],
                             extraItems: [URLQueryItem] = []) -> URL? {
         // Every address here carries the sign-in, also those the player and
@@ -382,6 +394,7 @@ struct SubsonicClient {
         case .badURL: return "badURL"
         case .network: return "network"
         case .neverSent: return "neverSent"
+        case .unreached(let code): return "urlError=\(code)"
         case .blockedHere: return "blockedHere"
         case .keySignInNeedsEncryption: return "keySignInNeedsEncryption"
         case .keySignInOffered: return "keySignInOffered"
@@ -418,8 +431,9 @@ struct SubsonicClient {
             throw CleartextRefusal(host: server)
         }
         // With the person's own key field filled, the server is asked
-        // before the first sign-in whether it offers the key, once: the
-        // answer is kept per server, so the field decides from then on.
+        // before the first sign-in whether it offers the key, once per
+        // version: the answer is kept per server, so the field decides
+        // from then on.
         if keyFilled, keyTransportIsSafe(baseURL), !Self.keyOfferKnown(server: signInServer) {
             switch try await keyOfferAnswer() {
             case true?: Self.noteKeyOffered(server: signInServer)
@@ -451,9 +465,11 @@ struct SubsonicClient {
                 // because the user scrolled away must not surface as a
                 // "network error" in the UI. Propagate it untranslated.
                 if error.isCancellation { throw error }
+                Logger.music.notice("SUBSONIC \(endpoint, privacy: .public) without an answer: \(FailureReason.of(error), privacy: .public)")
                 Self.noteAttemptEnded(server: signInServer)
                 RedirectFindings.shared.note(nil, server: server)
-                throw !repeatable && RequestRetryPolicy.neverLeft(error) ? SubsonicError.neverSent : .network
+                if !repeatable, RequestRetryPolicy.neverLeft(error) { throw SubsonicError.neverSent }
+                throw (error as? URLError).map { SubsonicError.unreached($0.code.rawValue) } ?? SubsonicError.network
             }
             let foreign = redirects.foreignRedirect(of: server)
             RedirectFindings.shared.note(foreign, server: server)
@@ -479,14 +495,18 @@ struct SubsonicClient {
             }
             // Decode off-main. Album catalogs are large and this used to run on
             // the main actor (project default isolation). Same pattern as APIClient.
-            // detached because the decode is CPU work and the client is MainActor by default
-            guard let env = try? await Task.detached(priority: .userInitiated, operation: {
-                // Regression guard: envelope decode stays off the main actor.
-                #if DEBUG
-                dispatchPrecondition(condition: .notOnQueue(.main))
-                #endif
-                return try JSONDecoder().decode(SubsonicEnvelope.self, from: data)
-            }).value else {
+            let env: SubsonicEnvelope
+            do {
+                // detached because the decode is CPU work and the client is MainActor by default
+                env = try await Task.detached(priority: .userInitiated, operation: {
+                    // Regression guard: envelope decode stays off the main actor.
+                    #if DEBUG
+                    dispatchPrecondition(condition: .notOnQueue(.main))
+                    #endif
+                    return try JSONDecoder().decode(SubsonicEnvelope.self, from: data)
+                }).value
+            } catch {
+                Logger.music.error("SUBSONIC \(endpoint, privacy: .public) answer does not read: \(FailureReason.of(error), privacy: .public)")
                 Self.noteAttemptEnded(server: signInServer)
                 throw SubsonicError.decoding
             }
@@ -572,6 +592,8 @@ struct SubsonicClient {
                 return nil
             }
             let body = try JSONDecoder().decode(SubsonicEnvelope.self, from: data).subsonicResponse
+            // The version this answer is from, before a "no" is kept under it.
+            Self.persistReportedVersion(body.serverVersion, server: signInServer)
             return SubsonicSignIn.offersKeySignIn(body.openSubsonicExtensions ?? [])
         } catch {
             if error.isCancellation { throw error }
@@ -876,9 +898,9 @@ struct SubsonicClient {
     /// Add songs to an existing playlist (Subsonic `updatePlaylist`, repeated
     /// `songIdToAdd`). Removal is index-based in Subsonic and deferred.
     func updatePlaylist(id: String, songIdsToAdd: [String]) async throws {
-        guard !songIdsToAdd.isEmpty else { return }
-        _ = try await get("updatePlaylist", ["playlistId": id],
-                          extraItems: Self.addSongItems(songIdsToAdd))
+        for part in MusicAddressParts.of(songIdsToAdd) {
+            _ = try await get("updatePlaylist", ["playlistId": id], extraItems: Self.addSongItems(part))
+        }
     }
 
     /// Rename a playlist (Subsonic `updatePlaylist` with `name`).
