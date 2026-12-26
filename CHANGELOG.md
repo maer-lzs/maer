@@ -266,6 +266,14 @@ address holds a key or a login. Such a cover no longer goes to Audiobookshelf
 with its podcast, unless you let private feeds go there, and one with a login
 never does. It no longer travels with a playlist either.
 
+## v3.11.7 (Build 79)
+
+**Podcasts from Audiobookshelf no longer end the app.** With the podcasts of
+your Audiobookshelf server switched on, the app could close by itself right
+after every start. It now starts and shows them. The same mistake stood in
+four more places, among them the radio stations by country and the popular
+audiobooks, and is gone there too.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

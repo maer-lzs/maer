@@ -286,7 +286,9 @@ actor CatalogIndexShelfReader {
             do {
                 let store = try await CatalogRowStore.open()
                 guard let state = try await store.indexState(source) else { return nil }
-                return (state.version, Array(try await store.indexRows(source).values))
+                // The answer goes into a `let` before the tuple (`ToolSourceFormFenceTests`).
+                let rows = try await store.indexRows(source)
+                return (state.version, Array(rows.values))
             } catch {
                 Logger.library.error("CATALOG index \(source, privacy: .public) unreadable: \(String(describing: error), privacy: .public)")
                 throw error

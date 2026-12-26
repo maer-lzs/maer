@@ -319,7 +319,9 @@ final class MusicUnion: MusicProvider {
     func genres() async throws -> [MusicGenre] {
         let ids = sources.map(\.providerId)
         let answers = try await both { source in
-            (source: ids.firstIndex(of: source.providerId) ?? 0, genres: try await source.genres())
+            // The answer goes into a `let` before the tuple (`ToolSourceFormFenceTests`).
+            let genres = try await source.genres()
+            return (source: ids.firstIndex(of: source.providerId) ?? 0, genres: genres)
         }
         let merged = MusicMerge.genres(answers)
         genreSpellings = merged.spellings

@@ -889,9 +889,11 @@ nonisolated enum ArchiveOrgClient {
                 for (index, code) in codes.enumerated() {
                     group.addTask {
                         do {
-                            return (index, .success(try await popularLibriVox(
+                            // The answer goes into a `let` before the tuple (`ToolSourceFormFenceTests`).
+                            let docs = try await popularLibriVox(
                                 rows: rowsPerLanguage,
-                                languageCodes: code.isEmpty ? [] : [code], page: page)))
+                                languageCodes: code.isEmpty ? [] : [code], page: page)
+                            return (index, .success(docs))
                         } catch { return (index, .failure(error)) }
                     }
                 }
