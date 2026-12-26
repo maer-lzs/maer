@@ -61,6 +61,7 @@ final class FreeCatalogProvider: AudioProvider {
         keptUnread = ablage.liesUnreadInPlace(Self.keptDocument)
         kept = Self.readKept(ablage)
         for item in kept where itemsById[item.id] == nil { itemsById[item.id] = item }
+        dropCovers()
         // The bars of the index outlast a restart. A bar document that does
         // not read, or reads in another form, is no empty one: no licence of
         // archive.org counts until the index answered for its source. No
@@ -418,9 +419,7 @@ final class FreeCatalogProvider: AudioProvider {
     private func note(_ book: LibriVoxBook, id: String) {
         librivoxBooks[id] = book
         if let page = book.url_librivox.flatMap({ URL(string: $0) }) { librivoxPages[id] = page }
-        // LibriVox recordings are public domain in the USA, "not necessarily
-        // in other countries" (LibriVox's own words), so the label says where.
-        licences[id] = String(localized: "Public domain in the USA")
+        licences[id] = FreeCatalog.publicDomain
     }
 
     func remember(book: LibriVoxBook) -> LibraryItem {
@@ -607,8 +606,7 @@ final class FreeCatalogProvider: AudioProvider {
         if let licence = FreeCatalog.licenceLabel(url) { licences[id] = licence }
         if licences[id] == FreeCatalog.unstatedRights, let year = year.flatMap({ Int($0.prefix(4)) }),
            FreeCatalog.recordingIsPublicDomain(year: year, currentYear: Calendar.current.component(.year, from: Date())) {
-            // The US term, so public domain there.
-            licences[id] = String(localized: "Public domain in the USA")
+            licences[id] = FreeCatalog.publicDomain
         }
     }
 
@@ -746,9 +744,8 @@ final class FreeCatalogProvider: AudioProvider {
 
     /// The source page of a catalog item: the ToS-
     /// mandated backlink for Jamendo, and the honest provenance for the
-    /// archive/LibriVox items. Needed because the music tiles now PLAY on
-    /// tap and thereby skip the detail sheet, where the attribution used to
-    /// live; the player carries it instead. nil for anything that is not a
+    /// archive/LibriVox items. A music tile plays on tap and skips the
+    /// title's page, so the player carries it. nil for anything that is not a
     /// catalog item. Every one, read from the source's data or built from
     /// it, goes through the link rule (`OpenableLink`).
     func sourceURL(forItemId id: String) -> URL? {
@@ -1036,7 +1033,9 @@ final class FreeCatalogProvider: AudioProvider {
 
     /// The covers of opened titles whose address stands in the source's
     /// answer alone, kept across restarts: a kept title is shown before
-    /// anything of it is asked again.
+    /// anything of it is asked again. Jamendo's terms allow no store of its
+    /// answers beside what the person opened, so an address of Jamendo goes
+    /// with its title (`dropCovers`).
     private static let coverMemo = "catalogcover|"
     private var keptCovers: [String: String] = Artwork.Memo.answers(prefix: FreeCatalogProvider.coverMemo)
         .compactMapValues { answer -> String? in
@@ -1045,10 +1044,21 @@ final class FreeCatalogProvider: AudioProvider {
         }
 
     private func keepCover(_ id: String) {
-        guard id.hasPrefix(FreeCatalog.librivoxPrefix) || id.hasPrefix(FreeCatalog.jamendoPrefix),
+        guard id.hasPrefix(FreeCatalog.librivoxPrefix) || id.hasPrefix(FreeCatalog.jamendoPrefix) && kept.contains(where: { $0.id == id }),
               let address = coverURL(forItemId: id)?.absoluteString, keptCovers[id] != address else { return }
         keptCovers[id] = address
         Artwork.Memo.remember(Self.coverMemo + id, value: address, until: nil)
+    }
+
+    /// Lets go of the addresses of Jamendo titles no longer kept. While the
+    /// document does not read, nothing says which those are.
+    private func dropCovers() {
+        guard !keptUnread else { return }
+        let titles = Set(kept.map(\.id))
+        for id in Array(keptCovers.keys) where id.hasPrefix(FreeCatalog.jamendoPrefix) && !titles.contains(id) {
+            keptCovers[id] = nil
+            Artwork.Memo.forget(Self.coverMemo + id)
+        }
     }
 
     /// Keeps a resolved title on the device. Over a document that did not
@@ -1069,6 +1079,7 @@ final class FreeCatalogProvider: AudioProvider {
             for entry in kept where itemsById[entry.id] == nil { itemsById[entry.id] = entry }
             Logger.library.notice("CATALOG kept items read late: \(self.kept.count) with \(self.keptThisRun.count) of this run")
         }
+        dropCovers()
         let toSave = kept
         let previous = pendingSave
         pendingSave = Task { [ablage] in

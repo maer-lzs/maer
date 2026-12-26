@@ -41,8 +41,7 @@ nonisolated struct SearchResult: Identifiable, Equatable {
 
     /// The kind of a title a music server's offline search names, from its
     /// id (`sub:<kind>:` and `jf:<kind>:`): each kind as it is, an unknown
-    /// kind not at all. Before, every kind but a song was an album, and a
-    /// playlist or an artist led to an album page.
+    /// kind not at all.
     static func offlineKind(of itemId: String) -> Kind? {
         let parts = itemId.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
         guard parts.count == 3, parts[0] == "sub" || parts[0] == "jf", !parts[2].isEmpty else { return nil }
@@ -162,7 +161,7 @@ nonisolated enum SearchRanking {
         let reasons: [Reason]
     }
 
-    /// The tie-break order of the sections. It is no longer the order on
+    /// The tie-break order of the sections. It is not the order on
     /// screen (that follows the best hit in each section); it only
     /// decides between sections whose best hit scores the SAME. Source
     /// order would flicker there, because the sources land in whatever

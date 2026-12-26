@@ -118,7 +118,9 @@ nonisolated enum CatalogStockFetch {
     /// not a second full pull.
     /// Every slice, following the cursor to the end: more new items than
     /// one slice left a rest that the mark, moved to today, never asked
-    /// again. `slice` asks one slice; a witness answers in its place.
+    /// again. `mayGoOn` is asked before each further one; without it the
+    /// news are asked again as a whole, for the mark has not moved.
+    /// `slice` asks one slice; a witness answers in its place.
     static func archiveSince(query: String, watermark: String,
                              mayGoOn: @Sendable () async -> Bool = { true },
                              slice: (String, String?) async throws -> Slice = { try await archiveSlice(query: $0, cursor: $1) })
@@ -132,43 +134,33 @@ nonisolated enum CatalogStockFetch {
             whole.total = max(whole.total, next.total)
             cursor = next.cursor
             try Task.checkCancellation()
+            if cursor != nil, await !mayGoOn() { throw MayNotGoOn() }
         } while cursor != nil
         return whole
     }
 
     /// The newest publication date in a slice. It becomes the watermark, so
     /// the next fetch asks for what came after it.
-    static func watermark(from entries: [CatalogStockEntry], previous: String?) -> String? {
+    /// `date`: when the fetch asked its first slice.
+    static func watermark(from entries: [CatalogStockEntry], previous: String?, on date: Date = Date()) -> String? {
         // The scrape fields do not carry `publicdate` (it would be a field
         // per entry for a value only the newest one needs). The day of the
         // fetch is the honest mark: everything published before it is in.
         let today = ISO8601DateFormatter()
         today.formatOptions = [.withFullDate]
-        return entries.isEmpty ? previous : today.string(from: Date())
+        return entries.isEmpty ? previous : today.string(from: date)
     }
 
     // MARK: - Gutenberg
 
+    /// The dump, unpacked. The packed one would save 15 MB on the wire and
+    /// cost a gzip decoder; behind the Wi-Fi gate that is not worth it.
     static let gutenbergDump = URL(string: "https://www.gutenberg.org/cache/epub/feeds/pg_catalog.csv")!
 
-    /// The dump, as the stock. Measured on 29.08.: 21,19 MB in 29,5 s
-    /// unpacked, against 5,57 MB in 22,3 s packed.
-    ///
-    /// The packed form would save 15 MB on the wire and cost a gzip decoder
-    /// with its header cases. Behind the Wi-Fi gate the seven seconds are
-    /// not worth that; if the size ever matters, the packed URL is one line
-    /// away and the decoder is the work.
     /// The catalogue dump is ONE 21 MB file, and the host drops the
-    /// transfer mid-stream: measured three times in a row on a fast line,
-    /// two runs died after 2,3 and 7,4 MB ("transferred a partial file").
-    /// One shot therefore fails on a phone more often than it succeeds,
-    /// and it fails ALL-OR-NOTHING, which is exactly what the device
-    /// reported as "could not be indexed".
-    ///
-    /// The host states `accept-ranges: bytes`, so the fetch takes the
-    /// file in SLICES and resumes at the byte it already holds. gzip was
-    /// measured as no help (the host serves the dump uncompressed either
-    /// way, and asking for it cost five times the wall clock).
+    /// transfer mid-stream (measured), so one shot fails on a phone more
+    /// often than it succeeds. The host states `accept-ranges: bytes`: the
+    /// fetch takes the file in SLICES and resumes at the byte it holds.
     static let gutenbergSliceBytes = 4 * 1024 * 1024
     static let gutenbergSliceAttempts = 4
 
@@ -219,8 +211,8 @@ nonisolated enum CatalogStockFetch {
     /// The file suffix of an unfinished dump beside the stocks.
     static let partialSuffix = ".dump.partial"
 
-    /// A run may not ask its next slice (`DumpPartial.mayGoOn`): it left
-    /// Wi-Fi, or its source was switched off. What it has stays.
+    /// A run may not ask its next slice (`mayGoOn`): it left Wi-Fi, or its
+    /// source was switched off. What it has stays.
     struct MayNotGoOn: Error {}
 
     /// An unfinished dump ON THE DISK, beside the stock files, so an app

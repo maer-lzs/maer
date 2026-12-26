@@ -63,28 +63,12 @@ enum FreeCatalogLoader {
     /// tiles mix into Discover; constant, not a setting.
     static let discoverBookCap = 3
 
-    /// THE entry point for curated PREVIEW picks. Every
-    /// surface that shows a small number of archive.org picks goes through
-    /// here. The first version probed only the audiobook picks, and the
-    /// sibling surface ("Discover · Music") kept showing fresh ghost records.
-    /// Fourth instance of "the rule was built where it was reported".
-    ///
-    /// **The boundary, deliberately:** curated PREVIEW yes, mass no. Full
-    /// grids and pages keep loading unprobed (dozens of requests per visit).
-    /// There the reactive marking heals, which is why a ghost record
-    /// disappears there after the first tap.
-    /// The probe chain is OFF the
-    /// build path. It cost **43 s per pass**. Up to 72 serial round trips
-    /// and 4,5 MB of metadata just to learn whether 12 tiles have pictures.
-    /// A check that costs more than its purpose is not a check; it is the
-    /// reason the surface stayed empty for half a minute.
-    ///
-    /// Nothing is switched off: known-dead items are still kept out (the ONE
-    /// place, `remember(popular:)`, filters them), and liveness is still
-    /// LEARNED. `ArchiveOrgClient.metadata` notes it on every detail open
-    /// and every playback start. Only the DISCOVERY moved off the build
-    /// path: it is learned where the answer is free instead of asked 72
-    /// times before anything appears.
+    /// The curated picks of a row, at most `cap`, without a question per
+    /// tile: asking each one whether it still exists cost 43 s a pass
+    /// (measured). Known-dead items are kept out in one place
+    /// (`remember(popular:)`), and whether an item lives is learned where the
+    /// answer is free: `ArchiveOrgClient.metadata` notes it at every detail
+    /// opened and every playback started.
     static func picksWithoutProbing(_ items: [LibraryItem], cap: Int) -> [LibraryItem] {
         Array(items.prefix(cap))
     }
@@ -274,7 +258,7 @@ enum FreeCatalogLoader {
                       let tracks = tag?.tracks, !tracks.isEmpty {
                 // The first good answer of the day carries the day. Asking
                 // again would only give a later answer a chance to be empty
-                // and flip the visible row; that flicker is the finding. And
+                // and flip the visible row. And
                 // one query per day is the operations cache clause 3.3
                 // sentence 2 covers, nothing more.
                 rows.freeMusic = CatalogCoverRule.browsable(tracks.compactMap { provider.remember(track: $0) }, register: provider)

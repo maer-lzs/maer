@@ -7,8 +7,7 @@ import Foundation
 
 /// The answers of the catalogue shelves as entries, below the views. The
 /// register is filled here and not by a page, and the curation of archive
-/// documents stands once. The pages used to curate and enter it themselves,
-/// the same chain in three places plus the popular list.
+/// documents stands once.
 ///
 /// The network answer still crosses a page's task group as its raw payload
 /// (documents are Sendable, entries are not declared so); the entries are

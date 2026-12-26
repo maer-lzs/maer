@@ -173,6 +173,7 @@ extension SourceFences {
         /// the app, whose tracks lie at a host of the world, or an address
         /// there. Per file, with what the player gets instead.
         static let outsideStock: [String: (count: Int, reason: String)] = [
+            "CatalogStandsTests.swift": (8, "answers of the catalogue that a case decodes and asks about; the tapped title comes from the stand-in provider"),
             "FailedLoadTests.swift": (2, "the address of www is set after the load and only asked about"),
             "FeedAccessUnknownTests.swift": (1, "asked for a sign-in, no player gets it"),
             "FlawsFromThreeEightTests.swift": (2, "two music servers asked for a cover's address, no player gets them"),
@@ -319,6 +320,7 @@ extension SourceFences {
             "BrowseColumnTitleTests.swift": (1, "the wait before it records the issue itself"),
             "GoneTitleInQueueTests.swift": (1, "the end of the answers that name no other song; what they leave is asked above"),
             "FailedLoadTests.swift": (1, "a stand-in that renews its access only in the case that wants it"),
+            "GutenbergColdTests.swift": (18, "each stands behind a wait that records the issue itself"),
             "JellyfinBooksSurfaceTests.swift": (2, "stand-ins that lay their late books, or begin the later round, only once"),
             "JellyfinNewAddressTests.swift": (1, "the end of the case with one address, asked above; the rest is one more address after it"),
             "MaerSyncLostDocumentTests.swift": (1, "a stand-in of the faster device, whose list of writes is used up"),

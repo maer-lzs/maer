@@ -487,7 +487,8 @@ again every 30 days. Before, new books stayed at the end for good.
 
 **A cancelled LibriVox import is silent.** When you cancelled an import and
 started another one, the page of the new book could say for a moment that the
-library could not be reached. Now it does not.
+library could not be reached. Now it does not. And when Mär cannot look up
+the folders of the library you chose, it names the reason.
 
 **A catalog that loads stays on Wi-Fi.** When the Wi-Fi goes away in the
 middle, loading stops, keeps what it has and goes on when the Wi-Fi is back.
@@ -501,10 +502,12 @@ Musopen whose source you switched off used to count as gone. Now it says that
 the source is off.
 
 **The popular readings of LibriVox are complete.** When you chose several
-languages, the full list left titles out. Now it shows them all.
+languages, the full list left titles out. Now it shows them all, and when one
+language cannot be loaded, the list says so and Retry asks again.
 
 **What you start while a shuffle is still drawing keeps playing.** The shuffle
-no longer takes its place a moment later.
+no longer takes its place a moment later, and neither does a tile you tapped
+before it.
 
 **Titles you opened keep their cover.** After a restart, titles of LibriVox and
 Jamendo stood without their picture. Now they keep it.
@@ -512,6 +515,27 @@ Jamendo stood without their picture. Now they keep it.
 **A catalog follows a new choice of languages at once.** When you changed the
 languages while a catalog was loading, the old ones could stay. The radio
 plays of the broadcasters now also ask for a language you add later.
+
+**The monthly renewal of a catalog goes on where it stopped.** When the Wi-Fi
+went away in the middle, it began again from the start the next time. Now it
+goes on from there, and the titles that are new that day arrive meanwhile.
+
+**Gutenberg gets a second chance.** Its search sometimes takes minutes. When
+it does not answer, the page says so at once and Mär asks once more a minute
+later. A shelf that failed is not asked again at every visit, and Retry asks
+at once.
+
+**"Public domain" has one wording.** The open catalogs said "Public domain in
+the USA" in one place and "Public domain" in another. Now it says "Public
+domain" everywhere.
+
+**The play button stays where it is.** On the page of a book or an album the
+button moved down when the details arrived. Now what the list already knows
+stands there from the start.
+
+**A damaged list of the open catalogs is made anew.** When the file on this
+device was broken inside, the start page and the catalogs could keep nothing
+any more. Now Mär finds that at the next start and loads the titles again.
 
 ## v3.11.6 (Build 78)
 

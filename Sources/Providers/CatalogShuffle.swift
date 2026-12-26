@@ -70,20 +70,18 @@ enum CatalogShuffle {
         /// was asked for since; an automatic advance is no ask.
         var ask: (_ coordinator: PlayerCoordinator) -> Int = { $0.askToStart() }
         var isNewest: (_ coordinator: PlayerCoordinator, _ mark: Int) -> Bool = { $0.isNewestAsk($1) }
-        /// The title the player holds.
-        var playing: (_ coordinator: PlayerCoordinator) -> String? = { $0.activeItem?.id }
     }
 
     /// Draw from an archive.org area and start playing.
     static func play(area: ArchiveMusicArea, coordinator: PlayerCoordinator, ends: Ends = Ends()) async {
-        let before = ends.playing(coordinator)
+        let mark = ends.ask(coordinator)
         let page = Int.random(in: 1...maxPage(total: area.measuredTotal, rows: batch))
         do {
             let docs = try await ends.archive(area.query, batch, page)
             let items = docs.filter { FreeCatalog.isCuratedArchiveDoc($0) }
                 .compactMap { FreeCatalogProvider.shared.remember(popular: $0) }
             Logger.library.notice("SHUFFLE area=\(area.key, privacy: .public) page=\(page) got=\(items.count)")
-            await start(items, after: before, coordinator: coordinator, sourceTitle: area.title, from: FreeCatalog.archivePrefix, asSongs: true, ends: ends)
+            await start(items, after: mark, coordinator: coordinator, sourceTitle: area.title, from: FreeCatalog.archivePrefix, asSongs: true, ends: ends)
         } catch {
             guard !error.isCancellation, !Task.isCancelled else { return }
             Logger.library.error("SHUFFLE area=\(area.key, privacy: .public) page=\(page) FAILED: \(FailureReason.of(error), privacy: .public)")
@@ -107,12 +105,12 @@ enum CatalogShuffle {
     /// The Jamendo draw behind the question for the key.
     static func drawJamendo(tags: [String], coordinator: PlayerCoordinator, ends: Ends = Ends()) async {
         let offset = Int.random(in: offsetRange(remembered: ends.heldTracks(tags)))
-        let before = ends.playing(coordinator)
+        let mark = ends.ask(coordinator)
         do {
             let tracks = try await ends.jamendo(batch, tags, offset)
             let items = tracks.compactMap { FreeCatalogProvider.shared.remember(track: $0) }
             Logger.library.notice("SHUFFLE jamendo offset=\(offset) got=\(items.count)")
-            await start(items, after: before, coordinator: coordinator,
+            await start(items, after: mark, coordinator: coordinator,
                         sourceTitle: String(localized: "Music (Jamendo)"), from: FreeCatalog.jamendoPrefix, ends: ends)
         } catch {
             guard !error.isCancellation, !Task.isCancelled else { return }
@@ -163,8 +161,7 @@ enum CatalogShuffle {
     /// page of its audiobook list. `draw` is the source's own by default.
     static func playBook(source: CatalogSource, coordinator: PlayerCoordinator,
                          draw: (() async throws -> [LibraryItem])? = nil) async {
-        let playing = Ends().playing
-        let before = playing(coordinator)
+        let mark = coordinator.askToStart()
         await playBook(source: source,
                        draw: draw ?? { try await drawBooks(source: source, languageCodes: SuggestionLanguages.current()) },
                        open: { pick in await unbound { await coordinator.open(item: pick) } },
@@ -172,7 +169,7 @@ enum CatalogShuffle {
                            sayFailure($0, coordinator: coordinator, title: source.title,
                                       from: source == .gutenberg ? FreeCatalog.gutenbergPrefix : FreeCatalog.archivePrefix)
                        },
-                       superseded: { playing(coordinator) != before })
+                       superseded: { !coordinator.isNewestAsk(mark) })
     }
 
     /// The book draw with its ends handed in. A draw cancelled while it
@@ -271,11 +268,10 @@ enum CatalogShuffle {
     /// draw without a playable title says so instead of doing nothing.
     /// `asSongs`: an album plays as its songs (`CatalogShuffleSongs`).
     /// A draw cancelled while it waited starts nothing (`unbound`), and
-    /// neither does one that finds another title in the player than `before`
-    /// it asked: that title was chosen later.
-    private static func start(_ items: [LibraryItem], after before: String?, coordinator: PlayerCoordinator,
+    /// neither does one after whose `mark` another title was asked for.
+    private static func start(_ items: [LibraryItem], after mark: Int, coordinator: PlayerCoordinator,
                               sourceTitle: String, from catalog: String, asSongs: Bool = false, ends: Ends) async {
-        guard !Task.isCancelled, ends.playing(coordinator) == before else {
+        guard !Task.isCancelled, ends.isNewest(coordinator, mark) else {
             Logger.library.notice("SHUFFLE \(sourceTitle, privacy: .public) cancelled")
             return
         }
@@ -317,11 +313,13 @@ enum CatalogShuffle {
 /// No guessing, no per-collection special case, no second load path.
 @MainActor
 enum CatalogTap {
-    /// `router` answers the item's source; the live one by default.
+    /// `router` answers the item's source; the live one by default. The
+    /// answer can take seconds: what was asked for since the tap stays.
     static func open(item: LibraryItem,
                      coordinator: PlayerCoordinator,
                      pushMusicRoute: @MainActor (MusicRoute) -> Void,
                      router: ItemRouter = .live) async {
+        let mark = coordinator.askToStart()
         let count: Int
         do {
             count = try await router.provider(item.id).fetchItemDetail(itemId: item.id).media.tracks?.count ?? 1
@@ -331,8 +329,10 @@ enum CatalogTap {
         }
         if count > 1 {
             pushMusicRoute(.catalogAlbum(item.id))
-        } else {
+        } else if coordinator.isNewestAsk(mark) {
             await coordinator.open(item: item)
+        } else {
+            Logger.library.notice("SHUFFLE tap gave way to a newer wish")
         }
     }
 }

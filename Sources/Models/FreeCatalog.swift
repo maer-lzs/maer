@@ -473,6 +473,12 @@ nonisolated enum FreeCatalog {
         rights?.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("public domain") == true
     }
 
+    /// The one wording for a title in the public domain, wherever the
+    /// ground lies (LibriVox, a Gutenberg record, an expired US term), and
+    /// the same the line from the recording's year says. A source's own
+    /// claim keeps its "per source" (`licenceLabel`).
+    static let publicDomain = String(localized: "Public domain")
+
     /// What the tile carries when the source states nothing. NEVER nothing
     /// at all. A missing statement is information rather than a gap, and it
     /// is explicitly NOT a claim about the rights situation.
@@ -849,7 +855,7 @@ nonisolated enum FreeCatalog {
             return unstatedRights
         }
         if rights.lowercased().hasPrefix("public domain") {
-            return String(localized: "Public domain in the USA")
+            return publicDomain
         }
         if rights.lowercased().hasPrefix("copyrighted") {
             return String(localized: "Copyrighted, freely distributed by Project Gutenberg")

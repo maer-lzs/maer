@@ -133,8 +133,7 @@ enum CatalogSourceLoader {
                 }
             }
             // Gutenberg keeps its own fallback ladder (its two pages stay
-            // sequential). Its own gate too: it used to ride the LibriVox
-            // one, which would leave its new source switch dead.
+            // sequential), and its own gate, or its source switch is dead.
             if gates.gutenberg, gutenbergFromStock == nil {
                 group.addTask {
                     let (books, reason) = await attempt { () -> [GutenbergClient.Book] in
@@ -158,15 +157,10 @@ enum CatalogSourceLoader {
                         try await archive.audiobooksOutsideLibriVox(12, codes, iaRotation, false).docs }
                     return .archiveBooks(docs, reason)
                 }
-                // The row used to exist only when English was among the
-                // chosen languages, and the two rows above filter by the
-                // same codes. On a German-only device that emptied THREE
-                // catalog rows at once (measured on the device: lvPop=0
-                // ia=0 otr=0); the language choice silently became a
-                // catalog switch. Same decision as for the shelves: a
-                // collection that carries nothing in the chosen languages
-                // is shown anyway rather than hidden; ordering may prefer
-                // a language, existence may not depend on it.
+                // Asked whatever the chosen languages are, as the shelves: a
+                // collection that carries nothing in them is shown anyway;
+                // ordering may prefer a language, existence may not depend
+                // on it.
                 group.addTask {
                     let (docs, reason) = await attempt {
                         try await archive.popularOldTimeRadio(12, otrRotation) }

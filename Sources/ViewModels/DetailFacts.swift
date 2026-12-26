@@ -10,5 +10,7 @@ nonisolated enum DetailFacts {
     /// The media whose facts the page says. The entry that opened the page
     /// carries most of them already; said only once the detail came, their
     /// lines pushed the main button down under the finger.
-    static func media(entry: LibraryItem, detail: LibraryItemDetail?) -> LibraryItemMedia? { detail?.media }
+    static func media(entry: LibraryItem, detail: LibraryItemDetail?) -> LibraryItemMedia? {
+        detail?.media ?? entry.media
+    }
 }

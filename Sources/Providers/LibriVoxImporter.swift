@@ -231,9 +231,8 @@ final class LibriVoxImporter: ObservableObject {
             case .none:
                 Logger.library.notice("LIBRIVOX target library has no folder")
                 self.phase = .failed(String(localized: "This library has no folder to import into."))
-            case .unreachable:
-                Logger.library.notice("LIBRIVOX folder lookup failed")
-                self.phase = .failed(String(localized: "The library could not be reached. Check the server and try again."))
+            case .unreachable(let sentence):
+                self.phase = .failed(sentence)
             }
             if self.runs == run { self.task = nil }
         }

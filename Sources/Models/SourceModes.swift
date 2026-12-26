@@ -8,9 +8,9 @@ import Foundation
 /// What a source is used FOR. A source that can do several things does
 /// them at the same time: one server set up serves every use it offers.
 ///
-/// Until now a Subsonic server was one thing OR the other, stored as a single
-/// content type. Two capabilities need two answers. And the old single answer
-/// has to keep meaning what it meant, without anyone touching anything.
+/// Two capabilities need two answers. The single content type an earlier
+/// version stored keeps meaning what it meant, without anyone touching
+/// anything.
 nonisolated struct SourceModes: Equatable, Sendable {
     var servesMusic: Bool
     var servesAudiobooks: Bool

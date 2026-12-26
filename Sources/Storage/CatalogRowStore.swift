@@ -96,7 +96,7 @@ actor CatalogRowStore {
         BackupExclusion.mark(directory, label: "catalog rows")
         let file = directory.appendingPathComponent("catalog.sqlite")
         do {
-            return try await open(file: file)
+            return try await openWhole(file)
         } catch let error as SQLiteError where isDamage(error) {
             // Everything in it comes from the sources again; kept, it would
             // leave the rows and the index unkept for good.
@@ -108,14 +108,27 @@ actor CatalogRowStore {
         }
     }
 
+    /// Opens a file whose pages all read: a broken page lets the file open
+    /// and fails every read and every replacement of its rows from then on.
+    private static func openWhole(_ file: URL) async throws -> CatalogRowStore {
+        let store = try await open(file: file)
+        let check = "PRAGMA quick_check(1)"
+        let found = try await store.connection.query(check)
+        guard found.count == 1, found[0].values.first == .text("ok") else {
+            throw SQLiteError.step(String(cString: sqlite3_errstr(SQLITE_CORRUPT)), sql: check)
+        }
+        return store
+    }
+
     /// Whether SQLite says the file itself is broken, not that it is busy or
-    /// may not be read now.
+    /// may not be read now. A broken schema is named in words of its own.
     private static func isDamage(_ error: SQLiteError) -> Bool {
         let said = switch error {
         case .open(let message), .prepare(let message, _), .step(let message, _): message
         case .bind: ""
         }
-        return [SQLITE_NOTADB, SQLITE_CORRUPT].contains { String(cString: sqlite3_errstr($0)) == said }
+        return said.hasPrefix("malformed database schema")
+            || [SQLITE_NOTADB, SQLITE_CORRUPT].contains { String(cString: sqlite3_errstr($0)) == said }
     }
 
     /// The one open store of the app; a witness opens its own.

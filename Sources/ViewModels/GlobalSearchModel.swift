@@ -152,9 +152,8 @@ final class GlobalSearchModel: ObservableObject {
                     catch { return .failed(source: "librivox", .from(error)) }
                 }
             }
-            // Gutenberg used to ride the LibriVox gate. With its own source
-            // switch that would be the dead-switch class: off, and the
-            // request still leaves.
+            // Its own source switch, not the one of LibriVox: off, no
+            // request leaves.
             if gutenbergOn {
                 group.addTask {
                     do { return .gutenberg(try await GutenbergClient.audiobooks(languages: [], search: query)) }
@@ -163,9 +162,7 @@ final class GlobalSearchModel: ObservableObject {
             }
             if archiveOn {
                 group.addTask {
-                    // Third surface of the same class: search used to stand
-                    // on a REBUILT base query. Now the same one truth as the
-                    // row and the shelf.
+                    // The same one base query as the row and the shelf.
                     let base = ArchiveOrgClient.archiveBaseQuery(for: .archiveBooks) ?? ""
                     do {
                         return .archive(try await ArchiveOrgClient.popular(

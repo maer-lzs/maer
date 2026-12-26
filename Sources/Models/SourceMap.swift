@@ -7,11 +7,9 @@ import Foundation
 
 /// The map of areas. What Mär consists of and what each area needs.
 ///
-/// It exists because the first screen used to be an Audiobookshelf login with
-/// an emergency exit: nowhere did it say what Mär is, and the exit advertised
-/// podcasts only, although THREE of five areas run without any account. The map
-/// answers both at once, and it is the same list in two places (first run and
-/// settings). One component, never two lists of the same thing.
+/// THREE of five areas run without any account, and the first screen has to
+/// say so. The map is the same list in two places (first run and settings).
+/// One component, never two lists of the same thing.
 ///
 /// Pure and Foundation-only on purpose: the states are derived facts, and a
 /// derived fact belongs in a place a test can reach without a screen.

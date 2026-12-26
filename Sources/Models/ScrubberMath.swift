@@ -8,8 +8,8 @@ import Foundation
 /// The arithmetic behind the hand built scrubber, pure so a witness can drive
 /// it at its edges.
 ///
-/// Each of the three clamps, and one of them divides: a width of nothing is
-/// answered here, not by a promise of every caller.
+/// Each function clamps its answer, and the one that divides answers a
+/// width of nothing itself instead of asking every caller to rule it out.
 nonisolated enum ScrubberMath {
     /// How far along the range a value sits, between 0 and 1.
     ///

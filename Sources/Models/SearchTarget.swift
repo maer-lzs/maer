@@ -8,10 +8,8 @@ import Foundation
 /// What a tap on a search hit means. The DECISION, not the doing: the
 /// view performs it (it owns the navigation path), the rule decides it.
 ///
-/// This is the second of the search door's two questions. It used to live
-/// in `LibraryView.openSearchResult`, at a caller that has nothing to do
-/// with searching, and it was the reason a new hit kind could be added
-/// without anybody noticing that it went nowhere.
+/// This is the second of the search door's two questions; it stands here so
+/// that a new kind of hit cannot be added without a target.
 nonisolated enum SearchTarget: Equatable {
     /// A book page, addressed by its item id.
     case book(itemId: String)

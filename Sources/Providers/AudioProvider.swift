@@ -154,7 +154,7 @@ protocol AudioProvider: AnyObject, Sendable, ProgressSyncAPI {
     /// Sends the plays that waited for the server of this source.
     func sendHeldPlays() async
 
-    // MARK: Medien
+    // MARK: Media
     func coverURL(forItemId itemId: String) -> URL?
     /// The cover a large view (a title's page, the full player, the lock
     /// screen) asks; the grid keeps `coverURL`. Default: its larger form

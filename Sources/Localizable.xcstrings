@@ -28658,34 +28658,6 @@
         }
       }
     },
-    "Public domain in the USA" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Gemeinfrei (USA)"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Dominio público en EE. UU."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Domaine public aux États-Unis"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Pubblico dominio negli USA"
-          }
-        }
-      }
-    },
     "Public radio play feeds, chosen by Mär." : {
       "localizations" : {
         "de" : {

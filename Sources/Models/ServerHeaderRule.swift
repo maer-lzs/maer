@@ -160,9 +160,7 @@ nonisolated enum ServerHeaderRule {
     /// `Authorization` never leaves its origin: a redirect to another one
     /// goes without it, and on the origin of `access` (the first request's
     /// address and access) it is set again, since the session drops it at
-    /// every redirect, its own origin too (measured). Before, the rule left
-    /// it to the session, and a private feed that redirected on its own
-    /// server arrived there without its access.
+    /// every redirect, its own origin too (measured).
     static func redirected(_ request: URLRequest, from previous: URL?, entries: [Entry],
                            access: (origin: URL, value: String)? = nil) -> URLRequest {
         guard let target = request.url else { return request }

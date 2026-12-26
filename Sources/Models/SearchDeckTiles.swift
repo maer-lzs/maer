@@ -30,8 +30,7 @@ nonisolated enum BookGroupKind: String, CaseIterable, Hashable, Sendable {
 
 /// Where a deck tile leads. The rule NAMES the destination, the view
 /// performs it, because only the view owns the navigation path and the
-/// scope binding. Without this the target of a tile lived inside a
-/// closure that no test could reach.
+/// scope binding.
 nonisolated enum SearchDeckDestination: Hashable, Sendable {
     /// The page of the groups of one kind of the own library (authors,
     /// series, genres), the same page the books tab opens.
@@ -44,8 +43,7 @@ nonisolated enum SearchDeckDestination: Hashable, Sendable {
     case scope(SearchScope)
     /// The music library pages.
     case albums, songs, playlists, genres
-    /// What is on the device. The deck carried every other library entry
-    /// point and not this one, while the tab had it.
+    /// What is on the device.
     case downloaded
     /// One free music shelf, by its area.
     case shelf(ArchiveMusicArea)
@@ -128,9 +126,7 @@ nonisolated enum SearchDeckTiles {
             SearchDeckTile(id: "music-genres", title: String(localized: "Genres"),
                            systemImage: "guitars", count: nil, destination: .genres),
             // The sixth entry, and it belongs to the OWN library like the
-            // five above it. The deck used to carry a single free shelf here
-            // instead, one of ten and not the largest, while what is on the
-            // device had no tile at all.
+            // five above it.
             SearchDeckTile(id: "music-downloaded", title: String(localized: "Downloads list"),
                            systemImage: "arrow.down.circle", count: counts.downloaded,
                            destination: .downloaded),

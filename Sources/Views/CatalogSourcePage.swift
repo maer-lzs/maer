@@ -147,6 +147,35 @@ struct CatalogSourcePage: View {
             await loadShelves(by: "stock")
             logOverlap(by: "stock")
         }
+        // What Gutenberg did not answer is asked once more later; the page
+        // shows its failure meanwhile.
+        .task(id: laterAskIsDue) {
+            guard laterAskIsDue else { return }
+            await CatalogLaterAsk.run(allowed: { source.isAllowed }) {
+                askedLater = true
+                // Its own task: the question changes the id of this one.
+                Task { await askLater() }
+            }
+        }
+    }
+
+    @Environment(\.isOnline) private var isOnline
+    @State private var askedLater = false
+
+    /// Whether the popular row or a shelf of this page waits for the later
+    /// question (`CatalogLaterAsk`). Without a network, or with the source
+    /// switched off, it does not wait: the pause starts when both are back.
+    private var laterAskIsDue: Bool {
+        CatalogLaterAsk.isDue(source: source, failed: paging.failure != nil || !shelfFailures.isEmpty,
+                              busy: isLoading || shelvesLoading, asked: askedLater, online: isOnline && source.isAllowed)
+    }
+
+    private func askLater() async {
+        if paging.failure != nil { await load() }
+        // The first answer can take minutes.
+        guard source.isAllowed else { return }
+        await loadShelves(by: "later")
+        logOverlap(by: "later")
     }
 
     /// E-Rest: a feed source is a TILE GRID too. The list form
@@ -452,7 +481,8 @@ struct CatalogSourcePage: View {
                         let (answer, way) = try await CatalogShelfSource.preview(
                             source: source, shelf: key, languages: languages,
                             rows: RowPreview.limit, storedDay: storedDay,
-                            keptStock: keptStock, keptIndex: keptIndex, ask: ask)
+                            keptStock: keptStock, keptIndex: keptIndex,
+                            failed: .session, asksAgain: caller == "retry" || caller == "later", ask: ask)
                         return (key, answer, nil, way)
                     } catch {
                         // A throw came from the network: the stock and the day

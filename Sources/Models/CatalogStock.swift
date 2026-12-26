@@ -197,10 +197,11 @@ nonisolated enum CatalogStockRules {
     /// is whole, so a partial stock never looks like today's answer to
     /// the refresh rule; a cursor beside a valid stamp cannot exist.
     static func partial(_ current: CatalogStock?, surface: String,
-                        entries: [CatalogStockEntry], cursor: String?) -> CatalogStock {
+                        entries: [CatalogStockEntry], cursor: String?, begunAt: Double? = nil) -> CatalogStock {
         var stock = current ?? CatalogStock(surface: surface, takenAt: 0, watermark: nil, entries: [])
         stock.entries = entries
         stock.fetchCursor = cursor
+        stock.begunAt = begunAt
         stock.takenAt = 0
         return stock
     }
@@ -222,7 +223,8 @@ nonisolated enum CatalogStockRules {
     }
 
     /// Whether a kept, whole stock asks the network at all. An archive
-    /// collection asks for what is new once a day. The Gutenberg dump has
+    /// collection asks for what is new once a day, and for the whole every
+    /// `fullRefetchDays`, also when the day's news are in already. The Gutenberg dump has
     /// no such question: it can only be fetched whole, 21 MB in six
     /// slices, so it runs on the first start and then only every
     /// `fullRefetchDays`, and between two full runs it asks nothing, not
@@ -230,7 +232,8 @@ nonisolated enum CatalogStockRules {
     static func needsRun(_ stock: CatalogStock, isDump: Bool, now: Date = Date()) -> Bool {
         // A Gutenberg stock taken before the class was read fetches again
         // once instead of waiting up to 30 days.
-        isDump ? needsFullRefetch(stock, now: now) || GutenbergMusic.needsClass(stock) : needsRefresh(stock, now: now)
+        isDump ? needsFullRefetch(stock, now: now) || GutenbergMusic.needsClass(stock)
+            : needsRefresh(stock, now: now) || needsFullRefetch(stock, now: now)
     }
 
     /// Has a day changed since the stock was taken? Bound to the same day
@@ -245,6 +248,14 @@ nonisolated enum CatalogStockRules {
     /// The download counts drift slowly, and the daily run only adds what is
     /// new, so nothing would ever correct them.
     static let fullRefetchDays = 30
+
+    /// Whether an unfinished half is still worth going on with: one begun
+    /// longer ago than a stock may live is no part of today's collection.
+    static func goesOn(_ half: CatalogStock, now: Date = Date()) -> Bool {
+        guard half.fetchCursor != nil else { return false }
+        guard let begun = half.begunAt else { return true }
+        return CatalogRotation.dayIndex(on: now) - CatalogRotation.dayIndex(on: Date(timeIntervalSince1970: begun)) < fullRefetchDays
+    }
 
     /// Time for a full re-fetch? Same clock as everything else, counted in
     /// day changes rather than in a rolling span.

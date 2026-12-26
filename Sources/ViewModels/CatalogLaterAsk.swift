@@ -18,15 +18,22 @@ nonisolated enum CatalogLaterAsk {
 
     /// Whether the later question is due: Gutenberg did not answer, nothing
     /// is under way, it was not asked later already, and there is a network.
-    static func isDue(source: CatalogSource, failed: Bool, busy: Bool, asked: Bool = false, online: Bool = true) -> Bool { false }
+    static func isDue(source: CatalogSource, failed: Bool, busy: Bool, asked: Bool = false, online: Bool = true) -> Bool {
+        source == .gutenberg && failed && !busy && !asked && online
+    }
 
     /// Waits the pause of an open page and asks, unless the wait was
-    /// cancelled.
+    /// cancelled or the source was switched off meanwhile.
     @MainActor
     static func run(pause: @MainActor () async throws -> Void = { try await wait() },
                     allowed: @MainActor () -> Bool, ask: @MainActor () -> Void) async {
-        do { try await pause() } catch { return }
-        if Task.isCancelled { return }
+        do {
+            try await pause()
+        } catch {
+            // bearable, because only a cancelled wait throws, and its page is gone
+            return
+        }
+        guard !Task.isCancelled, allowed() else { return }
         ask()
     }
 }

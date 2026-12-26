@@ -78,11 +78,18 @@ nonisolated enum CatalogStockSurfaces {
         return (known + all).filter { seen.insert($0).inserted }
     }
 
+    /// The end of the name of a stock's new half (`CatalogStockStore.next(of:)`).
+    static let nextSuffix = ".next"
+
     /// The surfaces this device holds a stock or an unfinished dump for,
-    /// derived from the file names in the stock directory.
+    /// derived from the file names in the stock directory. The new half of a
+    /// stock (`CatalogStockStore.next(of:)`) counts for its surface.
     static func known(inDirectoryNamed names: [String]) -> [String] {
         let surfaces = names.compactMap { name -> String? in
-            if name.hasSuffix(".json") { return String(name.dropLast(".json".count)) }
+            if name.hasSuffix(".json") {
+                let surface = name.dropLast(".json".count)
+                return String(surface.hasSuffix(nextSuffix) ? surface.dropLast(nextSuffix.count) : surface)
+            }
             if name.hasSuffix(CatalogStockFetch.partialSuffix) {
                 return String(name.dropLast(CatalogStockFetch.partialSuffix.count))
             }

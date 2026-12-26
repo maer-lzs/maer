@@ -114,7 +114,10 @@ nonisolated struct CatalogGates: Sendable {
     var musopen: Bool = false
 
     /// The same gates with every source but Gutenberg closed.
-    var onlyGutenberg: CatalogGates { self }
+    var onlyGutenberg: CatalogGates {
+        CatalogGates(librivox: false, archiveBooks: false, gutenberg: gutenberg, jamendo: false,
+                     freeAudiobooksArea: false, freeClassical: false, netlabels: false, languages: languages)
+    }
 
     @MainActor static var live: CatalogGates {
         CatalogGates(librivox: AppStorageKeys.librivoxActive,

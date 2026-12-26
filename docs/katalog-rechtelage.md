@@ -27,9 +27,9 @@ der EU frei.
 
 | Quelle | Namensraum | Was die Quelle liefert | Was die Detailseite sagt |
 |---|---|---|---|
-| **LibriVox** | `lv:` | Projekt-Prinzip: Aufnahmen sind gemeinfrei in den USA, „but not necessarily in other countries“ (LibriVox selbst) | „Gemeinfrei (USA)“ — belegt |
-| **Project Gutenberg** | `gut:` | Die Pruefung vom 05.08. galt den TEXTEN (Permissions-Seite: gemeinfrei in den USA). Fuer Hoerbuecher gemessen 28.09.: die RDF je Werk nennt `dcterms:rights`, und nicht alle sagen „Public domain in the USA.“; 5884 und 3002 sagen „Copyrighted. Read the copyright notice inside this book for details.“ | **Keine pauschale Kapsel mehr.** Kacheln ohne Kapsel; die Titelseite zeigt nach dem Oeffnen, was die RDF sagt: „Gemeinfrei (USA)“, „Urheberrechtlich geschuetzt, von Project Gutenberg frei verteilt“ oder „Rechtelage nicht angegeben“ (`FreeCatalog.gutenbergRightsLabel`). Die **Marke** „Project Gutenberg" darf nicht für eigene Werke verwendet werden; Quellennennung ist erlaubt und erfolgt an der Reihe |
-| **archive.org — Hörbücher / Old Time Radio** | `lva:` | `licenseurl` **je Item vorhanden** (CC-Varianten, teils PD) | Die Lizenz aus dem Feld, wörtlich. Kein Feld ⇒ nach Erscheinungsjahr (siehe unten), ohne Siegel; eine abgelaufene US-Frist heißt „Gemeinfrei (USA)“ |
+| **LibriVox** | `lv:` | Projekt-Prinzip: Aufnahmen sind gemeinfrei in den USA, „but not necessarily in other countries“ (LibriVox selbst) | „Gemeinfrei“, belegt |
+| **Project Gutenberg** | `gut:` | Die Pruefung vom 05.08. galt den TEXTEN (Permissions-Seite: gemeinfrei in den USA). Fuer Hoerbuecher gemessen 28.09.: die RDF je Werk nennt `dcterms:rights`, und nicht alle sagen „Public domain in the USA.“; 5884 und 3002 sagen „Copyrighted. Read the copyright notice inside this book for details.“ | **Keine pauschale Kapsel mehr.** Kacheln ohne Kapsel; die Titelseite zeigt nach dem Oeffnen, was die RDF sagt: „Gemeinfrei“, „Urheberrechtlich geschuetzt, von Project Gutenberg frei verteilt“ oder „Rechtelage nicht angegeben“ (`FreeCatalog.gutenbergRightsLabel`). Die **Marke** „Project Gutenberg" darf nicht für eigene Werke verwendet werden; Quellennennung ist erlaubt und erfolgt an der Reihe |
+| **archive.org: Hörbücher / Old Time Radio** | `lva:` | `licenseurl` **je Item vorhanden** (CC-Varianten, teils PD) | Die Lizenz aus dem Feld, wörtlich. Kein Feld ⇒ nach Erscheinungsjahr (siehe unten), ohne Siegel; eine abgelaufene US-Frist heißt „Gemeinfrei“ |
 | **archive.org — georgeblood / Alte Schallplatten** | `lva:` | **Kein Lizenzfeld** (0 von 187.034). Die Fläche besteht nur aus Themen-Fächern, „Beliebt“ ist ihre Vereinigung (29.807, gemessen 25.10.2026), nie die ganze Sammlung | Nach Erscheinungsjahr gestaffelt (siehe unten): ≤ 1925 „Gemeinfrei" · später die Fristen · ohne Jahr „nicht angegeben" + Link. **Nie** eine Lizenz behaupten |
 | **Jamendo** | `jam:` | CC-Lizenz je Titel, ausdrücklich ausgewiesen | Die Lizenz je Titel + Pflicht-Attribution (Künstler, „via Jamendo", Backlink). Freie API nur **nicht-kommerziell** |
 | **archive.org — Netlabels** | `lva:` | CC je Item | Wie Hörbücher: Feld wörtlich, kein Feld ⇒ nach Jahr, ohne Siegel |
@@ -94,7 +94,8 @@ Detailseite zählt sie als keine Aussage und fällt auf das Erscheinungsjahr zur
 
 1. Liefert sie ein Lizenzfeld **je Titel**? → Feld wörtlich auf der Detailseite zeigen.
 2. Trägt das Projekt-Prinzip die Aussage für den **gesamten** Bestand (LibriVox)?
-   → dann und nur dann eine pauschale Angabe, mit ihrem Geltungsraum („(USA)“).
+   → dann und nur dann eine pauschale Angabe („Gemeinfrei“); der Geltungsraum steht in der
+   Spalte der Quelle.
    Gutenberg traegt sie fuer seine Hoerbuecher NICHT (gemessen 28.09.): dort gilt
    Punkt 1 je Werk.
 3. Weder noch? → „Rechtelage von der Quelle nicht angegeben" plus Link. Nie raten.

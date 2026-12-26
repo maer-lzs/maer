@@ -47,7 +47,7 @@ nonisolated struct CatalogStockStore: Sendable {
 
     /// The name the new half of a surface's stock is kept under while the old
     /// one stands (the monthly whole fetch).
-    static let nextSuffix = ".next"
+    static let nextSuffix = CatalogStockSurfaces.nextSuffix
     static func next(of surface: String) -> String { surface + nextSuffix }
 
     /// How often the file of a surface was read and decoded in this
@@ -69,6 +69,9 @@ nonisolated struct CatalogStockStore: Sendable {
         var file: String
         var healed: CatalogStock? = nil
         var setAside = false
+
+        /// A file is there, in its place or aside, and does not read.
+        var isUnreadable: Bool { file == "undecodable" }
     }
 
     /// What the file said: present and decoded, missing, or unreadable.
@@ -137,6 +140,12 @@ nonisolated struct CatalogStockStore: Sendable {
         }
     }
 
+    /// Removes the file of a surface; the new half goes once the stock it
+    /// became stands.
+    func remove(surface: String) {
+        Ablage(directory: folder).removeNow(name: file(surface: surface).lastPathComponent)
+    }
+
     /// The collections that actually hold something, for the witnesses; no
     /// surface reads it.
     func keptSurfaces() -> [String] {
@@ -184,8 +193,8 @@ nonisolated struct CatalogStockStore: Sendable {
     /// whose subjects make that area safe (`ArchiveMusicCatalog.shellacAll`).
     static let retiredSurfaces = ["shellac-all"]
 
-    /// Removes the stock files of retired surfaces, the finished one and an
-    /// unfinished dump with its counters. Runs at every start and costs one
+    /// Removes the stock files of retired surfaces, the finished one, its
+    /// new half and an unfinished dump with its counters. Runs at every start and costs one
     /// directory read once they are gone; says what it removed.
     @discardableResult
     func removeRetired(_ surfaces: [String] = CatalogStockStore.retiredSurfaces,
@@ -197,7 +206,7 @@ nonisolated struct CatalogStockStore: Sendable {
         var gone = 0
         for surface in surfaces {
             let safe = surface.replacingOccurrences(of: "/", with: "_")
-            for file in files where file.lastPathComponent == "\(safe).json"
+            for file in files where file.lastPathComponent == "\(safe).json" || file.lastPathComponent == "\(Self.next(of: safe)).json"
                 || file.lastPathComponent.hasPrefix(safe + CatalogStockFetch.partialSuffix) {
                 do {
                     try FileManager.default.removeItem(at: file)

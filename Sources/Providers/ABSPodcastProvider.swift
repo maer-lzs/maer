@@ -1050,8 +1050,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// leads; of several episodes with that title, one that stood on the
     /// server before the download (`before`) never is it, and of the rest
     /// the publication date nearest the feed's decides. Nil while the new
-    /// one is not there yet: the poll asks again. Before, the first of the
-    /// title took the stand, which could be an episode from before.
+    /// one is not there yet: the poll asks again.
     nonisolated static func serverEpisodeId(in episodes: [PodcastEpisode], title: String,
                                             publishedAt: Double, before: Set<String>) -> String? {
         episodes.filter { $0.title == title && !before.contains($0.guid) }

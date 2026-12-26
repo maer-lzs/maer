@@ -130,10 +130,12 @@ nonisolated enum GutenbergClient {
         comp.setQuery(items)
         guard let url = comp.url else { return ([], nil) }
         var request = URLRequest(url: url)
-        // gutendex computes a cold `mime_type` query in 30–40 s and answers
-        // the warm one in 40 ms, so the shared 20 s ceiling could only ever be
-        // met by a retry that happened to hit the warm cache. This ceiling
-        // fits the source; with the per-row publish it holds nothing else up.
+        // gutendex computes a cold `mime_type` query in 30 to 40 s, at times for
+        // longer than 100 s, and answers the warm one in 40 ms. The shared 20 s
+        // ceiling could only ever be met by a retry that happened to hit the
+        // warm cache. This one holds per attempt, three in all; what outlasts
+        // them is asked once more later (`CatalogLaterAsk`). With the per-row
+        // publish it holds nothing else up.
         request.timeoutInterval = 45
         let data: Data
         let response: HTTPURLResponse?
@@ -326,6 +328,7 @@ nonisolated enum CatalogShelfSource {
     typealias ArchiveAsk = (_ query: String, _ rows: Int, _ page: CatalogPage) async throws -> (docs: [ArchivePopularDoc], total: Int?)
 
     /// One page of a Gutenberg topic with the number behind it.
+    typealias TopicAnswer = (books: [GutenbergClient.Book], total: Int?)
     typealias TopicAsk = @Sendable (_ topic: String, _ page: Int) async throws -> (books: [GutenbergClient.Book], total: Int?)
     static let gutendex: TopicAsk = { try await GutenbergClient.audiobooksWithTotal(languages: [], page: $1, topic: $0) }
 
@@ -359,15 +362,15 @@ nonisolated enum CatalogShelfSource {
         if let source = CatalogSource(rawValue: surface) {
             if shelf == CatalogGenreAxis.browseAllKey {
                 let base = ArchiveOrgClient.archiveBaseQuery(for: source) ?? surface
-                return base + "#alles"
+                return base + "#all"
             }
             let terms = CatalogGenreAxis.subjects(forShelf: shelf)
             // gutendex takes one topic per request and gets the three
             // richest; the archive query takes the whole list at once.
-            // "alle" marks the decided all-languages behaviour: the rule
+            // "all" marks the decided all-languages behaviour: the rule
             // changed, so yesterday's language-filtered answers must not be
             // findable under the same fingerprint.
-            if source == .gutenberg { return terms.prefix(3).joined(separator: "|") + "|alle" }
+            if source == .gutenberg { return terms.prefix(3).joined(separator: "|") + "|all" }
             let base = ArchiveOrgClient.archiveBaseQuery(for: source) ?? surface
             return base + "#" + terms.joined(separator: "|")
         }
@@ -572,14 +575,46 @@ nonisolated enum CatalogShelfSource {
         }
     }
 
-    /// The shelves whose last ask failed.
+    /// The shelves whose last ask failed, for this session: such a shelf is
+    /// asked again only after `gap`, or when the person asks for it, and a
+    /// Gutenberg shelf then only for the topics that failed. A question that
+    /// reached no host (no network, a resting host) leaves no gap.
     nonisolated final class FailedShelves: Sendable {
         static let session = FailedShelves()
         /// How long a shelf that failed waits before it is asked again.
         static let gap: TimeInterval = 300
+        /// What a failed ask left: the topics that answered, the shelf they
+        /// make, nil when they make none, and the failure.
+        struct Left: Sendable {
+            var topics: [String: TopicAnswer] = [:]
+            var answer: Answer?
+            var failure: any Error
+            var at = Date()
+        }
+
         private let now: @Sendable () -> Date
+        private let held = Mutex<[String: Left]>([:])
 
         init(now: @escaping @Sendable () -> Date = { Date() }) { self.now = now }
+
+        /// What the last failed ask of today left, and whether it still waits.
+        func left(_ id: String) -> (left: Left, waits: Bool)? {
+            let now = now()
+            guard let left = held.withLock({ $0[id] }),
+                  CatalogRotation.dayIndex(on: left.at) == CatalogRotation.dayIndex(on: now) else { return nil }
+            // A clock set back waits no longer than the gap.
+            return (left, abs(now.timeIntervalSince(left.at)) < Self.gap)
+        }
+
+        func note(_ left: Left, for id: String) {
+            guard !left.failure.isCancellation, !left.failure.endedUnasked,
+                  (left.failure as? URLError)?.code != .notConnectedToInternet else { return }
+            var left = left
+            left.at = now()
+            held.withLock { $0[id] = left }
+        }
+
+        func forget(_ id: String) { held.withLock { $0[id] = nil } }
     }
 
     /// The OVERVIEW's shelf preview. Same query as the full page, plus the
@@ -610,17 +645,36 @@ nonisolated enum CatalogShelfSource {
             return (local, .stock)
         }
         if let stored = storedDay[shelf] { return (answer(from: stored, source: source), .day) }
+        let id = stockId(surface: source.rawValue, shelf: shelf)
+        let before = failed?.left(id)
+        if let before, before.waits, !asksAgain {
+            guard let answer = before.left.answer else { throw before.left.failure }
+            return (answer, .day)
+        }
         if source == .gutenberg {
-            let (answer, whole) = try await topicsPage(terms: CatalogGenreAxis.subjects(forShelf: shelf), page: 1,
-                                                       keptStock: keptStock, keptIndex: keptIndex, askTopic: askTopic)
-            // A topic that failed is asked again on the next visit.
-            if whole { remember(answer, surface: source.rawValue, shelf: shelf, rows: rows, defaults: dayStore) }
+            let page = await topicsPage(terms: CatalogGenreAxis.subjects(forShelf: shelf), page: 1, known: before?.left.topics ?? [:],
+                                        keptStock: keptStock, keptIndex: keptIndex, askTopic: askTopic)
+            if let failure = page.failure {
+                failed?.note(.init(topics: page.topics, answer: page.answer, failure: failure), for: id)
+                guard let answer = page.answer else { throw failure }
+                return (answer, .network)
+            }
+            failed?.forget(id)
+            let answer = page.answer ?? .unsupported
+            // Only every topic together is the answer of the day.
+            remember(answer, surface: source.rawValue, shelf: shelf, rows: rows, defaults: dayStore)
             return (answer, .network)
         }
-        let answer = try await page(source: source, shelf: shelf,
-                                    languages: languages, rows: rows, ask: ask)
-        remember(answer, surface: source.rawValue, shelf: shelf, rows: rows, defaults: dayStore)
-        return (answer, .network)
+        do {
+            let answer = try await page(source: source, shelf: shelf,
+                                        languages: languages, rows: rows, ask: ask)
+            failed?.forget(id)
+            remember(answer, surface: source.rawValue, shelf: shelf, rows: rows, defaults: dayStore)
+            return (answer, .network)
+        } catch {
+            failed?.note(.init(failure: error), for: id)
+            throw error
+        }
     }
 
     /// A DECADE shelf through the day store. Its query is fully determined by
@@ -773,17 +827,21 @@ nonisolated enum CatalogShelfSource {
                                     page == 1 ? .rotating(shelfAsk(shelf: shelf)) : .page(page))
             return .archive(docs: hit.docs, total: hit.total)
         case .gutenberg:
-            return try await topicsPage(terms: terms, page: page, keptStock: keptStock, keptIndex: keptIndex, askTopic: askTopic).answer
+            let found = await topicsPage(terms: terms, page: page, keptStock: keptStock, keptIndex: keptIndex, askTopic: askTopic)
+            if let answer = found.answer { return answer }
+            throw found.failure ?? URLError(.cannotLoadFromNetwork)
         default:
             return .unsupported
         }
     }
 
-    /// One page of a Gutenberg shelf over its topics, and whether every
-    /// topic answered: only then is it the answer of the day.
-    private static func topicsPage(terms: [String], page: Int, keptStock: CatalogStock?, keptIndex: CatalogStockIndex?,
-                                   askTopic: @escaping TopicAsk) async throws -> (answer: Answer, whole: Bool) {
-        guard !terms.isEmpty else { return (.unsupported, true) }
+    /// One page of a Gutenberg shelf over its topics, with the first failure
+    /// of one; `answer` is nil when no topic brought a book and one failed.
+    /// `known`: topics that answered before and are not asked again.
+    private static func topicsPage(terms: [String], page: Int, known: [String: TopicAnswer] = [:],
+                                   keptStock: CatalogStock?, keptIndex: CatalogStockIndex?,
+                                   askTopic: @escaping TopicAsk) async -> (answer: Answer?, topics: [String: TopicAnswer], failure: (any Error)?) {
+        guard !terms.isEmpty else { return (.unsupported, [:], nil) }
         // gutendex takes ONE topic per request, so this asks the three
         // richest terms instead of the alphabetically first ones. They
         // run CONCURRENTLY, because sequentially each term cost a full
@@ -791,28 +849,28 @@ nonisolated enum CatalogShelfSource {
         // cap no longer has to be weighed against reach.
         let topics = Array(terms.prefix(3))
         let results = await withTaskGroup(
-            of: Result<(books: [GutenbergClient.Book], total: Int?), Error>.self) { group in
-            for topic in topics {
+            of: (String, Result<TopicAnswer, Error>).self) { group in
+            for topic in topics where known[topic] == nil {
                 group.addTask {
                     // Shelves show EVERY language (`gutendex`): no path
                     // may empty for language reasons what the stock path
                     // shows.
                     do {
-                        return .success(try await askTopic(topic, page))
+                        return (topic, .success(try await askTopic(topic, page)))
                     } catch {
-                        return .failure(error)
+                        return (topic, .failure(error))
                     }
                 }
             }
-            var out: [Result<(books: [GutenbergClient.Book], total: Int?), Error>] = []
+            var out: [(String, Result<TopicAnswer, Error>)] = []
             for await result in group { out.append(result) }
             return out
         }
-        var hits: [(books: [GutenbergClient.Book], total: Int?)] = []
-        var firstFailure: Error?
-        for result in results {
+        var answered = known
+        var firstFailure: (any Error)?
+        for (topic, result) in results {
             switch result {
-            case .success(let hit): hits.append(hit)
+            case .success(let hit): answered[topic] = hit
             case .failure(let error):
                 if firstFailure == nil { firstFailure = error }
                 if !error.isCancellation {
@@ -823,7 +881,8 @@ nonisolated enum CatalogShelfSource {
         // One topic with books carries the shelf. Without a book and with a
         // failure the shelf fails, and then with its REAL cause: an empty
         // answer beside it says nothing about the topic that failed.
-        if let firstFailure, hits.allSatisfy({ $0.books.isEmpty }) { throw firstFailure }
+        let hits = topics.compactMap { answered[$0] }
+        if firstFailure != nil, hits.allSatisfy({ $0.books.isEmpty }) { return (nil, answered, firstFailure) }
         var seen = Set<Int>()
         var books: [GutenbergClient.Book] = []
         for hit in hits where !hit.books.isEmpty {
@@ -840,7 +899,7 @@ nonisolated enum CatalogShelfSource {
         } else {
             topics.count == 1 ? hits.first?.total : nil
         }
-        return (.gutenberg(books: books, total: total), firstFailure == nil)
+        return (.gutenberg(books: books, total: total), answered, firstFailure)
     }
 }
 
@@ -921,7 +980,9 @@ nonisolated enum ArchiveOrgClient {
     /// query ranks by absolute download counts, where English buries every
     /// minority language. The measured effect behind "the row only ever
     /// shows English". Queries run concurrently; a failing language drops
-    /// out instead of taking the row down with it.
+    /// out instead of taking the row down with it. `whole`, for a list read
+    /// page by page: the next page begins behind this one, so the ranks of a
+    /// language that failed would never come; the page fails and is asked again.
     static func popularLibriVoxByLanguage(rowsPerLanguage: Int, languageCodes: [String],
                                           limit: Int, page: CatalogPage = 1, whole: Bool = false,
                                           fetch: @escaping PopularAsk = network) async throws -> [ArchivePopularDoc] {
@@ -951,7 +1012,7 @@ nonisolated enum ArchiveOrgClient {
             guard case .failure(let error) = result, !error.isCancellation else { continue }
             Logger.library.error("FREECAT librivox language=\(codes[index], privacy: .public) FAILED: \(FailureReason.of(error), privacy: .public)")
         }
-        if failures.count == codes.count, let first = failures.first { throw first }
+        if let first = failures.first, whole || failures.count == codes.count { throw first }
         let lists = codes.indices.map { (try? byIndex[$0]?.get()) ?? [] }
         let mixed = FreeCatalog.interleaveByLanguage(lists, limit: limit) { $0.identifier ?? "" }
         // A language preference may ORDER a collection, it may not make it

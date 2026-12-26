@@ -9,10 +9,9 @@ import OSLog
 
 /// Fetches and keeps the catalogue stocks, and SAYS what it is doing.
 ///
-/// The first fetch runs on the first visit of a surface, one collection at
-/// a time. Not as a block behind every surface: whoever only listens to
-/// podcasts never fetches anything, and a collection nobody opens costs
-/// nothing.
+/// The fetches run from the start of the app (`startRuns`), one collection
+/// at a time and only for a source that is switched on, and at the visit of
+/// a surface that has none yet.
 @MainActor
 final class CatalogStockService: ObservableObject {
     static let shared = CatalogStockService()
@@ -195,7 +194,7 @@ final class CatalogStockService: ObservableObject {
             guard self.fileStands(surface) else { return nil }
             self.writeFound(loaded, surface: surface, generation: generation)
             guard let built else {
-                if loaded.file == "undecodable" { self.unreadable.insert(surface) }
+                if loaded.isUnreadable { self.unreadable.insert(surface) }
                 return nil
             }
             // The music works of Gutenberg, for the surfaces that ask gutendex.
@@ -421,7 +420,7 @@ final class CatalogStockService: ObservableObject {
                 if let kept {
                     try await self.refresh(kept, archiveQuery: archiveQuery)
                 } else {
-                    try await self.firstFetch(surface: surface, archiveQuery: archiveQuery)
+                    try await self.firstFetch(surface: surface, archiveQuery: archiveQuery, again: loaded.isUnreadable)
                 }
                 // A run that ends without a failure ends the gap.
                 CatalogStockRetry.none.store(surface: surface, defaults: self.retryDefaults)
@@ -479,11 +478,8 @@ final class CatalogStockService: ObservableObject {
 
     /// What a failed run says, and to whom.
     ///
-    /// Three things went wrong here at once and they have one root: the
-    /// surface printed whatever the error stringified to. A cancelled task
-    /// became a red line, a `URLError -1005` became a sentence, and one
-    /// NSError put its whole description on the page, including the scrape
-    /// URL with its cursor token.
+    /// Never the error as it prints itself: that can be a cancelled task, a
+    /// bare number, or a whole address with its cursor token.
     private func report(_ error: Error, surface: String) async {
         // A cancelled background run is not a failure of the surface. It
         // says NOTHING on the page, and it leaves the surface in the state
@@ -516,19 +512,23 @@ final class CatalogStockService: ObservableObject {
         states[surface] = .failed
     }
 
-    private func firstFetch(surface: String, archiveQuery: String?) async throws {
-        states[surface] = .loading(done: 0, total: 0)
+    /// `again`: the kept file does not read, and the state carries that for
+    /// as long as the collection is loaded in its place.
+    private func firstFetch(surface: String, archiveQuery: String?, again: Bool = false) async throws {
+        states[surface] = .loading(done: 0, total: 0, again: again)
         if let archiveQuery {
             // The run RESUMES. An app switch or a closed app costs the last
             // slice, never the run: what arrived is written down with the
             // cursor it stood at, and the next visit continues there.
-            // Only an unfinished run resumes: a whole stock (the full
-            // refetch every thirty days) stays as it is until the new one
-            // is whole, also after a run that breaks off, and is replaced,
-            // never appended to.
+            // A whole stock (the full refetch every thirty days) stays as
+            // it is until the new one is whole and is replaced, never
+            // appended to: its new half lies in a file of its own beside
+            // it, and the next run resumes that one.
             let stored = await fileRead(surface).stock
-            let replacesWhole = stored != nil && stored?.fetchCursor == nil
-            let started = replacesWhole ? nil : stored
+            let half = stored != nil && stored?.fetchCursor == nil ? CatalogStockStore.next(of: surface) : surface
+            let unfinished = half == surface ? stored : await fileRead(half).stock
+            let started = unfinished.flatMap { CatalogStockRules.goesOn($0) ? $0 : nil }
+            let begun = started?.begunAt ?? Date().timeIntervalSince1970
             var entries: [CatalogStockEntry] = started?.entries ?? []
             var cursor: String? = started?.fetchCursor
             var total = 0
@@ -539,11 +539,11 @@ final class CatalogStockService: ObservableObject {
                 cursor = slice.cursor
                 // Published BETWEEN slices, so the number the user sees is
                 // the number that is actually in, not an estimate.
-                states[surface] = .loading(done: entries.count, total: total)
+                states[surface] = .loading(done: entries.count, total: total, again: again)
                 // Written down BEFORE the next slice is asked. An
                 // interruption between two slices therefore keeps everything
                 // that came before it.
-                if cursor != nil, !replacesWhole { await keepPartial(surface: surface, entries: entries, cursor: cursor) }
+                if cursor != nil { await keepPartial(surface: half, entries: entries, cursor: cursor, begun: begun) }
                 if cursor != nil, await !mayGoOn(surface) { throw CatalogStockFetch.MayNotGoOn() }
             } while cursor != nil && !Task.isCancelled
             // A cancelled run must never book its torso as a whole stock:
@@ -552,26 +552,56 @@ final class CatalogStockService: ObservableObject {
             // month. The partial is already written down (with its cursor);
             // the throw lands in the cancellation branch and says nothing.
             try Task.checkCancellation()
-            try await finish(surface: surface, entries: entries, previous: nil, whole: true)
+            if try await finish(surface: surface, entries: entries, previous: nil, wholeSince: begun), half != surface {
+                store.remove(surface: half)
+                forgetRead(half)
+            }
         } else {
             var partial = CatalogStockFetch.DumpPartial(surface: surface, directory: store.folder)
             partial.mayGoOn = { [weak self] in await self?.mayGoOn(surface) ?? false }
             let entries = try await fetch.gutenbergStock(partial: partial)
-            states[surface] = .loading(done: entries.count, total: entries.count)
+            states[surface] = .loading(done: entries.count, total: entries.count, again: again)
             // The unfinished file goes only once the stock it made is on the
             // disk; until then the next run reads it instead of fetching it.
-            if try await finish(surface: surface, entries: entries, previous: nil, whole: true) { partial.reset() }
+            if try await finish(surface: surface, entries: entries, previous: nil, wholeSince: Date().timeIntervalSince1970) { partial.reset() }
         }
     }
 
-    /// Only what is new. One query per day and collection.
+    /// Brings a kept stock up to date: what is new once a day, the whole
+    /// collection every thirty days. While a new half lies there (the whole
+    /// fetch takes more than one run) the news of the day come first, or the
+    /// surface would stand still until the half is whole.
     private func refresh(_ kept: CatalogStock, archiveQuery: String?) async throws {
         let surface = kept.surface
         // Every thirty days the whole collection comes again: the download
         // counts drift, and a run that only ADDS what is new would never
         // correct them. A failed one leaves the old stock standing.
-        if CatalogStockRules.needsFullRefetch(kept) {
-            try await firstFetch(surface: surface, archiveQuery: archiveQuery)
+        if kept.fetchCursor != nil || CatalogStockRules.needsFullRefetch(kept) {
+            guard let archiveQuery, kept.fetchCursor == nil else {
+                try await firstFetch(surface: surface, archiveQuery: archiveQuery)
+                return
+            }
+            let half = CatalogStockStore.next(of: surface)
+            if CatalogStockRules.needsRefresh(kept), kept.watermark != nil, let part = await fileRead(half).stock, CatalogStockRules.goesOn(part) {
+                try await fetchNews(kept, archiveQuery: archiveQuery)
+                guard await mayGoOn(surface) else { throw CatalogStockFetch.MayNotGoOn() }
+            }
+            let pause = CatalogStockRetry.load(surface: half, defaults: retryDefaults)
+            guard pause.mayAsk(now: now()) else {
+                Logger.library.notice("STOCK \(surface, privacy: .public) whole fetch waits, next=\(WholeNumber.logged(pause.wait(now: self.now())), privacy: .public) s")
+                if !isReady(surface) { states[surface] = .ready(kept.entries.count) }
+                return
+            }
+            do {
+                try await firstFetch(surface: surface, archiveQuery: archiveQuery)
+                CatalogStockRetry.none.store(surface: half, defaults: retryDefaults)
+            } catch let stop as CatalogStockFetch.MayNotGoOn {
+                // No failure of the host, so the surface has no gap; the
+                // half alone waits before it goes on. Each run brings at
+                // least a slice, so the pause does not grow.
+                CatalogStockRetry.none.failed(at: now()).store(surface: half, defaults: retryDefaults)
+                throw stop
+            }
             return
         }
         // The dump has no "new since": it is only ever fetched whole, above.
@@ -579,17 +609,28 @@ final class CatalogStockService: ObservableObject {
             states[surface] = .ready(kept.entries.count)
             return
         }
+        try await fetchNews(kept, archiveQuery: archiveQuery)
+    }
+
+    private func isReady(_ surface: String) -> Bool {
+        if case .ready = state(surface) { true } else { false }
+    }
+
+    /// Only what is new. One query per day and collection.
+    private func fetchNews(_ kept: CatalogStock, archiveQuery: String) async throws {
+        let surface = kept.surface
         states[surface] = .refreshing(kept.entries.count)
         let fresh: [CatalogStockEntry]
         if let watermark = kept.watermark {
-            fresh = try await fetch.archiveSince(query: archiveQuery, watermark: watermark, mayGoOn: { true }).entries
+            fresh = try await fetch.archiveSince(query: archiveQuery, watermark: watermark,
+                                                 mayGoOn: { [weak self] in await self?.mayGoOn(surface) ?? false }).entries
         } else {
             fresh = try await fetch.archiveSlice(query: archiveQuery, cursor: nil).entries
         }
         // An empty answer is a clean answer and keeps everything. That is
         // the class where a generator exited cleanly and left a dead file.
         let merged = CatalogStockRules.merged(kept.entries, with: fresh)
-        try await finish(surface: surface, entries: merged, previous: kept.watermark, whole: false)
+        try await finish(surface: surface, entries: merged, previous: kept.watermark, wholeSince: nil)
     }
 
     /// An unfinished stock, written down so the next run continues instead
@@ -598,12 +639,12 @@ final class CatalogStockService: ObservableObject {
     /// Reads and writes off the main actor and is awaited, so the slices
     /// stay one after the other: the whole stock, tens of thousands of
     /// entries, was read and written on the main actor for every slice.
-    private func keepPartial(surface: String, entries: [CatalogStockEntry], cursor: String?) async {
+    private func keepPartial(surface: String, entries: [CatalogStockEntry], cursor: String?, begun: Double) async {
         // Before the write as well: a load that read the file before it must
         // not write its heal over the partial stock.
         forgetRead(surface)
         let written = await Self.partialWrittenOffMain(store: store, read: decode, surface: surface,
-                                                       entries: entries, cursor: cursor)
+                                                       entries: entries, cursor: cursor, begun: begun)
         // Again after the await: while the write ran off the main actor,
         // `kept(_:)` may have read the file before it and held that copy,
         // or started a load of the file this write replaced.
@@ -614,13 +655,13 @@ final class CatalogStockService: ObservableObject {
     /// The read and write of a partial stock, off the main actor.
     @concurrent nonisolated private static func partialWrittenOffMain(
         store: CatalogStockStore, read: @Sendable (String) -> CatalogStockStore.Reading,
-        surface: String, entries: [CatalogStockEntry], cursor: String?) async -> Bool {
+        surface: String, entries: [CatalogStockEntry], cursor: String?, begun: Double) async -> Bool {
         let reading = read(surface)
         // The writer itself, in the order of its run: an undecodable file
         // goes aside before the partial stock replaces it.
         if reading.setAside { store.setAside(surface: surface) }
         let stock = CatalogStockRules.partial(reading.stock, surface: surface,
-                                              entries: entries, cursor: cursor)
+                                              entries: entries, cursor: cursor, begunAt: begun)
         return store.save(stock)
     }
 
@@ -628,11 +669,13 @@ final class CatalogStockService: ObservableObject {
     /// or the next occasion would fetch the whole collection again at once.
     nonisolated private struct NotWritten: Error {}
 
-    /// Whether the stock stands on the disk now. `whole`: the entries are
-    /// the whole collection as fetched now, not the kept one with its news.
+    /// Whether the stock stands on the disk now. `wholeSince`: the entries
+    /// are the whole collection, its first slice asked then, and the stock
+    /// counts from there: what appeared behind the slices already read is
+    /// asked as news from that day on. nil: the kept one with its news.
     @discardableResult
     private func finish(surface: String, entries: [CatalogStockEntry],
-                        previous: String?, whole: Bool) async throws -> Bool {
+                        previous: String?, wholeSince: Double?) async throws -> Bool {
         guard !entries.isEmpty else {
             // Nothing fetched and nothing kept: not a stock, and above all
             // not an empty one written over a good one. Whoever HAS a stock
@@ -644,18 +687,19 @@ final class CatalogStockService: ObservableObject {
             states[surface] = kept.map { .ready($0.entries.count) } ?? .failed
             return false
         }
-        let stamp = Date().timeIntervalSince1970
+        let stamp = wholeSince ?? Date().timeIntervalSince1970
         // A Gutenberg stock is only ever fetched whole, and its new works
         // have no count yet.
         let renews = surface == CatalogSource.gutenberg.rawValue
         let written = await update(surface) { kept in
             var stock = kept ?? CatalogStock(surface: surface, takenAt: 0, watermark: nil, entries: [])
             stock.entries = CatalogStockRules.deduplicated(entries)
-            stock.wholeAt = whole ? stamp : stock.wholeAt ?? stock.takenAt
+            stock.wholeAt = wholeSince ?? stock.wholeAt ?? stock.takenAt
             stock.takenAt = stamp
-            stock.watermark = CatalogStockFetch.watermark(from: entries, previous: previous)
+            stock.watermark = CatalogStockFetch.watermark(from: entries, previous: previous, on: Date(timeIntervalSince1970: stamp))
             // The run is whole, so the resume mark goes away.
             stock.fetchCursor = nil
+            stock.begunAt = nil
             return renews ? CatalogStockRules.renewingPopularity(stock) : stock
         }
         guard written else { throw NotWritten() }
@@ -676,9 +720,8 @@ final class CatalogStockService: ObservableObject {
     nonisolated static func asksAboutCellular(hasKeptStock: Bool) -> Bool { !hasKeptStock }
 
     /// Whether a kept stock at the start resumes the gathering of popularity:
-    /// Gutenberg without its whole ranking. It ran only right after a fresh
-    /// dump, so a gathering that stopped was never taken up again while the
-    /// kept stock was fresh. The gathering itself checks Wi-Fi.
+    /// Gutenberg without its whole ranking, also while the stock itself is
+    /// fresh. The gathering itself checks Wi-Fi.
     nonisolated static func resumesPopularity(surface: String, complete: Bool) -> Bool {
         surface == CatalogSource.gutenberg.rawValue && !complete
     }

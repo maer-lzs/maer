@@ -188,6 +188,10 @@ final class FreeCatalogStore: ObservableObject {
         sourcesLoaded = false
         gate.reopen()
         sourcesGate.reopen()
+        // Its answer would come in the old languages, and its row would
+        // count the sources as loaded.
+        laterAsk?.cancel()
+        laterAsk = nil
     }
 
     /// The merged page's source rows. Loaded on first open of the
@@ -220,10 +224,8 @@ final class FreeCatalogStore: ObservableObject {
     @Published private(set) var sourcesLoading = false
     @Published private(set) var sourcesFailures: [CatalogSource: String] = [:]
 
-    /// A row appears AS SOON AS IT IS DONE. Before this
-    /// all four were assigned as ONE package, so the slowest source decided
-    /// when ANY of them showed. And Gutenberg, which runs last and can lose
-    /// against its own timeout, decided it for everybody.
+    /// A row appears AS SOON AS IT IS DONE: assigned as one package, the
+    /// slowest source would decide when any of them shows.
     ///
     /// The calm gate stays (Hitch lesson). It now runs PER ROW instead of
     /// for the whole package. That is the same protection: nothing grows
@@ -266,6 +268,7 @@ final class FreeCatalogStore: ObservableObject {
             $0.librivoxNewFailure = loaded.librivoxNewFailure
         }
         await keep(written: CatalogRowKeep.written(loaded), failed: CatalogRowKeep.failed(loaded))
+        planLaterAsk()
         // The index of the signed-in Mär Sync service, once a day per source
         // (`CatalogIndexRun`); without Mär Sync nothing runs.
         if let rowStore = await rowStore() {
@@ -273,6 +276,48 @@ final class FreeCatalogStore: ObservableObject {
             Task { await run(rowStore) }
         }
     }
+
+    /// The later question under way or waiting for its moment.
+    private var laterAsk: Task<Void, Never>?
+
+    /// Asks Gutenberg once more, later, when it did not answer the pass
+    /// (`CatalogLaterAsk`). The pass is over by then: its failure stands
+    /// with its line until the row comes.
+    private func planLaterAsk() {
+        guard CatalogLaterAsk.isDue(source: .gutenberg, failed: sourcesFailures[.gutenberg] != nil,
+                                    busy: laterAsk != nil) else { return }
+        let pause = laterPause
+        laterAsk = Task { [weak self] in
+            do {
+                try await pause()
+                await self?.askGutenbergLater()
+            } catch {
+                Logger.library.notice("FREECAT later question dropped: \(FailureReason.of(error), privacy: .public)")
+            }
+            // A cancelled one may already have a successor.
+            if !Task.isCancelled { self?.laterAsk = nil }
+        }
+    }
+
+    /// The later question itself. Only Gutenberg's row and failure change;
+    /// a pass that runs, or answered meanwhile, needs no second one. The
+    /// answer takes minutes, so what holds is asked again when it is there.
+    private func askGutenbergLater() async {
+        guard !Task.isCancelled, isOnline, stillFails else { return }
+        let choice = choice
+        let row = await loadLater(nil).gutenberg
+        Logger.library.notice("FREECAT later question source=gutenberg items=\(row.count)")
+        guard gutenbergAllowed(), !Task.isCancelled, stillFails, !row.isEmpty else { return }
+        sourcesFailures[.gutenberg] = nil
+        publish(fetched: choice) {
+            $0.gutenberg = row
+            $0.failures[.gutenberg] = nil
+        }
+        await keep(written: [.gutenberg: row], failed: [:])
+    }
+
+    /// Gutenberg's failure stands and no pass is about to replace it.
+    private var stillFails: Bool { !sourcesLoading && sourcesFailures[.gutenberg] != nil }
 
     #if DEBUG
     /// The harness DELAYS this fill to simulate the late
