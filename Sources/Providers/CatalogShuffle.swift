@@ -76,11 +76,11 @@ enum CatalogShuffle {
             let items = docs.filter { FreeCatalog.isCuratedArchiveDoc($0) }
                 .compactMap { FreeCatalogProvider.shared.remember(popular: $0) }
             Logger.library.notice("SHUFFLE area=\(area.key, privacy: .public) page=\(page) got=\(items.count)")
-            await start(items, coordinator: coordinator, sourceTitle: area.title, asSongs: true, ends: ends)
+            await start(items, coordinator: coordinator, sourceTitle: area.title, from: FreeCatalog.archivePrefix, asSongs: true, ends: ends)
         } catch {
             guard !error.isCancellation, !Task.isCancelled else { return }
             Logger.library.error("SHUFFLE area=\(area.key, privacy: .public) page=\(page) FAILED: \(FailureReason.of(error), privacy: .public)")
-            sayFailure(ErrorSentence.of(error), coordinator: coordinator, title: area.title)
+            sayFailure(ErrorSentence.of(error), coordinator: coordinator, title: area.title, from: FreeCatalog.archivePrefix)
         }
     }
 
@@ -91,7 +91,7 @@ enum CatalogShuffle {
                             coordinator: PlayerCoordinator) async {
         if let missing = jamendoMissing(clientId: clientId) {
             Logger.library.notice("SHUFFLE jamendo: no client_id")
-            sayFailure(missing, coordinator: coordinator, title: String(localized: "Music (Jamendo)"))
+            sayFailure(missing, coordinator: coordinator, title: String(localized: "Music (Jamendo)"), from: FreeCatalog.jamendoPrefix)
             return
         }
         await drawJamendo(tags: tags, coordinator: coordinator)
@@ -105,12 +105,12 @@ enum CatalogShuffle {
             let items = tracks.compactMap { FreeCatalogProvider.shared.remember(track: $0) }
             Logger.library.notice("SHUFFLE jamendo offset=\(offset) got=\(items.count)")
             await start(items, coordinator: coordinator,
-                        sourceTitle: String(localized: "Music (Jamendo)"), ends: ends)
+                        sourceTitle: String(localized: "Music (Jamendo)"), from: FreeCatalog.jamendoPrefix, ends: ends)
         } catch {
             guard !error.isCancellation, !Task.isCancelled else { return }
             Logger.library.error("SHUFFLE jamendo FAILED: \(FailureReason.of(error), privacy: .public)")
             sayFailure(ErrorSentence.of(error), coordinator: coordinator,
-                       title: String(localized: "Music (Jamendo)"))
+                       title: String(localized: "Music (Jamendo)"), from: FreeCatalog.jamendoPrefix)
         }
     }
 
@@ -158,7 +158,10 @@ enum CatalogShuffle {
         await playBook(source: source,
                        draw: draw ?? { try await drawBooks(source: source, languageCodes: SuggestionLanguages.current()) },
                        open: { pick in await unbound { await coordinator.open(item: pick) } },
-                       fail: { sayFailure($0, coordinator: coordinator, title: source.title) })
+                       fail: {
+                           sayFailure($0, coordinator: coordinator, title: source.title,
+                                      from: source == .gutenberg ? FreeCatalog.gutenbergPrefix : FreeCatalog.archivePrefix)
+                       })
     }
 
     /// The book draw with its ends handed in. A draw cancelled while it
@@ -256,14 +259,14 @@ enum CatalogShuffle {
     /// `asSongs`: an album plays as its songs (`CatalogShuffleSongs`).
     /// A draw cancelled while it waited starts nothing (`unbound`).
     private static func start(_ items: [LibraryItem], coordinator: PlayerCoordinator,
-                              sourceTitle: String, asSongs: Bool = false, ends: Ends) async {
+                              sourceTitle: String, from catalog: String, asSongs: Bool = false, ends: Ends) async {
         guard !Task.isCancelled else {
             Logger.library.notice("SHUFFLE \(sourceTitle, privacy: .public) cancelled")
             return
         }
         guard !items.isEmpty else {
             sayFailure(String(localized: "Shuffle found nothing to play this time. Please try again."),
-                       coordinator: coordinator, title: sourceTitle)
+                       coordinator: coordinator, title: sourceTitle, from: catalog)
             return
         }
         guard asSongs else {
@@ -278,9 +281,11 @@ enum CatalogShuffle {
     }
 
     /// A shuffle that starts nothing says why in the notice channel, like
-    /// any tap that opens nothing.
-    private static func sayFailure(_ sentence: String, coordinator: PlayerCoordinator, title: String) {
-        coordinator.sayOpenFailure(sentence, cause: .server, title: title)
+    /// any tap that opens nothing. `catalog` is the namespace of the drawn
+    /// titles: a line without one is taken for a title of Audiobookshelf and
+    /// hidden once another person signs in there.
+    private static func sayFailure(_ sentence: String, coordinator: PlayerCoordinator, title: String, from catalog: String) {
+        coordinator.sayOpenFailure(sentence, cause: .server, title: title, itemId: catalog)
     }
 }
 

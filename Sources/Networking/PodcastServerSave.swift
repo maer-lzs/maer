@@ -183,7 +183,8 @@ final class PodcastServerSave {
 
     /// Writes one stand to the server; one it did not take waits in the
     /// queue at the moment it was heard, so the queue, which asks the server
-    /// before it sends, takes it for no later word. The callers ask the
+    /// before it sends, takes it for no later word, and a later stand that
+    /// waits there by then stays. The callers ask the
     /// account, and nothing waits between their question and the request;
     /// one that failed while another signed in waits for its own person.
     private func send(_ stand: [Double], duration: Double, to new: String, account: AccountStamp?) async {
@@ -199,7 +200,7 @@ final class PodcastServerSave {
         } catch {
             Logger.library.error("SERVERSAVE progress push failed for \(LogId.of(new), privacy: .public): \(FailureReason.of(error), privacy: .public)")
             _ = await syncQueue.enqueue(itemId: new, currentTime: position, duration: dur, isFinished: finished, account: account, after: error,
-                                               atMs: stand[1])
+                                               atMs: stand[1], yieldsToLater: true)
         }
     }
 

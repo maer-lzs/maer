@@ -88,20 +88,26 @@ enum MusicPageLoad {
     /// answer is a server that takes too long (`URLError.timedOut`), so the
     /// page shows that sentence with its retry instead of a bar that waits
     /// as long as the session's own limits, a minute and more with the retry
-    /// of the first load. The work must answer its cancellation; the
-    /// session's requests do.
+    /// of the first load. The first to end answers; the other is cancelled
+    /// and not waited for, so work that does not hear its cancellation holds
+    /// no page past the deadline, and none that was left.
     static func withDeadline<Value: Sendable>(_ limit: Duration,
                                               _ work: @escaping @MainActor @Sendable () async throws -> Value) async throws -> Value {
-        try await withThrowingTaskGroup(of: Value.self) { group in
-            group.addTask { try await work() }
-            group.addTask {
-                try await Task.sleep(for: limit)
-                throw URLError(.timedOut)
-            }
-            defer { group.cancelAll() }
-            guard let value = try await group.next() else { throw CancellationError() }
-            return value
+        let (ends, line) = AsyncStream.makeStream(of: Result<Value, any Error>.self, bufferingPolicy: .bufferingOldest(1))
+        let asked = Task {
+            do { line.yield(.success(try await work())) } catch { line.yield(.failure(error)) }
         }
+        let deadline = Task {
+            await WaitLimit.pause(limit)
+            line.yield(.failure(URLError(.timedOut)))
+        }
+        defer {
+            asked.cancel()
+            deadline.cancel()
+        }
+        for await first in ends { return try first.get() }
+        // The stream ends without an answer only when the page was left.
+        throw CancellationError()
     }
 
     /// One line per step of a load, with its time and how it ended.

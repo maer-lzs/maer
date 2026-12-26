@@ -523,6 +523,10 @@ final class AuthViewModel: ObservableObject {
                case .id(let stored) = await Self.userId(of: apiClient, side: "stored", token: formerToken).answer {
                 former.id = stored
             }
+            // Nobody known is an answer that has to hold as well: the question
+            // of this run (`learnUser`) can have named them meanwhile, and
+            // what they left would lie here under nobody's name.
+            if former.id.isEmpty { former.id = AppStorageKeys.string(AppStorageKeys.absSignedInUser) ?? "" }
             // Before another server nothing is asked there any more: the
             // access alone says who leaves.
             if former.id.isEmpty, serverSwitched, let formerToken { former.id = SignInTokens.person(in: formerToken).id }

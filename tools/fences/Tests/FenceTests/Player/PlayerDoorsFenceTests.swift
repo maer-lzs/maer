@@ -441,7 +441,7 @@ extension SourceFences {
             Caller(path: "Sources/Views/BookDetailScreen.swift", head: "private func play(_ chapter: ABSChapter) async {",
                    asks: ["!vm.startsOverUnheard", "await vm.play(from: chapter.start"], leaves: ["await vm.seek("]),
             Caller(path: player, head: "func play(from place: Double, caller: String = #function) async {",
-                   asks: ["await readyForAJump()", "Task { await seek(to: place) }", "personsRefusal == refusals", "await playWithServerCheck(caller: caller, after: jump"],
+                   asks: ["await readyForAJump(to: place)", "Task { await seek(to: place) }", "personsRefusal == refusals", "await playWithServerCheck(caller: caller, after: jump"],
                    leaves: ["await Task { await seek(", "await jump.value"]),
             Caller(path: player, head: "func seek(to time: Double, userInitiated: Bool = true, settles: Bool = true, saysRefusal: Bool = false, by kind: SyncRules.PersonsJump = .chosen) async {",
                    asks: ["dropPlansOfChangedAccess()", "buildQueue(startingAtTrackIndex: targetIndex"], leaves: []),

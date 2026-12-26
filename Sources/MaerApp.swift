@@ -377,16 +377,18 @@ struct MaerApp: App {
     /// The app's two ends (going to background, terminating), one door. The
     /// totals write at most every 30 s, and a swiped-away or system-killed
     /// app never reaches pause or stop, so their counted seconds go to their
-    /// chain first; playback itself continues in the background. Then every
-    /// row chain lands, and the rows' journal is written back into the file:
+    /// chain first, and the place of a jump that still waits goes to the
+    /// device; playback itself continues in the background. Then every row
+    /// chain lands, and the rows' journal is written back into the file:
     /// iOS ends the app without a clean close, and a copy of the file alone
     /// would lose the journal. All of it runs under time asked of the
     /// system: without it, iOS suspends the app seconds after the move to
     /// the background, and a chain stood still halfway. Terminating stays
     /// best effort, the system gives no time there. `background` is the
-    /// system's; a witness hands in its own.
+    /// system's and `player` the app's; a witness hands in its own.
     @MainActor
     static func settleRows(under background: any BackgroundWork = SystemBackgroundWork.app, player: PlayerCoordinator? = nil) {
+        (player ?? AppSession.shared.playerCoordinator).viewModel?.keepWaitingJump()
         ListeningStatsStore.shared.flush()
         let work = background.begin("Settle rows") {
             Logger.library.notice("DB settle: the system's time ran out before the rows landed")

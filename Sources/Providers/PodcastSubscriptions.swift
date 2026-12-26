@@ -1210,6 +1210,7 @@ final class PodcastSubscriptions: ObservableObject {
             rememberFreeTwin(show.feedURL, forPremium: premium.id)
             // The held paid show stands for it: nothing waits any more.
             forgetNotFollowed([url.absoluteString, show.feedURL])
+            answeredTwins[PodcastIdentity.feedKey(url.absoluteString)] = premium.id
             return .freeTwin(title: show.title, redirected: redirected)
         }
         let wasNew = !shows.contains { $0.id == show.id }
@@ -1946,6 +1947,7 @@ final class PodcastSubscriptions: ObservableObject {
         objectWillChange.send()
         stockTurn += 1
         adoptingFeedKeys = []
+        answeredTwins = [:]
     }
 
     /// A hand-over that cannot happen yet: with another account than the
@@ -2437,6 +2439,19 @@ final class PodcastSubscriptions: ObservableObject {
         return outcomes
     }
 
+    /// The free twins this run skipped, by feed key, with the paid show
+    /// that stands for each. The account and a server's list offer such a
+    /// feed in every round, since it is never held here; fetched once, it is
+    /// not fetched again while that show is held. The next start asks again.
+    private var answeredTwins: [String: String] = [:]
+
+    /// The held paid show that stands for a feed this run skipped. One whose
+    /// sign-in cannot be read now is still that show.
+    private func paidShow(standingFor feedKey: String) -> PodcastShow? {
+        guard let paidId = answeredTwins[feedKey] else { return nil }
+        return shows.first { $0.id == paidId && Self.premiumAnswer($0.feedURL, defaults: defaults) != false }
+    }
+
     /// Normalized free enclosure → premium guid, collected while an import
     /// skips free twins. The matcher reads it as its twin rung. Cleared at
     /// the start of each import.
@@ -2599,8 +2614,14 @@ final class PodcastSubscriptions: ObservableObject {
                 break
             }
         }
-        let outcome = await follow(urlString: urlString, notesCloud: notesCloud, adopting: adopting,
+        let outcome: FollowOutcome
+        if !isSingleUserAct, let paid = paidShow(standingFor: key) {
+            Logger.rss.notice("SUBSCRIBE not fetched again, a held paid show stands for it: \(key, privacy: .private(mask: .hash))")
+            outcome = .freeTwin(title: paid.title, redirected: 0)
+        } else {
+            outcome = await follow(urlString: urlString, notesCloud: notesCloud, adopting: adopting,
                                    isSingleUserAct: isSingleUserAct, statementT: statementT, turn: turn, mirror: mirror)
+        }
         switch outcome {
         case .keptApart(let title), .freeTwin(let title, _): return .keptApart(title: title)
         default: break

@@ -68,6 +68,11 @@ enum NetworkStatus {
         case .network, .neverSent, .unreached: return true
         default: break
         }
+        // So does the Jellyfin client.
+        switch error as? JellyfinClient.JellyfinError {
+        case .network, .neverSent, .unreached: return true
+        default: break
+        }
         return NetworkReach.isOffline(error as NSError)
     }
 }

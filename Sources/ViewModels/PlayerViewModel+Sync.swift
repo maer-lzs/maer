@@ -385,6 +385,8 @@ extension PlayerViewModel {
                 account: account,
                 after: error,
                 atMs: waiting.atMs,
+                // A restored stand that nothing moved was heard before now.
+                yieldsToLater: waiting.atMs == restoredAt,
                 overFinished: knewFinished,
                 goesOver: missedPlace?.goesOver
             ) else { return false }

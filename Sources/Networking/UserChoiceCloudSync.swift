@@ -1460,12 +1460,13 @@ final class UserChoiceCloudSync {
     }
 
     /// The names one statement can meet: its own episode's, where the
-    /// document holds it. A note comes with every action, so only its own
-    /// key is asked for; the pointer to the last title asks the whole
-    /// document, as a round does, since the name can stand at any choice.
+    /// document holds it at any choice, as a round finds it. A note comes
+    /// with every action, so only the keys that can name this episode are
+    /// asked for; the pointer to the last title asks the whole document.
     private func episodeNames(of key: String, _ value: UserChoiceValue?, in blob: [String: Any]) -> EpisodeNames {
         let own = EpisodeNames.ids(in: key, UserChoiceEntry(value: value, t: 0))
-        let keys = [key] + own.compactMap(OutwardEpisodeName.of).map { name in NavidromeRekey.choiceKey(key) { _ in name } }
+        let named = own.compactMap(OutwardEpisodeName.of).flatMap { name in NavidromeRekey.itemKeyedChoicePrefixes.map { $0 + name } }
+        let keys = [key] + (named.isEmpty ? [] : named + NavidromeRekey.itemValuedChoices)
         var said: [String: Any] = [:]
         for key in keys { said[key] = blob[key] }
         let asked = NavidromeRekey.itemValuedChoices.contains(key) ? blob : said

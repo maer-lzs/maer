@@ -25,6 +25,8 @@ extension SourceFences {
                  without: "the national row names its country with a preposition"),
             Wire(rule: "stopWidgetPlayback()", surfaces: ["Sources/MaerApp.swift": 3],
                  without: "the start or the end of the app leaves the widget playing (the function and its two calls)"),
+            Wire(rule: ".viewModel?.keepWaitingJump()", surfaces: ["Sources/MaerApp.swift": 1],
+                 without: "the end of the app loses the place of a jump that still waits"),
             Wire(rule: "pushResult(asked:", surfaces: ["Sources/MaerApp.swift": 2],
                  without: "a silent push answers new data whatever it fetched (the function and its call)"),
             Wire(rule: "DownloadDestinations.pruned(", surfaces: ["Sources/Networking/FileDownloader.swift": 1],

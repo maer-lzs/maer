@@ -152,6 +152,17 @@ version does not say whose it is, and shows once more as before.
 another one, marking an episode or a book as played or unplayed could be undone
 by an older place from there. Now the mark always counts as the later word.
 
+**An older place no longer takes a newer one out of the queue.** When your
+server did not answer while a book opened at the place kept on this device,
+that place could go over a mark you had set meanwhile. And an episode saved to
+your server could send a place from before over what you heard after it, or
+over what another device played since. Now the later one waits and goes out.
+
+**A Jellyfin book marked without a network keeps its mark.** When your
+Jellyfin server could not be reached, Mär refused the mark "finished", and a
+place it kept for later was shown as a failed sync. Now both wait and go out
+once the server answers.
+
 **gpodder learns what you hear through Audiobookshelf without a network.** An
 episode of a podcast you follow by its feed as well as on Audiobookshelf went
 to your gpodder server only while you were online. Now the next sync brings
@@ -371,6 +382,40 @@ while your history goes to the server, the rest stays on the device.
 
 **A notification the system does not take holds up nothing.** Until now the
 refresh of your podcasts could wait for it.
+
+**A jump you made is not lost when you leave at once.** When a title first had
+to be loaded again, or the server was slow, and you closed the title or the app
+before the jump arrived, Mär went back to the place from before. Now it keeps
+the place you chose.
+
+**Sync switched off means off at once.** If another device was playing when you
+switched sync off, its title stayed in the bar at the bottom, and pressing play
+could still go to its place. Now both end with the switch.
+
+**Your places stay yours when somebody else signs in.** If your Audiobookshelf
+server said who you are only while the next person was signing in, they could
+begin at your places. Now those wait for you.
+
+**The free version of a podcast you pay for is not loaded again and again.**
+When you follow both on another device, Mär keeps only the paid one here. It
+still loaded the free one at every sync, to leave it out each time. Now it
+does that once after a start.
+
+**The address of a private episode stays hidden.** A private podcast can carry
+your access in the address of an episode. Where another device had already
+hidden it in the sync, changing the speed of that episode could write it there
+in the open again. Now it stays hidden.
+
+**An automatic download waits for Wi-Fi with your own headers too.** If you
+send your own headers to a server, a download without Wi-Fi was shown as
+failed. Now it waits and goes on by itself the next time Mär loads.
+
+**A music page does not wait for a server that hangs.** After 15 seconds, or
+when you leave it, the page ends its loading in every case.
+
+**Small things in the free catalogs.** The page of a title shows its title and
+author the same way from the first moment. And a note that a shuffle found
+nothing stays in your list when somebody else signs in to Audiobookshelf.
 
 ## v3.11.6 (Build 78)
 

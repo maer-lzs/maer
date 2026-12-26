@@ -571,9 +571,13 @@ final class SyncQueue {
 
     /// The same for a stand whose write failed with `error`. After the end
     /// of a sign-in (`SignInLeft`) it waits for its account, also while the
-    /// next one is not noted yet.
+    /// next one is not noted yet. `yieldsToLater` is for a stand that comes
+    /// here after it was heard, with its own moment in `atMs`: one that waits
+    /// already and is later stays, and the answer is that one waits. Every
+    /// other stand is of now and goes over whatever waits, also over a mark
+    /// whose moment is ahead of the clock here.
     func enqueue(itemId: String, currentTime: Double, duration: Double, isFinished: Bool, account: AccountStamp?, after error: Error?,
-                 atMs: Double? = nil, overFinished: Bool = false,
+                 atMs: Double? = nil, yieldsToLater: Bool = false, overFinished: Bool = false,
                  goesOver: SyncRules.DeviceStand? = nil) async -> Bool {
         var update = PendingUpdate(
             currentTime: currentTime,
@@ -593,7 +597,14 @@ final class SyncQueue {
         }
         var pending = loadAll()
         // One place per title: the stand of another person waits elsewhere.
-        if let before = pending[itemId], whose(itemId, before) != .same { moveOut([itemId], from: &pending) }
+        if let before = pending[itemId] {
+            if whose(itemId, before) != .same {
+                moveOut([itemId], from: &pending)
+            } else if yieldsToLater, let atMs, let waitsSince = before.queuedAt, waitsSince > atMs {
+                Logger.library.notice("SYNCQUEUE kept the later stand that waits item=\(itemId, privacy: .private(mask: .hash))")
+                return true
+            }
+        }
         update.goesOver = goesOver ?? pending[itemId]?.goesOver
         pending[itemId] = update
         sent[itemId] = nil

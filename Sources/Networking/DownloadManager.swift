@@ -1632,10 +1632,10 @@ final class DownloadManager {
                 lastPublishedFraction[itemId] = nil
             }
         } catch {
-            // Without Wi-Fi a silent transfer over Wi-Fi only waits for the
-            // next run; with it the server fell silent, and that is a failure.
+            // Without Wi-Fi a transfer over Wi-Fi only that found no server
+            // waits for the next run; with it that is a failure.
             var holds = false
-            if wifiOnly, error is SilentHostError { holds = await !onWiFi() }
+            if wifiOnly, Self.foundNoServer(error) { holds = await !onWiFi() }
             // A cancel that met another failure of the transfer clears as a
             // cancel does: it showed failed, and its control with the cancel
             // stood, so the next tap on download did nothing once.
@@ -1670,6 +1670,13 @@ final class DownloadManager {
         } else if controls[itemId]?.pendingPause == true {
             task.cancel { _ in /* resume data arrives via delegate */ }
         }
+    }
+
+    /// Whether a transfer ended because no server answered: it fell silent,
+    /// or a server with headers could not be asked for the end of its
+    /// redirects (`FileDownloader`), which happens at once without Wi-Fi.
+    nonisolated static func foundNoServer(_ error: Error) -> Bool {
+        error is SilentHostError || (error as? URLError)?.code == .cannotConnectToHost
     }
 
     /// Whether a failure of a download clears it as a cancel does: when a

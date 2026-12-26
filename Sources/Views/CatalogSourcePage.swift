@@ -972,14 +972,15 @@ struct ArchiveSeriesPage: View {
     }
 
     /// The head from the sub-path's answer, a title without a title named
-    /// as everywhere (`FreeCatalog.shownTitle`).
+    /// as everywhere (`FreeCatalog.shownTitle`). Title and creator are read
+    /// as the detail reads them, or the head changes once the parts are here.
     nonisolated static func quickHead(_ meta: ArchiveDecoder.MetadataResponse.Meta, itemId: String) -> LibraryItemDetail {
         LibraryItemDetail(
             id: itemId,
             media: LibraryItemMedia(
                 metadata: LibraryItemMetadata(
-                    title: FreeCatalog.shownTitle(meta.title?.joined, itemId: itemId),
-                    authorName: meta.creator?.joined,
+                    title: FreeCatalog.shownTitle(meta.title?.first, itemId: itemId),
+                    authorName: meta.creator?.joined.map(FreeCatalog.repairedMojibake),
                     narratorName: nil, seriesName: nil, genres: nil,
                     publishedYear: nil, description: meta.description?.joined),
                 duration: nil, chapters: nil, tracks: nil),

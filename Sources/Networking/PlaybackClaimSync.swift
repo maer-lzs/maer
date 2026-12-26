@@ -286,14 +286,17 @@ final class PlaybackClaimSync: ObservableObject {
 
     /// The switch went off while this device claims: the claim is taken back
     /// once, or the other devices see this one play on until it ages.
-    /// Without a network it ages, and nothing is sent later.
+    /// Without a network it ages, and nothing is sent later. What another
+    /// device said goes too: nobody asks again while the switch is off, so
+    /// its title would stay in the bar and a start would go to its place.
     func withdrawAtSwitchOff() {
         if sharedMustStaySilent { return }
-        guard let own = lastOwnClaim, let lasting = deviceId() else { return }
+        let own = lastOwnClaim
         lastOwnClaim = nil
         lastWriter = nil
         current = nil
         refreshHint()
+        guard let own, let lasting = deviceId() else { return }
         carrier.withdraw(PlaybackClaim(deviceId: lasting, itemId: own.itemId, t: stampMs(own.itemId), released: true,
                                        position: own.position, duration: own.duration, person: own.person))
     }

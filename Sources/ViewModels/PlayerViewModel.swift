@@ -339,7 +339,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// there, not at the place before the jump.
     private(set) var jumpTarget: Double?
     /// The same place while the person chose it: it becomes the title's place
-    /// when the title is left before the player answers (`takeWaitingJump`).
+    /// when the title is left before the player answers (`takeWaitingJump`),
+    /// or before the load ended that the jump waits for (`readyForAJump`).
     /// A finished mark, and a later move of the player's own, end it.
     var jumpToKeep: Double?
     /// Another account holds the source of this title now: no round of this
@@ -967,7 +968,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // the question, nor the hold on its writes.
         if pendingServerConflict?.itemId != item.id || pendingServerConflict?.heldMs != nil { pendingServerConflict = nil }
         lookedAt = nil
-        if self.item?.id != item.id { awaitsPlace = true }
+        if self.item?.id != item.id { (awaitsPlace, jumpToKeep) = (true, nil) }
         progressWatchTime = nil
         unbuiltLoad = nil
         endChapterEntry()
@@ -1004,7 +1005,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         plannedSignIn = [:]
         signedAddresses = [:]
         jumpTarget = nil
-        jumpToKeep = nil
+        // The jump that waits for this load keeps its place.
+        if loadingAgain == nil { jumpToKeep = nil }
         jumpSettles = false
         gutenbergMirrored = []
         observeTrackFailures()
@@ -2649,9 +2651,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
             Logger.player.notice("PLAYER seek on a stopped model, nothing moves to=\(WholeNumber.logged(time))")
             return
         }
-        guard await readyForAJump() else { return }
+        let waitsForTheLoad = needsLoadAgain || loadingAgain != nil
+        guard await readyForAJump(to: userInitiated ? time : nil) else { return }
         guard !tracks.isEmpty else { return }
         if userInitiated, adoptionOnTheWay?.isMissed == false, !SyncRules.winsOnTheWay(kind) {
+            if waitsForTheLoad { jumpToKeep = nil }
             Logger.player.notice("SEEK gives way to another device's place to=\(WholeNumber.logged(time))")
             return
         }
@@ -2836,11 +2840,18 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// Whether a jump can be made: a title whose load built no queue is
     /// loaded again first. No press asks the server here about a start that
     /// is still open: it is asked before the jump, so its answer does not
-    /// move the player off the place.
-    func readyForAJump() async -> Bool {
+    /// move the player off the place. `place` is the one the person chose:
+    /// the title can be left while it loads, and it is kept from here on.
+    func readyForAJump(to place: Double? = nil) async -> Bool {
         guard needsLoadAgain || loadingAgain != nil else { return true }
+        if let place { jumpToKeep = landing(of: place) }
         await loadAgainIfUnbuilt()
-        guard player != nil, !isStopped else { return false }
+        guard player != nil, !isStopped else {
+            // Nothing to jump in: the load said its sentence, or the stop
+            // took the place already.
+            if place != nil { jumpToKeep = nil }
+            return false
+        }
         if !startSourceResolved, asksTheServerFirst {
             await WaitLimit.wait(for: Task { await reconcileWithServer() }, atMost: Self.reconcileWaitLimit)
         }
@@ -2918,7 +2929,11 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // Only a load that has to come first is waited for; a pause
         // meanwhile wins.
         let before = waitWindow
-        guard await readyForAJump(), WaitWindow.stillStands(before, waitWindow) else { return }
+        let waitsForTheLoad = needsLoadAgain || loadingAgain != nil
+        guard await readyForAJump(to: place), WaitWindow.stillStands(before, waitWindow) else {
+            if waitsForTheLoad { jumpToKeep = nil }
+            return
+        }
         let (landings, refusals) = (personsLanding, personsRefusal)
         let jump = Task { await seek(to: place) }
         guard !isPlaying else { return }
@@ -3314,9 +3329,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
     /// The part and the time in it, on this device only.
     private func keepEstimatedPlace(_ id: String) {
-        guard tracks.indices.contains(currentTrackIndex) else { return }
-        let offset = currentTime - (tracks[currentTrackIndex].startOffset ?? 0)
-        estimatedPlaces.note(id, track: currentTrackIndex, offset: offset, atMs: Date().timeIntervalSince1970 * 1000)
+        keepEstimatedPlace(id, track: currentTrackIndex, at: currentTime)
+    }
+
+    private func keepEstimatedPlace(_ id: String, track: Int, at place: Double) {
+        guard tracks.indices.contains(track) else { return }
+        let offset = place - (tracks[track].startOffset ?? 0)
+        estimatedPlaces.note(id, track: track, offset: offset, atMs: Date().timeIntervalSince1970 * 1000)
     }
 
     /// Reads the real durations again while they are estimated: at a start,
@@ -3979,6 +3998,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         Logger.player.notice("SEEK still waited at the stop, its place is kept to=\(WholeNumber.logged(place))")
         currentTrackIndex = trackIndex(for: place)
         currentTime = place
+        awaitsPlace = false
         updateCurrentChapter()
         eventSinceLoad = true
         suppressConflictForNextSync = true
@@ -3988,6 +4008,22 @@ final class PlayerViewModel: NSObject, ObservableObject {
         guard !isPlaying else { return }
         ownStandMs = ownStampMs(item?.id)
         recordHaltStand()
+    }
+
+    /// The app goes to the background or ends, and never comes to a stop: the
+    /// place of a jump that still waits is kept on the device now, or the
+    /// next start knows only the one before it. The jump goes on, and landing
+    /// it writes its own, later stand.
+    func keepWaitingJump() {
+        guard let place = jumpToKeep, let id = item?.id, !isStopped, !personIsLeft(), !finishedMarkTravels,
+              !startsOverUnheard || marksUnderWay == 0,
+              missedPlace?.holdsBack(place) != true, runningPlay?.holdsBack(at: place) != true else { return }
+        Logger.player.notice("SEEK still waits as the app leaves, its place is kept to=\(WholeNumber.logged(place))")
+        guard !durationsEstimated, StandWrite.allowed(itemId: id, provider: provider) else {
+            keepEstimatedPlace(id, track: trackIndex(for: place), at: place)
+            return
+        }
+        ListeningStore.record(id, position: place, duration: knownDuration, atMs: ownStampMs(id), person: listenerNumber, epoch: standEpoch)
     }
 
     func stop(caller: String = #function) {
