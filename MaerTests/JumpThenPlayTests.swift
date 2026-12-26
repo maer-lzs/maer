@@ -74,6 +74,23 @@ struct JumpThenPlayTests {
         #expect(stage.model.currentTime == 300, "the player went back to \(stage.model.currentTime)")
     }
 
+    @Test("a jump nobody answered goes over the older place that waits, at a music server and at a book server", .heldTrack, arguments: [true, false])
+    func theWaitingPlace(isMusic: Bool) async throws {
+        let server = DeviceSwitchTests.Server(file: try HeldTrack.address(), duration: 3_600, position: 5)
+        server.isMusic = isMusic
+        server.itemId = "jump-wait-\(UUID().uuidString)"
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        await model.load(item: try await server.fetchItemDetail(itemId: server.itemId))
+        defer { model.stop() }
+        model.player = HeldJumpPlayer()
+        model.startSourceResolved = false
+        await model.syncQueue.enqueue(itemId: server.itemId, currentTime: 100, duration: 3_600, isFinished: false,
+                                      account: model.syncQueue.stamp(of: server.itemId), atMs: RestoreAsksFirstTests.ago(5))
+        await model.seek(to: 300)
+        #expect(model.syncQueue.pendingUpdate(itemId: server.itemId)?.currentTime == 300, "the older place is the one that waits")
+        await model.syncQueue.remove(itemId: server.itemId, ifStill: model.syncQueue.pendingUpdate(itemId: server.itemId))
+    }
+
     @Test("a place another device writes after the own one still counts", .heldTrack, arguments: [true, false])
     func aLaterPlace(isMusic: Bool) async throws {
         let stage = try await Self.landedBeforeTheAnswer(isMusic: isMusic, .ownPause)

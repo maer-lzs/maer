@@ -697,6 +697,63 @@ struct FurtherStandTests {
         }
     }
 
+    /// What lies between the first play and the arrival of a further place
+    /// that was written before any of it.
+    enum Between: CaseIterable, Sendable { case pauseAndPlay, left, leftForAnother, openedAgainAndPlayed }
+
+    @Test("play, and a pause, a stop or another start before the further place arrives: it is not written over", .heldTrack, arguments: Between.allCases)
+    func aSecondStartForgetsNothing(_ between: Between) async throws {
+        try await with { rig in
+            var other: Rig?
+            switch between {
+            case .pauseAndPlay:
+                rig.model.pause()
+                await rig.model.pauseRound?.value // may be nil: the pause above set it
+                rig.model.play(caller: "further stand")
+                rig.hears(to: 1_580)
+            case .left:
+                await rig.ends()
+            case .leftForAnother:
+                await rig.ends()
+                other = try await Rig()
+                other?.model.play(caller: "further stand")
+                other?.hears(to: 1_250)
+            case .openedAgainAndPlayed:
+                await rig.opensAgain()
+                try #require(rig.model.currentTime == 1_560, "the precondition: it opens at \(rig.model.currentTime)")
+                rig.model.play(caller: "further stand")
+                rig.hears(to: 1_580)
+            }
+            rig.arrives(2_400, minutesAgo: 5)
+            rig.sync.reconcile()
+            #expect(rig.kept == 2_400 && rig.potPlace == 2_400, "the further place is lost: \(String(describing: rig.kept))")
+            if let other {
+                #expect(other.kept == 1_250, "the hold of one title holds the other")
+                await other.ends()
+                ListeningStore.clearBackup(other.id)
+            }
+        }
+    }
+
+    /// What makes the place here the later word, before the title is left.
+    enum OwnWord: CaseIterable, Sendable { case tenMinutes, aChosenPlace, aMarkInAList }
+
+    @Test("left after ten minutes, after a chosen place, or marked in a list since: the place here counts", .heldTrack, arguments: OwnWord.allCases)
+    func leftWithAnOwnWord(_ word: OwnWord) async throws {
+        try await with { rig in
+            switch word {
+            case .tenMinutes: rig.hears(to: 1_900)
+            case .aChosenPlace: await rig.model.seek(to: 1_700)
+            case .aMarkInAList: break
+            }
+            await rig.ends()
+            if word == .aMarkInAList { PodcastProgressStore.shared.setPlayed(row(rig.id), true) }
+            let own = rig.kept
+            rig.arrives(2_400, minutesAgo: 5)
+            #expect(rig.kept == own && rig.kept != 2_400, "the older place goes over the person's word: \(String(describing: rig.kept))")
+        }
+    }
+
     @Test("no further place, one from before this play, or another title: as before", .heldTrack)
     func whatStaysAsItWas() async throws {
         try await with { rig in
