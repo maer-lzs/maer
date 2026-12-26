@@ -66,10 +66,12 @@ struct PodcastServerSaveTests {
     /// its own.
     private final class Handed {
         let save = PodcastServerSave.witness()
+        let queue = SyncQueue(storage: RewindStartTests.Waiting(), defaults: AppStorageKeys.store)
         let feed = "rss:left:\(UUID().uuidString)", server = "abspod:left:\(UUID().uuidString)"
         var pushed: [Double] = []
         init() {
             AbsSignIn.hold()
+            save.syncQueue = queue
             save.push = { [weak self] _, position, _, _ in self?.pushed.append(position) }
             hear(60, at: 1_000)
         }
@@ -146,10 +148,9 @@ struct PodcastServerSaveTests {
             throw URLError(.networkConnectionLost)
         }
         await handed.handOver()
-        let queued = SyncQueue.shared.pendingUpdate(itemId: handed.server)
+        let queued = handed.queue.pendingUpdate(itemId: handed.server)
         #expect(queued == nil, "the next account gets the stand from the queue")
         #expect(ListeningStore.position(handed.server) == 60, "the stand is gone from the device")
-        await SyncQueue.shared.remove(itemId: handed.server, ifStill: queued)
     }
 
     @Test("a stand the server did not take waits at the moment it was heard, from the hand over and from a later write", .ownStores)
@@ -159,15 +160,14 @@ struct PodcastServerSaveTests {
         let heard = (Date().timeIntervalSince1970 * 1000).rounded() - 120_000
         handed.hear(90, at: heard)
         await handed.handOver()
-        let first = SyncQueue.shared.pendingUpdate(itemId: handed.server)
+        let first = handed.queue.pendingUpdate(itemId: handed.server)
         #expect(first?.queuedAt == heard && first?.currentTime == 90,
                 "it waits as heard when it was queued, and goes over what was heard elsewhere in between")
         handed.hear(120, at: heard + 30_000)
         handed.follow()
         await handed.save.following?.value // may be nil: the expectation below then fails
-        let second = SyncQueue.shared.pendingUpdate(itemId: handed.server)
+        let second = handed.queue.pendingUpdate(itemId: handed.server)
         #expect(second?.queuedAt == heard + 30_000 && second?.currentTime == 120)
-        await SyncQueue.shared.remove(itemId: handed.server, ifStill: second)
     }
 
     @Test("an episode that appears after another account signed in is not handed over", .ownStores)

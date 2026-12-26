@@ -50,6 +50,10 @@ final class PodcastServerSave {
     /// for a witness; nil in the app.
     var push: (@MainActor (_ itemId: String, _ position: Double, _ duration: Double, _ finished: Bool) async throws -> Void)?
 
+    /// Where a stand waits that the server did not take: the app's queue, or
+    /// one of a witness's own.
+    lazy var syncQueue = SyncQueue.shared
+
     /// Register on tapping a feed-only episode (rss item, ABS show).
     func register(rssItemId: String, showId: String, feed: FeedEpisode) {
         pending[rssItemId] = Pending(showId: showId, feed: feed, account: AccountStamp.now(of: showId))
@@ -192,7 +196,7 @@ final class PodcastServerSave {
             }
         } catch {
             Logger.library.error("SERVERSAVE progress push failed for \(LogId.of(new), privacy: .public): \(FailureReason.of(error), privacy: .public)")
-            _ = await SyncQueue.shared.enqueue(itemId: new, currentTime: position, duration: dur, isFinished: finished, account: account, after: error)
+            _ = await syncQueue.enqueue(itemId: new, currentTime: position, duration: dur, isFinished: finished, account: account, after: error)
         }
     }
 
