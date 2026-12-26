@@ -33,6 +33,9 @@ nonisolated enum StationAccess {
         return true
     }
 
+    /// Whether a sign-in entered now for this address asks first.
+    static func asksFirst(_ address: String, user: String, password: String) -> Bool { false }
+
     /// A list as it is written over the one that lies there. A sign-in that
     /// still stands in an address there goes to the keychain before a bare
     /// station of another device takes its place, and the address stays while

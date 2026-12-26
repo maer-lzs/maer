@@ -137,6 +137,59 @@ struct StationAccessTests {
         #expect(KeychainStore.read(forKey: StationAccess.account(Self.id)) == .missing, "a sign-in without a station stays")
     }
 
+    /// Another device names another address for the station of this one.
+    private func moves(from: String, to: String) throws -> [String: String]? {
+        RadioStore.addManual(station(from))
+        RadioStore.addManualAdopted(station(to))
+        try #require(RadioStore.manualStations().map(\.streamURL) == [to], "the precondition: the address is taken over")
+        return try headers(to)
+    }
+
+    @Test("a station whose address names another server takes no sign-in along, and is asked for one anew", .timeLimit(.minutes(1)))
+    func anotherServerGetsNothing() async throws {
+        #expect(try moves(from: Self.withAccess, to: "https://other.example.test/live") == [:], "the sign-in went to another server")
+        RadioStore.addManualAdopted(station(Self.bare))
+        #expect(try headers() == ["Authorization": basic], "the sign-in is gone at its own server")
+        let server = try await LoopbackServer.start { _ in .answer(.status(401)) }
+        defer { server.stop() }
+        RadioStore.addManualAdopted(station(server.url("/live").absoluteString))
+        #expect(await RadioProvider().asksForSignIn(itemId: Self.id), "nobody asks for the sign-in of the new server")
+        #expect(server.requests.allSatisfy { $0.header("Authorization") == nil }, "the sign-in went to another server")
+    }
+
+    @Test("the same server keeps the sign-in from http to https, and not the other way", arguments: [true, false])
+    func theSameServer(upwards: Bool) throws {
+        let (http, https) = ("http://radio.example.test/live", "https://radio.example.test/live")
+        let entered = (upwards ? http : https).replacingOccurrences(of: "://", with: "://anna:ge%3Aheim@")
+        #expect(try moves(from: entered, to: upwards ? https : http) == (upwards ? ["Authorization": basic] : [:]))
+    }
+
+    @Test("a sign-in entered for a public http address asks first, until the question gave its consent", arguments: [
+        ("http://radio.example.test/live", true), ("https://radio.example.test/live", false), ("http://192.168.1.5/live", false),
+    ])
+    func itAsksBeforePlainHTTP(address: String, asks: Bool) {
+        #expect(StationAccess.asksFirst(address, user: "anna", password: "word") == asks)
+        #expect(!StationAccess.asksFirst(address, user: "", password: ""), "nothing is sent, and it asks")
+        CleartextConsent.giveOrigin(address)
+        #expect(!StationAccess.asksFirst(address, user: "anna", password: "word"), "it asks again")
+    }
+
+    @Test("a sign-in from before the update goes on over http without a question")
+    func theOldOneGoesOn() throws {
+        let address = "http://radio.example.test/live"
+        try lay(station("http://anna:ge%3Aheim@radio.example.test/live"), RadioStore.manualKey)
+        StationAccess.takeOut { _, _ in }
+        #expect(try headers(address) == ["Authorization": basic])
+    }
+
+    @Test("empty fields take the sign-in away")
+    func emptyFieldsTakeItAway() throws {
+        RadioStore.addManual(station(Self.withAccess))
+        #expect(StationAccess.set(Self.id, user: "", password: ""))
+        #expect(KeychainStore.read(forKey: StationAccess.account(Self.id)) == .missing, "an empty sign-in is held")
+        #expect(try headers() == [:])
+    }
+
     @Test("a station without a sign-in stays as it is, and nothing is sent", arguments: ["https://radio.example.test/live?mail=a@b", "http://radio.example.test/a@b"])
     func anOpenStation(address: String) throws {
         try lay(station(address), RadioStore.manualKey)
