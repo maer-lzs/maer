@@ -168,6 +168,29 @@ struct PodcastServerSaveTests {
         await handed.save.following?.value // may be nil: the expectation below then fails
         let second = handed.queue.pendingUpdate(itemId: handed.server)
         #expect(second?.queuedAt == heard + 30_000 && second?.currentTime == 120)
+        handed.save.push = nil
+    }
+
+    @Test("a stand whose write fails late leaves the later one that waits by then", .ownStores, .timeLimit(.minutes(1)))
+    func aLateFailureLeavesTheLaterStand() async {
+        let handed = Handed()
+        let (gate, opener) = AsyncStream<Void>.makeStream()
+        handed.save.push = { _, position, _, _ in
+            handed.pushed.append(position)
+            if position == 60 { for await _ in gate {} }
+            throw URLError(.networkConnectionLost)
+        }
+        let handing = Task { await handed.handOver() }
+        await eventually("the stand of the hand over is on its way") { handed.pushed == [60] }
+        handed.hear(90, at: 2_000)
+        handed.follow()
+        await handed.save.following?.value // may be nil: the expectation below then fails
+        #expect(handed.queue.pendingUpdate(itemId: handed.server)?.currentTime == 90, "the precondition: the later stand waits")
+        opener.finish()
+        await handing.value
+        let waiting = handed.queue.pendingUpdate(itemId: handed.server)
+        #expect(waiting?.currentTime == 90, "the stand of the hand over took the place of what was heard after it")
+        handed.save.push = nil
     }
 
     @Test("an episode that appears after another account signed in is not handed over", .ownStores)

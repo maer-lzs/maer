@@ -203,7 +203,7 @@ struct FreeCatalogTests {
     func shuffleSaysWhy(draw: String) async throws {
         let own = try OwnFolder()
         defer { own.remove() }
-        func sentence(_ answer: Error?) async -> (said: String?, title: String?, started: Int) {
+        func sentence(_ answer: Error?) async -> (said: String?, title: String?, started: Int, ofServer: Bool?) {
             let notices = PlaybackNotices(expirySeconds: 60, ablage: Ablage(directory: own.file(UUID().uuidString)))
             let coordinator = CoordinatorRig.make(provider: MockProvider(), notices: notices)
             var started = 0
@@ -221,7 +221,7 @@ struct FreeCatalogTests {
                 await CatalogShuffle.playBook(source: .gutenberg, coordinator: coordinator,
                                               draw: { if let answer { throw answer }; return [] })
             }
-            return (coordinator.loadError, notices.log.last?.title, started)
+            return (coordinator.loadError, notices.log.last?.title, started, notices.log.last?.namesATitleOfAudiobookshelf)
         }
         let name = switch draw {
         case "music": ArchiveMusicCatalog.netlabels.title
@@ -235,6 +235,8 @@ struct FreeCatalogTests {
         #expect(empty.said == String(localized: "Shuffle found nothing to play this time. Please try again.") && empty.started == 0,
                 "an empty draw said \(empty.said ?? "nothing")")
         #expect(empty.title == name, "the notice of an empty draw names \(empty.title ?? "nothing")")
+        // Such a line would be hidden once another person signs in there.
+        #expect(refused.ofServer == false && empty.ofServer == false, "the line of a catalogue counts as one of Audiobookshelf")
         let left = await sentence(CancellationError())
         #expect(left.said == nil && left.title == nil && left.started == 0, "a draw whose page was left said \(left.said ?? "nothing")")
     }
@@ -589,6 +591,10 @@ struct FreeCatalogTests {
         #expect(try head(#"{"title":"HeiadV6YHLI"}"#, itemId: "lva:truyenmp3-HeiadV6YHLI")?.title == untitled, "an identifier shown as a title")
         let stated = try head(#"{"title":"Der Zauberlehrling","creator":"Goethe","description":"Ein Gedicht"}"#, itemId: "lva:witness")
         #expect(stated?.title == "Der Zauberlehrling" && stated?.authorName == "Goethe" && stated?.description == "Ein Gedicht")
+        // The detail that replaces the head takes the first title and repairs the creator.
+        let doubled = try head(#"{"title":["Der Zauberlehrling","The Apprentice"],"creator":"GÃ¶the"}"#, itemId: "lva:witness")
+        #expect(doubled?.title == "Der Zauberlehrling" && doubled?.authorName == "Göthe",
+                "the head shows \(doubled?.title ?? "nothing") by \(doubled?.authorName ?? "nobody") until its parts are read")
     }
 }
 

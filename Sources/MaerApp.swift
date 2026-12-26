@@ -386,7 +386,7 @@ struct MaerApp: App {
     /// best effort, the system gives no time there. `background` is the
     /// system's; a witness hands in its own.
     @MainActor
-    static func settleRows(under background: any BackgroundWork = SystemBackgroundWork.app) {
+    static func settleRows(under background: any BackgroundWork = SystemBackgroundWork.app, player: PlayerCoordinator? = nil) {
         ListeningStatsStore.shared.flush()
         let work = background.begin("Settle rows") {
             Logger.library.notice("DB settle: the system's time ran out before the rows landed")

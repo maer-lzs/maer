@@ -65,5 +65,18 @@ struct ErrorSentenceTests {
         #expect(!NetworkStatus.isOfflineError(URLError(.badServerResponse)))
         #expect(!NetworkStatus.isOfflineError(NSError(domain: "Other", code: NSURLErrorTimedOut)))
     }
+
+    @Test("a Jellyfin server that was not reached counts as offline, as a Subsonic one does; one that answered does not")
+    func aSilentMusicServerIsOffline() {
+        for silent in [SubsonicClient.SubsonicError.network, .neverSent, .unreached(NSURLErrorTimedOut)] {
+            #expect(NetworkStatus.isOfflineError(silent), "\(silent)")
+        }
+        for silent in [JellyfinClient.JellyfinError.network, .neverSent, .unreached(NSURLErrorTimedOut)] {
+            #expect(NetworkStatus.isOfflineError(silent), "\(silent)")
+        }
+        for answered in [JellyfinClient.JellyfinError.auth, .blockedHere, .http(500), .decoding, .signInAgain] {
+            #expect(!NetworkStatus.isOfflineError(answered), "\(answered)")
+        }
+    }
 }
 #endif

@@ -6,6 +6,7 @@
 #if canImport(Testing)
 import Testing
 import Foundation
+import Synchronization
 @testable import Maer
 
 /// Pull-to-refresh bug regression: a cancelled reload must not surface as an
@@ -71,6 +72,66 @@ struct MusicViewModelTests {
         #expect(!vm.isLoading, "the bar stayed")
         #expect(vm.albums.isEmpty)
         #expect(vm.errorText == ErrorSentence.of(URLError(.timedOut)), "no sentence for the retry surface: \(vm.errorText ?? "nil")")
+    }
+
+    /// A server that does not hear its cancellation and answers by hand.
+    private final class DeafServer {
+        private var waiting: [CheckedContinuation<Void, Never>] = []
+        private var isOpen = false
+
+        func answer() async {
+            if !isOpen { await withCheckedContinuation { waiting.append($0) } }
+        }
+
+        func open() {
+            isOpen = true
+            for one in waiting { one.resume() }
+            waiting = []
+        }
+    }
+
+    @Test("a page waits for a server that does not hear its cancellation no longer than its deadline, and not at all once the page is left",
+          arguments: [false, true])
+    func aDeafServerHoldsNoPage(isLeft: Bool) async {
+        let server = DeafServer()
+        let page = Task<(any Error)?, Never> {
+            do {
+                _ = try await MusicPageLoad.withDeadline(isLeft ? .seconds(3_600) : .milliseconds(50)) {
+                    await server.answer()
+                    return 1
+                }
+                return nil
+            } catch {
+                return error
+            }
+        }
+        if isLeft { page.cancel() }
+        let ended = await TaskWait.ends(page, within: 10)
+        server.open()
+        #expect(ended, "the page waits for a server that does not answer")
+        let error = await page.value
+        if isLeft {
+            #expect(error?.isCancellation == true, "\(String(describing: error))")
+        } else {
+            #expect((error as? URLError)?.code == .timedOut, "\(String(describing: error))")
+        }
+    }
+
+    @Test("past the deadline the request is told to stop")
+    func theDeadlineCancelsTheRequest() async {
+        let server = DeafServer(), told = Mutex(false)
+        await #expect(throws: URLError.self) {
+            _ = try await MusicPageLoad.withDeadline(.milliseconds(50)) {
+                await withTaskCancellationHandler {
+                    await server.answer()
+                } onCancel: {
+                    told.withLock { $0 = true }
+                    Task { @MainActor in server.open() }
+                }
+                return 1
+            }
+        }
+        #expect(told.withLock { $0 }, "the request runs on past the deadline")
     }
 
     /// Music on, no server to ask on this device (measured on a device: the

@@ -521,5 +521,32 @@ struct DownloadEndsTests {
             }
         }
     }
+
+    /// A server with headers is asked for the end of its redirects first,
+    /// and without a way out that question fails at once instead of waiting.
+    @Test("a server with headers that cannot be asked holds a download over Wi-Fi only for the next run while the Wi-Fi is gone; else it is a failure",
+          arguments: [(true, false), (true, true), (false, false)])
+    func aServerWithHeadersOutOfReachHolds(wifiOnly: Bool, onWiFi: Bool) async throws {
+        let home = try await Home()
+        defer { home.end() }
+        home.manager.onWiFi = { onWiFi }
+        let server = try await LoopbackServer.start { _ in .hangUp }
+        defer { server.stop() }
+        let id = "li_headers-\(UUID().uuidString)"
+        await ServerHeaders.$witness.withValue(GateHeader.headers(port: Int(server.port)).keys()) {
+            await home.manager.download(item: Self.book(id, [server.url("/0.mp3")]), provider: Source(),
+                                        kind: .audiobooks, wifiOnly: wifiOnly)
+        }
+        #expect(server.requests.contains { $0.header(GateHeader.name) == GateHeader.value },
+                "the precondition: the question for the end carried the headers")
+        if wifiOnly, !onWiFi {
+            #expect(home.manager.phase[id] == .paused(0), "it stands as \(String(describing: home.manager.phase[id]))")
+            #expect(!DownloadManager.pausedByHand.contains(id), "the next run would leave it")
+        } else {
+            guard case .failed = home.manager.phase[id] else {
+                Issue.record("a server out of reach is no failure: \(String(describing: home.manager.phase[id]))"); return
+            }
+        }
+    }
 }
 #endif

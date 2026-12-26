@@ -363,5 +363,26 @@ struct ICloudOffTests {
         sync.withdrawAtSwitchOff()
         #expect(claim()?.released == true, "the other devices see this one play on")
     }
+
+    @Test("switching off lets go of what another device said it plays: its title leaves the bar and no start goes to its place; switching on asks again",
+          arguments: [false, true])
+    func theClaimOfAnotherDeviceIsLetGo(playsHere: Bool) {
+        AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
+        let carrier = ClaimCarrierTests.RecordingCarrier()
+        let sync = PlaybackClaimSync(carrier: carrier, deviceId: { "dev-a" }, deviceName: { "iPhone" }, now: { 1_000_000 })
+        if playsHere { sync.claim(itemId: "rss:f:here", position: 12) }
+        carrier.held.append(PlaybackClaim(deviceId: "dev-b", itemId: "rss:f:there", t: 999_000, position: 700))
+        sync.poll()
+        #expect(sync.hint?.deviceId == "dev-b" && sync.current?.position == 700, "the precondition: the other device plays")
+        AppStorageKeys.set(false, for: AppStorageKeys.podcastICloudSync)
+        sync.withdrawAtSwitchOff()
+        #expect(sync.hint == nil, "the bar still names what plays elsewhere")
+        #expect(sync.current == nil, "a start would go to the place of the other device")
+        sync.poll()
+        #expect(sync.current == nil, "with the switch off a claim was taken")
+        AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
+        sync.poll()
+        #expect(sync.hint?.deviceId == "dev-b", "switched on again the other device is not seen")
+    }
 }
 #endif

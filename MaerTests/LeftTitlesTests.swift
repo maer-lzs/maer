@@ -219,6 +219,62 @@ struct LeftTitlesTests {
         #expect(told == (inThePlayer ? 1 : 0), "the library was told \(told) times")
     }
 
+    enum Chosen: CaseIterable { case aPlace, aChapter }
+
+    /// The first load finds no address, so the jump loads the title first,
+    /// and that asks a host that stays silent.
+    @Test("a place chosen in a title that has to be loaded again first is the title's place when it is left before that load ends",
+          arguments: Chosen.allCases)
+    func aJumpThatWaitsForItsLoad(chosen: Chosen) async throws {
+        let host = try await Self.silent()
+        defer { host.stop() }
+        let source = PlaybackEndsAndJumpsTests.PlainSource(tracks: [("net/one.wav", 60)])
+        source.namesAddresses = false
+        source.port = host.port
+        let id = "loaded-again-\(UUID().uuidString)"
+        let model = PlayerViewModel(provider: source, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { model.stop() }
+        await model.load(item: try await source.fetchItemDetail(itemId: id))
+        try #require(model.needsLoadAgain, "the precondition: the load built nothing")
+        source.namesAddresses = true
+        let jump = Task {
+            switch chosen {
+            case .aPlace: await model.seek(to: 30)
+            case .aChapter: await model.play(from: 30)
+            }
+        }
+        await eventually("the load asks the host") { !host.unanswered.isEmpty }
+        model.stop()
+        #expect(await TaskWait.ends(jump, within: 5), "the jump waits for a title that was left")
+        #expect(model.currentTime == 30, "the title was left at \(model.currentTime)")
+        #expect(ListeningStore.position(id) == 30, "the device holds \(String(describing: ListeningStore.position(id)))")
+        #expect(!model.isPlaying && model.player == nil, "the title that was left goes on")
+    }
+
+    @Test("the app ends or leaves the front while a jump waits: its place is kept on the device, unless the title was finished since, and the jump lands all the same",
+          arguments: [false, true])
+    func theAppEndsInAWaitingJump(finished: Bool) async throws {
+        let host = try await Self.silent()
+        defer { host.stop() }
+        let source = HostedTitles(host), model = source.model()
+        defer { model.stop() }
+        let title = HostedTitles.title()
+        await model.load(item: title)
+        let coordinator = CoordinatorRig.make(provider: source)
+        coordinator._testAdopt(model)
+        let engine = HeldJumpPlayer()
+        let jump = try await waits(model, in: engine) { await model.seek(to: 30) }
+        if finished { model.finalizeAsFinished() }
+        MaerApp.settleRows(under: BulkImportTests.FakeWork(), player: coordinator)
+        #expect((ListeningStore.position(title.id) == 30) == !finished,
+                "the device holds \(String(describing: ListeningStore.position(title.id)))")
+        engine.letItLand()
+        await jump.value
+        if !finished {
+            #expect(model.currentTime == 30 && ListeningStore.position(title.id) == 30, "the jump was lost: \(model.currentTime)")
+        }
+    }
+
     enum MarkedIn: CaseIterable { case bookInThePlayer, episodeInThePlayer, onItsPage }
 
     /// In the player the mark waits for a write that runs, on the page of a

@@ -159,6 +159,19 @@ struct EpisodeNameDocumentsTests {
         #expect(Self.document(cloud)[Self.last]?.value == .string(Self.name), "the note laid the id open, a round would not")
     }
 
+    @Test("a choice goes under the name at once when the document holds that name at a choice of another kind, or at the title heard last",
+          arguments: [false, true])
+    func aChoiceOfAnotherKindHoldsTheName(isTheLastTitle: Bool) throws {
+        let served: [String: UserChoiceEntry] = isTheLastTitle
+            ? [Self.last: .init(value: .string(Self.name), t: Self.early)]
+            : [PlayedTail.key(Self.name): .init(value: .double(30), t: Self.early)]
+        let (sync, cloud, _) = try Self.choices(served, known: [Self.id])
+        sync.noteScalar(key: Self.rate + Self.id, value: 3.0)
+        #expect(Self.document(cloud)[Self.rate + Self.id] == nil, "the note laid the id open, a round would not")
+        #expect(Self.document(cloud)[Self.rate + Self.name]?.value == .double(3))
+        for (key, entry) in served { #expect(Self.document(cloud)[key] == entry) }
+    }
+
     @Test("a choice of an episode nobody knows here stays in the document, no value and no clear")
     func anUnknownEpisodeIsLeftAlone() throws {
         let served: [String: UserChoiceEntry] = [Self.rate + Self.name: .init(value: .double(2), t: Self.late),

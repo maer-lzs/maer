@@ -5,6 +5,7 @@
 
 #if canImport(Testing)
 import Foundation
+import Synchronization
 import Testing
 @testable import Maer
 
@@ -418,6 +419,63 @@ struct HeldHistoryTests {
         #expect(kept.first == 600 && StandPerson.number(in: kept) == nil, "Ben's name on a place Ben did not hear: \(kept)")
         let sent = places.carrier.pots["account-a"]?[Self.episode]
         #expect(sent.flatMap(StandPerson.number(in:)) == nil, "it went out under Ben's name")
+    }
+
+    @Test("signed out again while the server has not said who was signed in, the place still waits, also after a restart")
+    func aPlaceWaitsAfterTheSignOut() async throws {
+        let search = ABSSignInSwitchTests.Stand(), folder = try OwnFolder()
+        defer { search.restore(); folder.remove() }
+        let server = try await LoopbackServer.start(SignIn.answers(""))
+        defer { server.stop() }
+        let device = SignIn.Device(at: server, user: SignIn.anna), places = Places(folder)
+        places.runner.start()
+        try await signsIn("", server, device)
+        ListeningStore.record(Self.episode, position: 600, duration: 3_600, atMs: Date().timeIntervalSince1970 * 1000 + 1_000,
+                              in: AppStorageKeys.store)
+        device.auth.logout()
+        try #require(!device.auth.isLoggedIn, "the precondition: signed out")
+        places.runner.reconcile()
+        places.runner.reconcile(changedId: Self.episode)
+        places.runner = places.start()
+        places.runner.start()
+        let sent = places.carrier.pots["account-a"]?[Self.episode]
+        #expect(sent == nil, "a place went out that nobody can tell whose it is: \(sent ?? [])")
+        #expect(Places.of(Self.episode) == 600, "the person hears on from there on this device")
+    }
+
+    /// Both ask who was signed in before: the sign-in of the next person,
+    /// whose question fails, and the one of the start, answered meanwhile.
+    @Test("the server names who was signed in while the next person signs in: their places wait for them, and the next person begins at none of them")
+    func namedDuringTheNextSignIn() async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(SignIn.answers(nil))
+        defer { server.stop() }
+        let device = SignIn.Device(at: server, user: nil)
+        ListeningStore.record(Self.episode, position: 600, duration: 3_600, atMs: Self.start, in: AppStorageKeys.store)
+        let asked = Mutex(0), bens = SignIn.answers(SignIn.ben), annas = SignIn.answers(SignIn.anna)
+        server.reply { request in
+            guard request.path == "/api/me", request.header("Authorization") == "Bearer token-of-before" else { return bens(request) }
+            let isFirst = asked.withLock { count in
+                count += 1
+                return count == 1
+            }
+            guard isFirst else { return annas(request) }
+            var late = LoopbackServer.Answer.status(404)
+            late.delay = .seconds(3)
+            return .answer(late)
+        }
+        let signIn = Task { try await device.signIn(at: server) }
+        await eventually("the sign-in asks who was here before") { asked.withLock { $0 } == 1 }
+        await device.auth.learnUser()
+        try #require(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == SignIn.anna, "the precondition: the start learned who was here")
+        try await signIn.value
+        try #require(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == SignIn.ben, "the precondition: the next person is signed in")
+        #expect(Places.of(Self.episode) == nil, "Ben begins at Anna's place")
+
+        server.reply(SignIn.answers(SignIn.anna))
+        try await device.signIn(at: server)
+        #expect(Places.of(Self.episode) == 600, "Anna's place is \(String(describing: Places.of(Self.episode)))")
     }
 
     @Test("what this device says it plays goes out without its place while the server has not said who is signed in, and with it from the answer on", arguments: ["abspod:show:one", "li_book"])

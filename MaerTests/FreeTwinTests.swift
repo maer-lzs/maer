@@ -124,6 +124,34 @@ struct FreeTwinTests {
         #expect(h.defaults.string(forKey: key) == f.free.absoluteString)
     }
 
+    @Test("a free twin the account or a server's list offers in every round is fetched once while the paid show is held; a tap asks anew, and once the paid show is gone the twin is followed")
+    func aTwinOfferedAgainIsNotFetchedAgain() async throws {
+        let (subs, close) = try await OwnSubscriptions.store()
+        defer { close() }
+        let f = try feeds()
+        var asked: [URL] = []
+        subs._testFeedFetcher = { url in
+            asked.append(url)
+            return .show(FeedRefusalTests.show(url, guidStem: url == f.paid ? "paid" : "free", episodes: 0..<4))
+        }
+        try #require(await subs.subscribe(urlString: f.paid.absoluteString, notesCloud: false))
+        let paid = try #require(subs.shows.first)
+        asked = []
+        let offered = [(feedURL: f.free.absoluteString, t: 1_000.0)]
+        for _ in 0..<2 { await subs.adoptCloudSubscriptions(added: offered, removed: []).value }
+        _ = await subs.subscribeUnlessOnServer(urlString: f.free.absoluteString, notesCloud: false, isSingleUserAct: false)
+        #expect(asked == [f.free], "three rounds fetched the twin \(asked.count) times")
+        #expect(subs.shows.map(\.id) == [paid.id], "the free copy stands beside the paid one")
+
+        _ = await subs.subscribeUnlessOnServer(urlString: f.free.absoluteString, notesCloud: false)
+        #expect(asked.last == f.free && subs.shows.map(\.id) == [paid.id], "a tap is not answered from memory")
+        let before = asked.count
+        subs.unsubscribe(id: paid.id, notesCloud: false)
+        await subs.adoptCloudSubscriptions(added: offered, removed: []).value
+        #expect(asked.count == before + 1 && subs.shows.map(\.feedURL) == [f.free.absoluteString],
+                "without the paid show the free one is not followed")
+    }
+
     @Test("A travels to the second device, without a credential; after that neither writes any more")
     func freeAddressTravels() {
         let cloud = UserChoiceFakeCloud()
