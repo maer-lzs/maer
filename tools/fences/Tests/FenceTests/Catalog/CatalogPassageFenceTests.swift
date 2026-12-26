@@ -161,7 +161,7 @@ extension SourceFences {
         func theAppsDatabaseLiesInItsFolder() throws {
             try Fence.catalogPassages([
                 CatalogPassage("Sources/Storage/CatalogRowStore.swift", "guard let directory = CatalogRowStore.directory else { "
-                    + "throw SQLiteError.open(\"no Application Support\") } let store = try await CatalogRowStore.open(in: directory)"),
+                    + "throw SQLiteError.open(\"no Application Support\") } return try await CatalogRowStore.open(in: directory)"),
             ])
         }
 

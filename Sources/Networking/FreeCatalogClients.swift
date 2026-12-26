@@ -329,6 +329,10 @@ nonisolated enum CatalogShelfSource {
     /// answers in its place.
     typealias ArchiveAsk = (_ query: String, _ rows: Int, _ page: CatalogPage) async throws -> (docs: [ArchivePopularDoc], total: Int?)
 
+    /// One page of a Gutenberg topic with the number behind it.
+    typealias TopicAsk = @Sendable (_ topic: String, _ page: Int) async throws -> (books: [GutenbergClient.Book], total: Int?)
+    static let gutendex: TopicAsk = { try await GutenbergClient.audiobooksWithTotal(languages: [], page: $1, topic: $0) }
+
     /// The same question as a page holds it for its shelves, which ask side
     /// by side, and the app's answer to it.
     typealias PageAsk = @Sendable (_ query: String, _ rows: Int, _ page: CatalogPage) async throws -> (docs: [ArchivePopularDoc], total: Int?)
@@ -579,6 +583,7 @@ nonisolated enum CatalogShelfSource {
                         keptStock: CatalogStock? = nil,
                         keptIndex: CatalogStockIndex? = nil,
                         dayStore: UserDefaults = AppStorageKeys.store,
+                        askTopic: @escaping TopicAsk = gutendex,
                         ask: ArchiveAsk = { try await ArchiveOrgClient.popularAtWithTotal(query: $0, rows: $1, page: $2) }) async throws -> (answer: Answer, way: Way) {
         // The kept stock answers first: it holds what the query would fetch
         // and orders it by the same popularity. No network at all.
@@ -598,7 +603,7 @@ nonisolated enum CatalogShelfSource {
         }
         if let stored = storedDay[shelf] { return (answer(from: stored, source: source), .day) }
         let answer = try await page(source: source, shelf: shelf,
-                                    languages: languages, rows: rows, ask: ask)
+                                    languages: languages, rows: rows, askTopic: askTopic, ask: ask)
         remember(answer, surface: source.rawValue, shelf: shelf, rows: rows, defaults: dayStore)
         return (answer, .network)
     }
@@ -698,6 +703,7 @@ nonisolated enum CatalogShelfSource {
                      rows: Int, page: Int = 1,
                      keptStock: CatalogStock? = nil,
                      keptIndex: CatalogStockIndex? = nil,
+                     askTopic: @escaping TopicAsk = gutendex,
                      ask: ArchiveAsk = { try await ArchiveOrgClient.popularAtWithTotal(query: $0, rows: $1, page: $2) }) async throws -> Answer {
         // A decade shelf runs through the same ONE door as a genre shelf,
         // otherwise its chevron would lead to an empty page.
@@ -766,8 +772,7 @@ nonisolated enum CatalogShelfSource {
                         // empty for language reasons what the stock path
                         // shows. The languages parameter stays out here.
                         do {
-                            return .success(try await GutenbergClient.audiobooksWithTotal(
-                                languages: [], page: page, topic: topic))
+                            return .success(try await askTopic(topic, page))
                         } catch {
                             return .failure(error)
                         }
@@ -829,18 +834,23 @@ nonisolated enum ArchiveOrgClient {
     }
 
 
+    /// One page of a popularity query, for the ladders below; the app's
+    /// answer is `network`, a witness hands in its own.
+    typealias PopularAsk = @Sendable (_ query: String, _ rows: Int, _ page: CatalogPage) async throws -> [ArchivePopularDoc]
+    static let network: PopularAsk = { try await popularAt(query: $0, rows: $1, page: $2) }
+
     /// Most-downloaded LibriVox items (the keyless popularity source).
     /// Language filters SERVER-side (ISO-639-3 clause); an empty
     /// language result falls back to unfiltered (rule unchanged).
-    static func popularLibriVox(rows: Int, languageCodes: [String] = [], page: CatalogPage = 1) async throws -> [ArchivePopularDoc] {
+    static func popularLibriVox(rows: Int, languageCodes: [String] = [], page: CatalogPage = 1,
+                                fetch: PopularAsk = network) async throws -> [ArchivePopularDoc] {
         if let clause = FreeCatalog.archiveLanguageClause(codes: languageCodes) {
-            let filtered = try await popularAt(
-                query: "collection:librivoxaudio AND \(clause)", rows: rows, page: page)
+            let filtered = try await fetch("collection:librivoxaudio AND \(clause)", rows, page)
             if !filtered.isEmpty { return filtered }
             // Fallback only on the FIRST page. Deeper pages legitimately end.
             guard page.stated == 1 else { return [] }
         }
-        return try await popularAt(query: "collection:librivoxaudio AND mediatype:(audio)", rows: rows, page: page)
+        return try await fetch("collection:librivoxaudio AND mediatype:(audio)", rows, page)
     }
 
     /// One page of a popularity query. A rotating one works its page of the
@@ -889,7 +899,8 @@ nonisolated enum ArchiveOrgClient {
     /// shows English". Queries run concurrently; a failing language drops
     /// out instead of taking the row down with it.
     static func popularLibriVoxByLanguage(rowsPerLanguage: Int, languageCodes: [String],
-                                          limit: Int, page: CatalogPage = 1) async throws -> [ArchivePopularDoc] {
+                                          limit: Int, page: CatalogPage = 1,
+                                          fetch: @escaping PopularAsk = network) async throws -> [ArchivePopularDoc] {
         let codes = languageCodes.isEmpty ? [""] : languageCodes
         // Per-language errors are collected: if EVERY language fails, that
         // is a row FAILURE and throws instead of collapsing to an empty row
@@ -902,7 +913,7 @@ nonisolated enum ArchiveOrgClient {
                         do {
                             return (index, .success(try await popularLibriVox(
                                 rows: rowsPerLanguage,
-                                languageCodes: code.isEmpty ? [] : [code], page: page)))
+                                languageCodes: code.isEmpty ? [] : [code], page: page, fetch: fetch)))
                         } catch { return (index, .failure(error)) }
                     }
                 }
@@ -921,7 +932,7 @@ nonisolated enum ArchiveOrgClient {
         // carry nothing, the row falls back to the unfiltered popularity
         // instead of standing empty (same decision as for the shelves).
         guard mixed.isEmpty, !languageCodes.isEmpty else { return mixed }
-        return try await popularLibriVox(rows: rowsPerLanguage, languageCodes: [], page: page)
+        return try await popularLibriVox(rows: rowsPerLanguage, languageCodes: [], page: page, fetch: fetch)
     }
 
     /// Old Time Radio. The curated radio-play collection, but ONLY

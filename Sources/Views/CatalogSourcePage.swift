@@ -386,7 +386,7 @@ struct CatalogSourcePage: View {
     /// first visit, a landing of the stock, the retry line); the pass's line
     /// says it with how each answer came, so a pass that asks the network is
     /// told from one that only redraws.
-    private func loadShelves(by caller: String) async {
+    func loadShelves(by caller: String) async {
         guard hasChips, !shelvesLoading,
               CatalogShelfSource.passIsDue(booked: shelvesLoaded, failed: shelfFailures.count) else { return }
         shelvesLoading = true

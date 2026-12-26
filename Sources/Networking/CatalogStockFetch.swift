@@ -231,6 +231,9 @@ nonisolated enum CatalogStockFetch {
         /// Told the name of every small document written beside the file,
         /// for a witness that counts the writes.
         var onSave: (@Sendable (String) -> Void)?
+        /// Whether the next slice may still be asked: the run may have left
+        /// Wi-Fi since the last one.
+        var mayGoOn: @Sendable () async -> Bool = { true }
         var totalName: String { name + ".total" }
         var data: URL { ablage.url(for: name) }
 

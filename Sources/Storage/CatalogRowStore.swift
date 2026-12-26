@@ -96,15 +96,20 @@ actor CatalogRowStore {
         return try await open(file: directory.appendingPathComponent("catalog.sqlite"))
     }
 
-    /// The one open store of the app.
-    private actor Opened {
-        static let shared = Opened()
+    /// The one open store of the app; a witness opens its own.
+    actor Opened {
+        static let shared = Opened {
+            guard let directory = CatalogRowStore.directory else { throw SQLiteError.open("no Application Support") }
+            return try await CatalogRowStore.open(in: directory)
+        }
+        private let open: @Sendable () async throws -> CatalogRowStore
         private var opened: CatalogRowStore?
+
+        init(open: @escaping @Sendable () async throws -> CatalogRowStore) { self.open = open }
 
         func store() async throws -> CatalogRowStore {
             if let opened { return opened }
-            guard let directory = CatalogRowStore.directory else { throw SQLiteError.open("no Application Support") }
-            let store = try await CatalogRowStore.open(in: directory)
+            let store = try await open()
             opened = store
             return store
         }

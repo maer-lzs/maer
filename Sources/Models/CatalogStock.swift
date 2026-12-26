@@ -39,6 +39,9 @@ nonisolated struct CatalogStock: Codable, Sendable {
     /// When the stock was taken, seconds since epoch. The refresh rule reads
     /// it; nothing else does.
     var takenAt: Double
+    /// When the collection was last fetched whole, seconds since epoch; nil
+    /// in a stock written before it was kept apart from `takenAt`.
+    var wholeAt: Double?
     /// The newest source marker seen, so the next fetch asks for what came
     /// after it instead of pulling everything again.
     var watermark: String?

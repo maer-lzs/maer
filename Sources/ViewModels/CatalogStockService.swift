@@ -70,6 +70,10 @@ final class CatalogStockService: ObservableObject {
     /// handed in so a witness holds the decode and the file.
     private let decode: @Sendable (String) -> CatalogStockStore.Reading
     private let fileStands: (String) -> Bool
+    /// Writes the file of a stock; handed in so a witness sees it or fails it.
+    private let write: @Sendable (CatalogStock) -> Bool
+    /// The switch of a source, the app's by default.
+    private let allowed: (ExternalSource) -> Bool
     /// How often a stock file was decoded.
     private(set) var decodes = 0
 
@@ -78,7 +82,9 @@ final class CatalogStockService: ObservableObject {
          onHotspot: @escaping @MainActor () async -> Bool = { await NetworkStatus.path() == .hotspot },
          retryDefaults: UserDefaults = AppStorageKeys.store, now: @escaping () -> Date = Date.init,
          decode: (@Sendable (String) -> CatalogStockStore.Reading)? = nil,
-         fileStands: ((String) -> Bool)? = nil) {
+         fileStands: ((String) -> Bool)? = nil,
+         write: (@Sendable (CatalogStock) -> Bool)? = nil,
+         allowed: @escaping (ExternalSource) -> Bool = { ExternalSources.isAllowed($0) }) {
         self.fetch = fetch
         self.store = store
         self.onWiFi = onWiFi
@@ -87,6 +93,8 @@ final class CatalogStockService: ObservableObject {
         self.now = now
         self.decode = decode ?? { store.loadDiagnosed(surface: $0) }
         self.fileStands = fileStands ?? { FileManager.default.fileExists(atPath: store.file(surface: $0).path) }
+        self.write = write ?? { store.save($0) }
+        self.allowed = allowed
     }
 
     func state(_ surface: String) -> State { states[surface] ?? .idle }
@@ -245,7 +253,7 @@ final class CatalogStockService: ObservableObject {
         // at start, and a writer that carries an older snapshot back to the
         // file would stay invisible without this.
         Logger.library.notice("STOCK write surface=\(stock.surface, privacy: .public) entries=\(stock.entries.count) takenAt=\(WholeNumber.logged(stock.takenAt), privacy: .public) cursor=\(stock.fetchCursor != nil ? "yes" : "no", privacy: .public) popPage=\(stock.popularityPage ?? 0) by=\(caller, privacy: .public)")
-        return store.save(stock)
+        return write(stock)
     }
 
     /// The runs start when the app opens, not when a page appears: every

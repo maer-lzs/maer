@@ -66,6 +66,8 @@ enum CatalogShuffle {
             await $2.playInOrder(items: $0, contextSource: $1)
         }
         var context: PlaybackContext = .shared
+        /// The title the player holds.
+        var playing: (_ coordinator: PlayerCoordinator) -> String? = { $0.activeItem?.id }
     }
 
     /// Draw from an archive.org area and start playing.
@@ -170,7 +172,8 @@ enum CatalogShuffle {
     static func playBook(source: CatalogSource,
                          draw: () async throws -> [LibraryItem],
                          open: (LibraryItem) async -> Void,
-                         fail: (String) -> Void) async {
+                         fail: (String) -> Void,
+                         superseded: () -> Bool = { false }) async {
         do {
             let items = try await draw()
             guard !Task.isCancelled else {
