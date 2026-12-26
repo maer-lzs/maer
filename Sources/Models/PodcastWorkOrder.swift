@@ -22,6 +22,8 @@ nonisolated enum PodcastWorkOrder {
         let stem: String
         let index: Int
         let total: Int?
+        /// Whether the word before the number is the one for an episode.
+        var saysEpisode = false
     }
 
     /// Recognized spellings, measured on WDR/BR/hr2/Ö1:
@@ -32,7 +34,8 @@ nonisolated enum PodcastWorkOrder {
         guard let match = numberMatch(in: title) else { return nil }
         let stem = fold(String(title[title.startIndex..<match.start]))
         guard !stem.isEmpty else { return nil }
-        return Part(stem: stem, index: match.index, total: match.total)
+        return Part(stem: stem, index: match.index, total: match.total,
+                    saysEpisode: title[match.start...].lowercased().hasPrefix("folge"))
     }
 
     private struct NumberMatch {
@@ -112,13 +115,24 @@ nonisolated enum PodcastWorkOrder {
     /// measure well past 30 %).
     static let containerThreshold = 0.30
 
+    /// Whether the numbers count the show's own episodes and no
+    /// parts of a work: every number stands behind the same words and the
+    /// word for an episode, none names a total, and more than half of the
+    /// titles carry one. Such a list keeps the order the person chose. The
+    /// word "Teil" names a part, also where the feed is that one work.
+    static func numbersItsEpisodes(_ titles: [String]) -> Bool {
+        let parts = titles.compactMap(part(fromTitle:))
+        return parts.count * 2 > titles.count && parts.allSatisfy { $0.total == nil && $0.saysEpisode } && Set(parts.map(\.stem)).count == 1
+    }
+
     /// The list in work order: works stay CONTIGUOUS blocks, positioned by
     /// their newest part (so the overall chronology is untouched), parts
     /// ascending INSIDE the work. Single pieces keep their place entirely.
     /// `items` must already be in the caller's chronological order: the
     /// caller's sort decides the chronology, the blocks follow it.
     static func ordered<T>(_ items: [T], title: (T) -> String) -> [T] {
-        guard partDensity(titles: items.map(title)) >= containerThreshold else { return items }
+        let titles = items.map(title)
+        guard partDensity(titles: titles) >= containerThreshold, !numbersItsEpisodes(titles) else { return items }
         var blockOrder: [String] = []          // stems in first-appearance order
         var blocks: [String: [(offset: Int, item: T)]] = [:]
         var out: [(key: String?, item: T)] = []

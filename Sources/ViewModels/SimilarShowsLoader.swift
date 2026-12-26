@@ -14,8 +14,10 @@ enum SimilarShowsLoader {
         let heading: String
         let picks: [SimilarShows.Pick]
 
-        /// The answer beside the shows subscribed now.
-        func without(_ subscribed: Set<String>) -> Answer { self }
+        /// The answer without the shows subscribed since it was fetched.
+        func without(_ subscribed: Set<String>) -> Answer {
+            Answer(heading: heading, picks: SimilarShows.pick(podroll: picks, directory: [], ownFeed: "", subscribed: subscribed))
+        }
     }
 
     private static var kept: [String: (at: Date, answer: Answer)] = [:]
@@ -33,7 +35,9 @@ enum SimilarShowsLoader {
 
     static func answer(for show: PodcastShow, subscribed: Set<String>, now: Date = Date()) async -> Answer? {
         let key = PodcastIdentity.normalizeFeedURL(show.feedURL)
-        if let held = kept[key], now.timeIntervalSince(held.at) < SimilarShows.keepsForSeconds { return held.answer }
+        if let held = kept[key], now.timeIntervalSince(held.at) < SimilarShows.keepsForSeconds {
+            return held.answer.without(subscribed)
+        }
         let asked: SimilarShows.Directory = switch PodcastDirectorySelection.current {
         case .itunes: .itunes
         case .podcastIndex: .podcastIndex

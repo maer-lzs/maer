@@ -13,7 +13,8 @@ import OSLog
 /// UserDefaults-only state. PERSON level: the log stores
 /// person facts. Local transitions AND reconciled iCloud/gpodder positions
 /// feed it (noteReconciled); the log FILE itself is not synced (localPosition
-/// already is; each device derives the same facts). Own file (thousands of entries possible).
+/// already is; each device derives the same facts). Rows of its own
+/// (thousands of entries possible).
 @MainActor
 final class PodcastListenLog {
     /// Enrolled where it is built, so a change of account reaches the log
@@ -47,9 +48,18 @@ final class PodcastListenLog {
         var hasObservedTime: Bool { synthesizedAt == false }
     }
 
-    /// guid → entry (dedup; the latest transition wins).
-    private(set) var entries: [String: Entry] = [:]
+    /// guid → entry (dedup; the latest transition wins), read from the rows
+    /// by the first caller: a log nobody read yet is not an empty one.
+    var entries: [String: Entry] {
+        loadIfNeeded()
+        return stock
+    }
+    /// The entries as they are written here, without the read.
+    private var stock: [String: Entry] = [:]
     private var loaded = false
+    /// Whether the rows could not be read: the history then is unread, not
+    /// empty (`ListenHistory.rowsUnread`).
+    var rowsUnread: Bool { keeper.startReadFailed }
     /// Bulk passes (backfill/rescan) coalesce the per-hit file writes.
     private var suspendPersist = false
     /// The rows, one per guid, and their one write chain (`RowKeeper`); a
@@ -71,9 +81,8 @@ final class PodcastListenLog {
     /// The bulk passes a held note names, by its id.
     private var passes: [UUID: @MainActor () -> Void] = [:]
     /// Waiting notes after their hand-over, written in chunks with a yield
-    /// between them and one write at the end, like the bulk entry
-    /// (`noteReconciled(batched:before:)`). A next hand-over writes what is left
-    /// first, so no note lands under the account after.
+    /// between them and one write at the end. A next hand-over writes
+    /// what is left first, so no note lands under the account after.
     private var replayQueue: [HeldNote] = []
 
     /// What waits for a held hand-over: the call, as data.
@@ -106,10 +115,10 @@ final class PodcastListenLog {
         // wins", which would undo a tombstone nobody read.
         keeper.adopt = { [weak self] read in
             guard let self else { return }
-            self.entries = Self.adopted(read: read, run: self.entries)
+            self.stock = Self.adopted(read: read, run: self.stock)
         }
-        shelfOwner.entries = { [weak self] in self?.entries ?? [:] }
-        shelfOwner.setEntries = { [weak self] in self?.entries = $0 }
+        shelfOwner.entries = { [weak self] in self?.stock ?? [:] }
+        shelfOwner.setEntries = { [weak self] in self?.stock = $0 }
         shelfOwner.loadIfNeeded = { [weak self] in self?.loadIfNeeded() }
         // The notes still queued go first, so they land under the account
         // they were heard under.
@@ -215,19 +224,19 @@ final class PodcastListenLog {
         let stamp = ts ?? Date().timeIntervalSince1970 * 1000
         if shelfOwner.waits(.unplayed(guid: guid, at: stamp)) { return }
         loadIfNeeded()
-        guard var entry = entries[guid] else {
+        guard var entry = stock[guid] else {
             guard keeper.startReadFailed else {
                 Logger.rss.notice("LISTENLOG mark unplayed: no entry, nothing played to mark")
                 return
             }
-            entries[guid] = Entry(guid: guid, episodeTitle: "", showTitle: "", feedURL: "", duration: 0,
-                                  playedAt: 0, unplayedAt: stamp, synthesizedAt: true)
+            stock[guid] = Entry(guid: guid, episodeTitle: "", showTitle: "", feedURL: "", duration: 0,
+                                playedAt: 0, unplayedAt: stamp, synthesizedAt: true)
             Logger.rss.notice("LISTENLOG mark unplayed over unread rows: tombstone kept for the adoption")
             persist()
             return
         }
         entry.unplayedAt = stamp
-        entries[guid] = entry
+        stock[guid] = entry
         persist()
     }
 
@@ -273,7 +282,15 @@ final class PodcastListenLog {
     }
 
     /// The log's part of an adoption; answers the episodes that became played.
+    /// One write for all of them.
     private func noteChunk(_ guids: some Sequence<String>, before: [String: [Double]]) -> [String] {
+        let taken = entries
+        let outer = suspendPersist
+        suspendPersist = true
+        defer {
+            suspendPersist = outer
+            if stock != taken { persist() }
+        }
         var heard: [String] = []
         for guid in guids {
             let resolved = PodcastSubscriptions.shared.episode(guid: guid)
@@ -341,7 +358,7 @@ final class PodcastListenLog {
         if shelfOwner.waits(.played(guid: guid, episodeTitle: episodeTitle, showTitle: showTitle, feedURL: feedURL,
                                     duration: duration, playedAt: playedAt, synthesized: synthesized)) { return }
         loadIfNeeded()
-        if var existing = entries[guid] {
+        if var existing = stock[guid] {
             // Latest transition wins; a tombstone yields only to a NEWER play.
             // Titles are no transition: a note that is not newer still fills
             // what an earlier note had to leave empty (a reconciled stand
@@ -351,7 +368,7 @@ final class PodcastListenLog {
                 let enriched = Self.enriched(existing, episodeTitle: episodeTitle, showTitle: showTitle,
                                              feedURL: feedURL)
                 if enriched != existing {
-                    entries[guid] = enriched
+                    stock[guid] = enriched
                     persist()
                 }
                 return
@@ -363,11 +380,11 @@ final class PodcastListenLog {
             existing.showTitle = showTitle.isEmpty ? existing.showTitle : showTitle
             existing.feedURL = feedURL.isEmpty ? existing.feedURL : feedURL
             existing.duration = duration > 0 ? duration : existing.duration
-            entries[guid] = existing
+            stock[guid] = existing
         } else {
-            entries[guid] = Entry(guid: guid, episodeTitle: episodeTitle, showTitle: showTitle,
-                                  feedURL: feedURL, duration: duration, playedAt: playedAt,
-                                  unplayedAt: nil, synthesizedAt: synthesized)
+            stock[guid] = Entry(guid: guid, episodeTitle: episodeTitle, showTitle: showTitle,
+                                feedURL: feedURL, duration: duration, playedAt: playedAt,
+                                unplayedAt: nil, synthesizedAt: synthesized)
         }
         persist()
     }
@@ -384,7 +401,7 @@ final class PodcastListenLog {
         guard !AppStorageKeys.bool(AppStorageKeys.listenLogBackfilled) else { return }
         bulkPass({ [weak self] in self?.noteAll(shows, stand: stand) }) { [weak self] in
             AppStorageKeys.set(true, for: AppStorageKeys.listenLogBackfilled)
-            Logger.rss.notice("listen log backfilled: \(self?.entries.count ?? 0) entries")
+            Logger.rss.notice("listen log backfilled: \(self?.stock.count ?? 0) entries")
         }
     }
 
@@ -405,7 +422,7 @@ final class PodcastListenLog {
         loaded = true
         let started = Date()
         guard let rows = keeper.startNow() else { return }
-        entries = rows
+        stock = rows
         healBookkeepingDates()
         let ms = Int(Date().timeIntervalSince(started) * 1000)
         Logger.rss.notice("LISTENLOG start: entries=\(rows.count) ms=\(ms)")
@@ -418,20 +435,20 @@ final class PodcastListenLog {
     /// millisecond-scale and never matches the criterion again.
     private func healBookkeepingDates() {
         var healed = 0
-        for (guid, entry) in entries {
+        for (guid, entry) in stock {
             guard let corrected = Self.healedPlayedAt(
                 current: entry.playedAt,
                 stored: ListeningStore.backup(guid)) else { continue }
             var fixed = entry
             fixed.playedAt = corrected
-            entries[guid] = fixed
+            stock[guid] = fixed
             healed += 1
         }
         // What stays before 2000 is shown without a date; counted, so the
         // device says how many there are.
-        let unhealed = entries.values.filter { $0.playedAt < Self.earliestPlausibleMs }.count
-        let untitled = entries.values.filter { $0.episodeTitle.isEmpty }.count
-        Logger.rss.notice("LISTENLOG dates healed=\(healed) before2000=\(unhealed) untitled=\(untitled) of=\(self.entries.count)")
+        let unhealed = stock.values.filter { $0.playedAt < Self.earliestPlausibleMs }.count
+        let untitled = stock.values.filter { $0.episodeTitle.isEmpty }.count
+        Logger.rss.notice("LISTENLOG dates healed=\(healed) before2000=\(unhealed) untitled=\(untitled) of=\(self.stock.count)")
         if healed > 0 { persist() }
     }
 
@@ -471,7 +488,7 @@ final class PodcastListenLog {
         // and adopts them by the log's rule (`init`). No entry is removed
         // here (unplayed is a mark on it), so an empty snapshot is never
         // what this write means; rows leave in `leave` alone.
-        keeper.write(emptying: .refused) { [weak self] in self?.entries }
+        keeper.write(emptying: .refused) { [weak self] in self?.stock }
     }
 
     /// The rows read after a failed start with what this run holds, by guid
@@ -519,20 +536,22 @@ final class PodcastListenLog {
         PodcastSubscriptions.shared.episode(guid: $0).map { ($0.episode.title, $0.show.title, $0.show.feedURL) }
     }) -> [Entry] {
         loadIfNeeded()
+        // Rows the start could not read are read again when the page opens.
+        _ = keeper.readAgainNow()
         var filled = 0
-        for (guid, entry) in entries where entry.episodeTitle.isEmpty || entry.showTitle.isEmpty {
+        for (guid, entry) in stock where entry.episodeTitle.isEmpty || entry.showTitle.isEmpty {
             guard let found = resolve(guid) else { continue }
             let enriched = Self.enriched(entry, episodeTitle: found.episodeTitle, showTitle: found.showTitle,
                                          feedURL: found.feedURL)
             guard enriched != entry else { continue }
-            entries[guid] = enriched
+            stock[guid] = enriched
             filled += 1
         }
         if filled > 0 {
             persist()
             Logger.rss.notice("LISTENLOG enriched \(filled) entries without titles")
         }
-        return Self.historyList(entries)
+        return Self.historyList(stock)
     }
 
     /// Empty fields take the given values; fields that hold a value keep it.
@@ -545,12 +564,9 @@ final class PodcastListenLog {
         return out
     }
 
-    /// Whether the rows could not be read.
-    var rowsUnread: Bool { false }
-
     #if DEBUG
     /// Test seam: reset in-memory state (file untouched).
-    func _resetForTest() { entries = [:]; loaded = true }
+    func _resetForTest() { stock = [:]; loaded = true }
     #endif
 }
 
@@ -572,15 +588,15 @@ extension PodcastListenLog: HeldLog {
     func leave(_ rows: [String: Entry]) {
         let gone = rows.filter { entries[$0.key] == $0.value }
         guard !gone.isEmpty else { return }
-        for id in gone.keys { entries[id] = nil }
+        for id in gone.keys { stock[id] = nil }
         // The one removal of this log: the rows lie in `HeldHistory`.
-        keeper.write(emptying: .allowed) { [weak self] in self?.entries }
+        keeper.write(emptying: .allowed) { [weak self] in self?.stock }
     }
 
     func comeBack(_ rows: [String: Entry]) {
         let next = entries.merging(rows) { Self.merged(read: $0, run: $1) }
-        guard next != entries else { return }
-        entries = next
+        guard next != stock else { return }
+        stock = next
         persist()
     }
 

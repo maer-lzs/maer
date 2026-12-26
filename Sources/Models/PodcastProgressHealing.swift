@@ -8,12 +8,11 @@ import Foundation
 /// Which stored entries of the EXISTING stock get their missing reference
 /// point. Decided over the local stock alone, without asking any server.
 ///
-/// That is the whole point. The repair used to ride inside the gpodder pull,
-/// and that pull is incremental: it only sees episodes with a fresh server
-/// action. A stock imported once and never touched again carries a timestamp
-/// far older than any `since`, so the repair reached none of it. Measured on a
-/// real device: about eighty finished episodes, not one with a reference
-/// point. They read correctly today only because no duration has grown yet.
+/// That is the whole point. A gpodder pull is incremental: it only sees
+/// episodes with a fresh server action. A stock imported once and never
+/// touched again carries a timestamp far older than any `since`, so a repair
+/// inside the pull reaches none of it. Such an entry reads correctly only
+/// until a duration grows.
 ///
 /// The condition against a server-free witness lives in `ProgressMark`; this
 /// type is the pass over the stock, kept pure so the placement itself is

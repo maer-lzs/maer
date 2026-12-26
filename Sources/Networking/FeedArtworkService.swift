@@ -15,7 +15,7 @@ import OSLog
 ///
 /// Manners like the other lookup chains: identifying UA, a RANGED request
 /// (the channel image sits in the first KB. No full feed parse, and the
-/// body is cut off at the head size even when a server ignores Range),
+/// reading ends after the head even when a server ignores Range),
 /// session cache plus a persisted one INCLUDING negatives with a TTL.
 actor FeedArtworkService {
     static let shared = FeedArtworkService()
@@ -73,7 +73,7 @@ actor FeedArtworkService {
     /// `fetch` is injectable: the failure-vs-absence decision is what the
     /// witness pins, not the transport.
     func artworkURL(feedURL: String,
-                    fetch: @escaping @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse?) = { try await RequestRetryPolicy.fetch($0) }) async -> URL? {
+                    fetch: @escaping @Sendable (URLRequest) async throws -> (Data, HTTPURLResponse?) = { try await FeedArtworkService.head($0) }) async -> URL? {
         loadPersistedIfNeeded()
         let memo = Self.memoKey(feedURL)
         if let cached = cache[memo] { return cached }
@@ -98,9 +98,16 @@ actor FeedArtworkService {
         return resolved
     }
 
-    /// The answer a feed's picture is looked for in.
+    /// The head of an answer: the reading ends once enough arrived, which
+    /// cancels the rest of a feed whose server ignores the range.
     @Sendable static func head(_ request: URLRequest) async throws -> (Data, HTTPURLResponse?) {
-        try await RequestRetryPolicy.fetch(request)
+        let (response, chunks) = try await HTTP.chunks(for: request, lane: .api)
+        var data = Data()
+        for try await chunk in chunks {
+            data.append(chunk)
+            if data.count >= FeedArtworkLookup.headByteCount { break }
+        }
+        return (data, response)
     }
 
     /// The flights on their way, by the key of the address.
@@ -131,9 +138,7 @@ actor FeedArtworkService {
                 }
                 resolved = nil
             } else {
-                // A server ignoring Range would hand out the whole feed. Cut
-                // it down before parsing so the promise "head only" holds
-                // either way.
+                // What arrived may run past the head; only the head is read.
                 let head = String(decoding: data.prefix(FeedArtworkLookup.headByteCount), as: UTF8.self)
                 resolved = FeedArtworkLookup.channelImageURL(fromHead: head)
             }

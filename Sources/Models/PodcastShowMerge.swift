@@ -18,7 +18,7 @@ import Foundation
 ///
 /// So the merge lives here, once, without a source of its own to ask. Who is
 /// switched on is decided by `PodcastShowSources`, and the pure part below
-/// only says what „once" means.
+/// only says what "once" means.
 nonisolated enum PodcastShowMerge {
     /// The cross-source show list. A show is the same show when its feed URL
     /// normalises to the same string; on a collision the ABS side wins,
@@ -35,7 +35,7 @@ nonisolated enum PodcastShowMerge {
     }
 
     /// Is this feed among the given shows? Asked when a page has to decide
-    /// between „subscribe" and „manage subscription".
+    /// between "subscribe" and "manage subscription".
     static func contains(feedURL: String, in shows: [PodcastShow]) -> Bool {
         let target = PodcastIdentity.normalizeFeedURL(feedURL)
         return shows.contains { PodcastIdentity.normalizeFeedURL($0.feedURL) == target }

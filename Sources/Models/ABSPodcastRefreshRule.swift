@@ -9,11 +9,11 @@ import Foundation
 /// device holds. An empty answer means "no show any more" only when every
 /// fetch of the run answered (the person deleted the last show); when a
 /// fetch failed and nothing came back, it means nothing and the last state
-/// stays. A run that loaded something is taken as before, even with a
-/// failed fetch beside it.
+/// stays, an empty one too: a first run that read nothing is no answer. A
+/// run that loaded something is taken, even with a failed fetch beside it.
 nonisolated enum ABSPodcastRefreshRule {
-    static func adopts(everyFetchAnswered: Bool, loadedAny: Bool, holdsShows: Bool = true) -> Bool {
-        everyFetchAnswered || loadedAny || !holdsShows
+    static func adopts(everyFetchAnswered: Bool, loadedAny: Bool) -> Bool {
+        everyFetchAnswered || loadedAny
     }
 
     /// Whether an implicit caller (a mount, a subscription that asks what

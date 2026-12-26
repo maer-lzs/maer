@@ -19,6 +19,17 @@ nonisolated enum PodcastTranscript {
         url.scheme?.lowercased() == "https" && !(url.host ?? "").isEmpty
     }
 
+    /// Whether the tag names a form `parse` reads: SRT, WebVTT or JSON, by
+    /// its type, or by the ending of the address where the type says
+    /// nothing. An order among the addresses of one episode, never a gate:
+    /// what is read is decided by the content. Pure.
+    static func namesReadableForm(type: String?, url: String) -> Bool {
+        let type = type?.lowercased() ?? ""
+        if ["vtt", "srt", "subrip", "json"].contains(where: type.contains) { return true }
+        guard !type.contains("html"), !type.contains("plain") else { return false }
+        return ["vtt", "srt", "json"].contains((URL(string: url)?.pathExtension ?? "").lowercased())
+    }
+
     /// The largest transcript read: a long episode's VTT is a few hundred
     /// kilobytes; ten megabytes leaves room and stops a file of any size.
     static let maxBytes = 10_000_000
@@ -144,6 +155,49 @@ nonisolated enum PodcastTranscript {
     }
 }
 
+/// A file a feed names beside an episode: its transcript, its chapters. The
+/// feed is anybody's, so the size is bounded before and during the read.
+@MainActor
+enum FeedSideFile {
+    /// The answer's head and its body in chunks as they arrive, so the limit
+    /// holds before and during the download. A seam for the witness.
+    typealias Read = @MainActor (URLRequest) async throws -> (HTTPURLResponse?, AsyncThrowingStream<Data, Error>)
+    static let overTheNetwork: Read = { try await HTTP.chunks(for: $0, lane: .api) }
+
+    /// The whole body; nil, with its line, when it lies beyond the limit or
+    /// the read failed. `status` is nil for a read that failed or broke.
+    static func body(of url: URL, what: String, read: Read) async -> (data: Data?, status: Int?) {
+        do {
+            let (response, chunks) = try await read(URLRequest(url: url))
+            // The limit holds before the body is read (its stated length)
+            // and while it is read (what arrived): a file beyond it is
+            // neither downloaded whole nor parsed.
+            let stated = response.map(\.expectedContentLength).flatMap { $0 >= 0 ? $0 : nil }
+            if PodcastTranscript.refusesBefore(contentLength: stated) {
+                Logger.rss.notice("\(what, privacy: .public) at \(url.host ?? "?", privacy: .public) states \(stated ?? -1) bytes, beyond the limit, not read")
+                return (nil, response?.statusCode)
+            }
+            var data = Data()
+            var stopped = false
+            for try await chunk in chunks {
+                data.append(chunk)
+                if PodcastTranscript.stopsReading(received: data.count) {
+                    stopped = true
+                    break   // ends the stream, which cancels the download
+                }
+            }
+            if stopped {
+                Logger.rss.notice("\(what, privacy: .public) at \(url.host ?? "?", privacy: .public) passed the limit while read, stopped at bytes=\(data.count)")
+                return (nil, response?.statusCode)
+            }
+            return (data, response?.statusCode)
+        } catch {
+            Logger.rss.notice("\(what, privacy: .public) fetch failed: \(FailureReason.of(error), privacy: .public)")
+            return (nil, nil)
+        }
+    }
+}
+
 /// Fetch + session-cache for episode transcripts (URL → parsed panel
 /// data). Network fetch is best-effort; a failure logs and the panel entry
 /// stays away (the tag promised something the server didn't deliver).
@@ -155,9 +209,7 @@ final class PodcastTranscriptService {
     private var cache: [String: SongLyrics?] = [:]
     /// The read: the answer's head and its body in chunks as they arrive, so
     /// the limit holds before and during the download. A seam for the witness.
-    var read: (URLRequest) async throws -> (HTTPURLResponse?, AsyncThrowingStream<Data, Error>) = {
-        try await HTTP.chunks(for: $0, lane: .api)
-    }
+    var read: FeedSideFile.Read = FeedSideFile.overTheNetwork
 
     func transcript(for url: String) async -> SongLyrics? {
         if let hit = cache[url] { return hit }
@@ -167,47 +219,12 @@ final class PodcastTranscriptService {
             cache[url] = SongLyrics?.none
             return nil
         }
-        let parsed: SongLyrics?
-        // A var: a read that breaks after the head arrived has a status
-        // already and still counts as a failed fetch.
-        var status: Int?
-        do {
-            let (response, chunks) = try await read(URLRequest(url: remote))
-            status = response?.statusCode
-            // The limit holds before the body is read (its stated length)
-            // and while it is read (what arrived): a transcript beyond it is
-            // neither downloaded whole nor parsed. Before, the whole body was
-            // downloaded and only then measured.
-            let stated = response.map(\.expectedContentLength).flatMap { $0 >= 0 ? $0 : nil }
-            if PodcastTranscript.refusesBefore(contentLength: stated) {
-                Logger.rss.notice("transcript at \(remote.host ?? "?", privacy: .public) states \(stated ?? -1) bytes, beyond the limit, not read")
-                parsed = nil
-            } else {
-                var data = Data()
-                var stopped = false
-                for try await chunk in chunks {
-                    data.append(chunk)
-                    if PodcastTranscript.stopsReading(received: data.count) {
-                        stopped = true
-                        break   // ends the stream, which cancels the download
-                    }
-                }
-                if stopped {
-                    Logger.rss.notice("transcript at \(remote.host ?? "?", privacy: .public) passed the limit while read, stopped at bytes=\(data.count)")
-                    parsed = nil
-                } else {
-                    parsed = PodcastTranscript.parse(data)
-                }
-            }
-            if parsed == nil {
-                Logger.rss.notice("transcript at \(remote.host ?? "?", privacy: .public) gave none status=\(status ?? -1) (no document, or SRT/VTT/JSON sniff failed)")
-            }
-        } catch {
-            Logger.rss.notice("transcript fetch failed: \(FailureReason.of(error), privacy: .public)")
-            parsed = nil
-            status = nil
+        let answer = await FeedSideFile.body(of: remote, what: "transcript", read: read)
+        let parsed = answer.data.flatMap(PodcastTranscript.parse)
+        if parsed == nil {
+            Logger.rss.notice("transcript at \(remote.host ?? "?", privacy: .public) gave none status=\(answer.status ?? -1) (no document, or SRT/VTT/JSON sniff failed)")
         }
-        if PodcastTranscript.remembers(status: status) { cache[url] = parsed }
+        if PodcastTranscript.remembers(status: answer.status) { cache[url] = parsed }
         return parsed
     }
 }

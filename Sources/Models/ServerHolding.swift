@@ -15,8 +15,8 @@ nonisolated enum ServerHolding: Equatable, Sendable {
     case notThere
     /// Audiobookshelf holds the show, under this title.
     case held(title: String)
-    /// Audiobookshelf is on and its shows were not read in this session:
-    /// no answer, which is not "not there".
+    /// Audiobookshelf is on and its shows were not read in this session, or
+    /// not all of them: no answer, which is not "not there".
     case unread
 
     /// The answer for `feedKey`, from the server's shows by feed key and

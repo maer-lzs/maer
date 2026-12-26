@@ -38,9 +38,9 @@ nonisolated enum PodcastAutoDownloadRules {
     /// Which episodes the automatism fetches next: **the first N unheard, in
     /// order**. The direction of listening THROUGH a show from its start.
     ///
-    /// The rule used to be "the newest N since enabling", which serves news
-    /// shows and nobody who works a backlog: whoever hears a show from the
-    /// beginning got the episodes farthest from where they actually are.
+    /// "The newest N since enabling" would serve news shows and nobody who
+    /// works a backlog: whoever hears a show from the beginning would get
+    /// the episodes farthest from where they actually are.
     /// Played and already-downloaded episodes fall out; the cleanup rules
     /// below stay untouched, they answer a different question.
     struct Candidate: Equatable, Sendable {

@@ -20,7 +20,7 @@ final class RSSProvider: AudioProvider {
     var providerId: String { "rss" }
     var mediaTypes: Set<MediaType> { [.podcasts] }
     /// Only show the podcast tab once at least one feed is subscribed AND the
-    /// RSS source is effectively active (podcast tab ∧ RSS on). TF bib-toggles.
+    /// RSS source is effectively active (podcast tab ∧ RSS on).
     var isAvailable: Bool { AppStorageKeys.rssActive && subs.hasSubscriptions }
     /// Episodes can be downloaded for offline; no server sync, no server
     /// bookmarks.
@@ -107,19 +107,19 @@ final class RSSProvider: AudioProvider {
     nonisolated private struct PC20Chapter: Decodable { let startTime: Double; let title: String? }
 
     /// Load chapter JSON and map it to `[ABSChapter]` (end = next start, episode
-    /// duration for the last). Error → nil (episode plays without chapters).
+    /// duration for the last). Nil when it fails or when `budget` runs out:
+    /// the episode waits for its chapters no longer than a surface waits for
+    /// one source, and plays without. The size is bounded as for a
+    /// transcript, and only a web address is asked, never a file of the
+    /// device the feed names.
     static func loadChapters(url: URL, duration: Double, budget: Double = SourceBudget.seconds,
-                             read: @MainActor (URLRequest) async throws -> (HTTPURLResponse?, AsyncThrowingStream<Data, Error>) = {
-                                 try await HTTP.chunks(for: $0, lane: .api)
-                             }) async -> [ABSChapter]? {
-        do {
-            var data = Data()
-            for try await chunk in try await read(URLRequest(url: url)).1 { data.append(chunk) }
-            return chapters(from: data, duration: duration)
-        } catch {
-            Logger.rss.notice("RSS chapters not fetched, the episode plays without: \(FailureReason.of(error), privacy: .public)")
-            return nil
+                             read: @escaping FeedSideFile.Read = FeedSideFile.overTheNetwork) async -> [ABSChapter]? {
+        guard ["https", "http"].contains(url.scheme?.lowercased() ?? ""), !(url.host ?? "").isEmpty else { return nil }
+        let found: [ABSChapter]? = await SourceBudget.value(default: nil, budget: budget, onLate: nil) {
+            await FeedSideFile.body(of: url, what: "chapters", read: read).data
+                .flatMap { Self.chapters(from: $0, duration: duration) }
         }
+        return found
     }
 
     /// The chapters of a chapter JSON, pure. A mark that is no length

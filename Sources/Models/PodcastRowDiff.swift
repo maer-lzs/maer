@@ -7,8 +7,8 @@ import Foundation
 
 /// What changed between two states of the subscription list, as rows.
 ///
-/// The stock used to be one document: every save encoded and wrote every
-/// show with every episode (80 MB at 300 shows, measured). The row backend
+/// One document for the stock would encode and write every show with every
+/// episode at each save (80 MB at 300 shows, measured). The row backend
 /// takes a diff instead: the show heads (a show without its episodes) and
 /// the episodes that are new, changed, moved or gone. Pure, so the rule is
 /// witnessed without a database.

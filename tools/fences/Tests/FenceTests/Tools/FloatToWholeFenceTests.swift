@@ -148,6 +148,7 @@ extension SourceFences {
             "TrackFileSize.swift": (1, text),
             "UserChoiceCloudSync.swift": (2, clock),
             "WidgetShared.swift": (1, integer),
+            "XMLCharacters.swift": (2, text),
         ]
 
         @Test("an integer from a floating number only where the stock names it")

@@ -21,12 +21,10 @@ final class PodcastRecommendationsStore: ObservableObject {
     /// A pool of a refresh whose language changed meanwhile is for the old
     /// language; a pool after questions that did not answer is thin. Neither
     /// replaces a list that stands, nor is stamped fresh: the next refresh
-    /// asks again. Before, any pool replaced the list and counted as fresh
-    /// for six hours, and the change of language was written over.
+    /// asks again. Where nothing stands, the thin pool is better than none.
     nonisolated static func lands(failedQueries: Int, held: Int, sameRound: Bool) -> (take: Bool, stamp: Bool) {
         guard sameRound else { return (false, false) }
-        if failedQueries > 0, held > 0 { return (false, false) }
-        return (true, true)
+        return (failedQueries == 0 || held == 0, failedQueries == 0)
     }
 
     /// Counts the changes of language; a refresh lands only in its own.
@@ -87,32 +85,41 @@ final class PodcastRecommendationsStore: ObservableObject {
         }
     }
 
-    /// Provenance per normalized feed URL, recorded while building the pool.
-    private var authorProvenance: [String: String] = [:]
-    /// Normalized feed URL → the title of MY show that carries the same
-    /// publisher. The reason line names it, so the person sees which of their
-    /// own shows produced the suggestion.
-    private var authorSeedShow: [String: String] = [:]
-    /// Normalized feed URL → the CATEGORY whose query produced it.
-    private var categoryProvenance: [String: String] = [:]
-    /// Top categories of the LAST refresh. For the genre reason.
-    private var lastTopCategories: [String] = []
+    /// Where the entries of one pool came from. A refresh fills its own and
+    /// hands it over with its list, so the reasons of the list that stands
+    /// stay while a refresh runs and when it lands nothing.
+    private struct Provenance {
+        /// Normalized feed URL to the publisher whose search found it.
+        var author: [String: String] = [:]
+        /// Normalized feed URL to the title of the person's own show with
+        /// the same publisher. The reason line names it.
+        var authorSeedShow: [String: String] = [:]
+        /// Normalized feed URL to the category whose query produced it.
+        var category: [String: String] = [:]
+        /// The categories heard most. For the genre reason.
+        var topCategories: [String] = []
 
-    /// The honest recommendation reason for a result (author > genre > popular).
-    func reason(for result: PodcastSearchResult) -> Reason {
-        let n = PodcastIdentity.normalizeFeedURL(result.feedURL)
-        if let author = authorProvenance[n] { return .sameAuthor(author, likeShow: authorSeedShow[n]) }
-        // A hit that CAME from a category query says so. The
-        // reason must not claim "popular" for something we fetched because
-        // the user listens to that category.
-        if let category = categoryProvenance[n] { return .genre(category) }
-        if let cat = (result.categories ?? []).first(where: { lastTopCategories.contains($0) }) {
-            return .genre(cat)
+        /// The honest reason for a result (author > genre > popular).
+        func reason(for result: PodcastSearchResult) -> Reason {
+            let n = PodcastIdentity.normalizeFeedURL(result.feedURL)
+            if let author = author[n] { return .sameAuthor(author, likeShow: authorSeedShow[n]) }
+            // A hit that CAME from a category query says so. The
+            // reason must not claim "popular" for something we fetched because
+            // the user listens to that category.
+            if let category = category[n] { return .genre(category) }
+            if let cat = (result.categories ?? []).first(where: { topCategories.contains($0) }) {
+                return .genre(cat)
+            }
+            return .popular
         }
-        return .popular
     }
+    /// The provenance of `results`.
+    private var provenance = Provenance()
 
-    /// Sehr breite Kategorien tragen wenig Signal → runtergewichtet.
+    /// The reason for a result of the list that stands.
+    func reason(for result: PodcastSearchResult) -> Reason { provenance.reason(for: result) }
+
+    /// Very broad categories carry little signal, so they weigh less.
     nonisolated static let broadCategories: Set<String> = [
         "society & culture", "news", "arts", "business", "education", "leisure",
         "government", "religion & spirituality", "kids & family"
@@ -127,7 +134,9 @@ final class PodcastRecommendationsStore: ObservableObject {
     }
 
     /// Only load if empty or older than 6 h. Best effort: a failed search
-    /// leaves the rows as they were.
+    /// leaves the rows as they were. A change of language while it asks has
+    /// it ask once more, for the new one: the caller that brings the change
+    /// finds this refresh running and leaves it to it.
     func refreshIfNeeded() async {
         guard !isLoading else { return }
         if !results.isEmpty, let at = loadedAt, Date().timeIntervalSince(at) < 6 * 3600 { return }
@@ -147,7 +156,17 @@ final class PodcastRecommendationsStore: ObservableObject {
         #endif
         isLoading = true
         defer { isLoading = false }
+        var asked = round
+        await refreshOnce()
+        while asked != round, !Task.isCancelled {
+            asked = round
+            await refreshOnce()
+        }
+    }
+
+    private func refreshOnce() async {
         let startRound = round
+        var found = Provenance()
         // The questions of this refresh that did not answer.
         var failedQueries = 0
 
@@ -180,9 +199,7 @@ final class PodcastRecommendationsStore: ObservableObject {
         var authorHits = Set<String>()   // normalized feed URLs from author expansion
 
         // 1. Same author/publisher: fetch their other shows via search.
-        authorProvenance = [:]
-        authorSeedShow = [:]
-        // Which of MY shows carries which publisher. Built from the seed, so
+        // Which of the person's shows carries which publisher. Built from the seed, so
         // the reason line can name the show instead of the bare publisher.
         var ownTitleByAuthor: [String: String] = [:]
         for show in mineShows {
@@ -190,29 +207,28 @@ final class PodcastRecommendationsStore: ObservableObject {
             ownTitleByAuthor[author] = show.title
         }
         for author in topAuthors.prefix(3) {
-            let found: [PodcastSearchResult]
+            let hits: [PodcastSearchResult]
             do {
-                found = try await directory.search(author)
+                hits = try await directory.search(author)
             } catch {
                 Logger.rss.notice("RECOMMENDATIONS author search failed: \(FailureReason.of(error), privacy: .public)")
                 failedQueries += 1
                 continue
             }
-            for r in found where authorMatches(r, author) {
+            for r in hits where authorMatches(r, author) {
                 pool.append(r)
                 let n = PodcastIdentity.normalizeFeedURL(r.feedURL)
                 authorHits.insert(n)
-                authorProvenance[n] = author
-                authorSeedShow[n] = ownTitleByAuthor[author]
+                found.author[n] = author
+                found.authorSeedShow[n] = ownTitleByAuthor[author]
             }
         }
-        lastTopCategories = Array(topCats.prefix(6))
+        found.topCategories = Array(topCats.prefix(6))
 
         // 2. Thematically similar: the categories have to reach the QUERY.
         //    the same class as the LibriVox bug, where the
         //    wrong query (new arrivals instead of the download ranking) made
         //    the ranking irrelevant.
-        categoryProvenance = [:]
         var categoryHits = 0
         if let pi = directory as? PodcastIndexDirectory {
             // PI keeps compound Apple names apart ("Society" / "Culture"),
@@ -220,9 +236,8 @@ final class PodcastRecommendationsStore: ObservableObject {
             // terms use up the few slots.
             let terms = Array(PodcastCategoryMapping.podcastIndexCategories(for: topCats).prefix(3))
             // One query per term instead of one combined `cat` list: the
-            // AND/OR semantics of multiple values is not documented and I
-            // have no key to measure it. Separate queries are correct under
-            // BOTH readings. An intersection cannot silently starve the row.
+            // AND/OR semantics of multiple values is not documented.
+            // Separate queries are correct under BOTH readings. An intersection cannot silently starve the row.
             for term in terms {
                 guard let trend = try? await pi.trending(lang: lang, categories: [term]) else {
                     Logger.rss.notice("RECO pi-trending cat=\(term, privacy: .public) FAILED")
@@ -234,7 +249,7 @@ final class PodcastRecommendationsStore: ObservableObject {
                 for result in trend {
                     pool.append(result)
                     let n = PodcastIdentity.normalizeFeedURL(result.feedURL)
-                    if categoryProvenance[n] == nil { categoryProvenance[n] = term }
+                    if found.category[n] == nil { found.category[n] = term }
                 }
             }
             Logger.rss.notice("RECO branch=pi langs=\(chosen.joined(separator: ","), privacy: .public) raw=\(topCats.prefix(4).joined(separator: "|"), privacy: .public) mapped=\(terms.joined(separator: "|"), privacy: .public) hits=\(categoryHits)")
@@ -264,7 +279,7 @@ final class PodcastRecommendationsStore: ObservableObject {
                 for result in top {
                     pool.append(result)
                     let n = PodcastIdentity.normalizeFeedURL(result.feedURL)
-                    if categoryProvenance[n] == nil, let category { categoryProvenance[n] = category }
+                    if found.category[n] == nil, let category { found.category[n] = category }
                 }
             }
             Logger.rss.notice("RECO branch=itunes langs=\(chosen.joined(separator: ","), privacy: .public) raw=\(topCats.prefix(4).joined(separator: "|"), privacy: .public) genres=\(genreIds.map(String.init).joined(separator: "|"), privacy: .public) hits=\(categoryHits)")
@@ -301,10 +316,10 @@ final class PodcastRecommendationsStore: ObservableObject {
         // The before/after witness. Shares of the SHOWN cut under
         // the old order, logged next to the new one below.
         let beforeShares = Self.reasonShares(Array(probed.prefix(Self.shownRowLength)),
-                                             reason: { self.reason(for: $0) })
+                                             reason: { found.reason(for: $0) })
         // The list is ordered whole (all three surfaces read it), but the
         // author SHARE is a share of the row a person sees.
-        let prioritised = Self.composePriority(probed, reason: { self.reason(for: $0) },
+        let prioritised = Self.composePriority(probed, reason: { found.reason(for: $0) },
                                                limit: probed.count,
                                                rowLength: Self.shownRowLength)
         let landing = Self.lands(failedQueries: failedQueries, held: results.count, sameRound: startRound == round)
@@ -312,16 +327,19 @@ final class PodcastRecommendationsStore: ObservableObject {
             Logger.rss.notice("RECO pool not taken failed=\(failedQueries) held=\(self.results.count) languageChanged=\(startRound != self.round)")
             return
         }
+        provenance = found
+        // Asked again: what the person hid or followed while this refresh
+        // waited stays out.
         results = Self.rotatingCharts(
-            prioritised,
-            isChart: { self.reason(for: $0) == .popular },
+            excludeSubscribed(prioritised),
+            isChart: { found.reason(for: $0) == .popular },
             daySeed: CatalogRotation.dayIndex(on: Date()))
         if landing.stamp { loadedAt = Date() }
         // The share witness. Does the equality match still deliver
         // on THIS profile? One line per refresh answers it from the device.
-        let after = Self.reasonShares(results, reason: { self.reason(for: $0) })
+        let after = Self.reasonShares(results, reason: { found.reason(for: $0) })
         let afterShown = Self.reasonShares(Array(results.prefix(Self.shownRowLength)),
-                                           reason: { self.reason(for: $0) })
+                                           reason: { found.reason(for: $0) })
         Logger.rss.notice("RECO reasons: author=\(after.author) genre=\(after.genre) charts=\(after.charts) of \(self.results.count)")
         Logger.rss.notice("RECO priority shown6: before a=\(beforeShares.author) g=\(beforeShares.genre) c=\(beforeShares.charts) → after a=\(afterShown.author) g=\(afterShown.genre) c=\(afterShown.charts)")
     }
@@ -352,9 +370,6 @@ final class PodcastRecommendationsStore: ObservableObject {
         return (200...299).contains(http.statusCode)
     }
 
-    /// Slots-preserving daily rotation: the chart entries move through their
-    /// OWN slots, everything with a personal reason stays exactly where the
-    /// ranking put it. Pure and tested.
     /// Share triple for the RECO log lines (pure).
     nonisolated static func reasonShares(_ list: [PodcastSearchResult],
                                          reason: (PodcastSearchResult) -> Reason)
@@ -436,6 +451,9 @@ final class PodcastRecommendationsStore: ObservableObject {
         return out
     }
 
+    /// Slots-preserving daily rotation: the chart entries move through their
+    /// OWN slots, everything with a personal reason stays exactly where the
+    /// ranking put it. Pure and tested.
     nonisolated static func rotatingCharts(
         _ list: [PodcastSearchResult],
         isChart: (PodcastSearchResult) -> Bool,
@@ -483,14 +501,20 @@ final class PodcastRecommendationsStore: ObservableObject {
     func hide(_ result: PodcastSearchResult) {
         let n = PodcastIdentity.normalizeFeedURL(result.feedURL)
         hiddenByFeed[n] = result.title
-        AppStorageKeys.set(hiddenByFeed, for: Self.hiddenKey)
+        keepHidden()
         results.removeAll { PodcastIdentity.normalizeFeedURL($0.feedURL) == n }
+    }
+
+    private func keepHidden() {
+        CorruptStore.setAsideUnlessTable(of: String.self, defaultsKey: Self.hiddenKey,
+                                         defaults: AppStorageKeys.store, label: "hidden recommendations")
+        AppStorageKeys.set(hiddenByFeed, for: Self.hiddenKey)
     }
 
     /// The release path (settings): the show may be recommended again.
     func unhide(normalizedFeed: String) {
         hiddenByFeed.removeValue(forKey: normalizedFeed)
-        AppStorageKeys.set(hiddenByFeed, for: Self.hiddenKey)
+        keepHidden()
         loadedAt = nil   // the next refresh may bring it back
         objectWillChange.send()
     }
@@ -499,9 +523,9 @@ final class PodcastRecommendationsStore: ObservableObject {
 
     /// The SEED of the recommendations. Deliberately WITHOUT
     /// mirrored feeds. A Pinchflat capsule is a private mirror; feeding its
-    /// author/categories into a PUBLIC catalog search produced the user'
-    /// "because you listen to IDA" → Institute for Defense Analyses (four of
-    /// six tiles were misses on a bare author string). Same capsule rule as
+    /// author/categories into a PUBLIC catalog search finds other shows of
+    /// the same short name: "because you listen to IDA" led to the Institute
+    /// for Defense Analyses. Same capsule rule as
     /// in the gpodder sync: a mirror is not a subscription of the user's in
     /// the public sense. Filtering here covers authors, categories AND
     /// listening time at once. One place, not three.
@@ -613,7 +637,7 @@ final class PodcastRecommendationsStore: ObservableObject {
         return Locale.current.language.languageCode?.identifier
     }
 
-    // MARK: - Filtern & Ranking
+    // MARK: - Filter and ranking
 
     /// REAL author equality, folded. The
     /// measured word-collision fix. Both old holes are gone: the TITLE branch

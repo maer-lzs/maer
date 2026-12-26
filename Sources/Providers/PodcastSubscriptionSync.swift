@@ -29,9 +29,9 @@ extension ABSPodcastProvider: SubscriptionMirrorServer {}
 /// reactivated instead of recreated. Nothing is deleted (unsubscribe = archive,
 /// server history stays). Via the feed-URL dedup in `allShows` the app then
 /// shows each feed only once (ABS preferred). RSS stays as an offline/fallback
-/// source in the background. Only the button of the source page runs it
-/// (06.12.2026): a pass at every session start put each local show on the
-/// server, against the rule that a show lives here or there. A feed that
+/// source in the background. Only the button of the source page runs it:
+/// a pass at every session start would put each local show on the server,
+/// against the rule that a show lives here or there. A feed that
 /// stays home goes never, nothing is created after a refresh that missed a
 /// show, and a created show downloads nothing by itself.
 @MainActor
@@ -47,6 +47,8 @@ enum PodcastSubscriptionSync {
         var heldBack = 0
         /// Whether the pass ended early, with the account it began for.
         var accountChanged = false
+        /// Whether the server was read whole before the comparison.
+        var serverRead = true
         /// Private feeds not transferred because the switch of this server is off.
         var keptPrivate = 0
         /// Feeds with a login not transferred, the switch on or off:
@@ -64,10 +66,16 @@ enum PodcastSubscriptionSync {
             if pushed > 0 { lines.append(String(localized: "\(pushed) subscriptions mirrored to server")) }
             if reactivated > 0 { lines.append(String(localized: "\(reactivated) reactivated")) }
             if alreadySynced > 0 { lines.append(String(localized: "\(alreadySynced) already synced")) }
-            if !failed.isEmpty { lines.append(String(localized: "\(failed.count) failed")) }
+            let notCreated = failed.count + heldBack
+            if notCreated > 0 { lines.append(String(localized: "\(notCreated) failed")) }
+            // Each show the server refused, with its sentence.
+            lines += failed
             if keptPrivate > 0 { lines.append(String(localized: "\(keptPrivate) private feeds not transferred")) }
             if keptLogin > 0 {
                 lines.append(String(localized: "\(keptLogin) feeds with a login not transferred: Audiobookshelf cannot sign in to them"))
+            }
+            if !serverRead {
+                lines.append(String(localized: "The library could not be reached. Check the server and try again."))
             }
             if accountChanged { lines.append(ErrorSentence.of(SignInLeft())) }
             if lines.isEmpty { lines.append(String(localized: "Nothing to sync.")) }
@@ -148,6 +156,7 @@ enum PodcastSubscriptionSync {
         // Load the real server state first, otherwise we might create duplicates.
         await abs.refresh()
         guard !isLeft() else { return report }
+        report.serverRead = abs.lastRefreshMissed == 0
 
         // Index server feeds (active + archived) normalized.
         var serverByURL: [String: PodcastShow] = [:]

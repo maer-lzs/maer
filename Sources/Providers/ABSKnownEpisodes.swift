@@ -32,10 +32,12 @@ final class ABSKnownEpisodes {
 
     /// The arrivals of an adopted refresh against what this device knew; the
     /// new sets are kept. The server names every episode of a show on each
-    /// refresh, so its list replaces the set.
-    func adopt(_ shows: [PodcastShow]) -> [(show: PodcastShow, arrivals: [UpNextAuto.Arrival])] {
+    /// refresh, so its list replaces the set. A show missing from an answer
+    /// that is not `complete` was not read: it keeps its set, or the
+    /// episodes that come meanwhile would count as its baseline.
+    func adopt(_ shows: [PodcastShow], complete: Bool = true) -> [(show: PodcastShow, arrivals: [UpNextAuto.Arrival])] {
         var found: [(show: PodcastShow, arrivals: [UpNextAuto.Arrival])] = []
-        var next: [String: Set<String>] = [:]
+        var next = complete ? [:] : known
         for show in shows {
             let arrivals = UpNextAuto.arrivals(known: known[show.id], show: show)
             if !arrivals.isEmpty { found.append((show, arrivals)) }

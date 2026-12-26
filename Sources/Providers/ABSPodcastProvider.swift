@@ -323,10 +323,15 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// signed in there is no server that could hold one.
     var showsRead: Bool { lastRefreshAt != nil || (!client.holdsAccess && !client.accessUnknown) }
 
-    /// How many shows the last refresh could not read. A show missing
-    /// from the list for that reason is still on the server, and the
-    /// mirror of local subscriptions creates nothing while one is missing.
+    /// How many shows the last refresh could not read, one when the list of
+    /// libraries itself did not come. A show missing from the list for that
+    /// reason is still on the server, and the mirror of local subscriptions
+    /// creates nothing while one is missing.
     private(set) var lastRefreshMissed = 0
+
+    /// Whether a show missing from `shows` is missing on the server too:
+    /// the last answer named every show.
+    var showsReadWhole: Bool { showsRead && lastRefreshMissed == 0 }
 
     /// After a read that answered: the shows the person subscribed here
     /// while this server could not be read are settled against it.
@@ -385,6 +390,8 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             Logger.library.error("ABSPOD libraries failed, shows kept: \(FailureReason.of(error), privacy: .public)")
             guard stillAsked(turn) else { return }
             if FetchHoldback.starts(after: error) { failedAt = Date() }
+            // The list itself is missing: whatever it would have named.
+            lastRefreshMissed = 1
             return
         }
         guard stillAsked(turn) else { return }
@@ -392,6 +399,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             // The server really has no podcast library: an answer, adopted.
             hasPodcasts = false
             replaceShows([], absToRSS: [:], rssToABS: [:], handles: [:])
+            lastRefreshMissed = 0
             lastRefreshAt = Date()
             afterShowsRead()
             return
@@ -435,9 +443,9 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         }
 
         if ABSPodcastRefreshRule.adopts(everyFetchAnswered: fetched.failures == 0,
-                                        loadedAny: !loaded.isEmpty, holdsShows: !shows.isEmpty) {
+                                        loadedAny: !loaded.isEmpty) {
             // Only an adopted refresh moves what the device knew.
-            let found = known.adopt(loaded)
+            let found = known.adopt(loaded, complete: fetched.failures == 0)
             replaceShows(loaded, absToRSS: newAbsToRSS, rssToABS: newRSSToABS, handles: newHandles)
             lastRefreshAt = Date()
             afterShowsRead()
@@ -937,21 +945,18 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     /// Feed episodes of an ABS show that are NOT yet on the server (loadable).
     /// Matched by the feed's own handles, since a show may give every
     /// episode the same title; by title where no handle stands on both sides.
+    /// A feed the server could not read is a failure, never an empty list.
     func availableEpisodes(for show: PodcastShow) async -> FetchAnswer<[FeedEpisode]> {
-        .value(await availableList(for: show))
-    }
-
-    private func availableList(for show: PodcastShow) async -> [FeedEpisode] {
-        guard !show.feedURL.isEmpty else { return [] }
+        guard !show.feedURL.isEmpty else { return .value([]) }
         let raw: [[String: Any]]
         do {
             raw = try await client.fetchFeedEpisodes(rssFeed: show.feedURL)
         } catch {
             Logger.library.error("ABSPOD feed episodes failed: \(FailureReason.of(error), privacy: .public)")
-            return []
+            return .from(error)
         }
         let held = show.episodes.map { (title: $0.title, handle: episodeHandles[$0.guid]) }
-        return raw.compactMap { dict -> FeedEpisode? in
+        let missing = raw.compactMap { dict -> FeedEpisode? in
             let title = (dict["title"] as? String) ?? ""
             let enclosure = ((dict["enclosure"] as? [String: Any])?["url"] as? String) ?? ""
             let guid = (dict["guid"] as? String).flatMap { $0.isEmpty ? nil : $0 }
@@ -966,7 +971,7 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             return FeedEpisode(id: id, title: title, publishedAt: publishedAt,
                                duration: duration, enclosureUrl: enclosure, raw: dict)
         }
-        .sorted { $0.publishedAt < $1.publishedAt }   // oldest first ("from the start")
+        return .value(missing.sorted { $0.publishedAt < $1.publishedAt })   // oldest first ("from the start")
     }
 
     /// Have a selected feed episode downloaded server-side. `nil` = ok.

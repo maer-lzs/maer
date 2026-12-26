@@ -230,6 +230,8 @@ extension SourceFences {
             "PlaylistCarrier.swift: self.blobKey": (1, "the name of a storage key, not a value"),
             "PocketCastsClient.swift: status <- try await wire(request(url, json: json, token: token))": (1, "an HTTP status"),
             "PodcastRefreshService.swift: granted <- await requestAuthorization()": (1, "whether notifications are allowed"),
+            "PodcastImport.swift: column <- [(\"FeedItems\", \"feed\", itemCols), (\"FeedMedia\", \"feeditem\", mediaCols)]": (1, "the name of a column the reader looks for"),
+            "PodcastImport.swift: table <- [(\"FeedItems\", \"feed\", itemCols), (\"FeedMedia\", \"feeditem\", mediaCols)]": (3, "the name of a table the reader looks for"),
             "PodcastSubscriptions.swift: entry <- feedsNotFollowed[feedKey] else { return nil }": (2, "the caller's name, a parameter; the definition followed is another entry of the file"),
             "PodcastSubscriptions.swift: feed": (1, "a count of episodes, or unasked or failed"),
             "PodcastSubscriptions.swift: summary <- result.summary(read: feeds.count, states: library.states.count)": (1, "the import's summary, numbers and a truth value, no address"),

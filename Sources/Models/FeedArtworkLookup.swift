@@ -61,9 +61,8 @@ nonisolated enum FeedArtworkLookup {
     }
 
     private static func url(_ raw: String) -> URL? {
-        let trimmed = raw.trimmingCharacters(in: .whitespacesAndNewlines)
-            // Feeds hand out escaped ampersands inside attributes.
-            .replacingOccurrences(of: "&amp;", with: "&")
+        // The head is read as text, so its characters are still escaped.
+        let trimmed = XMLCharacters.decoded(raw.trimmingCharacters(in: .whitespacesAndNewlines))
         guard let url = URL(string: trimmed), url.scheme?.hasPrefix("http") == true else { return nil }
         return url
     }

@@ -18,19 +18,13 @@ nonisolated enum PodcastPremiumMatch {
 
     /// Lowercased, diacritic-folded, non-alphanumerics collapsed to single
     /// spaces. Tolerant against punctuation/casing noise between feed variants.
-    static func normalizedTitle(_ raw: String) -> String {
-        raw.lowercased()
-            .folding(options: [.diacriticInsensitive], locale: nil)
-            .components(separatedBy: CharacterSet.alphanumerics.inverted)
-            .filter { !$0.isEmpty }
-            .joined(separator: " ")
-    }
+    static func normalizedTitle(_ raw: String) -> String { PodcastIdentity.comparableTitle(raw) }
 
-    /// Conservative same-show test: equal, non-empty normalized titles. The
-    /// user confirms the replacement anyway. This only decides whether to ASK.
+    /// Conservative same-show test: equal, non-empty normalized titles. It
+    /// decides whether to ask for a replacement, and whether a free feed is
+    /// the twin of a held paid one and is not subscribed.
     static func sameShow(titleA: String, titleB: String) -> Bool {
-        let a = normalizedTitle(titleA)
-        return !a.isEmpty && a == normalizedTitle(titleB)
+        PodcastIdentity.sameTitle(titleA, titleB)
     }
 
     /// Normalized FREE enclosure → premium guid. The bridge the import needs:
@@ -118,15 +112,11 @@ nonisolated enum PodcastPremiumMatch {
 }
 
 extension PodcastPremiumMatch {
-    /// Free+premium TWINS in the existing stock. A detection hole used to
-    /// let both live side by side.
-    /// Pure: same-show title match, exactly one side premium; the repair
-    /// path offers the one-tap cleanup on each pair.
-    /// The state INCLUDING its reason. While unresolved token-rotation twins
-    /// exist the offer is suppressed. Accepting it could move progress into
-    /// the copy that will not survive the merge. And that suppression used
-    /// to be SILENT: the free+premium pair sat on the device with no way to
-    /// it. The guard stays and says so.
+    /// The free+premium twins of the stock, or why none are offered. While
+    /// unresolved token-rotation twins exist the offer is suppressed:
+    /// accepting it could move progress into the copy that will not survive
+    /// the merge. The suppression is said, or the pair would sit on the
+    /// device with no way to it.
     enum TwinState: Equatable {
         case pairs([Pair])
         /// Suppressed until the rotation twins are collapsed (bootstrap).
@@ -161,6 +151,9 @@ extension PodcastPremiumMatch {
             .map { Pair(freeId: $0.freeId, premiumId: $0.premiumId, title: $0.title) })
     }
 
+    /// Free+premium TWINS in the existing stock. Pure: same-show title match,
+    /// exactly one side premium; the repair path offers the one-tap cleanup
+    /// on each pair.
     nonisolated static func twins(
         shows: [(id: String, title: String, feedURL: String)],
         isPremium: (String) -> Bool

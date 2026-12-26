@@ -69,8 +69,15 @@ nonisolated enum PodcastFeedBlock {
             // name, so a longer attribute that ends in it does not count.
             if body.contains(#/(?i)(^|\s)id\s*=/#) { continue }
             if attribute("value", in: body)?.lowercased() == "yes" { return true }
-            // The element form `<podcast:block>yes</podcast:block>` occurs too.
-            if elementSaysYes(in: channel[open.lowerBound...], tag: "podcast:block") { return true }
+            // The element form `<podcast:block>yes</podcast:block>` occurs
+            // too: this element's own text, never that of a later one, which
+            // may be bound to one service.
+            guard !body.hasSuffix("/"),
+                  let close = channel.range(of: "</podcast:block>", options: .caseInsensitive,
+                                            range: tagEnd.upperBound..<channel.endIndex)
+            else { continue }
+            let text = channel[tagEnd.upperBound..<close.lowerBound].trimmingCharacters(in: .whitespacesAndNewlines)
+            if text.lowercased() == "yes" { return true }
         }
         return false
     }

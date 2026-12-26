@@ -23,8 +23,8 @@ nonisolated struct FeedLiveness: Equatable, Sendable {
 
 /// Offering something that turns out to be undeliverable is the defect worth
 /// avoiding. But so is an empty row. The directory already knows which feeds
-/// it can no longer reach; we used to throw that away and re-guess per device
-/// at display time.
+/// it can no longer reach, so no device has to guess that again at display
+/// time.
 ///
 /// The answer is therefore an ORDER, never a filter: a doubtful feed moves
 /// behind the healthy ones and falls off the visible tail on its own. Nothing

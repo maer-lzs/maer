@@ -12,12 +12,10 @@ import Foundation
 /// ad insertion… it may show up or not in any given request". The reported
 /// duration is therefore **not a stable property** for that class of show.
 ///
-/// "Played" used to mean `position >= today's duration - 1`. When the duration
-/// grew by three minutes between two fetches, the mark fell below the
-/// threshold and six finished episodes showed "3 min left" again. Anew after
-/// every refresh. A server-side counter-check (41 episodes, 38 exactly on
-/// `total`, none near the end) ruled out the sync path: the defect was in the
-/// local back-derivation.
+/// "Played" as `position >= today's duration - 1` fails there: when the
+/// duration grows by three minutes between two fetches, the mark falls below
+/// the threshold and a finished episode shows "3 min left" again, anew after
+/// every refresh.
 ///
 /// So the entry carries the duration that was valid when it was written:
 /// `[position, timestamp, duration at the time]`. "Played" then means **"the
@@ -206,10 +204,9 @@ nonisolated enum ProgressMark {
     }
 
     /// THE answer to "how far is this episode". Both the reactive store and
-    /// the off-main sections compute call this. They used to carry two
-    /// versions of it with the same signature, and only one of them knew
-    /// about the marked duration. That is why a healed entry stayed invisible
-    /// in exactly the two surfaces that show the symptom.
+    /// the off-main sections compute call this. Two versions
+    /// of it would drift apart, and only one that knows about the marked
+    /// duration shows a healed entry.
     static func state(stored: [Double]?, currentDuration: Double, tail: Double) -> PlayState {
         guard let stored, stored.count >= 2 else { return .unplayed }
         if isPlayed(stored: stored, currentDuration: currentDuration, tail: tail) { return .played }

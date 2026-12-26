@@ -51,6 +51,12 @@ enum PodcastShowSources {
         !AppStorageKeys.absPodcastsActive || abs.showsRead
     }
 
+    /// Whether a show `absShows` does not name is not on the server either:
+    /// the source is off, or its last answer named every show.
+    static func absShowsReadWhole() -> Bool {
+        !AppStorageKeys.absPodcastsActive || abs.showsReadWhole
+    }
+
     /// Reads the server's shows unless this session already did.
     static func readAbsShows() async {
         await abs.refreshIfStale()

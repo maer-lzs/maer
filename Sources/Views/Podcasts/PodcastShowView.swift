@@ -51,6 +51,8 @@ struct PodcastShowView: View {
     // "Load older episodes" (ABS shows only): feed episodes not yet on the server.
     @State private var available: [FeedEpisode] = []
     @State private var availableLoaded = false
+    /// The last load of them failed: said with a retry, never as "none".
+    @State private var availableFailed = false
     @State private var loadingAvailable = false
     @State private var downloading: Set<String> = []
     @State private var downloadError: String?
@@ -665,6 +667,19 @@ struct PodcastShowView: View {
         }
     }
 
+    private func loadAvailable(_ show: PodcastShow) {
+        availableFailed = false
+        loadingAvailable = true
+        Task {
+            switch await absPodcast.availableEpisodes(for: show) {
+            case .value(let list): (available, availableLoaded) = (list, true)
+            case .failed: availableFailed = true
+            case .cancelled: break
+            }
+            loadingAvailable = false
+        }
+    }
+
     /// Feed episodes not yet on the server. Downloadable server-side (for
     /// "listen from the start"). Loaded only on button press.
     @ViewBuilder
@@ -674,18 +689,17 @@ struct PodcastShowView: View {
                 Divider().padding(.horizontal)
                 if !availableLoaded {
                     Button {
-                        Task {
-                            loadingAvailable = true
-                            available = await absPodcast.availableEpisodes(for: show).value ?? []
-                            availableLoaded = true
-                            loadingAvailable = false
-                        }
+                        loadAvailable(show)
                     } label: {
                         Label(loadingAvailable ? String(localized: "Loading…") : String(localized: "Load older episodes"),
                               systemImage: "tray.and.arrow.down")
                     }
                     .disabled(loadingAvailable)
                     .padding(.horizontal)
+                    if availableFailed {
+                        LoadFailedView(form: .line) { loadAvailable(show) }
+                            .padding(.horizontal)
+                    }
                 } else if available.isEmpty {
                     Text("All feed episodes are on the server.")
                         .font(.footnote).foregroundStyle(.secondary).padding(.horizontal)

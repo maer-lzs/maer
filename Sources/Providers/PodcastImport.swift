@@ -74,7 +74,7 @@ enum PodcastImport {
             do {
                 return OvercastOPML.parse(try Data(contentsOf: url))
             } catch {
-                Logger.rss.error("OPML import: file unreadable: \(String(describing: error), privacy: .public)")
+                Logger.rss.error("OPML import: file unreadable: \(FailureReason.of(error), privacy: .public)")
                 return nil
             }
         case .applePodcasts:
@@ -97,8 +97,8 @@ enum PodcastImport {
 
     /// Reads AntennaPod's exported database read-only and hands the three
     /// tables to the pure decoder. nil when the file is no SQLite database
-    /// or lacks the feed table; a missing optional column reads as absent
-    /// rather than aborting. Every way out without a library says why to `say`.
+    /// or lacks one of the tables or the column that joins them; a missing
+    /// optional column reads as absent rather than aborting. Every way out without a library says why to `say`.
     nonisolated static func readAntennaPodDatabase(
         at url: URL, say: (String) -> Void = { Logger.rss.error("\($0, privacy: .public)") }) -> ForeignLibrary? {
         var db: OpaquePointer?
@@ -117,6 +117,11 @@ enum PodcastImport {
         }
         let itemCols = columns(db, table: "FeedItems")
         let mediaCols = columns(db, table: "FeedMedia")
+        for (table, column, cols) in [("FeedItems", "feed", itemCols), ("FeedMedia", "feeditem", mediaCols)]
+        where !cols.contains(column) {
+            say("ANTENNAPOD import: no table \(table) with \(column), the states cannot be read")
+            return nil
+        }
 
         func int(_ s: String?) -> Int64 { AntennaPodDatabase.integer(s) }
         var feeds: [AntennaPodDatabase.Feed] = []
@@ -129,39 +134,38 @@ enum PodcastImport {
                                state: row[3].flatMap(Int64.init)))
         }
         var items: [AntennaPodDatabase.Item] = []
-        if itemCols.contains("feed") {
-            let identifier = itemCols.contains("item_identifier") ? "item_identifier" : "NULL"
-            guard let itemRows = readAll(db, "SELECT id, feed, title, \(identifier), link, read FROM FeedItems", table: "FeedItems", say: say) else {
-                return nil
-            }
-            for row in itemRows {
-                items.append(.init(id: int(row[0]), feedID: int(row[1]), title: row[2],
-                                   identifier: row[3], link: row[4], read: int(row[5])))
-            }
+        let identifier = itemCols.contains("item_identifier") ? "item_identifier" : "NULL"
+        guard let itemRows = readAll(db, "SELECT id, feed, title, \(identifier), link, read FROM FeedItems", table: "FeedItems", say: say) else {
+            return nil
+        }
+        for row in itemRows {
+            items.append(.init(id: int(row[0]), feedID: int(row[1]), title: row[2],
+                               identifier: row[3], link: row[4], read: int(row[5])))
         }
         var media: [AntennaPodDatabase.Media] = []
-        if mediaCols.contains("feeditem") {
-            let lastPlayed = mediaCols.contains("last_played_time") ? "last_played_time" : "0"
-            let completion = mediaCols.contains("playback_completion_date") ? "playback_completion_date" : "0"
-            guard let mediaRows = readAll(db, "SELECT feeditem, duration, position, \(lastPlayed), \(completion), download_url FROM FeedMedia", table: "FeedMedia", say: say) else {
-                return nil
-            }
-            for row in mediaRows {
-                media.append(.init(itemID: int(row[0]), durationMs: int(row[1]), positionMs: int(row[2]),
-                                   lastPlayedMs: int(row[3]), completionMs: int(row[4]), downloadURL: row[5]))
-            }
+        let lastPlayed = mediaCols.contains("last_played_time") ? "last_played_time" : "0"
+        let completion = mediaCols.contains("playback_completion_date") ? "playback_completion_date" : "0"
+        guard let mediaRows = readAll(db, "SELECT feeditem, duration, position, \(lastPlayed), \(completion), download_url FROM FeedMedia", table: "FeedMedia", say: say) else {
+            return nil
+        }
+        for row in mediaRows {
+            media.append(.init(itemID: int(row[0]), durationMs: int(row[1]), positionMs: int(row[2]),
+                               lastPlayedMs: int(row[3]), completionMs: int(row[4]), downloadURL: row[5]))
         }
         return AntennaPodDatabase.library(feeds: feeds, items: items, media: media)
     }
 
-    /// Reads the Apple Podcasts database read-only. `nil` on open error. Missing
-    /// columns/tables do NOT abort. Just less is returned (personal/best-effort,
-    /// see the type doc). Each episode names its show by row number
+    /// Reads the Apple Podcasts database read-only. `nil`, with the reason
+    /// said, when the file is no database, holds neither shows nor episodes
+    /// in a form known here, or a table breaks off. Other missing columns do
+    /// NOT abort. Just less is returned (personal/best-effort, see the type
+    /// doc). Each episode names its show by row number
     /// (`ZMTEPISODE.ZPODCAST` to `ZMTPODCAST.Z_PK`), so a state carries its
     /// show's feed and lands the moment that show is followed; a row without
     /// a show, or a schema without the column, leaves the feed nil and the
     /// ladder searches every show at the end.
-    nonisolated static func readAppleLibrary(at url: URL, say: (String) -> Void = { _ in }) -> ForeignLibrary? {
+    nonisolated static func readAppleLibrary(
+        at url: URL, say: (String) -> Void = { Logger.rss.error("\($0, privacy: .public)") }) -> ForeignLibrary? {
         var db: OpaquePointer?
         // `immutable=1`: the copied file does not change → SQLite reads without
         // locks/WAL side files (usually missing after copying) and never writes
@@ -170,13 +174,20 @@ enum PodcastImport {
         let uri = url.absoluteString + "?immutable=1"
         let flags = SQLITE_OPEN_READONLY | SQLITE_OPEN_URI
         guard sqlite3_open_v2(uri, &db, flags, nil) == SQLITE_OK, let db else {
+            let code = db.map { sqlite3_errcode($0) } ?? -1
             if let db { sqlite3_close(db) }
+            say("APPLE import: the file does not open as a database, code \(code)")
             return nil
         }
         defer { sqlite3_close(db) }
 
         let podcastCols = columns(db, table: "ZMTPODCAST")
         let episodeCols = columns(db, table: "ZMTEPISODE")
+        let enclosureCol = firstPresent(["ZENCLOSUREURL", "ZASSETURL", "ZWEBPAGEURL"], in: episodeCols)
+        guard podcastCols.contains("ZFEEDURL") || enclosureCol != nil else {
+            say("APPLE import: neither shows with a feed nor episodes with an address, not an Apple Podcasts database")
+            return nil
+        }
 
         // Feeds: only ACTIVE (subscribed/followed) shows. Not the whole
         // historical list. A subscribed show without a public feed URL is a
@@ -197,7 +208,10 @@ enum PodcastImport {
             let titleCol = firstPresent(["ZTITLE"], in: podcastCols)
             let selectCols = ([ "ZFEEDURL"] + [subCol, titleCol].compactMap { $0 }).joined(separator: ", ")
             var shows: [AppleShow] = []
-            for row in query(db, "SELECT \(selectCols) FROM ZMTPODCAST") {
+            guard let rows = readAll(db, "SELECT \(selectCols) FROM ZMTPODCAST", source: "APPLE", table: "ZMTPODCAST", say: say) else {
+                return nil
+            }
+            for row in rows {
                 // No follow column (old schema) → treat all as subscribed (prior behaviour).
                 let subscribed = subCol == nil ? true : (Double(row[1] ?? "") ?? 0) > 0
                 shows.append(AppleShow(feedURL: row[0], isSubscribed: subscribed))
@@ -217,7 +231,10 @@ enum PodcastImport {
         var showByRow: [String: (feed: String, title: String?)] = [:]
         if podcastCols.contains("Z_PK"), podcastCols.contains("ZFEEDURL") {
             let title = podcastCols.contains("ZTITLE") ? "ZTITLE" : "NULL"
-            for row in query(db, "SELECT Z_PK, ZFEEDURL, \(title) FROM ZMTPODCAST") {
+            guard let rows = readAll(db, "SELECT Z_PK, ZFEEDURL, \(title) FROM ZMTPODCAST", source: "APPLE", table: "ZMTPODCAST", say: say) else {
+                return nil
+            }
+            for row in rows {
                 guard let pk = row[0], let feed = row[1], !feed.isEmpty else { continue }
                 showByRow[pk] = (feed, row[2].flatMap { $0.isEmpty ? nil : $0 })
             }
@@ -225,7 +242,7 @@ enum PodcastImport {
 
         // Progress/played per episode via the enclosure URL.
         var states: [ForeignListeningState] = []
-        if let urlCol = firstPresent(["ZENCLOSUREURL", "ZASSETURL", "ZWEBPAGEURL"], in: episodeCols) {
+        if let urlCol = enclosureCol {
             let playheadCol = firstPresent(["ZPLAYHEAD", "ZLASTPLAYHEADPOSITION", "ZPROGRESS"], in: episodeCols)
             let durationCol = firstPresent(["ZDURATION", "ZASSETDURATION"], in: episodeCols)
             let playedCol = firstPresent(["ZPLAYSTATE", "ZISPLAYED", "ZPLAYED"], in: episodeCols)
@@ -257,7 +274,8 @@ enum PodcastImport {
             if let showCol { selected.append(showCol) }
 
             let sql = "SELECT \(selected.joined(separator: ", ")) FROM ZMTEPISODE WHERE \(urlCol) IS NOT NULL"
-            for row in query(db, sql) {
+            guard let rows = readAll(db, sql, source: "APPLE", table: "ZMTEPISODE", say: say) else { return nil }
+            for row in rows {
                 guard let enclosure = row[0], !enclosure.isEmpty else { continue }
                 var idx = 1
                 func next(_ col: String?) -> String? {
@@ -299,7 +317,8 @@ enum PodcastImport {
     /// Column names of a table (empty if the table is missing).
     private nonisolated static func columns(_ db: OpaquePointer, table: String) -> Set<String> {
         var cols: Set<String> = []
-        for row in query(db, "PRAGMA table_info(\(table))") {
+        // An unreadable file names no column, and its reader says so.
+        for row in readAll(db, "PRAGMA table_info(\(table))", source: "", table: table, say: { _ in }) ?? [] {
             if let name = row[1] { cols.insert(name) }  // name = second column
         }
         return cols
@@ -311,12 +330,12 @@ enum PodcastImport {
 
     /// Every row of a SELECT, or nil with a log line when the table cannot be
     /// read whole (it does not prepare, or a step fails before the end): the
-    /// AntennaPod import takes a whole database or none, never a silent part.
-    private nonisolated static func readAll(_ db: OpaquePointer, _ sql: String, table: String,
+    /// import takes a whole database or none, never a silent part.
+    private nonisolated static func readAll(_ db: OpaquePointer, _ sql: String, source: String = "ANTENNAPOD", table: String,
                                             say: (String) -> Void) -> [[String?]]? {
         var stmt: OpaquePointer?
         guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else {
-            say("ANTENNAPOD import: table \(table) does not read, code \(sqlite3_errcode(db))")
+            say("\(source) import: table \(table) does not read, code \(sqlite3_errcode(db))")
             return nil
         }
         defer { sqlite3_finalize(stmt) }
@@ -329,29 +348,8 @@ enum PodcastImport {
             step = sqlite3_step(stmt)
         }
         guard step == SQLITE_DONE else {
-            say("ANTENNAPOD import: table \(table) broke off after \(rows.count) rows, code \(step)")
+            say("\(source) import: table \(table) broke off after \(rows.count) rows, code \(step)")
             return nil
-        }
-        return rows
-    }
-
-    /// Runs a SELECT and returns each row as a string array (nil = NULL).
-    private nonisolated static func query(_ db: OpaquePointer, _ sql: String) -> [[String?]] {
-        var stmt: OpaquePointer?
-        guard sqlite3_prepare_v2(db, sql, -1, &stmt, nil) == SQLITE_OK else { return [] }
-        defer { sqlite3_finalize(stmt) }
-        var rows: [[String?]] = []
-        while sqlite3_step(stmt) == SQLITE_ROW {
-            let count = sqlite3_column_count(stmt)
-            var row: [String?] = []
-            for i in 0..<count {
-                if let c = sqlite3_column_text(stmt, i) {
-                    row.append(String(cString: c))
-                } else {
-                    row.append(nil)
-                }
-            }
-            rows.append(row)
         }
         return rows
     }

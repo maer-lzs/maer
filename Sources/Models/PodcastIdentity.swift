@@ -13,6 +13,22 @@ import OSLog
 /// no seam: a witness calls the functions. What reads the settings (the
 /// premium and block markings) stays with the subscriptions.
 nonisolated enum PodcastIdentity {
+    /// A show title in a form that compares: lowercased, without diacritics,
+    /// every run of other signs one space.
+    static func comparableTitle(_ raw: String) -> String {
+        raw.lowercased()
+            .folding(options: [.diacriticInsensitive], locale: nil)
+            .components(separatedBy: CharacterSet.alphanumerics.inverted)
+            .filter { !$0.isEmpty }
+            .joined(separator: " ")
+    }
+
+    /// Whether two titles name one show: equal in that form, and not empty.
+    static func sameTitle(_ a: String, _ b: String) -> Bool {
+        let title = comparableTitle(a)
+        return !title.isEmpty && title == comparableTitle(b)
+    }
+
     /// Deterministic key of a feed (an FNV-1a-shaped hash, hex, over the
     /// normalised URL). Replaces the previously used `String.hashValue`,
     /// which was re-seeded on each app start and thus caused duplicates and
@@ -357,12 +373,18 @@ nonisolated enum PodcastIdentity {
         if host.hasPrefix("www.") { host.removeFirst(4) }
         var path = String(text[slash...])
         while path.hasSuffix("/") { path.removeLast() }
+        let kept = naming(query)
+        return host + path + (kept.isEmpty ? "" : "?" + kept.joined(separator: "&"))
+    }
+
+    /// The parameters of a query that name what it asks for, sorted: every
+    /// one but the counting ones.
+    nonisolated static func naming(_ query: some StringProtocol) -> [String] {
         let counting: Set<String> = ["fbclid", "gclid", "mc_cid", "mc_eid"]
-        let kept = query.split(separator: "&").map(String.init).filter { pair in
+        return String(query).split(separator: "&").map(String.init).filter { pair in
             let name = (pair.split(separator: "=", maxSplits: 1).first.map(String.init) ?? "").lowercased()
             return !name.isEmpty && !name.hasPrefix("utm_") && !counting.contains(name)
         }.sorted()
-        return host + path + (kept.isEmpty ? "" : "?" + kept.joined(separator: "&"))
     }
 
     /// Whether a fresh parse under a held show's key is that show.
@@ -405,11 +427,20 @@ nonisolated enum PodcastIdentity {
     /// The same episode under another feed key: an id with the same
     /// original guid among the followed episodes, never the id itself.
     /// The guid is the episode's own name in its feed, so two feed keys
-    /// for one show (a moved host, a premium twin) meet here.
+    /// for one show (a moved host, a premium twin) meet here. A guid that
+    /// only counts (`42`, `ep-7`) names an episode within its feed alone;
+    /// the same one in another feed is another episode.
     nonisolated static func twinEpisodeId(for id: String, among guids: [String]) -> String? {
         let wanted = originalGuid(id)
-        guard wanted != id, !wanted.isEmpty else { return nil }
+        guard wanted != id, namesOneEpisodeAnywhere(wanted) else { return nil }
         return guids.first { $0 != id && originalGuid($0) == wanted }
+    }
+
+    /// Whether a guid is made to be unique beyond its feed: an address, or
+    /// as long as the ids hosts make (a UUID, a hash, a name with a long
+    /// number).
+    nonisolated static func namesOneEpisodeAnywhere(_ guid: String) -> Bool {
+        guid.contains("://") || guid.count >= 16
     }
 
     /// Merge two versions of the same show: episodes as a union over `guid`,

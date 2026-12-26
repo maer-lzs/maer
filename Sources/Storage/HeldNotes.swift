@@ -29,6 +29,9 @@ nonisolated struct HeldNotes<Note: Codable & Equatable> {
     /// What the file holds as this instance last read or wrote it, so a
     /// hold that did not change is not written again (`keep`).
     private var onDisk = Snapshot()
+    /// Whether the file holds more than `restore` could read: the next
+    /// write sets it aside instead of replacing it.
+    private var holdsUnread = false
 
     init(directory: URL, family: String) {
         file = directory.appendingPathComponent("held", isDirectory: true).appendingPathComponent("\(family).json")
@@ -36,7 +39,7 @@ nonisolated struct HeldNotes<Note: Codable & Equatable> {
 
     /// The kept hold, for a log at its start; what it read counts as written.
     mutating func restore() -> Snapshot {
-        onDisk = load()
+        (onDisk, holdsUnread) = read()
         return onDisk
     }
 
@@ -45,6 +48,14 @@ nonisolated struct HeldNotes<Note: Codable & Equatable> {
     /// with the log's `label` and leaves the hold in memory as before.
     mutating func keep(_ snapshot: Snapshot, label: String) {
         guard snapshot != onDisk else { return }
+        if holdsUnread {
+            guard CorruptStore.preserve(url: file) else {
+                Logger.library.error("\(label, privacy: .public) hold not kept on disk: the unread file could not be set aside")
+                return
+            }
+            holdsUnread = false
+            Logger.library.error("\(label, privacy: .public) hold on disk was not read whole, set aside before the new one")
+        }
         do {
             try save(snapshot)
             onDisk = snapshot
@@ -58,13 +69,21 @@ nonisolated struct HeldNotes<Note: Codable & Equatable> {
 
     /// The kept hold; empty when none is kept or the file does not read
     /// (a write broken off lies at `inFlight`, never here).
-    func load() -> Snapshot {
-        guard let data = try? Data(contentsOf: file) else { return Snapshot() }
+    func load() -> Snapshot { read().snapshot }
+
+    /// What the file gives, and whether it holds more than that: it is
+    /// there and does not read, or waiting entries of another form were
+    /// left out.
+    private func read() -> (snapshot: Snapshot, holdsUnread: Bool) {
+        guard FileManager.default.fileExists(atPath: file.path) else { return (Snapshot(), false) }
         do {
-            return try JSONDecoder().decode(Snapshot.self, from: data)
+            let data = try Data(contentsOf: file)
+            let snapshot = try JSONDecoder().decode(Snapshot.self, from: data)
+            let written = (try JSONSerialization.jsonObject(with: data) as? [String: Any])?["waiting"] as? [Any]
+            return (snapshot, snapshot.waiting.count < (written?.count ?? 0))
         } catch {
             Logger.library.error("HELD \(file.lastPathComponent, privacy: .public) does not read: \(FailureReason.of(error), privacy: .public)")
-            return Snapshot()
+            return (Snapshot(), true)
         }
     }
 

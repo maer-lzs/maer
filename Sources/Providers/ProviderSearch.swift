@@ -20,9 +20,8 @@ extension RSSProvider: SearchableProvider {
     @MainActor
     func search(query: String) async throws -> [SearchResult] {
         let online = await Reachability.isConnected()
-        // Such-Freeze (b) 01.08: the per-query snapshot mapping + scan over
-        // EVERY subscribed episode ran on the main actor. The first-query
-        // hang. The show structs are Sendable values; map and scan detached,
+        // The snapshot and the scan go over EVERY subscribed episode, too
+        // much for the main actor. The show structs are Sendable values; map and scan detached,
         // only the small hit list returns to the main actor for the
         // availability flags.
         let allShows = PodcastAutoContinue.allShows()

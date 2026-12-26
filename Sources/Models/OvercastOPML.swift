@@ -75,6 +75,7 @@ nonisolated enum OvercastOPML {
             // writes none, and the ladder then starts at the enclosure.
             states.append(ForeignListeningState(
                 feedURL: feed,
+                showTitle: feedTitles[feed],
                 episodeGUID: attrs["guid"].flatMap { $0.isEmpty ? nil : $0 },
                 enclosureURL: attrs["enclosureUrl"].flatMap { $0.isEmpty ? nil : $0 },
                 episodeLink: attrs["url"].flatMap { $0.isEmpty ? nil : $0 },

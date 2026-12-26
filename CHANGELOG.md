@@ -315,6 +315,41 @@ start page while the server did not answer. Now it moves up.
 ended as if it were whole when one of them stopped answering halfway. Now the
 page says so.
 
+**More feeds and more of each feed.** Podcasts whose feed is written as Atom
+play, and their dates are read. Of several transcripts Mär takes one it can
+show. An episode waits a few seconds at most for its chapters and then starts
+without them.
+
+**A podcast you left stays away.** When you unsubscribed on one device while
+another one was still loading that podcast, it came back there. Now it does
+not. And a podcast you follow in its paid form is no longer reported as
+subscribed when you add its free feed: Mär says that you already have it.
+
+**Suggestions keep their list.** When a refresh fails, the suggestions and the
+reasons below them stay. A podcast you hide or follow meanwhile does not come
+back with the new list, and a new language counts at once.
+
+**An imported place goes only to the podcast it names.** Until now an episode
+of another podcast could get it when the two had the same title. What finds no
+episode stands in the summary of the import. A file from Apple Podcasts or
+AntennaPod that cannot be read whole is refused instead of being read as
+empty.
+
+**Syncing your podcasts to Audiobookshelf says what failed.** The page names
+each podcast the server refused, with the reason, and says when the server
+could not be read. "Load older episodes" also says when that failed, instead of
+telling you that everything is on the server. And while the server has not
+named all its podcasts, a missing one no longer counts as gone there.
+
+**Numbered episodes keep your order.** In a podcast that numbers its episodes
+("Folge 412"), the list no longer turns around. A story in parts still stands
+from the first part to the last.
+
+**A Pinchflat channel you follow is yours.** When Pinchflat had brought a
+channel and you then subscribed to it yourself, it stayed in the Pinchflat
+group and went away when the server dropped it. Now it becomes your own
+subscription and stays.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

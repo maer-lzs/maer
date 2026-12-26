@@ -8,12 +8,6 @@ import Combine
 import OSLog
 import UIKit
 
-
-
-/// Management of podcast subscriptions: add/remove feeds, refresh (RSS/Atom via
-/// XMLParser, no third-party dependency), persistent cache. Pure source backend
-/// behind the `RSSProvider`. The core talks only to the provider, never
-/// directly here (only the management UI does).
 /// A just-subscribed premium feed looks like an existing free
 /// subscription. Offer to replace it (with progress takeover). Presented as a
 /// QUESTION, never applied silently.
@@ -593,9 +587,6 @@ final class PodcastSubscriptions: ObservableObject {
         observeLockIndex()
     }
 
-    /// Waits for the initial disk load (no-op once finished).
-    /// Best-effort: the feed URL of the show owning this episode guid (for
-    /// the show-independent listen log).
     /// The feed address of an episode: from the subscriptions, else from
     /// the browsed halves (a listened episode of a show nobody subscribed to
     /// still has an address; the listen log used to get "" for it).
@@ -1114,6 +1105,8 @@ final class PodcastSubscriptions: ObservableObject {
         guard stillHolds(turn, "follow") else { return .notAsked }
         let trimmed = urlString.trimmingCharacters(in: .whitespacesAndNewlines)
         guard let url = normalizedFeedURL(trimmed) else { return .notFollowed(.unreadable, status: nil) }
+        let key = PodcastIdentity.feedKey(url.absoluteString)
+        let left = departures[key]
         let outcome: FeedFetchOutcome
         #if DEBUG
         if let fetcher = _testFeedFetcher {
@@ -1128,6 +1121,11 @@ final class PodcastSubscriptions: ObservableObject {
         if let mirror, !mirror.stillRuns() { return .notAsked }
         if case .accessUnknown = outcome {
             Logger.rss.notice("SUBSCRIBE not asked, the sign-in cannot be read now: \(PodcastIdentity.feedKey(url.absoluteString), privacy: .private(mask: .hash))")
+            return .notAsked
+        }
+        // A feed left on another device meanwhile stays away.
+        if adopting, departures[key] != left {
+            Logger.rss.notice("SUBSCRIBE dropped, left while the feed loaded: \(PodcastIdentity.feedKey(url.absoluteString), privacy: .private(mask: .hash))")
             return .notAsked
         }
         guard case .show(let show) = outcome else {
@@ -1210,6 +1208,8 @@ final class PodcastSubscriptions: ObservableObject {
             Logger.rss.notice("SUBSCRIBE skipped free twin of premium \(OutwardShowTitle.withoutAddress(show.title), privacy: .public): progress redirected=\(redirected)")
             if redirected > 0 { reloadProgress() }
             rememberFreeTwin(show.feedURL, forPremium: premium.id)
+            // The held paid show stands for it: nothing waits any more.
+            forgetNotFollowed([url.absoluteString, show.feedURL])
             return .freeTwin(title: show.title, redirected: redirected)
         }
         let wasNew = !shows.contains { $0.id == show.id }
@@ -1222,7 +1222,9 @@ final class PodcastSubscriptions: ObservableObject {
             // few/zero episodes) would drop the cached episodes. Union instead.
             let stored = shows[idx]
             var merged = PodcastIdentity.merge(stored, show)
-            if let mirror, stored.origin != nil { merged.origin = mirror.origin }
+            // A mirrored show stays in the group its mirror names; anybody
+            // else who follows it is the person, and it becomes theirs.
+            merged.origin = stored.origin == nil ? nil : mirror?.origin
             shows[idx] = merged
             // A show followed already: what arrived here would not arrive
             // again at the next refresh.
@@ -1253,6 +1255,7 @@ final class PodcastSubscriptions: ObservableObject {
             }
         }
         save()
+        forgetNotFollowed([url.absoluteString, show.feedURL])
         if notesCloud {
             notesSubscription(show.feedURL, true)
         }
@@ -1352,7 +1355,8 @@ final class PodcastSubscriptions: ObservableObject {
     /// A follow a server's mirror makes. The show it brings in carries the
     /// `origin` from its first moment, and one mirrored before, under
     /// another address of the server, takes it. One held without an origin
-    /// is the person's and never joins a group. Once the pass no
+    /// is the person's and never joins a group; one of a group the person
+    /// follows themselves leaves it and is theirs. Once the pass no
     /// longer runs (`stillRuns`, asked after the feed answered), nothing
     /// comes in.
     struct MirrorMembership {
@@ -1360,10 +1364,9 @@ final class PodcastSubscriptions: ObservableObject {
         let stillRuns: () -> Bool
     }
 
-    /// Every episode guid of the mirrored group. Hosts resolve
-    /// membership ONCE per render and hand rows a Bool (cell-cost rule:
-    /// no per-row shows×episodes scan).
-    /// The guids of every episode of a show held on a mirror server.
+    /// The guids of every episode of a show held on a mirror server. Hosts
+    /// resolve membership ONCE per render and hand rows a Bool (cell-cost
+    /// rule: no per-row shows×episodes scan).
     nonisolated static func mirroredGuids(_ shows: [PodcastShow]) -> Set<String> {
         Set(shows.filter { $0.origin != nil }.flatMap { $0.episodes.map(\.guid) })
     }
@@ -1445,16 +1448,22 @@ final class PodcastSubscriptions: ObservableObject {
         if !isLoaded { removedWhileLoading.insert(id) }
         // ONLY the person's own unsubscribe may empty the list.
         save(emptying: .allowed)
-        if let removedFeedURL {
-            FeedRefusal.forget(feedKey: PodcastIdentity.feedKey(removedFeedURL), defaults: defaults)
-            // Published only on a change: an unsubscribe announces once.
-            let lasting = FeedRefusal.lasting(defaults: defaults)
-            if lasting != refusedFeedKeys { refusedFeedKeys = lasting }
-        }
+        if let removedFeedURL { forgetMarks(ofFeed: PodcastIdentity.feedKey(removedFeedURL)) }
         // The person's unsubscribe travels as a tombstone.
         if notesCloud, let removedFeedURL {
             notesSubscription(removedFeedURL, false)
         }
+    }
+
+    /// What a feed that left was marked with goes along: a refusal, and that
+    /// it is not followed yet. A later subscription begins without them.
+    private func forgetMarks(ofFeed key: String) {
+        departures[key, default: 0] += 1
+        FeedRefusal.forget(feedKey: key, defaults: defaults)
+        // Published only on a change: an unsubscribe announces once.
+        let lasting = FeedRefusal.lasting(defaults: defaults)
+        if lasting != refusedFeedKeys { refusedFeedKeys = lasting }
+        forgetNotFollowed(keys: [key])
     }
 
     /// Subscriptions adopted from the account (a device without a podcast
@@ -1483,9 +1492,12 @@ final class PodcastSubscriptions: ObservableObject {
             let removedTitles = removedAtOnce ?? self.leaveAdopted(removed)
             let pendingBefore = Set(self.feedsNotFollowed.keys)
             var followed = 0
+            let departed = self.departures
             for entry in added.sorted(by: { $0.t < $1.t }) {
                 guard self.stillHolds(turn, "adoption") else { return }
                 let key = PodcastIdentity.feedKey(entry.feedURL)
+                // Left on another device while the feeds before it were asked.
+                guard self.departures[key] == departed[key] else { continue }
                 guard !self.shows.contains(where: { PodcastIdentity.feedKey($0.feedURL) == key }) else { continue }
                 // The account offers an unfollowed feed on EVERY reconcile
                 // (the statement stays open until this device holds it), so
@@ -1566,6 +1578,7 @@ final class PodcastSubscriptions: ObservableObject {
     private func leaveAdopted(_ removed: [String]) -> [String] {
         var removedTitles: [String] = []
         for feedKey in removed {
+            forgetMarks(ofFeed: feedKey)
             if let show = shows.first(where: { PodcastIdentity.feedKey($0.feedURL) == feedKey }),
                show.origin == nil {
                 // The family carries the person's decisions only, so a
@@ -1589,10 +1602,26 @@ final class PodcastSubscriptions: ObservableObject {
         return removedTitles
     }
 
+    /// How often each feed left in this run of the app. An adoption that
+    /// waited compares it: a feed left meanwhile is not followed.
+    private var departures: [String: Int] = [:]
+
     /// Feed keys an adoption run is fetching right now.
     private var adoptingFeedKeys: Set<String> = []
 
     // MARK: - Feeds not followed yet (adoption failed, with its reason)
+
+    /// Followed, on whatever way, a feed waits no longer.
+    private func forgetNotFollowed(_ feedURLs: [String]) {
+        forgetNotFollowed(keys: feedURLs.map { PodcastIdentity.feedKey($0) })
+    }
+
+    private func forgetNotFollowed(keys: [String]) {
+        let marked = keys.filter { feedsNotFollowed[$0] != nil }
+        guard !marked.isEmpty else { return }
+        for key in marked { FeedAdoptionPending.clear(feedKey: key, defaults: defaults) }
+        feedsNotFollowed = FeedAdoptionPending.pending(defaults: defaults)
+    }
 
     private func markNotFollowed(feedURL: String, reason: FeedAdoptionPending.Reason, status: Int? = nil,
                                  statementT: Double? = nil) {
@@ -1661,7 +1690,9 @@ final class PodcastSubscriptions: ObservableObject {
 
     /// A refused feed gets a new link from the person: the new address is
     /// followed and stated, the old statement withdrawn. A new link that
-    /// fails too marks the old one again, so nothing silently disappears.
+    /// fails too marks the old one again, so nothing silently disappears,
+    /// and its answer is handed back for the sentence the page says (nil for
+    /// a feed that is not marked, and while a hand-over is held).
     @discardableResult
     func replaceAdoption(feedKey: String, newURL: String) -> Task<SubscribeTap?, Never>? {
         guard takesActs() else { return nil }
@@ -1695,7 +1726,7 @@ final class PodcastSubscriptions: ObservableObject {
                                      statementT: entry.statementT)
             }
             Logger.rss.notice("SUBSCRIBE new link for refused feed: \(feedKey, privacy: .private(mask: .hash)) answer=\(answer.logName, privacy: .public)")
-            return nil
+            return SubscribeTap.local(answer)
         }
     }
 
@@ -2460,8 +2491,9 @@ final class PodcastSubscriptions: ObservableObject {
     /// Whether `serverShows` answers for this session, and the read that
     /// makes it answer. A witness hands in its own.
     var serverShowsRead: () -> Bool = { PodcastShowSources.absShowsRead() }
-    /// Whether that answer named every show.
-    var serverShowsWhole: () -> Bool = { true }
+    /// Whether that answer named every show: only then is a show it does
+    /// not name none of the server's.
+    var serverShowsWhole: () -> Bool = { PodcastShowSources.absShowsReadWhole() }
     var readServerShows: () async -> Void = { await PodcastShowSources.readAbsShows() }
 
     /// The server those shows live on, for their states. A witness hands
@@ -2476,7 +2508,7 @@ final class PodcastSubscriptions: ObservableObject {
             let key = PodcastIdentity.feedKey(show.feedURL)
             if titles[key] == nil { titles[key] = show.title }
         }
-        return .of(feedKey: feedKey, read: serverShowsRead(), serverTitles: titles)
+        return .of(feedKey: feedKey, read: serverShowsRead() && serverShowsWhole(), serverTitles: titles)
     }
 
     /// What the door of a local subscription did.
@@ -2489,7 +2521,8 @@ final class PodcastSubscriptions: ObservableObject {
         /// attempt asks again. Only for a mechanism.
         case setOut
         /// The address counts as a held show that is another feed
-        /// (`FollowOutcome.keptApart`): nothing subscribed, the show as it
+        /// (`FollowOutcome.keptApart`), or is the free twin of a held paid
+        /// one (`FollowOutcome.freeTwin`): nothing subscribed, the show as it
         /// was. `title` is the held show's.
         case keptApart(title: String)
         /// Audiobookshelf could not be read and the person asked: subscribed
@@ -2553,7 +2586,10 @@ final class PodcastSubscriptions: ObservableObject {
         }
         let outcome = await follow(urlString: urlString, notesCloud: notesCloud, adopting: adopting,
                                    isSingleUserAct: isSingleUserAct, statementT: statementT, turn: turn, mirror: mirror)
-        if case .keptApart(let title) = outcome { return .keptApart(title: title) }
+        switch outcome {
+        case .keptApart(let title), .freeTwin(let title, _): return .keptApart(title: title)
+        default: break
+        }
         if case .notAsked = outcome, !mayLand(turn) { return .accountChanged }
         guard outcome.isHeld else { return .notSubscribed }
         guard noted else { return .subscribed }
@@ -2959,6 +2995,7 @@ final class PodcastSubscriptions: ObservableObject {
         for show in shows {
             let feedKey = PodcastIdentity.feedKey(show.feedURL)
             if let onlyFeedKey, feedKey != onlyFeedKey { continue }
+            let twin = defaults.string(forKey: AppStorageKeys.podcastFreeTwin(show.id))
             for episode in show.episodes {
                 targets.append(ForeignMatchTarget(
                     id: episode.guid,
@@ -2966,7 +3003,9 @@ final class PodcastSubscriptions: ObservableObject {
                     enclosureURL: episode.audioURL,
                     link: episode.link,
                     title: episode.title,
-                    feedKey: feedKey))
+                    feedKey: feedKey,
+                    twinFeedKey: twin.map { PodcastIdentity.feedKey($0) },
+                    showTitle: show.title))
             }
         }
         let plan = ForeignStateMatcher.plan(states: states, targets: targets,
@@ -3157,7 +3196,7 @@ final class PodcastSubscriptions: ObservableObject {
         // NEVER mutate before the disk load. The BGAppRefresh
         // cold start hit exactly this window and wiped the store.
         await ensureLoaded()
-        // TF bib-toggles: RSS source off (podcast tab ∧ RSS toggle) → no feed
+        // RSS source off (podcast tab ∧ RSS toggle) → no feed
         // fetches from any caller (background refresh, tab load, pull-to-refresh).
         // THE one gate for the bulk RSS refresh; deliberate user actions
         // (subscribe/preview) stay ungated.
@@ -3346,7 +3385,7 @@ final class PodcastSubscriptions: ObservableObject {
         return (shows[s], shows[s].episodes[e])
     }
 
-    // MARK: - Persistenz
+    // MARK: - Persistence
 
     /// Persist the current store (serialized, off-main. See `persist`). The
     /// old implementation encoded and wrote the whole JSON synchronously on the
@@ -3375,7 +3414,7 @@ final class PodcastSubscriptions: ObservableObject {
     // `@concurrent`: force this off the caller's executor. Under the project's
     // default MainActor isolation + NonisolatedNonsendingByDefault a plain
     // `nonisolated async` would run the network wait AND the XML parse on the
-    // calling MainActor (callers at :284/:436 are main-actor). The parse is CPU
+    // MainActor of its callers. The parse is CPU
     // work that must not block the UI.
     /// Fetch + parse a feed WITHOUT persisting anything. The temporary
     /// show preview uses this; `subscribe` persists the result.
@@ -3529,7 +3568,7 @@ nonisolated final class RSSFeedParser: NSObject, XMLParserDelegate {
     private var showAuthor: String?
     private var showImage: String?
     private var showDescription: String?
-    // Show-Metadaten (Podcasting 2.0 / iTunes)
+    // Show metadata (Podcasting 2.0 / iTunes)
     private var showCategories: [String] = []
     private var showLink: String?
     private var showLanguage: String?
@@ -3567,6 +3606,8 @@ nonisolated final class RSSFeedParser: NSObject, XMLParserDelegate {
     /// `dc:date`/`updated` of the current item. Only used when the item has no `pubDate`.
     private var iDateFallback = ""
     private var iSeason: Int?, iEpisodeNum: Int?, iEpisodeType = "", iExplicit: Bool?, iLink = "", iTranscript = ""
+    /// Whether `iTranscript` names a form the app reads.
+    private var iTranscriptReads = false
     private var iPersons: [PodcastPerson] = []
     private var pendingPersonAttrs: [String: String]?
 
@@ -3619,17 +3660,21 @@ nonisolated final class RSSFeedParser: NSObject, XMLParserDelegate {
         if el == "item" || el == "entry" {
             inItem = true
             iTitle = ""; iGuid = ""; iAudio = ""; iDuration = ""; iDesc = ""; iImage = ""; iPubDate = ""; iChapters = ""; iDateFallback = ""
-            iSeason = nil; iEpisodeNum = nil; iEpisodeType = ""; iExplicit = nil; iLink = ""; iTranscript = ""
+            iSeason = nil; iEpisodeNum = nil; iEpisodeType = ""; iExplicit = nil; iLink = ""; iTranscript = ""; iTranscriptReads = false
             iPersons = []
         }
         // Podcasting 2.0 chapters: JSON URL in the item (use JSON type only).
         if el == "podcast:chapters", let url = attrs["url"],
            (attrs["type"]?.contains("json") ?? true) {
-            iChapters = url
+            iChapters = Self.resolved(url, against: feedURL)
         }
-        // Transcript (the first URL is enough).
-        if el == "podcast:transcript", inItem, iTranscript.isEmpty, let url = attrs["url"] {
-            iTranscript = url
+        // Transcript: the first one in a form the app reads, else the first.
+        if el == "podcast:transcript", inItem, let url = attrs["url"] {
+            let readable = PodcastTranscript.namesReadableForm(type: attrs["type"], url: url)
+            if iTranscript.isEmpty || (readable && !iTranscriptReads) {
+                iTranscript = Self.resolved(url, against: feedURL)
+                iTranscriptReads = readable
+            }
         }
         // Person (name follows as text content). Remember the attributes now.
         if el == "podcast:person" { pendingPersonAttrs = attrs }
@@ -3649,6 +3694,11 @@ nonisolated final class RSSFeedParser: NSObject, XMLParserDelegate {
         if el == "enclosure", let url = attrs["url"],
            Self.acceptsEnclosure(type: attrs["type"], url: url) {
             iAudio = Self.resolved(url, against: feedURL)
+        }
+        // Atom writes its enclosure as a link.
+        if el == "link", inItem, attrs["rel"]?.lowercased() == "enclosure", iAudio.isEmpty, let href = attrs["href"],
+           Self.acceptsEnclosure(type: attrs["type"], url: href) {
+            iAudio = Self.resolved(href, against: feedURL)
         }
         // itunes:image / channel image via href attribute, resolved against
         // the feed base. Relative artwork URLs occur in the wild.
@@ -3844,7 +3894,10 @@ nonisolated final class RSSFeedParser: NSObject, XMLParserDelegate {
         for f in dateFormatters {
             if let d = f.date(from: s) { return d.timeIntervalSince1970 * 1000 }
         }
-        if let d = ISO8601DateFormatter().date(from: s) { return d.timeIntervalSince1970 * 1000 }
+        // To whole seconds: the formatter reads no fraction, and feeds write
+        // it with three digits or more.
+        let whole = s.replacingOccurrences(of: "\\.[0-9]+", with: "", options: .regularExpression)
+        if let d = ISO8601DateFormatter().date(from: whole) { return d.timeIntervalSince1970 * 1000 }
         return 0
     }
 

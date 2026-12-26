@@ -56,7 +56,7 @@ nonisolated struct PodcastEpisode: Codable, Identifiable, Equatable {
     var title: String
     var audioURL: String
     var pubDate: Double             // ms epoch
-    var duration: Double            // seconds (0 if unknown) — FEED-Tatsache
+    var duration: Double            // seconds as the feed says (0 if unknown)
     /// The length MEASURED from the asset. It is a STORE fact: a fresh parse
     /// cannot know it, because it only comes into existence during playback.
     /// Hence its own field. While it merely overwrote `duration` it was

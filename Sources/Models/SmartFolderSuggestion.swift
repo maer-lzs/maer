@@ -7,8 +7,8 @@ import Foundation
 
 /// Folders suggested from the topic each show names in its own feed
 /// (`itunes:category`, read with the feed, `PodcastShow.categories`): no
-/// request of its own. Measured on 99 top feeds (26.11.2026): 98 name one,
-/// the first is always one of Apple's 19 topics, a subtopic follows it.
+/// request of its own. Almost every feed names one (98 of 99 top feeds,
+/// measured); the first is one of Apple's 19 topics, a subtopic follows it.
 nonisolated enum SmartFolderSuggestion {
     struct Show: Equatable, Sendable { var key: String; var title: String; var categories: [String]?; var inFolder: Bool }
     struct Suggestion: Equatable, Sendable { var category: String; var keys: [String] }
@@ -19,9 +19,6 @@ nonisolated enum SmartFolderSuggestion {
                               "Religion & Spirituality", "Science", "Society & Culture", "Sports",
                               "Technology", "True Crime", "TV & Film"]
 
-    /// Loose shows (in no folder) by their first topic; a suggestion from
-    /// two shows on, the largest first, then by name. A show without a
-    /// topic or in a folder stays out: a suggestion never moves a show.
     /// Loose shows (in no folder) by their first topic; a suggestion from
     /// two shows on, the largest first, then by name. A show without a
     /// topic or in a folder stays out: a suggestion never moves a show. A
@@ -59,12 +56,8 @@ nonisolated enum SmartFolderSuggestion {
         text.trimmingCharacters(in: .whitespaces).folding(options: [.caseInsensitive, .widthInsensitive], locale: nil)
     }
 
-    /// The five entities of XML, for a feed that escaped its topic twice.
-    static func decoded(_ text: String) -> String {
-        text.replacingOccurrences(of: "&lt;", with: "<").replacingOccurrences(of: "&gt;", with: ">")
-            .replacingOccurrences(of: "&quot;", with: "\"").replacingOccurrences(of: "&apos;", with: "'")
-            .replacingOccurrences(of: "&amp;", with: "&")
-    }
+    /// For a feed that escaped its topic twice.
+    static func decoded(_ text: String) -> String { XMLCharacters.decoded(text) }
 
     /// The topic in the device's language; one outside Apple's list as given.
     static func name(for category: String) -> String {
@@ -92,12 +85,12 @@ nonisolated enum SmartFolderSuggestion {
         }
     }
 
-    /// The hint shows from eight subscriptions on, when there is something
-    /// to suggest, and not after it was put away on this device.
     /// The settings open the preview with any suggestion, whatever the
     /// count of subscriptions.
     static func offersPreview(suggestions: Int) -> Bool { suggestions > 0 }
 
+    /// The hint shows from eight subscriptions on, when there is something
+    /// to suggest, and not after it was put away on this device.
     static func showsHint(subscriptions: Int, suggestions: Int, dismissed: Bool) -> Bool {
         subscriptions >= 8 && suggestions > 0 && !dismissed
     }

@@ -86,6 +86,7 @@ nonisolated enum AntennaPodDatabase {
             let stamp = [m?.lastPlayedMs ?? 0, m?.completionMs ?? 0].max() ?? 0
             states.append(ForeignListeningState(
                 feedURL: feedURL,
+                showTitle: feedTitles[feedURL],
                 episodeGUID: item.identifier.flatMap { $0.isEmpty ? nil : $0 },
                 enclosureURL: m?.downloadURL.flatMap { $0.isEmpty ? nil : $0 },
                 episodeLink: item.link.flatMap { $0.isEmpty ? nil : $0 },

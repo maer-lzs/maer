@@ -17,9 +17,9 @@ nonisolated struct ForeignMatchTarget: Sendable, Equatable {
     /// The key of the show this episode belongs to, as the caller
     /// computes it for feed addresses.
     var feedKey: String
-    /// The key of the free feed this show stands for, if it stands for one.
+    /// The key of the show's free twin, when this one is its paid feed: a
+    /// state that names the twin names this show.
     var twinFeedKey: String? = nil
-    /// The title of that show.
     var showTitle: String? = nil
 }
 
@@ -33,6 +33,9 @@ nonisolated struct ForeignMatchTarget: Sendable, Equatable {
 /// the rung does not count and the next one is tried. Several states
 /// landing on one episode are reduced to the one that speaks for it, so
 /// the plan holds at most one match per episode whatever the file order.
+/// A title names an episode only within the show the state names: another
+/// show's episode of the same title is another episode. A state that names
+/// no show may take any unique title.
 nonisolated enum ForeignStateMatcher {
     enum Step: String, Sendable, CaseIterable {
         case guid, enclosure, twin, link, title
@@ -118,7 +121,7 @@ nonisolated enum ForeignStateMatcher {
         // for it per state made a large import quadratic.
         var matchAt: [String: Int] = [:]
         for state in states {
-            let feedKey = state.feedURL.map(feedKeyOf)
+            let feedKey = state.feedURL.flatMap { $0.isEmpty ? nil : feedKeyOf($0) }
             func settle(_ candidates: [ForeignMatchTarget]?) -> ForeignMatchTarget? {
                 guard let candidates, !candidates.isEmpty else { return nil }
                 if candidates.count == 1 { return candidates[0] }
@@ -140,7 +143,7 @@ nonisolated enum ForeignStateMatcher {
                 found = (hit, .link)
             } else if steps.contains(.title), let title = state.episodeTitle,
                       sourceTitleCounts[normalizeTitle(title)] == 1,
-                      let hit = settle(byTitle[normalizeTitle(title)]) {
+                      let hit = settle(byTitle[normalizeTitle(title)]?.filter({ mayMean($0, state: state, feedKey: feedKey) })) {
                 found = (hit, .title)
             }
             if let (target, step) = found {
@@ -161,6 +164,16 @@ nonisolated enum ForeignStateMatcher {
         return plan
     }
 
+    /// Whether an episode may be the one a state means by its title alone:
+    /// the state names no show, the episode's own show, that show's free
+    /// twin, or the same show by name under another address (a feed that
+    /// moved).
+    static func mayMean(_ target: ForeignMatchTarget, state: ForeignListeningState, feedKey: String?) -> Bool {
+        guard let feedKey, feedKey != target.feedKey, feedKey != target.twinFeedKey else { return true }
+        guard let named = state.showTitle, let ours = target.showTitle else { return false }
+        return PodcastIdentity.sameTitle(named, ours)
+    }
+
     /// The reason a state stayed unmatched, in the order the ladder would
     /// have needed them: a show we have, a handle to match on, a unique
     /// title. Named for the preview and the per-show log line.
@@ -178,16 +191,33 @@ nonisolated enum ForeignStateMatcher {
         return .notInFeed
     }
 
-    /// Make enclosure and link addresses comparable: drop query and
-    /// scheme, lowercase, trim trailing slashes. CDN tokens and http/https
-    /// variants of one file collapse together.
+    /// Make enclosure and link addresses comparable: drop scheme and
+    /// query, lowercase, trim trailing slashes. CDN tokens and http/https
+    /// variants of one file collapse together. Where the path names no file
+    /// (`get.php?id=7`, `/?p=12`), the query tells one episode from the
+    /// next and stays, without its counting and access parameters.
     static func normalizeEnclosure(_ raw: String) -> String {
         var s = raw.lowercased()
-        if let q = s.firstIndex(of: "?") { s = String(s[..<q]) }
+        var query = ""
+        if let q = s.firstIndex(of: "?") {
+            query = String(s[s.index(after: q)...])
+            s = String(s[..<q])
+        }
         s = s.replacingOccurrences(of: "https://", with: "")
              .replacingOccurrences(of: "http://", with: "")
         while s.hasSuffix("/") { s.removeLast() }
-        return s
+        guard !query.isEmpty, !namesAFile(s) else { return s }
+        let naming = PodcastIdentity.naming(query)
+            .filter { !PodcastFeedAddress.namesAccess(String($0.prefix { $0 != "=" })) }
+        return naming.isEmpty ? s : s + "?" + naming.joined(separator: "&")
+    }
+
+    /// Whether the last part of an address without scheme and query names a
+    /// file, and no script that answers for many.
+    private static func namesAFile(_ address: String) -> Bool {
+        guard let slash = address.lastIndex(of: "/") else { return false }
+        let ending = (String(address[address.index(after: slash)...]) as NSString).pathExtension
+        return !ending.isEmpty && !["php", "asp", "aspx", "jsp", "cgi", "pl"].contains(ending)
     }
 
     static func normalizeTitle(_ raw: String) -> String {
