@@ -226,6 +226,7 @@ struct UpNextAutoTests {
     func aShowThatDidNotReadKeepsItsEpisodes() async throws {
         let server = try await PodcastServerStandIn.start(shows: ["one", "two"])
         defer { server.stop() }
+        AppStorageKeys.absPodcastsEnabledValue = true
         let known = ABSKnownEpisodes(database: nil)
         let provider = ABSPodcastProvider(upNext: nil, known: known, heldUnfinished: HeldUnfinished(database: nil, kind: .absEpisodes),
                                           server: APIClient(baseURL: server.server.url(), token: "token-1"))
