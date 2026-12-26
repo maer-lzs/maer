@@ -329,10 +329,10 @@ final class UserChoiceCloudSync {
 
     /// A present station's statement, or none when it does not encode; a
     /// removal is the tombstone.
-    private func noteStation(_ station: RadioStation, present: Bool, prefix: String) {
+    private func noteStation(_ station: RadioStation, present: Bool, prefix: String, isAnAct: Bool = false) {
         if present {
             guard let value = Self.stationValue(station, encode: stationEncode) else { return }
-            note(cloudKey: prefix + station.id, value: value)
+            note(cloudKey: prefix + station.id, value: value, isAnAct: isAnAct)
         } else {
             note(cloudKey: prefix + station.id, value: nil)
         }
@@ -373,12 +373,12 @@ final class UserChoiceCloudSync {
     /// A station played: the statement carries the station, its time is the
     /// play moment. Removal from "Listen Again" is the tombstone.
     func noteRecentStation(_ station: RadioStation, removed: Bool) {
-        noteStation(station, present: !removed, prefix: UserChoiceCatalog.recentStationPrefix)
+        noteStation(station, present: !removed, prefix: UserChoiceCatalog.recentStationPrefix, isAnAct: true)
     }
 
     func noteSearch(_ term: String, removed: Bool) {
         note(cloudKey: UserChoiceCatalog.searchPrefix + term,
-             value: removed ? nil : .bool(true))
+             value: removed ? nil : .bool(true), isAnAct: !removed)
     }
 
     /// The person cleared the searches: every term said so far goes, not
@@ -465,7 +465,10 @@ final class UserChoiceCloudSync {
 
     /// `restates`: the same statement in another form, stamped right after
     /// the one that stands there; nothing where none stands.
-    private func note(cloudKey: String, value: UserChoiceValue?, restates: Bool = false) {
+    /// `isAnAct` marks what a person did again, a station heard or a term
+    /// searched: its moment is the statement, also where the value is the
+    /// one that stands there.
+    private func note(cloudKey: String, value: UserChoiceValue?, restates: Bool = false, isAnAct: Bool = false) {
         if sharedMustStaySilent { return }
         guard !UserChoiceCatalog.carriesLogin(cloudKey: cloudKey) else { return }
         // A note right after a switch (the known servers of the sign-in)
@@ -508,7 +511,7 @@ final class UserChoiceCloudSync {
         let existing = names.choices(said) { $0 }[cloudKey]
         // An entry of an unknown kind is never "the same statement", also
         // not as a clear: the newer local statement replaces it.
-        if let existing, !existing.unknownKind, existing.value == value {
+        if let existing, !existing.unknownKind, existing.value == value, !isAnAct {
             // Same statement already in the cloud (adoption echo, or a
             // re-select of the same value): align the stamp, write nothing.
             // A fresh "now" here would re-stamp foreign knowledge as new.

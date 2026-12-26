@@ -97,6 +97,10 @@ here counts. Mark the title as played or unplayed in a list, and the mark
 counts. This also holds when the news comes late, because you paused and
 played on, or went to another title while there was no network.
 
+**What you hear or search again comes first everywhere.** When you listened to
+a station again or repeated a search, it moved to the front only on this
+device. Now it does so on your other devices too.
+
 **An older place no longer takes a title back.** When somebody signed in again
 at Audiobookshelf while a title was already open at the place their server
 named, an older place that came back to this device could move it there. Now
