@@ -6,7 +6,8 @@
 you entered `example.org`, and your server sends every request on to
 `www.example.org`. Until now that worked for music. Now Mär stops there and
 tells you where your server redirects to, in the settings and on the page of
-your music or books. If that is your server, enter this address and sign in.
+your music or books, with the folder where it has one. If that is your server,
+enter this address and sign in.
 Until then your sign-in, your downloads and the places that wait to be sent
 stay. The same name at another port, and the way from http to https, go on as
 before. A sign-in page in front of your server, such as Authelia or Cloudflare

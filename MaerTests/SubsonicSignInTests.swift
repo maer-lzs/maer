@@ -266,7 +266,7 @@ struct SubsonicSignInTests {
             #expect(follows ? pings.count >= 2 : pings.count == 1, "to \(target): \(pings.count) requests, \(stand.diagnosis)")
             #expect(pings.allSatisfy { $0.names.contains(withKey ? "apiKey" : "t") })
             if !follows {
-                #expect(caught == .redirected(.moved(to: "localhost:\(stand.port)")), "\(String(describing: caught))")
+                #expect(caught == .redirected(.moved(to: "localhost:\(stand.port)\(path)")), "\(String(describing: caught))")
             } else if withKey {
                 #expect(caught == nil)
             }

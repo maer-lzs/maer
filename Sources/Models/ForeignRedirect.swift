@@ -9,8 +9,8 @@ import Foundation
 /// pure. The sign-in never goes along (`SignInReach`), so the request ends
 /// there, and the person reads why.
 nonisolated enum ForeignRedirect: Equatable, Sendable {
-    /// The server lives under another name now: host, and the port where the
-    /// address names one.
+    /// The server lives under another name now: host, the port where the
+    /// address names one, and the folder it lives in there.
     case moved(to: String)
     /// A sign-in page stands in front of the server.
     case signInAhead
@@ -32,14 +32,17 @@ nonisolated enum ForeignRedirect: Equatable, Sendable {
         guard own.count > 1, own.lowercased() != "/login", query(of: asked) == query(of: target),
               reached.hasSuffix(path) || (path.hasSuffix(reached) && reached.hasSuffix(own)) else { return .signInAhead }
         let shown = host.contains(":") && !host.hasPrefix("[") ? "[\(host)]" : host
-        return .moved(to: shown + (target.port.map { ":\($0)" } ?? ""))
+        // What stands before the path that was asked is the folder there.
+        var folder = URLComponents()
+        folder.path = String(reached.dropLast(own.count))
+        return .moved(to: shown + (target.port.map { ":\($0)" } ?? "") + folder.percentEncodedPath)
     }
 
     private static func query(of url: URL) -> [URLQueryItem] {
         URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
     }
 
-    /// Names the host alone, never a path or a query.
+    /// Names the address to enter, never the path of a request or a query.
     var sentence: String {
         switch self {
         case .moved(let server):

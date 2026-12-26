@@ -12,7 +12,7 @@ import Foundation
 /// or the app starts anew: the person read it before.
 nonisolated enum NamedAddress {
     /// The name of a server (`ServerAddressSwitch.serverKey`) → the one it
-    /// moved to, under the folder it had.
+    /// moved to, with the folder it lives in there.
     private static func names(_ defaults: UserDefaults) -> [String: String] {
         defaults.dictionary(forKey: AppStorageKeys.namedServerAddresses) as? [String: String] ?? [:]
     }
@@ -26,17 +26,19 @@ nonisolated enum NamedAddress {
     }
 
     static func note(_ finding: ForeignRedirect?, server: URL, in defaults: UserDefaults = AppStorageKeys.store) {
-        guard case .moved(let host) = finding, let old = ServerAddressSwitch.serverKey(of: server.absoluteString),
-              let new = ServerAddressSwitch.serverKey(of: "https://" + host) else { return }
-        keep(new + (old.firstIndex(of: "/").map { String(old[$0...]) } ?? ""), of: old, in: defaults)
+        guard case .moved(let address) = finding, let old = ServerAddressSwitch.serverKey(of: server.absoluteString),
+              let new = ServerAddressSwitch.serverKey(of: "https://" + address) else { return }
+        keep(new, of: old, in: defaults)
     }
 
     /// Whether `new` is the address named for the server at `old`: as the
-    /// sentence says it, or with the folder the server had before.
+    /// sentence says it, its host alone, or, where it names no folder, with
+    /// the one the server had before.
     static func isNamed(_ new: String, for old: String, in defaults: UserDefaults = AppStorageKeys.store) -> Bool {
         guard let old = ServerAddressSwitch.serverKey(of: old), let typed = ServerAddressSwitch.serverKey(of: new), old != typed,
               let named = names(defaults)[old] else { return false }
-        return typed == named || typed == named.prefix { $0 != "/" }
+        let host = named.prefix { $0 != "/" }
+        return typed == named || typed == host || (named == host && typed == host + old.drop { $0 != "/" })
     }
 
     /// The person entered it: whoever left the folder out may still add it.
