@@ -458,6 +458,21 @@ next full load.
 library without books, the books of the one before could stay in the search.
 This concerns iOS 27.
 
+**The radio keeps to its switches.** With the radio catalog switched off, no
+station name is sent to Radio Browser any more, not for a logo either. The
+rows of the catalog are gone then, and they load as soon as you switch it on
+again. A genre page and the list of countries load by themselves when the
+connection returns, and the list of countries offers Retry.
+
+**A station wears its own logo.** It no longer shows the logo of a station
+of the same name in another country, and the player no longer keeps the logo
+of the station before. A logo that is gone makes room for another one, and
+an outage no longer counts as "no logo".
+
+**My Stations follows you.** The stars and the row change at once when you
+change a favorite on another page, and a station you listen to for hours
+stays there, however rarely you start it.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

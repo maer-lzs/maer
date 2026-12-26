@@ -105,6 +105,7 @@ extension SourceFences {
             "PodcastSubscriptions.swift init": (1, "The lengths of the stock it just loaded, beside the places they belong to."),
             "PodcastSubscriptions.swift lookForFreeTwin": (1, "What a search found for a feed, a fact about the feed."),
             "PodcastSubscriptions.swift refreshAll": (1, "`stillHolds` asks after each feed; its turn is taken once the stock is loaded."),
+            "RadioLogoService.swift runChain": (1, "How often a logo of the table did not show on this device, by its file; whose is not asked."),
             "ReviewPromptBook.swift asksNow": (1, "When this device asked for a review last."),
             "StandMirror.swift note": (1, "The stock it is for is asked before the write is handed over (`followed`)."),
             "StandMirror.swift start": (4, "Each write names the stock it is for (`followed`), and the walk belongs to the start."),

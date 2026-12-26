@@ -38,5 +38,6 @@ nonisolated struct MusicTabSettings: Equatable {
 
 nonisolated struct RadioTabSettings: Equatable {
     var catalogRowVisible = true
+    /// The switch of the station catalog in the sources.
     var sourceOn = true
 }

@@ -20,6 +20,8 @@ struct RadioArtwork: View {
     let faviconURL: URL?
     /// Station name. Feeds the placeholder initials AND the logo chain.
     var name: String = ""
+    /// The station's country: two countries can have a station of one name.
+    var countryCode: String? = nil
     /// The station's homepage, when the caller has the station object in hand.
     /// Supplying it makes the tile independent of whether the station has been
     /// REGISTERED with the provider. The display should not inherit a
@@ -65,11 +67,9 @@ struct RadioArtwork: View {
     /// bottom (RadioFeaturedCard). The wordmark centres in what is LEFT.
     static let cardGradientShare: CGFloat = 0.3
 
-    /// Gate result: nil until checked; .some(nil) = favicon rejected.
-    @State private var gatedFavicon: UIImage??
-    /// A favicon that DECODED but sits below the gate. Too small to
-    /// be the tile face, honest enough for a corner badge on the placeholder.
-    @State private var badgeFavicon: UIImage?
+    @State private var pictures = RadioTilePictures()
+    private var face: UIImage? { pictures.face(of: stationID) }
+    private var badge: UIImage? { pictures.badge(of: stationID) }
 
     var body: some View {
         Group {
@@ -90,24 +90,20 @@ struct RadioArtwork: View {
     /// chain upgrades the tile when it arrives. Awaiting the chain before
     /// showing anything left the first session on initials.
     private func resolve() async {
+        pictures.begin(stationID)
         let probe = await RadioArtwork.faviconProbe(for: faviconURL, stationID: stationID,
                                                     targetSide: targetSide)
         if let quick = probe.face {
-            if gatedFavicon == nil { gatedFavicon = .some(quick) }
+            pictures.show(icon: quick, for: stationID)
         } else if let small = probe.small {
             // Below the gate but decodable. The gate stays hard
             // for the SURFACE, the small image becomes a corner badge on
             // the placeholder instead of being thrown away.
-            badgeFavicon = small
+            pictures.show(badge: small, for: stationID)
         }
-        let preferred = await RadioArtwork.chainImage(stationID: stationID,
+        let preferred = await RadioArtwork.chainImage(stationID: stationID, countryCode: countryCode,
                                                        name: name, homepage: homepage, stream: stream)
-        if let preferred {
-            gatedFavicon = .some(preferred)
-            badgeFavicon = nil   // the full image replaces the badge
-        } else if gatedFavicon == nil {
-            gatedFavicon = .some(nil)   // the placeholder (the badge may stay)
-        }
+        if let preferred { pictures.show(logo: preferred, for: stationID) }
     }
 
     private var tint: Color { RadioArtwork.color(for: stationID) }
@@ -115,11 +111,9 @@ struct RadioArtwork: View {
     @Environment(\.colorScheme) private var colorScheme
 
     /// The tile's ground. Capped hue, brightness counter to the
-    /// logo's measured luminance. Luminance per station is cached (a 32×32
-    /// sample per redraw would be waste, and the answer never changes for a
-    /// given image).
+    /// logo's measured luminance.
     private func tileGround(for image: UIImage) -> Color {
-        let luminance = Self.cachedLuminance(stationID: stationID, image: image)
+        let luminance = Self.luminance(of: image)
         return Color(hue: RadioArtwork.hueValue(for: stationID),
                      saturation: RadioTileGround.saturationCap,
                      brightness: RadioTileGround.brightness(
@@ -129,14 +123,14 @@ struct RadioArtwork: View {
 
     // MainActor (project default): the tile ground is only computed on the
     // render path, so the cache needs no cross-actor story.
-    private static let luminanceCache = NSCache<NSString, NSNumber>()
+    private static let luminanceCache = NSCache<UIImage, NSNumber>()
 
-    private static func cachedLuminance(stationID: String, image: UIImage) -> Double {
-        if let cached = luminanceCache.object(forKey: stationID as NSString) {
-            return cached.doubleValue
-        }
+    /// One sample per picture, never per redraw. A station changes its
+    /// picture when the chain's logo takes the place of the icon.
+    static func luminance(of image: UIImage) -> Double {
+        if let cached = luminanceCache.object(forKey: image) { return cached.doubleValue }
         let value = RadioTileGround.luminance(of: image)
-        luminanceCache.setObject(NSNumber(value: value), forKey: stationID as NSString)
+        luminanceCache.setObject(NSNumber(value: value), forKey: image)
         return value
     }
 
@@ -163,7 +157,7 @@ struct RadioArtwork: View {
     /// Whether a picture that did not come counts against its address: only
     /// a load that ran to its answer while the network was up. A tile that
     /// left before its stay was over, or a cancelled load, says nothing
-    /// about the address; two of them used to re-decide a good logo. Pure.
+    /// about the address. Pure.
     nonisolated static func countsAsDisplayFailure(cancelled: Bool, connected: Bool) -> Bool {
         connected && !cancelled
     }
@@ -195,7 +189,7 @@ struct RadioArtwork: View {
             // the chain runs again. Only with network up; offline says
             // nothing about an address.
             if countsAsDisplayFailure(cancelled: Task.isCancelled, connected: NetworkMonitor.shared.isConnected) {
-                await RadioLogoService.shared.noteDisplayFailure(stationID: stationID)
+                await RadioLogoService.shared.noteDisplayFailure(stationID: stationID, shown: url)
             }
         }
         return (nil, nil)
@@ -221,7 +215,7 @@ struct RadioArtwork: View {
     /// provider lookup stays only as the fallback for the two surfaces that
     /// genuinely have no station object (player, drive mode). And there the
     /// station is registered by definition, because it is playing.
-    static func chainImage(stationID: String, name: String = "",
+    static func chainImage(stationID: String, countryCode: String? = nil, name: String = "",
                            homepage: String? = nil, stream: String? = nil) async -> UIImage? {
         let known = name.isEmpty || homepage == nil || stream == nil
             ? RadioProvider.shared.station(forId: stationID) : nil
@@ -234,13 +228,14 @@ struct RadioArtwork: View {
         }
         guard let logoURL = await RadioLogoService.shared.logoURL(
                   stationID: stationID, name: RadioMapping.displayName(address.name),
+                  countryCode: countryCode ?? known?.countryCode,
                   homepage: address.homepage, stream: address.stream) else { return nil }
         guard let loaded = await Artwork.loaded(for: logoURL) else {
             // A stored positive whose picture no longer serves (dead
             // frontend-version paths). The display re-opens the decision.
             // Only with network up: offline says nothing about the address.
             if countsAsDisplayFailure(cancelled: Task.isCancelled, connected: NetworkMonitor.shared.isConnected) {
-                await RadioLogoService.shared.noteDisplayFailure(stationID: stationID)
+                await RadioLogoService.shared.noteDisplayFailure(stationID: stationID, shown: logoURL)
             }
             return nil
         }
@@ -248,25 +243,25 @@ struct RadioArtwork: View {
         let w = Int(loaded.sourcePixels.width), h = Int(loaded.sourcePixels.height)
         // A chain result is a DECLARED logo (Commons P154 render or
         // the site's own apple-touch-icon), not a scraped favicon. It is
-        // measured against the touch-icon floor. Four of the audit set's
-        // misses were 57 px brand icons rejected by the favicon gate.
+        // measured against the touch-icon floor, which takes brand icons of
+        // 57 px that the favicon gate refuses.
         guard RadioFaviconGate.acceptableTouchIcon(pixelWidth: w, pixelHeight: h) else {
             Logger.library.notice("RADIO chain logo rejected (\(w)×\(h)): \(LogId.of(stationID), privacy: .public)")
             // A yes from yesterday holds only for yesterday's gates.
             // An undersized STORED choice is discarded deterministically, so
             // the chain re-decides with today's gates and today's parser
             // (the 57-px stock heals itself on the next look).
-            await RadioLogoService.shared.discardStored(stationID: stationID,
+            await RadioLogoService.shared.discardStored(stationID: stationID, shown: logoURL,
                                                         reason: "below today's gate \(w)x\(h)")
             return nil
         }
-        RadioLogoService.clearDisplayStrikes(stationID: stationID)
+        await RadioLogoService.shared.noteDisplayed(stationID: stationID, shown: logoURL)
         return logo
     }
 
     private var thumbnail: some View {
         Group {
-            if let image = gatedFavicon.flatMap({ $0 }) {
+            if let image = face {
                 if let cardBackground {
                     // Card context: near-square art fills edge-to-edge like a
                     // music cover; a wordmark can't fill a square honestly and
@@ -284,7 +279,7 @@ struct RadioArtwork: View {
                         // card's gradient covers the bottom third, so it
                         // reads as sitting high and small. It is therefore
                         // centred in the VISIBLE part and given more width
-                        // (the inset was tuned for a full square).
+                        // (the inset is tuned for a full square).
                         cardBackground
                             .overlay(
                                 GeometryReader { geo in
@@ -310,16 +305,16 @@ struct RadioArtwork: View {
                         )
                         .clipped()
                 } else {
-                    // Nachtrag (1): every logo sits on a TILE surface. A
+                    // Every logo sits on a TILE surface. A
                     // transparent PNG never floats on black; the hue stays the
                     // station identity behind it.
                     //
                     // Tiles are less saturated than the logo.
                     // The saturation is CAPPED and the brightness runs
                     // counter to the measured logo luminance. A saturated
-                    // ground competes with the mark (red SWR3 on lilac), and
+                    // ground competes with the mark (a red logo on lilac), and
                     // the ground's job is contrast, not company. Cards keep
-                    // the old cover mix on purpose; only tiles calm down.
+                    // the cover mix; only tiles calm down.
                     tileGround(for: image)
                         .overlay(
                             Image(uiImage: image)
@@ -345,7 +340,7 @@ struct RadioArtwork: View {
     /// Plus a small shadow, so the contrast holds on ANY ground (a card's
     /// gradient included). One mark, one place that defines it.
     @ViewBuilder private var badgeMark: some View {
-        if let badge = badgeFavicon {
+        if let badge {
             Image(uiImage: badge)
                 .resizable().aspectRatio(contentMode: .fit)
                 .frame(width: 24, height: 24)
@@ -385,19 +380,17 @@ struct RadioArtwork: View {
         ZStack {
             LinearGradient(colors: [tint, tint.opacity(0.6)],
                            startPoint: .topLeading, endPoint: .bottomTrailing)
-            if let image = gatedFavicon.flatMap({ $0 }) {
+            if let image = face {
                 // Small & sharp on the color field. NOT a fullscreen upscale.
                 Image(uiImage: image)
                     .resizable().aspectRatio(contentMode: .fit)
                     .frame(width: 150, height: 150)
                     .clipShape(RoundedRectangle(cornerRadius: 20, style: .continuous))
                     .shadow(radius: 8, y: 3)
-            } else if let badge = badgeFavicon {
+            } else if let badge {
                 // The promise of the fallback: "the gradient carries a
-                // small, sharp logo". Held only for gated favicons. A
-                // decodable-but-small one landed in `badgeFavicon` and the
-                // hero showed the bare initials, although the mini player
-                // proved the image was there. Same badge material, hero size.
+                // small, sharp logo". A picture below the gate that decodes
+                // is shown too: the same badge material, in hero size.
                 Image(uiImage: badge)
                     .resizable().aspectRatio(contentMode: .fit)
                     .frame(width: 110, height: 110)
@@ -417,10 +410,8 @@ struct RadioArtwork: View {
     /// explicitly for stability across launches. Fixed saturation/brightness
     /// keeps the white glyph legible.
     /// `nonisolated`. Pure, and reached from nonisolated code
-    /// (the lock-screen/CarPlay placeholder renderer). Under the Swift 6
-    /// language mode the inherited MainActor isolation would be an ERROR,
-    /// not a warning; it is also the class of MainActor inheritance in a
-    /// background context that already cost the nightly refresh once.
+    /// (the lock-screen/CarPlay placeholder renderer), where the
+    /// inherited MainActor isolation would be an error.
     nonisolated static func color(for id: String) -> Color {
         Color(hue: hue(for: id), saturation: 0.52, brightness: 0.58)
     }
@@ -446,9 +437,11 @@ struct RadioArtwork: View {
                     gradient, start: .zero, end: CGPoint(x: side, y: side), options: [])
             }
             let text = RadioFaviconGate.initials(for: name) ?? "((·))"
+            // Sized to the picture, never to the reader's text size: the
+            // letters would grow out of it.
             let font = UIFont.systemFont(ofSize: side * 0.36, weight: .bold)
             let attributes: [NSAttributedString.Key: Any] = [
-                .font: UIFontMetrics.default.scaledFont(for: font),
+                .font: font,
                 .foregroundColor: UIColor.white,
             ]
             let textSize = (text as NSString).size(withAttributes: attributes)
@@ -459,18 +452,35 @@ struct RadioArtwork: View {
     }
 }
 
-/// The pictures of one tile.
+/// The pictures of one tile, kept with the station they belong to. The
+/// surface that shows what plays (the player, the mini player) keeps its tile
+/// while the station changes: the pictures of the station before are gone with
+/// it, and a late answer for it is not taken.
 struct RadioTilePictures {
+    private var stationID: String?
     private var face: UIImage?
     private var badge: UIImage?
 
-    func face(of id: String) -> UIImage? { face }
-    func badge(of id: String) -> UIImage? { badge }
+    func face(of id: String) -> UIImage? { id == stationID ? face : nil }
+    /// A favicon that DECODED but sits below the gate. Too small to be the
+    /// tile face, honest enough for a corner badge on the placeholder.
+    func badge(of id: String) -> UIImage? { id == stationID ? badge : nil }
 
-    mutating func begin(_ id: String) {}
-    mutating func show(icon: UIImage, for id: String) {
-        if face == nil { face = icon }
+    mutating func begin(_ id: String) {
+        if id != stationID { self = RadioTilePictures(stationID: id) }
     }
-    mutating func show(badge small: UIImage, for id: String) { badge = small }
-    mutating func show(logo: UIImage, for id: String) { (face, badge) = (logo, nil) }
+
+    /// The catalog's icon stands until a logo comes, never in its place.
+    mutating func show(icon: UIImage, for id: String) {
+        if id == stationID, face == nil { face = icon }
+    }
+
+    mutating func show(badge small: UIImage, for id: String) {
+        if id == stationID { badge = small }
+    }
+
+    /// The logo takes the place of the icon and of the badge.
+    mutating func show(logo: UIImage, for id: String) {
+        if id == stationID { (face, badge) = (logo, nil) }
+    }
 }

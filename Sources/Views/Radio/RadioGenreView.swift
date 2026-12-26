@@ -21,15 +21,11 @@ struct RadioGenreView: View {
     @ObservedObject var playerCoordinator: PlayerCoordinator
     @Environment(\.isOnline) private var isOnline
 
-    @State private var stations: [RadioStation] = []
-    @State private var running = RunningQuestion()
-    private var loading: Bool { running.shows(now: RadioGenreCountries.loadKey(tag: tag, codes: effectiveCodes)) }
-    @State private var loadedKey: String?
-    @State private var loadFailed = false
+    @State private var rows = RadioGenreRows()
     @State private var showCountryPicker = false
     /// The OBSERVED shared selection. Never a private copy. A
-    /// `@State` snapshot read at init was two truths, and the visible list
-    /// missed changes until restart on the device.
+    /// `@State` snapshot read at init would be a second truth and miss
+    /// changes until the next launch.
     @ObservedObject private var selection = RadioGenreCountrySelection.shared
 
     private var cascadeCode: String? {
@@ -44,6 +40,9 @@ struct RadioGenreView: View {
     }
 
     private var isWorldwide: Bool { effectiveCodes.isEmpty }
+
+    /// What the page asks now.
+    private var key: String { RadioGenreCountries.loadKey(tag: tag, codes: effectiveCodes) }
 
     /// Which collapsed families are open. Per page visit, not
     /// persisted (an expansion is a glance, not a setting).
@@ -61,29 +60,30 @@ struct RadioGenreView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 0) {
                 countryBar
-                if !isOnline {
+                switch rows.face(online: isOnline, key: key) {
+                case .offline:
                     offlineState
-                } else if loading && stations.isEmpty {
+                case .loading:
                     WorkingLine("Loading…")
                         .padding()
-                } else if loadFailed {
-                    // Rule 3: a failed load is not "no stations".
+                case .failed:
+                    // A failed load is not "no stations".
                     LoadFailedView(form: .page(title: Text(title), systemImage: "dot.radiowaves.left.and.right")) {
                         Task { await load(force: true) }
                     }
                     .padding(.top, 40)
-                } else if stations.isEmpty {
+                case .empty:
                     EmptyStateView("No stations found", systemImage: "dot.radiowaves.left.and.right")
                         .padding(.top, 40)
                     worldwideOffer
-                } else {
+                case .rows:
                     // Family collapse. A DISPLAY rule of
                     // THIS list only. Same domain + explicit name head fold
-                    // to one entry (Konferenz or best-voted in front); the
+                    // to one entry (the conference or best-voted in front); the
                     // variants expand in place via the existing ShowMoreRow
                     // form with the honest count. Search, favorites, My
                     // Stations and Recents keep showing single channels.
-                    ForEach(RadioGenreFamilies.collapsed(stations)) { family in
+                    ForEach(RadioGenreFamilies.collapsed(rows.stations)) { family in
                         RadioStationRow(station: family.front, playerCoordinator: playerCoordinator)
                         if !family.variants.isEmpty {
                             ShowMoreRow(
@@ -110,7 +110,8 @@ struct RadioGenreView: View {
         }
         .navigationTitle(title)
         .navigationBarTitleDisplayMode(.inline)
-        .task(id: RadioGenreCountries.loadKey(tag: tag, codes: effectiveCodes)) { await load() }
+        // Another question, or the network came back.
+        .task(id: "\(key)|\(isOnline)") { await load() }
         .refreshable { await load(force: true) }
         .sheet(isPresented: $showCountryPicker) {
             NavigationStack {
@@ -166,8 +167,7 @@ struct RadioGenreView: View {
     /// that exists. Worldwide itself has no wider fallback.
     @ViewBuilder
     private var worldwideOffer: some View {
-        if !loading,
-           RadioGenreCuration.offersWorldwide(count: stations.count, isWorldwide: isWorldwide) {
+        if RadioGenreCuration.offersWorldwide(count: rows.stations.count, isWorldwide: isWorldwide) {
             VStack(alignment: .leading, spacing: 6) {
                 Text("Few stations for this genre in the selected countries.")
                     .font(.footnote)
@@ -196,39 +196,33 @@ struct RadioGenreView: View {
 
     private func load(force: Bool = false) async {
         guard isOnline else { return }
-        let key = RadioGenreCountries.loadKey(tag: tag, codes: effectiveCodes)
+        let key = self.key
         // Session cache: don't re-fetch the same page on every appearance.
-        // Keyed on tag AND selection, or a country change shows the old list.
-        if !force, loadedKey == key, !stations.isEmpty { return }
-        running.begins(key)
-        defer { running.ends(key) }
+        guard force || rows.owes(key) else { return }
+        let run = rows.begin()
         #if DEBUG
         if UITestSeed.isActive {
-            stations = UITestSeed.seedRadioCatalog   // no real network in the harness
-            loadedKey = key
-            loadFailed = false
+            rows.land(UITestSeed.seedRadioCatalog, for: key, partial: false, run: run)   // no real network in the harness
             return
         }
         #endif
-        let union: [RadioStation]
+        let answer: RadioBrowserClient.TagUnion
         do {
-            union = try await RadioBrowserClient.byTag(tag: tag, countryCodes: effectiveCodes)
-            loadFailed = false
+            answer = try await RadioBrowserClient.byTag(tag: tag, countryCodes: effectiveCodes)
         } catch {
             // A CANCELLED run is not a failure. The shared
             // rule (`isCancellation`), asked before anything is booked.
-            guard !error.isCancellation else { return }
-            loadFailed = true
+            rows.fail(key, cancelled: error.isCancellation, run: run)
             return
         }
+        let union = answer.stations
         let deviceLanguage = Locale.current.language.languageCode?.identifier
         var result = RadioGenreCuration.page(union, deviceLanguage: deviceLanguage)
         // The worldwide SPOKEN page carries the curated world-services
         // core; votes cannot (the spread between the services is three
         // orders of magnitude, so a vote sort buries all but one below
         // the fetch limit). Resolved by name like the national cores;
-        // music pages stay untouched, their worldwide axis is a named
-        // open decision.
+        // music pages carry no such core.
         if effectiveCodes.isEmpty, RadioGenreCuration.spokenGenreTags.contains(tag) {
             let core = await Self.resolveWorldCore(pool: union)
             result = RadioGenreCuration.withWorldCore(result, core: core,
@@ -236,18 +230,17 @@ struct RadioGenreView: View {
         }
         // The page applies only the list it asked for: a run cancelled or
         // overtaken by another genre or selection lands nothing.
-        guard !Task.isCancelled,
-              AskedStill.current(asked: key, now: RadioGenreCountries.loadKey(tag: tag, codes: effectiveCodes)) else {
+        guard AskedStill.current(asked: key, now: RadioGenreCountries.loadKey(tag: tag, codes: effectiveCodes)), !Task.isCancelled else {
+            rows.fail(key, cancelled: true, run: run)
             return
         }
         RadioProvider.shared.remember(result)   // keep them resolvable for play
         // Same rule as the browse rows: the logos are resolved from HERE, with
         // the data in hand. A genre page is exactly where stations appear that
         // nobody ever played, and those never got a stored result before.
-        let list = result.map { (id: $0.id, name: $0.name, homepage: $0.homepage, stream: Optional($0.streamURL)) }
+        let list = result.map { (id: $0.id, name: $0.name, countryCode: $0.countryCode, homepage: $0.homepage, stream: Optional($0.streamURL)) }
         Task { await RadioLogoService.shared.warm(list) }
-        stations = result
-        loadedKey = key
+        rows.land(result, for: key, partial: !answer.missing.isEmpty, run: run)
     }
 
     /// Resolve the world-services core against the fetched pool; names

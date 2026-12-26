@@ -68,9 +68,9 @@ actor RadioArtworkService {
         do {
             decoded = try JSONDecoder().decode(MBRecordingResponse.self, from: data)
         } catch {
-            // An answer of another shape names no cover: booked as missing.
+            // An answer that does not read (the sign-in page of a wireless
+            // network) says nothing about the cover: nothing is booked.
             Logger.library.notice("RADIO cover answer does not read: \(FailureReason.of(error), privacy: .public)")
-            missing.insert(key)
             return nil
         }
         guard let mbid = RadioArtworkLookup.firstReleaseMBID(decoded),

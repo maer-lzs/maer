@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
+import Combine
 import SwiftUI
 
 /// The radio source page: the stations entered by hand (name + URL). The
@@ -44,8 +45,8 @@ struct RadioSourceView: View {
                     }
                 }
                 .onDelete { offsets in
-                    for offset in offsets {
-                        RadioStore.removeManualNoting(manualStations[offset].id)
+                    for id in offsets.map({ manualStations[$0].id }) {
+                        RadioStore.removeManualNoting(id)
                     }
                     manualStations = RadioStore.manualStations()
                 }
@@ -80,6 +81,9 @@ struct RadioSourceView: View {
         .navigationBarTitleDisplayMode(.inline)
         .bottomBarClearance()
         .onAppear { manualStations = RadioStore.manualStations() }
+        .onReceive(NotificationCenter.default.publisher(for: .radioStationsChanged).receive(on: RunLoop.main)) { _ in
+            manualStations = RadioStore.manualStations()
+        }
         .alert("Sign in to \(signingIn?.name ?? "")", isPresented: Binding(get: { signingIn != nil }, set: { if !$0 { signingIn = nil } }),
                presenting: signingIn) { station in
             TextField("Username", text: $user)

@@ -158,9 +158,11 @@ nonisolated enum RadioCoreResolve {
     static func regions(in name: String, countryCode: String?) -> Set<String> {
         let canon = RadioRegionCanon.tables[countryCode?.uppercased() ?? ""] ?? []
         let spellings = canon.flatMap { entry in
-            ([entry.display] + entry.aliases).map { (words: tokens($0), region: entry.display) }
+            ([entry.display] + entry.aliases).map {
+                (words: tokens(RadioRegionCanon.spellingOutSaint($0)), region: entry.display)
+            }
         }
-        let words = tokens(RadioMapping.normalizedStationName(name))
+        let words = tokens(RadioMapping.normalizedStationName(RadioRegionCanon.spellingOutSaint(name)))
         var found = Set<String>()
         var index = 0
         while index < words.count {
@@ -348,19 +350,21 @@ nonisolated extension RadioCoreResolve {
     /// A core resolved against its pool, with bounded lookups for the
     /// misses at its head: at most six misses among the first twenty names,
     /// at most three query forms each, the first form that finds the name
-    /// wins. `search` asks the catalog; a failed search is said and skipped.
+    /// wins. `search` asks the catalog; a failed search is said and skipped,
+    /// a cancelled one ends the lookups: nobody waits for the rest.
     static func resolveWithLookups(core: [String], pool: [RadioStation], countryCode: String?,
                                    search: (String) async throws -> [RadioStation]) async -> Resolution {
         var resolution = resolve(core: core, pool: pool, countryCode: countryCode)
         // A rank-90 miss changes nothing visible and costs a request.
         let relevant = resolution.misses.filter { core.firstIndex(of: $0).map { $0 < 20 } ?? false }
         var lookedUp: [RadioStation] = []
-        for missName in relevant.prefix(6) {
+        misses: for missName in relevant.prefix(6) {
             for query in lookupQueries(missName, countryCode: countryCode).prefix(3) {
                 let found: [RadioStation]
                 do {
                     found = try await search(query)
                 } catch {
+                    if error.isCancellation { break misses }
                     Logger.library.notice("RADIO lookup of a missing station failed: \(FailureReason.of(error), privacy: .public)")
                     continue
                 }

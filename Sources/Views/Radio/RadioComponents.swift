@@ -8,12 +8,13 @@ import SwiftUI
 import OSLog
 
 /// THE radio station row. Shared by the favorites/recents lists and the
-/// genre drilldown. Plays directly (play replaces the active
-/// playback, never queued); favorite toggles from the context menu. Offline the
-/// row dims and carries the white status glyph, and the tap is disabled.
+/// genre drilldown. A tap opens the station page, the play button beside it
+/// plays (play replaces the active playback, never queued); favorite toggles
+/// from the context menu. Offline the row dims and carries the white status
+/// glyph, and both are disabled.
 struct RadioStationRow: View {
     let station: RadioStation
-    /// Cell-cost sweep: plain reference (actions only). The row builds without
+    /// A plain reference (actions only): the row builds without
     /// subscriptions; the net gate resolves in the scope leaf below.
     let playerCoordinator: PlayerCoordinator
     /// Called after the favorite is toggled, so a favorites list can refresh.
@@ -24,8 +25,7 @@ struct RadioStationRow: View {
         // Live radio is a pure net gate (never "downloaded"). The ONE
         // observing leaf wraps the row so dim AND disabled stay reactive.
         MediaAvailabilityScope(itemId: station.id, isDownloadedOverride: { false }) { unavailable in
-        // The tap OPENS the station page. The
-        // page used to be reachable only through player and context menu.
+        // The tap OPENS the station page.
         // Play stays explicit, as its own trailing control.
         // SIBLINGS, not nesting: a play button inside the navigation
         // button's label is flattened away by accessibility. The explicit
@@ -45,7 +45,7 @@ struct RadioStationRow: View {
                     coverOverride: RadioArtwork(
                         stationID: station.id,
                         faviconURL: station.faviconURL.flatMap { URL(string: $0) },
-                        name: station.name, homepage: station.homepage, stream: station.streamURL)
+                        name: station.name, countryCode: station.countryCode, homepage: station.homepage, stream: station.streamURL)
                 )
                 .contentShape(Rectangle())
             }
@@ -105,13 +105,11 @@ struct RadioPlayMenuButton: View {
 /// A TILE navigates on tap, always. Play is the explicit
 /// corner glyph. The boundary runs along the BUILD FORM, not the surface: a
 /// card shows ONE state you continue, a tile is an entry in a choice you first
-/// want to look at. The per-caller tap mode is gone rather than defaulted:
-/// three call sites had quietly set the other behaviour, and the same tile
-/// shape then meant two different things one screen apart. A switch nobody can
-/// set is the only fence that cannot drift.
+/// want to look at. No caller can set another tap: the same tile shape
+/// would then mean two things one screen apart.
 struct RadioStationCard: View {
     let station: RadioStation
-    /// Cell-cost sweep: plain reference. Actions only, no subscription.
+    /// A plain reference: actions only, no subscription.
     let playerCoordinator: PlayerCoordinator
     /// A starred station carries the glyph on the TILE too. The
     /// full page renders favorites as tiles, and without the star the
@@ -147,7 +145,7 @@ struct RadioStationCard: View {
                 VStack(alignment: .leading, spacing: 6) {
                     RadioArtwork(stationID: station.id,
                                  faviconURL: station.faviconURL.flatMap { URL(string: $0) },
-                                 name: station.name, homepage: station.homepage, stream: station.streamURL)
+                                 name: station.name, countryCode: station.countryCode, homepage: station.homepage, stream: station.streamURL)
                         .frame(width: width, height: width)
                         .clipShape(RoundedRectangle(cornerRadius: 12, style: .continuous))
                         // The kind in a mixed row and the star stand in the one
@@ -158,19 +156,14 @@ struct RadioStationCard: View {
                     Text(RadioMapping.displayName(station.name))
                         .font(.caption.weight(.medium))
                         // Layout-shift/a11y: reserve both lines at the CURRENT type
-                        // size. The fixed 34 pt matched two caption lines only at
-                        // the default size (clipped at accessibility sizes, uneven
-                        // card heights otherwise).
+                        // size; a fixed height would clip them at accessibility
+                        // sizes and make the cards uneven.
                         .lineLimit(2, reservesSpace: true)
                         .frame(width: width, alignment: .topLeading)
                     // TILES carry no show line. Only the "My
-                    // Stations" cards, the station page and the player do. The
-                    // line used to sit here reserved-but-empty on every tile of
-                    // every row, and that empty text line per row was measured as
-                    // part of the row-spacing finding (63 pt where the section
-                    // spacing says 24). Adjusting spacing constants against it
-                    // would correct a number against a state that no longer
-                    // exists.
+                    // Stations" cards, the station page and the player do. A
+                    // line reserved but empty here would widen the space
+                    // between the rows beyond the section spacing.
                 }
             }
             .buttonStyle(.plain)
@@ -209,8 +202,8 @@ struct RadioStationCard: View {
     }
 }
 
-/// Context-menu entry that opens the station detail page (the tap still
-/// plays directly). Shared by the row and the card.
+/// Context-menu entry that opens the station page, on the tile and on the
+/// card, whose tap plays.
 struct RadioDetailsButton: View {
     let station: RadioStation
     let push: @MainActor (RadioRoute) -> Void
@@ -269,12 +262,12 @@ struct LiveBadge: View {
 }
 
 enum RadioPlay {
-    /// The recent-ring records centrally in `RadioProvider.fetchItemDetail`.
+    /// The recent-ring records centrally in `RadioProvider.notePlaybackStarted`.
     @MainActor
     static func play(_ station: RadioStation, playerCoordinator: PlayerCoordinator) {
-        // The tap line. Together with the play line in
-        // fetchItemDetail one glance shows a tile↔stream swap.
-        Logger.library.notice("RADIO tap uuid=\(LogId.of(station.id), privacy: .public) name=\(station.name, privacy: .public) stream=\(LogAddress.of(station.streamURL), privacy: .public)")
+        // The tap line. Together with the play line of
+        // `RadioProvider` one glance shows a tile↔stream swap.
+        Logger.library.notice("RADIO tap uuid=\(LogId.of(station.id), privacy: .public) name=\(station.name, privacy: .private) stream=\(LogAddress.of(station.streamURL), privacy: .public)")
         RadioProvider.shared.remember([station])   // keep catalog hits resolvable
         Task { await playerCoordinator.open(item: RadioProvider.libraryItem(for: station)) }
     }
@@ -287,7 +280,7 @@ struct RadioCardRow: View {
     /// nil where a counted heading above carries the title.
     let title: String?
     let stations: [RadioStation]
-    /// Cell-cost sweep: plain reference. Actions only, no subscription.
+    /// A plain reference: actions only, no subscription.
     let playerCoordinator: PlayerCoordinator
     /// Every card of the row carries the star (a row of favourites).
     var isFavorite = false
@@ -300,8 +293,8 @@ struct RadioCardRow: View {
             if let title { Text(title).font(.title3).bold().padding(.horizontal) }
             ScrollView(.horizontal) {
                 HStack(alignment: .top, spacing: 14) {
-                    // The radio card rows ran UNCAPPED. Part of why
-                    // the cold start felt sluggish (every station a cell).
+                    // Capped: every station of the row would be a cell of
+                    // the cold start.
                     ForEach(capped ? RowPreview.cut(stations) : stations) { station in
                         RadioStationCard(station: station, playerCoordinator: playerCoordinator,
                                          isFavorite: isFavorite, onFavoriteToggled: onFavoriteToggled)
@@ -313,7 +306,7 @@ struct RadioCardRow: View {
     }
 }
 
-/// "Zuletzt gespielt" is a CARD, not a tile. The Featured family
+/// "Recently Played" is a CARD, not a tile. The Featured family
 /// the other tabs' continue rows use (cover face on top, text block on the
 /// card colour, radius 20). Tap plays, the info pill leads to the station
 /// page. Only the recently-played class renders this; the most-played row
@@ -329,17 +322,16 @@ struct RadioFeaturedCard: View {
     @Environment(\.pushRadioRoute) private var pushRadioRoute
     /// The card colour comes from the COVER, like BookFeaturedCard.
     /// The hash tint stays the placeholder colour until an accent is loaded
-    /// (DLF Kultur was orange logo on hash-green card).
+    /// (an orange logo would stand on a green card).
     @StateObject private var colorLoader = CoverColorLoader()
 
     private var tint: Color { RadioArtwork.color(for: station.id) }
     /// The ground is
     /// the LOGO'S BOTTOM EDGE colour. The gradient attaches there, and a
-    /// whole-image mean can never join it (measured: bigFM's edge is white,
-    /// its mean lavender; WDR 2's edge is WDR-red, its mean a dark plum.
-    /// Both seams were visible on device). Seamless attachment has priority;
+    /// whole-image mean can never join it (measured: a white edge with a
+    /// lavender mean, a red edge with a dark plum one). Seamless attachment has priority;
     /// ALL ink on the card follows the ground's luminance, not just the
-    /// title. White ink on bigFM's white ground would erase star and line.
+    /// title. White ink on a white ground would erase star and line.
     @State private var edge: RadioTileGround.Edge?
     /// Share of visible logo pixels near the edge colour. Full tone
     /// only when the edge IS the mark's dominant colour.
@@ -400,7 +392,7 @@ struct RadioFeaturedCard: View {
             VStack(alignment: .leading, spacing: 0) {
                 RadioArtwork(stationID: station.id,
                              faviconURL: station.faviconURL.flatMap { URL(string: $0) },
-                             name: station.name, homepage: station.homepage, stream: station.streamURL,
+                             name: station.name, countryCode: station.countryCode, homepage: station.homepage, stream: station.streamURL,
                              cardBackground: cardColor)
                     .frame(width: CardMetrics.featuredCardWidth,
                            height: CardMetrics.featuredCardWidth)
@@ -417,8 +409,8 @@ struct RadioFeaturedCard: View {
                     }
                 VStack(alignment: .leading, spacing: 5) {
                     // The caption line belongs to the running
-                    // show. The raw first community tag is gone;
-                    // a card without a known show carries just name + LIVE.
+                    // show, never to a raw community tag; a card without a
+                    // known show carries just name + LIVE.
                     RadioCardNowPlayingLeaf(stationID: station.id,
                                             coordinator: playerCoordinator,
                                             listenedSeconds: listenedSeconds,
@@ -434,10 +426,8 @@ struct RadioFeaturedCard: View {
                         //
                         // The star line RESERVES its height on every
                         // card. Rendered always and hidden by opacity. A
-                        // conditional row made the favorite card TALLER than
-                        // its neighbours, which is the same class this package
-                        // closed twice already (show line on tiles, bar height
-                        // per active tab): a state only some elements carry
+                        // conditional row would make the favorite card TALLER than
+                        // its neighbours: a state only some elements carry
                         // must never move the geometry.
                         Image(systemName: "star.fill")
                             .font(.caption2)
@@ -463,7 +453,7 @@ struct RadioFeaturedCard: View {
         // final image does. Favicon-only stations take theirs directly.
         .task(id: station.id) {
             let url = await RadioLogoService.shared.logoURL(
-                stationID: station.id, name: RadioMapping.displayName(station.name),
+                stationID: station.id, name: RadioMapping.displayName(station.name), countryCode: station.countryCode,
                 homepage: station.homepage, stream: station.streamURL)
                 ?? station.faviconURL.flatMap { URL(string: $0) }.flatMap { RadioLogoService.mayLoad($0) ? $0 : nil }
             await colorLoader.load(from: url)
@@ -479,8 +469,7 @@ struct RadioFeaturedCard: View {
             }
         }
         // The family's pill at the family's place. Bottom-left
-        // in the text zone, the SHARED CardDetailPill. The top-left ⓘ was
-        // the deviation.
+        // in the text zone, the SHARED CardDetailPill.
         .overlay(alignment: .bottomLeading) {
             CardDetailPill(value: RadioRoute.station(station)).padding(12)
         }
@@ -499,8 +488,7 @@ struct RadioFeaturedCard: View {
 /// twelve connections per row would be rude to the stations.
 private struct RadioCardNowPlayingLeaf: View {
     /// The leaf stands on the featured card only; tiles carry no show line
-    /// (the reserved-but-empty line per tile was measured as part of the
-    /// row-spacing excess).
+    /// (reserved but empty, it would widen the space between the rows).
     ///
     /// The card still RESERVES the line's height whatever its content: a card
     /// may never take its height from the playback state. That inequality is
@@ -537,9 +525,8 @@ private struct RadioCardNowPlayingLeaf: View {
     private var text: String {
         // The coordinator's MIRROR, not `viewModel.icyDisplayLine`: this leaf
         // observes the coordinator, and a nested ObservableObject publishes to
-        // its own observers only. Reading through it meant the line arrived
-        // without anything redrawing, so it appeared at the next unrelated
-        // redraw instead. That is the "the layout shifts when I press" report.
+        // its own observers only: read through it, the line would arrive
+        // without a redraw and appear at the next unrelated one.
         let line = RadioMyStations.cardLine(
             isRunning: coordinator.activeItem?.id == stationID,
             runningLine: coordinator.nowPlayingLine,
@@ -560,7 +547,7 @@ private struct RadioCardNowPlayingLeaf: View {
         return false
     }
 
-    /// "3 Std.". The measured time, rounded down to full hours (the floor
+    /// "3 h". The measured time, rounded down to full hours (the floor
     /// already guarantees at least one).
     private static func listenedLabel(hours: Int) -> String {
         DurationText.hours(hours)
@@ -589,16 +576,15 @@ private struct RadioCardNowPlayingLeaf: View {
 
 /// The card row of recently heard stations and of My Stations on the radio tab.
 ///
-/// The same row now also carries "My Stations", with the star glyph
-/// and the listening time. NOT a second card class: the form already carried
-/// the pill and the line machinery this row needs, and the FORM carries the
+/// The same row carries "My Stations", with the star glyph and the
+/// listening time. NOT a second card class: the FORM carries the
 /// behaviour. A card is an offer to continue, a tile is
 /// an entry in a choice.
 struct RadioFeaturedCardRow: View {
     let title: String
     let stations: [RadioStation]
     let playerCoordinator: PlayerCoordinator
-    /// Ids that carry the star. Empty for the plain Zuletzt row.
+    /// Ids that carry the star. Empty for the plain row.
     var favoriteIDs: Set<String> = []
     /// Measured seconds per station id. The card line's second state.
     var seconds: [String: Int] = [:]
@@ -612,12 +598,12 @@ struct RadioFeaturedCardRow: View {
             if let destination {
                 // The chevron is ALWAYS on for this row. The
                 // counted variant hides it when total == shown, and with two
-                // cards that suppressed the whole full page.
+                // cards that would suppress the whole full page.
                 // This page is not "see more": it is where the two sources
                 // divide again and where an excluded favorite REAPPEARS:
-                // every starred favorite is reachable in at most two taps. Without the entry the excluded one is not
-                // relocated, it is GONE. `.entry`: the chevron is earned by
-                // the target's existence, not by a count.
+                // every starred favorite is reachable in at most two taps.
+                // `.entry`: the chevron is earned by the target's existence,
+                // not by a count.
                 RowHeading<RadioRoute>.entry(verbatim: title, destination: destination)
             } else {
                 Text(title).font(.title3).bold().padding(.horizontal)
@@ -664,8 +650,8 @@ struct RadioStationListPage: View {
 
 /// The region picker sheet. Curated state list with a
 /// search field (typing filters; free text without a hit selects nothing),
-/// plus the "Change Country" layer (explicit country choice, cascade step a).
-/// Counts render as plain numerals (no new catalog strings).
+/// plus the "Change Country" layer (explicit country choice, the first
+/// step of `RadioCountryCascade`). Counts render as plain numerals.
 struct RadioRegionPickerSheet: View {
     let states: [RadioBrowseCuration.Curated]
     /// Localized name of the country whose states are listed (subtitle).
@@ -724,7 +710,7 @@ struct RadioRegionPickerSheet: View {
 }
 
 /// The country layer: all Radio Browser countries (station counts, same
-/// curation rules. No hardcoded lists), searchable; choosing persists the
+/// curation rules, no hardcoded list), searchable; choosing persists the
 /// explicit country and resets the old country's region choice.
 ///
 /// The SAME list serves the genre pages' multi-select. One country
@@ -739,9 +725,9 @@ struct RadioCountryPickerList: View {
     var onToggle: ((_ code: String) -> Void)? = nil
     var onWorldwide: (() -> Void)? = nil
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.isOnline) private var isOnline
     @State private var query = ""
-    @State private var countries: [RadioCountryList.Country] = []
-    @State private var loadFailed = false
+    @StateObject private var stock = RadioCountryStock()
 
     private var isMultiple: Bool { selection != nil }
 
@@ -762,15 +748,15 @@ struct RadioCountryPickerList: View {
                     }
                     .tint(.primary)
                     // With an EMPTY LabeledContent value
-                    // the button flattened to a bare StaticText in the a11y
-                    // tree and lost its identifier. Combine keeps it a button.
+                    // the button flattens to a bare StaticText in the a11y
+                    // tree and loses its identifier. Combine keeps it a button.
                     .accessibilityElement(children: .combine)
                     .accessibilityIdentifier("radio-country-worldwide")
                 } footer: {
                     Text("Genres show the stations of the selected countries. Several are allowed.")
                 }
             }
-            ForEach(RadioCountryList.filtered(countries, query: query)) { country in
+            ForEach(RadioCountryList.filtered(stock.countries, query: query)) { country in
                 Button {
                     if isMultiple {
                         onToggle?(country.code)
@@ -796,11 +782,13 @@ struct RadioCountryPickerList: View {
                 .tint(.primary)
                 .accessibilityIdentifier("radio-country-\(country.code)")
             }
-            if countries.isEmpty {
-                // Rule 3: a failed load is VISIBLE, never a silent empty list.
-                if loadFailed {
-                    Text("Could not load the country list. Check your connection and try again.")
-                        .foregroundStyle(.secondary)
+            if stock.countries.isEmpty {
+                // A failed load is VISIBLE, never a silent empty list.
+                if stock.failed {
+                    LoadFailedView(form: .row,
+                                   sentence: "Could not load the country list. Check your connection and try again.") {
+                        Task { await stock.load() }
+                    }
                 } else {
                     WorkingLine("Loading…")
                 }
@@ -817,25 +805,8 @@ struct RadioCountryPickerList: View {
                 }
             }
         }
-        .task {
-            guard countries.isEmpty else { return }
-            let raw: [RadioBrowserClient.RBCountry]
-            do {
-                raw = try await RadioBrowserClient.countries()
-            } catch {
-                Logger.library.notice("RADIO country list not read: \(FailureReason.of(error), privacy: .public)")
-                raw = []
-            }
-            let mapped = raw.compactMap { entry -> (code: String, name: String, count: Int)? in
-                guard let code = entry.iso_3166_1, !code.isEmpty,
-                      let name = entry.name?.trimmingCharacters(in: .whitespacesAndNewlines),
-                      !name.isEmpty else { return nil }
-                return (code.uppercased(), name, entry.stationcount ?? 0)
-            }
-            let curatedList = RadioCountryList.curated(mapped) { Locale.current.localizedString(forRegionCode: $0) }
-            countries = curatedList
-            loadFailed = curatedList.isEmpty
-        }
+        // Once more when the network comes back.
+        .task(id: isOnline) { await stock.load() }
     }
 }
 

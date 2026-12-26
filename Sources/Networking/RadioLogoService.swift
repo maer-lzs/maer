@@ -28,6 +28,8 @@ actor RadioLogoService {
 
     /// The switch of Wikidata and Wikimedia, asked at every question.
     private let switchOn: @Sendable () -> Bool
+    /// The switch of the station catalog, asked before every search in it.
+    private let catalogOn: @Sendable () -> Bool
 
     init(wire: @escaping Wire = { try await HTTP.data(for: $0, lane: .stream) },
          suite: String? = nil,
@@ -35,6 +37,7 @@ actor RadioLogoService {
          catalogOn: @escaping @Sendable () -> Bool = { ExternalSources.isAllowed(ExternalSources.radioBrowser) }) {
         self.wire = wire
         self.switchOn = switchOn
+        self.catalogOn = catalogOn
         self.defaults = suite.flatMap { UserDefaults(suiteName: $0) } ?? AppStorageKeys.store
     }
 
@@ -67,7 +70,7 @@ actor RadioLogoService {
         case .hit(let url, let commonsFile, _): return .store(url, commonsFile: commonsFile)
         case .noHit: return .store(nil, commonsFile: nil)
         case .unaddressed: return .keep
-        case .failed(let stage): return .skip(stage: stage)
+        case .failed(let stage), .unsure(let stage): return .skip(stage: stage)
         }
     }
 
@@ -86,18 +89,51 @@ actor RadioLogoService {
     /// stations covered by exactly this rule, 0 false heads. An OWN entry
     /// always wins (order, not
     /// luck). And truncated catalog heads ("…") never match a prefix.
+    ///
+    /// The table is keyed by name alone, and two countries can have a
+    /// station of one name. A station whose country is known takes only the
+    /// mark of a name listed in that country (`curatedHomes`).
     nonisolated static func curatedFile(forName name: String, countryCode: String? = nil) -> String? {
-        if let file = RadioLogoData.commonsFile(forName: name) { return file }
+        let country = countryCode?.trimmingCharacters(in: .whitespaces).uppercased() ?? ""
+        func isAtHome(_ key: String) -> Bool {
+            guard !country.isEmpty, let homes = curatedHomes[key] else { return true }
+            return homes.contains(country)
+        }
+        if let file = RadioLogoData.commonsFile(forName: name), isAtHome(name) { return file }
         let lowered = name.lowercased()
         var best: (key: String, file: String)?
         for (key, file) in RadioLogoData.commonsFiles where key.count >= 4 {
             let head = key.lowercased()
-            guard lowered.count > head.count, lowered.hasPrefix(head) else { continue }
+            guard lowered.count > head.count, lowered.hasPrefix(head), isAtHome(key) else { continue }
             let next = lowered[lowered.index(lowered.startIndex, offsetBy: head.count)]
             guard !next.isLetter, !next.isNumber else { continue }
             if best == nil || key.count > best!.key.count { best = (key, file) }
         }
         return best?.file
+    }
+
+    /// The countries whose station lists carry a name of the logo table. The
+    /// table was made from these lists, so they say where its names are at
+    /// home; a name in none of them is absent here and holds everywhere.
+    nonisolated private static let curatedHomes: [String: Set<String>] = {
+        var lists = RadioWikidataCores.tables
+        for code in ["DE", "AT", "CH"] {
+            lists[code, default: []] += RadioListenerCores.everyName(countryCode: code)
+                + RadioListenerCores.resolutionAliases(countryCode: code).values.flatMap { $0 }
+        }
+        var homes: [String: Set<String>] = [:]
+        for (code, names) in lists {
+            for name in names where RadioLogoData.commonsFile(forName: name) != nil {
+                homes[name, default: []].insert(code)
+            }
+        }
+        return homes
+    }()
+
+    /// The picture the catalog names for a station, as far as it may be
+    /// loaded (`mayLoad`): the address for a surface that loads it itself.
+    @MainActor static func catalogIcon(of station: RadioStation) -> URL? {
+        station.faviconURL.flatMap { URL(string: $0) }.flatMap { mayLoad($0) ? $0 : nil }
     }
 
     /// Whether a station's picture at this address may be loaded. With the
@@ -154,13 +190,14 @@ actor RadioLogoService {
     /// The kinds of a run's outcome, one sample each. `ChainOutcome.kind`
     /// switches over every outcome, so a new outcome needs its kind here.
     nonisolated enum OutcomeKind: String, CaseIterable, Sendable {
-        case hit, noHit, failed, unaddressed
+        case hit, noHit, failed, unsure, unaddressed
 
         var sample: ChainOutcome {
             switch self {
             case .hit: return .hit(URL(fileURLWithPath: "/"), commonsFile: nil, stage: "sample")
             case .noHit: return .noHit
             case .failed: return .failed("sample")
+            case .unsure: return .unsure("sample")
             case .unaddressed: return .unaddressed
             }
         }
@@ -198,8 +235,32 @@ actor RadioLogoService {
     private static let displayFailsKey = "radioLogoDisplayFails"
     private static let displayFailsBeforeDiscard = 2
 
+    /// The names of the chain's first stage: its hit, and its silence.
+    private static let tableStage = "tabelle"
+    private static let tableRender = "tabelle-render"
+
+    /// The strikes of a file of the curated table stand beside those of the
+    /// stations, under the file's name: a table that names another file
+    /// starts without them.
+    nonisolated private static func tableKey(_ file: String) -> String { "table|" + file }
+
+    /// Whether a file of the table did not load often enough to be passed
+    /// over. The chain then asks the file again as its first stage, so one
+    /// that serves again comes back.
+    nonisolated private static func isStruck(tableFile file: String, defaults: UserDefaults) -> Bool {
+        let fails = defaults.dictionary(forKey: displayFailsKey) as? [String: Int] ?? [:]
+        return (fails[tableKey(file)] ?? 0) >= displayFailsBeforeDiscard
+    }
+
+    nonisolated private static func strike(tableFile file: String, by count: Int, defaults: UserDefaults) {
+        var fails = defaults.dictionary(forKey: displayFailsKey) as? [String: Int] ?? [:]
+        CorruptStore.setAsideUnlessTable(of: Int.self, defaultsKey: displayFailsKey, defaults: defaults, label: "RADIO logo strikes")
+        fails[tableKey(file)] = min((fails[tableKey(file)] ?? 0) + count, displayFailsBeforeDiscard)
+        defaults.set(fails, forKey: displayFailsKey)
+    }
+
     /// Drops the stored result so the chain re-decides. Deliberately NOT a
-    /// stored no-hit (Negativ-Cache-Regel: clearing re-opens the question).
+    /// stored no-hit: clearing opens the question again.
     /// The persist halves are nonisolated statics (UserDefaults is not
     /// Sendable across the actor hop); the actor wrappers below add the
     /// session-cache half.
@@ -240,24 +301,50 @@ actor RadioLogoService {
         defaults.set(fails, forKey: displayFailsKey)
     }
 
+    /// Which file of the table an address handed out belongs to.
+    private var tableFiles: [URL: String] = [:]
+
+    /// Counts a picture of the table that did not serve against its file. A
+    /// result stored with that same picture goes with it, or it would answer
+    /// in the table's place. False when the address did not come from the
+    /// table.
+    private func strikeTable(_ shown: URL?, stationID: String, by count: Int) -> Bool {
+        guard let shown, let file = tableFiles[shown] else { return false }
+        Self.strike(tableFile: file, by: count, defaults: defaults)
+        if Self.isStruck(tableFile: file, defaults: defaults) {
+            cache = cache.filter { $0.value != shown }
+            givenUpThisSession.remove(stationID)
+            if Self.storedURLs(defaults: defaults)[stationID] == shown {
+                Self.discardStoredEntry(stationID: stationID, defaults: defaults)
+            }
+            Logger.library.notice("RADIO table logo passed over, it does not serve: \(file, privacy: .private)")
+        }
+        return true
+    }
+
     /// Actor half: also clears the session cache so the chain runs again.
-    func discardStored(stationID: String, reason: String) {
+    /// `shown` is the address whose picture was judged.
+    func discardStored(stationID: String, shown: URL? = nil, reason: String) {
+        if strikeTable(shown, stationID: stationID, by: Self.displayFailsBeforeDiscard) { return }
         cache.removeValue(forKey: stationID)
         givenUpThisSession.remove(stationID)
-        guard Self.discardStoredEntry(stationID: stationID) else { return }
+        guard Self.discardStoredEntry(stationID: stationID, defaults: defaults) else { return }
         Logger.library.notice("RADIO stored result discarded (\(reason, privacy: .public)): \(LogId.of(stationID), privacy: .public) — chain re-decides")
     }
 
     func noteDisplayFailure(stationID: String, shown: URL? = nil) {
-        if Self.registerDisplayFailure(stationID: stationID) {
+        if strikeTable(shown, stationID: stationID, by: 1) { return }
+        if Self.registerDisplayFailure(stationID: stationID, defaults: defaults) {
             cache.removeValue(forKey: stationID)
             givenUpThisSession.remove(stationID)
             Logger.library.notice("RADIO stored result discarded (did not load twice): \(LogId.of(stationID), privacy: .public) — chain re-decides")
         }
     }
 
+    /// The picture at this address was shown: only failures in a row count.
     func noteDisplayed(stationID: String, shown: URL) {
-        Self.clearDisplayStrikes(stationID: stationID)
+        Self.clearDisplayStrikes(stationID: stationID, defaults: defaults)
+        if let file = tableFiles[shown] { Self.clearDisplayStrikes(stationID: Self.tableKey(file), defaults: defaults) }
     }
 
     private func persistResult(stationID: String, url: URL?, commonsFile: String?) {
@@ -301,6 +388,8 @@ actor RadioLogoService {
 
     /// The outcome with the status it came with; nil when no answer came.
     private func fetchAnswer(_ url: URL) async -> (result: FetchResult, status: Int?) {
+        // Asked here too: the switch may go off while a run is under way.
+        if Self.isWikimedia(url), !switchOn() { return (.failed, nil) }
         // No spacing of its own: the host courtesy runs the Wikimedia hosts
         // one after the other and caps every other host.
         let request = URLRequest(url: url, timeoutInterval: 15)
@@ -316,8 +405,6 @@ actor RadioLogoService {
         }
     }
 
-    /// The resolved logo URL for a station, chain order fixed; every outcome
-    /// (incl. nil) is session-cached.
     /// Resolving must SURVIVE the caller. A tile's `.task` is
     /// cancelled the moment it scrolls off screen. With the queue in front
     /// of it, the work was thrown away just before it finished, over and
@@ -338,11 +425,11 @@ actor RadioLogoService {
     /// Deliberately fire-and-forget: nothing awaits it, the polite spacing
     /// still applies, and a station already resolved returns from the cache
     /// without a request.
-    func warm(_ stations: [(id: String, name: String, homepage: String?, stream: String?)]) {
+    func warm(_ stations: [(id: String, name: String, countryCode: String?, homepage: String?, stream: String?)]) {
         for station in stations {
             guard cache[station.id] == nil, inFlight[station.id] == nil,
-                  !givenUpThisSession.contains(station.id) else { continue }
-            Task { _ = await logoURL(stationID: station.id, name: station.name,
+                  !rests(station.id) else { continue }
+            Task { _ = await logoURL(stationID: station.id, name: station.name, countryCode: station.countryCode,
                                      homepage: station.homepage, stream: station.stream) }
         }
     }
@@ -352,20 +439,21 @@ actor RadioLogoService {
     /// causes. Still waiting for its turn, tried-and-transport-failed, or
     /// given up for the session. Stored state cannot tell them apart.
     func sessionState() -> (waiting: Set<String>, failed: Set<String>, gaveUp: Set<String>) {
-        (waiting: Set(inFlight.keys), failed: failedThisSession, gaveUp: givenUpThisSession)
+        (waiting: Set(inFlight.keys), failed: failedThisSession,
+         gaveUp: catalogOn() ? givenUpThisSession : givenUpThisSession.union(ranWithoutCatalog))
     }
 
     /// The audit's window into the chain. Runs the REAL resolve
     /// (same stages, same guards) but books NOTHING: no cache, no persist,
     /// no session sets. A measurement may not change what it measures.
-    func auditChain(name: String, homepage: String?, stream: String?) async -> String {
+    func auditChain(name: String, countryCode: String? = nil, homepage: String?, stream: String?) async -> String {
         let folded = RadioMapping.displayName(name)
-        switch await resolve(name: folded, homepage: homepage, stream: stream) {
+        switch await resolve(name: folded, countryCode: countryCode, homepage: homepage, stream: stream) {
         case .hit(let url, let commonsFile, let stage):
             return "TREFFER stufe=\(stage) datei=\(commonsFile ?? url.absoluteString)"
         case .noHit:
             return "KEIN TREFFER (alle Stufen sauber durchlaufen)"
-        case .failed(let stage):
+        case .failed(let stage), .unsure(let stage):
             return "FEHLSCHLAG stufe=\(stage)"
         case .unaddressed:
             return "OHNE ADRESSE (Homepage und Stream fehlen)"
@@ -381,8 +469,20 @@ actor RadioLogoService {
     private var failureCount: [String: Int] = [:]
     private var givenUpThisSession: Set<String> = []
     private static let failuresBeforeGivingUp = 2
+    /// Stations whose run found nothing while the catalog was switched off:
+    /// they rest until it is on again.
+    private var ranWithoutCatalog: Set<String> = []
+    private static let catalogOff = "catalog-off"
 
-    func logoURL(stationID: String, name: String, homepage: String?, stream: String?) async -> URL? {
+    /// Whether the chain does not run again for this station for now.
+    private func rests(_ stationID: String) -> Bool {
+        givenUpThisSession.contains(stationID) || (ranWithoutCatalog.contains(stationID) && !catalogOn())
+    }
+
+    /// The resolved logo URL for a station, chain order fixed; every outcome
+    /// (incl. nil) is session-cached.
+    func logoURL(stationID: String, name: String, countryCode: String? = nil,
+                 homepage: String?, stream: String?) async -> URL? {
         loadPersistedIfNeeded()
         // Measured on the device: a catalog entry named
         // "Deutschlandfunk | DLF | AAC 192k". The raw
@@ -407,15 +507,17 @@ actor RadioLogoService {
         // stored generation to invalidate.
         //
         // An address is handed out to be loaded, so both the table's and a
-        // stored one pass the switch first (`mayLoad`).
-        if let file = Self.curatedFile(forName: name),
+        // stored one pass the switch first (`mayLoad`). A file of the table
+        // that did not load twice is passed over until the chain, whose
+        // first stage asks it again, has seen it serve.
+        if let file = Self.curatedFile(forName: name, countryCode: countryCode),
+           !Self.isStruck(tableFile: file, defaults: defaults),
            let thumb = ArtistPortraitLookup.commonsThumbURL(fileName: file,
                                                             width: Self.commonsWidth),
            await Self.mayLoad(thumb, switchOn: switchOn()) {
-            if cache[stationID] != .some(thumb) {
-                Logger.library.notice("RADIO logo source=curated-table for \(name, privacy: .public)")
+            if tableFiles.updateValue(file, forKey: thumb) == nil {
+                Logger.library.notice("RADIO logo source=curated-table file=\(file, privacy: .private)")
             }
-            cache[stationID] = thumb
             return thumb
         }
         if let cached = cache[stationID] {
@@ -424,9 +526,9 @@ actor RadioLogoService {
         }
         if let running = inFlight[stationID] { return await running.value }
         guard switchOn() else { return nil }
-        // Stations that failed twice this session are skipped. They would
-        // only take turns away from the ones that can still resolve.
-        guard !givenUpThisSession.contains(stationID) else { return nil }
+        // Stations given up this session are skipped. They would only take
+        // turns away from the ones that can still resolve.
+        guard !rests(stationID) else { return nil }
         // Offline ⇒ do not run the chain at all. No result, no
         // booking. Otherwise a flight-mode session burns every station in.
         guard await Reachability.isConnected() else { return nil }
@@ -439,7 +541,8 @@ actor RadioLogoService {
         if let running = inFlight[stationID] { return await running.value }
         let task = Task { [weak self] () -> URL? in
             guard let self else { return nil }
-            return await self.runChain(stationID: stationID, name: name, homepage: homepage, stream: stream)
+            return await self.runChain(stationID: stationID, name: name, countryCode: countryCode,
+                                       homepage: homepage, stream: stream)
         }
         inFlight[stationID] = task
         let result = await task.value
@@ -448,34 +551,49 @@ actor RadioLogoService {
     }
 
     /// The chain proper. Deliberately NOT cancellable from the outside.
-    private func runChain(stationID: String, name: String, homepage: String?, stream: String?) async -> URL? {
-        let outcome = await resolve(name: name, homepage: homepage, stream: stream)
+    private func runChain(stationID: String, name: String, countryCode: String?,
+                          homepage: String?, stream: String?) async -> URL? {
+        let outcome = await resolve(name: name, countryCode: countryCode, homepage: homepage, stream: stream)
+        // The table's file served, or gave no answer: only one that is gone
+        // or no usable picture stays passed over.
+        if let file = Self.curatedFile(forName: name, countryCode: countryCode) {
+            switch outcome {
+            case .hit(_, _, Self.tableStage), .failed(Self.tableRender):
+                Self.clearDisplayStrikes(stationID: Self.tableKey(file), defaults: defaults)
+            default: break
+            }
+        }
         switch Self.booking(outcome) {
         case .store(let url, let commonsFile):
             // A hit, or every stage ran cleanly and found nothing. Both may be booked.
             cache[stationID] = url
             persistResult(stationID: stationID, url: url, commonsFile: commonsFile)
             if url == nil {
-                Logger.library.notice("RADIO logo chain: no-hit for \(name, privacy: .public)")
+                Logger.library.notice("RADIO logo chain: no-hit for \(name, privacy: .private)")
             }
             return url
         case .skip(let stage):
-            // Nothing is stored. Not even in the session cache, so the next
-            // appearance is free to try again. But the DIAGNOSIS has to be able
+            // Nothing is stored. Not even in the session cache, so a later
+            // appearance may try again (`rests`). But the DIAGNOSIS has to be able
             // to tell this apart from "never got its turn": both look like
             // "nothing stored", and they are different causes. Kept for the
             // session only, exactly like the retry it allows.
             failedThisSession.insert(stationID)
-            failureCount[stationID, default: 0] += 1
-            if failureCount[stationID, default: 0] >= Self.failuresBeforeGivingUp {
-                givenUpThisSession.insert(stationID)
+            switch outcome {
+            case .unsure(Self.catalogOff): ranWithoutCatalog.insert(stationID)
+            case .unsure: givenUpThisSession.insert(stationID)
+            default:
+                failureCount[stationID, default: 0] += 1
+                if failureCount[stationID, default: 0] >= Self.failuresBeforeGivingUp {
+                    givenUpThisSession.insert(stationID)
+                }
             }
-            Logger.library.notice("RADIO logo chain: fetch-failed stage=\(stage, privacy: .public) for \(name, privacy: .public)")
+            Logger.library.notice("RADIO logo chain: fetch-failed stage=\(stage, privacy: .public) for \(name, privacy: .private)")
             return nil
         case .keep:
             // Not in the session cache either: a surface that holds the
             // station's addresses asks again and may book.
-            Logger.library.notice("RADIO logo chain: no address for \(name, privacy: .public), nothing booked")
+            Logger.library.notice("RADIO logo chain: no address for \(name, privacy: .private), nothing booked")
             return nil
         }
     }
@@ -487,6 +605,9 @@ actor RadioLogoService {
         case hit(URL, commonsFile: String?, stage: String)
         case noHit
         case failed(String)
+        /// The run went to its end and found nothing, but the named stage
+        /// gave no answer: no clean no, and nothing another run would mend.
+        case unsure(String)
         /// Neither homepage nor stream: the stages that need an address
         /// did not run, so there is no clean no to write down.
         case unaddressed
@@ -496,6 +617,7 @@ actor RadioLogoService {
             case .hit: return .hit
             case .noHit: return .noHit
             case .failed: return .failed
+            case .unsure: return .unsure
             case .unaddressed: return .unaddressed
             }
         }
@@ -506,7 +628,12 @@ actor RadioLogoService {
         case homepage(String)
         case none
         case failed
+        case catalogOff
     }
+
+    /// The server the chain searches the station catalog on; nil while the
+    /// catalog is switched off, so no name leaves for it.
+    private var catalogServer: String? { catalogOn() ? RadioBrowserClient.mirrors.first : nil }
 
     /// A search of the catalog, asked once per run of the chain: the step
     /// that lends a homepage and the sibling stage ask the same terms.
@@ -523,10 +650,11 @@ actor RadioLogoService {
     /// does not answer says nothing about the station.
     private func lentHomepage(name: String, stream: String?,
                               searched: inout [URL: FetchResult]) async -> Lent {
-        guard let stream, !stream.isEmpty, let mirror = RadioBrowserClient.mirrors.first else { return .none }
+        guard let stream, !stream.isEmpty else { return .none }
         var terms = [RadioLogoLookup.brandStem(of: name)]
         if let family = RadioLogoLookup.familyStem(of: name), !terms.contains(family) { terms.append(family) }
         for term in terms {
+            guard let mirror = catalogServer else { return .catalogOff }
             guard let searchURL = RadioLogoLookup.siblingSearchURL(name: term, mirror: mirror) else { continue }
             let answer = await search(searchURL, searched: &searched)
             if case .failed = answer { return .failed }
@@ -534,13 +662,13 @@ actor RadioLogoService {
             do {
                 if let lent = try RadioLogoLookup.siblingHomepage(fromSearchData: data, stationName: name,
                                                                   stream: stream) {
-                    Logger.library.notice("RADIO logo chain: homepage of a kin entry for \(name, privacy: .public)")
+                    Logger.library.notice("RADIO logo chain: homepage of a kin entry for \(name, privacy: .private)")
                     return .homepage(lent)
                 }
             } catch {
                 // An answer that cannot be read says nothing about the
                 // station: no finding, nothing booked.
-                Logger.library.notice("RADIO logo chain: unreadable search answer for \(name, privacy: .public)")
+                Logger.library.notice("RADIO logo chain: unreadable search answer for \(name, privacy: .private)")
                 return .failed
             }
         }
@@ -548,30 +676,45 @@ actor RadioLogoService {
     }
 
     /// The usable icon the root page of the station's host declares, for a
-    /// page that refused or names nothing; nil when the page is the root
-    /// itself, or the root gives no usable icon.
-    private func rootIcon(of pageURL: URL) async -> ChainOutcome? {
-        guard let rootURL = RadioLogoLookup.rootPageURL(of: pageURL),
-              case .data(let data) = await fetch(rootURL),
-              let html = RadioLogoLookup.pageText(data),
-              let icon = RadioLogoLookup.extractTouchIcon(html: html, baseURL: rootURL),
-              case .data(let body) = await fetch(icon),
-              RadioLogoLookup.usableLogo(body) else { return nil }
-        return .hit(icon, commonsFile: nil, stage: "wurzel")
+    /// page that refused or names nothing: a hit, a clean no-hit when the
+    /// page is the root itself or the root gives no usable icon, or a
+    /// failure when the root or its icon did not answer.
+    private func rootIcon(of pageURL: URL) async -> ChainOutcome {
+        guard let rootURL = RadioLogoLookup.rootPageURL(of: pageURL) else { return .noHit }
+        let page = await fetch(rootURL)
+        if case .failed = page { return .failed("root") }
+        guard case .data(let data) = page, let html = RadioLogoLookup.pageText(data),
+              let icon = RadioLogoLookup.extractTouchIcon(html: html, baseURL: rootURL) else { return .noHit }
+        switch await fetch(icon) {
+        case .data(let body) where RadioLogoLookup.usableLogo(body): return .hit(icon, commonsFile: nil, stage: "wurzel")
+        case .failed: return .failed("root-icon")
+        default: return .noHit
+        }
     }
 
     /// The chain now REPORTS a failure instead of swallowing it.
     /// Rule: a `.noHit` may only be returned when every stage that ran
-    /// answered cleanly; the first transport failure aborts with `.failed`,
-    /// so nothing gets written down on the strength of a broken network.
-    private func resolve(name: String, homepage: String?, stream: String?) async -> ChainOutcome {
-        // 🔴 The GENERATED data first. For the core stations the
+    /// answered cleanly, so nothing gets written down on the strength of a
+    /// broken network. A stage without an answer either ends the run with
+    /// `.failed`, or the stages behind it still look for a logo; a hit
+    /// counts, and a run that then finds none is `.unsure`.
+    private func resolve(name: String, countryCode: String?, homepage: String?, stream: String?) async -> ChainOutcome {
+        var unsure: String?
+        let outcome = await resolve(name: name, countryCode: countryCode, homepage: homepage, stream: stream,
+                                    unsure: &unsure)
+        guard let unsure, case .noHit = outcome else { return outcome }
+        return .unsure(unsure)
+    }
+
+    private func resolve(name: String, countryCode: String?, homepage: String?, stream: String?,
+                         unsure: inout String?) async -> ChainOutcome {
+        // The GENERATED data first. For the core stations the
         // answer is already known (P154 plus the Commons file search, run
         // tool-side). This spares the device the whole chain for exactly the
         // stations everyone sees; the runtime chain below stays the fallback
         // for the long tail. Only the FILE NAME is stored, the width is
         // applied at read time.
-        if let file = Self.curatedFile(forName: name),
+        if let file = Self.curatedFile(forName: name, countryCode: countryCode),
            let thumb = ArtistPortraitLookup.commonsThumbURL(fileName: file,
                                                             width: Self.commonsWidth) {
             // Booked only if the render actually serves. The table was
@@ -580,30 +723,39 @@ actor RadioLogoService {
             // to the runtime chain instead of sticking as a dead positive.
             switch await fetch(thumb) {
             case .data(let body) where RadioLogoLookup.usableLogo(body):
-                return .hit(thumb, commonsFile: file, stage: "tabelle")
+                return .hit(thumb, commonsFile: file, stage: Self.tableStage)
             case .failed:
-                return .failed("tabelle-render")
+                return .failed(Self.tableRender)
             default:
                 break
             }
         }
         // Stage 1: Wikidata P154. Term variants (full name de/en, brand
         // stem) because the de full-name search missed real entries
-        // (90s90s-Diagnose); the conservative fold-match guards each hit.
+        // ("90s90s"); the conservative fold-match guards each hit.
         for term in RadioLogoLookup.searchTerms(for: name) {
             for language in ["de", "en"] {
                 guard let searchURL = RadioLogoLookup.wikidataSearchURL(name: term, language: language)
                 else { continue }
                 let search = await fetch(searchURL)
                 if case .failed = search { return .failed("wikidata-search") }
-                guard case .data(let searchData) = search,
-                      let match = RadioLogoLookup.matchedEntity(fromSearchData: searchData,
-                                                                stationName: name)
+                guard case .data(let searchData) = search else { continue }
+                guard RadioLogoLookup.isReadable(searchData) else {
+                    Logger.library.notice("RADIO logo chain: unreadable Wikidata search answer")
+                    unsure = "wikidata-search"
+                    continue
+                }
+                guard let match = RadioLogoLookup.matchedEntity(fromSearchData: searchData, stationName: name)
                 else { continue }
                 let entity = match.id
                 guard let entityURL = ArtistPortraitLookup.wikidataEntityURL(entity) else { break }
                 let entityResult = await fetch(entityURL)
                 if case .failed = entityResult { return .failed("wikidata-entity") }
+                if case .data(let entityData) = entityResult, !RadioLogoLookup.isReadable(entityData) {
+                    Logger.library.notice("RADIO logo chain: unreadable Wikidata entity answer")
+                    unsure = "wikidata-entity"
+                    break
+                }
                 if case .data(let entityData) = entityResult,
                    let fileName = RadioLogoLookup.p154FileName(fromEntityData: entityData, entity: entity),
                    // This stage PERSISTS, so it carries the
@@ -613,8 +765,8 @@ actor RadioLogoService {
                    // width 800, not the portrait default of 400: station
                    // logos are often WIDE wordmarks (DLF Kultur measures
                    // 960×110. At 400 the render's short side lands at ~46 px
-                   // and the quality gate would reject the very source the
-                   // decision made primary; at 800 it clears 64 px with room).
+                   // and the quality gate would reject the very source this
+                   // stage is for; at 800 it clears 64 px with room).
                    let thumb = ArtistPortraitLookup.commonsThumbURL(fileName: fileName, width: Self.commonsWidth) {
                     // The render must serve before it counts; single
                     // files fail MediaWiki's rasterisation while their
@@ -649,6 +801,7 @@ actor RadioLogoService {
                 let streams = !(stream ?? "").trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
                 return streams ? .noHit : .unaddressed
             case .failed: return .failed("lent-homepage")
+            case .catalogOff: return .unsure(Self.catalogOff)
             }
         }
         guard let pageURL = RadioLogoLookup.httpsPageURL(homepage) else { return .noHit }
@@ -657,8 +810,10 @@ actor RadioLogoService {
         // or names nothing, and its icon is the site's own mark
         // (`RadioLogoLookup.asksRoot`). A refusing page says nothing about
         // the station, so without the root nothing is booked from here.
-        if RadioLogoLookup.asksRoot(afterPageStatus: status), let root = await rootIcon(of: pageURL) {
-            return root
+        if RadioLogoLookup.asksRoot(afterPageStatus: status) {
+            let root = await rootIcon(of: pageURL)
+            if case .hit = root { return root }
+            if case .failed(let stage) = root { unsure = stage }
         }
         if case .failed = page { return .failed("homepage") }
         if case .data(let data) = page, let html = RadioLogoLookup.pageText(data),
@@ -688,39 +843,40 @@ actor RadioLogoService {
         // stranger for a DIFFERENT entry. And it sits AHEAD of the convention
         // URL, because it is a real image someone published rather than a
         // guess at a path.
-        if let mirror = RadioBrowserClient.mirrors.first {
-            // Two search terms. The declared stem first, then the
-            // family stem for members without a separator ("bigFM Deutsch
-            // Rap" → "bigFM" finds the head whose sibling carries the real
-            // mark). Acceptance is identical for both (domain + kinship).
-            var terms = [RadioLogoLookup.brandStem(of: name)]
-            if let family = RadioLogoLookup.familyStem(of: name),
-               !terms.contains(family) { terms.append(family) }
-            for term in terms {
-                guard let searchURL = RadioLogoLookup.siblingSearchURL(name: term,
-                                                                       mirror: mirror)
-                else { continue }
-                let siblings = await search(searchURL, searched: &searched)
-                if case .failed = siblings { return .failed("siblings") }
-                guard case .data(let data) = siblings else { continue }
-                let found: URL?
-                do {
-                    found = try RadioLogoLookup.siblingFaviconURL(fromSearchData: data, stationName: name,
-                                                                  homepage: homepage)
-                } catch {
-                    Logger.library.notice("RADIO logo chain: unreadable sibling answer for \(name, privacy: .public)")
-                    return .failed("siblings")
+        // Two search terms. The declared stem first, then the
+        // family stem for members without a separator ("bigFM Deutsch
+        // Rap" → "bigFM" finds the head whose sibling carries the real
+        // mark). Acceptance is identical for both (domain + kinship).
+        var terms = [RadioLogoLookup.brandStem(of: name)]
+        if let family = RadioLogoLookup.familyStem(of: name),
+           !terms.contains(family) { terms.append(family) }
+        for term in terms {
+            guard let mirror = catalogServer else {
+                unsure = Self.catalogOff
+                break
+            }
+            guard let searchURL = RadioLogoLookup.siblingSearchURL(name: term, mirror: mirror) else { continue }
+            let siblings = await search(searchURL, searched: &searched)
+            if case .failed = siblings { return .failed("siblings") }
+            guard case .data(let data) = siblings else { continue }
+            let found: URL?
+            do {
+                found = try RadioLogoLookup.siblingFaviconURL(fromSearchData: data, stationName: name,
+                                                              homepage: homepage)
+            } catch {
+                Logger.library.notice("RADIO logo chain: unreadable sibling answer for \(name, privacy: .private)")
+                return .failed("siblings")
+            }
+            if let favicon = found {
+                // Verified before it counts, with the shared booking
+                // probe: reachable is not usable, and a stranger's
+                // favicon can be an error page or a stamp.
+                let answer = await fetch(favicon)
+                if case .data(let body) = answer, RadioLogoLookup.usableLogo(body) {
+                    Logger.library.notice("RADIO logo chain: sibling favicon for \(name, privacy: .private)")
+                    return .hit(favicon, commonsFile: nil, stage: "geschwister")
                 }
-                if let favicon = found {
-                    // Verified before it counts, with the shared booking
-                    // probe: reachable is not usable, and a stranger's
-                    // favicon can be an error page or a stamp.
-                    if case .data(let body) = await fetch(favicon),
-                       RadioLogoLookup.usableLogo(body) {
-                        Logger.library.notice("RADIO logo chain: sibling favicon for \(name, privacy: .public)")
-                        return .hit(favicon, commonsFile: nil, stage: "geschwister")
-                    }
-                }
+                if case .failed = answer { unsure = "sibling-icon" }
             }
         }
         // The convention URL is a GUESS (`https://<host>/apple-touch-icon.png`),

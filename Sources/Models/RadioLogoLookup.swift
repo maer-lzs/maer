@@ -75,8 +75,11 @@ nonisolated enum RadioLogoLookup {
     /// The same holds the other way: "Rock am Ring" ⊃ "Rock" is a festival,
     /// so a LONGER label needs the radio word too. A label that is only a
     /// radio word ("Radio") names no station and proves nothing.
+    ///
+    /// Whether the answer reads at all is asked before (`isReadable`).
     static func matchedEntity(fromSearchData data: Data, stationName: String)
         -> (id: String, label: String)? {
+        // bearable, because the chain asks `isReadable` first and books no "none" for an answer that does not read
         guard let decoded = try? JSONDecoder().decode(SearchResponse.self, from: data) else { return nil }
         let wanted = fold(stationName)
         guard !wanted.isEmpty else { return nil }
@@ -161,6 +164,14 @@ nonisolated enum RadioLogoLookup {
         raw.folding(options: [.caseInsensitive, .diacriticInsensitive], locale: nil)
             .lowercased()
             .filter { $0.isLetter || $0.isNumber }
+    }
+
+    /// Whether an answer of Wikidata is JSON at all. A search without a hit
+    /// and an entity without the claim answer nil like a page of another
+    /// kind, and only the first two say something about the station.
+    static func isReadable(_ data: Data) -> Bool {
+        // bearable, because a failed parse is the answer asked for here
+        (try? JSONSerialization.jsonObject(with: data)) != nil
     }
 
     /// P154 (logo image) via the SHARED claim parser of the portrait chain.

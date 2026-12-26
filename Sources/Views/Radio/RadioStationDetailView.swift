@@ -3,12 +3,13 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
+import Combine
 import SwiftUI
 import OSLog
 
-/// The station detail page. Reached from a station's context menu
-/// ("Station Details"). The tap itself still plays directly, this is the
-/// opt-in surface for the info and the codec/bitrate variant picker. The choice
+/// The station page. A tap on a station's row or tile opens it, and so does
+/// "Station Details" in the context menu. It plays, stars and shares the
+/// station and holds its facts and the codec/bitrate variant picker. The choice
 /// persists per station (RadioStore) and the next play (and the live-player
 /// quality menu) honor it.
 struct RadioStationDetailView: View {
@@ -38,7 +39,7 @@ struct RadioStationDetailView: View {
             DetailHeader(title: station.name, textInset: 16) { side in
                 RadioArtwork(stationID: station.id,
                              faviconURL: station.faviconURL.flatMap { URL(string: $0) },
-                             name: station.name, homepage: station.homepage, stream: station.streamURL,
+                             name: station.name, countryCode: station.countryCode, homepage: station.homepage, stream: station.streamURL,
                              isHero: true)
                     .frame(maxWidth: side ?? .infinity)
                     .frame(height: side ?? 220)
@@ -80,16 +81,17 @@ struct RadioStationDetailView: View {
         .pageActions("station-actions", shown: shareOffer != nil) {
             if let shareOffer { SharedLinkButton(offer: shareOffer, title: station.name) }
         }
-        .sharedLink(SharedLink.content(station: station), cover: station.faviconURL.flatMap { URL(string: $0) },
+        .sharedLink(SharedLink.content(station: station), cover: RadioLogoService.catalogIcon(of: station),
                     to: $shareOffer)
         .onAppear {
             selectedURL = RadioStore.selectedVariantURL(for: station) ?? station.streamURL
             isFavorite = RadioStore.isFavorite(station.id)
         }
+        .onReceive(NotificationCenter.default.publisher(for: .radioStationsChanged).receive(on: RunLoop.main)) { _ in
+            isFavorite = RadioStore.isFavorite(station.id)
+        }
         .task {
             guard isOnline, similar.isEmpty, !station.isManual else { return }
-            // "similar" used to be the FIRST community tag, worldwide. A
-            // German station carrying "chanson" got a Russian top list.
             // Similar means: from the SAME country, sharing tags.
             // The country pool comes first and is ranked by tag overlap; the
             // worldwide tag list only fills when the country yields nothing.
@@ -137,7 +139,7 @@ struct RadioStationDetailView: View {
 
             Button {
                 RadioStore.toggleFavorite(station)
-                isFavorite.toggle()
+                isFavorite = RadioStore.isFavorite(station.id)
             } label: {
                 Image(systemName: isFavorite ? "star.fill" : "star")
                     .font(.headline).frame(width: 48, height: 48)

@@ -5,6 +5,7 @@
 
 import Foundation
 import OSLog
+import Synchronization
 
 /// Internet radio. The Foundation-only core (MaerCore rule: no UI
 /// imports; Android groundwork). A station is LIVE audio: no duration, no
@@ -246,7 +247,7 @@ nonisolated enum RadioMapping {
                 if head.count >= 3 { trimmed = head; break }
             }
         }
-        // Nachtrag (4): codec/bitrate TAIL junk without a separator
+        // Codec/bitrate TAIL junk without a separator
         // ("Deutschlandfunk AAC 192k"). Strip trailing decorations only;
         // the ORIGINAL name stays in detail/search.
         // After a codec no letter, digit or plus may follow, instead of a
@@ -447,9 +448,22 @@ nonisolated enum RadioStore {
     static let mostPlayedStoreCap = 40
 
     private static func load(_ key: String, defaults: UserDefaults) -> [RadioStation] {
-        guard let data = defaults.data(forKey: key),
-              let stations = try? JSONDecoder().decode([RadioStation].self, from: data) else { return [] }
-        return stations
+        guard let data = defaults.data(forKey: key) else { return [] }
+        do {
+            return try JSONDecoder().decode([RadioStation].self, from: data)
+        } catch {
+            sayUnreadable(key, error)
+            return []
+        }
+    }
+
+    /// The keys whose value did not read and was said. The rows read at every
+    /// drawing, so one line per key and run is enough.
+    private static let saidUnreadable = Mutex<Set<String>>([])
+
+    private static func sayUnreadable(_ key: String, _ error: any Error) {
+        guard saidUnreadable.withLock({ $0.insert(key).inserted }) else { return }
+        Logger.library.error("RADIO \(key, privacy: .public) does not read, shown as empty: \(FailureReason.of(error), privacy: .public)")
     }
 
     /// A list that stands and does not decode reads as none (`load`); the
@@ -704,11 +718,11 @@ nonisolated enum RadioStore {
         !variantAnswered.isEmpty && !variantAnswered.contains(true)
     }
 
-    /// The step of a run, pure: a failed run never replaces what stands.
     /// Rows that stand after a failed run say so in a line; an answered
     /// run takes it away, and a page with nothing says it itself.
     nonisolated static func showsStaleLine(after step: DiscoveryStep) -> Bool { step == .keep }
 
+    /// The step of a run, pure: a failed run never replaces what stands.
     nonisolated static func discoveryStep(failed: Bool, standing: Bool) -> DiscoveryStep {
         guard failed else { return .replace }
         return standing ? .keep : .failed
@@ -727,15 +741,24 @@ nonisolated enum RadioStore {
 
     static func cachedDiscovery(defaults: UserDefaults = AppStorageKeys.store) -> DiscoveryCache? {
         guard let data = defaults.data(forKey: discoveryCacheKey) else { return nil }
-        return try? JSONDecoder().decode(DiscoveryCache.self, from: data)
+        do {
+            return try JSONDecoder().decode(DiscoveryCache.self, from: data)
+        } catch {
+            sayUnreadable(discoveryCacheKey, error)
+            return nil
+        }
     }
 
     // MARK: - Play frequency
 
     static func playCounts(defaults: UserDefaults = AppStorageKeys.store) -> [String: Int] {
-        guard let data = defaults.data(forKey: playCountsKey),
-              let counts = try? JSONDecoder().decode([String: Int].self, from: data) else { return [:] }
-        return counts
+        guard let data = defaults.data(forKey: playCountsKey) else { return [:] }
+        do {
+            return try JSONDecoder().decode([String: Int].self, from: data)
+        } catch {
+            sayUnreadable(playCountsKey, error)
+            return [:]
+        }
     }
 
     private static func savePlayCounts(_ counts: [String: Int], defaults: UserDefaults) {
@@ -754,7 +777,8 @@ nonisolated enum RadioStore {
     /// recent), so a station played a lot is never dropped for a rarely-heard one.
     /// The trim keeps stations without a count too (`RadioRanking.trimmed`):
     /// counts that do not decode read as none, and the ranking of the row
-    /// would have kept only the station just played.
+    /// would have kept only the station just played. `seconds` is the measured
+    /// listening time, the same measure the row ranks by.
     static func recordPlay(_ station: RadioStation, seconds: [String: Int] = [:],
                            defaults: UserDefaults = AppStorageKeys.store) {
         var counts = playCounts(defaults: defaults)
@@ -763,7 +787,7 @@ nonisolated enum RadioStore {
         stored.removeAll { $0.id == station.id }
         stored.append(station)   // append = most-recent, the tie-break anchor
         if stored.count > mostPlayedStoreCap {
-            stored = RadioRanking.trimmed(stations: stored, counts: counts, limit: mostPlayedStoreCap)
+            stored = RadioRanking.trimmed(stations: stored, counts: counts, seconds: seconds, limit: mostPlayedStoreCap)
         }
         savePlayCounts(counts, defaults: defaults)
         save(stored, mostPlayedKey, defaults: defaults)
@@ -870,8 +894,9 @@ nonisolated enum RadioRanking {
     /// then the ones without a count, the most recently stored first, up to
     /// `limit`. A station that lost its count (counts that did not decode)
     /// stays instead of falling out with the ranking's filter. Pure.
-    static func trimmed(stations: [RadioStation], counts: [String: Int], limit: Int) -> [RadioStation] {
-        let ranked = mostPlayed(stations: stations, counts: counts, limit: limit)
+    static func trimmed(stations: [RadioStation], counts: [String: Int], seconds: [String: Int] = [:],
+                        limit: Int) -> [RadioStation] {
+        let ranked = mostPlayed(stations: stations, counts: counts, seconds: seconds, limit: limit)
         let rankedIds = Set(ranked.map(\.id))
         let rest = stations.reversed().filter { !rankedIds.contains($0.id) }
         return Array((ranked + rest).prefix(max(limit, 0)))
@@ -888,7 +913,7 @@ nonisolated struct RadioGenre: Identifiable, Equatable, Sendable {
     var id: String { tag }
 }
 
-/// Radio-Picker-Kuratierung: one raw name+stationcount entry of the
+/// One raw name+stationcount entry of the
 /// Radio Browser `states`/`countries` lists (community data. Variants,
 /// junk, cities next to real regions).
 nonisolated struct RadioBrowseEntry: Equatable, Sendable {
@@ -1019,10 +1044,7 @@ nonisolated enum RadioPopularTitle {
     }
 }
 
-/// Which country feeds "Popular in …" and the region list.
-/// USER CHOICE BEATS GUESSING. Pure cascade: explicitly chosen country →
-/// country implied by the chosen region → locale country. No location access.
-/// "Beliebt in …" with a socket and a daily rotation. The eternal votes list never
+/// The popular row with a socket and a daily rotation. The eternal votes list never
 /// changed. Pool = top votes + top clicktrend
 /// (deduped); seats 1–3 = the CURRENT clicktrend top (the socket); the rest
 /// drawn weighted with a DATE-seeded RNG (stable within the day. Calm-gate
@@ -1179,14 +1201,21 @@ nonisolated enum RadioRegionCanon {
     /// Canon key: the curation merge key PLUS hyphen→space folding, so
     /// "Nordrhein Westfalen" and "Nordrhein-Westfalen" meet.
     static func canonKey(_ name: String) -> String {
-        // eindampfen: punctuation folds to spaces so composed RB names
+        // Punctuation folds to spaces so composed RB names
         // ("Bayern, München, AAC" · "Moers/NRW" · "Hessen (Kassel)") token-
         // ize cleanly for the subsequence match.
-        var key = RadioBrowseCuration.mergeKey(name)
+        var key = RadioBrowseCuration.mergeKey(spellingOutSaint(name))
         for ch in ["-", ",", "/", "(", ")", ".", "|"] {
             key = key.replacingOccurrences(of: ch, with: " ")
         }
         return key.split(separator: " ").joined(separator: " ")
+    }
+
+    /// "St. Gallen" as "Sankt Gallen". Without its dot the "St." of a saint
+    /// reads as "ST", the short form of Sachsen-Anhalt.
+    static func spellingOutSaint(_ name: String) -> String {
+        name.replacingOccurrences(of: "\\bst\\.\\s*(?=\\p{L})", with: "Sankt ",
+                                  options: [.regularExpression, .caseInsensitive])
     }
 
     static let tables: [String: [Entry]] = [
@@ -1236,7 +1265,7 @@ nonisolated enum RadioRegionCanon {
             Entry("Schaffhausen", ["SH"]),
             Entry("Appenzell Ausserrhoden", ["AR"]),
             Entry("Appenzell Innerrhoden", ["AI"]),
-            Entry("St. Gallen", ["Sankt Gallen", "St.Gallen", "SG"]),
+            Entry("St. Gallen", ["Sankt Gallen", "St.Gallen", "St Gallen", "SG"]),
             Entry("Graubünden", ["Grisons", "Grigioni", "GR"]),
             Entry("Aargau", ["Argovia", "AG"]),
             Entry("Thurgau", ["TG"]),
@@ -1329,6 +1358,7 @@ nonisolated enum RadioRegionCanon {
             for alias in entry.aliases { aliasToCanon[canonKey(alias)] = entry.display }
         }
         let national = Set((nationalAliases[code] ?? []).map(canonKey))
+        let nationalWords = Dictionary(uniqueKeysWithValues: national.map { ($0, code) })
 
         // Subregion aliases fold into the exact-match map (pure data join).
         for (canonName, places) in subregions[code] ?? [:] {
@@ -1354,9 +1384,10 @@ nonisolated enum RadioRegionCanon {
             let claimed = tokenMatches(nameKey: key, aliasToCanon: aliasToCanon)
             if claimed.count == 1, let canon = claimed.first {
                 byCanon[canon, default: []].append(entry)
-            } else if claimed.isEmpty, national.contains(where: { key.contains($0) }),
-                      claimed.isEmpty {
-                continue   // "Deutschland (Germany)" class → national, drops
+            } else if claimed.isEmpty, !tokenMatches(nameKey: key, aliasToCanon: nationalWords).isEmpty {
+                // "Deutschland (Germany)" names the country and drops; whole
+                // words only, "international" does not say "national".
+                continue
             } else {
                 other.append(entry)
             }
@@ -1460,6 +1491,9 @@ nonisolated struct RadioCountryRows: Equatable, Sendable {
     }
 }
 
+/// Which country feeds the popular row and the region list.
+/// USER CHOICE BEATS GUESSING. Pure cascade: explicitly chosen country →
+/// country implied by the chosen region → locale country. No location access.
 nonisolated enum RadioCountryCascade {
     /// The NATIONAL row's country. Its own explicit choice wins;
     /// without one it follows the shared cascade. Which IS the migration:
@@ -1518,9 +1552,10 @@ nonisolated enum RadioCatalog {
         return cc.uppercased()
     }
 
-    /// Whether the station catalog can answer at all.
+    /// Whether the station catalog can answer at all: the network stands and
+    /// its switch in the sources is on. Every catalog section asks this one.
     static func answers(isConnected: Bool, sourceOn: Bool) -> Bool {
-        isConnected
+        isConnected && sourceOn
     }
 
     // Section-visibility gates (pure): the catalog sections need the network,

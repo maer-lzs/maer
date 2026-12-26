@@ -46,9 +46,9 @@ nonisolated enum RadioDiagnostics {
             let headers = (response as? HTTPURLResponse)?.allHeaderFields
             let icyName = (headers?["icy-name"] as? String) ?? (headers?["Icy-Name"] as? String)
             if roughlyMatches(expectedName: expectedName, icyName: icyName) {
-                Logger.library.notice("RADIO icy-check ok station=\(expectedName, privacy: .public) icy=\(icyName ?? "-", privacy: .public)")
+                Logger.library.notice("RADIO icy-check ok station=\(expectedName, privacy: .private) icy=\(icyName ?? "-", privacy: .private)")
             } else {
-                Logger.library.error("RADIO icy-check MISMATCH station=\(expectedName, privacy: .public) icy=\(icyName ?? "-", privacy: .public) id=\(LogId.of(stationID), privacy: .public) url=\(LogAddress.of(streamURL), privacy: .public)")
+                Logger.library.error("RADIO icy-check MISMATCH station=\(expectedName, privacy: .private) icy=\(icyName ?? "-", privacy: .private) id=\(LogId.of(stationID), privacy: .public) url=\(LogAddress.of(streamURL), privacy: .public)")
             }
         }
     }

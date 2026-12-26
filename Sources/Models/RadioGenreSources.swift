@@ -100,11 +100,6 @@ nonisolated enum RadioGenreCuration {
         return stations.filter { seen.insert(RadioMapping.displayIdentityKey($0)).inserted }
     }
 
-    /// Language as a SORTING bonus: stations whose language matches the
-    /// device come first, everyone else keeps plain vote order. Deliberately
-    /// not three tiers. Demoting a declared other language below undeclared
-    /// ones would be a filter under another name, and the decision rejects a
-    /// language filter.
     /// How many HEAD seats the device language may hold on a worldwide
     /// page. A fixed quota instead of the old all-matching-first bonus. That
     /// bonus was uncalibratable and tipped the page twice in both directions
@@ -112,6 +107,10 @@ nonisolated enum RadioGenreCuration {
     /// the home share is bounded above AND below by construction.
     static let homeQuota = 4
 
+    /// Language as a SORTING bonus: up to `homeQuota` stations whose language
+    /// matches the device lead, everyone else keeps plain vote order.
+    /// Deliberately not three tiers. Demoting a declared other language below
+    /// undeclared ones would be a language filter under another name.
     static func ranked(_ stations: [RadioStation], deviceLanguage: String?) -> [RadioStation] {
         guard let wanted = deviceLanguage?.lowercased(), !wanted.isEmpty else { return stations }
         let matching = stations.filter { speaks($0, wanted) }
@@ -183,36 +182,53 @@ nonisolated enum RadioGenreCuration {
     }
 }
 
-/// What a genre page shows.
+/// What a genre page shows. The rows stand with the question they answer
+/// (tag and countries, `RadioGenreCountries.loadKey`), so rows of other
+/// countries never stand under a new label. A run is numbered: one that was
+/// overtaken writes nothing.
 nonisolated struct RadioGenreRows {
     enum Face: Equatable { case offline, loading, failed, empty, rows }
 
     private(set) var stations: [RadioStation] = []
-    private var loading = false
-    private var loadedKey: String?
-    private var loadFailed = false
+    private var answered: String?
+    private var failed: String?
+    /// A country of the choice gave no answer: the rows stand, and the next
+    /// look asks again.
+    private var isPartial = false
+    private var run = 0
 
     func face(online: Bool, key: String) -> Face {
         guard online else { return .offline }
-        if loading && stations.isEmpty { return .loading }
-        if loadFailed { return .failed }
+        if failed == key { return .failed }
+        guard answered == key else { return .loading }
         return stations.isEmpty ? .empty : .rows
     }
 
-    func owes(_ key: String) -> Bool { loadedKey != key || stations.isEmpty }
+    /// Whether a look at the page has to ask, rows that stand whole do not.
+    func owes(_ key: String) -> Bool {
+        answered != key || failed == key || isPartial || stations.isEmpty
+    }
 
+    /// Starts a run and names it.
     mutating func begin() -> Int {
-        loading = true
-        return 0
+        failed = nil
+        run += 1
+        return run
     }
 
     mutating func land(_ found: [RadioStation], for key: String, partial: Bool, run asked: Int) {
-        (stations, loadedKey, loadFailed, loading) = (found, key, false, false)
+        guard asked == run else { return }
+        stations = found
+        answered = key
+        failed = nil
+        isPartial = partial
     }
 
+    /// The run came back without an answer. Rows that stand for the question
+    /// go on standing after a cancelled run, not after a failed one.
     mutating func fail(_ key: String, cancelled: Bool = false, run asked: Int) {
-        if !cancelled { loadFailed = true }
-        loading = false
+        guard asked == run, !(cancelled && answered == key) else { return }
+        failed = key
     }
 }
 

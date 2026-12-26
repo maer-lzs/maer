@@ -234,20 +234,23 @@ nonisolated enum RadioBrowserClient {
     /// query without a country narrowing.
     ///
     /// A country whose query fails contributes nothing rather than failing
-    /// the page; a total failure throws, so the view can tell "nothing found"
-    /// from "could not load".
+    /// the page, and stands in `missing`, so the page does not take the rest
+    /// for the whole; a total failure throws, so the view can tell "nothing
+    /// found" from "could not load".
     static func byTag(tag: String, countryCodes: [String],
-                      limit: Int = catalogLimit) async throws -> [RadioStation] {
+                      limit: Int = catalogLimit) async throws -> TagUnion {
         try await union(countryCodes: countryCodes, limit: limit) {
             try await byTag(tag: tag, countryCode: $0, limit: $1)
-        }.stations
+        }
     }
 
+    /// The joined stations, and the countries that gave no answer.
     struct TagUnion: Sendable {
         let stations: [RadioStation]
         var missing: [String] = []
     }
 
+    /// The rule of the union over `ask` (a country or nil, and a limit).
     static func union(countryCodes: [String], limit: Int,
                       language: String? = Locale.current.language.languageCode?.identifier,
                       ask: @escaping @Sendable (String?, Int) async throws -> [RadioStation]) async throws -> TagUnion {
@@ -272,7 +275,9 @@ nonisolated enum RadioBrowserClient {
             var union = worldwide
             if let language, !language.isEmpty {
                 let wanted = language.lowercased()
-                let languagePot = broad.filter { RadioGenreCuration.speaks($0, wanted) }
+                // Both pots come from the one fetch: the second adds only
+                // what the first did not take.
+                let languagePot = broad.dropFirst(limit).filter { RadioGenreCuration.speaks($0, wanted) }
                 union += languagePot
                 Logger.library.notice("RADIO worldwide pots: global=\(worldwide.count) lang(\(language, privacy: .public))=\(languagePot.count)")
             }
@@ -292,7 +297,9 @@ nonisolated enum RadioBrowserClient {
                     do {
                         return (index, .hit(try await ask(code, limit)))
                     } catch {
-                        return (index, error.isCancellation ? .cancelled : .failed)
+                        if error.isCancellation { return (index, .cancelled) }
+                        Logger.library.notice("RADIO genre country \(code, privacy: .public) failed: \(FailureReason.of(error), privacy: .public)")
+                        return (index, .failed)
                     }
                 }
             }
@@ -313,8 +320,12 @@ nonisolated enum RadioBrowserClient {
             throw URLError(.cannotConnectToHost)
         case .union: break
         }
-        return TagUnion(stations: hits.flatMap { $0 }
-            .sorted { ($0.votes ?? 0) > ($1.votes ?? 0) })
+        let missing = zip(countryCodes, answers).compactMap { code, answer -> String? in
+            if case .hit = answer { return nil }
+            return code
+        }
+        return TagUnion(stations: hits.flatMap { $0 }.sorted { ($0.votes ?? 0) > ($1.votes ?? 0) },
+                        missing: missing)
     }
 
     /// The group's failure semantics, pure: a cancel is not a failure. Not
@@ -337,16 +348,17 @@ nonisolated enum RadioBrowserClient {
     /// onto this ONE loop, which the copied loop had already drifted from.
     private static func request<T>(_ query: Query,
                                    decode: (Data) throws -> T) async throws -> T {
-        // The ONE source gate: with radio-browser off no request leaves,
-        // whichever surface asks (tab browse, pickers, genre pages, search).
-        // Cancellation shape on purpose: every caller treats it as "not
-        // loaded", never as a broken catalog.
-        guard ExternalSources.isAllowed(ExternalSources.radioBrowser) else {
-            throw CancellationError()
-        }
         // Every server's error; the weightiest counts (`weightiest`).
         var errors: [Error] = []
         for mirror in mirrors {
+            // The ONE source gate, asked before each server: with
+            // radio-browser off no request starts, whichever surface asks
+            // (tab browse, pickers, genre pages, search) and whatever is
+            // under way. Cancellation shape on purpose: every caller treats
+            // it as "not loaded", never as a broken catalog.
+            guard ExternalSources.isAllowed(ExternalSources.radioBrowser) else {
+                throw CancellationError()
+            }
             // A cancelled task must not walk the remaining mirrors.
             try Task.checkCancellation()
             guard var comps = URLComponents(string: mirror + query.path) else {

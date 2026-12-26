@@ -71,26 +71,29 @@ final class RadioProvider: AudioProvider {
     func notePlaybackStarted(itemId: String) {
         guard let station = RadioStore.station(forId: itemId, defaults: defaults) ?? sessionStations[itemId] else { return }
         RadioStore.recordRecentNoting(station, defaults: defaults)
-        RadioStore.recordPlay(station, defaults: defaults)
+        RadioStore.recordPlay(station, seconds: listened(), defaults: defaults)
+        checkStream(of: station)
     }
 
-    func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
-        guard let station = RadioStore.station(forId: itemId, defaults: defaults) ?? sessionStations[itemId] else {
-            throw URLError(.resourceUnavailable)
-        }
-        // Honor the user's per-station variant choice (else the best).
-        let streamURL = RadioMapping.effectiveStreamURL(
+    /// The address a play of the station takes: the person's choice of
+    /// variant, else the best.
+    private func playedStream(of station: RadioStation) -> String {
+        RadioMapping.effectiveStreamURL(
             for: station, selectedURL: RadioStore.selectedVariantURL(for: station, defaults: defaults))
-        // What actually plays (vs the tap line above), and the icy-name check
-        // against the tile name (log only), which catches app-side swaps AND
-        // hijacked catalog entries. The check is one more request per play,
-        // so it runs where its log is read: behind the measuring gate (Xcode,
-        // TestFlight), never in the App Store.
+    }
+
+    /// What actually plays (vs the line of the tap), and the icy-name check
+    /// against the tile name (log only), which catches app-side swaps AND
+    /// hijacked catalog entries. The check is one more request per play, so
+    /// it runs where its log is read: behind the measuring gate (Xcode,
+    /// TestFlight), never in the App Store.
+    private func checkStream(of station: RadioStation) {
+        let streamURL = playedStream(of: station)
         let isVariantChoice = streamURL != station.streamURL
-        Logger.library.notice("RADIO play id=\(LogId.of(itemId), privacy: .public) name=\(station.name, privacy: .public) stream=\(LogAddress.of(streamURL), privacy: .public) variant=\(isVariantChoice ? "chosen" : "default", privacy: .public)")
+        Logger.library.notice("RADIO play id=\(LogId.of(station.id), privacy: .public) name=\(station.name, privacy: .private) stream=\(LogAddress.of(streamURL), privacy: .public) variant=\(isVariantChoice ? "chosen" : "default", privacy: .public)")
         if MetricReceiver.isOn {
             // The check carries no sign-in: a station that has one would refuse it.
-            if !StationAccess.isHeld(itemId) {
+            if !StationAccess.isHeld(station.id) {
                 RadioDiagnostics.compareICYName(streamURL: streamURL, expectedName: station.name,
                                                 stationID: station.id)
             }
@@ -98,8 +101,15 @@ final class RadioProvider: AudioProvider {
             // The gate is closed, or not decided yet on a cold start from
             // Siri or a shortcut: the check does not run, the play does not
             // wait for the gate, and the line says which of the two it was.
-            Logger.library.notice("RADIO icy-check skipped gate=\(MetricReceiver.decision.rawValue, privacy: .public) id=\(LogId.of(itemId), privacy: .public)")
+            Logger.library.notice("RADIO icy-check skipped gate=\(MetricReceiver.decision.rawValue, privacy: .public) id=\(LogId.of(station.id), privacy: .public)")
         }
+    }
+
+    func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
+        guard let station = RadioStore.station(forId: itemId, defaults: defaults) ?? sessionStations[itemId] else {
+            throw URLError(.resourceUnavailable)
+        }
+        let streamURL = playedStream(of: station)
         // One "track" pointing at the live stream; no duration, no chapters.
         return LibraryItemDetail(
             id: station.id,
@@ -118,10 +128,7 @@ final class RadioProvider: AudioProvider {
     /// source for a cover. An icon on a Wikimedia host passes their switch
     /// first (`RadioLogoService.mayLoad`).
     func coverURL(forItemId itemId: String) -> URL? {
-        guard let station = RadioStore.station(forId: itemId, defaults: defaults) ?? sessionStations[itemId],
-              let favicon = station.faviconURL, let url = URL(string: favicon),
-              RadioLogoService.mayLoad(url) else { return nil }
-        return url
+        station(forId: itemId).flatMap { RadioLogoService.catalogIcon(of: $0) }
     }
 
     /// Radio content paths ARE absolute stream URLs.
@@ -219,7 +226,7 @@ extension RadioProvider: SearchableProvider {
         return try await searchStations(query: query, scope: Self.searchScope).map { station in
             SearchResult(id: station.id, kind: .radioStation, title: station.name,
                          subtitle: station.tags.first,
-                         coverURL: station.faviconURL.flatMap { URL(string: $0) })
+                         coverURL: RadioLogoService.catalogIcon(of: station))
         }
     }
 }

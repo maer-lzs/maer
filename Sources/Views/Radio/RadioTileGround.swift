@@ -102,9 +102,10 @@ nonisolated enum RadioTileGround {
             let alpha = Double(pixels[i + 3]) / 255
             guard alpha > 0.05 else { continue }
             visible += 1
-            let dr = Double(pixels[i]) / 255 - edge.red
-            let dg = Double(pixels[i + 1]) / 255 - edge.green
-            let db = Double(pixels[i + 2]) / 255 - edge.blue
+            // The samples are premultiplied, the edge is not.
+            let dr = Double(pixels[i]) / 255 / alpha - edge.red
+            let dg = Double(pixels[i + 1]) / 255 / alpha - edge.green
+            let db = Double(pixels[i + 2]) / 255 / alpha - edge.blue
             if (dr * dr + dg * dg + db * db).squareRoot() <= dominanceTolerance { near += 1 }
         }
         guard visible > 0 else { return 0 }

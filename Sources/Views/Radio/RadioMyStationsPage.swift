@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
+import Combine
 import SwiftUI
 
 /// The page behind "My Stations". The two sources divided apart
@@ -39,6 +40,7 @@ struct RadioMyStationsPage: View {
         .navigationTitle(Text("My Stations"))
         .navigationBarTitleDisplayMode(.inline)
         .task { reload() }
+        .onReceive(NotificationCenter.default.publisher(for: .radioStationsChanged).receive(on: RunLoop.main)) { _ in reload() }
     }
 
     /// A station that is starred belongs to the FAVORITES section only. The

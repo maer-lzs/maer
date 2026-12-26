@@ -79,10 +79,11 @@ struct RadioTab: View {
     let playerCoordinator: PlayerCoordinator
     var isActive: Bool = true
     @AppStorage(AppStorageKeys.rowRadioCatalogVisible) private var catalogRowVisible = true
+    @AppStorage(AppStorageKeys.radioEnabled) private var sourceOn = true
 
     var body: some View {
         RadioView(playerCoordinator: playerCoordinator, isActive: isActive,
-                  settings: RadioTabSettings(catalogRowVisible: catalogRowVisible))
+                  settings: RadioTabSettings(catalogRowVisible: catalogRowVisible, sourceOn: sourceOn))
     }
 }
 
@@ -127,6 +128,7 @@ nonisolated extension MusicTabSettings {
 
 nonisolated extension RadioTabSettings {
     init(defaults: UserDefaults) {
-        self.init(catalogRowVisible: defaults.flag(AppStorageKeys.rowRadioCatalogVisible, else: true))
+        self.init(catalogRowVisible: defaults.flag(AppStorageKeys.rowRadioCatalogVisible, else: true),
+                  sourceOn: defaults.flag(AppStorageKeys.radioEnabled, else: true))
     }
 }

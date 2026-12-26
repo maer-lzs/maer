@@ -495,7 +495,7 @@ extension SourceFences {
             "homeRecommendations", "rowHomeDiscoverMusicVisible", "rowHomeDiscoverBooksVisible", "rowHomeRediscoverVisible",
             "rowHomeRecentlyAddedVisible", "rowPodcastsRadioPlaysVisible", "rowPodcastsRecommendedVisible",
             "podcastsPinchflatInSubscriptions", "podcastsPremiumInSubscriptions", "podcastSortOption", "podcastFoldersNoticePending",
-            "musicSortOption", "jamendoRowVisible", "rowRadioCatalogVisible",
+            "musicSortOption", "jamendoRowVisible", "rowRadioCatalogVisible", "radioEnabled",
         ].map { "AppStorageKeys.\($0)" }
 
         /// The notice of the folders, which opens by the setting watched.
