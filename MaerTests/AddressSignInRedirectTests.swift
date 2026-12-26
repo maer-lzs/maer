@@ -158,6 +158,7 @@ struct AddressSignInRedirectTests {
         defer { server.stop() }
         var request = URLRequest(url: server.url("/rest/stream.view?id=1&\(Self.signedIn)"))
         request.allowsCellularAccess = cellular
+        request.allowsExpensiveNetworkAccess = cellular
         let asked = request
         let end = try await ServerHeaders.$witness.withValue(GateHeader.headers(port: Int(server.port)).keys()) {
             let entry = try #require(ServerHeaders.outgoing().flatMap { ServerHeaderRule.entry(for: server.url(), in: $0) })
@@ -166,6 +167,7 @@ struct AddressSignInRedirectTests {
         let found = try #require(end)
         #expect(found.url?.path == "/elsewhere" && found.url?.host == host)
         #expect(found.allowsCellularAccess == cellular, "a download for Wi-Fi only may go over cellular")
+        #expect(found.allowsExpensiveNetworkAccess == cellular, "a download for Wi-Fi only may go over the hotspot of a phone")
     }
 }
 #endif
