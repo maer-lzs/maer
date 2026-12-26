@@ -39,7 +39,6 @@ import UIKit
     /// never fall below what it was. That width is exactly the room the long
     /// title is missing.
     @Test func theCapsuleGrewInHeightOnly() {
-        #expect(TabBarMetrics.Capsule.verticalPadding > TabBarMetrics.Capsule.previousVerticalPadding)
         #expect(TabBarMetrics.Capsule.horizontalPadding >= 8)
         // The value, so the report can name it instead of describing it.
         #expect(TabBarMetrics.Capsule.verticalPadding == 11)

@@ -59,11 +59,11 @@ enum FreeCatalogLoader {
         }
     }
 
-    /// Moderate share (Fortsetzen-Deckel-Denke): at most this many LibriVox
+    /// Moderate share: at most this many LibriVox
     /// tiles mix into Discover; constant, not a setting.
     static let discoverBookCap = 3
 
-    /// 🟡 THE entry point for curated PREVIEW picks. Every
+    /// THE entry point for curated PREVIEW picks. Every
     /// surface that shows a small number of archive.org picks goes through
     /// here. The first version probed only the audiobook picks, and the
     /// sibling surface ("Discover · Music") kept showing fresh ghost records.
@@ -156,17 +156,16 @@ enum FreeCatalogLoader {
                                provider: FreeCatalogProvider) async -> Rows {
         var rows = Rows()
         do {
-            // The row used to fetch LibriVox's SINCE feed (new
-            // additions). Which is why it showed obscure newcomers and
-            // never the classics. It now rides the downloads sort, one
-            // query PER active language, interleaved.
+            // The downloads sort, one query PER active language,
+            // interleaved: LibriVox's feed of new additions would show
+            // obscure newcomers and never the classics.
             let codes = gates.languages
             let docs = try await clients.archive.popularLibriVoxByLanguage(12, codes, 12, 1)
             Logger.library.notice("FREECAT discover-books sort=downloads codes=\(codes.isEmpty ? "-" : codes.joined(separator: ","), privacy: .public) loaded=\(docs.count)")
             if docs.isEmpty {
                 Logger.library.notice("FREECAT discover-books EMPTY: no docs for the active languages")
             }
-            // 🟡 The shown picks go through the ONE probed entry
+            // The shown picks go through the ONE probed entry
             // point; the tab row is the same fetch, second cut
             // and stays unprobed. It is the wider list, not a preview.
             rows.discoverBooks = await Self.picks(docs, cap: Self.discoverBookCap,

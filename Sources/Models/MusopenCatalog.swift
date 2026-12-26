@@ -186,6 +186,7 @@ nonisolated enum MusopenCatalog {
 
     static func page(from data: Data) throws -> Page {
         let answer = try JSONDecoder().decode(Answer.self, from: data)
+        if let refusal = answer.error { throw Refusal(code: refusal.code ?? "-") }
         var page = Page(token: answer.continueToken)
         for file in (answer.query?.pages ?? []).sorted(by: { ($0.title ?? "") < ($1.title ?? "") }) {
             switch recording(file) {
@@ -263,8 +264,14 @@ nonisolated enum MusopenCatalog {
 
     // MARK: - Wire
 
+    /// Commons refused inside a good status. Read as an empty page it would
+    /// be the end of the catalog, and a file asked by its number gone.
+    struct Refusal: Error { let code: String }
+
     struct Answer: Decodable {
         struct Query: Decodable { let pages: [WireFile]? }
+        struct Stated: Decodable { let code: String? }
+        let error: Stated?
         let query: Query?
         let `continue`: [String: String]?
         var continueToken: String? { `continue`?["gcmcontinue"] }

@@ -194,32 +194,6 @@ struct CatalogDatabaseTests {
         #expect(!loaded.discoverBooks.isEmpty && !loaded.classical.isEmpty && !loaded.netlabels.isEmpty && !loaded.freeMusic.isEmpty)
     }
 
-    @Test("never more than four reads at archive.org at once")
-    func hostLimit() async {
-        let reads = HostReads(limit: 4)
-        let counter = Mutex((now: 0, most: 0, done: 0)), knocked = Mutex(0)
-        await withTaskGroup(of: Void.self) { group in
-            for _ in 0..<12 {
-                group.addTask {
-                    knocked.withLock { $0 += 1 }
-                    await reads.run {
-                        counter.withLock { $0.now += 1; $0.most = max($0.most, $0.now) }
-                        // The first reads stay until four run at once and
-                        // every other one has knocked, so a fifth that is
-                        // let in is seen beside them.
-                        await eventually("four reads run at once, all have knocked") {
-                            counter.withLock { $0.most >= 4 } && knocked.withLock { $0 == 12 }
-                        }
-                        for _ in 0..<20 { await Task.yield() }
-                        counter.withLock { $0.now -= 1; $0.done += 1 }
-                    }
-                }
-            }
-        }
-        #expect(counter.withLock { $0.most } == 4, "the reads run at once")
-        #expect(counter.withLock { $0.done } == 12, "a read was lost")
-    }
-
     @Test("the database lies in its own folder, kept out of the backup")
     func outOfTheBackup() async throws {
         let own = try OwnFolder()

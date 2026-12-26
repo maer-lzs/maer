@@ -46,7 +46,9 @@ enum CatalogPopularSource {
         do {
             switch source {
             case .librivox:
-                let docs = try await clients.archive.popularLibriVoxByLanguage(rows, codes, rows, .page(page))
+                // Every language's page in full: cut to the length of one, the
+                // rest of it was skipped, for the next page begins behind it.
+                let docs = try await clients.archive.popularLibriVoxByLanguage(rows, codes, rows * max(1, codes.count), .page(page))
                 fresh = curated(docs)
                 if docs.count < rows { atEnd = true }
             case .archiveBooks:

@@ -16,16 +16,16 @@ import OSLog
 ///
 /// LibriVox does not pass `FreeCatalog.mayDownload`. Its freedom is a
 /// property of the source, not of an entry: the project dedicates every
-/// recording to the public domain. The rule of 24.08.2026, a copy only with
-/// a declared licence, is about the archive.org areas, where a declaration
-/// is per item and may be missing.
+/// recording to the public domain. A copy only with a declared licence is
+/// the rule of the archive.org areas, where a declaration is per item and
+/// may be missing.
 @MainActor
 final class LibriVoxImporter: ObservableObject {
     /// The folder an import of book `bookId` downloads into, one name
     /// directly below `base`; the import removes it when it ends. The id
     /// comes from the catalog: one that is no single name (`PathComponent`)
-    /// names the folder by its hash. Before, an id with `..` or `/` led the
-    /// folder, and its removal, out of its place. Pure.
+    /// names the folder by its hash, or `..` and `/` would lead the folder,
+    /// and its removal, out of its place. Pure.
     nonisolated static func importFolder(bookId: String, in base: URL) -> URL {
         let name = PathComponent.safe("librivox-import-\(bookId)")
             ?? "librivox-import-\(PodcastIdentity.stableHash(bookId))"
@@ -115,9 +115,8 @@ final class LibriVoxImporter: ObservableObject {
     @Published private(set) var activeBookId: String?
     private var task: Task<Void, Never>?
     /// The number of the latest import: an import's end clears the handle
-    /// only while it is still its own. Before, an import cancelled and
-    /// followed by a new one cleared the new one's handle at its end, and
-    /// the new one could no longer be cancelled.
+    /// only while it is still its own, so a cancelled import leaves the handle
+    /// of the one that followed it.
     private var runs = 0
 
     /// The phase as the SHARED download ring reads it.

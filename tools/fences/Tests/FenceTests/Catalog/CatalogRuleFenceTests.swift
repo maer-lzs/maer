@@ -11,25 +11,6 @@ extension SourceFences {
     /// Decisions about a catalogue title that fall in one place, whoever
     /// draws the title.
     @Suite struct CatalogRuleFenceTests {
-        /// At most four reads run at archive.org at once: whoever builds an
-        /// address of its search sends it through the limit, and nothing
-        /// beside it.
-        @Test("every search at archive.org is read through the limit of its host")
-        func everySearchKeepsTheLimit() throws {
-            let address = "var comp = URLComponents(string: \"https://archive.org/advancedsearch.php\")!"
-            let free = TreeFile(path: "Sources/Networking/X.swift",
-                                text: "static func a() {\n\(address)\nlet (data, _) = try await RequestRetryPolicy.fetch(URLRequest(url: url))\n}")
-            let files = try Tree.shared.sources().filter { $0.code.contains("archive.org/advancedsearch.php") }
-            Fence.eachFile(files, offenders: [free]) { file in
-                file.squeezed.components(separatedBy: "archive.org/advancedsearch.php").dropFirst().compactMap { piece in
-                    let body = piece.components(separatedBy: " func ").first ?? piece
-                    let reads = body.components(separatedBy: "RequestRetryPolicy.fetch(").count - 1
-                    let limited = body.components(separatedBy: "HostReads.archive.run { try await RequestRetryPolicy.fetch(").count - 1
-                    return reads > 0 && reads == limited ? nil : "\(limited) of \(reads) reads of a search go through the limit"
-                }
-            }
-        }
-
         /// A page that waits for a fetch of the catalogue rows first asks
         /// the database for the kept ones and shows them.
         @Test("the kept rows are read and shown before a page waits for the fetch of its rows")

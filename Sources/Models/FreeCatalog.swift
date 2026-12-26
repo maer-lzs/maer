@@ -140,9 +140,8 @@ nonisolated struct ArchiveFile: Decodable, Sendable {
     let name: String?
     let length: String?
     let title: String?
-    /// Per-file tags the source ships and the app used to drop: on a netlabel
-    /// release these carry the real song title, its performer and the track
-    /// number, which is why track names had to be derived from file names.
+    /// Per-file tags the source ships: on a netlabel release these carry
+    /// the real song title, its performer and the track number.
     var creator: String? = nil
     var track: String? = nil
     var album: String? = nil
@@ -204,12 +203,10 @@ nonisolated enum FreeCatalog {
     static let gutenbergPrefix = "gut:"
 
     /// THE list of catalog namespaces, kept BY THE SOURCE that owns
-    /// them. The router used to carry string literals of its own. So when
-    /// Gutenberg arrived, `gut:` was added here and forgotten there, and every
-    /// Gutenberg cover request went to the Audiobookshelf server (with the
-    /// access token in the query string) for a title that does not exist there.
-    /// 41 × 404 later CrowdSec read it as an attack and locked the user out of
-    /// his own server. A new source now only has to appear in THIS list.
+    /// them. With literals of its own the router could miss a source, and
+    /// its requests would go to the Audiobookshelf server, with the access,
+    /// for titles that do not exist there. A new source only has to appear
+    /// in THIS list.
     static let allPrefixes = [librivoxPrefix, archivePrefix, jamendoPrefix, gutenbergPrefix, MusopenCatalog.prefix]
 
     /// The ONE enumeration of the catalog AREAS. Every area steers a
@@ -488,22 +485,16 @@ nonisolated enum FreeCatalog {
         String(localized: "These recordings come from the Internet Archive, which does not guarantee their rights status.")
     }
 
-    /// Whether a sound recording's US term has run out, COMPUTED from the
-    /// current year and never hard-wired. The steps belong to the law, the
-    /// boundary belongs to the calendar: recordings published through 1946
-    /// run 100 years, 1947 to 1956 run 110, 1957 to 1972 all end with 2067.
-    /// Later years are not computed here, and a missing year is never
-    /// guessed at.
+    /// Whether a historic sound recording's US term has run out
+    /// (`usTermExpired`), COMPUTED from the current year and never
+    /// hard-wired. A year after 1972 is no historic recording and gives no
+    /// label here, and a missing year is never guessed at.
     ///
     /// In 2026 that makes everything through 1925 public domain, and next
     /// year the boundary moves by itself. A hard-wired year would be
     /// correct for one year and silently wrong for every following one.
     static func recordingIsPublicDomain(year: Int, currentYear: Int) -> Bool {
-        guard year >= 1000 else { return false }
-        if year <= 1946 { return currentYear > year + 100 }
-        if year <= 1956 { return currentYear > year + 110 }
-        if year <= 1972 { return currentYear >= 2068 }
-        return false
+        (1000...1972).contains(year) && usTermExpired(year: year, currentYear: currentYear)
     }
 
     /// Repairs mojibake that the SOURCE already stored: an uploader wrote
@@ -684,6 +675,12 @@ nonisolated enum FreeCatalog {
             ? .publicDomain : .termsApply(year: String(digits))
     }
 
+    /// A title whose source the person switched off: not asked, so nothing
+    /// is known about it, least of all that it is gone.
+    struct SourceSwitchedOff: LocalizedError {
+        var errorDescription: String? { String(localized: "This source is switched off.") }
+    }
+
     /// A 200-with-HTML answer must be tellable from transport.
     struct CatalogDecodeError: Error {
         let status: Int?
@@ -799,18 +796,18 @@ nonisolated enum FreeCatalog {
     /// recording's age, so it leads.
     static func catalogMetaLine(year: String?, runtime: String?,
                                 readingVersion: Int? = nil) -> String {
-        // The reading marker is a META fact ("Lesung 2"), never part of
+        // The reading marker is a META fact, never part of
         // the title and never a dedupe. Multiple readings are legitimate.
         let version = readingVersion.map { String(localized: "Reading \($0)") }
         let parts = [year?.trimmingCharacters(in: .whitespaces), runtime, version]
             .compactMap { $0 }
             .filter { !$0.isEmpty }
-        // A reserved blank keeps the cell heights uniform (Jank-Regel).
+        // A reserved blank keeps the cell heights uniform.
         return parts.isEmpty ? " " : parts.joined(separator: " · ")
     }
 
     /// The cover that rides in Gutendex' `formats` map. Pure so the choice of
-    /// key (and the https guard) is testable. Measured 05.08.: every entry on
+    /// key (and the https guard) is testable. Measured: every entry on
     /// page 1 carries `image/jpeg`.
     static func gutenbergCoverURL(formats: [String: String]?) -> URL? {
         guard let raw = formats?["image/jpeg"] ?? formats?["image/png"],
@@ -1223,14 +1220,11 @@ nonisolated enum FreeCatalog {
         // shorthand before it and an optional number after it ("000",
         // "(001)", "xxx").
         let pattern = #"^(.*?)((?:19|20)\d{2}-\d{2}-\d{2}|\d{2}-\d{2}-\d{2}|(?:19|20)\d{6}|\d{6})[\s._-]*(?:\(?(?:\d{1,4}|[xX]{3})\)?)?[\s._-]*(.*)$"#
-        guard let match = name.range(of: pattern, options: .regularExpression) else {
-            return (name, nil)
-        }
         let ns = name as NSString
         guard let regex = try? NSRegularExpression(pattern: pattern),
               let m = regex.firstMatch(in: name, range: NSRange(location: 0, length: ns.length)),
               m.numberOfRanges == 4
-        else { _ = match; return (name, nil) }
+        else { return (name, nil) }
         let rest = ns.substring(with: m.range(at: 3)).trimmingCharacters(in: .whitespaces)
         // If nothing is left after the cut, it was not a head pattern.
         guard !rest.isEmpty else { return (name, nil) }
@@ -1353,14 +1347,16 @@ nonisolated enum FreeCatalog {
     }
 
     /// Which track the ONE item position falls into (honest
-    /// minimal marking. No per-episode progress system). nil = no position
-    /// or before the first track.
+    /// minimal marking. No per-episode progress system). nil = no position,
+    /// or a track before it states no length: where it falls is not known
+    /// then. A single track is the one, whatever its length.
     static func trackIndex(at position: Double, tracks: [ABSAudioTrack]) -> Int? {
         guard position > 0 else { return nil }
+        if tracks.count == 1 { return 0 }
         for (i, track) in tracks.enumerated() {
+            guard let duration = track.duration, duration > 0 else { return nil }
             let start = track.startOffset ?? 0
-            let end = start + (track.duration ?? 0)
-            if position >= start && position < end { return i }
+            if position >= start && position < start + duration { return i }
         }
         return tracks.isEmpty ? nil : tracks.count - 1
     }

@@ -6,7 +6,7 @@
 import Foundation
 import OSLog
 
-/// 🟡 archive.org's SEARCH INDEX and its actual holdings drift apart.
+/// archive.org's SEARCH INDEX and its actual holdings drift apart.
 /// Withdrawn items stay in the index as ghost records and land in Discover
 /// with a dead cover and a dead stream (measured: two georgeblood 78s whose
 /// `metadata` endpoint answers `{"error": …}` while a healthy neighbour
@@ -45,9 +45,8 @@ nonisolated enum DeadCatalogItems {
     /// The one key of an entry, whichever form a caller holds: an archive
     /// item by its identifier, raw (the metadata fetch) or as item id
     /// (`lva:X`, a song `lva:X#n`, playback and resolving); any other
-    /// catalog's entry by its album id. Before, the fetch wrote the raw
-    /// form and playback the item id, and each reader asked one of them:
-    /// a mark learned on one side never reached the other.
+    /// catalog's entry by its album id. With two forms a mark learned on
+    /// one side would never reach the other.
     static func key(_ id: String) -> String {
         FreeCatalog.archiveIdentifier(of: id) ?? CatalogSongID.album(of: id)
     }
@@ -71,9 +70,7 @@ nonisolated enum DeadCatalogItems {
     static func note(_ liveness: Liveness, for id: String,
                      now: Date = Date(), defaults: UserDefaults = AppStorageKeys.store) {
         // Expired marks leave first, before the decision: an expired mark
-        // is no mark, so a new measurement marks the item again. Before,
-        // they left only after it, and an expired mark kept the item from
-        // being marked dead again. The list stays small, and a returned item
+        // is no mark, so a new measurement marks the item again. The list stays small, and a returned item
         // is not blocked by an old measurement.
         let cutoff = now.timeIntervalSince1970 - ttlDays * 86_400
         var store = marked(defaults: defaults).filter { $0.value >= cutoff }
@@ -102,7 +99,7 @@ nonisolated enum DeadCatalogItems {
         guard (200...299).contains(httpStatus) else { return .unknown }  // 5xx = service
         guard let body else { return .unknown }
         // archive.org answers a withdrawn item with HTTP 200 and an error
-        // object. The measured shape from the order.
+        // object (measured).
         guard let json = try? JSONSerialization.jsonObject(with: body) as? [String: Any] else {
             return .unknown
         }

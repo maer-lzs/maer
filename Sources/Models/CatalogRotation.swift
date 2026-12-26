@@ -161,14 +161,12 @@ nonisolated extension CatalogRotation {
     static func twinFree(_ stock: [String: [LibraryItem]],
                          order: [String], previewLimit: Int) -> [String: [LibraryItem]] {
         var out = stock
-        var oben: Set<String> = []
+        var above: Set<String> = []
         for key in order {
             guard let items = out[key], !items.isEmpty else { continue }
-            let frisch = items.filter { !oben.contains($0.id) }
-            let zwillinge = items.filter { oben.contains($0.id) }
-            let sortiert = frisch + zwillinge
-            out[key] = sortiert
-            oben.formUnion(sortiert.prefix(previewLimit).map(\.id))
+            let sorted = items.filter { !above.contains($0.id) } + items.filter { above.contains($0.id) }
+            out[key] = sorted
+            above.formUnion(sorted.prefix(previewLimit).map(\.id))
         }
         return out
     }

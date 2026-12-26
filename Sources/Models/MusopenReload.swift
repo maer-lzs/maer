@@ -51,17 +51,17 @@ final class MusopenPrefetch {
 
     func begin(title: String, readToEnd: Bool, read: @escaping @MainActor () async -> Bool) {
         guard reading == nil, MusopenOrder.needsReading(after: title, readToEnd: readToEnd) else { return }
-        reading = Task { await read() }
+        reading = Task {
+            let whole = await read()
+            // A failed reading is no answer for a later end or movement.
+            if !whole { reading = nil }
+            return whole
+        }
     }
 
-    /// The reading begun at the start, or `read` when none began.
+    /// The reading begun at the start, or `read` when none began or it failed.
     func result(read: () async -> Bool) async -> Bool {
-        if let reading {
-            let read = await reading.value
-            // A failed reading may be begun again by the next movement.
-            if !read { self.reading = nil }
-            return read
-        }
+        if let reading, await reading.value { return true }
         return await read()
     }
 }

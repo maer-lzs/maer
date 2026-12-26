@@ -30,8 +30,5 @@ nonisolated enum TabBarMetrics {
         /// Exactly the room the longest title needs; a wider inset would
         /// cut it.
         static let horizontalPadding: CGFloat = 8
-        /// The inset that proved too small to hit: `verticalPadding` stays
-        /// above it.
-        static let previousVerticalPadding: CGFloat = 8
     }
 }

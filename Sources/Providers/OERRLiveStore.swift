@@ -12,14 +12,16 @@ import OSLog
 /// client, one query per active language in its broadcasters' storefronts.
 /// The hand-curated `HoerspielCuration` OERR entries are the SEED and the
 /// offline/failure fallback. Never less than today. Applies calm-gated;
-/// once per session, healed on connectivity like the catalog stores.
+/// once per session and choice of languages, healed on connectivity like the
+/// catalog stores.
 @MainActor
 final class OERRLiveStore: ObservableObject {
     static let shared = OERRLiveStore()
 
     /// Seed first (the familiar tiles keep their spots), live additions after.
     @Published private(set) var entries: [HoerspielCuration.Entry] = []
-    private var loaded = false
+    /// The languages every search answered for.
+    private var loadedLanguages: Set<String> = []
     private var loading = false
 
     /// The directory's search: a term in a storefront.
@@ -49,7 +51,7 @@ final class OERRLiveStore: ObservableObject {
     }
 
     func ensureLoaded(forLanguages codes: [String]) async {
-        guard !loaded, !loading else { return }
+        guard !loading, loadedLanguages.isEmpty || !loadedLanguages.isSuperset(of: codes) else { return }
         #if DEBUG
         if UITestSeed.isActive { return }   // seed-only in the harness
         #endif
@@ -69,20 +71,13 @@ final class OERRLiveStore: ObservableObject {
         var failures = 0
         var seenFeeds = Set(seed.map { PodcastIdentity.normalizeFeedURL($0.feedURL) })
 
-        // One query per active language, in each of its storefronts.
+        // One query per active language, in each of its storefronts. The
+        // plain language term finds only the one large broadcaster in
+        // au/ca/nz; the local broadcasters add terms of their own.
         let active = OERRCuration.active(forLanguages: codes)
         let storefronts = Set(active.map(\.storefront))
         for storefront in storefronts {
-            guard let language = active.first(where: { $0.storefront == storefront })?.language,
-                  let languageTerm = OERRCuration.searchTerms[language] else { continue }
-            // The plain language term finds only the one large broadcaster
-            // in au/ca/nz. The local broadcasters need terms of their own.
-            // The language term stays as the basis and the broadcaster terms
-            // are added; broadcasters WITHOUT own terms are unchanged.
-            var terms = [languageTerm]
-            for broadcaster in active where broadcaster.storefront == storefront {
-                terms += broadcaster.searchTerms
-            }
+            let terms = OERRCuration.terms(for: storefront, among: active)
             var hits: [PodcastSearchResult] = []
             var seenHits = Set<String>()
             for term in terms {
@@ -119,7 +114,12 @@ final class OERRLiveStore: ObservableObject {
         // Loaded once every search answered, also with nothing new: a row
         // that asks again on every open is a request without an answer to
         // gain. A failed search is no answer, the next open asks again.
-        loaded = OERRCuration.liveRowIsLoaded(answers: answers, failures: failures)
+        if OERRCuration.liveRowIsLoaded(answers: answers, failures: failures) {
+            loadedLanguages = Set(codes)
+        } else {
+            // What an earlier pass found stays where this one got no answer.
+            merged += entries.filter { seenFeeds.insert(PodcastIdentity.normalizeFeedURL($0.feedURL)).inserted }
+        }
         let result = merged
         ScrollCalm.run { [weak self] in self?.entries = result }
     }

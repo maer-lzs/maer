@@ -218,7 +218,7 @@ final class CatalogStockService: ObservableObject {
     /// saw is gone.
     private func writeFound(_ reading: CatalogStockStore.Reading, surface: String, generation: Int) {
         // A lever that cleared the file meanwhile is not undone by a heal.
-        guard generations[surface, default: 0] == generation, fileStands(surface) else { return }
+        guard writes[surface] == nil, generations[surface, default: 0] == generation, fileStands(surface) else { return }
         if let healed = reading.healed {
             _ = persist(healed, caller: "heal")
         } else if reading.setAside {
@@ -244,16 +244,73 @@ final class CatalogStockService: ObservableObject {
     /// the service's own write path; the one that called itself here
     /// crashed the catalog page with a stack overflow on every write.
     func persist(_ stock: CatalogStock, caller: String = #function) -> Bool {
-        keptStocks[stock.surface] = nil
-        // A load under way read the file this write replaces.
-        generations[stock.surface, default: 0] += 1
-        loads[stock.surface] = nil
-        unreadable.remove(stock.surface)
-        // Measurement at the write site: the load line only sees the state
-        // at start, and a writer that carries an older snapshot back to the
-        // file would stay invisible without this.
-        Logger.library.notice("STOCK write surface=\(stock.surface, privacy: .public) entries=\(stock.entries.count) takenAt=\(WholeNumber.logged(stock.takenAt), privacy: .public) cursor=\(stock.fetchCursor != nil ? "yes" : "no", privacy: .public) popPage=\(stock.popularityPage ?? 0) by=\(caller, privacy: .public)")
+        forgetRead(stock.surface)
+        Self.logWrite(stock, caller: caller)
         return write(stock)
+    }
+
+    /// Lets go of what was read of a file a write replaces: the held copy,
+    /// and a load under way.
+    private func forgetRead(_ surface: String) {
+        keptStocks[surface] = nil
+        generations[surface, default: 0] += 1
+        loads[surface] = nil
+        unreadable.remove(surface)
+    }
+
+    /// Measurement at the write site: the load line only sees the state at
+    /// start, and a writer that carries an older snapshot back to the file
+    /// would stay invisible without this.
+    private static func logWrite(_ stock: CatalogStock, caller: String) {
+        Logger.library.notice("STOCK write surface=\(stock.surface, privacy: .public) entries=\(stock.entries.count) takenAt=\(WholeNumber.logged(stock.takenAt), privacy: .public) cursor=\(stock.fetchCursor != nil ? "yes" : "no", privacy: .public) popPage=\(stock.popularityPage ?? 0) by=\(caller, privacy: .public)")
+    }
+
+    /// The writes of whole stocks under way, one per surface.
+    private var writes: [String: Task<Bool, Never>] = [:]
+
+    /// One change of a stock file: it reads the file, changes the stock and
+    /// writes it, each off the main thread, since a stock holds tens of
+    /// thousands of entries. It waits for a write under way, and a write
+    /// that came while it read makes it read again: no change is made on a
+    /// stock another write replaced. nil from `change` writes nothing. Says
+    /// whether the changed stock stands on the disk.
+    private func update(_ surface: String, caller: String = #function,
+                        _ change: @escaping @Sendable (CatalogStock?) -> CatalogStock?) async -> Bool {
+        while true {
+            while let pending = writes[surface] { _ = await pending.value }
+            let generation = generations[surface, default: 0]
+            // Read without `fileRead`: a heal is a write of its own, and the
+            // change below writes the healed stock anyway.
+            let reading = await Self.readOffMain(decode, surface)
+            let next = await Self.changedOffMain(reading.stock, change)
+            guard writes[surface] == nil, generations[surface, default: 0] == generation else { continue }
+            guard let next else { return false }
+            // An unreadable file is kept aside, not written over.
+            if reading.setAside, fileStands(surface) { store.setAside(surface: surface) }
+            // The held copy answers until the new file stands.
+            generations[surface, default: 0] += 1
+            Self.logWrite(next, caller: caller)
+            let write = self.write
+            let writing = Task {
+                let written = await Self.writtenOffMain(next, write)
+                self.objectWillChange.send()
+                self.writes[surface] = nil
+                self.forgetRead(surface)
+                return written
+            }
+            writes[surface] = writing
+            return await writing.value
+        }
+    }
+
+    @concurrent nonisolated private static func changedOffMain(
+        _ stock: CatalogStock?, _ change: @Sendable (CatalogStock?) -> CatalogStock?) async -> CatalogStock? {
+        change(stock)
+    }
+
+    @concurrent nonisolated private static func writtenOffMain(
+        _ stock: CatalogStock, _ write: @Sendable (CatalogStock) -> Bool) async -> Bool {
+        write(stock)
     }
 
     /// The runs start when the app opens, not when a page appears: every
@@ -298,7 +355,12 @@ final class CatalogStockService: ObservableObject {
     func ensureStock(surface: String, archiveQuery: String?) async {
         if archiveQuery == nil { dumps.insert(surface) } else { dumps.remove(surface) }
         // Every way out says why, so a run that did not happen can be told
-        // from one that ended without a word.
+        // from one that ended without a word. A page still open after
+        // its source was switched off asks as well.
+        guard CatalogStockSurfaces.mayRun(surface: surface, allowed: allowed) else {
+            Logger.library.notice("STOCK \(surface, privacy: .public) source is off; not asked")
+            return
+        }
         guard !running.contains(surface) else {
             Logger.library.notice("STOCK \(surface, privacy: .public) is running already; this occasion leaves it to that run")
             return
@@ -332,32 +394,16 @@ final class CatalogStockService: ObservableObject {
         // automatic download uses. Unattended traffic never runs on the
         // user's data plan.
         if await !onWiFi() {
-            // Asking beats refusing: whoever wants it on cellular may have
-            // it, but only after being told what it costs. The consent is
-            // per SESSION and per collection, never a standing permission
-            // that nobody can see afterwards.
+            // The consent is per SESSION and per collection, never a standing
+            // permission that nobody can see afterwards.
             guard cellularAllowed.contains(surface) else {
-                // A kept stock without a resume cursor is a top-up; one with a
-                // cursor is a first download that stopped, and still asks.
-                if let kept, kept.fetchCursor == nil, !Self.asksAboutCellular(hasKeptStock: true) {
-                    states[surface] = .ready(kept.entries.count)
-                    Logger.library.notice("STOCK \(surface, privacy: .public) top-up waits for Wi-Fi, the kept stock stands")
-                    return
-                }
-                if let megabytes = fetch.transferMegabytes(surface: surface) {
-                    states[surface] = .asksForCellular(megabytes: megabytes, overHotspot: await onHotspot())
-                } else {
-                    states[surface] = .waitingForWiFi
-                }
-                Logger.library.notice("STOCK \(surface, privacy: .public) asks about cellular")
+                await asksAboutCellular(surface, kept: kept)
                 return
             }
         }
         // The RUN belongs to the service, not to the view that happened
-        // to trigger it. It used to live in the view's task: every tab
-        // switch cancelled it mid-slice, and a 77k stock paid the abort
-        // tax on every switch (the marker saved the progress, the decided
-        // rule says the run SURVIVES inside the app). Awaiting a task's
+        // to trigger it: in the view's task every tab switch would cancel
+        // it mid-slice. Awaiting a task's
         // value does not forward the awaiter's cancellation, so a
         // disappearing view detaches only its observer.
         if let existing = runs[surface] {
@@ -377,12 +423,53 @@ final class CatalogStockService: ObservableObject {
                 }
                 // A run that ends without a failure ends the gap.
                 CatalogStockRetry.none.store(surface: surface, defaults: self.retryDefaults)
+            } catch is CatalogStockFetch.MayNotGoOn {
+                // bearable, because `stopped` says what the page shows and why.
+                await self.stopped(surface)
             } catch {
                 await self.report(error, surface: surface)
             }
         }
         runs[surface] = run
         await run.value
+    }
+
+    /// What a surface shows when a run may not use the network it has.
+    /// Asking beats refusing: whoever wants it on cellular may have it, but
+    /// only after being told what it costs.
+    private func asksAboutCellular(_ surface: String, kept: CatalogStock?) async {
+        // A kept stock without a resume cursor is a top-up; one with a
+        // cursor is a first download that stopped, and still asks.
+        if let kept, kept.fetchCursor == nil, !Self.asksAboutCellular(hasKeptStock: true) {
+            states[surface] = .ready(kept.entries.count)
+            Logger.library.notice("STOCK \(surface, privacy: .public) top-up waits for Wi-Fi, the kept stock stands")
+            return
+        }
+        if let megabytes = fetch.transferMegabytes(surface: surface) {
+            states[surface] = .asksForCellular(megabytes: megabytes, overHotspot: await onHotspot())
+        } else {
+            states[surface] = .waitingForWiFi
+        }
+        Logger.library.notice("STOCK \(surface, privacy: .public) asks about cellular")
+    }
+
+    /// Whether a run may ask its next slice: its source is still on, and it
+    /// has Wi-Fi or the consent for cellular.
+    private func mayGoOn(_ surface: String) async -> Bool {
+        guard CatalogStockSurfaces.mayRun(surface: surface, allowed: allowed) else { return false }
+        if cellularAllowed.contains(surface) { return true }
+        return await onWiFi()
+    }
+
+    /// A run that stopped at a slice it may not ask. No failure: what it
+    /// reached lies on the disk, and the next occasion goes on there.
+    private func stopped(_ surface: String) async {
+        guard CatalogStockSurfaces.mayRun(surface: surface, allowed: allowed) else {
+            states[surface] = .idle
+            Logger.library.notice("STOCK \(surface, privacy: .public) source was switched off; the run stopped")
+            return
+        }
+        await asksAboutCellular(surface, kept: await fileRead(surface).stock)
     }
 
     /// The service-owned runs, one per surface. See ensureStock.
@@ -412,8 +499,8 @@ final class CatalogStockService: ObservableObject {
         // The technical reason goes to the LOG. The surface gets a sentence
         // in the user's language, and never a URL, a code or a task id.
         let technical = FreeCatalog.logReason(error) ?? FailureReason.of(error)
-        // Noted before the branch for a kept stock: that is the case that
-        // used to ask again at every occasion without a gap.
+        // Noted before the branch for a kept stock: without a gap
+        // it would ask again at every occasion.
         let moment = now()
         let retry = CatalogStockRetry.load(surface: surface, defaults: retryDefaults).failed(at: moment)
         retry.store(surface: surface, defaults: retryDefaults)
@@ -439,9 +526,9 @@ final class CatalogStockService: ObservableObject {
             // never appended to.
             let stored = await fileRead(surface).stock
             let replacesWhole = stored != nil && stored?.fetchCursor == nil
-            let angefangen = replacesWhole ? nil : stored
-            var entries: [CatalogStockEntry] = angefangen?.entries ?? []
-            var cursor: String? = angefangen?.fetchCursor
+            let started = replacesWhole ? nil : stored
+            var entries: [CatalogStockEntry] = started?.entries ?? []
+            var cursor: String? = started?.fetchCursor
             var total = 0
             repeat {
                 let slice = try await fetch.archiveSlice(query: archiveQuery, cursor: cursor)
@@ -455,6 +542,7 @@ final class CatalogStockService: ObservableObject {
                 // interruption between two slices therefore keeps everything
                 // that came before it.
                 if cursor != nil, !replacesWhole { await keepPartial(surface: surface, entries: entries, cursor: cursor) }
+                if cursor != nil, await !mayGoOn(surface) { throw CatalogStockFetch.MayNotGoOn() }
             } while cursor != nil && !Task.isCancelled
             // A cancelled run must never book its torso as a whole stock:
             // finish would clear the resume mark and stamp takenAt, and the
@@ -462,14 +550,15 @@ final class CatalogStockService: ObservableObject {
             // month. The partial is already written down (with its cursor);
             // the throw lands in the cancellation branch and says nothing.
             try Task.checkCancellation()
-            try await finish(surface: surface, entries: entries, previous: nil)
+            try await finish(surface: surface, entries: entries, previous: nil, whole: true)
         } else {
-            let partial = CatalogStockFetch.DumpPartial(surface: surface, directory: store.folder)
+            var partial = CatalogStockFetch.DumpPartial(surface: surface, directory: store.folder)
+            partial.mayGoOn = { [weak self] in await self?.mayGoOn(surface) ?? false }
             let entries = try await fetch.gutenbergStock(partial: partial)
             states[surface] = .loading(done: entries.count, total: entries.count)
             // The unfinished file goes only once the stock it made is on the
             // disk; until then the next run reads it instead of fetching it.
-            if try await finish(surface: surface, entries: entries, previous: nil) { partial.reset() }
+            if try await finish(surface: surface, entries: entries, previous: nil, whole: true) { partial.reset() }
         }
     }
 
@@ -498,7 +587,7 @@ final class CatalogStockService: ObservableObject {
         // An empty answer is a clean answer and keeps everything. That is
         // the class where a generator exited cleanly and left a dead file.
         let merged = CatalogStockRules.merged(kept.entries, with: fresh)
-        try await finish(surface: surface, entries: merged, previous: kept.watermark)
+        try await finish(surface: surface, entries: merged, previous: kept.watermark, whole: false)
     }
 
     /// An unfinished stock, written down so the next run continues instead
@@ -508,19 +597,15 @@ final class CatalogStockService: ObservableObject {
     /// stay one after the other: the whole stock, tens of thousands of
     /// entries, was read and written on the main actor for every slice.
     private func keepPartial(surface: String, entries: [CatalogStockEntry], cursor: String?) async {
-        keptStocks[surface] = nil
         // Before the write as well: a load that read the file before it must
         // not write its heal over the partial stock.
-        generations[surface, default: 0] += 1
-        loads[surface] = nil
+        forgetRead(surface)
         let written = await Self.partialWrittenOffMain(store: store, read: decode, surface: surface,
                                                        entries: entries, cursor: cursor)
         // Again after the await: while the write ran off the main actor,
         // `kept(_:)` may have read the file before it and held that copy,
         // or started a load of the file this write replaced.
-        keptStocks[surface] = nil
-        generations[surface, default: 0] += 1
-        loads[surface] = nil
+        forgetRead(surface)
         Logger.library.notice("STOCK write surface=\(surface, privacy: .public) entries=\(entries.count) cursor=\(cursor != nil ? "yes" : "no", privacy: .public) by=keepPartial written=\(written)")
     }
 
@@ -537,10 +622,15 @@ final class CatalogStockService: ObservableObject {
         return store.save(stock)
     }
 
-    /// Whether the stock stands on the disk now.
+    /// A finished stock the disk did not take: a failed run, with its gap,
+    /// or the next occasion would fetch the whole collection again at once.
+    nonisolated private struct NotWritten: Error {}
+
+    /// Whether the stock stands on the disk now. `whole`: the entries are
+    /// the whole collection as fetched now, not the kept one with its news.
     @discardableResult
     private func finish(surface: String, entries: [CatalogStockEntry],
-                        previous: String?) async throws -> Bool {
+                        previous: String?, whole: Bool) async throws -> Bool {
         guard !entries.isEmpty else {
             // Nothing fetched and nothing kept: not a stock, and above all
             // not an empty one written over a good one. Whoever HAS a stock
@@ -552,20 +642,21 @@ final class CatalogStockService: ObservableObject {
             states[surface] = kept.map { .ready($0.entries.count) } ?? .failed
             return false
         }
-        var stock = await fileRead(surface).stock
-            ?? CatalogStock(surface: surface, takenAt: 0, watermark: nil, entries: [])
-        stock.entries = CatalogStockRules.deduplicated(entries)
-        stock.takenAt = Date().timeIntervalSince1970
-        stock.watermark = CatalogStockFetch.watermark(from: entries, previous: previous)
-        // The run is whole, so the resume mark goes away.
-        stock.fetchCursor = nil
+        let stamp = Date().timeIntervalSince1970
         // A Gutenberg stock is only ever fetched whole, and its new works
         // have no count yet.
-        if surface == CatalogSource.gutenberg.rawValue { stock = CatalogStockRules.renewingPopularity(stock) }
-        guard persist(stock) else {
-            states[surface] = .failed
-            return false
+        let renews = surface == CatalogSource.gutenberg.rawValue
+        let written = await update(surface) { kept in
+            var stock = kept ?? CatalogStock(surface: surface, takenAt: 0, watermark: nil, entries: [])
+            stock.entries = CatalogStockRules.deduplicated(entries)
+            stock.wholeAt = whole ? stamp : stock.wholeAt ?? stock.takenAt
+            stock.takenAt = stamp
+            stock.watermark = CatalogStockFetch.watermark(from: entries, previous: previous)
+            // The run is whole, so the resume mark goes away.
+            stock.fetchCursor = nil
+            return renews ? CatalogStockRules.renewingPopularity(stock) : stock
         }
+        guard written else { throw NotWritten() }
         states[surface] = .ready(entries.count)
         Logger.library.notice("STOCK \(surface, privacy: .public) kept \(entries.count) entries")
         // Gutenberg's popularity is not in the dump. It is gathered
@@ -576,17 +667,6 @@ final class CatalogStockService: ObservableObject {
         return true
     }
 
-    /// The enumeration behind Gutenberg's shelves, page by page.
-    ///
-    /// It runs in the background and no surface ever waits for it: until it
-    /// is through, the shelves keep asking the service exactly as before.
-    /// Every page is written down before the next is asked, so an
-    /// interruption costs one page rather than the run. A failure leaves
-    /// what was reached standing.
-    ///
-    /// Serial on purpose. The cold pages are the service COMPUTING, and
-    /// thirty-six at once is the shape that had another endpoint refuse the
-    /// connection.
     /// Whether a run on cellular asks with the size of the whole stock: a
     /// first download yes, a top-up of a kept stock no. The top-up does not
     /// load the whole stock, and a number shown before spending a data plan
@@ -601,14 +681,41 @@ final class CatalogStockService: ObservableObject {
         surface == CatalogSource.gutenberg.rawValue && !complete
     }
 
+    /// The gathering under way: every occasion joins it.
+    private var gathering: Task<Void, Never>?
+
+    /// The enumeration behind Gutenberg's shelves, page by page.
+    ///
+    /// It runs in the background and no surface ever waits for it: until it
+    /// is through, the shelves keep asking the service exactly as before.
+    /// Every page is written down before the next is asked, so an
+    /// interruption costs one page rather than the run. A failure leaves
+    /// what was reached standing.
+    ///
+    /// Serial on purpose. The cold pages are the service COMPUTING, and
+    /// thirty-six at once is the shape that had another endpoint refuse the
+    /// connection.
     func gatherGutenbergPopularity() async {
+        if let gathering { return await gathering.value }
+        let run = Task {
+            await gatherPages()
+            gathering = nil
+        }
+        gathering = run
+        await run.value
+    }
+
+    private func gatherPages() async {
         let surface = CatalogSource.gutenberg.rawValue
         guard let start = await fileRead(surface).stock else { return }
         guard !CatalogStockRules.popularityIsWhole(start) else { return }
-        guard await onWiFi() else { return }
         var page = start.popularityPage ?? 1
         var counts = start.popularity ?? [:]
         while !Task.isCancelled {
+            guard await onWiFi(), CatalogStockSurfaces.mayRun(surface: surface, allowed: allowed) else {
+                Logger.library.notice("STOCK gutenberg popularity waits at page \(page) for Wi-Fi or its source")
+                return
+            }
             do {
                 let answer = try await fetch.gutenbergPopularityPage(page)
                 counts.merge(answer.counts) { _, new in new }
@@ -617,20 +724,24 @@ final class CatalogStockService: ObservableObject {
                 // the loop would carry its old entries, its old stamp and
                 // its resume cursor back over the finished run. Then the
                 // next start would index the whole collection again.
-                guard let current = await fileRead(surface).stock,
-                      !CatalogStockRules.popularityIsWhole(current) else { return }
-                // The stock's own page decides: a new dump began the ranking
-                // again while this page was asked, and its first pages have
-                // no answer yet.
-                let due = current.popularityPage ?? 1
-                guard due == page else {
+                let asked = page, gathered = counts
+                let written = await update(surface) { current in
+                    guard let current, !CatalogStockRules.popularityIsWhole(current),
+                          (current.popularityPage ?? 1) == asked else { return nil }
+                    return CatalogStockRules.withPopularity(
+                        current, counts: gathered, nextPage: asked + 1, complete: !answer.hasMore)
+                }
+                guard written else {
+                    // The stock's own page decides: a new dump began the
+                    // ranking again while this page was asked, and its first
+                    // pages have no answer yet.
+                    guard let now = await fileRead(surface).stock, !CatalogStockRules.popularityIsWhole(now) else { return }
+                    let due = now.popularityPage ?? 1
+                    guard due != asked else { return }
                     page = due
-                    counts = current.popularity ?? [:]
+                    counts = now.popularity ?? [:]
                     continue
                 }
-                let stock = CatalogStockRules.withPopularity(
-                    current, counts: counts, nextPage: page + 1, complete: !answer.hasMore)
-                guard persist(stock) else { return }
                 if !answer.hasMore {
                     Logger.library.notice("STOCK gutenberg popularity complete: \(counts.count) works")
                     return

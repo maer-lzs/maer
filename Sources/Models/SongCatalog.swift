@@ -63,7 +63,7 @@ nonisolated enum SongCatalogRule {
     /// A list that holds less than the server counts, beyond one in a
     /// hundred, broke off early (a page came back short) and does not
     /// replace the held one. The hundredth allows for songs the count holds
-    /// and the search does not give. Before, any list replaced the held one.
+    /// and the search does not give.
     static func replaces(fetched: Int, serverCount: Int?) -> Bool {
         guard let serverCount, serverCount > 0 else { return true }
         return fetched * 100 >= serverCount * 99
@@ -94,8 +94,6 @@ nonisolated enum SongCatalogRule {
 
     /// Whether a list fetched for the server named `fetchedFor` lands while
     /// the provider's server is named `current`: only under its own server.
-    /// Before, a list fetched before a change of server landed under the
-    /// new one's name.
     static func lands(fetchedFor: String, current: String) -> Bool {
         fetchedFor == current
     }

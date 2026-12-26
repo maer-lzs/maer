@@ -75,7 +75,7 @@ nonisolated struct LibriVoxSeam: Sendable {
         })
 }
 
-/// All four seams, as one argument for every catalogue loader.
+/// The Musopen recordings on Wikimedia Commons.
 nonisolated struct MusopenSeam: Sendable {
     /// The row of the day: one answer from the day's letter.
     var row: @Sendable (_ date: Date, _ limit: Int) async throws -> MusopenCatalog.Page
@@ -86,6 +86,7 @@ nonisolated struct MusopenSeam: Sendable {
                                   next: { try await MusopenClient.next(from: $0) })
 }
 
+/// Every seam, as one argument for every catalogue loader.
 nonisolated struct CatalogClients: Sendable {
     var archive: ArchiveSeam
     var jamendo: JamendoSeam

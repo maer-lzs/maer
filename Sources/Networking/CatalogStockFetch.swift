@@ -218,6 +218,10 @@ nonisolated enum CatalogStockFetch {
     /// The file suffix of an unfinished dump beside the stocks.
     static let partialSuffix = ".dump.partial"
 
+    /// A run may not ask its next slice (`DumpPartial.mayGoOn`): it left
+    /// Wi-Fi, or its source was switched off. What it has stays.
+    struct MayNotGoOn: Error {}
+
     /// An unfinished dump ON THE DISK, beside the stock files, so an app
     /// that is suspended, killed or updated mid-run continues where it was
     /// (slices held only in memory made a run that did not finish in one
@@ -381,6 +385,7 @@ nonisolated enum CatalogStockFetch {
         if resumed {
             Logger.library.notice("STOCK gutenberg dump resumes held=\(body.count)")
         }
+        let mayGoOn = partial?.mayGoOn
         var attemptsLeft = gutenbergSliceAttempts
         var startsOver = 0
         // What lies beside the file now: the total and the tags are written
@@ -396,6 +401,15 @@ nonisolated enum CatalogStockFetch {
             writtenTotal = nil
             writtenTags = [:]
             resumed = false
+        }
+        /// The same for a file that is not the one its total names, at most
+        /// `gutenbergStartsOver` times a run: every slice restores the
+        /// attempts, so they alone never ended it.
+        func startOverOrFail(_ reason: String) throws {
+            guard startsOver < gutenbergStartsOver else { throw APIError.decoding(reason) }
+            startsOver += 1
+            startOver()
+            attemptsLeft = gutenbergSliceAttempts
         }
         /// One chunk onto the bytes held and onto the disk.
         func keep(_ chunk: Data) {
@@ -421,6 +435,7 @@ nonisolated enum CatalogStockFetch {
             }
         }
         while true {
+            if let mayGoOn, await !mayGoOn() { throw MayNotGoOn() }
             var request = URLRequest(url: url)
             request.setValue("bytes=\(body.count)-\(body.count + gutenbergSliceBytes - 1)",
                              forHTTPHeaderField: "Range")
@@ -443,13 +458,13 @@ nonisolated enum CatalogStockFetch {
                 // the file (a file sized an exact multiple of the slice
                 // lands here), so this is an end, not a failure.
                 if http.statusCode == 416, !body.isEmpty {
-                    // Unless what we hold came from the disk and is not the
-                    // whole file it named: then the dump shrank upstream,
-                    // and the bytes held are the head of an OLD file.
-                    if dumpShrankUnderResume(resumed: resumed, held: body.count, known: knownTotal) {
+                    // Unless it is less than the total named, or came from
+                    // the disk and is not the whole file it named: then the
+                    // dump shrank upstream, and the bytes held are the head
+                    // of an OLD file.
+                    if body.count < knownTotal ?? 0 || dumpShrankUnderResume(resumed: resumed, held: body.count, known: knownTotal) {
                         Logger.library.notice("STOCK gutenberg dump shorter than held=\(body.count) total=\(knownTotal ?? 0); starting over")
-                        startOver()
-                        attemptsLeft = gutenbergSliceAttempts
+                        try startOverOrFail("catalogue dump ends before its total")
                         continue
                     }
                     break
@@ -542,9 +557,7 @@ nonisolated enum CatalogStockFetch {
             // no version of it.
             if let total = knownTotal, body.count > total {
                 Logger.library.notice("STOCK gutenberg dump longer than its total held=\(body.count) total=\(total); starting over")
-                startOver()
-                attemptsLeft -= 1
-                guard attemptsLeft > 0 else { throw APIError.decoding("catalogue dump longer than its total") }
+                try startOverOrFail("catalogue dump longer than its total")
                 continue
             }
             if let tear {

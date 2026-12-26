@@ -8,15 +8,8 @@ import Foundation
 /// The arithmetic behind the hand built scrubber, pure so a witness can drive
 /// it at its edges.
 ///
-/// It lived as three private members of the view, where nothing could reach
-/// it. That is rule 1 done by halves: the branch that decides WHETHER the
-/// hand built control appears was pure and tested, while the part that can
-/// actually be wrong was not.
-///
-/// Each of the three clamps, and one of them divides. The division used to
-/// be safe only because the caller wrote `max(geo.size.width, 1)` before
-/// calling it, which is a promise about every future caller rather than a
-/// property of the thing itself.
+/// Each of the three clamps, and one of them divides: a width of nothing is
+/// answered here, not by a promise of every caller.
 nonisolated enum ScrubberMath {
     /// How far along the range a value sits, between 0 and 1.
     ///

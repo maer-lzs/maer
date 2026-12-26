@@ -7,7 +7,7 @@ import Foundation
 
 /// The ONE derivation for the "now playing" subtitle, shared by the
 /// lock-screen NowPlaying, CarPlay (same MPNowPlayingInfoCenter) and the Live
-/// Activity. Product decision: the TITLE is always the work
+/// Activity. The TITLE is always the work
 /// (book / episode / song); the current chapter appears only in the subtitle,
 /// and a FALLBACK marker ("Part N of M", "from 3:15") NEVER does.
 nonisolated enum NowPlayingPresentation {

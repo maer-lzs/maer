@@ -354,7 +354,7 @@ nonisolated struct ABSPodcastEpisode: Codable, Identifiable, Equatable {
     let title: String?
     let subtitle: String?
     let description: String?
-    let publishedAt: Double?   // ms seit 1970
+    let publishedAt: Double?   // ms since 1970
     let duration: Double?
     let index: Int?
     let season: String?

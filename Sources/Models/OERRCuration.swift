@@ -14,7 +14,7 @@ import Foundation
 /// active suggestion languages load their broadcasters.
 nonisolated enum OERRCuration {
     /// The country axis of the sub-page (one tile row per country; empty
-    /// countries do not appear. DIE REGEL).
+    /// countries do not appear).
     enum Country: String, CaseIterable {
         case germany, austria, switzerland, uk, australia, canada, newZealand,
              france, belgium, italy, spain, netherlands, sweden, norway,
@@ -60,12 +60,15 @@ nonisolated enum OERRCuration {
         let language: String
         /// The iTunes storefront the live search runs in.
         let storefront: String
+        /// A short name that counts only as the broadcaster writes it, in
+        /// capitals: in small letters it is another word ("Dr").
+        var capitals: String?
         /// Terms that find THIS broadcaster. Empty ⇒ the language term
         /// (`searchTerms[language]`) carries it, as before.
         var searchTerms: [String] = []
     }
 
-    /// Positivliste. Who is missing is missing
+    /// The positive list. Who is missing is missing
     /// without remark. The criterion above is the whole rule.
     static let broadcasters: [Broadcaster] = [
         // German-language
@@ -105,12 +108,20 @@ nonisolated enum OERRCuration {
         Broadcaster(tokens: ["vrt"], country: .belgium, language: "nl", storefront: "be"),
         Broadcaster(tokens: ["sveriges radio", "sr drama"], country: .sweden, language: "sv", storefront: "se"),
         Broadcaster(tokens: ["nrk"], country: .norway, language: "no", storefront: "no"),
-        Broadcaster(tokens: ["dr", "danmarks radio"], country: .denmark, language: "da", storefront: "dk"),
+        Broadcaster(tokens: ["danmarks radio"], country: .denmark, language: "da", storefront: "dk", capitals: "DR"),
         Broadcaster(tokens: ["yle"], country: .finland, language: "fi", storefront: "fi"),
         Broadcaster(tokens: ["rtp"], country: .portugal, language: "pt", storefront: "pt"),
         Broadcaster(tokens: ["nhk"], country: .japan, language: "ja", storefront: "jp"),
         Broadcaster(tokens: ["kbs"], country: .korea, language: "ko", storefront: "kr"),
     ]
+
+    /// The terms of one storefront: the term of every active language it
+    /// serves, then the terms of its broadcasters, each once.
+    static func terms(for storefront: String, among active: [Broadcaster]) -> [String] {
+        let here = active.filter { $0.storefront == storefront }
+        var seen = Set<String>()
+        return (here.compactMap { searchTerms[$0.language] } + here.flatMap(\.searchTerms)).filter { seen.insert($0).inserted }
+    }
 
     /// The live-search term per language (what the genre is CALLED there).
     static let searchTerms: [String: String] = [
@@ -123,21 +134,24 @@ nonisolated enum OERRCuration {
     /// Pure rule: does this artist name belong to a listed broadcaster?
     /// Token-exact over the name's words plus full-name containment for
     /// multi-word tokens. Precision before breadth: a name that only
-    /// resembles a broadcaster's stays out.
+    /// resembles a broadcaster's stays out. The longest token found decides:
+    /// "SR Drama" is the Swedish broadcaster, "SR" alone the German one.
     static func matches(artistName: String?) -> Broadcaster? {
-        guard let raw = artistName?.lowercased(), !raw.isEmpty else { return nil }
-        let words = Set(raw.split(whereSeparator: { !$0.isLetter && !$0.isNumber })
-            .map(String.init))
-        for broadcaster in broadcasters {
-            for token in broadcaster.tokens {
-                if token.contains(" ") || token.contains("-") {
-                    if raw.contains(token) { return broadcaster }
-                } else if words.contains(token) {
-                    return broadcaster
-                }
-            }
+        guard let artistName, !artistName.isEmpty else { return nil }
+        func words(_ text: String) -> Set<String> {
+            Set(text.split(whereSeparator: { !$0.isLetter && !$0.isNumber }).map(String.init))
         }
-        return nil
+        let raw = artistName.lowercased()
+        let small = words(raw), written = words(artistName)
+        var best: (length: Int, broadcaster: Broadcaster)?
+        for broadcaster in broadcasters {
+            var found = broadcaster.tokens.filter { token in
+                token.contains(" ") || token.contains("-") ? raw.contains(token) : small.contains(token)
+            }
+            if let capitals = broadcaster.capitals, written.contains(capitals) { found.append(capitals) }
+            if let length = found.map(\.count).max(), length > best?.length ?? 0 { best = (length, broadcaster) }
+        }
+        return best?.broadcaster
     }
 
     /// A sender rule alone is NOT enough. With the broadcasters' own search

@@ -489,6 +489,30 @@ again every 30 days. Before, new books stayed at the end for good.
 started another one, the page of the new book could say for a moment that the
 library could not be reached. Now it does not.
 
+**A catalog that loads stays on Wi-Fi.** When the Wi-Fi goes away in the
+middle, loading stops, keeps what it has and goes on when the Wi-Fi is back.
+Where nothing was there yet, Mär asks before it uses cellular.
+
+**A source you switched off is not asked for its catalog.** An open page no
+longer loads the stock of a source that is off.
+
+**A title says when its source is switched off.** A title of Jamendo or
+Musopen whose source you switched off used to count as gone. Now it says that
+the source is off.
+
+**The popular readings of LibriVox are complete.** When you chose several
+languages, the full list left titles out. Now it shows them all.
+
+**What you start while a shuffle is still drawing keeps playing.** The shuffle
+no longer takes its place a moment later.
+
+**Titles you opened keep their cover.** After a restart, titles of LibriVox and
+Jamendo stood without their picture. Now they keep it.
+
+**A catalog follows a new choice of languages at once.** When you changed the
+languages while a catalog was loading, the old ones could stay. The radio
+plays of the broadcasters now also ask for a language you add later.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

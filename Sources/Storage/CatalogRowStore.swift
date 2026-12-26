@@ -5,6 +5,7 @@
 
 import Foundation
 import OSLog
+import SQLite3
 
 /// The catalogue rows the app showed last, so a start shows them before any
 /// fetch and without a network, and a source that fails leaves its row
@@ -93,7 +94,28 @@ actor CatalogRowStore {
     static func open(in directory: URL) async throws -> CatalogRowStore {
         try FileManager.default.createDirectory(at: directory, withIntermediateDirectories: true)
         BackupExclusion.mark(directory, label: "catalog rows")
-        return try await open(file: directory.appendingPathComponent("catalog.sqlite"))
+        let file = directory.appendingPathComponent("catalog.sqlite")
+        do {
+            return try await open(file: file)
+        } catch let error as SQLiteError where isDamage(error) {
+            // Everything in it comes from the sources again; kept, it would
+            // leave the rows and the index unkept for good.
+            Logger.library.error("CATALOG rows file is damaged and is made anew: \(FailureReason.of(error), privacy: .public)")
+            for suffix in ["", "-wal", "-shm"] where FileManager.default.fileExists(atPath: file.path + suffix) {
+                try FileManager.default.removeItem(atPath: file.path + suffix)
+            }
+            return try await open(file: file)
+        }
+    }
+
+    /// Whether SQLite says the file itself is broken, not that it is busy or
+    /// may not be read now.
+    private static func isDamage(_ error: SQLiteError) -> Bool {
+        let said = switch error {
+        case .open(let message), .prepare(let message, _), .step(let message, _): message
+        case .bind: ""
+        }
+        return [SQLITE_NOTADB, SQLITE_CORRUPT].contains { String(cString: sqlite3_errstr($0)) == said }
     }
 
     /// The one open store of the app; a witness opens its own.
@@ -103,15 +125,25 @@ actor CatalogRowStore {
             return try await CatalogRowStore.open(in: directory)
         }
         private let open: @Sendable () async throws -> CatalogRowStore
-        private var opened: CatalogRowStore?
+        /// The open under way or done: every caller waits for the same one.
+        private var opening: Task<CatalogRowStore, Error>?
 
         init(open: @escaping @Sendable () async throws -> CatalogRowStore) { self.open = open }
 
         func store() async throws -> CatalogRowStore {
-            if let opened { return opened }
-            let store = try await open()
-            opened = store
-            return store
+            if let opening { return try await opening.value }
+            let open = self.open
+            let task = Task {
+                do {
+                    return try await open()
+                } catch {
+                    // A failed open is no answer for the next caller.
+                    opening = nil
+                    throw error
+                }
+            }
+            opening = task
+            return try await task.value
         }
     }
 

@@ -36,8 +36,8 @@ nonisolated struct CatalogStock: Codable, Sendable {
     /// Which collection this is (`librivoxaudio`, `georgeblood`, …). The
     /// same surface key the day store files its answers under.
     var surface: String
-    /// When the stock was taken, seconds since epoch. The refresh rule reads
-    /// it; nothing else does.
+    /// When the stock was last brought up to date, seconds since epoch. The
+    /// refresh rule reads it; the whole fetch goes by `wholeAt`.
     var takenAt: Double
     /// When the collection was last fetched whole, seconds since epoch; nil
     /// in a stock written before it was kept apart from `takenAt`.
@@ -98,7 +98,7 @@ nonisolated enum CatalogStockRules {
     /// The gate of the browse-everything shelf for the archive
     /// audiobooks: only entries with a DECLARED licence enter. The
     /// popularity order amplified pirate uploads to the top of the
-    /// unfiltered stock (decided on a live sighting); a declared licence
+    /// unfiltered stock; a declared licence
     /// is a positive inclusion heuristic, not a guarantee, and the tiles'
     /// as-stated capsules keep saying exactly that. ONE place on
     /// purpose: if the review finds the heuristic insufficient, the next
@@ -124,8 +124,7 @@ nonisolated enum CatalogStockRules {
         let wanted = Set(terms.map { $0.lowercased() })
         for subject in entry.subjects {
             // The ONE shared normalisation (";", ",", " -- "), each part
-            // compared whole. This path used to miss the LCSH facet split
-            // and counted 68 novels where the tile path saw 420.
+            // compared whole.
             for part in CatalogGenreAxis.normalizedParts(subject) {
                 if wanted.contains(part) { return true }
             }
@@ -134,12 +133,6 @@ nonisolated enum CatalogStockRules {
         return false
     }
 
-    /// Merge a freshly fetched slice into the kept stock.
-    ///
-    /// **A failed fetch never reaches this**, and an EMPTY one may not empty
-    /// the stock: that is the class where a generator exited cleanly and
-    /// left a dead data file behind. An empty slice therefore keeps
-    /// everything and only moves the timestamp.
     /// Every id once, the last of its entries winning (a later fetch is
     /// the fresher word), in the order the ids first came. A stock a full
     /// refetch appended to the old one is healed by it at its next read.
@@ -153,6 +146,12 @@ nonisolated enum CatalogStockRules {
         return order.compactMap { last[$0] }
     }
 
+    /// Merge a freshly fetched slice into the kept stock.
+    ///
+    /// **A failed fetch never reaches this**, and an EMPTY one may not empty
+    /// the stock: that is the class where a generator exited cleanly and
+    /// left a dead data file behind. An empty slice therefore keeps
+    /// everything and only moves the timestamp.
     static func merged(_ kept: [CatalogStockEntry],
                        with fresh: [CatalogStockEntry]) -> [CatalogStockEntry] {
         guard !fresh.isEmpty else { return kept }
@@ -247,7 +246,7 @@ nonisolated enum CatalogStockRules {
     /// Time for a full re-fetch? Same clock as everything else, counted in
     /// day changes rather than in a rolling span.
     static func needsFullRefetch(_ stock: CatalogStock, now: Date = Date()) -> Bool {
-        let taken = CatalogRotation.dayIndex(on: Date(timeIntervalSince1970: stock.takenAt))
+        let taken = CatalogRotation.dayIndex(on: Date(timeIntervalSince1970: stock.wholeAt ?? stock.takenAt))
         return CatalogRotation.dayIndex(on: now) - taken >= fullRefetchDays
     }
 }

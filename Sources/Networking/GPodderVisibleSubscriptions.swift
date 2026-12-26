@@ -32,9 +32,9 @@ nonisolated enum GPodderVisibleSubscriptions {
         /// form of the feed (`form`) → raw feed URL, for everything gpodder compares.
         let byNorm: [String: String]
         /// Forms that exist locally but stay INVISIBLE to gpodder.
-        /// They must not be re-adopted from the server either: a mirror or
-        /// token feed sitting on the server (pushed before this rule) is a
-        /// leftover to converge away, never a subscription to add locally.
+        /// They must not be re-adopted from the server either. A mirror's
+        /// copy there is a leftover and is removed; a feed of `homeNorms`
+        /// is left there.
         let hiddenNorms: Set<String>
         /// The part of `hiddenNorms` that stays home: a copy on the server
         /// is left there, where a mirror's copy is cleaned up.

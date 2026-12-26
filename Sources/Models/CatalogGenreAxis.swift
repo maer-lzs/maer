@@ -428,11 +428,9 @@ nonisolated enum CatalogGenreAxis {
     }
 
     /// The ONE normalisation of a subject line, shared by BOTH assignment
-    /// paths. Two half normalisations used to live side by side (the shelf
-    /// count split on ";" and "," but not the LCSH facet " -- "; the tile
-    /// classification split the facet but not the comma), so the same
-    /// title counted on one surface and not on the other. Splits on all
-    /// three separators, each part compared WHOLE and case-folded, never
+    /// paths, or the same title counts on one surface and not on the
+    /// other. Splits on ";", "," and the LCSH facet " -- ", each part
+    /// compared WHOLE and case-folded, never
     /// a substring (the class that once put a didactic drama into the
     /// crime shelf).
     nonisolated static func normalizedParts(_ subject: String) -> [String] {
@@ -459,8 +457,8 @@ nonisolated enum CatalogGenreAxis {
     /// The decades Old Time Radio is divided by. They stand BESIDE the
     /// genres rather than in their place: an item has both.
     static let decadeShelves: [(key: String, title: String)] = [
-        ("1930s", "1930er"), ("1940s", "1940er"),
-        ("1950s", "1950er"), ("1960s", "1960er"),
+        ("1930s", String(localized: "1930s")), ("1940s", String(localized: "1940s")),
+        ("1950s", String(localized: "1950s")), ("1960s", String(localized: "1960s")),
     ]
 
     /// A single year folds onto its decade, an already folded statement

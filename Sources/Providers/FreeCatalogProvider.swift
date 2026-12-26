@@ -160,7 +160,8 @@ final class FreeCatalogProvider: AudioProvider {
     var capabilities: ProviderCapabilities { [.downloadable] }
     var streamAuthHeaders: [String: String] { [:] }
     func mayKeep(itemId: String) -> Bool {
-        FreeCatalog.mayKeepOffline(itemId: itemId, statedLicence: statedLicence.contains(itemId),
+        // The index may state a bar after the row was shown.
+        FreeCatalog.mayKeepOffline(itemId: itemId, statedLicence: statedLicence.contains(itemId) && !indexBarred.contains(itemId),
                                    gutenbergPublicDomain: gutenbergPublicDomain.contains(itemId))
     }
     /// The archive.org items whose record states a licence, as seen this run.
@@ -412,15 +413,19 @@ final class FreeCatalogProvider: AudioProvider {
     private var musopenRecordings: [String: MusopenCatalog.Recording] = [:]
     private var itemsById: [String: LibraryItem] = [:]
 
-    func remember(book: LibriVoxBook) -> LibraryItem {
-        if let page = book.url_librivox.flatMap({ URL(string: $0) }) {
-            librivoxPages[FreeCatalog.librivoxPrefix + book.id] = page
-        }
-        let id = FreeCatalog.librivoxPrefix + book.id
+    /// The book behind an id, with its page and its rights, whether a row
+    /// showed it or it was opened without one.
+    private func note(_ book: LibriVoxBook, id: String) {
         librivoxBooks[id] = book
+        if let page = book.url_librivox.flatMap({ URL(string: $0) }) { librivoxPages[id] = page }
         // LibriVox recordings are public domain in the USA, "not necessarily
         // in other countries" (LibriVox's own words), so the label says where.
         licences[id] = String(localized: "Public domain in the USA")
+    }
+
+    func remember(book: LibriVoxBook) -> LibraryItem {
+        let id = FreeCatalog.librivoxPrefix + book.id
+        note(book, id: id)
         // ONE normalization at the intake. Every surface shows it.
         let normalized = book.title.map { FreeCatalog.sourceTitle($0, itemId: id) }
         readingVersions[id] = normalized?.version
@@ -442,10 +447,8 @@ final class FreeCatalogProvider: AudioProvider {
     }
 
     /// The collections an item belongs to, per item id. Filled at every
-    /// intake (search index and metadata endpoint alike). It replaces the set
-    /// of identifiers that only the radio-play row used to fill: what an item
-    /// IS travelled with the row that showed it, so the same item was a series
-    /// bundle from one surface and an ordinary item from another.
+    /// intake (search index and metadata endpoint alike): what an item IS must
+    /// not depend on the row that showed it.
     private var itemCollections: [String: [String]] = [:]
 
     private func rememberCollections(_ collections: [String]?, forItemId id: String) {
@@ -485,7 +488,7 @@ final class FreeCatalogProvider: AudioProvider {
 
     /// Stated licence per item id, for the detail sheet.
     private var licences: [String: String] = [:]
-    /// Reading version per item id ("Lesung 2"). A meta fact, never part
+    /// Reading version per item id. A meta fact, never part
     /// of the title and never a dedupe (multiple readings are legitimate).
     private var readingVersions: [String: Int] = [:]
 
@@ -529,12 +532,9 @@ final class FreeCatalogProvider: AudioProvider {
         // three files arrives here as one of them. The address is not kept:
         // the work plays from its record like a stock title (`GutenbergWorks`),
         // one conversion for both ways in.
-        // Device finding: the Gutenberg tiles came up WITHOUT covers.
-        // Cause: the cover url rode along in `formats` and was dropped here,
-        // and `coverURL(forItemId:)` had no gut: branch at all. So every
-        // Gutenberg tile fell back to the placeholder. Measured at gutendex
-        // before building: 32 of 32 entries on page 1 carry an image/jpeg, and
-        // the urls answer 200 image/jpeg (no hotlink block).
+        // The cover rides along in `formats`. Measured at gutendex: 32 of 32
+        // entries on page 1 carry an image/jpeg, and the urls answer 200
+        // image/jpeg (no hotlink block).
         gutenbergCovers[id] = FreeCatalog.gutenbergCoverURL(formats: book.formats)
         // No rights capsule on a tile: the record states the rights per
         // work, and several say "Copyrighted". The title page shows what the
@@ -595,9 +595,26 @@ final class FreeCatalogProvider: AudioProvider {
     /// The one resolver of Gutenberg works, owned here; a witness hands in its own.
     private let gutenbergWorks = GutenbergWorks()
 
+    /// The rights line of an archive item, from a row or from its record.
+    ///
+    /// A recording whose US term has run out is public domain by LAW,
+    /// not by uploader claim; the year is the recording year the index
+    /// states. Computed from the current year, so the boundary moves by
+    /// itself. It upgrades only the UNSTATED case: a stated licence is
+    /// the source's own word and stays. The download gate is untouched,
+    /// it keys on the stated licence URL alone.
+    private func noteLicence(url: String?, year: String?, id: String) {
+        if let licence = FreeCatalog.licenceLabel(url) { licences[id] = licence }
+        if licences[id] == FreeCatalog.unstatedRights, let year = year.flatMap({ Int($0.prefix(4)) }),
+           FreeCatalog.recordingIsPublicDomain(year: year, currentYear: Calendar.current.component(.year, from: Date())) {
+            // The US term, so public domain there.
+            licences[id] = String(localized: "Public domain in the USA")
+        }
+    }
+
     func remember(popular doc: ArchivePopularDoc) -> LibraryItem? {
         guard let identifier = doc.identifier else { return nil }
-        // 🟡 A KNOWN-dead identifier never becomes a tile again. The
+        // A KNOWN-dead identifier never becomes a tile again. The
         // curated rows skip it and fill up. Search and direct navigation do
         // not read this list (same line as "not interested"): they answer
         // what the index holds, and a dead item there is honest.
@@ -610,7 +627,7 @@ final class FreeCatalogProvider: AudioProvider {
             return remember(gutenbergStock: doc, id: identifier)
         }
         let id = FreeCatalog.archivePrefix + identifier
-        if let licence = FreeCatalog.licenceLabel(doc.licenseurl) { licences[id] = licence }
+        noteLicence(url: doc.licenseurl, year: doc.year?.first, id: id)
         // A row the service's catalog bars from the library is never kept,
         // whatever licence it states.
         // The bar holds until the index lifts it: a later answer of
@@ -636,19 +653,6 @@ final class FreeCatalogProvider: AudioProvider {
             statedLicence.remove(id)
         } else if FreeCatalog.mayDownload(licenceURL: doc.licenseurl) {
             statedLicence.insert(id)
-        }
-        // A recording whose US term has run out is public domain by LAW,
-        // not by uploader claim; the year is the recording year the index
-        // states. Computed from the current year, so the boundary moves by
-        // itself. It upgrades only the UNSTATED case: a stated licence is
-        // the source's own word and stays. The download gate is untouched,
-        // it keys on the stated licence URL alone.
-        if licences[id] == FreeCatalog.unstatedRights,
-           let yearText = doc.year?.first, let year = Int(yearText.prefix(4)),
-           FreeCatalog.recordingIsPublicDomain(
-               year: year, currentYear: Calendar.current.component(.year, from: Date())) {
-            // The US term, so public domain there.
-            licences[id] = String(localized: "Public domain in the USA")
         }
         rememberCollections(doc.collection?.values, forItemId: id)
         let normalized = doc.title?.first.map { FreeCatalog.sourceTitle($0, itemId: id) }
@@ -1027,6 +1031,24 @@ final class FreeCatalogProvider: AudioProvider {
                                            resolved: LibraryItem(id: detail.id, media: detail.media, addedAt: nil))
         keep(item)
         itemsById[detail.id] = item
+        keepCover(detail.id)
+    }
+
+    /// The covers of opened titles whose address stands in the source's
+    /// answer alone, kept across restarts: a kept title is shown before
+    /// anything of it is asked again.
+    private static let coverMemo = "catalogcover|"
+    private var keptCovers: [String: String] = Artwork.Memo.answers(prefix: FreeCatalogProvider.coverMemo)
+        .compactMapValues { answer -> String? in
+            if case .found(let address) = answer { return address }
+            return nil
+        }
+
+    private func keepCover(_ id: String) {
+        guard id.hasPrefix(FreeCatalog.librivoxPrefix) || id.hasPrefix(FreeCatalog.jamendoPrefix),
+              let address = coverURL(forItemId: id)?.absoluteString, keptCovers[id] != address else { return }
+        keptCovers[id] = address
+        Artwork.Memo.remember(Self.coverMemo + id, value: address, until: nil)
     }
 
     /// Keeps a resolved title on the device. Over a document that did not
@@ -1072,7 +1094,7 @@ final class FreeCatalogProvider: AudioProvider {
                 let id = String(itemId.dropFirst(FreeCatalog.librivoxPrefix.count))
                 if let full = try await fetchLibriVoxBook(id) {
                     found = full
-                    librivoxBooks[itemId] = full
+                    note(full, id: itemId)
                 }
             }
             guard let book = found else { throw URLError(.resourceUnavailable) }
@@ -1110,6 +1132,7 @@ final class FreeCatalogProvider: AudioProvider {
                let fetched = try await fetchJamendoTrack(String(itemId.dropFirst(FreeCatalog.jamendoPrefix.count))) {
                 _ = remember(track: fetched)
             }
+            if jamendoTracks[itemId] == nil, !jamendoAllowed() { throw FreeCatalog.SourceSwitchedOff() }
             guard let track = jamendoTracks[itemId], let audio = track.audio, !audio.isEmpty else {
                 throw URLError(.resourceUnavailable)
             }
@@ -1146,6 +1169,10 @@ final class FreeCatalogProvider: AudioProvider {
         // This endpoint answers for every item, including one that no row
         // ever showed. So the form is known here even on a cold start.
         rememberCollections(meta.metadata?.collection?.values, forItemId: itemId)
+        // An item no row showed states its rights here.
+        if licences[itemId] == nil {
+            noteLicence(url: meta.metadata?.licenseurl?.first, year: meta.metadata?.year?.first, id: itemId)
+        }
         let collections = itemCollections[itemId] ?? []
         // A position stored before tracks had addresses points at the whole
         // release. It is carried over to the song it falls into, once, and
@@ -1193,6 +1220,7 @@ final class FreeCatalogProvider: AudioProvider {
            let fetched = try await fetchMusopenRecording(pageId), fetched.itemId == itemId {
             remember(recording: fetched)
         }
+        if musopenRecordings[itemId] == nil, !musopenAllowed() { throw FreeCatalog.SourceSwitchedOff() }
         guard let recording = musopenRecordings[itemId] else { throw URLError(.resourceUnavailable) }
         let detail = LibraryItemDetail(
             id: itemId,
@@ -1252,16 +1280,15 @@ final class FreeCatalogProvider: AudioProvider {
             return DrawnCover.url(title: meta.title ?? "", composer: meta.authorName)
         }
         if itemId.hasPrefix(FreeCatalog.librivoxPrefix) {
-            guard let book = librivoxBooks[itemId],
-                  let identifier = FreeCatalog.iarchiveIdentifier(from: book.url_iarchive)
-            else { return nil }
+            guard let identifier = FreeCatalog.iarchiveIdentifier(from: librivoxBooks[itemId]?.url_iarchive)
+            else { return keptCovers[itemId].flatMap { URL(string: $0) } }
             return FreeCatalog.archiveCoverURL(identifier: identifier)
         }
         if let identifier = FreeCatalog.archiveIdentifier(of: itemId) {
             return FreeCatalog.archiveCoverURL(identifier: identifier)
         }
         if itemId.hasPrefix(FreeCatalog.jamendoPrefix) {
-            return jamendoTracks[itemId]?.image.flatMap { URL(string: $0) }
+            return (jamendoTracks[itemId]?.image ?? keptCovers[itemId]).flatMap { URL(string: $0) }
         }
         if itemId.hasPrefix(FreeCatalog.gutenbergPrefix) {
             // gutendex names the cover; a stock title and a cold start have

@@ -5,8 +5,8 @@
 
 import Foundation
 
-/// THE source list of the merged catalog page ("Freie Hörbücher &
-/// Hörspiele"). One row per source, each row a preview of its own page.
+/// THE source list of the merged catalog page (audiobooks and radio
+/// plays). One row per source, each row a preview of its own page.
 ///
 /// The split into feed-based and catalog-based sources is the distribution
 /// rule: the podcast tab previews the FEED sources (they land

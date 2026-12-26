@@ -86,7 +86,7 @@ nonisolated enum LibriVoxClient {
 
 /// Project Gutenberg audiobooks via Gutendex. Keyless JSON, the
 /// audio formats ride in the answer. Rights situation is the friendliest we
-/// found (measured 05.08.): public domain in the US, explicitly WITHOUT
+/// found: public domain in the US, explicitly WITHOUT
 /// purpose limitation, sharing ban or storage ban. The three clauses that
 /// killed SRG. Only the TRADEMARK "Project Gutenberg" may not be used for
 /// own works; naming the source is fine and we do it in the row.
@@ -94,11 +94,6 @@ nonisolated enum GutenbergClient {
     /// The shapes and decoders live with the pure layer (`FreeCatalogDecoders`);
     /// the names stay here for the callers.
     typealias Book = GutenbergDecoder.Book
-    typealias Response = GutenbergDecoder.Response
-
-    nonisolated static func decode(_ data: Data) throws -> [Book] {
-        try GutenbergDecoder.decode(data)
-    }
 
     nonisolated static func decodeWithCount(_ data: Data) throws -> (books: [Book], total: Int?) {
         try GutenbergDecoder.decodeWithCount(data)
@@ -449,8 +444,9 @@ nonisolated enum CatalogShelfSource {
     /// Only where the stock carries the popularity the row is ordered by:
     /// archive.org states `downloads` per entry, so the same order comes out
     /// locally that came from the server before. The Gutenberg dump does not
-    /// state it (measured), so its shelves keep asking the service and this
-    /// returns nil for them rather than inventing an order.
+    /// state it (measured), so its order comes from the gathered ranking;
+    /// until that is whole this returns nil for its shelves, which ask the
+    /// service, rather than inventing an order.
     ///
     /// The daily mixture runs over the WHOLE stock, as it did over the whole
     /// holding: the same rotation, the same salt per shelf, so neighbouring
@@ -458,9 +454,9 @@ nonisolated enum CatalogShelfSource {
     static func localShelf(surface: String, shelf: String, rows: Int,
                            stock: CatalogStock, index: CatalogStockIndex? = nil,
                            on date: Date = Date()) -> Answer? {
-        // Every kept stock answers its shelves, Gutenberg's too: its entries
-        // leave here as documents with `gut:<number>`, and `remember(popular:)`
-        // makes them Gutenberg titles that resolve their sound when opened.
+        // Gutenberg's entries leave here as documents with `gut:<number>`, and
+        // `remember(popular:)` makes them Gutenberg titles that resolve their
+        // sound when opened.
         localShelf(terms: CatalogGenreAxis.subjects(forShelf: shelf),
                    shelf: shelf, rows: rows, stock: stock, index: index, on: date)
     }
@@ -602,8 +598,15 @@ nonisolated enum CatalogShelfSource {
             return (local, .stock)
         }
         if let stored = storedDay[shelf] { return (answer(from: stored, source: source), .day) }
+        if source == .gutenberg {
+            let (answer, whole) = try await topicsPage(terms: CatalogGenreAxis.subjects(forShelf: shelf), page: 1,
+                                                       keptStock: keptStock, keptIndex: keptIndex, askTopic: askTopic)
+            // A topic that failed is asked again on the next visit.
+            if whole { remember(answer, surface: source.rawValue, shelf: shelf, rows: rows, defaults: dayStore) }
+            return (answer, .network)
+        }
         let answer = try await page(source: source, shelf: shelf,
-                                    languages: languages, rows: rows, askTopic: askTopic, ask: ask)
+                                    languages: languages, rows: rows, ask: ask)
         remember(answer, surface: source.rawValue, shelf: shelf, rows: rows, defaults: dayStore)
         return (answer, .network)
     }
@@ -758,71 +761,80 @@ nonisolated enum CatalogShelfSource {
                                     page == 1 ? .rotating(shelfAsk(shelf: shelf)) : .page(page))
             return .archive(docs: hit.docs, total: hit.total)
         case .gutenberg:
-            // gutendex takes ONE topic per request, so this asks the three
-            // richest terms instead of the alphabetically first ones. They
-            // run CONCURRENTLY, because sequentially each term cost a full
-            // 30 s cold. Three at once therefore cost as much as one, and the
-            // cap no longer has to be weighed against reach.
-            let topics = Array(terms.prefix(3))
-            let results = await withTaskGroup(
-                of: Result<(books: [GutenbergClient.Book], total: Int?), Error>.self) { group in
-                for topic in topics {
-                    group.addTask {
-                        // Shelves show EVERY language: no path may
-                        // empty for language reasons what the stock path
-                        // shows. The languages parameter stays out here.
-                        do {
-                            return .success(try await askTopic(topic, page))
-                        } catch {
-                            return .failure(error)
-                        }
-                    }
-                }
-                var out: [Result<(books: [GutenbergClient.Book], total: Int?), Error>] = []
-                for await result in group { out.append(result) }
-                return out
-            }
-            var hits: [(books: [GutenbergClient.Book], total: Int?)] = []
-            var firstFailure: Error?
-            for result in results {
-                switch result {
-                case .success(let hit): hits.append(hit)
-                case .failure(let error): if firstFailure == nil { firstFailure = error }
-                }
-            }
-            // One answering topic carries the shelf. Only when every topic
-            // failed does the shelf fail, and then with a REAL cause: the
-            // old shape swallowed the errors and invented a generic network
-            // error, so the log named a symptom instead of the mechanism.
-            guard !hits.isEmpty else {
-                throw firstFailure ?? URLError(.cannotLoadFromNetwork)
-            }
-            var seen = Set<Int>()
-            var books: [GutenbergClient.Book] = []
-            for hit in hits where !hit.books.isEmpty {
-                for book in hit.books where seen.insert(book.id).inserted { books.append(book) }
-            }
-            // Every shelf carries a number: the honest one
-            // is the STOCK's matching count, available for any topic
-            // count since the one normalisation. Without a kept stock the
-            // old rule holds (exactly ONE topic, else no number: a sum
-            // over overlapping topics would be invented).
-            // Held stock and its index come from the caller: a count over
-            // the stock is a bucket union, not a scan, and no decode per
-            // page.
-            let total = keptIndex.map { $0.matching(terms: terms).count }
-                ?? (topics.count == 1 ? hits.first?.total : nil)
-            return .gutenberg(books: books, total: total)
+            return try await topicsPage(terms: terms, page: page, keptStock: keptStock, keptIndex: keptIndex, askTopic: askTopic).answer
         default:
             return .unsupported
         }
+    }
+
+    /// One page of a Gutenberg shelf over its topics, and whether every
+    /// topic answered: only then is it the answer of the day.
+    private static func topicsPage(terms: [String], page: Int, keptStock: CatalogStock?, keptIndex: CatalogStockIndex?,
+                                   askTopic: @escaping TopicAsk) async throws -> (answer: Answer, whole: Bool) {
+        guard !terms.isEmpty else { return (.unsupported, true) }
+        // gutendex takes ONE topic per request, so this asks the three
+        // richest terms instead of the alphabetically first ones. They
+        // run CONCURRENTLY, because sequentially each term cost a full
+        // 30 s cold. Three at once therefore cost as much as one, and the
+        // cap no longer has to be weighed against reach.
+        let topics = Array(terms.prefix(3))
+        let results = await withTaskGroup(
+            of: Result<(books: [GutenbergClient.Book], total: Int?), Error>.self) { group in
+            for topic in topics {
+                group.addTask {
+                    // Shelves show EVERY language (`gutendex`): no path
+                    // may empty for language reasons what the stock path
+                    // shows.
+                    do {
+                        return .success(try await askTopic(topic, page))
+                    } catch {
+                        return .failure(error)
+                    }
+                }
+            }
+            var out: [Result<(books: [GutenbergClient.Book], total: Int?), Error>] = []
+            for await result in group { out.append(result) }
+            return out
+        }
+        var hits: [(books: [GutenbergClient.Book], total: Int?)] = []
+        var firstFailure: Error?
+        for result in results {
+            switch result {
+            case .success(let hit): hits.append(hit)
+            case .failure(let error):
+                if firstFailure == nil { firstFailure = error }
+                if !error.isCancellation {
+                    Logger.library.error("FREECAT gutenberg topic FAILED beside \(topics.count - 1) others: \(FailureReason.of(error), privacy: .public)")
+                }
+            }
+        }
+        // One topic with books carries the shelf. Without a book and with a
+        // failure the shelf fails, and then with its REAL cause: an empty
+        // answer beside it says nothing about the topic that failed.
+        if let firstFailure, hits.allSatisfy({ $0.books.isEmpty }) { throw firstFailure }
+        var seen = Set<Int>()
+        var books: [GutenbergClient.Book] = []
+        for hit in hits where !hit.books.isEmpty {
+            for book in hit.books where seen.insert(book.id).inserted { books.append(book) }
+        }
+        // Every shelf carries a number: the honest one is the STOCK's
+        // matching count, without the music works the shelf leaves out
+        // (`localShelf`). Without a kept stock the old rule holds (exactly
+        // ONE topic, else no number: a sum over overlapping topics would be
+        // invented). Stock and index come from the caller: a count over the
+        // stock is a bucket union, and no decode per page.
+        let total: Int? = if let keptStock, let keptIndex {
+            keptIndex.matching(terms: terms).count(where: { keptStock.entries[$0].music != true })
+        } else {
+            topics.count == 1 ? hits.first?.total : nil
+        }
+        return (.gutenberg(books: books, total: total), firstFailure == nil)
     }
 }
 
 nonisolated enum ArchiveOrgClient {
     /// The shapes and decoders live with the pure layer (`FreeCatalogDecoders`);
     /// the names stay here for the callers.
-    typealias SearchResponse = ArchiveDecoder.SearchResponse
     typealias MetadataResponse = ArchiveDecoder.MetadataResponse
 
     nonisolated static func decodePopular(_ data: Data) throws -> [ArchivePopularDoc] {
@@ -923,6 +935,10 @@ nonisolated enum ArchiveOrgClient {
             }
         let byIndex = Dictionary(uniqueKeysWithValues: results)
         let failures = results.compactMap { if case .failure(let e) = $0.1 { e } else { nil } }
+        for (index, result) in results {
+            guard case .failure(let error) = result, !error.isCancellation else { continue }
+            Logger.library.error("FREECAT librivox language=\(codes[index], privacy: .public) FAILED: \(FailureReason.of(error), privacy: .public)")
+        }
         if failures.count == codes.count, let first = failures.first { throw first }
         let lists = codes.indices.map { (try? byIndex[$0]?.get()) ?? [] }
         let mixed = FreeCatalog.interleaveByLanguage(lists, limit: limit) { $0.identifier ?? "" }
@@ -932,12 +948,18 @@ nonisolated enum ArchiveOrgClient {
         // carry nothing, the row falls back to the unfiltered popularity
         // instead of standing empty (same decision as for the shelves).
         guard mixed.isEmpty, !languageCodes.isEmpty else { return mixed }
+        // On a deeper page empty means the end, once the chosen languages
+        // carry a title at all; the fallback goes on only where they never did.
+        if page.stated > 1, let clause = FreeCatalog.archiveLanguageClause(codes: languageCodes) {
+            if let first = failures.first { throw first }
+            let carried = try await fetch("collection:librivoxaudio AND \(clause)", 1, 1)
+            if !carried.isEmpty { return [] }
+        }
         return try await popularLibriVox(rows: rowsPerLanguage, languageCodes: [], page: page, fetch: fetch)
     }
 
     /// Old Time Radio. The curated radio-play collection, but ONLY
-    /// items with a stated licence. Measured 05.08.: 8.854 items total, 2.316
-    /// with `licenseurl` (26 %). We do not suggest anything whose rights
+    /// items with a stated licence (measured: about a quarter of them). We do not suggest anything whose rights
     /// situation is unknown, and "no statement" is not "free".
     /// The DISPLAY path carries no licence filter: what lies there publicly
     /// is shown and streamed, and an entry without a statement visibly
@@ -957,7 +979,7 @@ nonisolated enum ArchiveOrgClient {
     /// Plato's "Republic" as EPUB, measured), a stated licence (we suggest
     /// nothing whose rights are unknown), and the language.
     ///
-    /// Entdopplung (the measured finding): user-made compilations of
+    /// The one duplicate: user-made compilations of
     /// LibriVox recordings slip through `NOT collection:librivoxaudio`. The
     /// identifier/creator carries "librivox", so it is excluded here rather
     /// than showing the same content twice.
@@ -1084,8 +1106,8 @@ nonisolated enum ArchiveOrgClient {
         guard let url = comp.url else { return ([], nil) }
         // The host's rest after a refusal is kept by the courtesy gate that
         // every way to archive.org passes, this one included.
-        // At most four reads at archive.org at once (`HostReads`).
-        let (data, response) = try await HostReads.archive.run { try await RequestRetryPolicy.fetch(URLRequest(url: url)) }
+        // At most four at once, the limit of every host (`HostCourtesyRule`).
+        let (data, response) = try await RequestRetryPolicy.fetch(URLRequest(url: url))
         // Shared artifact filter for BOTH rows (books + classical).
         // Dropped docs are logged upstream via the count difference.
         do {
@@ -1094,6 +1116,7 @@ nonisolated enum ArchiveOrgClient {
             }
             return (docs, try? decodeTotal(data))
         } catch let refusal as ArchiveDecoder.SearchRefusal {
+            Logger.library.error("ARCHIVE search refused: \(refusal.message, privacy: .public)")
             throw refusal
         } catch {
             // A decode failure stays TELLABLE from transport: archive.org
@@ -1138,7 +1161,7 @@ nonisolated enum ArchiveOrgClient {
         guard await TileDwell.stood(TileDwell.lookup) else { throw CancellationError() }
         return try await metadataFlights.value(for: identifier) {
             let answer = try await fetchMetadata(path: identifier, identifier: identifier, question: "metadata")
-            // 🟡 This call is the place that LEARNS whether an item still
+            // This call is the place that LEARNS whether an item still
             // exists, at its first network fetch per session: later detail
             // opens and playback starts are answered from the session store
             // and learn nothing new (a failed playback forgets the answer, see
@@ -1326,8 +1349,8 @@ nonisolated enum JamendoClient {
     static func popularTracks(limit: Int, tags: [String] = [], offset: Int = 0,
                               filter: JamendoFilter = .none) async throws -> [JamendoTrack] {
         guard let id = await clientId() else { return [] }
-        let alleTags = tags + filter.extraTags
-        guard let url = popularURL(clientId: id, limit: limit, alleTags: alleTags, offset: offset, filter: filter) else { return [] }
+        let allTags = tags + filter.extraTags
+        guard let url = popularURL(clientId: id, limit: limit, allTags: allTags, offset: offset, filter: filter) else { return [] }
         let (data, http) = try await RequestRetryPolicy.fetch(URLRequest(url: url))
         // The retry policy RETURNS a non-2xx once its ladder is exhausted,
         // it does not throw. Unchecked, a 429 body flowed into the decoder
@@ -1344,14 +1367,14 @@ nonisolated enum JamendoClient {
         // anew. An answer that names no number leaves the kept one, and a
         // failed answer threw before this line.
         if let full = JamendoDecoder.decodeFullCount(data) {
-            Artwork.Memo.remember(fullCountKey(tags: alleTags, filter: filter), value: String(full), until: nil)
+            Artwork.Memo.remember(fullCountKey(tags: allTags, filter: filter), value: String(full), until: nil)
         }
         return tracks
     }
 
-    /// The address of a popularity query. `alleTags` are the shelf's and the
+    /// The address of a popularity query. `allTags` are the shelf's and the
     /// filter's together.
-    static func popularURL(clientId id: String, limit: Int, alleTags: [String], offset: Int, filter: JamendoFilter) -> URL? {
+    static func popularURL(clientId id: String, limit: Int, allTags: [String], offset: Int, filter: JamendoFilter) -> URL? {
         var comp = URLComponents(string: "https://api.jamendo.com/v3.0/tracks/")!
         var items = [
             URLQueryItem(name: "client_id", value: id),
@@ -1361,12 +1384,12 @@ nonisolated enum JamendoClient {
             URLQueryItem(name: "audioformat", value: "mp32"),
             URLQueryItem(name: "imagesize", value: String(FreeCatalog.jamendoCoverSize)),
         ]
-        if !alleTags.isEmpty {
+        if !allTags.isEmpty {
             // Several tags travel separated by a space. Before the one query
             // setter they were joined with a raw `+`, which the server read
             // as a space; now a `+` travels as itself, so the separator says
             // what it meant.
-            items.append(URLQueryItem(name: "fuzzytags", value: alleTags.joined(separator: " ")))
+            items.append(URLQueryItem(name: "fuzzytags", value: allTags.joined(separator: " ")))
         }
         items.append(contentsOf: filter.queryItems)
         if offset > 0 {

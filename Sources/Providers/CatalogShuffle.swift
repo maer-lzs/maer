@@ -31,8 +31,8 @@ enum CatalogShuffle {
     static let batch = 12
 
     /// How many pages of `pageSize` a total the server reports fills, at
-    /// least one, for any total. Before, `(total + pageSize - 1)` overflowed
-    /// near the end of Int and stopped the app. Pure.
+    /// least one, for any total: `(total + pageSize - 1)` would overflow
+    /// near the end of Int. Pure.
     nonisolated static func pageCount(total: Int, pageSize: Int) -> Int {
         guard total > 0, pageSize > 0 else { return 1 }
         let (whole, rest) = total.quotientAndRemainder(dividingBy: pageSize)
@@ -72,13 +72,14 @@ enum CatalogShuffle {
 
     /// Draw from an archive.org area and start playing.
     static func play(area: ArchiveMusicArea, coordinator: PlayerCoordinator, ends: Ends = Ends()) async {
+        let before = ends.playing(coordinator)
         let page = Int.random(in: 1...maxPage(total: area.measuredTotal, rows: batch))
         do {
             let docs = try await ends.archive(area.query, batch, page)
             let items = docs.filter { FreeCatalog.isCuratedArchiveDoc($0) }
                 .compactMap { FreeCatalogProvider.shared.remember(popular: $0) }
             Logger.library.notice("SHUFFLE area=\(area.key, privacy: .public) page=\(page) got=\(items.count)")
-            await start(items, coordinator: coordinator, sourceTitle: area.title, from: FreeCatalog.archivePrefix, asSongs: true, ends: ends)
+            await start(items, after: before, coordinator: coordinator, sourceTitle: area.title, from: FreeCatalog.archivePrefix, asSongs: true, ends: ends)
         } catch {
             guard !error.isCancellation, !Task.isCancelled else { return }
             Logger.library.error("SHUFFLE area=\(area.key, privacy: .public) page=\(page) FAILED: \(FailureReason.of(error), privacy: .public)")
@@ -102,11 +103,12 @@ enum CatalogShuffle {
     /// The Jamendo draw behind the question for the key.
     static func drawJamendo(tags: [String], coordinator: PlayerCoordinator, ends: Ends = Ends()) async {
         let offset = Int.random(in: offsetRange(remembered: ends.heldTracks(tags)))
+        let before = ends.playing(coordinator)
         do {
             let tracks = try await ends.jamendo(batch, tags, offset)
             let items = tracks.compactMap { FreeCatalogProvider.shared.remember(track: $0) }
             Logger.library.notice("SHUFFLE jamendo offset=\(offset) got=\(items.count)")
-            await start(items, coordinator: coordinator,
+            await start(items, after: before, coordinator: coordinator,
                         sourceTitle: String(localized: "Music (Jamendo)"), from: FreeCatalog.jamendoPrefix, ends: ends)
         } catch {
             guard !error.isCancellation, !Task.isCancelled else { return }
@@ -157,18 +159,22 @@ enum CatalogShuffle {
     /// page of its audiobook list. `draw` is the source's own by default.
     static func playBook(source: CatalogSource, coordinator: PlayerCoordinator,
                          draw: (() async throws -> [LibraryItem])? = nil) async {
+        let playing = Ends().playing
+        let before = playing(coordinator)
         await playBook(source: source,
                        draw: draw ?? { try await drawBooks(source: source, languageCodes: SuggestionLanguages.current()) },
                        open: { pick in await unbound { await coordinator.open(item: pick) } },
                        fail: {
                            sayFailure($0, coordinator: coordinator, title: source.title,
                                       from: source == .gutenberg ? FreeCatalog.gutenbergPrefix : FreeCatalog.archivePrefix)
-                       })
+                       },
+                       superseded: { playing(coordinator) != before })
     }
 
     /// The book draw with its ends handed in. A draw cancelled while it
     /// waits (its page was left) opens nothing and says nothing, even when
-    /// the answer came in the same moment.
+    /// the answer came in the same moment. So does one another title took
+    /// over from meanwhile (`superseded`).
     static func playBook(source: CatalogSource,
                          draw: () async throws -> [LibraryItem],
                          open: (LibraryItem) async -> Void,
@@ -176,7 +182,7 @@ enum CatalogShuffle {
                          superseded: () -> Bool = { false }) async {
         do {
             let items = try await draw()
-            guard !Task.isCancelled else {
+            guard !Task.isCancelled, !superseded() else {
                 Logger.library.notice("SHUFFLE books source=\(source.rawValue, privacy: .public) cancelled")
                 return
             }
@@ -260,10 +266,12 @@ enum CatalogShuffle {
     /// path); hand-placed orders in the queue keep their right of way. A
     /// draw without a playable title says so instead of doing nothing.
     /// `asSongs`: an album plays as its songs (`CatalogShuffleSongs`).
-    /// A draw cancelled while it waited starts nothing (`unbound`).
-    private static func start(_ items: [LibraryItem], coordinator: PlayerCoordinator,
+    /// A draw cancelled while it waited starts nothing (`unbound`), and
+    /// neither does one that finds another title in the player than `before`
+    /// it asked: that title was chosen later.
+    private static func start(_ items: [LibraryItem], after before: String?, coordinator: PlayerCoordinator,
                               sourceTitle: String, from catalog: String, asSongs: Bool = false, ends: Ends) async {
-        guard !Task.isCancelled else {
+        guard !Task.isCancelled, ends.playing(coordinator) == before else {
             Logger.library.notice("SHUFFLE \(sourceTitle, privacy: .public) cancelled")
             return
         }

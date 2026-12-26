@@ -42,10 +42,6 @@ nonisolated enum GutenbergDecoder {
         let results: [Book]?
     }
 
-    static func decode(_ data: Data) throws -> [Book] {
-        try JSONDecoder().decode(Response.self, from: data).results ?? []
-    }
-
     /// The stock rides in the answer we fetch anyway (`count`). The same
     /// shape as `numFound` on the archive.org side. A shelf can therefore
     /// state its real size instead of its loaded excerpt.
@@ -75,6 +71,7 @@ nonisolated enum ArchiveDecoder {
     /// page it would hide why a draw found nothing.
     nonisolated struct SearchRefusal: LocalizedError, Equatable {
         let message: String
+        /// For the log; the sentence for the person stays general.
         var errorDescription: String? { String(localized: "archive.org refused the search.") }
     }
 
@@ -92,6 +89,9 @@ nonisolated enum ArchiveDecoder {
             /// this endpoint it arrives even for an item that was never in a
             /// row (a deep link, a playlist entry, a cold start).
             let collection: ArchiveStringList?
+            /// The stated licence and the year, for an item no row showed.
+            let licenseurl: ArchiveStringList?
+            let year: ArchiveStringList?
         }
         let files: [ArchiveFile]?
         let metadata: Meta?

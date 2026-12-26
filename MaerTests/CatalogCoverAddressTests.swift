@@ -91,7 +91,7 @@ struct CatalogCoverAddressTests {
         #expect(CoverAddressHistory.formerAddress(of: small) == nil)
         #expect(cache.formerNames(for: large).first == cache.testKey(for: small))
         // Both questions of the source: a chart or shelf, and one track.
-        let chart = JamendoClient.popularURL(clientId: "witness", limit: 12, alleTags: ["jazz", "piano"], offset: 24, filter: .none)
+        let chart = JamendoClient.popularURL(clientId: "witness", limit: 12, allTags: ["jazz", "piano"], offset: 24, filter: .none)
         for asked in [chart, JamendoClient.trackURL(id: "9", clientId: "witness")] {
             let items = URLComponents(url: try #require(asked), resolvingAgainstBaseURL: false)?.queryItems ?? []
             #expect(items.first { $0.name == "imagesize" }?.value == "600", "a smaller cover is asked: \(items)")

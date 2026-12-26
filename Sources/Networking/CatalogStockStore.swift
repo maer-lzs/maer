@@ -55,9 +55,6 @@ nonisolated struct CatalogStockStore: Sendable {
         loadDiagnosed(surface: surface).stock
     }
 
-    /// What the file said: present and decoded, missing, or unreadable.
-    /// An unreadable stock used to look exactly like "never fetched" and
-    /// sent the whole collection through the network again, silently.
     /// What a read of the file found: the stock, the state of the file, a
     /// healed form where the file holds ids twice, and whether the file
     /// does not decode and is to be set aside. The writes it asks for are
@@ -69,6 +66,9 @@ nonisolated struct CatalogStockStore: Sendable {
         var setAside = false
     }
 
+    /// What the file said: present and decoded, missing, or unreadable.
+    /// Without that word an unreadable stock looks exactly like "never
+    /// fetched", and the whole collection comes again, silently.
     func loadDiagnosed(surface: String, afterRead: () -> Void = {}) -> Reading {
         let signpost = PerfSignpost.startStep(.catalogStockLoad)
         let loaded = decodeDiagnosed(surface: surface, afterRead: afterRead)

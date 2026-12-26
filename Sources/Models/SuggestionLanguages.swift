@@ -5,11 +5,6 @@
 
 import Foundation
 
-/// The SUGGESTION language(s). Which languages catalog and
-/// recommendation requests prefer (Discover row, podcast catalog/genre
-/// charts, PI `lang`). MULTI-select; the device locale is the default; the
-/// explicit choice beats the guess (the radio country-cascade principle).
-/// Deliberately NOT the app language (that stays the iOS system setting).
 /// THE service-name truth. Every network-feature toggle names its
 /// exact external services in its footnote, with the SAME strings the
 /// network-services page shows (shared data, never typed twice). Transparency
@@ -19,7 +14,6 @@ nonisolated enum NetworkServiceNames {
     static let hiResCovers = "Cover Art Archive"
     static let lyrics = "LRCLIB"
     static let appleCatalog = "Apple Podcasts catalog"
-    static let radioBrowser = "Radio Browser"
     static let librivox = "LibriVox"
     static let internetArchive = "Internet Archive"
     static let jamendo = "Jamendo"
@@ -27,6 +21,11 @@ nonisolated enum NetworkServiceNames {
     static let freeCatalogs = "\(librivox) · \(internetArchive) · \(jamendo)"
 }
 
+/// The SUGGESTION language(s). Which languages catalog and
+/// recommendation requests prefer (Discover row, podcast catalog/genre
+/// charts, PI `lang`). MULTI-select; the device locale is the default; the
+/// explicit choice beats the guess (the radio country-cascade principle).
+/// Deliberately NOT the app language (that stays the iOS system setting).
 nonisolated enum SuggestionLanguages {
     /// The choosable set. Common podcast catalog languages; the device
     /// language is merged in even when exotic.
@@ -64,7 +63,8 @@ nonisolated enum SuggestionLanguages {
         "nl": ["nl", "be"],
     ]
 
-    /// The storefronts of a language for THIS run: the primary market always,
+    /// The storefronts of a language for THIS run: the leading market always
+    /// (the device region where it is one of the language's, else the first),
     /// plus a rotating window over the rest. The day rotation of the radio
     /// rows, reused. Reason: languages × genres × storefronts grows fast; two
     /// per run keeps the request count flat while the variety still arrives

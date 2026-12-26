@@ -60,9 +60,6 @@ final class FreeCatalogStore: ObservableObject {
     private var restored = false
     private var restoring: Task<Void, Never>?
 
-    /// The rows the database kept, before any fetch and without a network;
-    /// only into rows that are still empty and whose source is on. Once per
-    /// store; a missing or unreadable database leaves them empty.
     /// Whether any catalogue row stands, kept or fetched: content for a
     /// page that would otherwise wait for a fetch.
     var hasKeptRows: Bool {
@@ -73,6 +70,9 @@ final class FreeCatalogStore: ObservableObject {
                  && sources.gutenberg.isEmpty && sources.oldTimeRadio.isEmpty)
     }
 
+    /// The rows the database kept, before any fetch and without a network;
+    /// only into rows that are still empty and whose source is on. Once per
+    /// store; a missing or unreadable database leaves them empty.
     func restore() async {
         if let restoring { return await restoring.value }
         guard !restored else { return }
@@ -166,9 +166,14 @@ final class FreeCatalogStore: ObservableObject {
         Task { await runSourcesLoad() }
     }
 
+    /// Counts the changes of the languages: a pass begun before the last one
+    /// is no load of the languages chosen now.
+    private var choice = 0
+
     /// Language change ⇒ reload on the next compute pass; the old
     /// rows stay visible until the calm-gated replacement arrives.
     func invalidateForLanguageChange() {
+        choice += 1
         loaded = false
         sourcesLoaded = false
         gate.reopen()
@@ -198,7 +203,7 @@ final class FreeCatalogStore: ObservableObject {
 
     /// The page decides its END states from these two. `sourcesLoaded`
     /// alone could not tell "still running" from "ran and found nothing",
-    /// and that gap rendered as an eternal spinner (Regel-3-Klasse: a spinner
+    /// and that gap rendered as an eternal spinner (a spinner
     /// ends in content, a visible failure, or goes away. Also for an empty
     /// result). Failures publish IMMEDIATELY (tiny value); the heavy rows
     /// stay calm-gated as before.
@@ -214,15 +219,23 @@ final class FreeCatalogStore: ObservableObject {
     /// for the whole package. That is the same protection: nothing grows
     /// into a running gesture; it just no longer couples four independent
     /// rows to one moment.
-    private func publish(_ apply: @escaping @MainActor (inout CatalogSourceLoader.SourceRows) -> Void) {
+    /// `fetched` are the languages (`choice`) a pass fetched the row for; nil
+    /// changes the rows without a fetch. Rows of the database alone are no
+    /// load: after a failed pass the next occasion asks again.
+    private func publish(fetched: Int? = nil, _ apply: @escaping @MainActor (inout CatalogSourceLoader.SourceRows) -> Void) {
         ScrollCalm.run { [weak self] in
             guard let self else { return }
             var rows = self.storedSourceRows
             apply(&rows)
             self.storedSourceRows = rows
-            self.sourcesLoaded = !rows.librivoxPopular.isEmpty || !rows.gutenberg.isEmpty
-                || !rows.archiveBooks.isEmpty || !rows.oldTimeRadio.isEmpty
+            var fresh = CatalogSourceLoader.SourceRows()
+            if fetched == self.choice { apply(&fresh) }
+            self.sourcesLoaded = Self.hasContent(rows) && (self.sourcesLoaded || Self.hasContent(fresh))
         }
+    }
+
+    private static func hasContent(_ rows: CatalogSourceLoader.SourceRows) -> Bool {
+        !rows.librivoxPopular.isEmpty || !rows.gutenberg.isEmpty || !rows.archiveBooks.isEmpty || !rows.oldTimeRadio.isEmpty
     }
 
     /// The pass itself. One place, whoever started it.
@@ -233,8 +246,9 @@ final class FreeCatalogStore: ObservableObject {
         // A source switched off starts no load; its row goes here, not at
         // the next start.
         publish { CatalogRowKeep.clearOff(&$0, allowed: \.isAllowed) }
+        let choice = choice
         let loaded = await loadSources({ [weak self] apply in
-            self?.publish(apply)
+            self?.publish(fetched: choice, apply)
         })
         sourcesFailures = loaded.failures
         publish {
@@ -252,7 +266,7 @@ final class FreeCatalogStore: ObservableObject {
 
     #if DEBUG
     /// The harness DELAYS this fill to simulate the late
-    /// store arrival the cold start used to miss. Applied through the SAME
+    /// arrival of the store after a cold start. Applied through the SAME
     /// calm-gated path as the real loader, so the journey exercises the
     /// exact publish chain (store → observing Home → row appears without a
     /// tab switch).
@@ -275,6 +289,7 @@ final class FreeCatalogStore: ObservableObject {
     private func runLoad() async {
         defer { gate.finish() }
         await restore()
+        let choice = choice
         let fetched = await loadRows()
         // A row that failed or was cancelled keeps what was shown.
         let loadedRows = CatalogRowKeep.merge(previous: storedRows, loaded: fetched, enabled: enabledRows())
@@ -286,7 +301,7 @@ final class FreeCatalogStore: ObservableObject {
         // an answer" (content, a stated problem, or the source is off).
         // Whether this fetch answered every row, not what stands: a kept
         // row must not close the door on a cancelled one.
-        loaded = FreeCatalogLoader.passIsComplete(fetched)
+        loaded = FreeCatalogLoader.passIsComplete(fetched) && choice == self.choice
         // `loaded == false` alone did NOT reopen the door. The gate
         // still counted the cancelled pass as "attempted", so every later
         // reading surface (Music tab, library) was refused and stayed empty
