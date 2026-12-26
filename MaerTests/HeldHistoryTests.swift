@@ -396,7 +396,7 @@ struct HeldHistoryTests {
         #expect(Places.of(Self.episode) == 600)
     }
 
-    @Test("what this device says it plays waits for its person like the place it names", arguments: ["abspod:show:one", "li_book"])
+    @Test("what this device says it plays goes out without its place while the server has not said who is signed in, and with it from the answer on", arguments: ["abspod:show:one", "li_book"])
     func aClaimWaitsForItsPerson(title: String) async throws {
         let search = ABSSignInSwitchTests.Stand()
         defer { search.restore() }
@@ -408,10 +408,12 @@ struct HeldHistoryTests {
         let carrier = StandOwnerTests.RecordingClaims(), claims = PlaybackClaimSync(carrier: carrier, deviceId: { "this-device" })
         claims.claim(itemId: title, position: 600)
         claims.release(itemId: title, position: 610, person: nil, epoch: nil)
-        #expect(carrier.written.isEmpty == (title == Self.episode), "\(carrier.written.map(\.itemId))")
+        #expect(carrier.written.map(\.itemId) == [title, title], "the person's other device no longer learns what plays here")
+        #expect(carrier.written.map(\.position) == (title == Self.episode ? [nil, nil] : [600, 610]))
         server.reply(SignIn.answers(nil))
         await device.auth.learnUser()
-        #expect(claims.claim(itemId: title, position: 620), "a server that names nobody has answered")
+        claims.claim(itemId: title, position: 620)
+        #expect(carrier.written.last?.position == 620, "a server that names nobody has answered")
     }
 
     @Test("one person with one account of the sync, and with two: no place, no row and no line moves, also where the rest names nobody",
