@@ -89,7 +89,7 @@ struct PodcastFolderRow: View {
                                 PodcastFolderTile(folder: folder,
                                                   newCount: PodcastFolder.newCount(folder.itemIds) { newCounts[$0] ?? 0 },
                                                   side: PodcastFolderRow.side(forWidth: rowWidth)) {
-                                    Task { await RoutinePlayback.start(folder, in: store, on: playerCoordinator) }
+                                    Task { await RoutinePlayback.startOrSay(folder, in: store, on: playerCoordinator) }
                                 }
                             }
                             .buttonStyle(.plain)
@@ -195,7 +195,7 @@ struct PodcastFoldersPage: View {
                     NavigationLink(value: PodcastRoute.folder(id: folder.id)) {
                         PodcastFolderTile(folder: folder,
                                           newCount: PodcastFolder.newCount(folder.itemIds) { counts[$0] ?? 0 }) {
-                            Task { await RoutinePlayback.start(folder, in: store, on: playerCoordinator) }
+                            Task { await RoutinePlayback.startOrSay(folder, in: store, on: playerCoordinator) }
                         }
                     }
                     .buttonStyle(.plain)
@@ -310,10 +310,10 @@ struct PodcastFolderPage: View {
                 } actions: {
                     HStack(spacing: 12) {
                         DetailMainButton(title: String(localized: "Play"), systemImage: "play.fill") {
-                            Task { await RoutinePlayback.start(folder, in: store, on: playerCoordinator) }
+                            Task { await RoutinePlayback.startOrSay(folder, in: store, on: playerCoordinator) }
                         }
                         Button {
-                            Task { await RoutinePlayback.start(folder, in: store, on: playerCoordinator, shuffled: true) }
+                            Task { await RoutinePlayback.startOrSay(folder, in: store, on: playerCoordinator, shuffled: true) }
                         } label: {
                             Image(systemName: "shuffle")
                         }

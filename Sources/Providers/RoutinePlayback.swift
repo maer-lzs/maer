@@ -295,11 +295,16 @@ enum RoutinePlayback {
     }
 
     /// The start behind a button that is offered whether or not the list
-    /// holds something to play now.
+    /// holds something to play now: a start of nothing says so in the
+    /// player's channel, which the car reads too.
     @discardableResult
     static func startOrSay(_ list: MaerPlaylists.Playlist, in store: MaerPlaylists,
                            on coordinator: PlayerCoordinator, shuffled: Bool = false) async -> Bool {
-        await start(list, in: store, on: coordinator, shuffled: shuffled)
+        if await start(list, in: store, on: coordinator, shuffled: shuffled) { return true }
+        coordinator.sayOpenFailure(list.isRoutine ? String(localized: "This routine picks nothing right now.")
+                                       : String(localized: "This playlist has nothing to play right now."),
+                                   cause: .nothingYet, title: nil)
+        return false
     }
 
     /// The unheard episodes of a folder: a begun one is unheard too, so each

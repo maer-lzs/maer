@@ -525,6 +525,7 @@ struct PodcastSourceView: View {
                 if let status = pinchflatStatus {
                     Text(status).font(.caption).foregroundStyle(.secondary)
                 }
+                LocalNetworkSettingsButton(message: pinchflatStatus)
                 // The SAVED state is visible. Never a matter of faith.
                 if let host = PinchflatClient.serverURL?.host {
                     Label {

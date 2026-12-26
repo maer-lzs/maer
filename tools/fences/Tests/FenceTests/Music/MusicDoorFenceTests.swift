@@ -35,14 +35,19 @@ extension SourceFences {
                             "Sources/Views/Music/MusicLibraryPages.swift": ["RoutinePlayback.start(playlist, in: store, on: playerCoordinator)"],
                             "Sources/Views/LibraryView.swift": ["RoutinePlayback.start(list, in: lists, on: playerCoordinator)"],
                             "Sources/AppShortcuts.swift": ["RoutinePlayback.start(list, in: PlaylistQuery.lists(), on: SiriDoors.coordinator, shuffled: shuffled)"],
-                            "Sources/CarPlay/CarPlaySceneDelegate.swift": ["RoutinePlayback.start($0, in: $1, on: $2)"],
+                        ]),
+            // The start behind a button that is there also when a list holds
+            // nothing to play now.
+            OneDecision("RoutinePlayback.startOrSay(", in: "Sources/Providers/RoutinePlayback.swift",
+                        askedIn: [
+                            "Sources/CarPlay/CarPlaySceneDelegate.swift": ["RoutinePlayback.startOrSay($0, in: $1, on: $2)"],
                             // The row, the page of all folders, and the two
                             // buttons on the page of one.
                             "Sources/Views/Podcasts/PodcastFolderViews.swift": [
-                                "RoutinePlayback.start(folder, in: store, on: playerCoordinator)",
-                                "RoutinePlayback.start(folder, in: store, on: playerCoordinator)",
-                                "RoutinePlayback.start(folder, in: store, on: playerCoordinator)",
-                                "RoutinePlayback.start(folder, in: store, on: playerCoordinator, shuffled: true)",
+                                "RoutinePlayback.startOrSay(folder, in: store, on: playerCoordinator)",
+                                "RoutinePlayback.startOrSay(folder, in: store, on: playerCoordinator)",
+                                "RoutinePlayback.startOrSay(folder, in: store, on: playerCoordinator)",
+                                "RoutinePlayback.startOrSay(folder, in: store, on: playerCoordinator, shuffled: true)",
                             ],
                         ]),
             // Once per pass of the page, and for the card's shuffle and cover.

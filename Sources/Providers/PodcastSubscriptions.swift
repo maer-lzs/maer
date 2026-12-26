@@ -3545,6 +3545,12 @@ nonisolated final class RSSFeedParser: NSObject, XMLParserDelegate {
     /// Whether the parser is inside the RSS channel image right now (`<image><url>…</url></image>`).
     private var inChannelImage = false
     private var text = ""
+    /// The elements whose text may be written with elements inside (Atom's
+    /// `type="xhtml"`, HTML nobody escaped): all of it is their text.
+    private static let mixedElements: Set<String> = ["title", "description", "itunes:summary", "content:encoded"]
+    /// Whether one of them is being read, whether elements stood inside it,
+    /// and how many of those are open right now.
+    private var readsMixed = false, sawInner = false, openInner = 0
     /// The FIRST element of the document. A server can answer
     /// HTTP 200 with well-formed XML that is not a feed at all. Measured:
     /// podcastle.org/feed/podcast/ returned `<error><title>Database Error`,
@@ -3599,7 +3605,13 @@ nonisolated final class RSSFeedParser: NSObject, XMLParserDelegate {
     func parser(_ parser: XMLParser, didStartElement el: String, namespaceURI: String?,
                 qualifiedName qName: String?, attributes attrs: [String: String]) {
         if rootElement == nil { rootElement = qName ?? el }
+        if readsMixed {
+            openInner += 1
+            sawInner = true
+            return
+        }
         text = ""
+        (readsMixed, sawInner) = (Self.mixedElements.contains(el), false)
         if el == "item" || el == "entry" {
             inItem = true
             iTitle = ""; iGuid = ""; iAudio = ""; iDuration = ""; iDesc = ""; iImage = ""; iPubDate = ""; iChapters = ""; iDateFallback = ""
@@ -3659,7 +3671,16 @@ nonisolated final class RSSFeedParser: NSObject, XMLParserDelegate {
     }
 
     func parser(_ parser: XMLParser, didEndElement el: String, namespaceURI: String?, qualifiedName qName: String?) {
-        let value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        if openInner > 0 {
+            openInner -= 1
+            // The words of two blocks stay apart.
+            if ["p", "div", "br", "li"].contains(el.split(separator: ":").last?.lowercased()) { text += "\n" }
+            return
+        }
+        readsMixed = false
+        var value = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        // A title is one line, however its elements were laid out.
+        if el == "title", sawInner { value = value.split(whereSeparator: \.isWhitespace).joined(separator: " ") }
         // The two spellings this reader did not know.
         if el == "image", !inItem { inChannelImage = false }
         if el == "url", inChannelImage, !inItem, showImage == nil, !value.isEmpty {

@@ -282,6 +282,7 @@ struct MaerSyncSettingsView: View {
                         .font(.footnote)
                         .foregroundStyle(statusIsError ? .red : .secondary)
                 }
+                LocalNetworkSettingsButton(message: statusMessage)
                 // A held key that cannot be read is said, not hidden as none.
                 if let line = Self.line(of: heldKey) {
                     Label {

@@ -37,6 +37,7 @@ enum PinchflatConnect {
     static func run(_ form: () -> Form, signingInAt url: URL?, stored: (Form) -> Void = { _ in },
                     asking: ((String) async -> Bool)? = nil) async -> Outcome {
         let asked = form()
+        let address = (url ?? PinchflatClient.serverURL)?.absoluteString ?? ""
         if let url {
             let kept: Bool
             do {
@@ -47,7 +48,7 @@ enum PinchflatConnect {
                 // bearable, because the pass was ended on purpose and says nothing
                 return .ended
             } catch {
-                return .failed(error, address: form().address)
+                return .failed(error, address: address)
             }
             // Without the token the server would answer 401, and the form
             // would blame the server: it says what failed instead, and the
@@ -58,13 +59,13 @@ enum PinchflatConnect {
         do {
             let count = try await PinchflatSync.mirror(asking: asking)
             // Only a WORKING address is remembered.
-            KnownServers.remember(form().address, service: .pinchflat)
+            if !address.isEmpty { KnownServers.remember(address, service: .pinchflat) }
             return .connected(channels: count)
         } catch is CancellationError {
             // bearable, because the pass was ended on purpose and says nothing
             return .ended
         } catch {
-            return .failed(error, address: form().address)
+            return .failed(error, address: address)
         }
     }
 
@@ -85,7 +86,11 @@ enum PinchflatConnect {
             return redirect.sentence
         default:
             // A mesh-only server being away is NORMAL, not an app defect.
-            return String(localized: "Server not reachable right now. Try again in your home network.")
+            let away = String(localized: "Server not reachable right now. Try again in your home network.")
+            // Only a server that stayed silent is asked for the reason: a
+            // refused local network looks like one that is away.
+            guard case PinchflatClient.FetchError.unreachable = error else { return away }
+            return await AccessGuard.sentence(after: away, address: address, ask: ask)
         }
     }
 }

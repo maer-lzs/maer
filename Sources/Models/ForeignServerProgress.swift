@@ -10,6 +10,16 @@ import Foundation
 nonisolated struct ServerEpisodeHandle: Sendable, Equatable {
     var guid: String?
     var enclosure: String?
+
+    /// Whether this is the episode a feed names with `guid` and `enclosure`:
+    /// one equal handle is enough, a feed may renew the other. Nil when no
+    /// handle stands on both sides; then only the title can tell.
+    func names(guid other: String?, enclosure file: String) -> Bool? {
+        let guids = [guid, other].compactMap { $0 }.filter { !$0.isEmpty }
+        let files = [enclosure ?? "", file].filter { !$0.isEmpty }
+        guard guids.count == 2 || files.count == 2 else { return nil }
+        return (guids.count == 2 && guids[0] == guids[1]) || (files.count == 2 && files[0] == files[1])
+    }
 }
 
 /// A foreign import onto the podcast server: the server's progress is

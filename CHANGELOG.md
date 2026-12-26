@@ -36,6 +36,24 @@ redirected to another host, Mär followed and handed the token in the address
 on. Now the request ends there. The page of the podcast sources says which
 name the server redirects to; your channels and the sign-in stay as they are.
 
+**Podcasts are read whole.** Titles and descriptions with markup inside are
+no longer cut off, and a spoken line in a transcript is no longer taken for
+a comment. A feed address with a sign-in before the host is understood.
+
+**Audiobookshelf offers an episode by what it is, not by its title.** When
+two episodes of a podcast had the same title, the one missing on your server
+was not offered; and one the feed had renamed was offered though it was there.
+
+**An episode hidden from Continue stays hidden** until you hear it again.
+
+**A list with nothing to play says so.** When you start a podcast folder, or
+a playlist or routine in the car, that holds nothing to play right now, Mär
+tells you instead of doing nothing.
+
+**Pinchflat keeps what the server confirmed.** What you type while the server
+answers belongs to the next try. When iOS keeps Mär from your local network,
+the pages of Pinchflat and Mär Sync lead to the settings.
+
 **Mär Sync says when something at the service cannot be read.** If your
 listening progress, your playlists or your favorites and settings are damaged
 at the service and this device has no copy of what was there, it sends nothing

@@ -18,9 +18,22 @@ enum SharedRows {
         ProgressMark.timestamp(ListeningStore.backup(id)) ?? 0
     }
 
+    /// The moment an episode was last heard, as its card names it: the
+    /// newer of the local and the server's stand. Hiding it, its place on
+    /// Continue and its row in the podcast tab read this one clock.
+    static func episodeMoment(_ id: String, serverStands: [String: BookProgress]) -> Double {
+        HomeSections.lastPlayedMs(
+            local: localTimestamp(id),
+            server: serverStands[id]?.lastUpdate ?? 0,
+            // What plays is the newest thing: its stand is written every
+            // thirty seconds, and a stand arriving from another device
+            // between two writes does not push it down the row.
+            playingNowMs: PlayingNow.momentMs(forId: id))
+    }
+
     /// Takes an episode off Continue, from the entry of its menu.
     static func hideEpisode(_ id: String, serverStands: [String: BookProgress] = knownServerStands) {
-        ContinueHiddenStore.hide(id: id, lastUpdate: localTimestamp(id))
+        ContinueHiddenStore.hide(id: id, lastUpdate: episodeMoment(id, serverStands: serverStands))
     }
 
     /// The episodes that are not hidden from Continue, for the rows of the
@@ -29,7 +42,7 @@ enum SharedRows {
                           serverStands: [String: BookProgress] = knownServerStands) -> [LibraryItem] {
         guard !hidden.isEmpty else { return episodes }
         return episodes.filter {
-            !ContinueHidden.isHidden(id: $0.id, lastUpdate: localTimestamp($0.id), markers: hidden)
+            !ContinueHidden.isHidden(id: $0.id, lastUpdate: episodeMoment($0.id, serverStands: serverStands), markers: hidden)
         }
     }
 
@@ -52,18 +65,7 @@ enum SharedRows {
                 server: $0.progress?.lastUpdate ?? 0,
                 playingNowMs: PlayingNow.momentMs(forId: $0.id)))
         }
-        // The same moment the episode card names (local or server stand,
-        // whichever is newer), so the row cannot rank by one clock and
-        // show another.
-        let episodeStream = episodes.map {
-            (id: $0.id, ts: HomeSections.lastPlayedMs(
-                local: localTimestamp($0.id),
-                server: serverStands[$0.id]?.lastUpdate ?? 0,
-                // What plays IS the newest thing: its stand is written every
-                // thirty seconds, and between two writes a stand arriving
-                // from the other device used to push it down the row.
-                playingNowMs: PlayingNow.momentMs(forId: $0.id)))
-        }
+        let episodeStream = episodes.map { (id: $0.id, ts: episodeMoment($0.id, serverStands: serverStands)) }
         // The marker acts on the whole mixed row, so hiding works the same
         // for a book and an episode; episodes are filtered here, where the
         // streams meet.

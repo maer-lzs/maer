@@ -935,7 +935,8 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     }
 
     /// Feed episodes of an ABS show that are NOT yet on the server (loadable).
-    /// Matched by title (the library episodes carry the feed titles).
+    /// Matched by the feed's own handles, since a show may give every
+    /// episode the same title; by title where no handle stands on both sides.
     func availableEpisodes(for show: PodcastShow) async -> [FeedEpisode] {
         guard !show.feedURL.isEmpty else { return [] }
         let raw: [[String: Any]]
@@ -945,12 +946,15 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
             Logger.library.error("ABSPOD feed episodes failed: \(FailureReason.of(error), privacy: .public)")
             return []
         }
-        let existing = Set(show.episodes.map { $0.title })
+        let held = show.episodes.map { (title: $0.title, handle: episodeHandles[$0.guid]) }
         return raw.compactMap { dict -> FeedEpisode? in
             let title = (dict["title"] as? String) ?? ""
             let enclosure = ((dict["enclosure"] as? [String: Any])?["url"] as? String) ?? ""
-            guard !title.isEmpty, !enclosure.isEmpty, !existing.contains(title) else { return nil }
-            let id = (dict["guid"] as? String) ?? enclosure
+            let guid = (dict["guid"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+            guard !title.isEmpty, !enclosure.isEmpty,
+                  !held.contains(where: { $0.handle?.names(guid: guid, enclosure: enclosure) ?? ($0.title == title) })
+            else { return nil }
+            let id = guid ?? enclosure
             let publishedAt = (dict["publishedAt"] as? Double)
                 ?? (dict["publishedAt"] as? Int).map(Double.init) ?? 0
             let duration = (dict["duration"] as? Double)

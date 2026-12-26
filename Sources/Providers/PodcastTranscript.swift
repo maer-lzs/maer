@@ -23,11 +23,6 @@ nonisolated enum PodcastTranscript {
     /// kilobytes; ten megabytes leaves room and stops a file of any size.
     static let maxBytes = 10_000_000
 
-    /// Whether a transcript of `byteCount` bytes is read. Pure.
-    static func accepts(byteCount: Int) -> Bool {
-        byteCount <= maxBytes
-    }
-
     /// Whether an answer is refused before its body is read: its stated
     /// length lies beyond the limit. Pure.
     static func refusesBefore(contentLength: Int64?) -> Bool {
@@ -89,7 +84,9 @@ nonisolated enum PodcastTranscript {
         for rawLine in text.components(separatedBy: .newlines) {
             let line = rawLine.trimmingCharacters(in: .whitespaces)
             if line.isEmpty { flush(); continue }
-            if header, line.hasPrefix("WEBVTT") || line.hasPrefix("NOTE") { continue }
+            // The header and a comment stand between cues; inside one the
+            // same words are spoken.
+            if header, currentStart == nil, line.hasPrefix("WEBVTT") || line.hasPrefix("NOTE") { continue }
             if let range = line.range(of: "-->") {
                 flush()
                 currentStart = timestamp(String(line[..<range.lowerBound]).trimmingCharacters(in: .whitespaces))

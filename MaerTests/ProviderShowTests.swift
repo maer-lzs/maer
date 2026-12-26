@@ -286,8 +286,9 @@ struct ProviderShowTests {
         #expect(PodcastTranscript.fetchable(try #require(URL(string: "https://cdn.example/t.vtt"))))
         #expect(!PodcastTranscript.fetchable(try #require(URL(string: "file:///etc/hosts"))), "a feed names a file of the device")
         #expect(!PodcastTranscript.fetchable(try #require(URL(string: "http://cdn.example/t.vtt"))), "a transcript goes in clear")
-        #expect(PodcastTranscript.accepts(byteCount: 200_000))
-        #expect(!PodcastTranscript.accepts(byteCount: 50_000_000), "a transcript of any size is read whole")
+        #expect(!PodcastTranscript.stopsReading(received: 200_000))
+        #expect(!PodcastTranscript.stopsReading(received: PodcastTranscript.maxBytes))
+        #expect(PodcastTranscript.stopsReading(received: PodcastTranscript.maxBytes + 1), "a transcript of any size is read whole")
     }
 
     @Test("the transcript service asks no address but https and stops at the limit")

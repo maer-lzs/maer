@@ -70,6 +70,7 @@ extension SourceFences {
             // What a failure at the edge says.
             "LoadFailedView(form: .line) { Task { await loadDetail() } }": ["Sources/Views/BookDetailScreen.swift": 1],
             "coordinator.sayOpenFailure(": ["Sources/Views/PlayerView.swift": 2, "Sources/AppShortcuts.swift": 1,
+                                            "Sources/Providers/RoutinePlayback.swift": 1,
                                             "Sources/Providers/CatalogShuffle.swift": 1, "Sources/Views/Music/ShufflePlayButton.swift": 1],
             "String(localized: \"Artist not found on this server.\")": ["Sources/Views/PlayerView.swift": 1],
             "deleteError = ErrorSentence.of(error)": ["Sources/Views/Podcasts/PodcastShowView.swift": 1],

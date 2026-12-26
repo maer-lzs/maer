@@ -101,7 +101,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
         var lists: @MainActor () -> MaerPlaylists = { MaerPlaylists.shared }
         /// The one start of every list.
         var startList: @MainActor (MaerPlaylists.Playlist, MaerPlaylists, PlayerCoordinator) async -> Void = {
-            await RoutinePlayback.start($0, in: $1, on: $2)
+            await RoutinePlayback.startOrSay($0, in: $1, on: $2)
         }
         var playAlbum: @MainActor (LibraryItem, Double, PlayerCoordinator) async -> Void = {
             await SharedRows.playAlbum($0, fromTrackAt: $1, on: $2)

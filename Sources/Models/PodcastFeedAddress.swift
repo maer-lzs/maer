@@ -40,12 +40,17 @@ nonisolated enum PodcastFeedAddress {
         return URL(string: upgradedString(trimmed))
     }
 
-    /// `nas.local:13378/feed` reads to `URL` as the scheme `nas.local`. What
-    /// stands before the colon is a host when the address has no `://` and,
-    /// written with `https://`, names that very host.
+    /// `nas.local:13378/feed` reads to `URL` as the scheme `nas.local`,
+    /// `anna:word@nas.local/feed` as the scheme `anna`. What stands before
+    /// the colon is a host or a name when the address has no `://` and,
+    /// written with `https://`, begins with that very host, or with that
+    /// name, a password and a host whose port or path follows. The last
+    /// condition leaves `mailto:anna@example.org` an address of mail.
     private static func namesItsHost(_ address: String, scheme: String) -> Bool {
-        !address.contains("://")
-            && URLComponents(string: "https://" + address)?.host?.lowercased() == scheme
+        guard !address.contains("://"), let read = URLComponents(string: "https://" + address),
+              let host = read.host, !host.isEmpty else { return false }
+        return host.lowercased() == scheme
+            || (read.user?.lowercased() == scheme && read.password != nil && (read.port != nil || !read.path.isEmpty))
     }
 
     /// The same rule for an address that is already a `URL`. The funnel every
