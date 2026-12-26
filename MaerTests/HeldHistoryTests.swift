@@ -346,6 +346,74 @@ struct HeldHistoryTests {
         #expect(Places.of(bens.id) == 40, "Anna's place is lost")
     }
 
+    nonisolated enum Answer: CaseIterable, Sendable {
+        case ben, nobody, none
+        /// What the server says to the question who is signed in.
+        var says: String? {
+            switch self {
+            case .ben: SyncQueueSignInTests.ben
+            case .nobody: nil
+            case .none: ""
+            }
+        }
+    }
+
+    @Test("while the server has not said who is signed in, a place in its episode stays on the device, across a restart too; it goes out with its moment once that is answered",
+          arguments: Answer.allCases, [SignIn.anna, nil])
+    func aPlaceWaitsForItsPerson(answer: Answer, before: String?) async throws {
+        let search = ABSSignInSwitchTests.Stand(), folder = try OwnFolder()
+        defer { search.restore(); folder.remove() }
+        let server = try await LoopbackServer.start(SignIn.answers(""))
+        defer { server.stop() }
+        let device = SignIn.Device(at: server, user: before), places = Places(folder)
+        if before == nil { AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInServer) }
+        places.runner.start()
+        try await signsIn("", server, device)
+        let heardAt = Date().timeIntervalSince1970 * 1000 + 1_000
+        ListeningStore.record(Self.episode, position: 600, duration: 3_600, atMs: heardAt, in: AppStorageKeys.store)
+        ListeningStore.record("rss:feed:one", position: 70, duration: 3_600, atMs: heardAt, in: AppStorageKeys.store)
+        func sent(_ id: String) -> [Double]? { places.carrier.pots["account-a"]?[id] }
+        places.runner.reconcile()
+        places.runner.reconcile(changedId: Self.episode)
+        #expect(sent(Self.episode) == nil, "a place went out that nobody can tell whose it is: \(sent(Self.episode) ?? [])")
+        #expect(sent("rss:feed:one")?.first == 70, "a feed is of the account of the sync")
+        places.runner = places.start()
+        places.runner.start()
+        #expect(sent(Self.episode) == nil, "after a restart it went out")
+        #expect(Places.of(Self.episode) == 600, "the person hears on from there on this device")
+
+        server.reply(SignIn.answers(answer.says))
+        await device.auth.learnUser()
+        if answer == .none {
+            places.runner.reconcile()
+            #expect(sent(Self.episode) == nil, "no answer is no answer")
+        } else {
+            await eventually("the place goes out by itself") { sent(Self.episode) != nil }
+            let out = try #require(sent(Self.episode))
+            #expect(out[0] == 600 && out[1] == heardAt, "it goes with its own moment: \(out)")
+            #expect(StandPerson.number(in: out) == StandPerson.number(ofUser: answer.says))
+        }
+        #expect(Places.of(Self.episode) == 600)
+    }
+
+    @Test("what this device says it plays waits for its person like the place it names", arguments: ["abspod:show:one", "li_book"])
+    func aClaimWaitsForItsPerson(title: String) async throws {
+        let search = ABSSignInSwitchTests.Stand()
+        defer { search.restore() }
+        let server = try await LoopbackServer.start(SignIn.answers(""))
+        defer { server.stop() }
+        let device = SignIn.Device(at: server, user: SignIn.anna)
+        AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
+        try await signsIn("", server, device)
+        let carrier = StandOwnerTests.RecordingClaims(), claims = PlaybackClaimSync(carrier: carrier, deviceId: { "this-device" })
+        claims.claim(itemId: title, position: 600)
+        claims.release(itemId: title, position: 610, person: nil, epoch: nil)
+        #expect(carrier.written.isEmpty == (title == Self.episode), "\(carrier.written.map(\.itemId))")
+        server.reply(SignIn.answers(nil))
+        await device.auth.learnUser()
+        #expect(claims.claim(itemId: title, position: 620), "a server that names nobody has answered")
+    }
+
     @Test("one person with one account of the sync, and with two: no place, no row and no line moves, also where the rest names nobody",
           arguments: [true, false])
     func onePersonMovesNothing(restNamesThem: Bool) async throws {

@@ -40,7 +40,7 @@ struct StandOwnerTests {
         var sendCadenceSeconds: Double { 60 }
     }
 
-    private final class RecordingClaims: ClaimCarrier {
+    final class RecordingClaims: ClaimCarrier {
         var name: String { "claims" }
         var written: [PlaybackClaim] = []
         func write(_ claim: PlaybackClaim) { written.append(claim) }
