@@ -242,6 +242,10 @@ final class LibraryViewModel: ObservableObject {
     /// rows are read at the start, then the one whose answer was taken
     /// over. An empty answer is held only over books of the same library.
     private var stockLibrary: String?
+    /// How many books of `stockLibrary` the rows hold that are not shown,
+    /// because another library is chosen: its empty answer is held over them
+    /// like over shown ones.
+    private var booksNotShown = 0
     /// The rows' one write chain (`RowChain`): what they hold as far as
     /// this run knows, the mark of a start read that failed as a whole, and
     /// the serial writes. Over rows the start could not read, a write reads
@@ -788,9 +792,10 @@ final class LibraryViewModel: ObservableObject {
     /// own fallback, and the disk state must not lie down over it; a load
     /// without an available source leaves the library empty (`loadsBegun`).
     /// The read itself still runs: it is the start read of the rows.
+    /// Books of another library than the chosen one are not shown.
     func showCachedLibraryIfAvailable() async {
         guard entries.isEmpty, !loadInFlight else { return }
-        guard let cache = await loadDiskCache(), !cache.items.isEmpty else { return }
+        guard let cache = await loadDiskCache(), !cache.items.isEmpty, isOfChosenLibrary(cache) else { return }
         await reloadLocalCache()
         #if DEBUG
         await testBeforeCachedApply?()
@@ -800,6 +805,7 @@ final class LibraryViewModel: ObservableObject {
             return
         }
         isShowingOfflineCache = false
+        knowsProgress = true
         await rebuild(items: cache.items, progress: cache.progress)
     }
 
@@ -908,7 +914,17 @@ final class LibraryViewModel: ObservableObject {
             // Only treat real network unreachability as "offline". Another
             // error (e.g. server hang, broken format) must not wrongly show the
             // offline hint when there actually is a connection.
-            if NetworkStatus.isOfflineError(error), let cache = await loadDiskCache() {
+            let stored = await loadDiskCache()
+            if let stored, !isOfChosenLibrary(stored) {
+                // The books kept are those of another library: they do not
+                // stand in for the chosen one, also where they were shown
+                // until now, and the page says why it is empty.
+                guard turn == serverTurn else { return isLoadingMore = false }
+                isShowingOfflineCache = false
+                await rebuild(items: [], progress: lastProgress)
+                guard turn == serverTurn, !error.isCancellation else { return }
+                errorMessage = ErrorSentence.of(error)
+            } else if NetworkStatus.isOfflineError(error), let cache = stored {
                 // Don't race the startup download scan. Playability/dimming of
                 // the offline view depends on a complete downloaded set.
                 await DownloadManager.shared.ensureScanned()
@@ -916,16 +932,18 @@ final class LibraryViewModel: ObservableObject {
                 // not the ones of whoever is here now.
                 guard turn == serverTurn else { return isLoadingMore = false }
                 isShowingOfflineCache = true
+                knowsProgress = true
                 // Offline shows the WHOLE library (last
                 // cached state) + banner; titles that aren't downloaded are
                 // dimmed reactively in the cells instead of being filtered out.
                 await rebuild(items: cache.items, progress: cache.progress)
-            } else if let cache = await loadDiskCache() {
+            } else if let cache = stored {
                 guard turn == serverTurn else { return isLoadingMore = false }
                 // Another error, but a cache exists: keep showing the last known
                 // state silently, without a misleading offline hint. Including
                 // clearing a leftover hint from an earlier offline load.
                 isShowingOfflineCache = false
+                knowsProgress = true
                 await rebuild(items: cache.items, progress: cache.progress)
             } else {
                 errorMessage = ErrorSentence.of(error)
@@ -955,6 +973,9 @@ final class LibraryViewModel: ObservableObject {
             errorMessage = String(localized: "No library found on the server.")
             return
         }
+        // Its books stand for the chosen one, also at the next start.
+        let inPlace: [String]? = if let storedId, !storedId.isEmpty, storedId != library.id { [storedId, library.id] } else { nil }
+        AppStorageKeys.set(inPlace, for: AppStorageKeys.libraryInPlaceOfChosen)
         let full = try await loadContent(libraryId: library.id, turn: turn)
         finishLoad(full: full, bookLibraries: libraries.count)
     }
@@ -1084,7 +1105,7 @@ final class LibraryViewModel: ObservableObject {
         let heldBefore: Int? = if let stockLibrary, stockLibrary != id {
             0
         } else {
-            rowsReadAtStart && !rowChain.startIncomplete ? cachedItems.count : nil
+            rowsReadAtStart && !rowChain.startIncomplete ? max(cachedItems.count, booksNotShown) : nil
         }
         async let progressTask = provider.fetchAllProgress()
         // Prebuilt "Continue"/"Recently Added" rows from the server (one small
@@ -1106,8 +1127,15 @@ final class LibraryViewModel: ObservableObject {
             fetchedProgress = nil
         }
         try holds(turn)
+        if fetchedProgress == nil, !knowsProgress {
+            await readStoredProgress()
+            try holds(turn)
+        }
         let progress = ProgressAnswer.of(fetchedProgress, known: lastProgress)
-        if let fetchedProgress { noteServerAnswer(fetchedProgress) }
+        if let fetchedProgress {
+            knowsProgress = true
+            noteServerAnswer(fetchedProgress)
+        }
         let answeredSeed: LibrarySeed
         do {
             answeredSeed = try await seedTask
@@ -1124,6 +1152,7 @@ final class LibraryViewModel: ObservableObject {
             librarySeed = answeredSeed
             libraryId = id
             stockLibrary = id
+            booksNotShown = 0
             isShowingOfflineCache = false
         }
         var accumulated = first.items
@@ -1200,7 +1229,13 @@ final class LibraryViewModel: ObservableObject {
             Logger.library.notice("LIBRARY list not whole ids=\(distinct) total=\(total == LibraryCompleteness.unknownTotal ? -1 : total): not kept, no cleanup")
             return nil
         }
-        saveLibraryDiskCache(items: accumulated, progress: progress)
+        // A progress that neither the server nor the rows gave is not
+        // written over the stored one; the next load writes both.
+        if knowsProgress {
+            saveLibraryDiskCache(items: accumulated, progress: progress)
+        } else {
+            Logger.library.notice("LIBRARY list not kept: neither the server nor the rows gave a progress")
+        }
         return Set(accumulated.map(\.id))
     }
 
@@ -1282,6 +1317,7 @@ final class LibraryViewModel: ObservableObject {
         }
         guard stillHolds() else { return }
         isShowingOfflineCache = false
+        knowsProgress = true
         noteServerAnswer(progress)
         await rebuild(items: items, progress: progress)
         guard stillHolds() else { return }
@@ -1420,6 +1456,10 @@ final class LibraryViewModel: ObservableObject {
     /// Progress used by the last rebuild, and what a rebuild without a fresh
     /// server answer keeps (otherwise all bars and Continue would blank out).
     private var lastProgress: [String: BookProgress] = [:]
+    /// Whether `lastProgress` rests on an answer of the server or on the
+    /// rows. Before, it may hold nothing or only what played since the
+    /// start, and is written over no stored progress.
+    private var knowsProgress = false
     /// What the server's last answer of this run said, with what this device
     /// wrote since: the baseline a new answer is compared with. A rebuild
     /// from the disk cache never sets it, since the cache knows no account.
@@ -1438,6 +1478,8 @@ final class LibraryViewModel: ObservableObject {
     func forgetHeldUnfinished() {
         heldUnfinished?.forget()
         lastProgress = [:]
+        // The rows are of the one who left: nothing in them is missing here.
+        knowsProgress = true
         answeredProgress = [:]
     }
 
@@ -1461,6 +1503,7 @@ final class LibraryViewModel: ObservableObject {
         librarySeed = LibrarySeed()
         libraryId = nil
         stockLibrary = nil
+        booksNotShown = 0
         pendingRebuild = nil
         Self.lastKnownLibraryId = nil
         isShowingOfflineCache = false
@@ -2020,6 +2063,31 @@ final class LibraryViewModel: ObservableObject {
             rowChain.startReadFailedAsAWhole(reason: String(describing: error))
             return nil
         }
+    }
+
+    /// Whether kept books may be shown for the chosen library. Those of
+    /// another one are counted, so an empty answer of theirs is still held.
+    private func isOfChosenLibrary(_ cache: LibraryDiskCache) -> Bool {
+        let shows = LibraryChoice.shows(booksOf: cache.libraryId, selected: AppStorageKeys.string(AppStorageKeys.selectedLibraryId),
+                                        inPlace: AppStorageKeys.stringArray(AppStorageKeys.libraryInPlaceOfChosen) ?? [])
+        booksNotShown = shows ? 0 : cache.items.count
+        if !shows { Logger.library.notice("LIBRARY kept books are of another library: not shown count=\(cache.items.count)") }
+        return shows
+    }
+
+    /// Takes the stored progress for one that did not load while nothing is
+    /// known yet, the newer stand of each book holding. Rows that do not
+    /// read leave the progress unknown. Which library the shown books
+    /// belong to stays as it was.
+    private func readStoredProgress() async {
+        await rowChain.awaitPendingWrites()
+        let (turn, library) = (serverTurn, stockLibrary)
+        let stored = await loadDiskCache()
+        guard turn == serverTurn else { return }
+        if let library { stockLibrary = library }
+        guard !rowChain.startReadFailed else { return }
+        lastProgress = Self.progressMerged(stored?.progress ?? [:], newer: lastProgress)
+        knowsProgress = true
     }
 
     /// Prefetches only the RELEVANT covers in the background (sequentially, easy

@@ -576,6 +576,15 @@ Songs you also keep with an album stay in any case.
 your library did not load, and counts your albums only once it has all of them.
 The pages for Navidrome and Jellyfin say when something is not saved yet.
 
+**How far you are in a book stays when the server does not say.** When the
+books loaded but their progress did not, a start in the car could show every
+book as never heard and keep it that way on this device. Now the kept
+progress stands until the server answers.
+
+**Without the server you see only the library you chose.** After a change of
+the library, books of the one before could stand there when the new one did
+not load. Now the page says that it could not load.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

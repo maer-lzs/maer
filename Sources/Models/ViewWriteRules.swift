@@ -181,7 +181,8 @@ nonisolated enum LibraryChoice {
     /// (`inPlace`: the chosen one, then the one taken), and those that do
     /// not say whose they are.
     static func shows(booksOf library: String?, selected: String?, inPlace: [String]) -> Bool {
-        true
+        guard let library, let selected, !selected.isEmpty else { return true }
+        return library == selected || inPlace == [selected, library]
     }
 }
 
