@@ -1191,7 +1191,7 @@ struct ArchiveSeriesPage: View {
         } label: {
             HStack(spacing: 10) {
                 Text(verbatim: "\(index + 1)")
-                    .font(.caption.monospacedDigit()).foregroundStyle(.tertiary)
+                    .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
                     .frame(width: 34, alignment: .trailing)
                 // The name's housekeeping head (series shorthand,
                 // date, running number) is taken OFF the title. But the

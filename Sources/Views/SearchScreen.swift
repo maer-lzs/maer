@@ -796,27 +796,13 @@ struct SearchScreen: View {
         }
     }
 
-    /// The LibraryView grid math (min column 108, spacing 16, padding 16).
-    /// One measured width drives column count AND cell size.
-    private static let minColumnWidth: CGFloat = 108
-    private static let gridSpacing: CGFloat = 16
-    private static let gridPadding: CGFloat = 16
-
-    private var columnCount: Int {
-        guard pageWidth > 0 else { return 3 }
-        let available = pageWidth - Self.gridPadding * 2
-        return max(Int((available + Self.gridSpacing) / (Self.minColumnWidth + Self.gridSpacing)), 1)
-    }
-
-    private var cellWidth: CGFloat {
-        guard pageWidth > 0 else { return 132 }
-        let available = pageWidth - Self.gridPadding * 2
-        let totalSpacing = Self.gridSpacing * CGFloat(columnCount - 1)
-        return (available - totalSpacing) / CGFloat(columnCount)
-    }
+    /// The grid math of the books (`BookGridMetrics`): one measured width
+    /// drives column count AND cell size.
+    private var columnCount: Int { BookGridMetrics.columnCount(width: pageWidth) }
+    private var cellWidth: CGFloat { BookGridMetrics.cellWidth(width: pageWidth) }
 
     private var rasterColumns: [GridItem] {
-        Array(repeating: GridItem(.fixed(cellWidth), spacing: Self.gridSpacing), count: columnCount)
+        Array(repeating: GridItem(.fixed(cellWidth), spacing: BookGridMetrics.gridSpacing), count: columnCount)
     }
 
     /// Audiobooks: alphabetical sections with letter anchors for the A–Z rail.
@@ -834,7 +820,7 @@ struct SearchScreen: View {
                                  libraryViewModel: libraryViewModel)
                 }
             }
-            .padding(.horizontal, Self.gridPadding)
+            .padding(.horizontal, BookGridMetrics.horizontalPadding)
             .padding(.bottom, 12)
         }
     }
@@ -852,7 +838,7 @@ struct SearchScreen: View {
                 )
             }
         }
-        .padding(.horizontal, Self.gridPadding)
+        .padding(.horizontal, BookGridMetrics.horizontalPadding)
     }
 
     private var albumRaster: some View {
@@ -861,7 +847,7 @@ struct SearchScreen: View {
                 AlbumCell(item: item, width: cellWidth, playerCoordinator: playerCoordinator)
             }
         }
-        .padding(.horizontal, Self.gridPadding)
+        .padding(.horizontal, BookGridMetrics.horizontalPadding)
     }
 
     /// A–Z rail: tap a letter → jump to its section.

@@ -76,6 +76,7 @@ extension SourceFences {
                 "AppStorageKeys+Identity.swift": (1, "a device id or the stock owner read back from the keychain, which hands every item out as a secret"),
                 "AudiobookshelfModels.swift": (1, "the user an access of a sign-in names, read from its payload to compare two sign-ins"),
                 "AuthViewModel.swift": (5, "the stored server address read four times, and the token into the keychain after a sign-in"),
+                "MaerApp.swift": (1, "the stored server address, once, for the step of the update that counts the agreed addresses"),
                 "DeviceLinkCodeStore.swift": (1, "the code of the device link, checked and handed on"),
                 "FeedAuthBlock.swift": (2, "the password of a private feed into the sealed block and into its keychain line"),
                 "FeedKeyStore.swift": (1, "the key of the feed block, decoded from base64"),

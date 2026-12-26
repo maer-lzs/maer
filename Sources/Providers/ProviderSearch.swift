@@ -20,10 +20,10 @@ extension RSSProvider: SearchableProvider {
     @MainActor
     func search(query: String) async throws -> [SearchResult] {
         let online = await Reachability.isConnected()
-        // The snapshot and the scan go over EVERY subscribed episode, too
-        // much for the main actor. The show structs are Sendable values; map and scan detached,
-        // only the small hit list returns to the main actor for the
-        // availability flags.
+        // The snapshot and the scan run over EVERY subscribed episode, too
+        // much for the main actor. The show structs are Sendable values; map
+        // and scan run detached, only the small hit list returns to the main
+        // actor for the availability flags.
         let allShows = PodcastAutoContinue.allShows()
         // detached because the match over all shows is CPU work off the MainActor
         let hits = await Task.detached(priority: .userInitiated) {

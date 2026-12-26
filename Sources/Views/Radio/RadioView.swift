@@ -31,7 +31,11 @@ struct RadioView: View {
     /// Measured seconds per station. The card line's second state.
     @State private var radioSeconds: [String: Int] = [:]
     // Catalog browse. Cached per session, re-fetched only on refresh.
-    @State private var popular: [RadioStation] = []
+    @State private var popularRows = RadioCountryRows()
+    /// The popular stations of the country the row names now.
+    private var popular: [RadioStation] { popularRows.under(nationalEffectiveCode) }
+    /// The last run of the popular row failed with none of its stations standing.
+    @State private var popularFailed = false
     @State private var copiedLogoReport = false
     @State private var regional: [RadioStation] = []
     /// Every name variant of the chosen region failed and nothing stands:
@@ -99,9 +103,10 @@ struct RadioView: View {
 
     /// What a discovery run asks: the country of the popular row, the region
     /// and its country. An answer lands only while this is still the same.
-    private var discoveryKey: String {
-        [nationalEffectiveCode ?? "-", chosenState ?? "-", regionEffectiveCode ?? "-"].joined(separator: "|")
+    private var discoveryAsk: RadioDiscoveryAsk {
+        RadioDiscoveryAsk(country: nationalEffectiveCode, region: chosenState, regionCountry: regionEffectiveCode)
     }
+    private var discoveryKey: String { discoveryAsk.key }
 
     /// English country name for the Radio Browser states path.
     private var effectiveCountryName: String? {
@@ -128,6 +133,10 @@ struct RadioView: View {
     /// are the user's holdings and never ask it.
     private var catalogRowVisible: Bool { settings.catalogRowVisible }
     private var showsPopular: Bool { catalogRowVisible && RadioCatalog.showsPopular(isConnected: isOnline, popular: popular) }
+    private var owesPopular: Bool {
+        catalogRowVisible && RadioCatalog.owesPopular(isConnected: isOnline, rows: popularRows,
+                                                      country: nationalEffectiveCode, lastRunFailed: popularFailed)
+    }
     private var showsRegion: Bool { catalogRowVisible && RadioCatalog.showsRegion(isConnected: isOnline, regionCode: regionEffectiveCode, regional: regional) }
     private var showsGenres: Bool { catalogRowVisible && RadioCatalog.showsGenres(isConnected: isOnline) }
     private var hasAnyContent: Bool {
@@ -139,7 +148,7 @@ struct RadioView: View {
             TabSectionStack {
                 if discoveryStale && hasAnyContent {
                     // The rows stand from before; the catalog did not answer.
-                    failedView(.line, code: discoveryFailureCode).padding(.horizontal)
+                    popularFailure.padding(.horizontal)
                 }
                 // "My Stations" (favorites + most played) is the
                 // first row and a CARD; "Recently Played" sits right below it
@@ -181,24 +190,10 @@ struct RadioView: View {
                                 destination: .stationList(title: nationalTitle, stations: popular))
                             browseCardScroller(stations: popular)
                         }
-                        // The country switch follows the REGION pattern
-                        // exactly. A "Change
-                        // country" link under the section (no ▾ on the
-                        // title), same style/position as "Change region";
-                        // ONE mechanism (the existing cascade) behind both.
-                        Button {
-                            // This link sits under the NATIONAL row and
-                            // therefore changes only its country.
-                            countryPickerTarget = .national
-                            showCountryPicker = true
-                        } label: {
-                            Text("Change Country")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
-                        }
-                        .padding(.horizontal)
-                        .accessibilityIdentifier("radio-country-change-inline")
+                        changeCountryLink
                     }
+                } else if owesPopular {
+                    popularOwedSection
                 }
                 if catalogRowVisible { regionSection }
                 if showsGenres {
@@ -230,6 +225,12 @@ struct RadioView: View {
         }
         .reportsBottomBarScroll(active: isActive)
         .refreshable { await loadDiscovery(force: true) }
+        // Another country chosen without a connection: its row waits for one.
+        .onChange(of: isOnline) {
+            guard isOnline, owesPopular, !popularFailed else { return }
+            // Hidden, the tab loads when it is opened again.
+            if isActive { Task { await loadDiscovery() } } else { lastLoaded = nil }
+        }
         // A switch to the tab loads only when what plays changed or the last
         // load is a minute old (`RadioTabKeys`, `TabRecomputeGate`); hidden,
         // the tab loads nothing. Before, every switch, in and out, loaded.
@@ -503,6 +504,50 @@ struct RadioView: View {
         }
     }
 
+    /// The country switch follows the REGION pattern exactly. A "Change
+    /// country" link under the section (no ▾ on the title), same
+    /// style/position as "Change region"; ONE mechanism (the existing
+    /// cascade) behind both.
+    private var changeCountryLink: some View {
+        Button {
+            // This link sits under the NATIONAL row and
+            // therefore changes only its country.
+            countryPickerTarget = .national
+            showCountryPicker = true
+        } label: {
+            Text("Change Country")
+                .font(.caption)
+                .foregroundStyle(.secondary)
+        }
+        .padding(.horizontal)
+        .accessibilityIdentifier("radio-country-change-inline")
+    }
+
+    /// The popular row without a station of its country: its title while it
+    /// loads, the sentence with a retry once that failed, and the way to
+    /// another country, as the region section does it.
+    private var popularOwedSection: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            VStack(alignment: .leading, spacing: 8) {
+                owedHeading(nationalTitle, loading: !discoveryFailed)
+                if discoveryFailed { popularFailure }
+            }
+            .padding(.horizontal)
+            changeCountryLink
+        }
+    }
+
+    /// The title of a row whose stations are not there yet.
+    private func owedHeading(_ title: String, loading: Bool) -> some View {
+        HStack(spacing: 10) {
+            Text(title).font(.title3).bold()
+            if loading { ProgressView().controlSize(.small) }
+        }
+    }
+
+    /// The failure of the popular row, with the code its run reported.
+    private var popularFailure: LoadFailedView { failedView(.line, code: discoveryFailureCode) }
+
     /// Fetch the catalog rows once per session (guarded), re-fetched on refresh.
     /// Net-gated: offline it does nothing and the sections stay hidden.
     /// Region = the user-chosen state: before the choice a small picker
@@ -516,10 +561,7 @@ struct RadioView: View {
             // small inline indicator instead of a seconds-long blank.
             if regional.isEmpty {
                 VStack(alignment: .leading, spacing: 8) {
-                    HStack(spacing: 10) {
-                        Text(chosenState).font(.title3).bold()
-                        if !regionalFailed { ProgressView().controlSize(.small) }
-                    }
+                    owedHeading(chosenState, loading: !regionalFailed)
                     if regionalFailed {
                         // No single code: the region asks every name variant
                         // two lists, and the line stands for all of them.
@@ -614,24 +656,33 @@ struct RadioView: View {
         // Source off: the client would cancel every request anyway; booking
         // the pass as loaded here keeps the surface at its honest empty
         // state instead of an eternal spinner.
-        guard AppStorageKeys.radioActive else { discoveryLoaded = true; return }
+        guard AppStorageKeys.radioActive else {
+            // Nothing loads any more, so the popular row waits for nothing.
+            if popular.isEmpty { popularRows = RadioCountryRows() }
+            popularFailed = false
+            discoveryLoaded = true
+            return
+        }
+        let ask = discoveryAsk
         // Cold start ~10 s to ANY content. The last composed rows
         // land in frame 1 (before any network), the fresh composition then
         // replaces them calm-gated. Stale beats blank; the persisted day is
         // informational (a new day recomputes right after).
         if !force, popular.isEmpty, regional.isEmpty,
-           let cached = RadioStore.cachedDiscovery() {
-            popular = cached.popular
+           let cached = RadioStore.cachedDiscovery()?.rows(for: ask) {
+            if !cached.popular.isEmpty {
+                popularRows = RadioCountryRows(stations: cached.popular, country: ask.country)
+            }
             regional = cached.regional
             RadioProvider.shared.remember(cached.popular + cached.regional)
             warmLogos(cached.popular + cached.regional)
         }
         guard isOnline else { return }
-        if !force, discoveryLoaded { return }
+        if !force, !RadioCatalog.passIsDue(loaded: discoveryLoaded, rows: popularRows, country: ask.country) { return }
         #if DEBUG
         if UITestSeed.isActive {
             // Deterministic stand-in. No real Radio Browser call in the harness.
-            popular = UITestSeed.seedRadioCatalog
+            popularRows = RadioCountryRows(stations: UITestSeed.seedRadioCatalog, country: ask.country)
             regional = UITestSeed.seedRadioCatalog
             // Seed region ONCE. After "Change region" the picker must win,
             // not an immediate re-choose by the seed branch. A PERSISTED
@@ -656,7 +707,7 @@ struct RadioView: View {
         // country follows the cascade (choice beats guess).
         discoveryFailed = false
         regionalFailed = false
-        let asked = discoveryKey
+        let asked = ask.key
         async let topTask = Self.nationalPopular(nationalEffectiveCode)
         async let regionTask = Self.stateStations(chosenState, countryCode: regionEffectiveCode)
         let (topResult, topFailed, topCode) = await topTask
@@ -665,6 +716,9 @@ struct RadioView: View {
         // overtaken by another country or region, writes no rows and no cache.
         guard !Task.isCancelled, AskedStill.current(asked: asked, now: discoveryKey) else {
             Logger.library.notice("RADIO discovery overtaken: its answer is not applied")
+            // A cancelled run loads nothing more: a row that had failed says so
+            // again. One overtaken by another country says nothing about it.
+            if Task.isCancelled, asked == discoveryKey { discoveryFailed = popularFailed }
             return
         }
         // A throw is not an end: the failed run does NOT count as loaded and
@@ -672,9 +726,12 @@ struct RadioView: View {
         // none the section says so with a way back in.
         let step = RadioStore.discoveryStep(failed: topFailed, standing: !popular.isEmpty)
         discoveryStale = RadioStore.showsStaleLine(after: step)
+        // Set for every end: a cancelled run beside this one may have put it back.
+        discoveryFailed = step == .failed
         switch step {
         case .failed:
-            discoveryFailed = true
+            popularFailed = true
+            discoveryLoaded = false
             discoveryFailureCode = topCode
             Logger.library.error("RADIO discovery failed, retry offered, not counted as loaded")
             return
@@ -683,7 +740,7 @@ struct RadioView: View {
             Logger.library.error("RADIO discovery failed, the standing rows and the cache stay, not counted as loaded")
             return
         case .replace:
-            break
+            popularFailed = false
         }
         // The region by the same step: a region whose every variant failed
         // keeps rows that stand, otherwise says so; neither is an empty
@@ -715,13 +772,15 @@ struct RadioView: View {
         // the stale state until the fresh one lands, never blank).
         // A failed region writes no cache: the cache of the last full run stays.
         if regionStep == .replace {
-            RadioStore.saveDiscovery(popular: topResult, regional: regionResult,
+            RadioStore.saveDiscovery(popular: topResult, regional: regionResult, asked: ask,
                                      day: Self.rotationDay())
         }
         // Layout-shift: the discovery sections land as whole-section inserts.
-        // Apply through the shared calm gate, never mid-scroll.
+        // Apply through the shared calm gate, never mid-scroll. The gate may
+        // hold the rows until another country or region is asked for.
         ScrollCalm.run { [self] in
-            popular = topResult
+            guard AskedStill.current(asked: asked, now: discoveryKey) else { return }
+            popularRows = RadioCountryRows(stations: topResult, country: ask.country)
             regional = regionResult
         }
         // A failed region leaves the next try free, like a failed popular row.

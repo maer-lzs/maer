@@ -10,15 +10,8 @@ import Foundation
 nonisolated enum BarUnion {
     /// `bySource` and `noSource` are the bars after the change; `added` are
     /// the ids the change barred, `removed` the ids it no longer bars. An id
-    /// leaves the union only when no set still holds it.
-    static func after(union: Set<String>, bySource: [String: Set<String>], noSource: Set<String>,
-                      added: Set<String>, removed: Set<String>) -> Set<String> {
-        var next = union
-        carry(&next, bySource: bySource, noSource: noSource, added: added, removed: removed)
-        return next
-    }
-
-    /// The same, in place: the cost follows the change, not the union.
+    /// leaves the union only when no set still holds it. In place: the cost
+    /// follows the change, not the union.
     static func carry(_ union: inout Set<String>, bySource: [String: Set<String>], noSource: Set<String>,
                       added: Set<String>, removed: Set<String>) {
         union.formUnion(added)

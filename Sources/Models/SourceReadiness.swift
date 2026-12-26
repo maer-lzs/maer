@@ -8,12 +8,9 @@ import Foundation
 /// What a music source still needs before it can be asked anything, and the
 /// sentence that says it.
 ///
-/// **Measured, which is why this is a rule and not a string.** The test
-/// button on the Jellyfin page answered *„Enter server, username and
-/// password"* to somebody whose server, username and password were all
-/// filled in; what was missing was the source's own switch. The guard behind
-/// it had TWO causes (switch off, address empty) and its sentence named
-/// THREE other things, of which exactly one was checked.
+/// A rule and not a string, because one sentence for several causes sends a
+/// person whose fields are all filled in back to the fields, while what is
+/// missing is the source's own switch.
 ///
 /// The order is the order of the page, so the sentence always names the step
 /// the person does NEXT: the address and the account are typed in, and the

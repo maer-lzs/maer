@@ -67,7 +67,6 @@ nonisolated struct SearchDeckCounts: Equatable, Sendable {
     var series = 0
     var genres = 0
     var shows = 0
-    var albums = 0
     /// nil while the music source has not answered yet.
     var artists: Int?
     /// The music items on the device. Counted by the ONE rule
@@ -99,7 +98,7 @@ nonisolated enum SearchDeckTiles {
                                destination: .scope(.podcasts)),
                 artistTile(counts: counts),
                 SearchDeckTile(id: "albums", title: String(localized: "Albums"),
-                               systemImage: "square.stack.fill", count: counts.albums,
+                               systemImage: "square.stack.fill", count: nil,
                                destination: .scope(.music)),
             ]
         }
@@ -114,11 +113,13 @@ nonisolated enum SearchDeckTiles {
 
     /// The music deck offers every library entry point as a tile. Counts
     /// render where the deck knows them; the pages themselves load fresh.
+    /// Of the albums it holds the ones this run happened to load, which is
+    /// no stock, so they carry no numeral.
     private static func musicTiles(counts: SearchDeckCounts) -> [SearchDeckTile] {
         [
             artistTile(counts: counts),
             SearchDeckTile(id: "music-albums", title: String(localized: "Albums"),
-                           systemImage: "square.stack.fill", count: counts.albums,
+                           systemImage: "square.stack.fill", count: nil,
                            destination: .albums),
             SearchDeckTile(id: "music-songs", title: String(localized: "Songs"),
                            systemImage: "music.note", count: nil, destination: .songs),

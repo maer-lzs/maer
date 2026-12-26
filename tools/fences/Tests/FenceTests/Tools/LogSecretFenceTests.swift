@@ -249,6 +249,7 @@ extension SourceFences {
             "SealedFeedAddress.swift: left <- read.closed + read.keyUnreadable + read.newer + read.damaged": (1, "a count"),
             "SealedFeedAddress.swift: read.keyUnreadable": (1, "a count"),
             "SecondaryShelf.swift: source.key": (1, "the name of a shelf"),
+            "SharedLinkOpener.swift: source.key": (1, "the name of a source"),
             "ShellacSection.swift: area.key": (1, "the name of a shelf"),
             "StandCarrier.swift: readBack <- cloud.dictionary(forKey: Self.blobKey)?.count ?? -1": (1, "a count"),
             "StandCarrier.swift: Self.blobKey": (2, "the name of a storage key, not a value"),

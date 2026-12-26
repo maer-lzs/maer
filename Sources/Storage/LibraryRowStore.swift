@@ -33,6 +33,9 @@ actor LibraryRowStore {
                 payload BLOB NOT NULL
             )
             """)
+        // One row once a write landed: rows that are empty then were emptied.
+        // A database of an earlier build has no row here until its next write.
+        try await connection.execute("CREATE TABLE IF NOT EXISTS library_stock (id INTEGER PRIMARY KEY)")
         if try await connection.schemaVersion(of: Self.family) < Self.schemaVersion {
             // Rows of the first schema get the column empty: their library
             // is unknown until the next write marks them.
@@ -47,6 +50,7 @@ actor LibraryRowStore {
     /// The connection under the rows and its change count: a reading of
     /// the rows holds while the key stays the same.
     nonisolated struct ReadKey: Equatable, Sendable {
+        /// `SQLiteConnection.number`.
         let connection: Int
         let changes: Int64
     }
@@ -105,6 +109,19 @@ actor LibraryRowStore {
                                  libraryId: LibraryRowDiff.owner(of: libraries)), skipped)
     }
 
+    /// The items for a reader that acts on an empty library: `[]` only when
+    /// the rows are known to be empty, nil when they were never written, when
+    /// an earlier build may have emptied them, or when no item could be read.
+    func loadItems() async throws -> [LibraryItem]? {
+        // Asked before the rows: a write in between then reads as unknown,
+        // never as empty.
+        let isWritten = try await !connection.query("SELECT id FROM library_stock LIMIT 1").isEmpty
+        let (cache, skipped) = try await loadAllCounted()
+        if let items = cache?.items, !items.isEmpty { return items }
+        guard skipped == 0 else { return nil }
+        return cache?.items ?? (isWritten ? [] : nil)
+    }
+
     /// Applies a diff in one transaction.
     @discardableResult
     func apply(_ diff: LibraryRowDiff) async throws -> Counts {
@@ -141,6 +158,7 @@ actor LibraryRowStore {
                 ON CONFLICT(item_id) DO UPDATE SET payload = excluded.payload
                 """, [.text(row.itemId), .blob(try encoder.encode(row.progress))]))
         }
+        out.append(.init("INSERT OR IGNORE INTO library_stock (id) VALUES (1)", []))
         return out
     }
 }

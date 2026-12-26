@@ -39,7 +39,7 @@ nonisolated enum MediaTypeSources {
             return [
                 MediaTypeSource(id: "abs", title: "Audiobookshelf",
                                 symbol: "server.rack", needsAccount: true),
-                MediaTypeSource(id: "local-files", title: "Local Files",
+                MediaTypeSource(id: "local-files", title: String(localized: "Local Files"),
                                 symbol: "folder", needsAccount: false),
             ]
         case .music:
@@ -57,7 +57,7 @@ nonisolated enum MediaTypeSources {
                                 symbol: "arrow.triangle.2.circlepath", needsAccount: true),
                 MediaTypeSource(id: "pinchflat", title: "Pinchflat",
                                 symbol: "play.rectangle", needsAccount: true),
-                MediaTypeSource(id: "rss", title: "RSS feeds",
+                MediaTypeSource(id: "rss", title: String(localized: "RSS feeds"),
                                 symbol: "dot.radiowaves.up.forward", needsAccount: false),
             ]
         case .radio:
@@ -67,7 +67,7 @@ nonisolated enum MediaTypeSources {
             ]
         case .freeCatalogs:
             return [
-                MediaTypeSource(id: "free-catalogs", title: "Open Catalogs",
+                MediaTypeSource(id: "free-catalogs", title: String(localized: "Open Catalogs"),
                                 symbol: "books.vertical", needsAccount: false),
             ]
         }

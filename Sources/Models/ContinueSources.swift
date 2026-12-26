@@ -77,20 +77,12 @@ nonisolated enum ContinueSources {
         return flushed[0] >= minimumSeconds
     }
 
-    /// Read the started titles from the second-backup store. Pure over the
-    /// passed dictionary so the rule is testable without UserDefaults.
+    /// The started titles among the position entries by item id, as the store
+    /// holds them.
     ///
     /// **Dedupe rule:** an ABS book that is additionally downloaded
     /// stays ONE entry. The server identity leads, so ids the server library
     /// already knows are skipped here. Local sideloads are their own identity.
-    static func started(in defaults: [String: Any],
-                        serverKnows: Set<String>,
-                        minimumSeconds: Double = 30) -> [Extra] {
-        started(positions: ListeningStore.positions(inDictionary: defaults),
-                serverKnows: serverKnows, minimumSeconds: minimumSeconds)
-    }
-
-    /// The same over the position entries by item id, as the store holds them.
     static func started(positions: [String: [Double]],
                         serverKnows: Set<String>,
                         minimumSeconds: Double = 30) -> [Extra] {
@@ -170,15 +162,6 @@ nonisolated enum ContinueSources {
     /// answers "what did I play", not "what did I get into". Inventing a
     /// different number for the same row would be the asymmetry, not the
     /// symmetry.
-    static func positionless(in defaults: [String: Any],
-                             serverKnows: Set<String>,
-                             hiddenMarkers: [String: Double] = [:],
-                             deadStore: UserDefaults = AppStorageKeys.store) -> [Extra] {
-        positionless(positions: ListeningStore.positions(inDictionary: defaults), serverKnows: serverKnows,
-                     hiddenMarkers: hiddenMarkers, deadStore: deadStore)
-    }
-
-    /// The same over the position entries by item id, as the store holds them.
     static func positionless(positions: [String: [Double]],
                              serverKnows: Set<String>,
                              hiddenMarkers: [String: Double] = [:],

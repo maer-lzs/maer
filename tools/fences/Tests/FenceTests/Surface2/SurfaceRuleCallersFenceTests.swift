@@ -152,7 +152,9 @@ extension SourceFences {
                 "Sources/Views/Radio/RadioGenreView.swift": [
                     "AskedStill.current(asked: key, now: RadioGenreCountries.loadKey(tag: tag, codes: effectiveCodes))",
                 ],
-                "Sources/Views/Radio/RadioView.swift": ["AskedStill.current(asked: asked, now: discoveryKey)"],
+                // Before the answer counts, and again when the calm gate lets the rows in.
+                "Sources/Views/Radio/RadioView.swift": ["AskedStill.current(asked: asked, now: discoveryKey)",
+                                                        "AskedStill.current(asked: asked, now: discoveryKey)"],
                 "Sources/Views/SearchScreen.swift": [#"AskedStill.current(asked: asked, now: "\(scope)")"#],
             ]),
             OneDecision("running.shows(", in: "Sources/Models/ViewWriteRules.swift", askedIn: [

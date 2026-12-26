@@ -15,7 +15,7 @@ import Foundation
 /// interleave exists so the music library's fresher timestamps cannot take
 /// every slot. Please do not "align" the two, the difference is the point.
 ///
-/// **The boundary is position, not media type** (order point 3): an album
+/// **The boundary is position, not media type**: an album
 /// with a real listening position belongs in Continue and must not appear
 /// here as a duplicate. Stations never have a position. A live stream has
 /// no place to return to. So they are always eligible.

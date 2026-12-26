@@ -36,9 +36,11 @@ final class GlobalSearchModel: ObservableObject {
     @Published private(set) var isSearching = false
     /// Every source failed or timed out. The UI shows a visible error state.
     @Published private(set) var allSourcesFailed = false
-    /// At least one of the person's own sources failed or timed out.
+    /// At least one of the person's own sources failed or timed out, so "no
+    /// matches in your library" is not known. Read once the search ended.
     @Published private(set) var ownFailed = false
-    /// The catalog failed or timed out.
+    /// The catalog failed or timed out: its empty card is no answer. Read
+    /// once the search ended.
     @Published private(set) var catalogFailed = false
 
     static let debounce: Duration = .milliseconds(300)
@@ -66,19 +68,22 @@ final class GlobalSearchModel: ObservableObject {
     }
 
     /// Whether the search asks a source. Radio answers with saved and own
-    /// stations also while its catalog is off (`RadioSearchRule`).
+    /// stations also while its catalog is off (`RadioSearchRule`), and the
+    /// one searcher of the shows finds those of Audiobookshelf too, also
+    /// without an RSS subscription and with RSS off.
     static func asks(_ provider: any AudioProvider, holdsShows: @MainActor () -> Bool = { PodcastShowSources.hasAny() }) -> Bool {
-        provider is RadioProvider ? RadioProvider.searchScope != .off : provider.isAvailable
+        switch provider {
+        case is RadioProvider: RadioProvider.searchScope != .off
+        case is RSSProvider: holdsShows()
+        default: provider.isAvailable
+        }
     }
 
     /// The app-wide instance: all active providers + the podcast catalog.
     static func production() -> GlobalSearchModel {
         GlobalSearchModel(
             providers: {
-                AppSession.shared.allProviders.compactMap { provider in
-                    guard asks(provider) else { return nil }
-                    return provider as? any SearchableProvider
-                }
+                AppSession.shared.allProviders.filter { asks($0) }.compactMap { $0 as? any SearchableProvider }
             },
             catalog: { query, tab in
                 #if DEBUG
@@ -236,14 +241,14 @@ final class GlobalSearchModel: ObservableObject {
         guard trimmed.count >= Self.minServerChars else {
             sections = []
             isSearching = false
-            allSourcesFailed = false
+            forgetFailures()
             return
         }
         let delay = debounceOverride ?? Self.debounce
         // The wait is part of the search: until this text has run, nothing
         // stands as its answer, neither "no matches" nor another text's hits.
         sections = []
-        allSourcesFailed = false
+        forgetFailures()
         isSearching = true
         runTask = Task { [weak self] in
             try? await Task.sleep(for: delay)
@@ -261,38 +266,46 @@ final class GlobalSearchModel: ObservableObject {
         note(trimmed)
     }
 
+    /// What the last search failed at is no word about the next one.
+    private func forgetFailures() {
+        allSourcesFailed = false
+        ownFailed = false
+        catalogFailed = false
+    }
+
     private func run(query: String, activeTab: MediaType) async {
         isSearching = true
-        allSourcesFailed = false
+        forgetFailures()
         sections = []
 
         var collected: [SearchResult] = []
-        var sources = 0
-        var failures = 0
+        var ownSources = 0
+        var ownFailures = 0
+        var catalogFell = false
 
-        await withTaskGroup(of: (source: String, outcome: SearchOutcome<[SearchResult]>).self) { group in
+        await withTaskGroup(of: (source: String, isCatalog: Bool, outcome: SearchOutcome<[SearchResult]>).self) { group in
             for provider in providers() {
-                sources += 1
+                ownSources += 1
                 let name = String(describing: type(of: provider))
                 group.addTask {
                     let outcome = await searchOutcome(within: Self.providerTimeout) {
                         try await provider.search(query: query)
                     }
-                    return (name, outcome)
+                    return (name, false, outcome)
                 }
             }
-            sources += 1
             let catalog = self.catalog
             group.addTask {
                 let outcome = await searchOutcome(within: Self.providerTimeout) {
                     try await catalog(query, activeTab)
                 }
-                return ("catalog", outcome)
+                return ("catalog", true, outcome)
             }
 
             // Partial results appear as each source lands.
-            for await (source, outcome) in group {
+            for await (source, isCatalog, outcome) in group {
                 if Task.isCancelled { return }
+                if case .hits = outcome {} else if isCatalog { catalogFell = true } else { ownFailures += 1 }
                 switch outcome {
                 case .hits(let results):
                     collected += results
@@ -302,18 +315,18 @@ final class GlobalSearchModel: ObservableObject {
                         .map { Section(kind: $0.kind, results: $0.results) }
                 // A failed or timed-out source is never silent, and says which.
                 case .failed(let error):
-                    failures += 1
                     Logger.library.error("search source \(source, privacy: .public) failed: \(FailureReason.of(error), privacy: .public) for query length \(query.count)")
                 case .timedOut:
-                    failures += 1
                     Logger.library.error("search source \(source, privacy: .public) timed out for query length \(query.count)")
                 }
             }
         }
 
         guard !Task.isCancelled else { return }
+        ownFailed = ownFailures > 0
+        catalogFailed = catalogFell
+        allSourcesFailed = catalogFell && ownFailures == ownSources
         isSearching = false
-        allSourcesFailed = sources > 0 && failures == sources
 
         // ONE measuring line per finished search. The query itself never
         // appears: it is the person's own text. Its LENGTH is enough to

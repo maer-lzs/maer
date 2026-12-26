@@ -7,8 +7,8 @@ import Foundation
 
 /// How to bring a listening history from another app: step by step, with
 /// the real menu names of that app, and with what comes along and what
-/// does not. What a source does not give is not promised (the IM block's
-/// rule, word for word). The texts are English keys the view localizes.
+/// does not. What a source does not give is not promised. The texts are
+/// English keys the view localizes.
 nonisolated enum ImportGuide: String, CaseIterable, Identifiable, Sendable {
     case applePodcasts
     case overcast

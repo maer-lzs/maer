@@ -216,6 +216,7 @@ struct PodcastSourceView: View {
                         Image(systemName: "xmark.circle.fill").foregroundStyle(.secondary)
                     }
                     .buttonStyle(.plain)
+                    .accessibilityLabel(Text("Clear"))
                 }
             }
             if AppStorageKeys.podcastIndexConfigured {

@@ -18,28 +18,10 @@ final class CoverColorLoader: ObservableObject {
     @Published var accent: Color = .gray
     @Published var topAccent: Color = .gray
     @Published var bottomAccent: Color = .gray
-    /// True once a real cover accent has ever been loaded (or restored
-    /// from disk). Consumers use it to distinguish "accent available" from the
-    /// neutral first-run state. The accent itself never resets to neutral.
+    /// True once a real cover accent has ever been loaded. Consumers use it to
+    /// distinguish "accent available" from the neutral first-run state. The
+    /// accent itself never resets to neutral.
     @Published private(set) var hasAccent = false
-
-    /// UserDefaults key under which `accent` survives restarts; nil = no
-    /// persistence (page-local loaders).
-    private let persistenceKey: String?
-
-    /// The settings `persistenceKey` lies in; a test hands in its own.
-    private let defaults: UserDefaults
-
-    init(persistenceKey: String? = nil, defaults: UserDefaults = AppStorageKeys.store) {
-        self.persistenceKey = persistenceKey
-        self.defaults = defaults
-        if let persistenceKey,
-           let stored = defaults.array(forKey: persistenceKey) as? [Double],
-           let restored = Self.color(fromComponents: stored) {
-            accent = restored
-            hasAccent = true
-        }
-    }
 
     /// Ready-made colors per cover URL. Computed once, then instantly available.
     /// Takes the color work out of scrolling (cards that reappear hit the cache
@@ -64,22 +46,7 @@ final class CoverColorLoader: ObservableObject {
             topAccent = cached.top
             bottomAccent = cached.bottom
             hasAccent = true
-            if let persistenceKey {
-                AppStorageKeys.set(Self.components(of: cached.accent), for: persistenceKey, in: defaults)
-            }
         }
-    }
-
-    /// Pure and tested: RGBA round-trip for persisting the accent.
-    nonisolated static func components(of color: Color) -> [Double] {
-        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
-        UIColor(color).getRed(&r, green: &g, blue: &b, alpha: &a)
-        return [Double(r), Double(g), Double(b), Double(a)]
-    }
-
-    nonisolated static func color(fromComponents c: [Double]) -> Color? {
-        guard c.count == 4 else { return nil }
-        return Color(red: c[0], green: c[1], blue: c[2], opacity: c[3])
     }
 
     /// Precompute and cache colors for a cover URL. E.g. already when loading

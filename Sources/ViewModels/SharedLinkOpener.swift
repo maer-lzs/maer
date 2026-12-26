@@ -135,10 +135,22 @@ struct SharedLinkOpener {
         }
     }
 
-    /// Whether a catalog title opens.
-    static func lookUpTitle(_ itemId: String, holds: (String) -> Bool, isAllowed: (ExternalSource) -> Bool,
-                            ask: (String) async -> Bool) async -> Bool {
-        await ask(itemId)
+    /// Whether a catalog title opens. One this device holds opens; any other
+    /// is asked of its catalog only while that source is switched on, so a
+    /// link opens no way around the switch.
+    static func lookUpTitle(_ itemId: String,
+                            holds: (String) -> Bool = {
+                                AppSession.shared.libraryItem(forId: $0)?.media != nil
+                                    || DownloadManager.shared.downloadedItemIds.contains($0)
+                            },
+                            isAllowed: (ExternalSource) -> Bool = { ExternalSources.isAllowed($0) },
+                            ask: (String) async -> Bool = { await AppSession.shared.resolveItem(forId: $0) != nil }) async -> Bool {
+        if holds(itemId) { return true }
+        if let source = ExternalSources.catalog(ofItemId: itemId), !isAllowed(source) {
+            Logger.library.notice("SHAREDLINK title not asked: \(source.key, privacy: .public) is switched off")
+            return false
+        }
+        return await ask(itemId)
     }
 
     /// What a link's read of a feed gave: a feed that means sign in says its
@@ -171,7 +183,7 @@ struct SharedLinkOpener {
                 }
                 return feedRead(outcome, follows: follows)
             },
-            resolveCatalog: { await AppSession.shared.resolveItem(forId: $0) != nil },
+            resolveCatalog: { await lookUpTitle($0) },
             resolveStation: { await lookUpStation($0) })
     }
 

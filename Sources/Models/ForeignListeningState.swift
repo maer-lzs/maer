@@ -122,12 +122,6 @@ nonisolated enum ForeignStateMerge {
         case oneValue
     }
 
-    /// The entry to store, or nil when the local knowledge stays.
-    static func adopt(local: [Double]?, foreign: ForeignListeningState,
-                      duration: Double) -> [Double]? {
-        adoption(local: local, foreign: foreign, duration: duration)?.entry
-    }
-
     /// Why a foreign state stays out. The surface tells "this device knew
     /// better" from "there was nothing to take over": on a fresh device the
     /// first must read zero, or the person reads an error that is none.
@@ -146,15 +140,6 @@ nonisolated enum ForeignStateMerge {
     enum Verdict: Sendable, Equatable {
         case adopt(entry: [Double], reason: Reason)
         case keep(Keep)
-    }
-
-    /// The entry with its reason, or nil when the local knowledge stays.
-    static func adoption(local: [Double]?, foreign: ForeignListeningState,
-                         duration: Double) -> (entry: [Double], reason: Reason)? {
-        guard case .adopt(let entry, let reason) = verdict(local: local, foreign: foreign, duration: duration) else {
-            return nil
-        }
-        return (entry, reason)
     }
 
     /// The ONE rule, with the reason on both sides.

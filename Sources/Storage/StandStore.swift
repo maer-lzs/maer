@@ -212,16 +212,6 @@ actor StandStore {
         _ = try await connection.transaction(statements + also)
     }
 
-    /// One title's stand; a row that is there but does not read is said like
-    /// in `all()`, and answers nil like a missing one.
-    func stand(for itemId: String) async throws -> Stand? {
-        guard let row = try await connection.query("SELECT * FROM stand WHERE item_id = ?",
-                                                   [.text(itemId)]).first else { return nil }
-        let stand = Self.stand(from: row)
-        Self.sayRowsSkipped(stand == nil ? 1 : 0, by: "one")
-        return stand
-    }
-
     func all() async throws -> [String: Stand] {
         var out: [String: Stand] = [:]
         var skipped = 0

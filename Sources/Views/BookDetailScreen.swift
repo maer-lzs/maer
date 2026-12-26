@@ -867,17 +867,24 @@ private struct BookDownloadCapsule: View {
                 // and lives on as the accessibility label instead.
                 HStack(spacing: 8) {
                     // The labelled capsule stays, with the one
-                    // symbol of the downloaded mark.
-                    Image(systemName: DownloadedMark.symbol)
+                    // symbol of the downloaded mark. The mark and the size
+                    // are one element; the two buttons stand beside it, each
+                    // reached and named on its own.
+                    HStack(spacing: 8) {
+                        Image(systemName: DownloadedMark.symbol)
+                            .foregroundStyle(.primary)
+                        Text(ByteCountFormatter.string(
+                            fromByteCount: downloadStock.sizeByItem[itemId] ?? 0,
+                            countStyle: .file
+                        ))
+                        .font(.subheadline)
                         .foregroundStyle(.primary)
-                    Text(ByteCountFormatter.string(
-                        fromByteCount: downloadStock.sizeByItem[itemId] ?? 0,
-                        countStyle: .file
-                    ))
-                    .font(.subheadline)
-                    .foregroundStyle(.primary)
-                    .lineLimit(1)
-                    .fixedSize(horizontal: true, vertical: false)
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(Text("Available Offline"))
+                    .accessibilityIdentifier("book-download-done")
                     Spacer(minLength: 8)
                     // Re-check the download: fetches exactly the tracks that
                     // are missing or were stored corrupted (tiny error pages).
@@ -891,6 +898,7 @@ private struct BookDownloadCapsule: View {
                             .frame(width: CoverBadge.detailControl, height: CoverBadge.detailControl)
                             .contentShape(Rectangle())
                     }
+                    .accessibilityLabel(Text("Load Missing Files"))
                     Button {
                         downloadManager.deleteDownload(itemId: itemId)
                     } label: {
@@ -899,10 +907,8 @@ private struct BookDownloadCapsule: View {
                             .frame(width: CoverBadge.detailControl, height: CoverBadge.detailControl)
                             .contentShape(Rectangle())
                     }
+                    .accessibilityLabel(Text("Delete Download"))
                 }
-                .accessibilityElement(children: .combine)
-                .accessibilityLabel(Text("Available Offline"))
-                .accessibilityIdentifier("book-download-done")
                 // ONE height source for the whole action row. Every
                 // capsule is min. the 44 pt control height + 2 pt padding, so
                 // the offline and mark-played capsules always line up.
@@ -936,10 +942,12 @@ private struct BookDownloadCapsule: View {
                             Image(systemName: "pause.circle")
                                 .foregroundStyle(.primary)
                         }
+                        .accessibilityLabel(Text("Pause"))
                         Button { downloadManager.cancelDownload(itemId: itemId) } label: {
                             Image(systemName: "xmark.circle")
                                 .foregroundStyle(.secondary)
                         }
+                        .accessibilityLabel(Text("Cancel Download"))
                     }
                     .frame(minHeight: CoverBadge.detailControl)
                     .padding(.vertical, 2)
@@ -964,6 +972,7 @@ private struct BookDownloadCapsule: View {
                             Image(systemName: "xmark.circle")
                                 .foregroundStyle(.secondary)
                         }
+                        .accessibilityLabel(Text("Cancel Download"))
                     }
                     .frame(minHeight: CoverBadge.detailControl)
                     .padding(.vertical, 2)

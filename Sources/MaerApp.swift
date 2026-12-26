@@ -286,8 +286,6 @@ struct MaerApp: App {
         // end without the system's notice (the system ended the app, a
         // crash, a suspended app swiped away) pauses at its last step.
         Self.stopWidgetPlayback()
-        // A source set up over plain public http before this build keeps
-        // working: it has the consent, once, before the first client sends.
         Self.seedCleartextConsents()
         // The first start of this build, before any feed is asked: a feed
         // login this device stored before it is the old form.
@@ -370,17 +368,36 @@ struct MaerApp: App {
                         PodcastRefreshService.schedule()
                         Self.settleRows()
                     }
+                    if phase == .active { Self.seedCleartextConsents() }
                 }
         }
     }
 
-    /// The step of the update: the sources set up before it have the consent.
+    /// A source set up over plain public http before this build keeps
+    /// working: it has the consent, once, before the first client sends, and
+    /// on the first return after a start that could not read the keychain.
     static func seedCleartextConsents() {
-        CleartextConsent.seedFromConfigured(KnownServers.configuredAddresses().map(\.url))
+        guard !AppStorageKeys.store.bool(forKey: AppStorageKeys.cleartextConsentsSeeded) else { return }
+        let configured = KnownServers.configuredAddresses().map(\.url)
+        guard let addresses = addressesOfTheUpdate(configured: configured,
+                                                   server: KeychainStore.read(forKey: KeychainKey.serverURL),
+                                                   token: KeychainStore.read(forKey: KeychainKey.apiToken)) else {
+            Logger.library.notice("CLEARTEXT consents of the update wait: keychain not readable")
+            return
+        }
+        CleartextConsent.seedFromConfigured(addresses)
     }
 
-    /// The addresses the step of the update counts as agreed.
-    static func addressesOfTheUpdate(configured: [String], server: KeychainRead, token: KeychainRead) -> [String]? { configured }
+    /// The addresses the step of the update counts as allowed. A server
+    /// signed in under an older build stands only in the keychain until
+    /// `AuthViewModel` notes it, which comes later. Nil while the keychain
+    /// does not answer: the step is done once and must not miss it.
+    static func addressesOfTheUpdate(configured: [String], server: KeychainRead, token: KeychainRead) -> [String]? {
+        let signIn = SignInState.of(url: server, token: token)
+        if signIn.unknown { return nil }
+        guard signIn.signedIn, let stored = server.secret?.reveal() else { return configured }
+        return configured + [stored]
+    }
 
     /// The app's two ends (going to background, terminating), one door. The
     /// totals write at most every 30 s, and a swiped-away or system-killed

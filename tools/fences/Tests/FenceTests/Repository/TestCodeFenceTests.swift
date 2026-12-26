@@ -319,7 +319,7 @@ extension SourceFences {
             "BrowseColumnTitleTests.swift": (1, "the wait before it records the issue itself"),
             "GoneTitleInQueueTests.swift": (1, "the end of the answers that name no other song; what they leave is asked above"),
             "FailedLoadTests.swift": (1, "a stand-in that renews its access only in the case that wants it"),
-            "JellyfinBooksSurfaceTests.swift": (1, "a stand-in that lays its late books only once"),
+            "JellyfinBooksSurfaceTests.swift": (2, "stand-ins that lay their late books, or begin the later round, only once"),
             "JellyfinNewAddressTests.swift": (1, "the end of the case with one address, asked above; the rest is one more address after it"),
             "MaerSyncLostDocumentTests.swift": (1, "a stand-in of the faster device, whose list of writes is used up"),
             "ResumeTargetTests.swift": (1, "a stand-in that holds only the first open"),

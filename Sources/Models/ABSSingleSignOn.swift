@@ -63,7 +63,7 @@ nonisolated enum ABSSSO {
         case noCode
         /// The server does not know the flow any more (its cookie is gone).
         case flowUnknown
-        /// The answer carries only a token that expires, which this app cannot renew yet.
+        /// The answer carries only a token that expires, and none to renew it with.
         case needsRenewal
         /// The exchange was answered with something unreadable.
         case exchangeUnanswered(status: Int)

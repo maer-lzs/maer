@@ -87,8 +87,8 @@ struct SyncHistoryView: View {
             if entry.duration >= 0.5 {
                 Text(Duration.seconds(entry.duration)
                     .formatted(.units(allowed: [.minutes, .seconds], width: .narrow)))
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
             }
             if let guardNote = entry.guardNote {
                 Self.guardNoteLine(guardNote)

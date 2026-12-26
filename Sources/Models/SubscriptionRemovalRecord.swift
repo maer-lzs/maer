@@ -10,8 +10,8 @@ import Foundation
 ///
 /// Why this exists, measured: for most families the reconcile treats a stamp
 /// without a local value as a tombstone and lets it travel. Subscriptions are
-/// deliberately excluded from that derivation, and the reason is good: „not in
-/// the store" also means „not adopted yet" or „the feed failed to load", so a
+/// deliberately excluded from that derivation, and the reason is good: "not in
+/// the store" also means "not adopted yet" or "the feed failed to load", so a
 /// DERIVED tombstone would bury the other device's subscription for the whole
 /// account. A subscription tombstone therefore comes from the person's own
 /// unsubscribe only.
@@ -42,7 +42,7 @@ nonisolated enum SubscriptionRemovalRecord {
     /// What may be forgotten after a reconcile: everything the cloud now
     /// carries as a removal that is at least as new as the record.
     ///
-    /// „At least as new" and not „equal": another device may have removed the
+    /// "At least as new" and not "equal": another device may have removed the
     /// same feed later, and then its statement says the same thing with a
     /// better time. Keeping the older record would make this device re-state
     /// the removal on every reconcile forever.

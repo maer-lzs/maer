@@ -92,6 +92,7 @@ struct AppRowsCompletenessFenceTests {
 
         "radio.myStations": [Site(owner: "RadioView", name: "body", anchor: "RadioFeaturedCardRow(")],
         "radio.catalog": [Site(owner: "RadioView", name: "body", anchor: "RowHeading<RadioRoute>("),
+                          Site(owner: "RadioView", name: "owedHeading"),
                           Site(owner: "RadioView", name: "genreSection"),
                           Site(owner: "RadioView", name: "regionSection")],
         "radio.recentlyPlayed": [Site(owner: "RadioView", name: "cardRow")],

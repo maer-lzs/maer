@@ -238,6 +238,13 @@ final class RowChain<Snapshot> {
         }
     }
 
+    /// Whether the rows hold this very state already: no write is on its way,
+    /// and the last one that landed, or the start read, left it. A write that
+    /// failed leaves the base, so its state does not count as held.
+    func holds(_ snapshot: Snapshot) -> Bool where Snapshot: Equatable {
+        !isWriting && base.knownValue == snapshot
+    }
+
     /// Waits for every handed-over write (tests, the app's two ends).
     func awaitPendingWrites() async {
         if let again = held {

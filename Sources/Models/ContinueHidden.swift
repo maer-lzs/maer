@@ -33,18 +33,9 @@ nonisolated enum ContinueHidden {
         next[id] = seconds(lastUpdate)
         return next
     }
-
-    /// Drops markers whose entry has since moved on. Keeps the store from
-    /// growing without bound as libraries change.
-    static func pruned(_ markers: [String: Double], progress: [String: Double]) -> [String: Double] {
-        markers.filter { id, marked in
-            guard let current = progress[id] else { return true }   // unknown: keep
-            return seconds(current) <= marked
-        }
-    }
 }
 
-/// Persistence for the markers (survives restarts, as the order requires).
+/// Persistence for the markers, so they survive a restart.
 @MainActor
 enum ContinueHiddenStore {
     private static let key = AppStorageKeys.continueHiddenMarkers

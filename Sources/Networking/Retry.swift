@@ -7,57 +7,6 @@ import Foundation
 import OSLog
 import Synchronization
 
-/// Whether an error is *transient*. I.e. a retry makes sense (brief server
-/// hang, lost connection, 5xx/429). Deliberately narrower than
-/// `NetworkStatus.isOfflineError`: real "no network" errors (no internet, DNS)
-/// are NOT retried. There the offline/cache fallback is immediately right.
-/// 401 (auth) and decoding errors are also treated as final.
-func isTransientError(_ error: Error) -> Bool {
-    if let api = error as? APIError, case .http(let code, _) = api {
-        return code == 429 || (500...599).contains(code)
-    }
-    let ns = error as NSError
-    guard ns.domain == NSURLErrorDomain else { return false }
-    let transientCodes: Set<Int> = [
-        NSURLErrorTimedOut,
-        NSURLErrorNetworkConnectionLost,
-        NSURLErrorCannotConnectToHost,
-    ]
-    return transientCodes.contains(ns.code)
-}
-
-/// Whether `withRetry` asks again after `error`, above the door: never for
-/// what the door repeats itself (`RequestRetryPolicy.decide`), a 429, a 5xx,
-/// a timeout, a lost connection or an unreachable host; asked again here
-/// too, one of them became up to nine requests. Pure.
-func outerRetries(_ error: Error) -> Bool {
-    if let api = error as? APIError, case .http = api { return false }
-    let ns = error as NSError
-    let code = ns.domain == NSURLErrorDomain ? ns.code : nil
-    if case .retry = RequestRetryPolicy.decide(status: nil, urlErrorCode: code, attempt: 0) { return false }
-    return isTransientError(error)
-}
-
-/// Runs `op` and retries transient errors with a short backoff before
-/// rethrowing. Final errors (offline, 401, decoding) throw immediately. The
-/// caller then decides about the cache fallback.
-func withRetry<T>(attempts: Int = 3,
-                  backoff: [Double] = [0.4, 1.2],
-                  _ op: () async throws -> T) async throws -> T {
-    var lastError: Error?
-    for attempt in 0..<max(1, attempts) {
-        do {
-            return try await op()
-        } catch {
-            lastError = error
-            guard outerRetries(error), attempt < attempts - 1 else { throw error }
-            let delay = attempt < backoff.count ? backoff[attempt] : (backoff.last ?? 1.0)
-            try? await Task.sleep(nanoseconds: UInt64(delay * 1_000_000_000))
-        }
-    }
-    throw lastError ?? APIError.invalidResponse
-}
-
 /// Pure and tested: per-attempt decision for one HTTP request. A 401 gets
 /// exactly ONE probe retry before it counts as a real auth failure. Gateways
 /// answer 401/5xx spuriously during outages, and logging the user out on the

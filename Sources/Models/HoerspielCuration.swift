@@ -52,8 +52,8 @@ nonisolated enum HoerspielCuration {
         /// nil for OERR entries (their rights live with the broadcaster).
         var form: Form? = nil
         /// The CC capsule ONLY where the FEED itself states
-        /// it (verified per feed, never blanket). Site-wide statements stay
-        /// out until decided otherwise (report carries the evidence).
+        /// it (verified per feed, never blanket). A statement for the whole
+        /// site says nothing about one feed and stays out.
         var ccLicense: String? = nil
         var id: String { feedURL }
     }
@@ -104,7 +104,7 @@ nonisolated enum HoerspielCuration {
         // suspicion did not hold: full 27–63 min episodes in the open feed).
         // CC capsules only where the FEED states the licence (Penumbra CC BY
         // 3.0, SAYER CC BY 4.0); the Escape-Artists magazines state CC only
-        // site-wide, so they carry none until decided (report).
+        // site-wide, so they carry none.
         Entry(title: "Decoder Ring Theatre", author: "Gregg Taylor",
               feedURL: "https://decoderring.libsyn.com/rss", language: "en",
               group: .independent, form: .series),
@@ -191,7 +191,7 @@ nonisolated enum HoerspielCuration {
         // The German independents. Community
         // honestly named (LibriVox principle); language nil = always visible,
         // so the row's language bracket fell (mixed preview by language).
-        // hoer-talk-Vertiefung (08.08., gemessen): the ONE independent
+        // hoer-talk, measured: the ONE independent
         // German production feed the portal scene still hosts itself. 66
         // items, 43 of them full episodes (sample 70 MB audio/mpeg), running
         // (newest 2026-06-28). The identical file is served under

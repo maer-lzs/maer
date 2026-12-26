@@ -35,7 +35,7 @@ nonisolated struct SearchDeck {
     var counts: SearchDeckCounts {
         SearchDeckCounts(authors: authorGroups.count, series: seriesGroups.count,
                          genres: genreGroups.count, shows: shows.count,
-                         albums: albums.count, artists: artistCount)
+                         artists: artistCount)
     }
 
     static func build(entries: [LibraryEntry], shows: [PodcastShow],

@@ -312,7 +312,7 @@ enum UITestSeed {
             // A website link on the seed show, so the journey can prove
             // that tapping it leaves the subscription alone.
             link: "https://seed.example/site")
-        // Such-Freeze probe: device-sized podcast stock (30 shows × 60
+        // Probe for a search that freezes: device-sized podcast stock (30 shows × 60
         // episodes) so the first-query scan is measurable on the sim.
         // Two more shows, so the podcast tab reads like a subscription list.
         let moreShows = [

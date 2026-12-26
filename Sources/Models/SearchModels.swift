@@ -17,7 +17,8 @@ nonisolated struct SearchResult: Identifiable, Equatable {
         /// unsubscribed shows whose id is the feed URL.
         case catalogShow
         /// A free-catalog BOOK hit (audiobook scope; id = catalog item
-        /// id lva:/gut:). Book form, NACHSCHLAGEN tap, never a subscribe plus.
+        /// id lva:/gut:). Book form; its tap opens the page, never a
+        /// subscribe plus.
         case catalogBook
         /// A radio station (catalog or own list).
         case radioStation
@@ -347,16 +348,6 @@ nonisolated enum PodcastLocalSearch {
     }
 }
 
-/// Per-provider timeout. One slow server must not block the others.
-/// Returns nil when `operation` fails or does not finish within `timeout`.
-nonisolated func withSearchTimeout<T: Sendable>(
-    _ timeout: Duration,
-    operation: @escaping @Sendable () async throws -> T
-) async -> T? {
-    if case .hits(let value) = await searchOutcome(within: timeout, operation: operation) { return value }
-    return nil
-}
-
 /// What one search source gave within its time: its hits, the error it
 /// failed with, or no answer in time.
 nonisolated enum SearchOutcome<T: Sendable>: Sendable {
@@ -366,23 +357,29 @@ nonisolated enum SearchOutcome<T: Sendable>: Sendable {
 }
 
 /// The one race of a search source against its time. A failure keeps its
-/// error, so the caller can say why instead of "timed out".
+/// error, so the caller can say why instead of "timed out". The first to end
+/// answers; the other is cancelled and not waited for, so a source that does
+/// not hear its cancellation holds nobody past the limit.
 nonisolated func searchOutcome<T: Sendable>(
     within timeout: Duration,
     operation: @escaping @Sendable () async throws -> T
 ) async -> SearchOutcome<T> {
-    await withTaskGroup(of: SearchOutcome<T>.self) { group in
-        group.addTask {
-            do { return .hits(try await operation()) } catch { return .failed(error) }
-        }
-        group.addTask {
-            try? await Task.sleep(for: timeout)
-            return .timedOut
-        }
-        let first = await group.next() ?? .timedOut
-        group.cancelAll()
-        return first
+    let (outcomes, line) = AsyncStream.makeStream(of: SearchOutcome<T>.self, bufferingPolicy: .bufferingOldest(1))
+    let source = Task {
+        do { line.yield(.hits(try await operation())) } catch { line.yield(.failed(error)) }
     }
+    let limit = Task {
+        // bearable, because the limit is cancelled only once the race is over
+        try? await Task.sleep(for: timeout)
+        line.yield(.timedOut)
+    }
+    defer {
+        source.cancel()
+        limit.cancel()
+    }
+    for await first in outcomes { return first }
+    // The stream ends without an outcome only when the caller is cancelled.
+    return .failed(CancellationError())
 }
 
 /// The STANDING scope bar above the results (single select, gliding
@@ -420,12 +417,10 @@ nonisolated enum SearchScope: String, CaseIterable, Identifiable {
     var kinds: Set<SearchResult.Kind> {
         switch self {
         case .library: return Set(SearchResult.Kind.allCases).subtracting([.catalogShow])
-        // `.catalogBook` belongs HERE. Otherwise complete results are built
-        // and filtered away one line later. Careful when changing it: the
-        // same case line exists a second time in `SearchRanking.kinds(for:)`.
-        // That one is the ORDER of the sections, not the scope filter, and
-        // `.catalogBook` does NOT belong there, because the order appends it
-        // itself and the section would otherwise appear twice.
+        // `.catalogBook` belongs HERE, or complete results are built and
+        // filtered away one line later. `SearchRanking.kinds(for:)` is no
+        // second copy: it says which kinds score the bonus of the active
+        // tab, and the order of the sections is `SearchRanking.baseOrder`.
         case .audiobooks: return [.book, .author, .series, .catalogBook]
         case .podcasts: return [.show, .episode]
         case .music: return [.album, .artist, .song, .playlist]

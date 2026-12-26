@@ -72,7 +72,6 @@ extension SourceFences {
             "CloudZoneRound.swift keepToken": (1, "The place in the zone: the Apple account of the device owns it, a carrier that stopped writes nothing."),
             "CloudZoneRound.swift pull": (1, "The place in the zone that the system no longer takes is forgotten, whoever is asked."),
             "CloudZoneRound.swift run": (2, "The owner of the zone and the name of its push: the Apple account of the device is what is asked, a carrier that stopped writes nothing."),
-            "CoverColorLoader.swift load": (1, "The colour of a picture, under the key of the place that shows it."),
             "DownloadManager.swift download": (2, "The files are whole and the title is loaded; `endsNow` asks right before."),
             "DownloadManager.swift downloadByHand": (1, "Only where the phase says failed, and a download whose account was left ends without that phase (`failureClears`)."),
             "DownloadManager.swift resumeDownload": (1, "Only where the phase says failed, and a download whose account was left ends without that phase (`failureClears`)."),

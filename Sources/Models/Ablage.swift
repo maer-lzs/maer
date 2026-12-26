@@ -159,8 +159,8 @@ actor Ablage {
         }
         let target = url(for: name)
         // A real save over a document that is there and does not read sets
-        // it aside first, as a load does: the new state lands, the old bytes
-        // stay recoverable. Where it cannot be set aside, nothing is written.
+        // it aside first: the new state lands, the old bytes stay
+        // recoverable. Where it cannot be set aside, nothing is written.
         if FileManager.default.fileExists(atPath: target.path), readsAsUnreadable(name, as: T.self) {
             guard CorruptStore.preserve(url: target) else {
                 Logger.library.error("ABLAGE save refused name=\(name, privacy: .public) reason=unreadable document could not be set aside")

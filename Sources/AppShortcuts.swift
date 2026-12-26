@@ -38,10 +38,7 @@ struct ContinueListeningIntent: AppIntent {
 
 // MARK: - "Play [book]"
 
-/// Book entity for the Siri parameter. Fed from the library rows, which
-/// hold the library since the document was poured into them; the document
-/// in Documents stays the reader of last resort for a device that has not
-/// migrated yet.
+/// Book entity for the Siri parameter, fed from the library rows.
 ///
 /// Its `id` is the outward id (`OutwardItemRef`); the library id stays in
 /// the app and is what a request starts.
@@ -127,25 +124,14 @@ nonisolated struct BookStock: Sendable {
 }
 
 struct BookQuery: EntityStringQuery {
-    /// The items the rows hold; no rows or a failed read is no item.
-    nonisolated static func items(rows: LibraryRowStore?) async -> [LibraryItem] {
-        await read(rows: rows) ?? []
-    }
-
-    /// What a reading of the rows says: no stock yet is no reading, an empty
-    /// stock is an empty library. Pure.
-    nonisolated static func readItems(_ loaded: [LibraryItem]?) -> [LibraryItem]? {
-        loaded
-    }
-
-    /// The items the rows hold, or nil when there are no rows or they did
-    /// not read: a failure is no empty library.
+    /// The items the rows hold, or nil when there are no rows, no stock in
+    /// them yet, or they did not read: none of these is an empty library.
     nonisolated static func read(rows: LibraryRowStore?) async -> [LibraryItem]? {
         guard let rows else { return nil }
         let key = await rows.readKey()
         if let kept = memo.withLock({ $0 }), memoHolds(cached: kept.key, now: key) { return kept.items }
         do {
-            guard let items = readItems(try await rows.loadAll()?.items) else { return nil }
+            guard let items = try await rows.loadItems() else { return nil }
             loads.withLock { $0[key.connection, default: 0] += 1 }
             memo.withLock { $0 = (key, items) }
             return items
@@ -172,11 +158,6 @@ struct BookQuery: EntityStringQuery {
     nonisolated static func diskReads(of rows: LibraryRowStore) async -> Int {
         let key = await rows.readKey()
         return loads.withLock { $0[key.connection] ?? 0 }
-    }
-
-    /// The books the rows hold, each with its outward id.
-    nonisolated static func books(rows: LibraryRowStore?, tagOf: (String) -> String?) async -> [BookEntity] {
-        books(from: await items(rows: rows), tagOf: tagOf)
     }
 
     /// The entity of one item under `id`; an item without a title is no book.
@@ -265,9 +246,6 @@ struct BookQuery: EntityStringQuery {
 
 // MARK: - Siri's "play" in the audio domain (iOS 27)
 
-/// What Siri asks for when it asks this app to play: nothing named (the
-/// person said only "play something"), a search, or what the app does not
-/// answer (an address).
 /// The entities a query hands back for the identifiers it is asked: the one
 /// pick of every query whose entities carry their id. Pure.
 nonisolated enum EntityPick {
@@ -281,6 +259,9 @@ nonisolated enum EntityPick {
     }
 }
 
+/// What Siri asks for when it asks this app to play: nothing named (the
+/// person said only "play something"), a search, or what the app does not
+/// answer (an address).
 nonisolated enum AudioAsk: Equatable, Sendable {
     case unnamed
     case search(String)
@@ -321,7 +302,8 @@ nonisolated enum AudioAsk: Equatable, Sendable {
         found(for: ask, in: books, itemId: \.itemId, fields: { [$0.title, $0.author] }, lastPlayedId: lastPlayedId)
     }
 
-    /// The stations an ask finds, by name.
+    /// The stations an ask finds, by the catalog's whole name, which holds
+    /// the one the app shows.
     static func stations(for ask: AudioAsk, in stations: [RadioStation], lastPlayedId: String?) -> [RadioStation] {
         found(for: ask, in: stations, itemId: \.id, fields: { [$0.name] }, lastPlayedId: lastPlayedId)
     }
@@ -450,17 +432,23 @@ struct PodcastShowQuery: EntityStringQuery {
         shows.filter(EpisodeOffer.hasOffer).map { PodcastShowEntity(id: $0.id, title: OutwardShowTitle.of(title: $0.title, feedURL: $0.feedURL)) }
     }
 
+    /// The shows on offer for a question of Siri (`SiriDoors.showsRead`).
+    @MainActor
+    static func showsRead() async -> [PodcastShowEntity] {
+        offer(await SiriDoors.current.showsRead())
+    }
+
     func entities(for identifiers: [String]) async throws -> [PodcastShowEntity] {
-        EntityPick.picked(identifiers, from: await Self.shows(), id: \.id)
+        EntityPick.picked(identifiers, from: await Self.showsRead(), id: \.id)
     }
 
     func entities(matching string: String) async throws -> [PodcastShowEntity] {
-        let shows = await Self.shows()
+        let shows = await Self.showsRead()
         return AudioAsk.found(for: .search(string), in: shows, itemId: \.id, fields: { [$0.title] }, lastPlayedId: nil)
     }
 
     func suggestedEntities() async throws -> [PodcastShowEntity] {
-        BookQuery.suggested(in: await Self.shows())
+        BookQuery.suggested(in: await Self.showsRead())
     }
 }
 
@@ -496,7 +484,7 @@ struct PodcastEpisodeQuery: EntityStringQuery {
     /// The shows as the podcast surface holds them; the one read on the
     /// main actor, a copy of values.
     @MainActor
-    static func shows() -> [PodcastShow] { SiriDoors.current.shows() }
+    static func shows() async -> [PodcastShow] { await SiriDoors.current.showsRead() }
 
     /// Works `work` out off the main actor: every episode of every show can
     /// be a hundred thousand rows for long histories, too much for the
@@ -546,7 +534,7 @@ struct RadioStationEntity: AppEntity {
 
     init(_ station: RadioStation) {
         id = station.id
-        title = station.name
+        title = RadioMapping.displayName(station.name)
     }
 
     var displayRepresentation: DisplayRepresentation { DisplayRepresentation(title: "\(title)") }
@@ -691,6 +679,14 @@ struct SiriDoors: Sendable {
     }
     @MainActor private static var coordinator: PlayerCoordinator { AppSession.shared.playerCoordinator }
 
+    /// The shows once they are read: a question of Siri can be what starts
+    /// the app, and before the read there would be none.
+    @MainActor
+    func showsRead() async -> [PodcastShow] {
+        await showsLoaded()
+        return shows()
+    }
+
     /// The doors of one task and every task it starts; nil in the app.
     @TaskLocal static var own: SiriDoors?
     static var current: SiriDoors { own ?? SiriDoors() }
@@ -761,7 +757,7 @@ struct PlayableAudioSearch: IntentValueQuery {
         let stations = AudioAsk.stations(for: ask, in: await RadioStationQuery.stations(), lastPlayedId: lastPlayed)
         let lists = AudioAsk.lists(for: ask, in: await PlaylistQuery.lists().playlists)
         // A show is found by its name; nothing named continues a title, never a show.
-        let shows = AudioAsk.found(for: ask, in: await PodcastShowQuery.shows(), itemId: \.id,
+        let shows = AudioAsk.found(for: ask, in: await PodcastShowQuery.showsRead(), itemId: \.id,
                                    fields: { [$0.title] }, lastPlayedId: nil)
         Logger.library.notice("SIRI audio search ask=\(ask.kind, privacy: .public) books=\(books.count) episodes=\(episodes.count) shows=\(shows.count) stations=\(stations.count) lists=\(lists.count)")
         return books.map { .audiobook(AudiobookEntity($0)) } + episodes.map { .episode(PodcastEpisodeEntity($0)) }
@@ -817,7 +813,7 @@ enum SiriPlay {
             try await PlaylistStart.run(listId: listId, shuffled: shuffled, in: PlaylistQuery.lists(),
                                         bringsAppToFront: bringsAppToFront)
         case .show(let showId):
-            let show = doors.shows().first { $0.id == showId }
+            let show = await doors.showsRead().first { $0.id == showId }
             guard let pick = show.flatMap({ EpisodeOffer.showStart($0) { doors.heard($0) } }) else {
                 Logger.library.notice("SIRI show starts nothing found=\(show != nil)")
                 _ = try await bringsAppToFront()

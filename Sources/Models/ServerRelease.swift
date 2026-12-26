@@ -8,8 +8,8 @@ import Foundation
 /// What the release of an Audiobookshelf server says about a stored access.
 nonisolated enum ServerRelease {
     /// Whether a server of this version refuses every access without an
-    /// expiry: from 3.0 on. The first number decides, so „10.1“ is later
-    /// than 3 and „3.0.0-beta“ counts; a version that does not start with a
+    /// expiry: from 3.0 on. The first number decides, so "10.1" is later
+    /// than 3 and "3.0.0-beta" counts; a version that does not start with a
     /// number is unknown, never guessed. Pure.
     static func endedLongLivedAccess(version: String?) -> Bool {
         guard var text = version?.trimmingCharacters(in: .whitespaces)[...] else { return false }

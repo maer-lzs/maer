@@ -67,7 +67,7 @@ nonisolated enum FilterOption: String, CaseIterable, Identifiable {
 /// in the @MainActor class it would inherit its isolation and the detached
 /// background encode could not use the Codable conformance.
 /// Internal (not private) so tests can write fixture caches.
-nonisolated struct LibraryDiskCache: Codable {
+nonisolated struct LibraryDiskCache: Codable, Equatable {
     let items: [LibraryItem]
     let progress: [String: BookProgress]
     /// The library the items belong to; nil when the rows do not say it
@@ -222,9 +222,6 @@ final class LibraryViewModel: ObservableObject {
     /// with the already-loaded pages so the top rows are complete immediately and
     /// never get shorter while loading.
     private var librarySeed = LibrarySeed()
-    /// Signature of the last written disk cache. Avoids redundant JSON writes
-    /// when items/progress have not changed.
-    private(set) var lastSavedSignature: Int?
     /// Entries last loaded via the local provider. Cached so `rebuild`
     /// (synchronous, many callers) can append them without another async fetch.
     /// Updated in loadLibrary/refresh (always via the provider, never directly
@@ -334,22 +331,30 @@ final class LibraryViewModel: ObservableObject {
     /// lists are memoized and recomputed only when one of their inputs changes.
     /// Every build assigns `entries`, so the stamp also counts the builds.
     private(set) var entriesStamp = 0
+    /// What a sorted and filtered list was built for.
+    nonisolated struct ListChoice: Equatable, Sendable {
+        let sort: SortOption
+        let ascending: Bool
+        let filter: FilterOption
+        /// Downloads only affect the result under the "downloaded" filter; the
+        /// set hash keeps the choice stable otherwise.
+        let downloadsHash: Int
+
+        init(sort: SortOption, ascending: Bool, filter: FilterOption, downloadedIds: Set<String>) {
+            self.sort = sort
+            self.ascending = ascending
+            self.filter = filter
+            downloadsHash = filter == .heruntergeladen ? downloadedIds.hashValue : 0
+        }
+    }
     private struct DerivedKey: Equatable {
         var stamp: Int
-        var sort: SortOption
-        var ascending: Bool
-        var filter: FilterOption
-        /// Downloads only affect the result under the "downloaded" filter; the
-        /// set hash keeps the key stable otherwise.
-        var downloadsHash: Int
+        var choice: ListChoice
     }
     private func derivedKey() -> DerivedKey {
-        DerivedKey(
-            stamp: entriesStamp, sort: sortOption, ascending: sortAscending,
-            filter: filterOption,
-            downloadsHash: filterOption == .heruntergeladen
-                ? DownloadManager.shared.downloadedItemIds.hashValue : 0
-        )
+        DerivedKey(stamp: entriesStamp,
+                   choice: ListChoice(sort: sortOption, ascending: sortAscending, filter: filterOption,
+                                      downloadedIds: DownloadManager.shared.downloadedItemIds))
     }
     private var sortedCacheKey: DerivedKey?
     private var sortedCache: [LibraryEntry] = []
@@ -460,23 +465,17 @@ final class LibraryViewModel: ObservableObject {
         }
     }
 
-    /// ABS series names carry the sequence in the name ("Series #2").
-    /// Only the series name before it matters for grouping. Handles the
-    /// known ABS quirks:
-    /// - multiple series are comma-joined ("A #2, B #7") → use the FIRST
-    /// - sequences can be ranges/dotted ("#1-3", "#2.5")
-    /// - empty/whitespace names count as "no series"
     /// The one order by series, for the list and for the stacks. The
     /// direction turns the series around and nothing else: the volumes of
-    /// one series stay first to last (the name carries the sequence, „#2“
-    /// before „#10“), and the books without a series stay at the end, by
-    /// title. Descending used to reverse the whole list.
+    /// one series stay first to last (the name carries the sequence, "#2"
+    /// before "#10"), and the books without a series stay at the end, by
+    /// title.
     nonisolated static func seriesOrder(_ aSeries: String?, _ aTitle: String,
                                         _ bSeries: String?, _ bTitle: String, ascending: Bool) -> Bool {
         switch (aSeries, bSeries) {
         case let (x?, y?):
             let baseX = baseSeriesName(x) ?? x, baseY = baseSeriesName(y) ?? y
-            // Case does not part a series: „Saga“ and „saga“ are one, and
+            // Case does not part a series: "Saga" and "saga" are one, and
             // their volumes stay in order.
             let byName = baseX.compare(baseY, options: [.caseInsensitive, .numeric], range: nil, locale: .current)
             if byName != .orderedSame { return (byName == .orderedAscending) == ascending }
@@ -487,6 +486,12 @@ final class LibraryViewModel: ObservableObject {
         }
     }
 
+    /// ABS series names carry the sequence in the name ("Series #2").
+    /// Only the series name before it matters for grouping. Handles the
+    /// known ABS quirks:
+    /// - multiple series are comma-joined ("A #2, B #7") → use the FIRST
+    /// - sequences can be ranges/dotted ("#1-3", "#2.5")
+    /// - empty/whitespace names count as "no series"
     nonisolated static func baseSeriesName(_ raw: String?) -> String? {
         guard var name = raw?.trimmingCharacters(in: .whitespaces), !name.isEmpty else { return nil }
         // Multi-series: only segments that carry their own "#…" marker are
@@ -583,9 +588,9 @@ final class LibraryViewModel: ObservableObject {
     /// Books grouped by genre. A book can appear in several genres.
     var genreGroups: [(name: String, entries: [LibraryEntry])] { Self.genreGroups(of: entries) }
 
-    /// Pure grouping cores (Such-Freeze (a) 01.08): static so the search deck
-    /// can compute them OFF the main thread. The full-stock grouping + ICU
-    /// sorts froze the first search open when run per body eval.
+    /// Pure grouping cores: static so the search deck can compute them OFF
+    /// the main thread. Grouping the full stock with its ICU sorts per body
+    /// evaluation freezes the first opening of the search.
     nonisolated static func authorGroups(of entries: [LibraryEntry]) -> [(name: String, entries: [LibraryEntry])] {
         var dict: [String: [LibraryEntry]] = [:]
         for entry in entries {
@@ -673,9 +678,6 @@ final class LibraryViewModel: ObservableObject {
             .sorted { $0.name.localizedCaseInsensitiveCompare($1.name) == .orderedAscending }
     }
 
-    /// Next unfinished book of the same series, sorted by sequence. Basis
-    /// for the auto-play-next setting when a book ends. nil for standalone
-    /// books, unknown items, or when the series is finished.
     /// Pure and tested: the author-portrait tap filters the library only
     /// when the author has MORE than one work here; a single work stays a
     /// plain image without a tap.
@@ -683,6 +685,9 @@ final class LibraryViewModel: ObservableObject {
         workCount > 1
     }
 
+    /// Next unfinished book of the same series, sorted by sequence. Basis
+    /// for the auto-play-next setting when a book ends. nil for standalone
+    /// books, unknown items, or when the series is finished.
     func nextInSeries(after itemId: String) -> LibraryEntry? {
         guard let current = entry(id: itemId),
               let base = Self.baseSeriesName(current.item.media?.metadata?.seriesName) else { return nil }
@@ -744,6 +749,11 @@ final class LibraryViewModel: ObservableObject {
     /// count: the cached render may still lay its state down, and the load
     /// after the access reads replaces it.
     private var loadsBegun = 0
+    /// How many loads reached the point from which they set the list, one
+    /// without a source too. A refresh asks whether it moved: `loadInFlight`
+    /// is off again after a load that ended meanwhile, and `loadsBegun` had
+    /// already counted one that began just before the refresh.
+    private var loadsReachedList = 0
 
     #if DEBUG
     /// Test seam: awaited by a load right after it is counted, before its
@@ -807,6 +817,7 @@ final class LibraryViewModel: ObservableObject {
         // this long.
         await reloadLocalCache()
         resolvedOnce = true
+        loadsReachedList += 1
         // No signed-in book source (serverless start). No server load,
         // and no fake offline/error state on the aggregation surfaces. What is
         // local still has to reach the list, so the rebuild runs.
@@ -838,16 +849,6 @@ final class LibraryViewModel: ObservableObject {
         isLoading = entries.isEmpty
         errorMessage = nil
         defer { isLoading = false }
-        // No spinner without an end state: a BACKGROUND refresh with stock
-        // on screen ends promptly when the server is away. The
-        // retry tower (3 attempts x ~20 s connect timeout, several call
-        // sites) kept `isRefreshing` (= the floating activity pill over the
-        // Continue cards) spinning for minutes on 5G where the mesh-only
-        // server is unreachable. With a cache showing, ONE attempt per call
-        // is honest: fail fast -> silent cache state (the card keeps working,
-        // resume is offline-capable). First installs (nothing on screen)
-        // keep the full retry patience.
-        let retryAttempts = entries.isEmpty ? 3 : 1
         let refreshStarted = Date()
         defer {
             // Diagnostic (keep): if the pill class reappears at GT, this line
@@ -864,9 +865,7 @@ final class LibraryViewModel: ObservableObject {
             // back to today's resolve-then-load behavior.
             let storedId = AppStorageKeys.string(AppStorageKeys.selectedLibraryId)
             if let storedId {
-                async let validationTask: [ABSLibrary]? = try? await withRetry(attempts: retryAttempts) {
-                    try await self.provider.fetchLibraries()
-                }.filter { !$0.isPodcast }
+                async let validationTask = librariesToValidate()
                 do {
                     let full = try await loadContent(libraryId: storedId, turn: turn)
                     // Late validation: the id no longer exists → reload properly.
@@ -887,10 +886,9 @@ final class LibraryViewModel: ObservableObject {
                 }
             } else {
                 // ONLY book libraries for the audiobook tab. Podcast libraries
-                // belong to the podcast provider. Retry transient errors briefly
-                // (timeout/5xx) before the offline/cache fallback; real offline
-                // errors and 401 still throw immediately.
-                let libraries = try await withRetry(attempts: retryAttempts) { try await self.provider.fetchLibraries() }
+                // belong to the podcast provider. The door repeats what is
+                // worth repeating (`RequestRetryPolicy`).
+                let libraries = try await provider.fetchLibraries()
                     .filter { !$0.isPodcast }
                 try await resolveAndLoad(libraries: libraries, turn: turn)
             }
@@ -901,6 +899,11 @@ final class LibraryViewModel: ObservableObject {
                 isLoadingMore = false
                 Logger.library.notice("LIBRARY load dropped: the server left while it was asked")
                 return
+            }
+            // Said here for every way below, since the books on screen can
+            // hide it. A cancelled load is no failure.
+            if !error.isCancellation {
+                Logger.library.error("LIBRARY load failed: \(FailureReason.of(error), privacy: .public)")
             }
             // Only treat real network unreachability as "offline". Another
             // error (e.g. server hang, broken format) must not wrongly show the
@@ -930,6 +933,20 @@ final class LibraryViewModel: ObservableObject {
         }
     }
 
+    /// The server's book libraries, to check the stored id beside the load
+    /// over it. Nil when the server did not say; the load keeps its id.
+    private func librariesToValidate() async -> [ABSLibrary]? {
+        do {
+            return try await provider.fetchLibraries()
+                .filter { !$0.isPodcast }
+        } catch {
+            if !error.isCancellation {
+                Logger.library.notice("LIBRARY stored id not checked: \(FailureReason.of(error), privacy: .public)")
+            }
+            return nil
+        }
+    }
+
     /// Resolve the library (settings choice wins, else the first) and load it.
     private func resolveAndLoad(libraries: [ABSLibrary], turn: Int) async throws {
         try holds(turn)
@@ -949,20 +966,32 @@ final class LibraryViewModel: ObservableObject {
 
     /// The one end of a load, on both ways (stored library and resolved).
     /// A full list sets the books of the device's search to what is on
-    /// offer; the fast way over the stored library never did.
+    /// offer; the fast way over the stored library never did. The pass reads
+    /// the rows, so it is asked once the write of this list ended. A write
+    /// that failed leaves the rows and with them the search as they were.
     private func finishLoad(full: Set<String>?, bookLibraries: Int?) {
         cleanUpPerBook(full: full, bookLibraries: bookLibraries)
-        guard full != nil else { return }
-        fullListLoaded()
-        searchAsk = Task {}
+        if full != nil { askSearchOnceWritten() }
+    }
+
+    /// The device's search reads the rows, so it is asked once the write of
+    /// the list handed over before this call has ended.
+    private func askSearchOnceWritten() {
+        let turn = serverTurn
+        searchAsk = Task { [weak self] in
+            await self?.rowChain.awaitPendingWrites()
+            // The server left meanwhile: its list asks nothing any more.
+            guard let self, turn == self.serverTurn else { return }
+            self.fullListLoaded()
+        }
     }
 
     /// The asking after the last list taken; readable so a witness waits for
     /// it instead of a time.
     private(set) var searchAsk: Task<Void, Never>?
 
-    /// What follows a full list: the pass of the device's search. A witness
-    /// stands in for it.
+    /// What follows a list that was taken: the pass of the device's search.
+    /// A witness stands in for it.
     var fullListLoaded: @MainActor () -> Void = {
         if #available(iOS 27, *) { Task { await SpotlightIndex.reconcile() } }
     }
@@ -1068,11 +1097,7 @@ final class LibraryViewModel: ObservableObject {
         // (sort, filter, series stacks, search) work on what is already
         // loaded and complete themselves as more pages arrive.
         let pageSize = 50
-        // Same fail-fast rule as loadLibrary. With stock on screen
-        // one attempt, full patience only on an empty first load.
-        let first = try await withRetry(attempts: entries.isEmpty ? 3 : 1) {
-            try await self.provider.fetchLibraryItemsPage(libraryId: id, limit: pageSize, page: 0)
-        }
+        let first = try await provider.fetchLibraryItemsPage(libraryId: id, limit: pageSize, page: 0)
         let fetchedProgress: [String: BookProgress]?
         do {
             fetchedProgress = try await progressTask
@@ -1179,11 +1204,8 @@ final class LibraryViewModel: ObservableObject {
         return Set(accumulated.map(\.id))
     }
 
-    /// Silently refreshes only the progress data (bars, "Continue"), without
-    /// reloading the whole book list or showing a spinner. Called e.g. when the
-    /// app returns to the foreground.
     /// After a restart from the beginning, clear the 'finished' flag in the
-    /// LOCAL library state so the grid + detail page stop showing 'gehört'
+    /// LOCAL library state so the grid + detail page stop showing it as played
     /// immediately (the server was already cleared via the player's progress
     /// sync). Progress resumes normally from 0.
     func markUnfinishedLocally(itemId: String) {
@@ -1201,10 +1223,25 @@ final class LibraryViewModel: ObservableObject {
         clear(&recentlyAdded)
     }
 
+    /// Silently refreshes only the progress data (bars, "Continue"), without
+    /// reloading the whole book list or showing a spinner. Called e.g. when the
+    /// app returns to the foreground.
     func refreshProgress() async {
         guard !cachedItems.isEmpty, !loadInFlight else { return }
         let startLibrary = libraryId
         let turn = serverTurn
+        let loads = loadsReachedList
+        // Asked before the rebuild and again after it: a load brings a newer
+        // list than this answer, and its rows and its search stay.
+        func stillHolds() -> Bool {
+            let holds = turn == serverTurn
+                && Self.refreshStillHolds(startLibrary: startLibrary, nowLibrary: libraryId,
+                                          loadInFlight: loadInFlight || loads != loadsReachedList)
+            if !holds {
+                Logger.library.notice("LIBRARY refresh dropped: the library changed or a load began during its wait")
+            }
+            return holds
+        }
         let progress: [String: BookProgress]
         do {
             // A failure throws to the catch below and keeps the known state;
@@ -1220,6 +1257,7 @@ final class LibraryViewModel: ObservableObject {
         // show up after a cold start. refreshProgress used to rebuild from
         // the stale cached items.
         var items = cachedItems
+        var tookList = false
         var fresh: [LibraryItem]?
         if let libraryId {
             do {
@@ -1240,17 +1278,15 @@ final class LibraryViewModel: ObservableObject {
             }
             #endif
             items = Self.plausibleFreshItems(fresh, cached: cachedItems)
+            tookList = items == fresh
         }
-        guard turn == serverTurn,
-              Self.refreshStillHolds(startLibrary: startLibrary, nowLibrary: libraryId, loadInFlight: loadInFlight) else {
-            Logger.library.notice("LIBRARY refresh dropped: the library changed or a load began during its wait")
-            return
-        }
+        guard stillHolds() else { return }
         isShowingOfflineCache = false
         noteServerAnswer(progress)
         await rebuild(items: items, progress: progress)
-        guard turn == serverTurn else { return }
+        guard stillHolds() else { return }
         saveLibraryDiskCache(items: items, progress: progress)
+        if tookList { askSearchOnceWritten() }
     }
 
     /// Whether a library without an available source keeps its cache: yes
@@ -1275,8 +1311,6 @@ final class LibraryViewModel: ObservableObject {
         fresh.count >= cached.count ? fresh : cached
     }
 
-    /// Re-mix the list after importing/deleting local files. Without querying
-    /// the server again (uses the already-loaded server items).
     /// A title was taken off (or returned to) the Continue rows.
     /// Purely local. Rebuild from what is already loaded, no server round trip
     /// for a decision the user just made on this device.
@@ -1430,13 +1464,13 @@ final class LibraryViewModel: ObservableObject {
         pendingRebuild = nil
         Self.lastKnownLibraryId = nil
         isShowingOfflineCache = false
-        // The next server's list is written even when it equals the former.
-        lastSavedSignature = nil
         // At once, not when a scroll rests: these books are no one's here.
         entries.removeAll { former.contains($0.id) }
         continueListening.removeAll { former.contains($0.id) }
         continueAll.removeAll { former.contains($0.id) }
         recentlyAdded.removeAll { former.contains($0.id) }
+        // On its way until it landed, so the next server's list is written
+        // even when it equals the former.
         saveLibraryDiskCache(items: [], progress: [:])
         await rebuild(items: [], progress: [:])
     }
@@ -1449,7 +1483,6 @@ final class LibraryViewModel: ObservableObject {
         await loadLibrary()
     }
 
-    /// Everything the off-main rebuild computation needs, as a value snapshot.
     /// Started titles outside the server library. Resolved
     /// HERE because the item lookup is main-actor bound, then handed to the
     /// off-main rebuild as plain data.
@@ -1472,6 +1505,7 @@ final class LibraryViewModel: ObservableObject {
             }
     }
 
+    /// Everything the off-main rebuild computation needs, as a value snapshot.
     nonisolated struct RebuildInput: Sendable {
         let items: [LibraryItem]
         let progress: [String: BookProgress]
@@ -1502,11 +1536,11 @@ final class LibraryViewModel: ObservableObject {
         let recentlyAdded: [LibraryEntry]
         let sorted: [LibraryEntry]
         let grouped: [GridEntry]
+        /// What `sorted` and `grouped` were built for: the choice of the
+        /// input, which may have moved since.
+        let choice: ListChoice
     }
 
-    /// The expensive part of a rebuild. makeEntry over every item, the
-    /// Continue/Recently unions and sorts, AND the memoized derived lists. Runs
-    /// OFF the main actor over the snapshot; the main actor only assigns.
     /// The order of the rows by a moment, newest first, and at the same
     /// moment by id: the rows sort the values of a dictionary, and two
     /// titles with one moment came in a changing order.
@@ -1514,6 +1548,9 @@ final class LibraryViewModel: ObservableObject {
         aTime != bTime ? aTime > bTime : aId < bId
     }
 
+    /// The expensive part of a rebuild. makeEntry over every item, the
+    /// Continue/Recently unions and sorts, AND the memoized derived lists. Runs
+    /// OFF the main actor over the snapshot; the main actor only assigns.
     nonisolated static func computeRebuild(_ input: RebuildInput) -> RebuildOutput {
         let combined = input.items.map {
             makeEntry(item: $0, progress: input.progress, queued: input.queued)
@@ -1542,19 +1579,9 @@ final class LibraryViewModel: ObservableObject {
             let e = makeEntry(item: item, progress: input.progress, queued: input.queued)
             if started(e) { continueById[e.id] = e }
         }
-        // Two things were missing here, and their absence was not a
-        // concept. `recentlyAdded` two lines below has had a cap all along.
-        // (1) AGE: what has lain untouched for longer is not "continue" any
-        //     more, it is a case for Rediscover. Which owns that mechanic
-        //     including the threshold. Same constant reused, no second one
-        //     invented, so a title cannot sit in both rows at once.
-        // (2) CAP: a row is the preview of a page; the complete
-        //     stock belongs behind the chevron.
-        // The row takes the OTHER classes too. Locally
-        // sideloaded books and catalog works keep their position in the same
-        // second-backup, and both were structurally invisible here (the row
-        // only knew the source it was born from). One collection, so the
-        // next class plugs in instead of being forgotten again.
+        // The row takes the OTHER classes too: locally sideloaded books and
+        // catalog works keep their position in the same second-backup. One
+        // collection, so the next class plugs in.
         // Dedupe: the SERVER identity leads. A downloaded ABS book stays one
         // entry, local sideloads are their own identity.
         for extra in input.continueExtras where byId[extra.id] == nil && continueById[extra.id] == nil {
@@ -1562,8 +1589,7 @@ final class LibraryViewModel: ObservableObject {
         }
         let continueAll = continueById.values
             .sorted { newestFirst($0.progress?.lastUpdate ?? 0, $0.id, $1.progress?.lastUpdate ?? 0, $1.id) }
-        // The AGE CUTOFF is GONE.
-        // Continue is the row of ALL started books again. A book left lying
+        // Continue is the row of ALL started books. A book left lying
         // for four weeks is exactly what is to be continued, not "gone from
         // Continue". Capping (display) and culling (stock) are two different
         // operations. This row caps and never culls.
@@ -1596,7 +1622,9 @@ final class LibraryViewModel: ObservableObject {
                                     filter: input.filter, downloadedIds: input.downloadedIds)
         return RebuildOutput(entries: entries, continueListening: continueListening,
                              continueAll: continueAll,
-                             recentlyAdded: recentlyAdded, sorted: sorted, grouped: grouped)
+                             recentlyAdded: recentlyAdded, sorted: sorted, grouped: grouped,
+                             choice: ListChoice(sort: input.sort, ascending: input.ascending, filter: input.filter,
+                                                downloadedIds: input.downloadedIds))
     }
 
     /// A server's answer of the books' progress, before the rebuild takes it:
@@ -1727,8 +1755,10 @@ final class LibraryViewModel: ObservableObject {
         continueListening = output.continueListening
         continueAll = output.continueAll
         recentlyAdded = output.recentlyAdded
-        // Warm the memo caches (key derived AFTER the entries assignment).
-        let key = derivedKey()
+        // Warm the memo caches (stamp read AFTER the entries assignment),
+        // under the choice the lists were built for: one made meanwhile
+        // misses them and builds its own.
+        let key = DerivedKey(stamp: entriesStamp, choice: output.choice)
         sortedCacheKey = key
         sortedCache = output.sorted
         groupedCacheKey = key
@@ -1739,9 +1769,9 @@ final class LibraryViewModel: ObservableObject {
     /// The harness's door into the library. The seeded entries become the
     /// SERVER COPY, so every later rebuild (a listening event, a hidden
     /// marker, a source change) keeps them; a seed that only set `entries`
-    /// was wiped by the first such rebuild (measured 17.09.2026: rebuild
-    /// items=0 before=25). The lists come out of the same rule as a load,
-    /// on the main actor because the seed runs before the first frame.
+    /// would not survive the first one. The lists come out of the same rule
+    /// as a load, on the main actor because the seed runs before the first
+    /// frame.
     func _seedForUITest(_ seeded: [LibraryEntry]) {
         var progress: [String: BookProgress] = [:]
         for entry in seeded { if let p = entry.progress { progress[entry.id] = p } }
@@ -1774,8 +1804,30 @@ final class LibraryViewModel: ObservableObject {
         // What a source failed to answer, it keeps from the round before.
         let owners = Dictionary(localCache.map { ($0.id, session.provider(for: $0.id).providerId) },
                                 uniquingKeysWith: { first, _ in first })
-        localCache = await SecondaryShelf.entries(of: sources, previous: localCache, owners: owners)
-        secondarySignature = Self.signature(of: providers)
+        // Read before the sources answer: what they serve by then may be
+        // another library than the one they were asked for.
+        let asked = Self.signature(of: providers)
+        localCacheRound += 1
+        let round = localCacheRound
+        let answered = await SecondaryShelf.entries(of: sources, previous: localCache, owners: owners)
+        // A round that began later and landed asked the newer state.
+        guard round > localCacheLanded else { return }
+        localCacheLanded = round
+        localCache = answered
+        secondarySignature = asked
+    }
+
+    /// Counts the rounds over the secondary sources (`reloadLocalCache`): a
+    /// load and a source change can overlap, and an answer stands until that
+    /// of a later round lands.
+    private var localCacheRound = 0
+    private var localCacheLanded = 0
+
+    /// Which source the audiobook shelf mixes in beside the main one: a
+    /// source that serves audiobooks and is available, never the main
+    /// source itself.
+    nonisolated static func mixesIn(isMain: Bool, servesBooks: Bool, available: Bool) -> Bool {
+        !isMain && servesBooks && available
     }
 
     /// Which sources feed the audiobook shelf besides the main one, and out
@@ -1793,13 +1845,6 @@ final class LibraryViewModel: ObservableObject {
     /// music would move this value, and the audiobook shelf would re-fetch
     /// every secondary source over the network for a change that cannot
     /// reach it. `serving` therefore answers for the audiobook type alone.
-    /// Which source the audiobook shelf mixes in beside the main one: a
-    /// source that serves audiobooks and is available, never the main
-    /// source itself.
-    nonisolated static func mixesIn(isMain: Bool, servesBooks: Bool, available: Bool) -> Bool {
-        !isMain && servesBooks && available
-    }
-
     nonisolated static func secondarySignature(
         of sources: [(id: String, servesBooks: Bool, available: Bool, serving: String)]) -> String {
         sources.filter { $0.servesBooks && $0.available }
@@ -1849,8 +1894,8 @@ final class LibraryViewModel: ObservableObject {
     /// What a second announcement does while the first is still running.
     ///
     /// The signature gate alone does not hold it: `secondarySignature` is
-    /// written at the END of `reloadLocalCache`, so every announcement that
-    /// arrives during those two awaits still sees the old value and passes.
+    /// written once the sources answered (`reloadLocalCache`), so every
+    /// announcement that arrives before still sees the old value and passes.
     /// One toggle can produce three of them, and then three runs ask every
     /// secondary source over the network at once.
     ///
@@ -1859,9 +1904,8 @@ final class LibraryViewModel: ObservableObject {
     /// only just arrived), and the run it came too late for was built on the
     /// state before it. So it is remembered and the run repeats once.
     ///
-    /// The neighbour `rebuild` has carried exactly this pair (`rebuildRunning`
-    /// plus `pendingRebuild`) since long before; this door was the one without
-    /// it.
+    /// `rebuild` carries the same pair (`rebuildRunning` plus
+    /// `pendingRebuild`).
     nonisolated enum SecondaryRefreshStep: Equatable {
         /// Nothing changed about what the sources serve.
         case skip
@@ -1893,25 +1937,16 @@ final class LibraryViewModel: ObservableObject {
     #endif
 
     private func saveLibraryDiskCache(items: [LibraryItem], progress: [String: BookProgress]) {
-        // Only write if something actually changed. Otherwise every
-        // reload/refreshProgress writes the same JSON to disk again. Cheap
-        // signature from ids+addedAt (items) and keys+lastUpdate (progress).
-        var hasher = Hasher()
-        hasher.combine(items.count)
-        hasher.combine(libraryId)
-        for item in items { hasher.combine(item.id); hasher.combine(item.addedAt ?? 0) }
-        for (key, p) in progress.sorted(by: { $0.key < $1.key }) {
-            hasher.combine(key); hasher.combine(p.lastUpdate); hasher.combine(p.isFinished)
-        }
-        let signature = hasher.finalize()
-        // The signature is set once the write landed: a write that failed
-        // or found the rows closed is tried again for the same state.
-        guard signature != lastSavedSignature else { return }
+        // Only write if something actually changed, whatever it is. A write
+        // that failed or found the rows closed is tried again for the same
+        // state.
+        let cache = LibraryDiskCache(items: items, progress: progress, libraryId: libraryId)
+        guard !rowChain.holds(cache) else { return }
 
         // Only the rows a refresh changed go to the database, off the main
         // actor and in order, through the rows' one chain: each write waits
         // for the one before it and takes the newest cache handed over.
-        cacheToWrite = LibraryDiskCache(items: items, progress: progress, libraryId: libraryId)
+        cacheToWrite = cache
         rowChain.write(read: { [weak self] in
             guard let self, let rows = await self.openRows() else { throw RowsNotOpen() }
             let read = try await rows.loadAllCounted()
@@ -1928,13 +1963,9 @@ final class LibraryViewModel: ObservableObject {
             // are an image of the servers, a row that stays is replaced or
             // dropped by the next fetch, never a loss.
             let diff = LibraryRowDiff.compute(previous: base.knownValue, current: cache)
-            guard !diff.isEmpty else {
-                await MainActor.run { self.lastSavedSignature = signature }
-                return .unchanged
-            }
+            guard !diff.isEmpty else { return .unchanged }
             let removed = diff.itemsRemoved.count + diff.progressRemoved.count
             let counts = try await rows.apply(diff)
-            await MainActor.run { self.lastSavedSignature = signature }
             let ms = Int(Date().timeIntervalSince(started) * 1000)
             Logger.library.notice("LIBROWS save: items=\(counts.items) progress=\(counts.progress) removed=\(removed) plan=\(String(describing: base.plan), privacy: .public) ms=\(ms)")
             return .landed

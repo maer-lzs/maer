@@ -5,10 +5,9 @@
 
 import Foundation
 
-/// When Home recomputes its rows: on a change of CONTENT, never of a count.
-/// It used to count three lists (the library, the recently added, the
-/// queue), so a list that changed at equal length changed nothing, against
-/// the house rule. Pure, so the rule has a witness.
+/// When Home recomputes its rows: on a change of CONTENT, never of a count,
+/// because a list can change at equal length. Pure, so the rule has a
+/// witness.
 nonisolated enum HomeRecomputeToken {
     static func make(entryIds: [String],
                      continueEntries: [(id: String, lastUpdate: Double)],

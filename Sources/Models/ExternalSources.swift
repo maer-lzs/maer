@@ -26,9 +26,9 @@ nonisolated struct ExternalSource: Identifiable, Sendable {
     let key: String
     let group: ExternalSourceGroup
     let title: String
-    /// What HOLDS after switching it off. Descriptive, never warning: the
-    /// decision is legitimate, not a sacrifice. Two parts, decided wording:
-    /// what stops, plus what the user KEEPS.
+    /// What HOLDS after switching it off. Descriptive, never warning:
+    /// switching off is legitimate, not a sacrifice. Two parts: what stops,
+    /// plus what the user KEEPS.
     let effectLine: String
     /// The keeps-part of the effect line, verbatim (the fence holds it
     /// against `effectLine`, so the two-part form cannot silently erode
@@ -71,8 +71,8 @@ nonisolated struct ExternalSource: Identifiable, Sendable {
     }
 }
 
-/// The catalogue of foreign sources, as data. Grown from the measured host
-/// scan of 30.08.; the fence keeps it honest from here on.
+/// The catalogue of foreign sources, as data. A fence holds it against the
+/// hosts the code names.
 nonisolated enum ExternalSources {
     static let librivox = ExternalSource(
         key: "librivox", group: .catalogs,
@@ -198,9 +198,14 @@ nonisolated enum ExternalSources {
         all.first { $0.key == key }
     }
 
-    /// The collective operation is an ACTION, never a state: it flips the
-    /// per-source keys and means nothing afterwards. (The master was a
-    /// STATE over them; that class is gone.)
+    /// The free catalog that answers for a title's id; nil for every other
+    /// id.
+    static func catalog(ofItemId itemId: String) -> ExternalSource? {
+        [(FreeCatalog.librivoxPrefix, librivox), (FreeCatalog.gutenbergPrefix, gutenberg),
+         (FreeCatalog.archivePrefix, internetArchive), (FreeCatalog.jamendoPrefix, jamendo),
+         (MusopenCatalog.prefix, musopen)].first { itemId.hasPrefix($0.0) }?.1
+    }
+
     /// The sources the collective action may touch: the ones whose switch is
     /// on the page right now. Derived from the one enumeration, never a
     /// second list, so a twelfth source is counted the moment it exists.
@@ -208,6 +213,8 @@ nonisolated enum ExternalSources {
         all.filter { $0.isSwitchable(podcastIndexConfigured: podcastIndexConfigured) }
     }
 
+    /// The collective operation is an ACTION, never a state: it flips the
+    /// per-source keys and means nothing afterwards.
     static func disableAll(defaults: UserDefaults = AppStorageKeys.store, podcastIndexConfigured: Bool) {
         for source in switchable(podcastIndexConfigured: podcastIndexConfigured) {
             defaults.set(false, forKey: source.storageKey)

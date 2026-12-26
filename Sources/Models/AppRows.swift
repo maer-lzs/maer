@@ -322,14 +322,6 @@ nonisolated enum AppRows {
 
     // MARK: - The ONE automatic rule
 
-    /// A source no visible row needs any more goes off WITH it, visibly and
-    /// with its reason. Only this direction: it takes nothing away, it
-    /// keeps the state honest. There must never be "source allowed, never
-    /// asked".
-    ///
-    /// Pure over the visibility map so the rule is testable without a
-    /// store. Returns the sources to switch off, with the rows whose
-    /// hiding caused it.
     /// The ONE write path for row visibility. Hiding a row runs the
     /// cleanup rule and returns the sources that went off WITH it, so the
     /// caller can say so. Showing a row never touches a source (the other
@@ -351,6 +343,12 @@ nonisolated enum AppRows {
         return turnedOff
     }
 
+    /// A source no visible row needs any more goes off WITH it. Only this
+    /// direction: it takes nothing away, it keeps the state honest. There
+    /// must never be "source allowed, never asked".
+    ///
+    /// Pure over the visibility map so the rule is testable without a
+    /// store. Returns the sources to switch off.
     static func sourcesLeftUnused(visibility: (AppRow) -> Bool) -> [String] {
         var used: Set<String> = []
         for row in all where visibility(row) {

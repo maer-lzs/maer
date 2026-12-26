@@ -21,7 +21,7 @@ enum ContinueRowsWriter {
         let markedForm = ListeningStore.startedForm(id)
         let symbol = MediaFamily.placeholderSymbol(for: id, markedForm: markedForm)
         if let station {
-            return ContinueBySource.Card(title: station.name, subtitle: nil, kindSymbol: symbol,
+            return ContinueBySource.Card(title: RadioMapping.displayName(station.name), subtitle: nil, kindSymbol: symbol,
                                          markedForm: nil, isLive: true)
         }
         guard let item = entry?.item ?? item else { return nil }

@@ -666,12 +666,21 @@ nonisolated enum RadioStore {
     nonisolated struct DiscoveryCache: Codable {
         var popular: [RadioStation]
         var regional: [RadioStation]
+        /// What the rows were fetched for; nil in a cache that does not say.
+        var asked: RadioDiscoveryAsk?
         /// The rotation day the rows were composed for. A NEW day recomputes
         /// (showing this stale state until the fresh one lands, never blank).
         var day: Int
 
-        /// The kept rows for a question.
-        func rows(for ask: RadioDiscoveryAsk) -> (popular: [RadioStation], regional: [RadioStation]) { (popular, regional) }
+        /// The kept rows that answer `ask`: the popular ones of its country,
+        /// the regional ones of its region. Rows of another country or
+        /// region, or of one the cache does not name, are left out.
+        func rows(for ask: RadioDiscoveryAsk) -> (popular: [RadioStation], regional: [RadioStation]) {
+            guard let asked else { return ([], []) }
+            let sameRegion = asked.region == ask.region && asked.regionCountry == ask.regionCountry
+            return (RadioCountryRows(stations: popular, country: asked.country).under(ask.country),
+                    sameRegion ? regional : [])
+        }
     }
 
     /// What a discovery run does with its answer.
@@ -705,9 +714,9 @@ nonisolated enum RadioStore {
         return standing ? .keep : .failed
     }
 
-    static func saveDiscovery(popular: [RadioStation], regional: [RadioStation], asked: RadioDiscoveryAsk = RadioDiscoveryAsk(),
+    static func saveDiscovery(popular: [RadioStation], regional: [RadioStation], asked: RadioDiscoveryAsk,
                               day: Int, defaults: UserDefaults = AppStorageKeys.store) {
-        let cache = DiscoveryCache(popular: popular, regional: regional, day: day)
+        let cache = DiscoveryCache(popular: popular, regional: regional, asked: asked, day: day)
         do {
             defaults.set(try JSONEncoder().encode(cache), forKey: discoveryCacheKey)
         } catch {
@@ -1427,20 +1436,27 @@ nonisolated enum RadioFaviconGate {
 
 /// What a discovery run of the radio tab asks for: the country of the
 /// popular row, the region and its country.
-nonisolated struct RadioDiscoveryAsk: Equatable, Sendable {
+nonisolated struct RadioDiscoveryAsk: Codable, Equatable, Sendable {
     /// nil asks for the most voted stations of the world.
     var country: String?
     var region: String?
     var regionCountry: String?
+
+    var key: String {
+        [country ?? "-", region ?? "-", regionCountry ?? "-"].joined(separator: "|")
+    }
 }
 
-/// The stations of the popular row with the country they were fetched for.
+/// The stations of the popular row with the country they were fetched for,
+/// so they never stand under the name of another one.
 nonisolated struct RadioCountryRows: Equatable, Sendable {
     var stations: [RadioStation] = []
     var country: String?
 
-    /// The stations that stand under `country`.
-    func under(_ country: String?) -> [RadioStation] { stations }
+    /// The stations when `country` is the one they were fetched for, else none.
+    func under(_ country: String?) -> [RadioStation] {
+        country == self.country ? stations : []
+    }
 }
 
 nonisolated enum RadioCountryCascade {
@@ -1507,11 +1523,20 @@ nonisolated enum RadioCatalog {
         isConnected && !popular.isEmpty
     }
 
-    /// Whether the popular row says that it loads or could not be loaded.
-    static func owesPopular(isConnected: Bool, rows: RadioCountryRows, country: String?, lastRunFailed: Bool) -> Bool { false }
+    /// Whether the popular row says that it loads or could not be loaded:
+    /// no station of its country stands, and either those of another
+    /// country did or the last run failed. An answered run without a
+    /// station owes nothing.
+    static func owesPopular(isConnected: Bool, rows: RadioCountryRows, country: String?, lastRunFailed: Bool) -> Bool {
+        guard isConnected, rows.under(country).isEmpty else { return false }
+        return lastRunFailed || !rows.stations.isEmpty
+    }
 
-    /// Whether a load is due.
-    static func passIsDue(loaded: Bool, rows: RadioCountryRows, country: String?) -> Bool { !loaded }
+    /// Whether a load is due: none counted as loaded yet, or the stations
+    /// that stand are those of another country.
+    static func passIsDue(loaded: Bool, rows: RadioCountryRows, country: String?) -> Bool {
+        !loaded || (rows.under(country).isEmpty && !rows.stations.isEmpty)
+    }
 
     static func showsRegion(isConnected: Bool, regionCode: String?, regional: [RadioStation]) -> Bool {
         isConnected && (regionCode?.isEmpty == false) && !regional.isEmpty

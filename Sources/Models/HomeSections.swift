@@ -5,7 +5,7 @@
 
 import Foundation
 
-/// Pure, testable ranking for the Home aggregation tab (Etappe 3). The Home tab
+/// Pure, testable ranking for the Home aggregation tab. The Home tab
 /// is a cross-section of the media libraries; its sections rank STRICTLY by
 /// timestamp (no heuristics). This core merges id/timestamp pairs from several
 /// sources; the view resolves the ids back to items via AppSession.
@@ -48,9 +48,6 @@ nonisolated enum HomeSections {
         return (items, missing)
     }
 
-    /// Newest-first, de-duplicated by id, capped. An id appearing in several
-    /// sources keeps its most recent timestamp. Used for "Weiterhören" (by last
-    /// played) and "Neu" (by added time).
     /// One clock for every source of a listening moment. The stores stamp
     /// in milliseconds; a server or a seed may hand over seconds. A row that
     /// ranks the two unnormalized would put every seconds entry last.
@@ -66,6 +63,8 @@ nonisolated enum HomeSections {
         ListeningMoment.of(local: local, server: server, playingNowMs: playingNowMs)
     }
 
+    /// Newest first, each id once, capped. An id appearing in several sources
+    /// keeps its most recent timestamp.
     static func byRecency(_ sources: [[(id: String, ts: Double)]], limit: Int) -> [String] {
         var best: [String: Double] = [:]
         for source in sources {

@@ -6,6 +6,7 @@
 import Foundation
 import OSLog
 import SQLite3
+import Synchronization
 
 /// A value as SQLite carries it. The hull speaks this and nothing else.
 nonisolated enum SQLiteValue: Equatable, Sendable {
@@ -62,17 +63,19 @@ nonisolated enum SQLiteError: Error, Equatable {
 /// table family in `MaerDatabase` (`schemaVersion(of:)`), not in the file's
 /// one `user_version`.
 actor SQLiteConnection {
-    /// What tells this connection from another one.
-    nonisolated var number: Int { Int(bitPattern: ObjectIdentifier(self)) }
-
     // unsafe because the handle is touched outside the actor only in
     // `deinit`, when no other reference to the connection exists any more.
     nonisolated(unsafe) private var db: OpaquePointer?
     let path: String
+    /// Its own among all connections this process opened. An address is not:
+    /// a later connection can lie where a closed one lay.
+    nonisolated let number: Int
+    private static let opened = Mutex(0)
 
     /// Opens (creating) the database at `path`. `":memory:"` for tests.
     init(path: String) throws {
         self.path = path
+        number = Self.opened.withLock { $0 += 1; return $0 }
         var handle: OpaquePointer?
         let flags = SQLITE_OPEN_READWRITE | SQLITE_OPEN_CREATE | SQLITE_OPEN_FULLMUTEX
         guard sqlite3_open_v2(path, &handle, flags, nil) == SQLITE_OK, let opened = handle else {

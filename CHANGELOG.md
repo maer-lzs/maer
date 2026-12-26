@@ -417,6 +417,42 @@ when you leave it, the page ends its loading in every case.
 author the same way from the first moment. And a note that a shuffle found
 nothing stays in your list when somebody else signs in to Audiobookshelf.
 
+**The radio shows the stations of the country you chose.** After a change of
+the country the stations of the old one no longer stay when loading fails.
+The row says that it loads or could not be loaded, with Retry, and loads by
+itself once there is a connection again.
+
+**Easier to read and to hear.** The buttons for downloads and for clearing a
+search have names for VoiceOver, and the second lines on the page of the
+external sources are no longer pale. A source that does not answer no longer
+holds the other results of a search.
+
+**The library and the search say what is there.** A sort order chosen while
+the library loads applies at once. A title corrected on the server is also
+right offline and in the device's search. The search finds podcasts of the
+Audiobookshelf server without an RSS subscription, and the Albums tile no
+longer shows a wrong number. The sources of a kind of media are named in your
+language.
+
+**Siri knows your shows and stations.** Siri finds a subscribed show also
+when the question starts the app, and names a station as Mär shows it. So
+does the widget.
+
+**A link does not go around your settings.** A shared link to a title no
+longer asks a catalogue you switched off.
+
+**New books show up in the device's search right away.** Books that were new
+in your library could appear there one load late, and books found when you
+came back to the app only after the next full load. This concerns iOS 27.
+
+**A list just loaded stays.** When a load and the quiet refresh on your return
+to the app met, the older answer could end up in the stored library until the
+next full load.
+
+**An empty library leaves the device's search too.** When you changed to a
+library without books, the books of the one before could stay in the search.
+This concerns iOS 27.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

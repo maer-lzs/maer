@@ -42,7 +42,6 @@ extension SourceFences {
             "AddToPlaylistSheet.swift music.createPlaylist": (1, "the sheet says that the playlist could not be created"),
             "AddToPlaylistSheet.swift source.fetchItemDetail": (1, "Open: an album whose tracks did not arrive goes into the list as one entry"),
             "JellyfinProvider.swift client.views": (1, "the last known answer about the libraries stands"),
-            "LibraryViewModel.swift withRetry": (1, "the check of the stored library beside its load; without an answer the load decides"),
             "LocalLibrary.swift asset.load": (2, "a file on the device whose length or tags do not read"),
             "LocalLibrary.swift asset.loadChapterMetadataGroups": (1, "a file on the device whose chapters do not read"),
             "LocalLibrary.swift item.load": (3, "one tag of a file on the device"),

@@ -46,12 +46,6 @@ nonisolated final class BrowsedEpisodes: Sendable {
         }
     }
 
-    func forget(showId: String) {
-        byGuid.withLock { map in
-            map = map.filter { $0.value.show.id != showId }
-        }
-    }
-
     /// Forgets by the FEED, compared through the one normalisation: a
     /// subscription lands under `https://` and a stripped query while the
     /// browsed show may carry `http://` and its tracking bits, and a

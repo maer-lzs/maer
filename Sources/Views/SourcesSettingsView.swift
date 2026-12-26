@@ -152,11 +152,11 @@ private struct SourceToggleRow: View {
                         }
                         if let fedLine {
                             Text(verbatim: fedLine)
-                                .font(.caption2).foregroundStyle(.tertiary)
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                         if unusedReason {
                             Text("Off: no visible row uses this source.")
-                                .font(.caption2).foregroundStyle(.tertiary)
+                                .font(.caption).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -164,11 +164,11 @@ private struct SourceToggleRow: View {
             }
             if lacksKey, let fedLine {
                 Text(verbatim: fedLine)
-                    .font(.caption2).foregroundStyle(.tertiary)
+                    .font(.caption).foregroundStyle(.secondary)
             }
             if lacksKey, unusedReason {
                 Text("Off: no visible row uses this source.")
-                    .font(.caption2).foregroundStyle(.tertiary)
+                    .font(.caption).foregroundStyle(.secondary)
             }
             if source.key == "jamendo", allowed {
                 TextField("Own Jamendo client_id (optional)", text: $jamendoClientId)
