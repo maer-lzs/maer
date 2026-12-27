@@ -226,7 +226,7 @@ extension SourceFences {
             // The search: one server's silence is not the library's.
             Passage("let own = Self.narrowed(unnarrowed, to: narrowedServer)", [search: 1]),
             Passage("let autoCatalog = emptyLine == .library", [search: 1]),
-            Passage("if emptyLine == .server, let chosen = narrowedServer,", [search: 1]),
+            Passage("if emptyLine == .server, !model.ownFailed, let chosen = narrowedServer,", [search: 1]),
             Passage("MusicServerRow(servers: servers, chosen: narrowedServer) { musicServer = $0 }", [search: 1]),
             // The one capsule question, and the rows that draw its answer.
             Passage("router.sourceLabel(", [rows: 1, "Sources/Views/PlayQueueRow.swift": 1, search: 2, pages: 2, tab: 1, browse: 1, album: 1]),

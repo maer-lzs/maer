@@ -185,6 +185,21 @@ struct PlaybackNoticesTests {
         #expect(PlaybackNotice.loadFailed(.unknown).icon == "exclamationmark.triangle", "not knowing drew the network")
     }
 
+    /// The name of a home server is unknown while its VPN is off, and the
+    /// device is online all the while.
+    @Test("a server whose name is not found sends nobody online who is online, and still leaves out no song")
+    func aNameNotFoundIsNoMissingNetwork() {
+        func cause(_ code: Int, online: Bool = true) -> NoticeCause {
+            NoticeCause.of(NSError(domain: NSURLErrorDomain, code: code), online: online)
+        }
+        for code in [NSURLErrorCannotFindHost, NSURLErrorDNSLookupFailed] {
+            #expect(PlaybackNotice.loadFailed(cause(code)).label == String(localized: "Could not load. Tap play to try again."), "\(code)")
+            #expect(PlaybackNotice.loadFailed(cause(code, online: false)).label == String(localized: "No connection. Tap play once you are online again."), "\(code)")
+            #expect(!FailedLoad.goesPastASong(at: 0, lost: [0], online: true, cause: cause(code)), "\(code)")
+        }
+        #expect(PlaybackNotice.loadFailed(cause(NSURLErrorNotConnectedToInternet)).label == String(localized: "No connection. Tap play once you are online again."))
+    }
+
     @Test("the log lies on disk, a new start reads it, old lines and too many lines drop")
     func theLogLastsAndStaysSmall() async {
         let (notices, folder) = channel()
