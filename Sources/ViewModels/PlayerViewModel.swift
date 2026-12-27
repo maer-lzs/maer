@@ -404,7 +404,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// title failed before its first progress, with the sentence of the
     /// hint, and before anyone hears the model. How it was loaded is kept
     /// for the next start, which loads it again.
-    private var unbuiltLoad: (isOfflineFallback: Bool, restart: Bool)?
+    private var unbuiltLoad: (isOfflineFallback: Bool, restart: Bool, track: Int)?
     /// Whether the title has no player because its load built no queue.
     var needsLoadAgain: Bool { unbuiltLoad != nil && player == nil && !isStopped }
     /// The load that runs again for an unbuilt title; all who need it wait for this one.
@@ -956,8 +956,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// - Parameter restartIsConcluded: the player concluded the restart from
     ///   a finished mark, nobody asked for the beginning. Until the server
     ///   answers, nothing of it is written.
+    /// - Parameter lostSong: the song this title was to begin with and that
+    ///   cannot be reached; it begins with the one behind it.
     func load(item: LibraryItemDetail, isOfflineFallback: Bool = false, detailIsKept: Bool? = nil, restart: Bool = false,
-              restartIsConcluded: Bool = false) async {
+              restartIsConcluded: Bool = false, behind lostSong: Int? = nil) async {
         let detailIsKept = detailIsKept ?? isOfflineFallback
         // A fresh load starts with NO event. Restoring is loading,
         // not listening. A deliberate restart is the user acting, so it counts.
@@ -972,7 +974,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         personsJump = nil
         placeKnownAt = Date()
         skipsThatWait = []
-        lostSongs = []
+        if lostSong == nil { lostSongs = [] }
         missedPlace = nil
         runningPlay?.ends()
         runningPlay = nil
@@ -1149,6 +1151,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         }
         // The sent stand began the title over an older kept one.
         if restoredFromFlushed { ownStandMs = start.atMs }
+        if let lostSong { startTime = trackAbsoluteStart(lostSong + 1) }
         let startIndex = trackIndex(for: startTime)
         let offsetWithinTrack = max(0, startTime - trackAbsoluteStart(startIndex))
 
@@ -1185,7 +1188,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             }
         }
         guard buildQueue(startingAtTrackIndex: startIndex, seekWithin: offsetWithinTrack) else {
-            unbuiltLoad = (isOfflineFallback, restart)
+            unbuiltLoad = (isOfflineFallback, restart, startIndex)
             failedBeforeProgress.send(item.id)
             cannotPlay(queueWaitedForSignIn
                        ? unlockSentence
@@ -1198,7 +1201,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         setupRemoteCommandCenter()
         // Of the sent stand the server said that it took it, whatever an
         // older detail names.
-        lastSyncedTime = restoredFromFlushed ? startTime : serverProgress
+        lastSyncedTime = restoredFromFlushed && lostSong == nil ? startTime : serverProgress
         currentTime = startTime
         awaitsPlace = false
         isFinished = restart ? false : (item.userMediaProgress?.isFinished ?? false)
@@ -1225,7 +1228,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
                                        restart: restart) {
             showSourceHint(hint)
         }
-        if sendsRestored { await flushRestoredStand(restoredAtMs) }
+        // Behind a lost song the player no longer stands at the kept place.
+        if sendsRestored, lostSong == nil { await flushRestoredStand(restoredAtMs) }
 
         // Load the cover for lock screen / Dynamic Island. The system shows both
         // automatically once MPNowPlayingInfoCenter has an artwork. No own Live
@@ -1441,6 +1445,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// again.
     private func stopWaitingForPlan(at index: Int, unanswered: Bool = false) {
         waitsForPlannedTrack = false
+        if unanswered, goesPastTheSong(at: index, cause: .unknown) { return }
         loadFailureNoted = true
         currentTrackIndex = index
         currentTime = trackAbsoluteStart(index)
@@ -2245,15 +2250,13 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if needsLoadAgain || loadingAgain != nil {
             startWaits = true
             await loadAgainIfUnbuilt(by: caller)
+            await goesPastTheUnbuiltSong()
             startWaits = false
             before = pressedMeanwhile ?? before
             pressedMeanwhile = nil
             if let tap = tappedMeanwhile { (jump, jumped) = (tap.jump, tap.landed) }
             tappedMeanwhile = nil
-            guard player != nil else {
-                goesPastTheUnbuiltSong()
-                return
-            }
+            guard player != nil else { return }
         }
         // A jump of the person names the place. Every move below would end
         // it, so it comes first; once it landed, no older stand is asked.
@@ -2472,14 +2475,14 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// from before: at a source with a progress server it counts as a kept
     /// one, so no stand goes out before the server is asked. The player shows
     /// the wait meanwhile, and a load that fails says its sentence.
-    func loadAgainIfUnbuilt(by caller: String = #function) async {
+    func loadAgainIfUnbuilt(by caller: String = #function, behind lostSong: Int? = nil) async {
         if let loadingAgain { return await loadingAgain.value }
         guard needsLoadAgain, let item, let unbuilt = unbuiltLoad else { return }
         Logger.player.notice("PLAY loads the title again, its load built no queue from=\(caller, privacy: .public) item=\(item.id, privacy: .private(mask: .hash))")
         let kept = unbuilt.isOfflineFallback || asksTheServerFirst
         let concluded = openStandKind == .concluded
         let loading = Task {
-            await load(item: item, isOfflineFallback: kept, restart: unbuilt.restart, restartIsConcluded: concluded)
+            await load(item: item, isOfflineFallback: kept, restart: unbuilt.restart, restartIsConcluded: concluded, behind: lostSong)
         }
         loadingAgain = loading
         waitsOnTheStream = true
@@ -3584,7 +3587,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             // the held position instead of resuming the item that failed.
             loadFailureNoted = true
             cutQueue(from: index)
-            showSourceHint(.trackFailed)
+            showSourceHint(isOnline() ? .trackFailed : .loadFailed(.network))
             forgetCatalogAnswer()
             return
         }
@@ -3971,12 +3974,33 @@ final class PlayerViewModel: NSObject, ObservableObject {
         saysTheSongIsLeftOut(index)
     }
 
-    /// The load built no queue for a song that is to play: the title after it
-    /// opens. A sign-in that cannot be read now is no lost song.
-    func goesPastTheUnbuiltSong() {
-        guard isMusicItem, needsLoadAgain, tracks.count == 1, !queueWaitedForSignIn, isOnline(), let id = item?.id,
-              onSongUnreachable?(id) == true else { return }
-        saysTheSongIsLeftOut(0)
+    /// Whether the load built no queue though a song behind the one it was to
+    /// begin with may still play.
+    var mayBeginBehindTheLostSong: Bool {
+        guard isMusicItem, needsLoadAgain, !queueWaitedForSignIn, isOnline(), let unbuiltLoad else { return false }
+        return tracks.indices.contains(unbuiltLoad.track + 1)
+    }
+
+    /// The load built no queue for a song that is to play: this title begins
+    /// with the one behind it, or the title after it opens, within the limits
+    /// of `FailedLoad.goesPastASong`. A sign-in that cannot be read now is no
+    /// lost song.
+    func goesPastTheUnbuiltSong() async {
+        guard let id = item?.id else { return }
+        while isMusicItem, needsLoadAgain, !queueWaitedForSignIn, item?.id == id, let index = unbuiltLoad?.track {
+            guard isOnline() else {
+                showSourceHint(.loadFailed(.network))
+                return
+            }
+            lostSongs.insert(index)
+            guard FailedLoad.goesPastASong(at: index, lost: lostSongs, online: true, cause: .unknown) else { return }
+            guard tracks.indices.contains(index + 1) else {
+                if onSongUnreachable?(id) == true { saysTheSongIsLeftOut(index) }
+                return
+            }
+            await loadAgainIfUnbuilt(behind: index)
+            if player != nil, !isStopped, item?.id == id { saysTheSongIsLeftOut(index) }
+        }
     }
 
     /// The title that was to follow does not: playback stops at the song.
@@ -4066,7 +4090,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if queueWaitedForSignIn {
             cannotPlay(unlockSentence)
         } else {
-            showSourceHint(.trackFailed)
+            showSourceHint(isOnline() ? .trackFailed : .loadFailed(.network))
         }
         forgetCatalogAnswer()
     }

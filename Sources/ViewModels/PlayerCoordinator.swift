@@ -192,6 +192,8 @@ final class PlayerCoordinator: ObservableObject {
     /// the advance passes it for the process, and when the end of a title
     /// opened it, the advance goes on to the next one.
     private func titleFailedBeforeProgress(_ id: String) {
+        // An album that may begin with a later song is not lost yet.
+        if viewModel?.mayBeginBehindTheLostSong == true { return }
         guard let byAdvance = passesTheOrder(id), byAdvance, let next = resolveAdvance(after: id) else { return }
         goneOnFrom = id
         Task { await self.advance(to: next) }
@@ -1018,10 +1020,12 @@ final class PlayerCoordinator: ObservableObject {
         if let carriedSleep { newViewModel.startSleepTimer(minutes: carriedSleep / 60, remember: false) }
         // A load that built no queue said its sentence; the next start loads
         // the title again, not this one, which would ask twice in a row. A
-        // song that was to play is left for the title after it.
+        // song that was to play is left for the one after it.
         if newViewModel.needsLoadAgain {
-            if autoplay || openGate.playWasAsked(generation) { newViewModel.goesPastTheUnbuiltSong() }
-            return
+            guard autoplay || openGate.playWasAsked(generation) else { return }
+            await newViewModel.goesPastTheUnbuiltSong()
+            guard generation == openGeneration else { newViewModel.stop(); return }
+            if newViewModel.needsLoadAgain { return }
         }
         // A play asked while this open ran (a tap, the widget's command)
         // plays it too, also when the open itself began without playing.
