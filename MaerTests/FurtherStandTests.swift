@@ -48,9 +48,9 @@ struct FurtherStandTests {
         var model: PlayerViewModel
         var clock: Double = 1_000
 
-        init() async throws {
+        init(identity: @escaping () -> String? = { nil }, shelf: RestingShelf? = nil) async throws {
             AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
-            sync = PodcastCloudSync(carrier: pot, defaults: AppStorageKeys.store)
+            sync = PodcastCloudSync(carrier: pot, defaults: AppStorageKeys.store, identity: identity, shelf: shelf)
             detail = TrackFileSizeTests.book(id, path: try HeldTrack.address(), size: 1, seconds: FurtherStandTests.length)
             ListeningStore.record(id, position: FurtherStandTests.began, duration: FurtherStandTests.length,
                                   atMs: RestoreAsksFirstTests.ago(FurtherStandTests.beganMinutesAgo))
@@ -80,6 +80,23 @@ struct FurtherStandTests {
             await model.stopRound?.value // may be nil: a stop of a silent player keeps no round
         }
 
+        /// The app ends and starts again: the memory holds nothing of this
+        /// title any more, and the first round of the start asks the pot.
+        /// Twenty titles left since push it out of the memory; each began
+        /// long before it, so what the device keeps of it stays.
+        func appStartsAgain() async {
+            await ends()
+            for _ in 0..<RunningPlay.leftKept {
+                let other = RunningPlay(itemId: "rss:gone:\(UUID().uuidString)", place: 0)
+                other.plays(at: 0, beganMs: 1, epoch: ListeningStore.ownerEpoch(), now: 0)
+                other.ends()
+            }
+            sync.reconcile()
+        }
+
+        /// What the device keeps of the play for the next start of the app.
+        var keptPlay: [Double]? { FurtherStandTests.keptPlays[id] as? [Double] }
+
         /// Heard on to `place` at normal speed, and kept as each fifth second does.
         func hears(to place: Double) {
             clock += max(0, place - model.currentTime)
@@ -99,9 +116,13 @@ struct FurtherStandTests {
         var finishedHere: Bool { ProgressMark.isPlayed(stored: ListeningStore.backup(id) ?? [], currentDuration: FurtherStandTests.length, tail: 0) }
     }
 
+    /// What the device keeps of the plays, under its key.
+    private static var keptPlays: [String: Any] { AppStorageKeys.dictionary("runningPlays") ?? [:] }
+
     /// Plays from 1200, stands at 1560.
-    private func with(_ body: (Rig) async throws -> Void) async throws {
-        let rig = try await Rig()
+    private func with(identity: @escaping () -> String? = { nil }, shelf: RestingShelf? = nil,
+                      _ body: (Rig) async throws -> Void) async throws {
+        let rig = try await Rig(identity: identity, shelf: shelf)
         try #require(rig.model.currentTime == Self.began, "the precondition: it stands at \(rig.model.currentTime)")
         rig.model.play(caller: "further stand")
         try #require(rig.model.isPlaying, "the precondition: it plays")
@@ -768,6 +789,195 @@ struct FurtherStandTests {
             #expect(ListeningStore.mark(other)?.position == 100, "a title nobody plays took the older entry")
             ListeningStore.clearBackup(other)
         }
+    }
+
+    // MARK: The app ends before the further place arrives
+
+    @Test("the app ends before the further place arrives: it is taken, it is where the next start begins, and a title played again meanwhile goes on",
+          .heldTrack, arguments: [false, true])
+    func theAppEndsFirst(playedAgain: Bool) async throws {
+        try await with { rig in
+            await rig.appStartsAgain()
+            try #require(rig.kept == 1_560 && rig.potPlace == 1_560, "the precondition: the own place is the last word")
+            if playedAgain {
+                await rig.opensAgain()
+                rig.model.play(caller: "further stand")
+                rig.hears(to: 1_580)
+            }
+            rig.arrives(2_400, minutesAgo: 5)
+            #expect(rig.kept == 2_400 && rig.potPlace == 2_400, "the further place is lost: \(String(describing: rig.kept))")
+            if playedAgain {
+                rig.hears(to: 1_600)
+                #expect(rig.model.isPlaying && rig.model.currentTime == 1_600 && rig.kept == 2_400, "\(String(describing: rig.kept))")
+            }
+            await rig.opensAgain()
+            #expect(rig.model.currentTime == 2_400, "the next start begins at \(rig.model.currentTime)")
+        }
+    }
+
+    @Test("the app started again, and the title stands loaded and silent when the further place arrives: play begins there", .heldTrack)
+    func theSilentTitleGoesThere() async throws {
+        try await with { rig in
+            await rig.appStartsAgain()
+            await rig.opensAgain()
+            try #require(rig.model.currentTime == 1_560 && !rig.model.isPlaying, "the precondition: it stands at the own place")
+            rig.arrives(2_400, minutesAgo: 5)
+            #expect(rig.model.storedStandTarget() == 2_400, "play goes on at \(rig.model.currentTime)")
+        }
+    }
+
+    @Test("the app started again: a place behind, one from before the play and the own echo behind a key back move nothing", .heldTrack)
+    func afterTheEndNothingGoesBack() async throws {
+        try await with { rig in
+            rig.sync.reconcile()
+            await rig.model.seek(to: 1_530, by: .skip)
+            rig.model.saveLocalStand(rig.id)
+            await rig.appStartsAgain()
+            try #require(rig.kept == 1_530, "the precondition: the key back is kept")
+            rig.arrives(1_400, minutesAgo: 5)
+            #expect(rig.kept == 1_530, "a place behind won: \(String(describing: rig.kept))")
+            rig.arrives(2_400, minutesAgo: Self.beganMinutesAgo + 60)
+            #expect(rig.kept == 1_530, "a place from before the play won: \(String(describing: rig.kept))")
+            rig.arrives(1_560, minutesAgo: 5)
+            #expect(rig.kept == 1_530, "the own echo counts as another device's place: \(String(describing: rig.kept))")
+        }
+    }
+
+    @Test("the app ends after ten minutes, after a chosen place, or the title is marked in a list since: the place here counts",
+          .heldTrack, arguments: OwnWord.allCases)
+    func anOwnWordOutlivesTheApp(_ word: OwnWord) async throws {
+        try await with { rig in
+            switch word {
+            case .tenMinutes: rig.hears(to: 1_900)
+            case .aChosenPlace: await rig.model.seek(to: 1_700)
+            case .aMarkInAList: break
+            }
+            await rig.appStartsAgain()
+            if word == .aMarkInAList { PodcastProgressStore.shared.setPlayed(row(rig.id), true) }
+            let own = rig.kept
+            rig.arrives(2_400, minutesAgo: 5)
+            #expect(rig.kept == own && rig.kept != 2_400, "the older place goes over the person's word: \(String(describing: rig.kept))")
+        }
+    }
+
+    @Test("what was heard before the end of the app counts towards the ten minutes", .heldTrack)
+    func theTenMinutesGoOn() async throws {
+        try await with { rig in
+            await rig.appStartsAgain()
+            await rig.opensAgain()
+            rig.model.play(caller: "further stand")
+            rig.hears(to: 1_810)
+            rig.arrives(2_400, minutesAgo: 5)
+            #expect(rig.kept == 1_810 && rig.potPlace == 1_810, "\(String(describing: rig.kept))")
+        }
+    }
+
+    @Test("a sign-out leaves what was played here; another person who signs in has nothing of it, and it is back with its own", .heldTrack,
+          arguments: [nil, "account-b"])
+    func thePlayIsOfItsPerson(next: String?) async throws {
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        var scope: String? = "account-a"
+        try await with(identity: { scope }, shelf: RestingShelf(directory: folder.url)) { rig in
+            await rig.appStartsAgain()
+            try #require(rig.keptPlay != nil, "the precondition: the device keeps the play")
+            scope = next
+            if next != nil { rig.pot.held = [:] }
+            rig.sync.reconcile()
+            #expect((rig.keptPlay == nil) == (next != nil), "kept for the next one: \(String(describing: rig.keptPlay))")
+            if next != nil {
+                ListeningStore.record(rig.id, position: 500, duration: Self.length, atMs: RestoreAsksFirstTests.ago(2))
+                rig.arrives(900, minutesAgo: 5)
+                #expect(rig.kept == 500, "the play of the one before speaks for the next: \(String(describing: rig.kept))")
+                rig.pot.held = [:]
+            }
+            scope = "account-a"
+            rig.sync.reconcile()
+            try #require(rig.kept == 1_560, "the precondition: the own place is back: \(String(describing: rig.kept))")
+            rig.arrives(2_400, minutesAgo: 5)
+            #expect(rig.kept == 2_400, "the further place is lost: \(String(describing: rig.kept))")
+        }
+    }
+
+    /// What an entry of the plays can hold that this build does not read.
+    enum Unreadable: CaseIterable, Sendable { case words, tooShort, halfARange, turnedRange, noMoment, theWholeTable }
+
+    @Test("a play that does not read changes nothing: the later stamp decides, and the play of another title still counts", .heldTrack,
+          arguments: Unreadable.allCases)
+    func anUnreadablePlay(_ form: Unreadable) async throws {
+        try await with { rig in
+            await rig.appStartsAgain()
+            var plays = Self.keptPlays
+            let whole = try #require(plays[rig.id] as? [Double], "the precondition: the device keeps the play")
+            let other = "rss:kept:\(UUID().uuidString)"
+            plays[other] = whole
+            plays[rig.id] = switch form {
+            case .words, .theWholeTable: ["a", "b"]
+            case .tooShort: [whole[0]]
+            case .halfARange: [whole[0], 0, 1_600]
+            case .turnedRange: [whole[0], 0, 1_600, 1_500]
+            case .noMoment: [0.0, 0]
+            }
+            AppStorageKeys.set(form == .theWholeTable ? "no table" : plays, for: "runningPlays")
+            for id in [rig.id, other] {
+                ListeningStore.record(id, position: 1_560, duration: Self.length, atMs: Date().timeIntervalSince1970 * 1000)
+                rig.pot.held[id] = [2_400, RestoreAsksFirstTests.ago(5), Self.length]
+            }
+            await rig.appStartsAgain()
+            #expect(rig.kept == 1_560, "\(String(describing: rig.kept))")
+            #expect(ListeningStore.mark(other)?.position == (form == .theWholeTable ? 1_560 : 2_400))
+            ListeningStore.clearBackup(other)
+        }
+    }
+
+    @Test("the device keeps the plays of twenty titles, the latest ones", .heldTrack)
+    func twentyPlaysAreKept() async throws {
+        try await with { rig in
+            await rig.appStartsAgain()
+            #expect(Self.keptPlays.count <= RunningPlay.leftKept && rig.keptPlay != nil, "\(Self.keptPlays.count) kept")
+        }
+    }
+
+    /// What ends the wait for a further place.
+    enum Over: CaseIterable, Sendable { case itArrives, tenMinutes, theTitleIsGone }
+
+    @Test("a play that waits for nothing any more is not kept", .heldTrack, arguments: Over.allCases)
+    func whatIsOverIsNotKept(_ over: Over) async throws {
+        try await with { rig in
+            try #require(rig.keptPlay != nil, "the precondition: the device keeps the play")
+            switch over {
+            case .itArrives: rig.arrives(2_400, minutesAgo: 5)
+            case .tenMinutes: rig.hears(to: 1_810)
+            case .theTitleIsGone:
+                await rig.ends()
+                ListeningStore.forgetUserDeleted(rig.id)
+                rig.pot.held = [:]
+                await rig.appStartsAgain()
+            }
+            await eventually("it is let go") { rig.keptPlay == nil }
+        }
+    }
+
+    @Test("while a title plays its play is written once a minute heard, not with every place", .heldTrack)
+    func writtenOnceAMinute() async throws {
+        try await with { rig in
+            let before = try #require(rig.keptPlay, "the precondition: the device keeps the play")
+            for place in stride(from: 1_565.0, through: 1_615, by: 5) { rig.hears(to: place) }
+            #expect(rig.keptPlay == before, "written within the minute")
+            rig.hears(to: 1_621)
+            #expect(rig.keptPlay != before && rig.keptPlay?.first == before.first, "not written after the minute")
+        }
+    }
+
+    @Test("a title whose server keeps its place leaves nothing on the device: the server is asked", .heldTrack,
+          arguments: ["abspod:kept:", "kept-book-"])
+    func aTitleOfAServerKeepsNoPlay(_ form: String) async throws {
+        let server = RestoreAsksFirstTests.Server(file: try HeldTrack.address(), id: form + UUID().uuidString, position: 20, minutesAgo: 60)
+        let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
+        defer { model.stop() }
+        await model.load(item: try await server.fetchItemDetail(itemId: server.id))
+        model.play(caller: "further stand")
+        #expect(model.isPlaying && model.runningPlay == nil && Self.keptPlays[server.id] == nil)
     }
 }
 #endif
