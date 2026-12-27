@@ -551,6 +551,7 @@ private struct MiniPlayerTransport: View {
             SpeedMenu(viewModel: viewModel, onBar: true)
                 .font(.body.weight(.semibold))
                 .frame(width: 52, height: buttonHeight)
+                .padding(.trailing, PlaybackBarControls.speedGap)
         case .queue:
             if let onOpenQueue {
                 barButton("text.line.first.and.arrowtriangle.forward", label: Text("Up Next"), action: onOpenQueue)

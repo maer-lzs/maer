@@ -37,7 +37,8 @@ nonisolated enum SortIndicator {
 }
 
 /// Not a glass button but a plain control at the surface it sorts. No glass,
-/// no background, no border, in the accent colour.
+/// no background, no border; black or white like the buttons around it, and
+/// in the tint only while an order or a filter differs from the usual one.
 ///
 /// The idiom is the existing change-country line under the radio rows
 /// (small, secondary, no surface), not a new machinery. The active value
@@ -56,11 +57,14 @@ struct SectionSortControl<MenuContent: View>: View {
                 if let activeLabel {
                     Text(activeLabel)
                         .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        // Not the style `.secondary`: in the label of a menu
+                        // that may be a level of the tint around it.
+                        .foregroundStyle(Color.secondary)
                         .lineLimit(1)
                 }
                 Image(systemName: "arrow.up.arrow.down")
                     .font(.subheadline.weight(.semibold))
+                    .foregroundStyle(activeLabel == nil ? AnyShapeStyle(Color.primary) : AnyShapeStyle(.tint))
             }
             .contentShape(.rect)
         }

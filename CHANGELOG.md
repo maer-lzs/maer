@@ -117,6 +117,11 @@ a colour. You set the sleep timer in the full player; while it runs, the time
 left stands by the title, now also in episodes without chapters.
 The time left keeps to one line at every text size, and VoiceOver names it.
 
+**Speeds are written as your language writes numbers.** In German you now read
+1,25× in the player, in the settings, on the page of a podcast and in the car.
+The button that sorts your books, podcasts and albums is black or white, and
+wears a colour only while you sort or filter in another way than usual.
+
 **Folders and playlists fill their picture.** With two covers a folder or a
 playlist showed an empty field. Now two covers share the picture and four stand
 as a grid, in the car too.

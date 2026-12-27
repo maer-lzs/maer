@@ -25,12 +25,12 @@ struct SpeedMenu: View {
                 set: { viewModel.setPlaybackRate(Float($0)) }
             )) {
                 ForEach(Self.rates, id: \.self) { rate in
-                    Text(Self.label(rate) + "×").tag(rate)
+                    Text(verbatim: SpeedText.text(rate)).tag(rate)
                 }
             }
         } label: {
             let changed = viewModel.playbackRate != 1.0
-            let text = Self.label(Double(viewModel.playbackRate)) + "×"
+            let text = SpeedText.text(Double(viewModel.playbackRate))
             if onBar {
                 Text(verbatim: text)
                     .monospacedDigit()
@@ -64,13 +64,6 @@ struct SpeedMenu: View {
 
     /// The step of the menu that runs; a speed between the steps marks none.
     static func selected(_ rate: Float) -> Double { rates.first { Float($0) == rate } ?? Double(rate) }
-
-    static func label(_ rate: Double) -> String {
-        var text = String(format: "%.2f", rate)
-        while text.hasSuffix("0") { text.removeLast() }
-        if text.hasSuffix(".") { text.removeLast() }
-        return text
-    }
 }
 
 /// The sleep timer menu of the full player.

@@ -1457,7 +1457,7 @@ final class CarPlaySceneDelegate: UIResponder, CPTemplateApplicationSceneDelegat
     /// The speed button with the app's own label for the speed. The
     /// system's rate button reads no speed from the app and shows 0x.
     private func rateButton(showing rate: Double) -> CPNowPlayingButton {
-        let label = SpeedMenu.label(rate) + "×"
+        let label = SpeedText.text(rate)
         let size = CPNowPlayingButtonMaximumImageSize
         let font = UIFont.systemFont(ofSize: size.height * 0.62, weight: .semibold)
         let text = NSAttributedString(string: label, attributes: [.font: font, .foregroundColor: UIColor.white])

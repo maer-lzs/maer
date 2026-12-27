@@ -5,12 +5,10 @@
 
 import Foundation
 
-/// The one way the app writes a playback speed.
+/// The one way the app writes a playback speed: with the decimal mark of the
+/// language and at most two digits behind it ("1.25×", in German "1,25×").
 nonisolated enum SpeedText {
     static func text(_ rate: Double, locale: Locale = .current) -> String {
-        var text = String(format: "%.2f", rate)
-        while text.hasSuffix("0") { text.removeLast() }
-        if text.hasSuffix(".") { text.removeLast() }
-        return text + "×"
+        rate.formatted(.number.precision(.fractionLength(0...2)).locale(locale)) + "×"
     }
 }

@@ -772,7 +772,7 @@ struct SettingsView: View {
 
             Picker(selection: $defaultRate) {
                 ForEach(availableRates, id: \.self) { rate in
-                    Text("\(rate.formatted(.number.precision(.fractionLength(0...2))))×").tag(rate)
+                    Text(verbatim: SpeedText.text(rate)).tag(rate)
                 }
             } label: {
                 Label("Default Speed", systemImage: "speedometer")

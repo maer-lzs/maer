@@ -219,7 +219,7 @@ struct PodcastShowSettingsSheet: View {
                     Picker("Speed", selection: speedSelection) {
                         Text("Default").tag(Float?.none)
                         ForEach(shownRates, id: \.self) { r in
-                            Text(String(format: "%g×", r)).tag(Float?.some(r))
+                            Text(verbatim: SpeedText.text(Double(r))).tag(Float?.some(r))
                         }
                     }
                 }

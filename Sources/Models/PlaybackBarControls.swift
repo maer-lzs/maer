@@ -26,6 +26,10 @@ nonisolated enum PlaybackBarControls {
     /// The gap the wide bar sets between two groups.
     static let groupGap: CGFloat = 16
 
+    /// The ground behind the number of the speed: the sign for Up Next is
+    /// wide, and a long number would stand close to it.
+    static let speedGap: CGFloat = 8
+
     /// The wide bar per medium, in its groups and in order, play always
     /// last and alone at the right edge: the title way and the skips, the
     /// tools with AirPlay, then play. A live stream has nothing to step,
