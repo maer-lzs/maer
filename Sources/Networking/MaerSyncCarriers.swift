@@ -2070,8 +2070,8 @@ final class MaerSyncSession {
                 return true
             }
             // The own pot is read before this device writes over it. Bytes
-            // that do not read are kept.
-            if family === statsFamily, scope == deviceId(), MaerSyncStatsWire.decode(document.body) == nil {
+            // that do not read are kept; another device's stay with the service.
+            if family === statsFamily, MaerSyncStatsWire.arrived(document.body, of: scope, over: name) == nil, scope == deviceId() {
                 setAside(document.body, kind: family.kind, etag: document.etag, by: caller)
             }
             family.bodies[scope] = document.body

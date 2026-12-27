@@ -685,6 +685,18 @@ nonisolated enum MaerSyncStatsWire {
         // bearable, because an unreadable foreign pot counts as none; the device's next write replaces it
         try? JSONDecoder().decode(ListeningStatsData.self, from: data)
     }
+
+    /// The same where a pot of another device arrives: one that does not
+    /// read says so, because its seconds are missing from the sum.
+    @discardableResult
+    static func arrived(_ data: Data, of deviceId: String, over carrier: String) -> ListeningStatsData? {
+        do {
+            return try JSONDecoder().decode(ListeningStatsData.self, from: data)
+        } catch {
+            Logger.library.error("STATS pot not readable device=\(PodcastIdentity.stableHash(deviceId), privacy: .public) carrier=\(carrier, privacy: .public) bytes=\(data.count) reason=\(FailureReason.of(error), privacy: .public)")
+            return nil
+        }
+    }
 }
 
 /// What a listing answers with.

@@ -128,9 +128,7 @@ final class KeyValueStatsCarrier: StatsCarrier {
         for (key, value) in store.dictionaryRepresentation {
             guard let deviceId = ListeningStatsSync.deviceId(fromKey: key),
                   let data = value as? Data else { continue }
-            // bearable, because an unreadable foreign pot counts as none; the device's next write replaces it
-            guard let decoded = try? JSONDecoder().decode(ListeningStatsData.self, from: data) else { continue }
-            out[deviceId] = decoded
+            out[deviceId] = MaerSyncStatsWire.arrived(data, of: deviceId, over: name)
         }
         return out
     }

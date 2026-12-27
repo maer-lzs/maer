@@ -249,6 +249,7 @@ final class CloudKitStatsCarrier: StatsCarrier {
                 // The own record comes back too; the queued one, when
                 // there is one, is newer than anything the cloud sends.
                 if let queued, queued.deviceId == record.deviceId { continue }
+                MaerSyncStatsWire.arrived(record.payload, of: record.deviceId, over: name)
                 mirror[record.deviceId] = record
                 whole[record.deviceId] = record
                 changed += 1
