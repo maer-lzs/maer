@@ -98,7 +98,7 @@ final class MaerSyncSession {
         Self.heldLine(for: heldKinds, startsAnew: offersANewStart, besideOthers: standsBesideOthers)
     }
     nonisolated static func heldLine(for kinds: Set<String>, startsAnew: Bool = false, besideOthers: Bool = false) -> String? {
-        let names = [(standsKind, String(localized: "listening progress")), (playlistsKind, String(localized: "playlists")),
+        let names = [(standsKind, String(localized: "progress")), (playlistsKind, String(localized: "playlists")),
                      (choicesKind, String(localized: "favorites and settings"))]
             .filter { kinds.contains($0.0) }.map(\.1)
         guard !names.isEmpty else { return nil }
@@ -108,7 +108,7 @@ final class MaerSyncSession {
             return besideOthers
                 ? costs + " " + String(localized: "Another device still has data there. If you still have that device, open Mär on it first.") : costs
         }
-        return String(localized: "The service holds something that cannot be read: \(list). Yours stays on this device until another of your devices renews it there.")
+        return String(localized: "Mär Sync holds data that cannot be read: \(list). What is on this device stays here until another of your devices renews the data there.")
     }
     /// The devices of the account beside this one, by the documents each
     /// writes for itself; nil until every listing was read.

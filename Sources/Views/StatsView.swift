@@ -146,7 +146,7 @@ struct StatsView: View {
         -> [(id: String, title: String, seconds: Double)] {
         ListeningByClass.topShows(seconds: stats.itemSeconds(matching: ItemNamespace.isPodcastEpisode),
                                   limit: Self.topLimit, atLeast: Double(Self.shortest), row: row) {
-            $0 == ServerShowRow.unnamed ? String(localized: "Podcasts on your server") : title($0, $1)
+            $0 == ServerShowRow.unnamed ? String(localized: "Podcasts on your server, not named yet") : title($0, $1)
         }
     }
 

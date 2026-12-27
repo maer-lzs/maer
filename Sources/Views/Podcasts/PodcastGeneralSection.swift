@@ -124,7 +124,7 @@ struct PodcastGeneralSection: View {
                     }
                     Text("A new show follows these. A show with its own setting keeps it unless you overwrite all.")
                     if choices.serverIsSilent {
-                        LoadFailedView(form: .row, sentence: "Audiobookshelf did not answer. Podcasts there that have their own settings keep them.") {
+                        LoadFailedView(form: .row, sentence: "Audiobookshelf did not answer. A podcast there that has its own settings keeps them.") {
                             Task {
                                 await PodcastShowSources.askAbsAgain()
                                 choices.reload()

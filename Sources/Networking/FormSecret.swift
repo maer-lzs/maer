@@ -81,6 +81,6 @@ nonisolated struct SecretField {
     }
 
     static var leftSentence: String {
-        String(localized: "The stored sign-in stays with the account before. Enter it again for this one.")
+        String(localized: "The saved sign-in belongs to the previous account. Enter the one for the new account.")
     }
 }

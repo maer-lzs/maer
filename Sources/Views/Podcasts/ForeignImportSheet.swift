@@ -400,7 +400,7 @@ struct ForeignImportSheet: View {
                 LabeledContent("Paid, no public feed", value: "\(r.paidSkipped)")
             }
             if r.freeTwinsSkipped > 0 {
-                LabeledContent("Skipped: same name as a paid podcast you have", value: "\(r.freeTwinsSkipped)")
+                LabeledContent("Skipped, because you have a paid podcast with this name", value: "\(r.freeTwinsSkipped)")
                 ForEach(Array(r.freeTwinTitles.prefix(40).enumerated()), id: \.offset) { _, title in
                     Text(verbatim: title).font(.footnote).foregroundStyle(.secondary)
                 }
