@@ -558,27 +558,55 @@ struct PlayFromAChosenPlaceTests {
         }
     }
 
-    @Test("a place in another title: the title opens and goes there", .needsAudio)
-    func inAnotherTitle() async throws {
+    /// Opens nothing yet: a host, its coordinator, and where every title
+    /// that plays there begins.
+    private static func inAnotherTitle(at stand: Double, _ body: (TitleHost, PlayerCoordinator, String, () -> [Double]) async throws -> Void) async throws {
         let host = try TitleHost()
         defer { host.remove() }
         let coordinator = host.coordinator(), id = "chosen-\(UUID().uuidString)"
         defer { coordinator.viewModel?.stop() }
-        ListeningStore.record(id, position: 10, duration: 60, atMs: Date().timeIntervalSince1970 * 1000)
-        // Measured, not asked for: where the start before the jump stands,
-        // and whether its file could sound by then.
-        var starts: [String] = [], hearing: [AnyCancellable] = []
+        ListeningStore.record(id, position: stand, duration: 60, atMs: Date().timeIntervalSince1970 * 1000)
+        var starts: [Double] = [], hearing: [AnyCancellable] = []
         coordinator.$viewModel.compactMap { $0 }.sink { model in
-            model.playbackStarts.sink { [weak model] in
-                starts.append("\(model?.currentTime ?? -1) ready=\(model?.player?.currentItem?.status == .readyToPlay)")
-            }.store(in: &hearing)
+            model.playbackStarts.sink { [weak model] in starts.append(model?.currentTime ?? -1) }.store(in: &hearing)
         }.store(in: &hearing)
-        await Reachability.$assumed.withValue(true) {
+        try await Reachability.$assumed.withValue(true) { try await body(host, coordinator, id, { starts.map { $0.rounded() } }) }
+    }
+
+    /// The title stands at ten, or at its end, where it starts over.
+    @Test("a place in another title: the title opens and begins there, not at the place it was left at", .needsAudio, arguments: [10.0, 60])
+    func inAnotherTitle(stand: Double) async throws {
+        try await Self.inAnotherTitle(at: stand) { _, coordinator, id, starts in
             await coordinator.open(item: TitleHost.item(id), thenSeekTo: 42)
+            let model = try #require(coordinator.viewModel, "nothing opened")
+            #expect(model.isPlaying && (42.0..<55).contains(model.currentTime), "it stands at \(model.currentTime)")
+            #expect(starts() == [42], "it began at \(starts())")
         }
-        print("CHOSENPLACEINANOTHERTITLE starts=\(starts)")
-        let model = try #require(coordinator.viewModel, "nothing opened")
-        #expect(model.isPlaying && (42.0..<55).contains(model.currentTime), "it stands at \(model.currentTime)")
+    }
+
+    @Test("a place tapped while its title is still opening is where the title begins", .needsAudio)
+    func whileItsTitleOpens() async throws {
+        try await Self.inAnotherTitle(at: 10) { host, coordinator, id, starts in
+            host.holds = [id]
+            let opening = Task { await coordinator.open(item: TitleHost.item(id)) }
+            await eventually("the title is on its way") { host.asked == [id] }
+            await coordinator.open(item: TitleHost.item(id), thenSeekTo: 42)
+            host.release(id)
+            await opening.value
+            #expect(starts() == [42], "it began at \(starts())")
+        }
+    }
+
+    @Test("a place whose open was refused is forgotten: the title opened later begins where it was left", .needsAudio)
+    func aRefusedOpenLeavesNoPlace() async throws {
+        try await Self.inAnotherTitle(at: 10) { _, coordinator, id, starts in
+            await Reachability.$assumed.withValue(false) {
+                await coordinator.open(item: TitleHost.item(id), thenSeekTo: 42)
+            }
+            try #require(coordinator.viewModel == nil, "the precondition: the open was refused")
+            await coordinator.open(item: TitleHost.item(id))
+            #expect(starts() == [10], "it began at \(starts())")
+        }
     }
 }
 #endif

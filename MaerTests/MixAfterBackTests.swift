@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 #if canImport(Testing)
+import Combine
 import Testing
 import Foundation
 @testable import Maer
@@ -86,6 +87,78 @@ struct MixAfterBackTests {
             #expect(walk.coordinator.context.whole == songs, "repeat no longer knows the list")
             try await walk.press(forward: true, opens: songs[3])
             #expect(walk.rest().isEmpty && walk.coordinator.orders.isEmpty)
+        }
+    }
+
+    /// When the second press on back comes.
+    enum Second: String, CaseIterable, CustomTestStringConvertible {
+        /// Before the first one took the running song down.
+        case atOnce
+        /// While the song before starts.
+        case whileItStarts
+        var testDescription: String { rawValue }
+    }
+
+    @Test("back pressed twice quickly goes two songs back, and next plays both again in their order",
+          .needsAudio, .ownStores, arguments: Second.allCases)
+    func twiceQuickly(second: Second) async throws {
+        try await with(.inOrder) { walk in
+            let songs = walk.songs, coordinator = walk.coordinator
+            try await walk.press(forward: true, opens: songs[1])
+            try await walk.press(forward: true, opens: songs[2])
+            // The first step waits before it takes the running song down.
+            var (waits, goesOn) = (second == .atOnce, false)
+            coordinator._testAfterNetworkQuestion = {
+                if waits {
+                    waits = false
+                    await eventually("the second step is through") { goesOn }
+                }
+            }
+            var pressed = false
+            let hearing = coordinator.$viewModel.compactMap { $0 }.dropFirst().sink { model in
+                if second == .whileItStarts, !pressed {
+                    pressed = true
+                    // In line behind the start that hands the player over.
+                    Task { _ = model.handleTitleButton(forward: false) }
+                }
+            }
+            defer { hearing.cancel() }
+            #expect(coordinator.viewModel?.handleTitleButton(forward: false) == true)
+            if second == .atOnce { #expect(coordinator.viewModel?.handleTitleButton(forward: false) == true) }
+            await eventually("the first song plays") { coordinator.viewModel?.isPlaying == true && coordinator.activeItem?.id == songs[0] }
+            goesOn = true
+            await eventually("both songs passed wait") { coordinator.orders.ids == [songs[1], songs[2]] }
+            #expect(coordinator.songsBefore.isEmpty, "back knows \(coordinator.songsBefore.map(\.id)) before the first song")
+            #expect(walk.rest() == [4])
+            for index in 1...3 {
+                try await walk.press(forward: true, opens: songs[index])
+                #expect(walk.rest() == (index < 3 ? [4] : []), "next to song \(index + 1) dropped the rest")
+            }
+        }
+    }
+
+    /// The title a person opens meanwhile is not on the way back.
+    @Test("another title opened while the way back loads: back from it goes to the song left, and the list before it is whole",
+          .needsAudio, .ownStores)
+    func anotherTitleMeanwhile() async throws {
+        try await with(.inOrder) { walk in
+            let songs = walk.songs, coordinator = walk.coordinator
+            try await walk.press(forward: true, opens: songs[1])
+            let other = "sub:song:other-\(UUID().uuidString.prefix(8))"
+            var (waits, goesOn) = (true, false)
+            coordinator._testAfterNetworkQuestion = {
+                if waits {
+                    waits = false
+                    await eventually("the other title is open") { goesOn }
+                }
+            }
+            #expect(coordinator.viewModel?.handleTitleButton(forward: false) == true)
+            await eventually("the way back is under way") { !waits }
+            await coordinator.open(item: TitleHost.item(other))
+            goesOn = true
+            for _ in 0..<1_000 { await Task.yield() }
+            #expect(coordinator.activeItem?.id == other)
+            #expect(coordinator.songsBefore.map(\.id) == [songs[0], songs[1]], "back knows \(coordinator.songsBefore.map { songs.firstIndex(of: $0.id).map { $0 + 1 } ?? 0 })")
         }
     }
 
