@@ -140,8 +140,6 @@ struct LibraryView: View {
     /// Lag applied to the bottom bar's collapse spring so it follows the top
     /// icons out of frame instead of vanishing in the same frame.
     private static let barCollapseLag: TimeInterval = 0.12
-    /// Vertical drag offset of the full player while dismissing downward
-    /// (0 at rest).
     @Environment(\.scenePhase) private var scenePhase
     @Environment(\.colorScheme) private var systemColorScheme
     /// The session the mini player showed last. The coordinator drops its
@@ -156,8 +154,7 @@ struct LibraryView: View {
     /// the mini-player overlay lies over it and its media pills trigger a jump
     /// back to the library from within the settings.
     @State private var showSettings = false
-    /// Active content-type tab. Today audiobooks only; the bottom tab bar only
-    /// appears when a second source brings a different type.
+    /// The tab on screen.
     @State private var selectedMediaType: MediaType = .home
     // Per-tab sort/filter, shared with the tab content via the same
     // AppStorage keys (audiobooks keep using LibraryViewModel's own state).
@@ -168,19 +165,6 @@ struct LibraryView: View {
     /// afterwards so their state/tasks survive switching. Never-visited tabs
     /// aren't mounted at all (no startup cost for the podcast/music chain).
     @State private var mountedTabs: Set<MediaType> = [.home]
-    /// The damping's shared `barTitle` is GONE with the split: every stack names
-    /// its own constant title, so there is nothing left to retarget.
-    ///
-    /// **The nudge itself stays, and the reason has changed.** It was kept
-    /// as the measuring instrument, on the expectation that it would report
-    /// `healthy` once the stacks were split. It does not: the device log on
-    /// build 40 carries SEVENTEEN `TITLE MISSING -> rebuilding` and not one
-    /// healthy line, so it still fires on every switch. The titles do stand
-    /// again, but whether that is because the split removed the cause or
-    /// because the rebuild now succeeds is UNMEASURED. Taking the nudge out
-    /// would decide that question by experiment on a build that ships, so
-    /// it stays until after 3.1.
-
     /// Every tab has the same name on top as below. The exception before
     /// called the audiobook tab "Library" while its button said
     /// "Audiobooks"; four of five tabs wore their own label, this one did

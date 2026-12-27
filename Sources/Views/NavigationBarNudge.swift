@@ -18,8 +18,9 @@ import OSLog
 ///
 /// This is the single, tightly-scoped introspection point of the app (no
 /// scattering): `Probe` is a zero-size leaf inside the NavigationStack that
-/// captures the stack's `UINavigationController`. Root fix remains the
-/// per-tab stack structure.
+/// captures the stack's `UINavigationController`. Every tab has a stack of
+/// its own, and the nudge was still seen firing at a switch of the tab on a
+/// device: taking it out needs a measurement first.
 enum NavigationBarNudge {
     private static weak var navigationController: UINavigationController?
 

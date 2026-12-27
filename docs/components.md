@@ -195,6 +195,8 @@ to anyone outside; where a comment leans on one, that is a defect, not a
 convention. Fences in `CommentFenceTests`: order shorthands, build and
 finding numbers and decision words stand in no comment
 (`commentsCarryNoOrderShorthands`), plan steps neither (`planStepsOnlyFall`);
+a description stands at its declaration, never over a heading
+(`aDescriptionStandsAtItsDeclaration`);
 the shorthands of older runs (`historyShorthands`, pure, with red probes at the
 reader) have a stock per file that is their count
 (`historyShorthandsAreCounted`), and every rewritten line lowers it. In this

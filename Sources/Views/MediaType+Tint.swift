@@ -7,11 +7,11 @@ import SwiftUI
 
 /// Per-media-type accent color (UI layer. The MediaType model itself stays
 /// Foundation-only). One central source so every surface that colors by type
-/// (tab selectors today; now-playing markers later) reads from the same place.
+/// reads from the same place.
 /// Colors follow the dominant conventions users already know:
 /// Audible = orange, Apple Podcasts = purple, Apple Music = red. Home is the
 /// cross-type aggregation tab, so it stays neutral (adapts black/white per
-/// scheme). Radio is reserved for the future tab.
+/// scheme). Radio is cyan.
 ///
 /// In the dark appearance the system's tone; in the light appearance the
 /// darker tone of `SurfaceTint.tone`, which carries white text and stands

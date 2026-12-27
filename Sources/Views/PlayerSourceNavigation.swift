@@ -82,10 +82,9 @@ extension PlayerSourceTarget {
     }
 }
 
-/// Gate 2: the environment-based wiring was fragile. A mount
-/// context without the env value made the tap a SILENT no-op (rule 3). This
-/// router is the ONE central navigation point, independent of any
-/// presentation context; LibraryView (the owner of the navigation path)
+/// The ONE central navigation point, independent of any presentation
+/// context: a value of the environment is missing in some of them, and a tap
+/// there does nothing without a word. LibraryView (it holds the navigation path)
 /// registers the handler once. Diagnosis logs stay in (log-first): the
 /// device log shows immediately whether a tap fires and whether it routes.
 @MainActor

@@ -108,10 +108,9 @@ struct PremiumFeedsSection: View {
 
             // The manual escape hatch for unknown URL patterns.
             // Feeds the SAME truth as the automatic detection.
-            // A bare iOS menu cannot carry an explaining
-            // line. And the owner of the app did not recognise WHAT the
-            // list was. So: a sheet with heading + purpose sentence and the
-            // plain sorted list, without a new concept.
+            // A bare iOS menu cannot carry an explaining line, and a list
+            // without one does not say what it is for. So: a sheet with
+            // heading + purpose sentence and the plain sorted list.
             if !split.free.isEmpty {
                 Button {
                     showMarkPicker = true

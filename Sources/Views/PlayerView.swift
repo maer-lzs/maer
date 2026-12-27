@@ -29,7 +29,8 @@ struct PlayerView: View {
     /// full-screen background to the rounded glass shape so no square corners
     /// stick out past the glass. 0 = no rounding.
     var cornerRadius: CGFloat = 0
-    /// Explizite Safe-Area-Insets (Overlay-Root ignoriert Safe Areas).
+    /// The insets of the safe area, handed in: the root of the overlay
+    /// ignores the safe area.
     var topInset: CGFloat = 0
     var bottomInset: CGFloat = 0
 
@@ -561,13 +562,11 @@ struct PlayerView: View {
             .accessibilityIdentifier("player-parts-line")
     }
 
-    /// The line under the work title in the full player. For music the
-    /// artist (the song is the title); for a fallback book the part/time marker
-    /// (which the lock screen deliberately hides); otherwise "chapter · author".
     // MARK: - Source navigation
 
-    /// Gate 2: taps go through the ONE central router (environment wiring
-    /// was fragile across presentation contexts. Silent no-op on device).
+    /// Taps go through the ONE central router, which every presentation
+    /// context reaches. An environment value missing in one of them makes the
+    /// tap a silent no-op.
     /// Log-first: the tap log fires BEFORE routing, so a dead device tap is
     /// distinguishable (tap logged + no route = handler lost; nothing logged
     /// = the tap never reaches the button).
@@ -691,6 +690,9 @@ struct PlayerView: View {
         }
     }
 
+    /// The line under the work title in the full player. For music the
+    /// artist (the song is the title); for a fallback book the part/time marker
+    /// (which the lock screen deliberately hides); otherwise "chapter · author".
     private var chapterSubtitle: String? {
         if viewModel.isMusicItem { return viewModel.nowPlayingSubtitle }
         if viewModel.chaptersAreFallback { return viewModel.currentChapter?.title }
@@ -1221,7 +1223,7 @@ struct PlayerView: View {
         }
     }
 
-    // MARK: - Helfer
+    // MARK: - Texts of the player
 
     private var chapterCounterText: String {
         guard let current = viewModel.currentChapter,
