@@ -59,9 +59,10 @@ nonisolated final class RunningPlay: Sendable {
     static let rowEvery: Double = 60
 
     /// The plays of an earlier run of the app come back as titles that were
-    /// left, each at the place of its stand in the stock, under the account
-    /// that owns the stock now. A title this run plays already keeps its
-    /// play. A row whose stand is gone or older waits for nothing and goes.
+    /// left, each at the place of its stand in the stock, or holding that
+    /// stand, under the account that owns the stock now. A title this run
+    /// plays already keeps its play. A row whose stand is gone, or that waits
+    /// for nothing beside it (`RunningPlayRow.goesOn`), goes.
     /// Never called under the lock of the stock, which it asks.
     static func comesBack(in defaults: UserDefaults) {
         let epoch = ListeningStore.ownerEpoch(in: defaults)
@@ -76,12 +77,13 @@ nonisolated final class RunningPlay: Sendable {
             return
         }
         var back: [RunningPlay] = []
-        for (itemId, row) in rows.sorted(by: { $0.value.beganMs < $1.value.beganMs }) {
-            guard let stand = SyncRules.DeviceStand(ListeningStore.backup(itemId, in: defaults)), stand.atMs >= row.beganMs else {
-                RunningPlayRow.keep(nil, of: itemId, in: defaults)
+        for (itemId, row) in rows.sorted(by: { $0.value.writtenMs < $1.value.writtenMs }) {
+            guard let stand = SyncRules.DeviceStand(ListeningStore.backup(itemId, in: defaults)),
+                  let play = row.goesOn(beside: stand, nowMs: Date().timeIntervalSince1970 * 1000) else {
+                RunningPlayRow.keep(of: itemId, epoch: epoch, in: defaults) { nil }
                 continue
             }
-            back.append(RunningPlay(itemId: itemId, row: row, stand: stand, epoch: epoch))
+            back.append(RunningPlay(itemId: itemId, row: play, stand: stand, epoch: epoch))
         }
         let ids = Set(back.map(\.itemId))
         plays.withLock { plays in
@@ -115,22 +117,26 @@ nonisolated final class RunningPlay: Sendable {
         var sounded: Set<Double> = []
         var held: SyncRules.DeviceStand?
         var seenMs: Double = 0
-        /// What sounded ahead of the place before the app ended.
+        /// What sounded before the app ended.
         var soundedBefore: [ClosedRange<Double>] = []
-        /// The seconds heard as the row names them; nil while there is none.
+        /// The seconds heard and the held place as the row names them; no
+        /// seconds while there is no row.
         var rowHeard: Double?
+        var rowHeld: SyncRules.DeviceStand?
 
-        /// Whether a further place that arrives later could still be held:
-        /// only then the play outlives the app.
-        var waits: Bool { beganMs != nil && clock.heard < RunningPlay.ownPlaceAfter && !holds }
-        var row: RunningPlayRow? {
+        /// Whether a further place is held or could still be: only then the
+        /// play outlives the app.
+        var waits: Bool { beganMs != nil && clock.heard < RunningPlay.ownPlaceAfter }
+        var heldNow: SyncRules.DeviceStand? { holds ? held : nil }
+        func row(nowMs: Double) -> RunningPlayRow? {
             guard waits, let beganMs else { return nil }
-            let ahead = RunningPlayRow.stretches(of: sounded, ahead: place) + soundedBefore.filter { $0.upperBound > place }
-            return RunningPlayRow(beganMs: beganMs, heard: clock.heard, sounded: Array(ahead.prefix(RunningPlayRow.stretchesKept)))
+            let heard = RunningPlayRow.stretches(of: sounded.union([place.rounded(.down)]), and: soundedBefore, near: place)
+            return RunningPlayRow(beganMs: beganMs, heard: clock.heard, place: place, writtenMs: nowMs, sounded: heard, held: heldNow)
         }
-        /// Whether the row says too little by now.
+        /// Whether the row says too little by now, or a hold that ended.
         var owesRow: Bool {
-            waits ? abs(clock.heard - (rowHeard ?? -.infinity)) >= RunningPlay.rowEvery : rowHeard != nil
+            guard waits, let rowHeard else { return waits || rowHeard != nil }
+            return abs(clock.heard - rowHeard) >= RunningPlay.rowEvery || heldNow != rowHeld
         }
 
         /// Whether this device played what lies at `position`.
@@ -155,24 +161,26 @@ nonisolated final class RunningPlay: Sendable {
         state = Mutex(State(place: place))
     }
 
-    /// A play of an earlier run of the app, left at `stand`.
+    /// A play of an earlier run of the app, left at `stand`, or behind it
+    /// where that is the held one.
     private init(itemId: String, row: RunningPlayRow, stand: SyncRules.DeviceStand, epoch: Int) {
         self.itemId = itemId
-        state = Mutex(State(epoch: epoch, beganMs: row.beganMs, place: stand.position, ownMs: stand.atMs,
-                            clock: HeardClock(heard: row.heard), soundedBefore: row.sounded, rowHeard: row.heard))
+        state = Mutex(State(epoch: epoch, beganMs: row.beganMs, place: row.place, ownMs: stand.atMs, clock: HeardClock(heard: row.heard),
+                            held: row.held, soundedBefore: row.sounded, rowHeard: row.heard, rowHeld: row.held))
     }
 
     /// Writes what the next start of the app needs of this play, or takes it
     /// away once nothing is waited for. Under another account nothing: its
-    /// rows are not this play's.
+    /// rows are not this play's. Nor once a later play has the title.
     private func keepsRow() {
-        let (row, epoch) = state.withLock { state in
-            let row = state.row
-            state.rowHeard = row?.heard
-            return (row, state.epoch)
+        guard Self.plays.withLock({ $0.of(itemId) ?? self }) === self else { return }
+        RunningPlayRow.keep(of: itemId, epoch: state.withLock { $0.epoch }) {
+            state.withLock { state in
+                let row = state.row(nowMs: Date().timeIntervalSince1970 * 1000)
+                (state.rowHeard, state.rowHeld) = (row?.heard, row?.held)
+                return row
+            }
         }
-        guard epoch == ListeningStore.ownerEpoch() else { return }
-        RunningPlayRow.keep(row, of: itemId)
     }
 
     // MARK: The player says
@@ -205,8 +213,8 @@ nonisolated final class RunningPlay: Sendable {
     }
 
     /// The player's clock names `place` at `now`. The row follows once a
-    /// minute heard: an end of the app in between costs that much of the ten
-    /// minutes, never the place, which the stock keeps.
+    /// minute heard; what was heard after it the next start reads off the
+    /// stand in the stock (`RunningPlayRow.goesOn`).
     func goes(to place: Double, now: Double, rate: Double, sounds: Bool) {
         let owes = state.withLock {
             $0.clock.tick(at: place, now: now, rate: rate, sounds: sounds)
@@ -241,11 +249,14 @@ nonisolated final class RunningPlay: Sendable {
 
     /// The person marked `itemId` in a list, heard or not: the mark is their
     /// word at `atMs`, and no place held or written before it goes over it.
-    static func marked(_ itemId: String, atMs: Double, epoch: Int) {
+    /// So is `place`, chosen in a title that was opened and not played yet:
+    /// no player tells its play.
+    static func marked(_ itemId: String, at place: Double? = nil, atMs: Double, epoch: Int) {
         guard let play = plays.withLock({ $0.of(itemId) }), play.itemId == itemId else { return }
         play.state.withLock {
             guard $0.epoch == epoch else { return }
             $0.held = nil
+            if let place { $0.place = place }
             $0.beganMs = max($0.beganMs ?? 0, atMs)
             $0.clock.restarts(at: $0.place)
         }
@@ -301,7 +312,7 @@ nonisolated final class RunningPlay: Sendable {
         let (word, owes) = state.withLock { state in
             let began = state.beganMs
             let word = Self.word(on: stand, epoch: epoch, to: &state)
-            return (word, state.epoch == epoch && (state.beganMs != began || state.waits != (state.rowHeard != nil)))
+            return (word, state.epoch == epoch && (state.beganMs != began || state.owesRow))
         }
         // Behind the caller, which can hold the lock of the stock.
         if owes { Task { self.keepsRow() } }

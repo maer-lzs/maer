@@ -172,6 +172,8 @@ pass it, choose a place yourself or listen here for ten minutes, your place
 here counts. Mark the title as played or unplayed in a list, and the mark
 counts. This also holds when the news comes late, because you paused and
 played on, went to another title while there was no network, or closed Mär.
+One case is still open: when you hear on with another device that has no network,
+and then listen for a moment here with one, the later moment here wins.
 
 **What you hear or search again comes first everywhere.** When you listened to
 a station again or repeated a search, it moved to the front only on this

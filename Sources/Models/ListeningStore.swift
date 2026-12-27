@@ -788,16 +788,16 @@ nonisolated enum ListeningStore {
         var rawRows: [RawStand] = []
         /// Rows of `stand_flushed` that did not read, resting with this account.
         var rawFlushed: [RawStand] = []
-        /// The plays of the account that still wait for a further place
-        /// (`RunningPlayRow`).
-        var plays: [String: [Double]] = [:]
+        /// The plays of the account that still wait for a further place, or
+        /// hold one (`RunningPlayRow`).
+        var plays: [String: RunningPlayRow.Stored] = [:]
 
         private enum CodingKeys: String, CodingKey {
             case backups, flushed, rawRows, rawFlushed, plays
         }
 
         init(backups: [String: [Double]] = [:], flushed: [String: [Double]] = [:], rawRows: [RawStand] = [],
-             rawFlushed: [RawStand] = [], plays: [String: [Double]] = [:]) {
+             rawFlushed: [RawStand] = [], plays: [String: RunningPlayRow.Stored] = [:]) {
             self.backups = backups
             self.flushed = flushed
             self.rawRows = rawRows

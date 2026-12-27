@@ -2851,6 +2851,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
         startOverPlace = clamped
         missedPlace?.moved(to: clamped)
         if userInitiated, kind == .chosen { runningPlay?.chooses(clamped, atMs: ownStampMs(item?.id)) } else { runningPlay?.moves(to: clamped) }
+        // Opened and not played yet, the play is the one it was left with.
+        if userInitiated, runningPlay == nil, let id = item?.id {
+            RunningPlay.marked(id, at: clamped, atMs: ownStampMs(id), epoch: standEpoch)
+        }
         // The place of a start over is chosen: no smart rewind pulls away from it.
         if startsOverUnheard { pausedAt = nil }
         // No late word of a file before a chosen place goes back over it.
