@@ -51,15 +51,27 @@ extension PlayerViewModel {
     /// Positions the loaded book for a chapter entry and records the stand.
     /// The queue started it, not the person, so the backward guard of the
     /// sync stays in force: a chapter before the server's stand raises the
-    /// conflict instead of writing over it.
-    func startChapterEntry(_ chapter: ABSChapter) async {
+    /// conflict instead of writing over it. False when the title or the
+    /// chapter cannot be loaded: that is said, and the book stays a book at
+    /// the place it was.
+    @discardableResult
+    func startChapterEntry(_ chapter: ABSChapter) async -> Bool {
         // Loading the title again ends an entry, so it comes first.
         await loadAgainIfUnbuilt()
-        guard !needsLoadAgain else { return }
+        guard !needsLoadAgain else { return false }
         playsChapterEntry = true
-        let start = ChapterEntryRules.startPoint(of: chapter, bookPosition: currentTime)
-        await seek(to: start, userInitiated: false)
+        let left = currentTime
+        let start = ChapterEntryRules.startPoint(of: chapter, bookPosition: left)
+        await seek(to: start, userInitiated: false, saysRefusal: true)
+        // Only a jump into another file is refused. A place another jump
+        // chose meanwhile is no refusal.
+        guard isStopped || currentTime != left || trackIndex(for: landing(of: start)) == currentTrackIndex else {
+            Logger.player.notice("CHAPTER entry not started, its place cannot be loaded")
+            endChapterEntry()
+            return false
+        }
         await syncProgress(.chapterEntry)
+        return true
     }
 
     /// Ends the watch and the entry, when another title takes over, the

@@ -1316,16 +1316,19 @@ final class PlayerCoordinator: ObservableObject {
             Logger.player.notice("CHAPTER entry names no chapter of the book, it stays: entry=\(entryId, privacy: .private(mask: .hash)) chapters=\(model.chapters.count)")
             return
         }
-        // The entry stays in Up Next until its end, so a restart finds it;
-        // only the context forgets it now.
-        context.remove(entryId)
-        await model.startChapterEntry(chapter)
+        let starts = await model.startChapterEntry(chapter)
         // Another title may have taken the session during the jump and the
         // write of the stand: its lists are not this entry's any more.
         guard viewModel === model, !model.isStopped else {
             Logger.player.notice("CHAPTER entry overtaken before it played: entry=\(entryId, privacy: .private(mask: .hash))")
             return
         }
+        // Its file cannot be loaded, which is said: nothing plays, and the
+        // entry stays where it was.
+        guard starts else { return }
+        // The entry stays in Up Next until its end, so a restart finds it;
+        // only the context forgets it now.
+        context.remove(entryId)
         watchEntry(entryId, chapter: chapter, model: model)
         if autoplay { await model.playWithServerCheck() }
     }

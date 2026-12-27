@@ -1139,7 +1139,9 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         await flushPendingPlayedWrites()
     }
 
-    /// Mark an episode (un)played on the server and re-pull progress.
+    /// Mark an episode (un)played on the server and re-pull progress. The
+    /// mark stands in the queue before it goes out: an end of the app before
+    /// the answer leaves it to the next refresh.
     func setPlayed(_ item: LibraryItem, _ played: Bool) async {
         let (showId, episodeId) = Self.split(item.id)
         guard let episodeId else { return }
@@ -1152,30 +1154,48 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         // a stand's can follow a server's clock that runs ahead.
         let queue = standQueue()
         let queuedBefore = queue.pendingUpdate(itemId: item.id)
-        func dropOlderPlace() async { await queue.remove(itemId: item.id, ifStill: queuedBefore) }
         let moment = momentOfAMark(item.id)
         marksOnTheirWay[item.id] = played
         defer { markIsThrough(item.id, played) }
+        keepMark(played, of: item.id, moment: moment, for: account, turn: turn)
+        // The older place would reach the server before a mark that waits
+        // and look like the later word.
+        if let queuedBefore {
+            placesBefore[item.id] = queuedBefore
+            await queue.remove(itemId: item.id, ifStill: queuedBefore)
+            // Another person signed in meanwhile: the mark waits for its own.
+            guard turn == serverTurn, account?.isCurrent() != false else { return }
+        }
+        /// The mark waits no more, neither here nor in the note a sign-out
+        /// meanwhile made of the queue.
+        func settle() {
+            keepMark(nil, of: item.id, moment: moment, for: account, turn: turn)
+            if let account {
+                LeftAccounts(defaults: AppStorageKeys.store).landed([item.id: played], stood: [item.id: moment.at], for: account)
+            }
+        }
         do {
             try await client.updateEpisodeProgress(
                 libraryItemId: showId, episodeId: episodeId,
                 currentTime: played ? duration : 0, duration: duration, isFinished: played
             )
-            keepMark(nil, of: item.id, moment: moment, for: account, turn: turn)
-            await dropOlderPlace()
-            placesBefore[item.id] = nil
+            settle()
+            if turn == serverTurn { placesBefore[item.id] = nil }
         } catch {
-            // Offline or server down: the intent is queued and retried on the
+            // Offline or server down: the mark waits and is retried on the
             // next refresh, and one whose person left waits for them; a
-            // refusal for good is said and not queued. The mark itself stands
-            // on this device either way.
+            // refusal for good is said and takes it out. The mark itself
+            // stands on this device either way.
             let keeps = ABSPlayedWriteRetry.keeps(status: Self.refusalStatus(error))
             if keeps {
-                keepMark(played, of: item.id, moment: moment, for: account, turn: turn)
-                // The older place would reach the server before the mark that
-                // waits and look like the later word.
-                if let queuedBefore, turn == serverTurn { placesBefore[item.id] = queuedBefore }
-                await dropOlderPlace()
+                // Gone from the queue only when a sign-in took it meanwhile.
+                if markMoments[item.id]?.first != moment.at {
+                    keepMark(played, of: item.id, moment: moment, for: account, turn: turn)
+                }
+            } else {
+                settle()
+                // A later mark that waits still stands over that place.
+                if turn == serverTurn, pendingPlayedWrites[item.id] == nil { await givePlaceBack(of: item.id) }
             }
             Logger.library.error("ABSPOD mark played failed item=\(LogId.of(item.id), privacy: .public) queued=\(keeps, privacy: .public): \(FailureReason.of(error), privacy: .public)")
         }

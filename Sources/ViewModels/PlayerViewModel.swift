@@ -543,7 +543,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// several for multi-file books.
     private var tracks: [ABSAudioTrack] = []
     /// Index of the track currently active in the player.
-    private var currentTrackIndex: Int = 0
+    private(set) var currentTrackIndex: Int = 0
     /// AVPlayerItem → track index. Source of truth for the absolute time math:
     /// the index is DERIVED per tick from the currently playing item instead of
     /// counted via notification: a missed or late one would distort the book
@@ -1402,7 +1402,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     }
 
     /// Finds the track that an absolute book time falls into.
-    private func trackIndex(for absoluteTime: Double) -> Int {
+    func trackIndex(for absoluteTime: Double) -> Int {
         TrackMath.trackIndex(for: absoluteTime, tracks: tracks, bookDuration: duration)
     }
 
@@ -2299,10 +2299,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
             // The place was named on purpose: an entry from before it does
             // not move the title away while it plays, a later one does. A
             // start over and a place that was missed keep their own word.
-            if asksBeside, missedPlace == nil, openStandMs == nil || openStandKind == .jumped || openStandKind == .tapped {
-                openStandMs = ownStandMs
-                openStandKind = .tapped
-            }
+            if asksBeside { theTapNamesThePlace() }
         }
         await takesTheNewerPlace(unlessLanded: jumped)
         // Wait for the reconcile at most 1.5s. On a slow network (no immediate
@@ -2326,6 +2323,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
         if personsJump != nil {
             guard let after = await outlastsTheJump(before, by: caller) else { return }
             before = after.window
+            // A place tapped in this wait is named on purpose too. Once the
+            // server has answered, the jump has written it already.
+            if after.tap != nil, after.landed, asksTheServer, !startSourceResolved { theTapNamesThePlace() }
         }
         guard WaitWindow.stillStands(before, waitWindow) else {
             Logger.player.notice("PLAY dropped after the wait from=\(caller, privacy: .public): a pause, a stop or another title came meanwhile")
@@ -2334,6 +2334,15 @@ final class PlayerViewModel: NSObject, ObservableObject {
         guard await startsOverAtItsEnd(before) else { return }
         play(caller: caller)
         if asksTheServer { keepAskingUntilAnswered(after: reconcile) }
+    }
+
+    /// The place the person tapped waits for the server's answer as chosen
+    /// (`SyncRules.OpenStandKind.tapped`), unless a start over or a missed
+    /// place holds its own word.
+    private func theTapNamesThePlace() {
+        guard missedPlace == nil, openStandMs == nil || openStandKind == .jumped || openStandKind == .tapped else { return }
+        openStandMs = ownStandMs
+        openStandKind = .tapped
     }
 
     /// The newer place another device left where no server is asked for it:

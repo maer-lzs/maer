@@ -82,20 +82,22 @@ extension PlayerViewModel {
     }
 
     /// The person starts the loaded title over; what plays it comes after.
-    /// The place left counts as heard up to here.
-    func startOver() async {
-        guard await readyForAJump() else { return }
+    /// The place left counts as heard up to here. False when nothing may
+    /// play it: the beginning cannot be loaded, which is said, or a stop came.
+    @discardableResult
+    func startOver() async -> Bool {
+        guard await readyForAJump() else { return false }
         if isPlaying { recordHaltStand() }
         let wasHeld = startsOverUnheard
         // Before the place moves, or a tick meanwhile keeps the beginning.
         if !wasHeld { holdStartOver() }
         await seek(to: 0, userInitiated: false, saysRefusal: true)
         // A stop, or a jump of the person, came meanwhile and decides.
-        guard !isStopped, startsOverUnheard else { return }
+        guard !isStopped, startsOverUnheard else { return !isStopped }
         guard currentTime < 1 else {
             // The beginning could not be built: the title stays where it was.
             if !wasHeld { startOverHeard = nil }
-            return
+            return false
         }
         endsTheWayWithTheirWord()
         isFinished = false
@@ -104,5 +106,6 @@ extension PlayerViewModel {
         runningPlay?.chooses(currentTime, atMs: ownStandMs ?? 0)
         openStandMs = ownStandMs
         openStandKind = .chosen
+        return true
     }
 }

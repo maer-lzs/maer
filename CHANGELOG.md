@@ -688,7 +688,13 @@ of an episode stays visible, and a failed one can be started again on its page.
 **Episodes you mark as played reach your server.** A mark you set right after
 the start, before the shows were loaded, goes to Audiobookshelf too. When you
 mark a whole show, all of its episodes are written down first and then sent, so
-none is lost when you leave the app meanwhile.
+none is lost when you leave the app meanwhile. The same now holds for a single
+episode whose server is slow to answer.
+
+**A chapter that cannot be loaded no longer plays another place.** When a chapter
+in Up Next, or the beginning of a book you start over, could not be loaded, the
+book played on from its old place, and the chapter disappeared from Up Next. Now
+Mär says that it could not be loaded, nothing plays, and the chapter stays.
 
 **Settings hold.** A choice you make on one device is no longer undone by an
 older one from another. This holds for podcasts, sources, rows, content

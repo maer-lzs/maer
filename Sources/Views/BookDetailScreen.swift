@@ -608,8 +608,7 @@ struct BookDetailScreen: View {
     private func restartFromBeginning() async {
         if coordinator.activeItem?.id == entry.id, let vm = coordinator.viewModel {
             let before = vm.waitWindow
-            await vm.startOver()
-            guard WaitWindow.stillStands(before, vm.waitWindow) else { return }
+            guard await vm.startOver(), WaitWindow.stillStands(before, vm.waitWindow) else { return }
             vm.play()
         } else {
             await coordinator.startOver(entry.item)
