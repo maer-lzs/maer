@@ -69,6 +69,12 @@ redirects to a new address and you enter the one Mär names, your downloads,
 Up Next, history and positions stay and play, also without a network. Before,
 Mär took it for another server. Any other address is still another server.
 
+**An empty library no longer takes your places with it.** When your
+Audiobookshelf server answered with a library without books, for example
+because you had set it up anew, Mär could remove the places, speeds and
+bookmarks it still had on this device. Now they stay until your server lists
+books again.
+
 **The password you type for a new address counts at the first try.** When you
 entered the new address of a music server or a gpodder server and typed the
 same password again, Mär emptied the field without a word, and you had to type

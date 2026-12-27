@@ -1044,12 +1044,20 @@ final class LibraryViewModel: ObservableObject {
     /// line and nothing goes. Every full list names its server's ids in the
     /// register first, also one that does not judge every book: without
     /// that, a book from before the register would never get an owner.
+    /// A list that names no book cleans nothing, whatever the device held:
+    /// it may hold no row of the library and still have places, speeds and
+    /// bookmarks of its books, and an empty answer by mistake looks the same
+    /// as an emptied library. It is no full load either, so nothing is noted.
     private func cleanUpPerBook(full validIds: Set<String>?, bookLibraries: Int?) {
         #if DEBUG
         // A load that sets off no sweep leaves none of an earlier load behind.
         keySweep = nil
         #endif
         guard let validIds else { return }
+        guard !validIds.isEmpty else {
+            Logger.library.notice("CLEANUP per book skipped: the list names no book")
+            return
+        }
         let server = AppStorageKeys.string(AppStorageKeys.absSignedInServer)
         let scope = ABSServerScope.cleanup(
             lastFullLoad: AppStorageKeys.string(AppStorageKeys.absLastFullLoadServer), current: server,

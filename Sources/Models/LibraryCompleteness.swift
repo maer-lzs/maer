@@ -66,7 +66,9 @@ nonisolated enum LibraryCompleteness {
     /// an unread stock is not an empty one. A server that answers empty by
     /// mistake (rights changed, a fault) then costs nothing; a library that
     /// really is empty cleans up once a book comes again. One rule for the
-    /// books and the folders of a music server.
+    /// books and the folders of a music server. Where it does not hold, the
+    /// empty list is shown and kept, and still cleans nothing
+    /// (`LibraryViewModel.cleanUpPerBook`).
     static func emptyAnswerHolds(listed: Int, heldBefore: Int?) -> Bool {
         guard listed == 0 else { return false }
         guard let held = heldBefore else { return true }
