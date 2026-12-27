@@ -59,10 +59,11 @@ extension SourceFences {
                           "Sources/Views/Podcasts/PodcastShowView.swift": 1],
             // The three forms of a failure draw the one pill.
             "retryPill": ["Sources/Views/LoadFailedView.swift": 4],
-            // In a section of a list a failure is a row.
+            // In a section of a list a failure is a row, and so is one whose
+            // button has to go under the sentence at the largest text.
             "LoadFailedView(form: .row": ["Sources/Views/Radio/RadioComponents.swift": 1, "Sources/Views/PodcastSourceView.swift": 1, "Sources/Views/LibraryView.swift": 1, "Sources/Views/ABSSourceView.swift": 1,
                                           "Sources/Views/FreeAudiobooksPage.swift": 2, "Sources/Views/Music/ShellacSection.swift": 1, "Sources/Views/Music/AddToPlaylistSheet.swift": 1,
-                                          "Sources/Views/BookmarksSheet.swift": 1, "Sources/Views/SearchScreen.swift": 1,
+                                          "Sources/Views/BookmarksSheet.swift": 1, "Sources/Views/SearchScreen.swift": 2, "Sources/Views/Radio/RadioGenreView.swift": 1,
                                           "Sources/Views/AbsSessionStateBanner.swift": 1, "Sources/Views/Podcasts/PodcastGeneralSection.swift": 1],
             "if Self.rowStacks(accessibilitySize: typeSize.isAccessibilitySize)": ["Sources/Views/LoadFailedView.swift": 1],
             // Past the door of Up Next (`UpNextDoor`) go only episodes and the

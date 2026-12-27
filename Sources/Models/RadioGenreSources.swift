@@ -196,6 +196,7 @@ nonisolated struct RadioGenreRows {
     /// look asks again.
     private var isPartial = false
     private var run = 0
+    private var isAsking = false
 
     func face(online: Bool, key: String) -> Face {
         guard online else { return .offline }
@@ -210,18 +211,24 @@ nonisolated struct RadioGenreRows {
     }
 
     /// Whether a chosen country is missing in what stands for this question:
-    /// the page says so, and the person can ask again.
-    func missesACountry(_ key: String) -> Bool { answered == key && failed != key && isPartial }
+    /// the page says so, and the person can ask again. Not while it asks:
+    /// then `asksForACountry` stands in its place.
+    func missesACountry(_ key: String) -> Bool { answered == key && failed != key && isPartial && !isAsking }
+
+    /// Whether the page asks again for the missing country.
+    func asksForACountry(_ key: String) -> Bool { answered == key && isPartial && isAsking }
 
     /// Starts a run and names it.
     mutating func begin() -> Int {
         failed = nil
+        isAsking = true
         run += 1
         return run
     }
 
     mutating func land(_ found: [RadioStation], for key: String, partial: Bool, run asked: Int) {
         guard asked == run else { return }
+        isAsking = false
         stations = found
         answered = key
         failed = nil
@@ -231,7 +238,9 @@ nonisolated struct RadioGenreRows {
     /// The run came back without an answer. Rows that stand for the question
     /// go on standing after a cancelled run, not after a failed one.
     mutating func fail(_ key: String, cancelled: Bool = false, run asked: Int) {
-        guard asked == run, !(cancelled && answered == key) else { return }
+        guard asked == run else { return }
+        isAsking = false
+        guard !(cancelled && answered == key) else { return }
         failed = key
     }
 }

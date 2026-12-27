@@ -61,7 +61,12 @@ struct RadioGenreView: View {
             LazyVStack(alignment: .leading, spacing: 0) {
                 countryBar
                 if isOnline, rows.missesACountry(key) {
-                    LoadFailedView(form: .line, sentence: "Not every country answered.") { Task { await load(force: true) } }
+                    LoadFailedView(form: .row, sentence: "Not every country answered.") { Task { await load(force: true) } }
+                        .font(.subheadline)
+                        .padding()
+                }
+                if isOnline, rows.asksForACountry(key) {
+                    WorkingLine("Loading…")
                         .padding()
                 }
                 switch rows.face(online: isOnline, key: key) {

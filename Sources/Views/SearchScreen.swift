@@ -304,7 +304,8 @@ struct SearchScreen: View {
                 sectionView(section)
             }
             if model.ownFailed {
-                LoadFailedView(form: .line, sentence: "Some sources did not answer.") { searchAgain() }
+                LoadFailedView(form: .row, sentence: "Some sources did not answer.") { searchAgain() }
+                    .font(.subheadline)
                     .padding(.horizontal, 20)
                     .padding(.vertical, 8)
             }
