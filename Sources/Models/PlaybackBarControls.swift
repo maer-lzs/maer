@@ -15,7 +15,7 @@ nonisolated enum PlaybackBarControls {
         case titleBack, titleForward
         case skipBack, skipForward
         case play
-        case speed, sleepTimer, queue, airPlay
+        case speed, queue, airPlay
     }
 
     /// A 600 pt window minus the bar's margins at both sides.
@@ -29,11 +29,12 @@ nonisolated enum PlaybackBarControls {
     /// The wide bar per medium, in its groups and in order, play always
     /// last and alone at the right edge: the title way and the skips, the
     /// tools with AirPlay, then play. A live stream has nothing to step,
-    /// skip or speed up.
+    /// skip or speed up. The sleep timer is set in the full player; while it
+    /// runs its time stands by the title.
     static func wide(isLive: Bool, isMusic: Bool) -> [[Control]] {
         if isLive { return [[.airPlay], [.play]] }
         if isMusic { return [[.titleBack, .titleForward], [.queue, .airPlay], [.play]] }
-        return [[.titleBack, .skipBack, .skipForward, .titleForward], [.speed, .sleepTimer, .airPlay], [.play]]
+        return [[.titleBack, .skipBack, .skipForward, .titleForward], [.speed, .queue, .airPlay], [.play]]
     }
 
     /// How wide the title may be in a bar that spans a fold: up to the

@@ -6,13 +6,14 @@
 import SwiftUI
 
 /// The speed menu of the full player and of the wide playback bar: one menu,
-/// two labels (the rate with its symbol, or the symbol alone in the bar).
+/// two labels (the rate with its symbol, or the rate alone).
 struct SpeedMenu: View {
     @ObservedObject var viewModel: PlayerViewModel
-    var iconOnly = false
     /// The player's row of symbols: the rate alone stands for the speed.
     var valueOnly = false
-    @Environment(\.colorScheme) private var colorScheme
+    /// In the wide bar: the rate alone, at 1× too, in the colour of the
+    /// buttons beside it at every speed. It fills the frame it is given.
+    var onBar = false
 
     static let rates: [Double] = [0.8, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0]
 
@@ -30,24 +31,33 @@ struct SpeedMenu: View {
         } label: {
             let changed = viewModel.playbackRate != 1.0
             let text = Self.label(Double(viewModel.playbackRate)) + "×"
-            Group {
-                if valueOnly {
-                    Text(verbatim: text)
-                        .monospacedDigit()
-                        .accessibilityLabel(Text("Speed \(text)"))
-                } else if iconOnly {
-                    Image(systemName: "speedometer")
-                        .accessibilityLabel(Text("Speed \(text)"))
-                } else {
-                    Label(text, systemImage: "speedometer")
+            if onBar {
+                Text(verbatim: text)
+                    .monospacedDigit()
+                    .lineLimit(1)
+                    .minimumScaleFactor(0.6)
+                    // Not the style `.primary`: in the label of a menu that
+                    // is the tint around it.
+                    .foregroundStyle(Color.primary)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    .contentShape(Rectangle())
+                    .accessibilityLabel(Text("Speed \(text)"))
+            } else {
+                Group {
+                    if valueOnly {
+                        Text(verbatim: text)
+                            .monospacedDigit()
+                            .accessibilityLabel(Text("Speed \(text)"))
+                    } else {
+                        Label(text, systemImage: "speedometer")
+                    }
                 }
+                // Non-default speed is visible at a glance.
+                .foregroundStyle(changed ? AnyShapeStyle(AppTheme.accent) : AnyShapeStyle(.white))
+                // In the player the ground is dark in every appearance: the
+                // accent takes its dark form.
+                .environment(\.colorScheme, .dark)
             }
-            // Non-default speed is visible at a glance.
-            .foregroundStyle(changed ? AnyShapeStyle(AppTheme.accent)
-                                     : (iconOnly ? AnyShapeStyle(.primary) : AnyShapeStyle(.white)))
-            // In the player (not the bar) the ground is dark in every
-            // appearance: the accent takes its dark form.
-            .environment(\.colorScheme, iconOnly ? colorScheme : .dark)
         }
     }
 
@@ -62,10 +72,9 @@ struct SpeedMenu: View {
     }
 }
 
-/// The sleep timer menu of the full player and of the wide playback bar.
+/// The sleep timer menu of the full player.
 struct SleepTimerMenu: View {
     @ObservedObject var viewModel: PlayerViewModel
-    var iconOnly = false
     /// A cell of the side column's capsule: the glyph, and while a timer
     /// runs the number of its remaining minutes small under it.
     var columnCell = false
@@ -141,7 +150,7 @@ struct SleepTimerMenu: View {
                     }
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel(Text(minutes.map { DurationText.length(minutes: $0) } ?? label))
-                } else if iconOnly || dynamicTypeSize.isAccessibilitySize {
+                } else if dynamicTypeSize.isAccessibilitySize {
                     // At the accessibility sizes the word breaks inside the
                     // player's narrow cell: the symbol stands alone, as the
                     // effects' does, and the word stays for VoiceOver.
@@ -152,7 +161,7 @@ struct SleepTimerMenu: View {
                 }
             }
             .foregroundStyle(running ? AnyShapeStyle(AppTheme.accent)
-                                     : (!onPlayer && (iconOnly || columnCell) ? AnyShapeStyle(.primary) : AnyShapeStyle(.white)))
+                                     : AnyShapeStyle(!onPlayer && columnCell ? Color.primary : .white))
             .environment(\.colorScheme, onPlayer ? .dark : colorScheme)
         }
     }

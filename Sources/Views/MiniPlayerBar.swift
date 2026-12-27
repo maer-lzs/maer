@@ -32,7 +32,7 @@ struct MiniPlayerBar: View {
     /// every level) hangs outside the NavigationStack and a NavigationLink would
     /// find no stack to navigate there.
     let onOpenPlayer: () -> Void
-    /// Opens Up Next; the wide bar of a song offers it as a button.
+    /// Opens Up Next; the wide bar offers it as a button, except for a station.
     var onOpenQueue: (() -> Void)? = nil
     /// Native glass-morph identity when hosted in the bottom-bar container.
     var glassMorphID: String? = nil
@@ -292,14 +292,7 @@ private struct MiniPlayerLines: View {
                 .lineLimit(1)
         } else if let chapter = viewModel.currentChapter {
             HStack(spacing: 4) {
-                if let sleep = viewModel.sleepTimerRemaining {
-                    // Active sleep timer, visible without opening the player.
-                    Label(ClockText.position(sleep), systemImage: "moon.zzz.fill")
-                        .labelStyle(.titleAndIcon)
-                        // The bar's tint: the accent, or what plays (`SurfaceTint`).
-                        .foregroundStyle(.tint)
-                        .monospacedDigit()
-                }
+                sleepLeft
                 // A song's only chapter is the song: the artist leads
                 // instead, or the remaining time stands alone.
                 if let lead = NowPlayingPresentation.miniLead(
@@ -333,12 +326,26 @@ private struct MiniPlayerLines: View {
             .font(.caption2)
             .foregroundStyle(Self.secondLine)
         } else {
-            Text(timeText)
-                .font(.caption2)
-                .foregroundStyle(Self.secondLine)
+            HStack(spacing: 4) {
+                sleepLeft
+                Text(timeText)
+                    .lineLimit(1)
+            }
+            .font(.caption2)
+            .foregroundStyle(Self.secondLine)
         }
     }
 
+    /// Active sleep timer, visible without opening the player.
+    @ViewBuilder private var sleepLeft: some View {
+        if let sleep = viewModel.sleepTimerRemaining {
+            Label(ClockText.position(sleep), systemImage: "moon.zzz.fill")
+                .labelStyle(.titleAndIcon)
+                // The bar's tint: the accent, or what plays (`SurfaceTint`).
+                .foregroundStyle(.tint)
+                .monospacedDigit()
+        }
+    }
 
     /// What is left of the span the full player's scrubber shows: the song
     /// for music, the whole title otherwise.
@@ -533,13 +540,10 @@ private struct MiniPlayerTransport: View {
                 viewModel.skip(by: viewModel.skipInterval)
             }
         case .speed:
-            SpeedMenu(viewModel: viewModel, iconOnly: true)
-                .font(glyph)
-                .frame(width: 44, height: buttonHeight)
-        case .sleepTimer:
-            SleepTimerMenu(viewModel: viewModel, iconOnly: true)
-                .font(glyph)
-                .frame(width: 44, height: buttonHeight)
+            // Wider than a symbol: "1.25×" stands whole beside it.
+            SpeedMenu(viewModel: viewModel, onBar: true)
+                .font(.body.weight(.semibold))
+                .frame(width: 52, height: buttonHeight)
         case .queue:
             if let onOpenQueue {
                 barButton("text.line.first.and.arrowtriangle.forward", label: Text("Up Next"), action: onOpenQueue)

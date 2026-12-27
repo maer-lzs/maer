@@ -39,6 +39,11 @@ still goes to no other server, and the page says why the field is empty.
 episodes now stands at the top right, above the lock and every other mark, and
 it stays on small covers.
 
+**The wide player bar on the iPad is calmer.** For audiobooks and podcasts it
+now holds the speed as a number, Up Next, AirPlay and play, and no button wears
+a colour. You set the sleep timer in the full player; while it runs, the time
+left stands by the title, now also in episodes without chapters.
+
 **Folders and playlists fill their picture.** With two covers a folder or a
 playlist showed an empty field. Now two covers share the picture and four stand
 as a grid, in the car too.
