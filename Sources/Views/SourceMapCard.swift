@@ -297,7 +297,7 @@ struct SourceAreaPage: View {
             }
             .accessibilityIdentifier("settings-podcast-source")
         } footer: {
-            Text("Feeds work without any account. A server is only needed to keep subscriptions in sync across devices.")
+            Text("Feeds work without any account. iCloud or Mär Sync keeps your subscriptions the same on your devices.")
         }
     }
 

@@ -24,6 +24,9 @@ reads "Playback error" while the music goes on. When your Audiobookshelf server
 left out a single podcast, the server no longer counts as unreachable. A change
 your Nextcloud did not keep, and a sign-out it does not know of, are named as
 that. VoiceOver says "Pause Download" and "Check Download" at a download.
+The sign-in to Audiobookshelf no longer warns that playback ends when a token
+expires, because Mär renews it, and what travels between your devices is said to
+go over iCloud or Mär Sync.
 
 **Mär says what is missing.** When a source does not answer a search, when a
 country is missing among the stations of a genre, or when the books came and

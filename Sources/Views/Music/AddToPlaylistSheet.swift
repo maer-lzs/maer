@@ -836,7 +836,7 @@ struct PlaylistCreateForm: View {
         case .server:
             return "Holds your server's music only, and every client of that server sees it."
         case .device:
-            return "Mixes everything (server music, open catalogs and local files) and travels between your devices via iCloud. Another client of your server does not see it."
+            return "Mixes everything (server music, open catalogs and local files) and travels between your devices over iCloud or Mär Sync. Another client of your server does not see it."
         }
     }
 }

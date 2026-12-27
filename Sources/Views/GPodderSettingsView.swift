@@ -126,7 +126,7 @@ struct GPodderSettingsView: View {
                     LabeledContent("Device", value: deviceId)
                 }
             } footer: {
-                Text("Subscriptions (and listening history) sync with this server, alongside iCloud and Audiobookshelf. Feeds with a user name and password never travel this way; they follow your iCloud keychain. Whether premium feeds sync is decided under Podcasts, where this account acts.")
+                Text("Subscriptions (and listening history) sync with this server, alongside iCloud and Audiobookshelf. Feeds with a user name and password never travel this way; they go over iCloud or Mär Sync. Whether premium feeds sync is decided under Podcasts, where this account acts.")
             }
 
             Section {
