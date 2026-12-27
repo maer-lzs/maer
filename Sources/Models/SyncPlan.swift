@@ -28,6 +28,9 @@ nonisolated struct SyncState: Equatable, Sendable {
     /// that stand has not landed yet. A device that only holds the item
     /// owes no stand.
     var owesStand: Bool = true
+    /// Nothing sounded since the last play began, and no pause of the person
+    /// still waits to go out.
+    var playsUnheard: Bool = false
     /// Durations before the place are estimated (a Gutenberg work started
     /// before all were read): the place is not a stand yet.
     var durationsEstimated: Bool = false
@@ -78,8 +81,9 @@ nonisolated struct SyncPlan: Equatable, Sendable {
         /// Another device's place won and is not reached yet. Queued, the
         /// one here would go out over an earlier place.
         case onTheWay
-        /// A tick, less than five seconds from the last written position, or
-        /// of a still player whose start has no answer.
+        /// A tick, less than five seconds from the last written position, of
+        /// a still player whose start has no answer, or at the place of a
+        /// play nobody heard, which may have gone back a few seconds.
         case belowThreshold
         /// A backward jump the user did not ask for is never written
         /// silently. `raise` is false while a conflict is already shown.
@@ -187,7 +191,7 @@ nonisolated extension SyncRules {
         } else if origin.needsOwnStand, !state.owesStand {
             gate = .noOwnStand
         } else if !(deliberate || abs(state.currentTime - state.lastSyncedTime) >= 5)
-                    || (origin == .tick && !answered && !state.owesStand) {
+                    || (origin == .tick && (state.playsUnheard || !answered && !state.owesStand)) {
             // The timer runs while nothing plays. Queued by such a tick, a
             // place nobody hears would carry the moment of now, and the
             // queue would take it for the later word.

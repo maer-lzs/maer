@@ -153,6 +153,7 @@ extension PlayerViewModel {
                   podcastEpisode: ItemNamespace.isPodcastEpisode(item.id),
                   potCarries: PodcastCloudSync.potCarries(item.id),
                   owesStand: isPlaying || pauseRecordPending,
+                  playsUnheard: playsUnheard && (isPlaying || !pauseRecordPending),
                   // No stand from estimated durations: the place counts
                   // seconds over every track before it.
                   durationsEstimated: !StandWrite.allowed(itemId: item.id, provider: provider) || durationsEstimated,

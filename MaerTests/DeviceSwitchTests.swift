@@ -173,7 +173,11 @@ struct DeviceSwitchTests {
         server.offline = c.offline
         server.failReads = c.failReads
         await tablet.playWithServerCheck(caller: "device switch")
-        if c.playsOn > 0 { await tablet.seek(to: 25 + c.playsOn, userInitiated: false) }
+        if c.playsOn > 0 {
+            await tablet.seek(to: 25 + c.playsOn, userInitiated: false)
+            // A move of the app is nothing heard, and a tick sends only what was.
+            await eventually("the tablet is heard there") { !tablet.playsUnheard }
+        }
         if c.tick { await tablet.syncProgress(.tick) }
         if c.answersAfterTheTick {
             try #require(!tablet.startSourceResolved, "the precondition: the tick came before the answer")

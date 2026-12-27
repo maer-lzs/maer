@@ -728,7 +728,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// Whether the running play has no place of its own yet. The place of a
     /// work whose durations are estimated is kept on this device alone, and
     /// without a moment: it takes nothing from another one.
-    private var playsUnheard: Bool {
+    var playsUnheard: Bool {
         !durationsEstimated && AccountSwitchHold.nothingWasHeard(at: currentTime, since: unheardPlace, told: Self.startOverTold)
     }
     /// Seconds that only go on, to tell what was heard from a leap of the
@@ -2132,8 +2132,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // Playback is an EVENT. From here on the sync path may
         // write this item's local state.
         eventSinceLoad = true
-        // A play pressed again while it plays keeps what was heard so far.
-        if !isPlaying { unheardPlace = placeAlreadyKept }
+        // A play pressed again while it plays keeps what was heard so far. One
+        // that begins where nobody heard the play before it is as unheard: the
+        // place that one went back to is kept nowhere.
+        if !isPlaying, !playsUnheard { unheardPlace = placeAlreadyKept }
         // Takeover contract: playing claims. The other device notices the
         // foreign claim and stands down by itself (no remote control).
         playbackStartedAtMs = Date().timeIntervalSince1970 * 1000
@@ -3353,7 +3355,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
                                                         minutesAhead: Self.widgetMinutesAhead) {
             self.updateWidgetSnapshot()
         }
-        if self.isPlaying, now - self.lastLocalSaveAt >= self.localSaveSeconds, let id = self.item?.id {
+        // The clock also calls when the player starts or its time jumps: before
+        // anything was heard the place would only take the moment of now.
+        if self.isPlaying, !self.playsUnheard, now - self.lastLocalSaveAt >= self.localSaveSeconds, let id = self.item?.id {
             self.lastLocalSaveAt = now
             self.saveLocalStand(id)
             // The widget runs on by itself from the snapshot of the
