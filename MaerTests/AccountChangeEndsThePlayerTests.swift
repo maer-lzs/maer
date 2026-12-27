@@ -44,20 +44,30 @@ struct AccountChangeEndsThePlayerTests {
         func stop() {}
     }
 
+    /// The account signed in, held by all who ask for it.
+    private final class Account {
+        var scope: String?
+        init(_ scope: String?) { self.scope = scope }
+    }
+
     /// A device: the player with its bar, the places and the choices, and the
     /// register that hands both to the account signed in.
     @MainActor
     private final class Rig {
-        var scope: String?
+        private let account: Account
+        var scope: String? {
+            get { account.scope }
+            set { account.scope = newValue }
+        }
         let id = "rss:held:\(UUID().uuidString)"
         let folder: OwnFolder
         let source: PlaybackEndsAndJumpsTests.PlainSource
         let coordinator: PlayerCoordinator
-        lazy var pots = StandOwnerTests.AccountCarrier(scope: { [unowned self] in scope })
-        lazy var places = PodcastCloudSync(carrier: pots, defaults: AppStorageKeys.store, identity: { [unowned self] in scope },
+        lazy var pots = StandOwnerTests.AccountCarrier(scope: { [account] in account.scope })
+        lazy var places = PodcastCloudSync(carrier: pots, defaults: AppStorageKeys.store, identity: { [account] in account.scope },
                                            shelf: RestingShelf(directory: folder.url), standsMarked: { _ in true })
-        lazy var choices = UserChoiceCloudSync(defaults: AppStorageKeys.store, carrier: ChoicePots(scope: { [unowned self] in scope }),
-                                               syncEnabled: { true }, identity: { [unowned self] in scope },
+        lazy var choices = UserChoiceCloudSync(defaults: AppStorageKeys.store, carrier: ChoicePots(scope: { [account] in account.scope }),
+                                               syncEnabled: { true }, identity: { [account] in account.scope },
                                                shelf: RestingShelf(directory: folder.url), idFormSettled: { true })
         lazy var register = AccessRegister(identity: { [unowned self] in scope }, defaults: AppStorageKeys.store,
                                            onSwitch: { [unowned self] in AccountChangeEndsThePlayerTests.whatTheAppDoes(at: coordinator) })
@@ -65,7 +75,7 @@ struct AccountChangeEndsThePlayerTests {
 
         init(_ scope: String?) throws {
             AppStorageKeys.set(true, for: AppStorageKeys.podcastICloudSync)
-            self.scope = scope
+            account = Account(scope)
             folder = try OwnFolder()
             let file = folder.url.appendingPathComponent("title.wav")
             try SilentAudio.wav(seconds: 60).write(to: file)
@@ -79,11 +89,12 @@ struct AccountChangeEndsThePlayerTests {
             if scope != nil { register.followAll(by: "start") }
         }
 
-        /// The player asks this device's choices and this source.
+        /// The player asks this device's choices and this source. It holds
+        /// them: a task of its own can outlive the rig.
         func follows(_ player: PlayerCoordinator) {
             player.route = { [source] _ in source }
-            player.choices = { [unowned self] in choices }
-            player.choiceStamps = { [unowned self] in choices.localStamps() ?? [:] }
+            player.choices = { [choices] in choices }
+            player.choiceStamps = { [choices] in choices.localStamps() ?? [:] }
             player._testStandbyAnswer = { Self.title($0) }
         }
 
