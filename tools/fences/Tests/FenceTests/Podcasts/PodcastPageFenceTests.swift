@@ -102,7 +102,7 @@ extension SourceFences {
             "Self.saysNoMatch(": ["Sources/Views/PodcastsView.swift": 1],
             "adding = true": ["Sources/Views/PodcastSourceView.swift": 1],
             "Self.takesAdd(": ["Sources/Views/PodcastSourceView.swift": 2],
-            "Self.originStaysInUse(": ["Sources/Views/PodcastSourceView.swift": 1],
+            "PodcastSubscriptions.holdsLogin(atOriginOf: show.feedURL)": ["Sources/Views/PodcastSourceView.swift": 1],
             ".withoutShow(cancelled: Task.isCancelled)": ["Sources/Views/Podcasts/PodcastShowView.swift": 1],
             "Self.opens(entry.guid": ["Sources/Views/Podcasts/PodcastHistoryView.swift": 1],
             "EpisodeDownloadFailure(itemId: item.id)": ["Sources/Views/Podcasts/PodcastEpisodeDetailView.swift": 1],

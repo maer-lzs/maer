@@ -96,9 +96,9 @@ struct LogIdTests {
         #expect(PodcastIdentity.addressLine(one).contains(LogAddress.of(one).suffix(13)), "the hash is not the one of the measuring line")
     }
 
-    @Test("the page the person reads shows a feed address as before")
-    func thePageStaysAsItIs() {
-        #expect(PodcastIdentity.shownFeedAddress("https://feeds.example/a.xml?show=5") == "https://feeds.example/a.xml?show=5")
+    @Test("the page the person reads shows a feed address with its path and the names of its parameters")
+    func thePageShowsMoreThanTheLog() {
+        #expect(PodcastIdentity.shownFeedAddress("https://feeds.example/a.xml?show=5") == "https://feeds.example/a.xml?show=••••")
         #expect(PodcastIdentity.shownFeedAddress("https://feeds.example/a.xml?token=x") == "https://feeds.example/a.xml?token=••••")
     }
 

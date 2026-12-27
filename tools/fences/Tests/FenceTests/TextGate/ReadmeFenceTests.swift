@@ -140,6 +140,21 @@ extension TextGate {
                 return terms.filter { !section.contains($0) }.map { "\(heading) does not name \($0)" }
             }
         }
+
+        /// Where a server refuses the first form of the question, the app asks
+        /// a second time, so the pages do not say how often.
+        @Test("the privacy pages do not promise that the end of an address is asked only once", arguments: [
+            ("docs/privacy.de.md", "fragt die App, wo er endet", "fragt die App einmal, wo er endet"),
+            ("docs/privacy.md", "the app asks where it ends", "the app asks once where it ends"),
+        ])
+        func theEndIsNotAskedOnce(path: String, said: String, promised: String) throws {
+            let file = try Tree.shared.file(path)
+            Fence.eachFile([file], offenders: [file.appending(promised), file.replacing(said, with: "")]) { file in
+                let times = file.text.components(separatedBy: said).count - 1
+                return (file.text.contains(promised) ? ["says: \(promised)"] : [])
+                    + (times == 2 ? [] : ["says \(times) times, not twice: \(said)"])
+            }
+        }
     }
 
     /// The guides and the feature pages.
