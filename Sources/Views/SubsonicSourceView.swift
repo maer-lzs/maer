@@ -214,6 +214,7 @@ struct SubsonicSourceView: View {
                                    accessibilityPrefix: "subsonic")
             }
         }
+        .tellsSourceStatus(isWorking: isTesting, message: statusMessage)
         .navigationTitle("Music Server")
         .navigationBarTitleDisplayMode(.inline)
         .bottomBarClearance()

@@ -24,6 +24,9 @@ struct GPodderSettingsView: View {
     @State private var isSyncing = false
     @State private var statusMessage: String?
     @State private var statusIsError = false
+    /// Whether the status belongs to the sign-in in the browser, whose
+    /// button stands a page above the other two.
+    @State private var statusAtBrowser = false
     // Last sync outcome, persisted across restarts (sticky guard warning).
     @State private var storedReport = GPodderSync.shared.storedReport
     /// Whether gpodder runs or rests after a change of account.
@@ -104,6 +107,7 @@ struct GPodderSettingsView: View {
                     }
                     .disabled(isTesting || SourcePageWrite.typed(serverURL).isEmpty)
                     .accessibilityIdentifier("gpodder-browser-sign-in")
+                    footer(atBrowser: true)
                 }
             } footer: {
                 Text("Enter the address above. The browser opens, and you need no password here.")
@@ -131,7 +135,10 @@ struct GPodderSettingsView: View {
 
             Section {
                 Button {
-                    signInAsking { headers.trying(at: serverURL) { testConnection() } }
+                    signInAsking {
+                        statusAtBrowser = false
+                        headers.trying(at: serverURL) { testConnection() }
+                    }
                 } label: {
                     Label(LocalizedStringKey(SourcePageWrite.buttonTitle(draft: hasDraft)), systemImage: "bolt.horizontal")
                 }
@@ -144,7 +151,7 @@ struct GPodderSettingsView: View {
                 }
                 .disabled(isSyncing || browserTask != nil || !enabled || SourcePageWrite.typed(serverURL).isEmpty)
 
-                SourceStatusFooter(isWorking: isTesting || isSyncing, message: statusMessage, isError: statusIsError)
+                footer(atBrowser: false)
             }
 
             // Persisted last-sync outcome. Survives an app restart, and
@@ -189,6 +196,7 @@ struct GPodderSettingsView: View {
                 }
             }
         }
+        .tellsSourceStatus(isWorking: isTesting || isSyncing, message: statusMessage)
         .navigationTitle("gpodder Sync")
         .navigationBarTitleDisplayMode(.inline)
         .alert("Podcast source changed", isPresented: Binding(
@@ -253,12 +261,15 @@ struct GPodderSettingsView: View {
     /// Signs in at the typed address through the server's own page, and then
     /// asks the server like the other way does.
     private func signInInBrowser() {
+        statusAtBrowser = true
         guard browserTask == nil, let typed = GPodderSync.baseURL(from: SourcePageWrite.typed(serverURL)) else {
             setStatus(SourceReadiness.unreadableAddress.sentence, isError: true)
             ServerHeaders.finishAttempt(signedIn: false)
             return
         }
         statusMessage = nil
+        // An open keyboard would come back with the app and cover the answer.
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         browserTask = Task {
             defer {
                 browserTask = nil
@@ -285,6 +296,7 @@ struct GPodderSettingsView: View {
     }
 
     private func syncNow() {
+        statusAtBrowser = false
         saveKeepingDraft()
         if sayNotStored() { return }
         // While gpodder rests, the button says so instead of a
@@ -312,6 +324,7 @@ struct GPodderSettingsView: View {
             .disabled(isSyncing)
             .confirmationDialog("Continue with this account…", isPresented: $confirmsContinue, titleVisibility: .visible) {
                 Button("Continue with this account") {
+                    statusAtBrowser = false
                     saveKeepingDraft()
                     isSyncing = true
                     Task {
@@ -338,6 +351,7 @@ struct GPodderSettingsView: View {
             .confirmationDialog("Disconnect gpodder", isPresented: $confirmsDisconnect, titleVisibility: .visible) {
                 Button("Disconnect gpodder", role: .destructive) {
                     let access = NextcloudAccess.stored
+                    statusAtBrowser = false
                     guard GPodderSync.shared.disconnect() else {
                         sayNotStored()
                         return
@@ -456,6 +470,14 @@ struct GPodderSettingsView: View {
         let r = await GPodderSync.shared.reconcile(byPerson: true)
         setStatus(r.summaryLine, isError: r.error != nil)
         storedReport = GPodderSync.shared.storedReport
+    }
+
+    /// The status at the button it belongs to.
+    @ViewBuilder
+    private func footer(atBrowser: Bool) -> some View {
+        if statusAtBrowser == atBrowser {
+            SourceStatusFooter(isWorking: isTesting || isSyncing, message: statusMessage, isError: statusIsError)
+        }
     }
 
     private func setStatus(_ message: String, isError: Bool) {

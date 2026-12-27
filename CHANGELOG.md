@@ -13,6 +13,10 @@ sync removes no podcast. If the app is missing in your Nextcloud, Mär says so.
 A refused password is not tried again until you sign in again, because
 Nextcloud locks you out after ten failed attempts.
 
+**VoiceOver says whether your server answered.** After Sign In, Test connection
+or Sync Now on the pages of Jellyfin, Subsonic and gpodder, VoiceOver speaks the
+answer, and the page scrolls to it. Before, it stood below the buttons in silence.
+
 **A private feed arrives on your other device.** When its login came while
 Mär was already asking the feed there, the feed stayed under "Not followed
 yet" and asked for a sign-in. Now Mär asks it once more by itself.

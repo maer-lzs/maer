@@ -130,6 +130,7 @@ struct JellyfinSourceView: View {
                 SourceStatusFooter(isWorking: isTesting, message: statusMessage, isError: statusIsError)
             }
         }
+        .tellsSourceStatus(isWorking: isTesting, message: statusMessage)
         .navigationTitle("Jellyfin")
         .navigationBarTitleDisplayMode(.inline)
         .bottomBarClearance()
