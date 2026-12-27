@@ -128,6 +128,13 @@ nonisolated extension HeldStands {
     /// not go out.
     func awaitsProof(_ id: String, atMs: Double?) -> Bool { isOld(id, atMs: atMs, answered: 0) }
 
+    /// The person signed in took the old places of `ids` for theirs.
+    func claimOld(_ ids: Set<String>) {
+        var list = old
+        for (id, entry) in list where ids.contains(id) && entry.count >= 2 { list[id]?[1] = 2 }
+        if list != old { setOld(list) }
+    }
+
     private func isOld(_ id: String, atMs: Double?, answered: Double) -> Bool {
         guard let entry = old[id], entry.count >= 2 else { return false }
         return entry[1] == answered && (atMs ?? 0) <= entry[0]

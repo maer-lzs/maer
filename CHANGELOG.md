@@ -657,6 +657,11 @@ Once gpodder is on again, Mär first asks the server whether you followed the
 podcast on another device since. If so, it stays. Otherwise it is left there
 too. On gpodder.net it always stays and comes back once.
 
+**Listening positions from an earlier sign-in no longer wait unseen.** When
+nobody can tell whose they are, the Audiobookshelf page shows how many there
+are. You can send them to the account you are signed in with, or remove them.
+A newer position on the server stays.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

@@ -943,6 +943,12 @@ final class AuthViewModel: ObservableObject {
         openTurns = []
     }
 
+    /// The positions of an earlier sign-in here nobody can place, and the two
+    /// things the person signed in can do with them.
+    var unplacedStands: UnplacedStands? { syncQueue.unplaced() }
+    func sendUnplaced(_ seen: UnplacedStands) async { await syncQueue.sendUnplaced(seen) }
+    func removeUnplaced(_ seen: UnplacedStands) async { await syncQueue.removeUnplaced(seen) }
+
     /// What waits for this server beside the stands: the played marks, and
     /// the bookmarks nobody can tell whose they are.
     var waitingBesideStands: Int {

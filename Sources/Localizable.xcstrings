@@ -1728,6 +1728,101 @@
         }
       }
     },
+    "%lld positions from an earlier sign-in are waiting" : {
+      "comment" : "Line on the page of the Audiobookshelf server, and the title of the question before they are removed: listening positions nobody can tell whose they are.",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Stelle einer früheren Anmeldung wartet"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Stellen einer früheren Anmeldung warten"
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld position from an earlier sign-in is waiting"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld positions from an earlier sign-in are waiting"
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld posición de un inicio de sesión anterior está en espera"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld posiciones de un inicio de sesión anterior están en espera"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld position d’une connexion précédente est en attente"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld positions d’une connexion précédente sont en attente"
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld posizione di un accesso precedente è in attesa"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "needs_review",
+                  "value" : "%lld posizioni di un accesso precedente sono in attesa"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld positions received" : {
       "comment" : "Count of listening positions received from the sync server after a sync.",
       "localizations" : {
@@ -31340,6 +31435,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Connessione sicura non riuscita (problema di certificato). HTTPS è configurato correttamente sul server?"
+          }
+        }
+      }
+    },
+    "Send" : {
+      "comment" : "Button: sends the listening positions of an earlier sign-in to the account signed in now.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Senden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Enviar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Envoyer"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Invia"
           }
         }
       }

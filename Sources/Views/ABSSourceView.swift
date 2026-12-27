@@ -21,6 +21,7 @@ struct ABSSourceView: View {
     @State private var showLogoutConfirm = false
     @State private var pendingSyncCount = 0
     @State private var isSyncing = false
+    @State private var unplaced: UnplacedStands?
     @State private var availableLibraries: [ABSLibrary] = []
     @State private var librariesFailed = false
     @AppStorage(AppStorageKeys.selectedLibraryId) private var selectedLibraryId = ""
@@ -76,18 +77,7 @@ struct ABSSourceView: View {
                         Label("Pending Updates", systemImage: "arrow.triangle.2.circlepath")
                     }
                     Button {
-                        isSyncing = true
-                        Task {
-                            // The whole pass, which asks first who is signed in
-                            // where that is open, and the played marks.
-                            await AppHousekeeping.flushQueues(provider: coordinator.provider)
-                            // The marks wait until the shows are read, and
-                            // the read sends them at its end.
-                            let podcasts = AppSession.shared.absPodcastProvider
-                            if podcasts.showsRead { await podcasts.flushPendingPlayedWrites() } else { await podcasts.refresh() }
-                            pendingSyncCount = SyncQueue.shared.sendableCount(where: ItemNamespace.isAudiobookshelf) + authViewModel.waitingBesideStands
-                            isSyncing = false
-                        }
+                        Task { await syncNow() }
                     } label: {
                         if isSyncing {
                             ProgressView()
@@ -100,6 +90,20 @@ struct ABSSourceView: View {
                     Text("Sync")
                 } footer: {
                     Text("Progress updates that could not reach the server yet are sent automatically as soon as possible.")
+                }
+
+                if let unplaced {
+                    UnplacedStandsSection(stands: unplaced, isBusy: isSyncing) {
+                        Task {
+                            await authViewModel.sendUnplaced(unplaced)
+                            await syncNow()
+                        }
+                    } remove: {
+                        Task {
+                            await authViewModel.removeUnplaced(unplaced)
+                            self.unplaced = authViewModel.unplacedStands
+                        }
+                    }
                 }
 
                 if availableLibraries.count > 1 {
@@ -136,6 +140,7 @@ struct ABSSourceView: View {
         }
         .task(id: sessionKey) {
             pendingSyncCount = SyncQueue.shared.sendableCount(where: ItemNamespace.isAudiobookshelf) + authViewModel.waitingBesideStands
+            unplaced = authViewModel.unplacedStands
             await loadLibraries()
         }
         .sheet(isPresented: $showABSSetup) {
@@ -157,6 +162,21 @@ struct ABSSourceView: View {
 
     private var sessionKey: String? {
         ABSPageSession.key(isLoggedIn: authViewModel.isLoggedIn, address: authViewModel.serverAddress)
+    }
+
+    private func syncNow() async {
+        guard !isSyncing else { return }
+        isSyncing = true
+        // The whole pass, which asks first who is signed in where that is
+        // open, and the played marks.
+        await AppHousekeeping.flushQueues(provider: coordinator.provider)
+        // The marks wait until the shows are read, and the read sends them
+        // at its end.
+        let podcasts = AppSession.shared.absPodcastProvider
+        if podcasts.showsRead { await podcasts.flushPendingPlayedWrites() } else { await podcasts.refresh() }
+        pendingSyncCount = SyncQueue.shared.sendableCount(where: ItemNamespace.isAudiobookshelf) + authViewModel.waitingBesideStands
+        unplaced = authViewModel.unplacedStands
+        isSyncing = false
     }
 
     /// The server's book libraries for the picker. ONLY book libraries:

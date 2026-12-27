@@ -150,6 +150,9 @@ final class SyncQueue {
         /// that one lies (`MissedPlace`). Optional: an entry of an older build
         /// does not say it.
         var goesOver: SyncRules.DeviceStand? = nil
+        /// A position of an earlier sign-in that its person claimed: whatever
+        /// is younger at the server stays. Optional like the ones above.
+        var yieldsToYounger: Bool? = nil
     }
 
     private let storage: SyncQueueStorage
@@ -461,6 +464,91 @@ final class SyncQueue {
         await storage.awaitPendingWrites()
         held.returned(back)
         Logger.library.notice("SYNCQUEUE the stands of an account that is back wait again")
+    }
+
+    // MARK: Positions of an earlier sign-in nobody can place
+
+    /// Whether a stand here is one of them.
+    private func isUnplaced(_ itemId: String, _ update: PendingUpdate) -> Bool {
+        AccountStamp.service(of: itemId) == .audiobookshelf && !isHeld(itemId, update) && whose(itemId, update) == .unknown
+            && HeldStands(defaults: defaults).isUnplaced(account(of: itemId, update, leaving: nil))
+    }
+
+    /// Those that wait here and beside the queue, by title the later.
+    private func unplacedPlaces() -> [String: PendingUpdate] {
+        HeldStands(defaults: defaults).unplacedPlaces()
+            .merging(loadAll().filter { isUnplaced($0.key, $0.value) }, uniquingKeysWith: HeldStands.later)
+    }
+
+    /// What the page counts of them; nil for none.
+    func unplaced() -> UnplacedStands? {
+        guard let account = AccountStamp.now(.audiobookshelf, in: defaults) else { return nil }
+        let moments = unplacedPlaces().mapValues { $0.queuedAt ?? 0 }
+        return moments.isEmpty ? nil : UnplacedStands(account: account, moments: moments)
+    }
+
+    /// Of `seen` what still stands as it was counted; nothing once somebody
+    /// else is signed in, and nothing while the stores do not read.
+    private func stillUnplaced(_ seen: UnplacedStands) -> [String: PendingUpdate] {
+        guard seen.account.isCurrent(in: defaults), storage.readAgainNow(), !storage.startReadFailed,
+              !ListeningStore.readFailed(in: defaults) else { return [:] }
+        return unplacedPlaces().filter { seen.moments[$0.key] == ($0.value.queuedAt ?? 0) }
+    }
+
+    /// The person signed in says they are theirs: they wait here for the next
+    /// pass and begin their titles. A later position stays, here and at the
+    /// server.
+    func sendUnplaced(_ seen: UnplacedStands) async {
+        var places = stillUnplaced(seen)
+        guard !places.isEmpty else { return }
+        let held = HeldStands(defaults: defaults)
+        var pending = loadAll()
+        for (itemId, place) in places {
+            let atMs = place.queuedAt ?? 0
+            if let before = pending[itemId], !isUnplaced(itemId, before) {
+                if whose(itemId, before) != .same {
+                    moveOut([itemId], from: &pending)
+                    // It could not be laid away, so this one waits on too.
+                    if pending[itemId] != nil {
+                        places[itemId] = nil
+                        continue
+                    }
+                } else if (before.queuedAt ?? 0) >= atMs {
+                    continue
+                }
+            }
+            guard (ProgressMark.timestamp(ListeningStore.backup(itemId, in: defaults)) ?? 0) <= atMs else {
+                pending[itemId] = nil
+                continue
+            }
+            var own = place
+            own.account = seen.account
+            // may be nil: the row of an episode names no server
+            own.server = ABSServerScope.server(of: itemId, in: queueServers()).map { _ in seen.account.server }
+            own.yieldsToYounger = true
+            pending[itemId] = own
+        }
+        save(pending)
+        await storage.awaitPendingWrites()
+        // They leave there only once they lie here, and only for this person.
+        guard seen.account.isCurrent(in: defaults) else { return }
+        let moments = places.mapValues { $0.queuedAt ?? 0 }
+        held.claimOld(Set(moments.keys))
+        held.giveBackUnplaced(moments)
+        held.dropUnplaced(moments)
+        Logger.library.notice("SYNCQUEUE \(moments.count) positions of an earlier sign-in taken by the person signed in")
+    }
+
+    /// The person signed in removes them for good, unsent.
+    func removeUnplaced(_ seen: UnplacedStands) async {
+        let moments = stillUnplaced(seen).mapValues { $0.queuedAt ?? 0 }
+        guard !moments.isEmpty else { return }
+        HeldStands(defaults: defaults).dropUnplaced(moments)
+        save(loadAll().filter { itemId, update in
+            !(isUnplaced(itemId, update) && moments[itemId].map { (update.queuedAt ?? 0) <= $0 } ?? false)
+        })
+        await storage.awaitPendingWrites()
+        Logger.library.notice("SYNCQUEUE \(moments.count) positions of an earlier sign-in removed")
     }
 
     /// A stand found to be nobody's (`HeldStands.refuses`) says so from here
@@ -853,7 +941,7 @@ final class SyncQueue {
                 ?? ownPlace.map { SyncRules.DeviceStand(position: $0, atMs: 0) },
             overFinished: update.overFinished == true,
             goesOver: update.goesOver,
-            beforeMove: isFromBeforeMove(itemId, update),
+            beforeMove: isFromBeforeMove(itemId, update) || update.yieldsToYounger == true,
             tolerance: reconcileThreshold
         )
     }
@@ -1048,10 +1136,6 @@ final class SyncQueue {
         if SubsonicClient.saysNotThere(error) { return 404 }
         return nil
     }
-
-    func unplaced() -> UnplacedStands? { nil }
-    func sendUnplaced(_ seen: UnplacedStands) async {}
-    func removeUnplaced(_ seen: UnplacedStands) async {}
 
     private func loadAll() -> [String: PendingUpdate] {
         storage.load()
