@@ -278,6 +278,24 @@ extension SourceFences {
             }
         }
 
+        /// The tiles that name a width of their own, per file.
+        static let ownTileWidths: [String: (count: Int, reason: String)] = [
+            "LibraryView.swift": (1, "the row of the newest books, larger than the other rows"),
+        ]
+
+        /// A tile of a fixed width shows the same few points on every
+        /// device; the row's slot follows the screen.
+        @Test("no tile of a row names a fixed width beside the shared slot")
+        func rowTilesTakeTheSharedSlot() throws {
+            func count(_ file: TreeFile) -> Int {
+                CodeReader.matches(#"[A-Za-z](?:Cell|Tile|Card)\([^()]*\bwidth: [0-9]"#, in: file.code).count
+            }
+            try Fence.wholeSet(Tree.shared.sources(), offenders: [Self.planted("AlbumCell(item: item, width: 150, playerCoordinator: p)")]) { files in
+                StockDrift.findings(counts: CodeReader.counts(files, count), stock: Self.ownTileWidths.mapValues(\.count))
+            }
+            #expect(count(Self.planted("AlbumCell(item: item, width: width, playerCoordinator: p).cardRowSlot(spacing: 14)")) == 0)
+        }
+
         /// Calls that must stand nowhere, or in the one file that owns them.
         private static func owned(_ calls: [String], by owner: String? = nil, offenders: [String],
                                   passes: [String], sourceLocation: SourceLocation = #_sourceLocation) throws {
