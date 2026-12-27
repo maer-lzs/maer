@@ -41865,6 +41865,34 @@
         }
       }
     },
+    "This feed cannot be reached over an encrypted connection (no https), so Mär does not load it." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Feed ist nicht verschlüsselt erreichbar (kein https). Mär lädt ihn darum nicht."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This feed cannot be reached over an encrypted connection (no https), so Mär does not load it."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This feed cannot be reached over an encrypted connection (no https), so Mär does not load it."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This feed cannot be reached over an encrypted connection (no https), so Mär does not load it."
+          }
+        }
+      }
+    },
     "This feed carries your access, and its server sends it on to an address without encryption. Mär does not follow there. The episodes you have stay." : {
       "localizations" : {
         "de" : {

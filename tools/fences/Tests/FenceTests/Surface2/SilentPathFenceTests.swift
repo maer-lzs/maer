@@ -57,7 +57,7 @@ extension SourceFences {
             "Sources/Networking/ServerHeaders.swift": 1,
             "Sources/Networking/TokenRenewal.swift": 1,
             "Sources/Providers/FreeCatalogProvider.swift": 1,
-            "Sources/Providers/PodcastSubscriptions.swift": 3,
+            "Sources/Providers/PodcastSubscriptions.swift": 1,
             "Sources/Storage/StandMirror.swift": 1,
             "Sources/ViewModels/AuthViewModel.swift": 1,
             "Sources/ViewModels/PlaybackNotices.swift": 1,

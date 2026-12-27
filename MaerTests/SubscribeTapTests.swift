@@ -122,7 +122,7 @@ struct SubscribeTapTests {
                 #expect(browsed, "a tap that subscribed nothing forgot the browsed episode: \(tap)")
             }
             switch tap {
-            case .failed(let sentence):
+            case .failed(let sentence), .notReached(let sentence):
                 #expect(subs.tapFailureNotice == sentence && !subs.tapFailureAlreadyHeld, "the failure is not said")
             case .alreadyHeld(let sentence):
                 #expect(subs.tapFailureNotice == sentence && subs.tapFailureAlreadyHeld,

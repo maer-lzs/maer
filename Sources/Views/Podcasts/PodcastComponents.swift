@@ -778,7 +778,7 @@ struct PodcastSubscribeBadge: View {
             browsed.forgetListened(feedURL: feedURL, defaults: defaults)
         case .setOut:
             subs.serverUnreadNotice = true
-        case .failed(let sentence):
+        case .failed(let sentence), .notReached(let sentence):
             Logger.rss.notice("SUBSCRIBE tap subscribed nothing, browsed episodes kept")
             subs.tapFailureAlreadyHeld = false
             subs.tapFailureNotice = sentence

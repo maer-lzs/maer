@@ -426,7 +426,7 @@ struct PodcastsView: View {
     static func newLinkFailure(_ tap: SubscribeTap?) -> String? {
         switch tap {
         case .failed(PodcastSubscriptions.accountChangedSentence): nil
-        case .failed(let sentence), .alreadyHeld(let sentence): sentence
+        case .failed(let sentence), .notReached(let sentence), .alreadyHeld(let sentence): sentence
         case .setOut, .subscribed, .heldOnServer, nil: nil
         }
     }

@@ -25,6 +25,9 @@ enum SubscribeTap: Equatable {
     case setOut
     /// Nothing subscribed: the server refused or the feed did not load.
     case failed(sentence: String)
+    /// Nothing subscribed: the feed does not load over a secure connection,
+    /// and the sentence says so.
+    case notReached(sentence: String)
     /// Nothing subscribed: the address counts as a show followed here that
     /// is another feed (`PodcastSubscriptions.keptApart`).
     case alreadyHeld(sentence: String)
@@ -43,6 +46,7 @@ enum SubscribeTap: Equatable {
         case .onServer: .heldOnServer
         case .setOut: .setOut
         case .notSubscribed: .failed(sentence: String(localized: "This podcast could not be loaded. Try again later."))
+        case .notReached(let sentence): .notReached(sentence: sentence)
         case .keptApart(let title): .alreadyHeld(sentence: PodcastSubscriptions.keptApartSentence(title))
         case .accountChanged: .failed(sentence: PodcastSubscriptions.accountChangedSentence)
         }
@@ -77,6 +81,9 @@ struct LocalFeedMark: Equatable {
         case .notSubscribed:
             mark.subscribed = false
             mark.refusal = String(localized: "This podcast could not be loaded. Try again later.")
+        case .notReached(let sentence):
+            mark.subscribed = false
+            mark.refusal = sentence
         case .keptApart(let title):
             mark.subscribed = false
             mark.refusal = PodcastSubscriptions.keptApartSentence(title)

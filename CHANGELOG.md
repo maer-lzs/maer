@@ -17,6 +17,11 @@ Nextcloud locks you out after ten failed attempts.
 Mär was already asking the feed there, the feed stayed under "Not followed
 yet" and asked for a sign-in. Now Mär asks it once more by itself.
 
+**A feed that has no encryption says so.** Mär loads feeds of other servers
+only over https. When you add an address with http and its server has no
+https, Mär now gives that as the reason, and it names a certificate that is
+not right. Before, it asked you to check the address and the login.
+
 **Adding a private feed asks only when it has to.** Mär asked whether to send
 the login without encryption also for feeds it always reaches encrypted. Now it
 asks only for a feed on your own server that is reached over plain http.

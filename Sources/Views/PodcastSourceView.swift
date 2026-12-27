@@ -45,6 +45,8 @@ struct PodcastSourceView: View {
     @State private var feedUser = ""
     @State private var feedPassword = ""
     @State private var urlError: String?
+    /// Why the last add did not reach its feed (`SubscribeTap.notReached`).
+    @State private var notReachedSentence: String?
     /// "Add Feed" waits for its feed.
     @State private var adding = false
     /// The feed whose login waits for the question before it is stored.
@@ -393,7 +395,7 @@ struct PodcastSourceView: View {
                 feedURL = ""; feedUser = ""; feedPassword = ""; showAddByURL = false
             } else if subscribeError == nil {
                 // The alert already says why when the subscription was set out.
-                urlError = String(localized: "Could not load this feed. Check the URL or login.")
+                urlError = notReachedSentence ?? String(localized: "Could not load this feed. Check the URL or login.")
             }
         }
     }
@@ -401,6 +403,7 @@ struct PodcastSourceView: View {
     /// Create a subscription through the one way of a tap
     /// (`SubscribeTap.subscribe`) and say here what it could not do.
     private func performSubscribe(feedURL: String) async -> Bool {
+        notReachedSentence = nil
         let (tap, onServer) = await SubscribeTap.subscribe(feedURL)
         switch tap {
         case .subscribed, .heldOnServer:
@@ -413,6 +416,9 @@ struct PodcastSourceView: View {
             // The server's own sentence; a feed that did not load here is
             // said beside the field.
             if onServer { subscribeError = sentence }
+            return false
+        case .notReached(let sentence):
+            notReachedSentence = sentence
             return false
         case .alreadyHeld(let sentence):
             subscribeErrorAlreadyHeld = true

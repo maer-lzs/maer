@@ -27,6 +27,11 @@ nonisolated enum FeedAdoptionPending {
         case server
         case timeout
         case unreachable
+        /// Asked over https, and the server turned the connection away or
+        /// failed to secure it.
+        case noHTTPS
+        /// Asked over https, and the certificate of the server is not right.
+        case certificate
         /// A 2xx whose body is no feed.
         case unreadable
         /// Not asked: the login would go to a public http address without
@@ -47,6 +52,21 @@ nonisolated enum FeedAdoptionPending {
             case .signIn: self = .signIn
             case .notFound: self = .notFound
             case .throttled, .server: self = .server
+            }
+        }
+
+        /// THE reading of a request for a feed that ended without an answer.
+        /// What a missing network causes stays `unreachable`, and so does
+        /// everything at an address that was not asked over https. Pure.
+        static func from(failure error: any Error, asked: URL) -> Reason {
+            guard let code = (error as? URLError)?.code else { return .unreachable }
+            if code == .timedOut { return .timeout }
+            guard asked.scheme?.lowercased() == "https" else { return .unreachable }
+            switch code {
+            case .cannotConnectToHost, .secureConnectionFailed: return .noHTTPS
+            case .serverCertificateUntrusted, .serverCertificateHasBadDate, .serverCertificateHasUnknownRoot,
+                 .serverCertificateNotYetValid: return .certificate
+            default: return .unreachable
             }
         }
 
@@ -89,6 +109,22 @@ nonisolated enum FeedAdoptionPending {
         return held ? "followed" : "twin"
     }
 
+    /// What a person reads who gave `address`, where the reason lies in the
+    /// secure connection; nil where the usual sentence stays. An address
+    /// given with http is asked over https all the same, so the sentence
+    /// says why it does not load. Pure.
+    static func sentence(_ reason: Reason, address: String) -> String? {
+        let isHTTP = address.trimmingCharacters(in: .whitespacesAndNewlines).lowercased().hasPrefix("http://")
+        switch reason {
+        case .noHTTPS where isHTTP, .certificate where isHTTP:
+            return String(localized: "This feed cannot be reached over an encrypted connection (no https), so Mär does not load it.")
+        case .certificate:
+            return String(localized: "Secure connection failed (certificate problem). Is HTTPS set up correctly on the server?")
+        default:
+            return nil
+        }
+    }
+
     /// The reason a feed could not be followed, as a short phrase. The ONE
     /// wording for the "Not followed yet" section and the import summary.
     static func phrase(_ reason: Reason, status: Int?) -> String {
@@ -97,7 +133,7 @@ nonisolated enum FeedAdoptionPending {
         case .accessRefused: return String(localized: "access refused: the subscription may have ended or the link is no longer valid")
         case .notFound: return String(localized: "feed not found")
         case .timeout: return String(localized: "timed out")
-        case .unreachable: return String(localized: "not reachable")
+        case .unreachable, .noHTTPS, .certificate: return String(localized: "not reachable")
         case .withoutEncryption: return String(localized: "its server sends it on without encryption")
         case .unreadable: return String(localized: "feed unreadable")
         case .consent: return String(localized: "waits for your consent to send its login without encryption")

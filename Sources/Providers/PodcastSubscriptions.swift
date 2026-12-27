@@ -1562,7 +1562,7 @@ final class PodcastSubscriptions: ObservableObject {
                 case .subscribedUnchecked: outcome = "subscribedUnchecked"
                 case .keptApart: outcome = "keptApart"
                 case .accountChanged: return
-                case .subscribed, .notSubscribed:
+                case .subscribed, .notSubscribed, .notReached:
                     outcome = FeedAdoptionPending.outcome(
                         ok: ok, held: self.shows.contains { PodcastIdentity.feedKey($0.feedURL) == key },
                         reason: self.feedsNotFollowed[key]?.reason)
@@ -1698,7 +1698,7 @@ final class PodcastSubscriptions: ObservableObject {
     nonisolated static func retryClearsMark(_ answer: LocalSubscription) -> Bool {
         switch answer {
         case .subscribed, .subscribedUnchecked, .onServer: true
-        case .notSubscribed, .setOut, .keptApart, .accountChanged: false
+        case .notSubscribed, .notReached, .setOut, .keptApart, .accountChanged: false
         }
     }
 
@@ -1753,7 +1753,7 @@ final class PodcastSubscriptions: ObservableObject {
                 // Held on Audiobookshelf: nothing was stated here, so the old
                 // address is not withdrawn either, and nothing waits.
                 break
-            case .notSubscribed, .setOut, .keptApart:
+            case .notSubscribed, .notReached, .setOut, .keptApart:
                 self.markNotFollowed(feedURL: entry.feedURL, reason: entry.reason, status: entry.status,
                                      statementT: entry.statementT)
             }
@@ -2584,6 +2584,9 @@ final class PodcastSubscriptions: ObservableObject {
     enum LocalSubscription: Equatable {
         case subscribed
         case notSubscribed
+        /// Not subscribed, and the secure connection is why
+        /// (`FeedAdoptionPending.sentence`).
+        case notReached(sentence: String)
         /// Audiobookshelf holds the show: no local subscription.
         case onServer(title: String)
         /// Audiobookshelf could not be read: nothing subscribed, a later
@@ -2606,6 +2609,7 @@ final class PodcastSubscriptions: ObservableObject {
             switch self {
             case .subscribed: "subscribed"
             case .notSubscribed: "notSubscribed"
+            case .notReached: "notReached"
             case .onServer: "onServer"
             case .setOut: "setOut"
             case .subscribedUnchecked: "subscribedUnchecked"
@@ -2666,6 +2670,9 @@ final class PodcastSubscriptions: ObservableObject {
         default: break
         }
         if case .notAsked = outcome, !mayLand(turn) { return .accountChanged }
+        if case .notFollowed(let reason, _) = outcome, let sentence = FeedAdoptionPending.sentence(reason, address: urlString) {
+            return .notReached(sentence: sentence)
+        }
         guard outcome.isHeld else { return .notSubscribed }
         guard noted else { return .subscribed }
         noteUnchecked(key, true)
@@ -3575,10 +3582,9 @@ final class PodcastSubscriptions: ObservableObject {
                                            carriesServerHeaders: sendsAccess)
         do {
             (data, http) = try await asking(request, redirects, patience.asksOnce, sendsAccess)
-        } catch let error as URLError where error.code == .timedOut {
-            return .failed(.timeout)
         } catch {
-            return .failed(.unreachable)
+            Logger.rss.notice("FEED not read: \(FailureReason.of(error), privacy: .public)")
+            return .failed(.from(failure: error, asked: feedURL))
         }
         if redirects.refused {
             Logger.rss.notice("FEED not followed, its server sends it on without encryption: \(PodcastIdentity.feedKey(feedURL.absoluteString), privacy: .private(mask: .hash))")

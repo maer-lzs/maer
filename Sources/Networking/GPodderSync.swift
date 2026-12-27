@@ -348,7 +348,7 @@ final class GPodderSync {
             switch await subs.subscribeUnlessOnServer(urlString: raw, notesCloud: true, isSingleUserAct: false) {
             case .subscribed, .subscribedUnchecked: subscribed.insert(norm)
             case .setOut: setOut += 1
-            case .notSubscribed: failed += 1
+            case .notSubscribed, .notReached: failed += 1
             case .onServer, .keptApart, .accountChanged: break
             }
             // Another account took the place meanwhile: the rest of the

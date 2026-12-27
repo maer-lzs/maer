@@ -29,7 +29,7 @@ extension SourceFences {
         /// A new text may wait for its translation. Until then the words of
         /// before or the English stand in its place, marked `new`, and it is
         /// counted here, so none ships unseen.
-        static let waitingTexts = 58
+        static let waitingTexts = 59
 
         @Test("the texts that wait for their translation stand at their stock")
         func openTextsStandAtTheirStock() throws {
