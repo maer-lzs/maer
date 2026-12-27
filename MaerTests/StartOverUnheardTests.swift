@@ -128,7 +128,6 @@ struct StartOverUnheardTests {
         #expect(library.knownStand(of: id) == 5.5, "the list was told a place: \(String(describing: library.knownStand(of: id)))")
         if !builds {
             await eventually("the play that builds nothing ends") { !model.isPlaying }
-            // Asked before the stop, which tells the list the end of a finished title that lies open.
             #expect(library.knownStand(of: id) == 5.5, "the play that built nothing told the list a place: \(String(describing: library.knownStand(of: id)))")
             #expect(model.isFinished && !model.startsOverUnheard, "the title does not lie open as finished again")
         }

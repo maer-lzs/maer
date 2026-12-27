@@ -1041,8 +1041,9 @@ final class AuthViewModel: ObservableObject {
 
     /// The only path that may drop the token.
     private func signOut(keepsMarks: Bool = false) {
-        // Signing out forgets the consent to send to a plain public address.
-        CleartextConsent.forget(serverAddress)
+        // Signing out forgets the consent to send to a plain public address,
+        // but for a private feed that has its login there.
+        ServerLeaving.forgetConsent(serverAddress)
         // The item of the whole sign-in first, the access last: wherever the
         // app ends, no renewal token stays without its access.
         ABSStoredAccess.forget()

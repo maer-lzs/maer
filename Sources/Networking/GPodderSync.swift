@@ -717,8 +717,9 @@ final class GPodderSync {
             return false
         }
         NextcloudAccess.forget()
-        // Disconnecting forgets the consent to send to a plain public address.
-        CleartextConsent.forget(AppStorageKeys.gpodderServerURLValue)
+        // Disconnecting forgets the consent to send to a plain public address,
+        // but for a private feed that has its login there.
+        ServerLeaving.forgetConsent(AppStorageKeys.gpodderServerURLValue)
         Self.leaveAccount(at: AppStorageKeys.gpodderServerURLValue)
         forgetReport()
         for key in [AppStorageKeys.gpodderServerURL, AppStorageKeys.gpodderUsername,

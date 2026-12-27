@@ -70,12 +70,13 @@ extension SourceFences {
         /// STOCK WITHOUT SINGLE REASONS: a number is a count of lines; what
         /// the lines of a file are for stands above its entry.
         static let loginReaders: [String: Int] = [
-            // The reason for a status after a fetch that went out.
-            "Sources/Providers/PodcastSubscriptions.swift": 1,
-            // Adding a feed and its login sheet, on screens only an unlocked
-            // device shows; a removed login asks whether another feed of its
+            // The reason for a status after a fetch that went out. A removed
+            // login and a server signed out of ask whether another feed of the
             // origin has one, and an unreadable one counts as held.
-            "Sources/Views/PodcastSourceView.swift": 5,
+            "Sources/Providers/PodcastSubscriptions.swift": 2,
+            // Adding a feed and its login sheet, on screens only an unlocked
+            // device shows.
+            "Sources/Views/PodcastSourceView.swift": 4,
             // The class label of a managed feed, on such a screen too.
             "Sources/Views/Podcasts/PremiumFeedsSection.swift": 1,
         ]

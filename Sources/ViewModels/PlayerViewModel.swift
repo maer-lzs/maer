@@ -2097,13 +2097,20 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // moment is held by the library model, so it learns it first. Not of
         // a start over nobody heard: the book stays finished there too. The
         // rows are those of the one signed in now, so a title of an account
-        // that was replaced names no place there.
-        if !awaitsPlace, !startsOverUnheard, !isOfAnotherAccount,
+        // that was replaced names no place there. Closing a finished title
+        // that nobody moved says nothing either: the list keeps its end.
+        if !awaitsPlace, !startsOverUnheard, !isOfAnotherAccount, !(what == "stop" && liesFinished),
            let id = item?.id, !PodcastCloudSync.potCarries(id), !ItemNamespace.isRadio(id) {
             bookLibrary.noteLocalProgress(
                 itemId: id, currentTime: currentTime, duration: knownDuration, isFinished: false)
         }
         ListeningRevision.shared.bump("player \(what)")
+    }
+
+    /// A finished title that lies open and stands still, where it ended or as
+    /// it was opened.
+    private var liesFinished: Bool {
+        isFinished && !isPlaying && (reportsFinishedNow || !eventSinceLoad)
     }
 
     func play(caller: String = #function) {

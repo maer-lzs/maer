@@ -779,6 +779,20 @@ nobody can tell whose they are, the Audiobookshelf page shows how many there
 are. You can send them to the account you are signed in with, or remove them.
 A newer position on the server stays.
 
+**A finished book keeps the time you finished it.** Closing it later dated it
+anew in your library and took its finished mark from the list until the next
+refresh. Now closing a finished book you did not move changes nothing.
+
+**A private podcast keeps its permission when you sign out of a server.** When
+both live at the same address without encryption, signing out of the server
+also took the permission from the podcast, and it waited until you were asked
+again. Now it keeps it as long as its login is stored.
+
+**Addresses never show a value.** Where Mär shows the address of a podcast or
+a station, you see the server, the path and the names of what follows, with
+dots in place of every value. Before, only values with a known name were
+hidden.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

@@ -315,10 +315,10 @@ extension SourceFences {
         /// `maskedFeedURL` is the form the identity of a show is hashed from; it
         /// is neither shown nor logged.
         static let maskStock: [String: (count: Int, reason: String)] = [
-            "PodcastIdentity.swift": (3, "its declaration, the identity hashed from it, and the shown form that masks through it"),
+            "PodcastIdentity.swift": (2, "its declaration and the identity hashed from it"),
         ]
 
-        @Test("the mask of the query is called only where the identity is made and the shown form built")
+        @Test("the mask of the query is called only where the identity is made")
         func theMaskStaysInTheIdentity() throws {
             try Fence.stock(Tree.shared.sources(), Self.maskStock.mapValues(\.count),
                             offenders: [.planted("Text(PodcastIdentity.maskedFeedURL(url))")]) { $0.count(of: "maskedFeedURL(") }

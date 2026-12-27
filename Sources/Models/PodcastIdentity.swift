@@ -126,19 +126,32 @@ nonisolated enum PodcastIdentity {
         return base + "?" + masked.joined(separator: "&")
     }
 
-    /// A feed address as it may be shown or stored for the person to read.
-    /// One without access stays; one whose only access is a known secret
-    /// parameter is masked (`maskedFeedURL`); any other access (in the path,
-    /// a user or password, another name of access) shows only scheme and
-    /// host. `maskedFeedURL` stays as it is: the identity is hashed from it.
+    /// A feed address as it may be shown or stored for the person to read:
+    /// host, path and the names of its parameters, never a value. No list
+    /// knows every name access has, so a value is hidden whatever its name,
+    /// and what stands behind a `#` is left out. With access in the path
+    /// (`PodcastFeedAddress.pathCarriesAccess`) or a user or password only
+    /// scheme and host are shown. A shown address is shown the same again.
     nonisolated static func shownFeedAddress(_ raw: String) -> String {
-        guard PodcastFeedAddress.carriesAccess(raw) else { return raw }
-        let masked = maskedFeedURL(raw)
-        // What the mask left: its masked values read as no value at all.
-        guard PodcastFeedAddress.carriesAccess(masked.replacingOccurrences(of: "••••", with: "")) else { return masked }
-        guard let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
-              let scheme = url.scheme, let host = url.host, !host.isEmpty else { return "…" }
-        return "\(scheme)://\(host)/…"
+        guard !PodcastFeedAddress.pathCarriesAccess(raw), !PodcastFeedAddress.carriesSignIn(raw) else {
+            guard let url = URL(string: raw.trimmingCharacters(in: .whitespacesAndNewlines)),
+                  let scheme = url.scheme, let host = url.host, !host.isEmpty else { return "…" }
+            return "\(scheme)://\(host)/…"
+        }
+        let address = raw.prefix { $0 != "#" }
+        guard let mark = address.firstIndex(of: "?") else { return String(address) }
+        let pairs = address[address.index(after: mark)...].split(separator: "&").map { pair -> String in
+            let parts = pair.split(separator: "=", maxSplits: 1, omittingEmptySubsequences: false)
+            guard parts.count == 2, isParameterName(parts[0]) else { return "…" }
+            return parts[1].isEmpty ? String(pair) : "\(parts[0])=••••"
+        }
+        return address[..<mark] + (pairs.isEmpty ? "" : "?" + pairs.joined(separator: "&"))
+    }
+
+    /// Whether what stands before the `=` is surely a name and no value in
+    /// its place: short, of letters and the signs that join words.
+    private nonisolated static func isParameterName(_ name: Substring) -> Bool {
+        (1...20).contains(name.count) && name.allSatisfy { ($0.isASCII && $0.isLetter) || "_-.".contains($0) }
     }
 
     /// Make feed URLs comparable (scheme/`www.`/query/trailing slash ignored) so

@@ -1407,6 +1407,15 @@ final class PodcastSubscriptions: ObservableObject {
         feedsNotFollowed[PodcastIdentity.feedKey(feedURL)] != nil && !isMirrored(feedURL: feedURL)
     }
 
+    /// Whether a feed other than `address` itself, followed or waiting, has a
+    /// login that goes to the origin of `address`
+    /// (`PremiumFeedEditor.originStaysInUse`).
+    static func holdsLogin(atOriginOf address: String) -> Bool {
+        let subs = PodcastSubscriptions.shared
+        return PremiumFeedEditor.originStaysInUse(address, feeds: subs.shows.map(\.feedURL) + subs.feedsNotFollowed.values.map(\.feedURL),
+                                                  held: { PodcastFeedAuth.signInHeld(feedKey: $0) })
+    }
+
     /// Whether "Not followed yet" shows this feed: it waits, and the person
     /// did not dismiss it here.
     func standsAsNotFollowed(feedURL: String) -> Bool {

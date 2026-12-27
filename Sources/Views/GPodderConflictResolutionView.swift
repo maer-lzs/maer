@@ -152,8 +152,8 @@ struct GPodderConflictResolutionView: View {
     }
 
     /// The name a feed of the conflict shows: the show's title, else the
-    /// address in its shown form, which hides access in the query and the
-    /// path; an open address stays as it is.
+    /// address in its shown form, which hides every value of the query and
+    /// access in the path; an address without parameters stays as it is.
     nonisolated static func shownName(feed: String, raw: String?, title: String?) -> String {
         if let title, !title.isEmpty { return title }
         return PodcastIdentity.shownFeedAddress(raw ?? feed)

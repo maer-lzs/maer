@@ -1133,9 +1133,7 @@ struct PremiumFeedEditor: View {
                         PodcastFeedAuth.set(feedKey: feedKey, user: "", password: "")
                         // The consent the question gave this feed's origin
                         // goes with the last login that needs it.
-                        let subs = PodcastSubscriptions.shared
-                        if !Self.originStaysInUse(show.feedURL, feeds: subs.shows.map(\.feedURL) + subs.feedsNotFollowed.values.map(\.feedURL),
-                                                  held: { PodcastFeedAuth.signInHeld(feedKey: $0) }) {
+                        if !PodcastSubscriptions.holdsLogin(atOriginOf: show.feedURL) {
                             CleartextConsent.forgetOrigin(show.feedURL)
                         }
                         dismiss()

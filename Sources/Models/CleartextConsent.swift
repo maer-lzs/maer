@@ -9,7 +9,8 @@ import Foundation
 /// per exact address on this device. Without it nothing goes to such an
 /// address, no sign-in and no request in the background; the consent is
 /// given only through the question before a sign-in, a changed address asks
-/// anew, and signing out forgets it.
+/// anew, and signing out forgets it, but for a feed that sends its login to
+/// the same origin (`ServerLeaving.forgetConsent`).
 nonisolated enum CleartextConsent {
     /// The key of an address: scheme, host without case, port and path,
     /// without a trailing slash. Nil for an address that does not read.
@@ -115,6 +116,14 @@ nonisolated extension CleartextConsent {
     static func giveOrigin(_ address: String, defaults: UserDefaults = AppStorageKeys.store) {
         guard let origin = origin(of: address) else { return }
         give(origin, defaults: defaults)
+    }
+
+    /// Forgets the consent of a server, but for its origin: a feed there
+    /// needs what the question before the server's sign-in gave. An address
+    /// without the consent leaves none.
+    static func forgetAllButOrigin(_ address: String, defaults: UserDefaults = AppStorageKeys.store) {
+        guard let key = key(of: address), let origin = origin(of: address), given(defaults).contains(key) else { return }
+        defaults.set(given(defaults).filter { $0 != key && $0 != origin } + [origin], forKey: AppStorageKeys.cleartextConsents)
     }
 
     /// Forgets the consent the question gave an address's origin: a feed's

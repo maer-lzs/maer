@@ -138,7 +138,7 @@ enum PinchflatClient {
     static func disconnect() {
         // A sign-in that still waits for its server is over.
         SignInTurns.of(.pinchflat).end()
-        if let address = serverURL?.absoluteString { CleartextConsent.forget(address) }
+        if let address = serverURL?.absoluteString { ServerLeaving.forgetConsent(address) }
         if let old = serverURL?.host {
             KeychainStore.delete(forKey: tokenKey(old))
             KeychainStore.delete(forKey: loginKey(old))

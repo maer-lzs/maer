@@ -35,4 +35,13 @@ enum ServerLeaving {
         (player ?? AppSession.shared.playerCoordinator).endPlayback(ownedBy: owns, replaced: replaced)
         await ContinueRowsWriter.forgetServer(owns, allRows: allRows)
     }
+
+    /// The consent to send to a server's plain public address goes when it
+    /// is signed out of. A feed that still has its login at that origin
+    /// keeps the consent of the origin, also where the server's was the only
+    /// one: the person agreed to send there in the open.
+    static func forgetConsent(_ address: String) {
+        guard PodcastSubscriptions.holdsLogin(atOriginOf: address) else { return CleartextConsent.forget(address) }
+        CleartextConsent.forgetAllButOrigin(address)
+    }
 }
