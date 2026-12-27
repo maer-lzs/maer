@@ -77,7 +77,7 @@ nonisolated enum CloudChoicePayload {
 /// queue. The key-value blob stays beside it, folded into records once,
 /// then only READ (a device on an older build still writes it) and never
 /// written again, but for a login taken out of it
-/// (`KeyValueChoiceCarrier.takeOutLogins`). Without an account, or before the first round, the
+/// (`takeOutLogins`, `takeOutSecrets` of `KeyValueChoiceCarrier`). Without an account, or before the first round, the
 /// key-value carrier does the whole job.
 ///
 /// The MERGE is not here: `loadBlob()` presents what the cloud holds, with
@@ -209,6 +209,8 @@ final class CloudKitChoiceCarrier: ChoiceCarrier {
         guard !stopped else { return }
         fallback.flush()
     }
+
+    func takeOutSecrets() { fallback.takeOutSecrets() }
 
     func start(onChange: @escaping @MainActor () -> Void) {
         self.onChange = onChange

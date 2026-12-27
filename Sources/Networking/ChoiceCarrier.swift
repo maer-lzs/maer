@@ -36,6 +36,13 @@ protocol ChoiceCarrier: AnyObject {
     /// The runner took another carrier: from now on this one stores,
     /// flushes and delivers nothing.
     func stop()
+    /// The sign-ins of stations leave a store this carrier only reads beside
+    /// its own; asked before every round. The runner cleans what it stores.
+    func takeOutSecrets()
+}
+
+extension ChoiceCarrier {
+    func takeOutSecrets() {}
 }
 
 /// Which carrier the choices run on: the Mär sync service when the person
@@ -133,16 +140,31 @@ final class KeyValueChoiceCarrier: ChoiceCarrier {
             object: store.appleStore)
         _ = store.synchronize()
         takeOutLogins()
+        takeOutSecrets()
     }
 
     /// The keys taken out in this run; a device on an earlier build puts its
     /// own back, and answering it each time would not end.
     private var loginKeysGone: Set<String> = []
 
+    /// The address of a station loses its sign-in in the blob, and the
+    /// statement keeps its time. The known servers are not asked again before
+    /// each round (`takeOutLogins`): the runner answers a key put back too,
+    /// and two devices would answer each other.
+    func takeOutSecrets() {
+        guard !stopped else { return }
+        let blob = loadBlob()
+        let bared = StationStatement.bared(in: blob) { UserChoiceCloudSync.stationValue($0) }
+        guard !bared.isEmpty else { return }
+        storeBlob(blob.merging(bared.mapValues(\.plist)) { $1 })
+        Logger.library.notice("CHOICE stations with a sign-in made bare in the key-value blob count=\(bared.count)")
+    }
+
     /// The known servers whose key holds a login leave the blob. Here and
     /// not only in the runner: beside CloudKit the blob is folded, and the
     /// runner is no longer shown what lies in it since before.
     private func takeOutLogins() {
+        guard !stopped else { return }
         let blob = loadBlob()
         let logins = Set(blob.keys.filter { UserChoiceCatalog.carriesLogin(cloudKey: $0) }).subtracting(loginKeysGone)
         guard !logins.isEmpty else { return }
@@ -159,6 +181,7 @@ final class KeyValueChoiceCarrier: ChoiceCarrier {
         Task { @MainActor in
             CloudQuotaWatch.note(reason: reason)
             self.takeOutLogins()
+            self.takeOutSecrets()
             self.onChange?()
         }
     }

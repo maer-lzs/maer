@@ -779,8 +779,12 @@ final class AuthViewModel: ObservableObject {
             // Before one made here from now on, or the older one came later.
             if goesOn { queue.leftAccounts.settleMarks() }
             // Only what waits for the answer needs the question again.
-            noteOpen(answer == .notRead && (open || verdict != .same))
-            if answer == .notRead { StandPerson.opens() }
+            let isOpenNow = answer == .notRead && (open || verdict != .same)
+            noteOpen(isOpenNow)
+            // The moment stands with it, and where nobody is known: the first
+            // sign-in here has nobody before, and what is heard names nobody.
+            // Noted for somebody known, a later question would begin too early.
+            if isOpenNow || (answer == .notRead && (AppStorageKeys.string(AppStorageKeys.absSignedInUser) ?? "").isEmpty) { StandPerson.opens() }
             places.settleLastTitles()
             places.settle()
             if answer != .notRead { StandPerson.isAnswered(isUnnamed: places.isUnnamed) }

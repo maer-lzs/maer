@@ -768,6 +768,7 @@ final class UserChoiceCloudSync {
         defer { signpost.end() }
         // A reconcile asks the CLOUD, never the mirror. A foreign device may
         // have written since the last read (the mirror only spares the notes).
+        carrier.takeOutSecrets()
         blobCache = nil
         // Choices keyed by the music server's ids wait while the form of
         // those ids is undecided (a new address before its first answer),
@@ -827,6 +828,16 @@ final class UserChoiceCloudSync {
         if !logins.isEmpty {
             blobChanged = true
             Logger.library.notice("CHOICE known servers with a login taken out of the document count=\(logins.count)")
+        }
+        // A station another build or an update without sync left with its
+        // sign-in: said again without it, right after what stands there, so
+        // every device takes it. Each round looks, not only the update's own
+        // step: the switch may have been off then, or another account here.
+        let signedIn = StationStatement.bared(in: blob) { Self.stationValue($0, encode: stationEncode) }
+        for (key, entry) in signedIn { blob[key] = UserChoiceEntry(value: entry.value, t: entry.t + 1).plist }
+        if !signedIn.isEmpty {
+            blobChanged = true
+            Logger.library.notice("CHOICE stations with a sign-in said again without it count=\(signedIn.count)")
         }
         for key in stamps.keys where UserChoiceCatalog.isRetired(key) || UserChoiceCatalog.carriesLogin(cloudKey: key) {
             stamps.removeValue(forKey: key)
