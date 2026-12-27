@@ -152,6 +152,53 @@ struct FreeTwinTests {
                 "without the paid show the free one is not followed")
     }
 
+    enum OneShow: CaseIterable {
+        /// The paid show is followed here, and its free address is remembered.
+        case freeElsewhere
+        /// The free show is followed here; the choice about the paid one travelled.
+        case paidElsewhere
+        /// The feed moved: only its title is still known.
+        case moved
+        /// Another show that counts its episodes the same way.
+        case strange
+    }
+
+    @Test("an episode another device plays is found under its short id in the other feed of the same show, and never in a strange show",
+          arguments: OneShow.allCases)
+    func aShortIdNamesTheTwinInOneShow(_ known: OneShow) async throws {
+        let (subs, defaults, close) = try await OwnSubscriptions.storeAndDefaults()
+        defer { close() }
+        let f = try feeds()
+        let here = known == .freeElsewhere ? f.paid : f.free
+        let there = known == .freeElsewhere ? f.free : f.paid
+        func id(_ url: URL, _ number: Int) -> String { "rss:\(PodcastIdentity.feedKey(url.absoluteString)):ep-\(number)" }
+        subs._testFeedFetcher = { url in
+            .show(PodcastShow(id: "feed:\(PodcastIdentity.feedKey(url.absoluteString))", title: "Nachtschicht", author: nil, artworkURL: nil,
+                              description: nil, feedURL: url.absoluteString, episodes: (1...3).map {
+                                  PodcastEpisode(guid: id(url, $0), title: "Folge \($0)", audioURL: "https://media.example/\($0).mp3",
+                                                 pubDate: Double($0) * 1_000, duration: 3_000)
+                              }))
+        }
+        try #require(await subs.subscribe(urlString: here.absoluteString, notesCloud: false))
+        let held = try #require(subs.shows.first)
+        try #require(held.episodes.contains { $0.guid == id(here, 2) }, "the precondition: the episode stands here")
+        switch known {
+        case .freeElsewhere: defaults.set(there.absoluteString, forKey: AppStorageKeys.podcastFreeTwin(held.id))
+        case .paidElsewhere:
+            defaults.set(here.absoluteString,
+                         forKey: AppStorageKeys.podcastFreeTwin("feed:\(PodcastIdentity.feedKey(there.absoluteString))"))
+        case .moved, .strange: break
+        }
+        let title: String? = switch known {
+        case .freeElsewhere, .paidElsewhere: nil
+        case .moved: "Nachtschicht"
+        case .strange: "Gartenfunk"
+        }
+        let found = subs.twinEpisode(of: id(there, 2), showTitle: title)
+        #expect(found == (known == .strange ? nil : id(here, 2)), "the player finds \(found ?? "no episode")")
+        #expect(subs.twinEpisode(of: id(there, 9), showTitle: title) == nil, "an episode the show does not have")
+    }
+
     @Test("A travels to the second device, without a credential; after that neither writes any more")
     func freeAddressTravels() {
         let cloud = UserChoiceFakeCloud()

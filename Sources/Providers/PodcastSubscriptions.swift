@@ -3421,6 +3421,11 @@ final class PodcastSubscriptions: ObservableObject {
         return all
     }
 
+    /// The same episode in another feed followed here (`PodcastIdentity.twinEpisodeId`).
+    func twinEpisode(of id: String, showTitle: String?) -> String? {
+        PodcastIdentity.twinEpisodeId(for: id, among: allEpisodes().map(\.episode.guid))
+    }
+
     /// O(1) lookup via the guid index.
     func episode(guid: String) -> (show: PodcastShow, episode: PodcastEpisode)? {
         guard let (s, e) = episodeIndex[guid],
