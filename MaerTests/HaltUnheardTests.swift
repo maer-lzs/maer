@@ -4,6 +4,7 @@
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
 #if canImport(Testing)
+import CoreMedia
 import Foundation
 import Testing
 @testable import Maer
@@ -153,6 +154,93 @@ struct HaltUnheardTests {
         try await Self.leaves(model)
         #expect(kept == nil, "the device keeps a place nobody heard: \(String(describing: kept))")
         #expect(server.writes == written && server.position == 25, "the server got \(server.position)")
+    }
+
+    /// The place the first play went back to is kept nowhere. The second try
+    /// begins there, and nobody heard it either.
+    @Test("a second play that sounds as little as the first one writes nothing: the place the first went back to is not heard", .heldTrack)
+    func theSecondTryIsNotHeard() async throws {
+        let id = "li_unheard-\(UUID().uuidString)"
+        defer { ListeningStore.clearBackup(id) }
+        let server = CutOffServer(file: try HeldTrack.address(), position: 25)
+        let model = try await Self.device(server, id, queue: Self.ownQueue())
+        try #require(model.currentTime == 25, "the precondition: it stands at the place heard last")
+        model.player = HeldJumpPlayer()
+        let written = server.writes
+        model._testPaused(minutesAgo: 5)
+        model.play()
+        await eventually("the play went back") { model.currentTime == 15 }
+        model.handleInterruption(began: true, shouldResume: false)
+        try #require(!model.isPlaying && ListeningStore.backup(id) == nil, "the precondition: the first try left no word")
+        model.play()
+        try #require(model.isPlaying && model.currentTime == 15, "the precondition: the second try begins where the first went back to")
+        model.handleInterruption(began: true, shouldResume: false)
+        let kept = ListeningStore.backup(id)
+        try await Self.leaves(model)
+        #expect(kept == nil, "the device keeps a place nobody heard: \(String(describing: kept))")
+        #expect(server.writes == written && server.position == 25, "the server got \(server.position)")
+    }
+
+    /// The clock also calls when the player starts and when its time jumps,
+    /// before anything sounds.
+    @Test("the clock's first call at the place a play begins at keeps nothing, with what was heard it keeps the place", .heldTrack)
+    func theClockKeepsNothingUnheard() async throws {
+        let id = "li_unheard-\(UUID().uuidString)"
+        defer { ListeningStore.clearBackup(id) }
+        let server = CutOffServer(file: try HeldTrack.address(), position: 25)
+        let model = try await Self.device(server, id, queue: Self.ownQueue())
+        let file = OpenEndedItem(at: 25, length: 60)
+        model.player = OpenEndedPlayer(file)
+        model.play()
+        await model.clockCalled(at: .zero).value
+        try #require(model.isPlaying && model.currentTime == 25, "the precondition: it plays and nothing sounded")
+        #expect(ListeningStore.backup(id) == nil, "the old place has the moment of the press: \(String(describing: ListeningStore.backup(id)))")
+        file.stands(at: 27)
+        await model.clockCalled(at: .zero).value
+        #expect(ListeningStore.backup(id)?.first == 27, "what was heard is not kept: \(String(describing: ListeningStore.backup(id)))")
+        try await Self.leaves(model)
+    }
+
+    @Test("the timer sends no place a play went back to while its stream still waits, and sends what is heard then", .heldTrack)
+    func theTimerSendsNothingUnheard() async throws {
+        let id = "li_unheard-\(UUID().uuidString)"
+        defer { ListeningStore.clearBackup(id) }
+        let server = CutOffServer(file: try HeldTrack.address(), position: 45)
+        let model = try await Self.device(server, id, queue: Self.ownQueue())
+        let file = OpenEndedItem(at: 45, length: 60)
+        model.player = OpenEndedPlayer(file)
+        let written = server.writes
+        model._testPaused(minutesAgo: 5)
+        model.play()
+        await eventually("the play went back") { model.currentTime == 35 }
+        try #require(model.isPlaying && model.startSourceResolved, "the precondition: it plays, and its start is answered")
+        await model.syncProgress(.tick)
+        #expect(server.writes == written && server.position == 45, "the server got \(server.position)")
+        file.stands(at: 37)
+        await model.clockCalled(at: .zero).value
+        await model.syncProgress(.tick)
+        #expect(server.position == 37, "what was heard does not go out: \(server.position)")
+        try await Self.leaves(model)
+    }
+
+    /// The timer runs on while nothing plays.
+    @Test("after a play nobody heard went back and halted, the timer sends its place over no later one of another device", .heldTrack)
+    func theTimerSendsNothingAfterTheHalt() async throws {
+        let id = "li_unheard-\(UUID().uuidString)"
+        defer { ListeningStore.clearBackup(id) }
+        let server = CutOffServer(file: try HeldTrack.address(), position: 25)
+        let model = try await Self.device(server, id, queue: Self.ownQueue())
+        model.player = HeldJumpPlayer()
+        model._testPaused(minutesAgo: 5)
+        model.play()
+        await eventually("the play went back") { model.currentTime == 15 }
+        model.handleInterruption(began: true, shouldResume: false)
+        let written = server.writes
+        try #require(!model.isPlaying && !model.pauseRecordPending && server.position == 25, "the precondition: the halt owes nothing")
+        (server.position, server.lastUpdate) = (40, RestoreAsksFirstTests.ago(0))
+        await model.syncProgress(.tick)
+        #expect(server.writes == written && server.position == 40, "the server got \(server.position)")
+        try await Self.leaves(model)
     }
 }
 #endif
