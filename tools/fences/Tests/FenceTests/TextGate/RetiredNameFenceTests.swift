@@ -48,6 +48,23 @@ extension TextGate {
             }
         }
 
+        private static let twoWords = Pattern(#"(?i)\buser name"#)
+
+        /// The published sections of the changelog stay as they went out.
+        @Test("the texts of the app write username in one word, as its fields do")
+        func usernameIsOneWord() throws {
+            let changelog = try Tree.shared.file("CHANGELOG.md")
+            let unreleased = changelog.text.range(of: "\n## v").map { String(changelog.text[..<$0.lowerBound]) } ?? changelog.text
+            let texts = try Tree.shared.files(StringCatalog.paths + PublicTexts.surface) + [TreeFile(path: changelog.path, text: unreleased)]
+            let sources = try Tree.shared.shipped()
+            let offenders = [TreeFile(path: "Sources/X.swift", text: "Text(\"Your user name\")"), .planted("two user names", at: "docs/privacy.md")]
+            Fence.eachFile(sources + texts, offenders: offenders) { file in
+                let text = file.path.hasSuffix(".swift") ? file.code : file.text
+                return text.split(separator: "\n").filter { Self.twoWords.isFound(in: String($0)) }
+                    .map { "writes user name: \($0.trimmingCharacters(in: .whitespaces).prefix(90))" }
+            }
+        }
+
         /// The stems of the app's identity before its name, put together so
         /// this file does not carry them.
         static let stems = ["de." + "lzs", "com.example." + "absplayer", "ABS" + "Player"]
