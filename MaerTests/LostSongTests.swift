@@ -124,6 +124,19 @@ struct LostSongTests {
         #expect(model.isPlaying && model.placeTrackIndex == 3, "after a new play it stands at song \(model.placeTrackIndex)")
     }
 
+    @Test("an album that stops at the third lost song, none of them heard, keeps no place of now")
+    func lostSongsLeaveNoPlace() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let model = try await Self.album(host, songs: 5)
+        defer { model.stop() }
+        let id = try #require(model.item?.id)
+        model.play()
+        for song in 0..<3 { model._testLoadFails(at: song) }
+        try #require(!model.isPlaying && model.placeTrackIndex == 2, "the precondition: it stops at the third song")
+        #expect(ListeningStore.backup(id) == nil, "the device keeps a place nobody heard: \(String(describing: ListeningStore.backup(id)))")
+    }
+
     @Test("without a network no song is left out: the album stops and names the network")
     func withoutANetworkItStops() async throws {
         let host = try TitleHost()

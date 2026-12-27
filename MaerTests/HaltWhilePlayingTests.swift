@@ -47,25 +47,27 @@ struct HaltWhilePlayingTests {
         #expect(!model.pauseRecordPending)
     }
 
-    /// A load that fails halts by itself and owes its stand, else the gate of
-    /// the writes holds the halt's round (`noOwnStand`).
-    @Test("a title that fails to load while it plays halts and still hands its stand to the server")
+    /// A title that fails after some seconds halts by itself and owes its
+    /// stand, else the gate of the writes holds the halt's round
+    /// (`noOwnStand`). Unheard it owes none (`HaltUnheardTests`).
+    @Test("a title that fails after some seconds were heard halts and still hands its stand to the server")
     func aFailedLoadOwesItsStand() async throws {
         let server = HaltStandTests.Server(file: DeadTrack.file, position: 5)
         let model = PlayerViewModel(provider: server, localTracks: { _ in [:] }, isOnline: { true }, stats: OwnStats.make())
         defer { model.stop() }
         await model.load(item: try await server.fetchItemDetail(itemId: "halt-load-\(UUID().uuidString)"))
         await model.reconcileWithServer()
-        let written = server.writes
         model.takesTheSession = {}
         // The file may have failed in the load already; the hint has to
         // come from this start.
         model.sourceHint = nil
         model.play()
+        // Heard up to here; the clock of a track that never loads says nothing.
+        model.currentTime = 23
         await eventually("the load failed") { model.sourceHint?.kind == .loadFailed }
         try #require(!model.isPlaying, "the precondition: the failure halts")
-        await eventually("the halt's own round brought its stand to the server") { server.writes > written }
-        #expect(server.position == 5, "the halt told the server another place: \(server.position)")
+        await eventually("the halt's own round brought its stand to the server") { server.position == 23 }
+        #expect(server.position == 23, "the halt told the server another place: \(server.position)")
     }
 
     /// The notification comes over a centre of the case's own: the app's
