@@ -36,6 +36,8 @@ brought back. Spanish, French and Italian follow.
 **A longer notice shows more of its text.** The notice above the mini player
 and in the full player stood on one line, and on a small iPhone a longer
 sentence was cut. Now it takes two lines.
+And at the largest text sizes the symbol in the mini player no longer stands
+over its edge when nothing plays.
 
 **Messages say what really happened.** When a song is skipped, Mär no longer
 reads "Playback error" while the music goes on. When your Audiobookshelf server

@@ -22,6 +22,9 @@ struct IdleMiniBar: View {
             HStack(spacing: 12) {
                 Image(systemName: "text.line.first.and.arrowtriangle.forward")
                     .font(.body)
+                    // The circle keeps its size, so the sign grows only as
+                    // far as it stays inside: measured at 40 points.
+                    .dynamicTypeSize(...DynamicTypeSize.xxxLarge)
                     .foregroundStyle(.secondary)
                     .frame(width: 40, height: 40)
                     .background(Circle().fill(Color.secondary.opacity(0.15)))
