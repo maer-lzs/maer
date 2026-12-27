@@ -69,5 +69,24 @@ struct PadPicturesTests {
             try DrawnSurface.keep(window, as: "tiles-\(pad)")
         }
     }
+
+    @Test("the wide bar at rest, faster and with the timer running, kept as pictures", arguments: Pad.all)
+    func theWideBar(on pad: Pad) async throws {
+        let models = [WideBarDrawnTests.model(), WideBarDrawnTests.model(rate: 1.25),
+                      WideBarDrawnTests.model(rate: 1.5, sleep: 600), WideBarDrawnTests.model(sleep: 600, chapter: false)]
+        let page = VStack(spacing: 24) {
+            Spacer()
+            ForEach(models.indices, id: \.self) { WideBarDrawnTests.bar(models[$0]) }
+        }
+        .padding(.horizontal, 10)
+        .padding(.bottom, 24)
+        .tint(AppTheme.accent)
+        try await DrawnSurface.inWindow(page, size: pad.size, style: pad.style) { window in
+            await eventually("the bars are laid out and drawn") {
+                (try? DrawnSurface.pixels(window)).map { Set($0.all.map(\.brightest)).count > 20 } ?? false
+            }
+            try DrawnSurface.keep(window, as: "bar-\(pad)")
+        }
+    }
 }
 #endif

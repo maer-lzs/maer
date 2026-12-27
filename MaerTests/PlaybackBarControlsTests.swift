@@ -10,13 +10,13 @@ import CoreGraphics
 @testable import Maer
 
 /// The wide playback bar carries each medium's full controls, and the speed
-/// and sleep menus exist once, for the full player and the bar alike.
+/// menu exists once, for the full player and the bar alike.
 struct PlaybackBarControlsTests {
 
     @Test("the wide bar per medium in groups and in today's order, play at the far right")
     func eachMediumGetsItsControls() {
         #expect(PlaybackBarControls.wide(isLive: false, isMusic: false)
-                == [[.titleBack, .skipBack, .skipForward, .titleForward], [.speed, .sleepTimer, .airPlay], [.play]])
+                == [[.titleBack, .skipBack, .skipForward, .titleForward], [.speed, .queue, .airPlay], [.play]])
         #expect(PlaybackBarControls.wide(isLive: false, isMusic: true)
                 == [[.titleBack, .titleForward], [.queue, .airPlay], [.play]])
         #expect(PlaybackBarControls.wide(isLive: true, isMusic: false) == [[.airPlay], [.play]])

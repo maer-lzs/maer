@@ -134,7 +134,7 @@ extension SourceFences {
             // their words for VoiceOver, and grow no further than one step.
             Wire(ask: "if iconOnly || dynamicTypeSize.isAccessibilitySize { Image(systemName: \"slider.vertical.3\") .accessibilityLabel(Text(\"Effects\"))",
                  places: ["SoundViews.swift": 1]),
-            Wire(ask: "} else if iconOnly || dynamicTypeSize.isAccessibilitySize { Image(systemName: symbol) .accessibilityLabel(Text(label))",
+            Wire(ask: "} else if dynamicTypeSize.isAccessibilitySize { Image(systemName: symbol) .accessibilityLabel(Text(label))",
                  places: ["PlaybackMenus.swift": 1]),
             Wire(ask: ".accessibilityLabel(Text(\"Speed \\(text)\"))", places: ["PlaybackMenus.swift": 2]),
             // The end of the chapter is offered while one runs, by the player's own answer.
