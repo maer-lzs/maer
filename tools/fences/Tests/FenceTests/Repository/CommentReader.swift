@@ -192,7 +192,8 @@ enum CommentReader {
 
     /// The English shapes of a note about who settled something: with its
     /// date, in brackets, an agreement, an exception with a shorthand, a
-    /// person behind "per". A bare "decided" says what the code settles.
+    /// person behind "per", whoever owns the app. A bare "decided" says what
+    /// the code settles.
     static let decisionPatterns = [
         #"(?i)\b(decided|decision)\b[^.]{0,20}[0-9]{2}\.[0-9]{2}\."#,
         #"(?i)\b(decided|decision)\b[^.]{0,20}\b(?:[0-9]\.[0-9]{1,2}|[0-9]{2}\.[0-9])\.[0-9]{4}\b"#,
@@ -202,6 +203,7 @@ enum CommentReader {
         #"(?i)\bas (agreed|decided)\b"#,
         #"\b[Ee]xceptions?\s+\(?[A-Z]{1,3}[0-9]+"#,
         #"(?i)\bper\s+(laurenz|momo|pie|takt|wache|fable|chonk|lechonk|kreide)\b"#,
+        #"(?i)\bowner of the app\b"#,
     ]
 
     static func decisionWords(in line: String) -> [String] {
@@ -211,7 +213,7 @@ enum CommentReader {
 
     private static func settlements(in prose: String) -> [String] {
         let lowered = prose.lowercased()
-        guard ["deci", "agreed", "exception", "per"].contains(where: lowered.contains) else { return [] }
+        guard ["deci", "agreed", "exception", "per", "owner"].contains(where: lowered.contains) else { return [] }
         return decisionPatterns.flatMap { CodeReader.matches($0, in: prose) }
     }
 
@@ -238,15 +240,16 @@ enum CommentReader {
         CodeReader.matches(#"(?<![0-9A-Za-z_-])[0-9]{1,2}[a-f](?![0-9A-Za-z_])"#, in: line)
     }
 
-    /// A numbered pass, a way of a plan, a round of tests, a settled mark.
+    /// A numbered pass, a way or a gate of a plan, a round of tests, a
+    /// settled mark.
     static func historyShorthands(in line: String) -> [String] {
         [#"X²·[0-9]*"#, #"\bWelle [0-9]+"#, #"\bTeil [0-9]+"#, #"\bWeg [A-Z](?![A-Za-zÄÖÜäöü])"#,
-         #"\bGT[- ]?[0-9]+(?:\.[0-9]+)?"#, #"\(decided\)"#].flatMap { CodeReader.matches($0, in: line) }
+         #"\bGT[- ]?[0-9]+(?:\.[0-9]+)?"#, #"\bGate [0-9]+"#, #"\(decided\)"#].flatMap { CodeReader.matches($0, in: line) }
     }
 
     // MARK: Language and form
 
-    /// Words English never writes in lowercase.
+    /// Words English never writes in this form.
     static let germanFunctionWords: Set<String> = [
         "und", "nicht", "weil", "fuer", "für", "wird", "sonst", "ist", "dem", "eine", "einen",
         "auf", "mit", "noch", "auch", "oder", "wenn", "bleibt", "steht", "kein", "keine",
@@ -254,6 +257,7 @@ enum CommentReader {
         "wie", "dass", "sind", "kann", "muss", "bei", "nach", "aus", "ohne", "immer", "schon",
         "hier", "dort", "wir", "ich", "zum", "zur", "vom",
         "zurueck", "zurück", "spaet", "spät", "jetzt", "nur", "aber", "dann",
+        "ignoriert", "Explizite", "Helfer",
     ]
 
     /// The German words of a text outside quotes and code spans.
@@ -264,6 +268,16 @@ enum CommentReader {
         // The quotes are only taken out where a word is there to be judged.
         guard !words(comment).isEmpty else { return [] }
         return words(withoutCodeSpans(comment).replacingOccurrences(of: #""[^"]*"|„[^“"]*[“"]|'[^' ]*'"#, with: " ", options: .regularExpression))
+    }
+
+    /// The descriptions (`///`) that end at a heading instead of the
+    /// declaration they describe, by their last line. A reader takes them for
+    /// the first declaration below the heading.
+    static func descriptionsOverAHeading(in lines: [String]) -> [Int] {
+        lines.indices.dropLast().filter { index in
+            lines[index].trimmingCharacters(in: .whitespaces).hasPrefix("///")
+                && lines[index + 1].trimmingCharacters(in: .whitespaces).hasPrefix("// MARK:")
+        }.map { $0 + 1 }
     }
 
     /// Whether a long dash holds two statements together, outside quotes and

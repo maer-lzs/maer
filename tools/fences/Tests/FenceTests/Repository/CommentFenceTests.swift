@@ -182,6 +182,14 @@ extension SourceFences {
             }
         }
 
+        @Test("no description stands over a heading instead of its declaration")
+        func aDescriptionStandsAtItsDeclaration() throws {
+            try Fence.eachFile(Tree.shared.shipped(), offenders: [Self.planted("/// The line under the title.\n    // MARK: - Pages\n\nfunc open() {}")]) { file in
+                CommentReader.descriptionsOverAHeading(in: file.lines).map { "line \($0): a description over a heading" }
+            }
+            #expect(CommentReader.descriptionsOverAHeading(in: ["/// The line under the title.", "var line: String { a }", "// MARK: - Pages"]).isEmpty)
+        }
+
         /// The first five lines are the licence head, whose wording is fixed.
         @Test("no comment of the app holds two statements together with a dash")
         func commentsCarryNoProseDashes() throws {
@@ -208,6 +216,7 @@ extension SourceFences {
             ("/// Mix form as decided for the rows", ["as decided"]),
             ("/// kept as an exception X12 for now", ["exception X12"]),
             ("/// stays, per Momo", ["per Momo"]),
+            ("// the owner of the app did not see it", ["owner of the app"]),
             ("/// stays, per LeChonk and per Kreide", ["per LeChonk", "per Kreide"]),
             ("/// stays (decided 06.09.)", ["decided 06.09."]),
             ("/// kept, decided 2026-11-14 for now", ["decided 2026-11-14"]),
@@ -227,6 +236,7 @@ extension SourceFences {
             "/// markers like \"Teil 3 von 5\" and `Teil 3`",
             "/// the heartbeat of the claim, decided by its own rule",
             "/// the decision follows the number, 3 per second",
+            "/// `previous`: the owner of the device's stock before",
             "/// Wikidata P154 first",
             "/// the row shows twelve tiles",
             "/// answers in 0,99-1,49 s, a year 1999-2001",
@@ -281,6 +291,7 @@ extension SourceFences {
             #expect(CommentReader.historyShorthands(in: "// Weg B keeps it") == ["Weg B"])
             #expect(CommentReader.historyShorthands(in: "// measured in GT 3.2 and GT-8") == ["GT 3.2", "GT-8"])
             #expect(CommentReader.historyShorthands(in: "// the slider (decided) stays") == ["(decided)"])
+            #expect(CommentReader.historyShorthands(in: "/// Gate 2: one router, behind the gate") == ["Gate 2"])
             #expect(CommentReader.historyShorthands(in: "// a part of the way back, Wegweiser, Teilnehmer").isEmpty)
         }
 
@@ -288,6 +299,8 @@ extension SourceFences {
         func theGermanWords() {
             #expect(CommentReader.germanWords(in: "// tragbar, weil eine fehlende Datei kein Fehler ist") == ["weil", "eine", "kein", "ist"])
             #expect(CommentReader.germanWords(in: "// „Krieg und Frieden\" bleibt stehen") == ["bleibt"])
+            #expect(CommentReader.germanWords(in: "/// Explizite Insets (Root ignoriert Safe Areas)") == ["Explizite", "ignoriert"])
+            #expect(CommentReader.germanWords(in: "// MARK: - Helfer") == ["Helfer"])
             #expect(CommentReader.germanWords(in: "// the row („Krieg und Frieden\") and \"Wir sind der Westen\"").isEmpty)
             #expect(CommentReader.germanWords(in: "// bearable, because a missing file is no error").isEmpty)
             #expect(CommentReader.carriesProseDash("/// one thought \u{2014} and a second one"))
