@@ -34,7 +34,7 @@ import Testing
             StatsView.topShows(of: stats, title: { show, _ in show }, row: row).map { "\($0.title) \(Int($0.seconds))" }
         }
         let unknown: (String) -> String? = { ServerShowRow.of($0, answered: nil, heardHere: ["abspod:mine"]) }
-        #expect(rows(unknown) == ["\(String(localized: "Podcasts on your server")) 9900", "abspod:mine 500", "rss:feed 400"])
+        #expect(rows(unknown) == ["\(String(localized: "Podcasts on your server, not named yet")) 9900", "abspod:mine 500", "rss:feed 400"])
         let answered: (String) -> String? = { ServerShowRow.of($0, answered: ["abspod:a"], heardHere: ["abspod:mine"]) }
         #expect(rows(answered) == ["abspod:a 600", "abspod:mine 500", "rss:feed 400"])
         #expect(stats.itemSeconds(matching: ItemNamespace.isPodcastEpisode).values.reduce(0, +) == 10_800, "a second left Total")

@@ -41,7 +41,7 @@ struct CellularDownloadTests {
         func question(_ overHotspot: Bool) -> LocalizedStringResource {
             CatalogStockNotice.question(collection: "Gutenberg", megabytes: 21, overHotspot: overHotspot)
         }
-        #expect(question(true).key == "A hotspot counts as cellular data. This uses about %lld MB.")
+        #expect(question(true).key == "A hotspot counts as cellular data. The download uses about %lld MB.")
         #expect(question(false).key == "%@ is not on Wi-Fi. Indexing it now uses about %lld MB of cellular data.")
         #expect([true, false].allSatisfy { String(localized: question($0)).contains("21") }, "the question names no size")
     }

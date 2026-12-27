@@ -547,7 +547,7 @@ struct MaerSyncLostDocumentTests {
         }
         #expect(lines.count == 3, "two kinds share one name")
         let all = try #require(MaerSyncSession.heldLine(for: MaerSyncSession.allKinds))
-        let names = [String(localized: "listening progress"), String(localized: "playlists"), String(localized: "favorites and settings")]
+        let names = [String(localized: "progress"), String(localized: "playlists"), String(localized: "favorites and settings")]
         #expect(all.contains(names.joined(separator: ", ")), "\(all)")
     }
 
