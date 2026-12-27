@@ -225,7 +225,6 @@ struct SettingsView: View {
             maerSyncStanding = MaerSyncStandingReader.current().standing
             if on {
                 PodcastCloudSync.shared.start()
-                ListeningStatsStore.shared.start()
                 MaerPlaylistCloudSync.shared.start()
                 UserChoiceCloudSync.shared.start()
                 PlaybackClaimSync.shared.start()
@@ -236,6 +235,8 @@ struct SettingsView: View {
             } else {
                 PlaybackClaimSync.shared.withdrawAtSwitchOff()
             }
+            // Both ways: off takes the other devices out of the sums.
+            ListeningStatsStore.shared.start()
             // The switch is the third edge of the shared keychain
             // items' way (the sign-in and the sign-out are the other
             // two): off keeps own items here and leaves the shared ones,

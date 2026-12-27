@@ -214,6 +214,7 @@ final class ListeningStatsStore: ObservableObject {
         // unknown, as a later read line says too; the plan alone reads the
         // same for a fresh table and one nobody could read.
         Logger.library.notice("STATS start: days=\(stock.secondsPerDay.count) items=\(stock.secondsPerItem.count) base=\(base.basis, privacy: .public) plan=\(String(describing: base.plan), privacy: .public) ms=\(ms)")
+        readTodayAgainOnANewDay()
     }
 
     #if DEBUG
@@ -224,6 +225,16 @@ final class ListeningStatsStore: ObservableObject {
         ListeningStatsStore(carrier: carrier, database: database, history: history, startReadFails: true)
     }
     #endif
+
+    /// Today is another day after midnight and in another time zone, and a
+    /// page drawn before says the old one until something else changes.
+    private func readTodayAgainOnANewDay() {
+        for change in [Notification.Name.NSCalendarDayChanged, .NSSystemTimeZoneDidChange] {
+            NotificationCenter.default.addObserver(forName: change, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.objectWillChange.send() }
+            }
+        }
+    }
 
     /// The asked tables, each read on its own: a table that cannot be read
     /// leaves the other one's rows standing (nil = could not be read or
@@ -317,7 +328,12 @@ final class ListeningStatsStore: ObservableObject {
     /// be read the pot is shown and published, and nothing is written until
     /// the rows are read (`rowsReadForWrite`), since they may hold more.
     func start() {
-        guard AppStorageKeys.syncAcrossDevicesEnabled else { return }
+        guard AppStorageKeys.syncAcrossDevicesEnabled else {
+            // Switched off while the app runs: the other devices leave the
+            // sums now, as they are missing after the next start.
+            if didStart { cloudChanged() }
+            return
+        }
         guard !didStart else { publish(); cloudChanged(); return }
         didStart = true
         // The lasting device id arriving in this process: the own pot from
@@ -915,7 +931,8 @@ final class ListeningStatsStore: ObservableObject {
         if firstStandMayEnd() { endFirstStandHold(by: carrier.hasDeliveredFirst ? "delivered" : "limit") }
         takeLatePot()
         let pots = readPots()
-        foreign = pots.mapValues { names.seconds($0) }
+        // Switched off, no other device counts, over any carrier.
+        foreign = stationsTravel ? pots.mapValues { names.seconds($0) } : [:]
         noteOwnPot(pots)
         recompose()
     }

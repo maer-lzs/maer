@@ -3236,9 +3236,19 @@ final class PlayerViewModel: NSObject, ObservableObject {
 
     // MARK: - The clock
 
-    /// Listened seconds one tick of the time observer counts: the observer
-    /// fires once per second of the title, so at another speed a tick is
-    /// 1/rate seconds of the clock. No rate counts as normal speed.
+    /// The seconds of the title heard between two calls of the clock. It
+    /// calls once per second of the title, and also when playback starts and
+    /// when its time jumps: nothing was heard then, and nothing counts. A
+    /// late call counts all since the one before. A leap the model did not
+    /// make (a station's time) counts one second and never the leap.
+    nonisolated static func heardSeconds(from: Double, to: Double) -> Double {
+        let advance = to - from
+        guard advance > 0 else { return 0 }
+        return advance <= 5 ? advance : 1
+    }
+
+    /// Listened seconds one second of the title counts: at another speed it
+    /// is 1/rate seconds of the clock. No rate counts as normal speed.
     nonisolated static func listenedSecondsPerTick(rate: Float) -> Double {
         rate > 0 ? 1 / Double(rate) : 1
     }
@@ -3287,7 +3297,8 @@ final class PlayerViewModel: NSObject, ObservableObject {
         let signpost = PerfSignpost.tick(playing: self.isPlaying)
         defer { signpost.end() }
         // The place the time of this tick has to pass to have been heard.
-        var reached = self.currentTime
+        let stood = self.currentTime
+        var reached = stood
         if let idx = self.itemTrackIndex[ObjectIdentifier(currentItem)], idx != self.currentTrackIndex {
             if !self.settledTracks.contains(self.currentTrackIndex) {
                 self.leftUnheard = (self.currentTrackIndex, self.currentTime)
@@ -3304,20 +3315,21 @@ final class PlayerViewModel: NSObject, ObservableObject {
                 Task { [weak self] in await self?.readRealDurationsAgain(by: "next part") }
             }
         }
-        // Local listening stats: 1 s per tick while playing. The item
-        // rides along so the same second can be seen per station/show
+        // Absolute book time = start of the current track + position
+        // within this track.
+        let newTime = self.trackAbsoluteStart(self.currentTrackIndex) + seconds
+        // Local listening stats: what was heard since the tick before. The
+        // item rides along so the same second can be seen per station/show
         // as well. One count, two views.
         if self.isPlaying {
+            let heard = Self.heardSeconds(from: stood, to: newTime)
             let counted = Self.listenedWhole(carry: self.listenedCarry,
-                                             adding: Self.listenedSecondsPerTick(rate: self.playbackRate))
+                                             adding: heard * Self.listenedSecondsPerTick(rate: self.playbackRate))
             self.listenedCarry = counted.carry
             if counted.whole > 0 {
                 self.statsStore.addSeconds(counted.whole, itemId: self.item?.id)
             }
         }
-        // Absolute book time = start of the current track + position
-        // within this track.
-        let newTime = self.trackAbsoluteStart(self.currentTrackIndex) + seconds
         if self.isPlaying, newTime > reached {
             self.settledTracks.insert(self.currentTrackIndex)
             self.lostSongs.remove(self.currentTrackIndex)

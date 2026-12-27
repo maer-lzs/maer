@@ -33,6 +33,12 @@ of a complete download now answers, and the page of your podcasts says when
 all of them are in folders. The statistics no longer claim to come from
 Audiobookshelf.
 
+**Your listening time counts only what you heard.** Every jump and every start
+added up to a second to the statistics; now none does. When you turn off the
+sync between your devices, the statistics show this device alone at once, not
+only after the next start of the app. And Today is the new day when you come
+back to an open statistics page after midnight.
+
 **Start over with Mär Sync.** When Mär Sync holds data that cannot be read and
 you use only one device, you can start over with the data on it. Mär asks
 first, because whatever only Mär Sync had is then gone.
