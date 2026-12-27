@@ -36,5 +36,18 @@ extension SourceFences {
                     + (askers == ["SettingsView.swift"] ? [] : ["the state of iCloud is asked in \(askers)"])
             }
         }
+
+        static let bothWays = "} else { PlaybackClaimSync.shared.withdrawAtSwitchOff() } ListeningStatsStore.shared.start()"
+
+        @Test("the statistics hear the switch both ways: switched off, the other devices leave the sums at once")
+        func theStatisticsHearBothWays() throws {
+            let files = try Tree.shared.sources()
+            let settings = try files.at(Self.settings)
+            try Fence.wholeSet(files, offenders: [
+                settings.replacing("ListeningStatsStore.shared.start()", with: "if on { ListeningStatsStore.shared.start() }"),
+            ]) { files in
+                try files.at(Self.settings).squeezed.contains(Self.bothWays) ? [] : ["the statistics hear only one way of the switch"]
+            }
+        }
     }
 }
