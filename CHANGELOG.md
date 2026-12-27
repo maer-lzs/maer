@@ -209,6 +209,10 @@ playlist or a mix and then on again, the song you had left came back, but the
 rest of the list was gone. Now it goes on to its end. A song you put into Up
 Next yourself still ends the list when you skip to it.
 
+**Two presses on "back" go two songs back.** When you pressed twice in quick
+succession, the way back and the way on lost songs or named them in the wrong
+order. Now next plays both again, one after the other.
+
 **Your music history survives the update of Navidrome.** Navidrome 0.64 gives
 every song a new id. A song you had heard before that update stood twice in
 the history once you heard it again, and the older line no longer knew its
@@ -646,6 +650,10 @@ other rows, on iPhone and iPad.
 another device meanwhile, a skip back or forward now counts from there, as
 play already did. That holds in the app, on the lock screen, with headphones
 and in the car.
+
+**What you choose in another title begins there.** When you tapped a chapter or
+a song in a title that was not open yet, a moment of the old place could sound
+first. Now the title begins at the place you chose.
 
 **A song that cannot be reached no longer stops the music.** Mär goes on with
 the next one and says so in a short notice. It stops, and says why, when there

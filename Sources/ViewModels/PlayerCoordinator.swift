@@ -103,9 +103,15 @@ final class PlayerCoordinator: ObservableObject {
     /// the queue itself keeps no played titles.
     private(set) var songsBefore: [LibraryItem] = []
     static let songsBeforeLimit = 50
-    /// Set while the way back opens its song, so that song's leaving title
-    /// is not remembered as the one before it.
-    private var goingBack = false
+    /// The steps of the way back whose song has not opened yet, oldest
+    /// first: the title each one left and the song it goes to. A press while
+    /// one is on its way adds the next.
+    private var stepsBack: [(left: String?, to: LibraryItem)] = []
+    /// Counts the presses: only the newest ends the way.
+    private var backPresses = 0
+    /// While the way back opens its song, that song's leaving title is not
+    /// remembered as the one before it.
+    private var goingBack: Bool { !stepsBack.isEmpty }
     /// The orders, reached in one place: the app's Up Next, or a witness's
     /// own (`init`), so a witness never reads what an earlier run left.
     let orders: PlayQueue
@@ -653,7 +659,8 @@ final class PlayerCoordinator: ObservableObject {
     /// overtaken or folded into one already on its way leaves another title
     /// as the session's; that title is neither moved nor written. A finished
     /// title this open starts over is told with the first heard second of
-    /// that place; in a title that was open before the jump counts at once,
+    /// that place. A title that is loaded for the open begins there
+    /// (`begins`); in one that was open before the jump counts at once,
     /// unless that title still waits for its first second: a second tap only
     /// moves the place, and of two taps the later one counts.
     func open(item: LibraryItem, thenSeekTo position: Double) async {
@@ -686,27 +693,42 @@ final class PlayerCoordinator: ObservableObject {
         await open(item: item)
         guard Self.jumpStands(opened: item.id, active: activeItem?.id, loaded: viewModel?.item?.id),
               let model = viewModel else {
+            // Folded into an open on its way, which begins at the place.
+            if chosenPlace?.itemId == item.id { return }
             Logger.player.notice("OPEN jump dropped, the open does not stand: item=\(item.id, privacy: .private(mask: .hash))")
             return
         }
         // The load built nothing and said so: a jump would load it once more.
         guard !model.needsLoadAgain else { return }
-        // A later tap already went to its own place.
-        guard let place = chosenPlace, place.itemId == item.id else {
-            Logger.player.notice("OPEN jump dropped, a later one went: item=\(item.id, privacy: .private(mask: .hash))")
-            return
-        }
+        // The start of the title began there, or a later tap went to its own
+        // place.
+        guard let place = chosenPlace, place.itemId == item.id else { return }
         chosenPlace = nil
-        if !wasOpen || waited, model.startsOverUnheard {
+        if waited, model.startsOverUnheard {
             await model.startOver(at: place.position)
         } else {
             await model.seek(to: place.position)
         }
     }
 
-    /// The place the last open with a jump asked for, until one goes there.
-    /// A tap folded into an open on its way leaves its place to that one.
+    /// The place the last open with a jump asked for, until one goes there
+    /// or its title does not open. A tap folded into an open on its way
+    /// leaves its place to that one.
     private var chosenPlace: (itemId: String, position: Double)?
+
+    /// Plays a title that was just loaded: from the place chosen with its
+    /// open, so the place it was left at does not sound first, else from
+    /// where it stands.
+    private func begins(_ model: PlayerViewModel, item: LibraryItem) async {
+        guard let place = chosenPlace, place.itemId == item.id else { return await model.playWithServerCheck() }
+        chosenPlace = nil
+        guard model.startsOverUnheard else { return await model.play(from: place.position, caller: "open with a jump") }
+        // A pause or a stop while the place moves wins over the start.
+        let before = model.waitWindow
+        await model.startOver(at: place.position)
+        guard WaitWindow.stillStands(before, model.waitWindow) else { return }
+        await model.playWithServerCheck()
+    }
 
     /// Opens a title from its beginning, wherever it stands.
     func startOver(_ item: LibraryItem) async { await open(item: item, restart: true) }
@@ -777,7 +799,14 @@ final class PlayerCoordinator: ObservableObject {
         // Coalesce + draw a generation. The rule itself lives in `OpenGate`
         // (pure, tested): the same title already on its way answers nil.
         guard let generation = openGate.begin(itemId: item.id, restart: restart, autoplay: autoplay) else { return }
-        defer { openGate.finish(generation) }
+        defer {
+            openGate.finish(generation)
+            // A title that does not open leaves no place for a later open.
+            if chosenPlace?.itemId == item.id, openGate.openingItemId != item.id,
+               viewModel?.item?.id != item.id || viewModel?.needsLoadAgain == true { chosenPlace = nil }
+        }
+        // The beginning is the later wish than a place chosen before it.
+        if restart, chosenPlace?.itemId == item.id { chosenPlace = nil }
         stopOvertakenLoad()
         // Only the CURRENT open ends the loading, at every way out: an open
         // it overtook may have set it and finds itself stale. A stale open
@@ -1030,7 +1059,7 @@ final class PlayerCoordinator: ObservableObject {
         // A play asked while this open ran (a tap, the widget's command)
         // plays it too, also when the open itself began without playing.
         if autoplay || openGate.playWasAsked(generation) {
-            await newViewModel.playWithServerCheck()
+            await begins(newViewModel, item: item)
             guard generation == openGeneration else { newViewModel.stop(); return }
             // A load that failed started nothing, and nothing is counted.
             guard newViewModel.isPlaying else { return }
@@ -1164,20 +1193,30 @@ final class PlayerCoordinator: ObservableObject {
         viewModel.hasSongBefore = { [weak self] in !(self?.songsBefore.isEmpty ?? true) }
         viewModel.onSongBeforeRequested = { [weak self] in
             guard let self, let previous = self.songsBefore.popLast() else { return false }
-            let left = self.activeItem?.id
+            // A press while the song before is still opening passes that one.
+            self.stepsBack.append((left: self.stepsBack.last?.to.id ?? self.activeItem?.id, to: previous))
+            self.backPresses += 1
+            let press = self.backPresses
             Task {
-                self.goingBack = true
-                defer { self.goingBack = false }
                 await self.open(item: previous, restart: true, preservesContext: true)
-                if Self.wentBack(opened: self.activeItem?.id, to: previous.id) {
-                    self.orders.returnForNext(leaving: left)
-                    if let left, self.orders.contains(left) { self.context.noteLeftByBack(left) }
-                } else {
-                    self.songsBefore.append(previous)
-                }
+                if press == self.backPresses { self.endTheWayBack() }
             }
             return true
         }
+    }
+
+    /// The way back ends at the song that is open. The songs left on the way
+    /// to it wait in front, the one next to it first; the songs it did not
+    /// reach are the ones before again.
+    private func endTheWayBack() {
+        let steps = stepsBack
+        stepsBack = []
+        let reached = steps.lastIndex { Self.wentBack(opened: activeItem?.id, to: $0.to.id) }.map { $0 + 1 } ?? 0
+        for step in steps.prefix(reached) {
+            orders.returnForNext(leaving: step.left)
+            if let left = step.left, orders.contains(left) { context.noteLeftByBack(left) }
+        }
+        songsBefore += steps.dropFirst(reached).reversed().map { $0.to }
     }
 
     /// Whether an open of the advance started its title: the title itself
@@ -2009,6 +2048,8 @@ final class PlayerCoordinator: ObservableObject {
     /// the item and note nothing, and `ownOpenedAtMs` stays as it was, so a
     /// fresher foreign pointer still swaps a restored, paused standby.
     func beginOwnSession(_ item: LibraryItem, origin: OpenOrigin) {
+        // Another title than those of the way back ends the way here.
+        if goingBack, !stepsBack.contains(where: { $0.to.id == item.id }) { endTheWayBack() }
         if !goingBack, let previous = activeItem,
            RemoteCommandRule.remembersForBack(leaving: previous.id, starting: item.id,
                                               markedForm: ListeningStore.startedForm(previous.id)) {
