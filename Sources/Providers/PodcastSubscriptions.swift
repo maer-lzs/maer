@@ -1444,7 +1444,7 @@ final class PodcastSubscriptions: ObservableObject {
         // wait for the two-sync confirmation instead).
         var removedFeedURL: String?
         if let show = shows.first(where: { $0.id == id }) {
-            noteForGPodder(show.feedURL)
+            noteForGPodder(show.feedURL, leftMs: Date().timeIntervalSince1970 * 1000)
             removedFeedURL = show.feedURL
             PodcastAutoDownload.forgetLocal(show.id, defaults: defaults)
         }
@@ -1600,7 +1600,9 @@ final class PodcastSubscriptions: ObservableObject {
                 // may empty the list like `unsubscribe` does; refused,
                 // every write would take the same empty list and the
                 // shows came back at the next start.
-                noteForGPodder(show.feedURL)
+                // Without the moment it was left there, every subscription
+                // since the beginning counts as a later one.
+                noteForGPodder(show.feedURL, leftMs: leftElsewhereMs(feedKey) ?? 0)
                 PodcastAutoDownload.forgetLocal(show.id, defaults: defaults)
                 shows.removeAll { $0.id == show.id }
                 save(emptying: .allowed)
@@ -2083,7 +2085,8 @@ final class PodcastSubscriptions: ObservableObject {
     /// account gpodder follows, so nothing is noted while another one holds
     /// the subscriptions, or while nobody can say whose they are: the round
     /// of the account before would take the feed from its server.
-    private func noteForGPodder(_ feedURL: String) {
+    /// One left while gpodder is off keeps its moment, `leftMs`.
+    private func noteForGPodder(_ feedURL: String, leftMs: Double) {
         do {
             guard try !awaitsHandOver(to: AccessFollowers.identity),
                   try follower?.shelf.isLeft(GPodderSync.shelfFamily, byHolderOf: Self.shelfFamily) != true else { return }
@@ -2091,7 +2094,8 @@ final class PodcastSubscriptions: ObservableObject {
             Logger.gpodder.error("GPODDER unsubscribe not noted, the account it follows does not read reason=\(FailureReason.of(error), privacy: .public)")
             return
         }
-        Self.recordUserRemovedFeed(GPodderVisibleSubscriptions.form(feedURL), defaults: defaults)
+        Self.recordUserRemovedFeed(GPodderVisibleSubscriptions.form(feedURL),
+                                   leftOffMs: defaults.bool(forKey: AppStorageKeys.gpodderEnabled) ? nil : leftMs, defaults: defaults)
     }
 
     /// The feeds the USER unsubscribed under the gpodder account signed in

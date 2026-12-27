@@ -868,19 +868,32 @@ final class GPodderSync {
         let (prev, unseenPrev) = GPodderVisibleSubscriptions.syncedState(
             stored,
             server: Set(serverByNorm.keys), visibleServer: Set(visibleServerByNorm.keys), local: visible)
+        // What was left while gpodder was off: a feed that stays is new again
+        // on the server, one that waits is out of this round on both sides.
+        let late = try await lateUnsubscribes(client, listed: Set(visibleServerByNorm.keys), local: Set(localByNorm.keys),
+                                              isFirstRound: prev.isEmpty, round: round)
+        try round.check()
+        if !late.stay.isEmpty {
+            // The state first: a removal over while the state still names its
+            // feed would read as one more removal in the next round.
+            AppStorageKeys.set(Array(stored.subtracting(late.stay)), for: AppStorageKeys.gpodderLastSyncedFeeds)
+            PodcastSubscriptions.consumeUserRemovedFeeds(late.stay)
+        }
+        let decided = late.stay.union(late.wait)
+        let unseenNow = unseenPrev.union(prev.intersection(late.wait))
         // 2–3-feed removals awaiting their second confirmation (from last run).
         let prevPendingLocal = Set(AppStorageKeys.stringArray(AppStorageKeys.gpodderPendingRemoveLocal) ?? [])
         let prevPendingServer = Set(AppStorageKeys.stringArray(AppStorageKeys.gpodderPendingRemoveServer) ?? [])
 
         let local = Set(localByNorm.keys)
-        let server = Set(visibleServerByNorm.keys)
+        let server = Set(visibleServerByNorm.keys).subtracting(late.wait)
 
         // Pure 3-way merge WITH mass-delete guard. An implausible server
         // answer must not wipe the local subscription list. 2–3-feed removals
         // additionally need a second consecutive confirmation before applying.
-        let userRemoved = PodcastSubscriptions.userRemovedFeeds()
+        let userRemoved = PodcastSubscriptions.userRemovedFeeds().subtracting(decided)
         let merge = GPodderSubscriptionMerge.compute(
-            local: local, server: server, prev: prev,
+            local: local, server: server, prev: prev.subtracting(decided),
             pendingRemoveLocally: prevPendingLocal, pendingRemoveFromServer: prevPendingServer,
             userRemovedLocally: userRemoved,
             hiddenLocally: visible.hiddenNorms,
@@ -920,7 +933,7 @@ final class GPodderSync {
             }
         }
         PodcastSubscriptions.consumeUserRemovedFeeds(merge.removeFromServer.union(
-            GPodderSubscriptionMerge.spentUnsubscribes(userRemoved, local: local, server: server, prev: prev, unseenPrev: unseenPrev,
+            GPodderSubscriptionMerge.spentUnsubscribes(userRemoved, local: local, server: server, prev: prev, unseenPrev: unseenNow,
                                                        serverIsTrusted: merge.warning == nil)))
         // The held (not yet confirmed) removals for the next run, written
         // only after the upload went: a round whose upload failed is no
@@ -971,10 +984,59 @@ final class GPodderSync {
         // (updating it would re-push the survivors as "newly subscribed" and
         // hide the incident).
         if merge.mayUpdatePrevState {
-            let converged = local.intersection(server).union(merge.addToServer).union(addedLocallyNorms).union(unseenPrev)
+            let converged = local.intersection(server).union(merge.addToServer).union(addedLocallyNorms).union(unseenNow)
             AppStorageKeys.set(Array(converged), for: AppStorageKeys.gpodderLastSyncedFeeds)
         }
         return report
+    }
+
+    /// What becomes of the feeds left while gpodder was off
+    /// (`GPodderLateUnsubscribe`), of those the server still lists: the ones
+    /// that stay there, and the ones that wait for an answer. Every other one
+    /// goes out with this round. Asked after the list, so nothing followed
+    /// between the two is missed. A first round asks nothing: it takes what
+    /// the server holds.
+    private func lateUnsubscribes(_ client: any GPodderSubscriptionTransport, listed: Set<String>, local: Set<String>,
+                                  isFirstRound: Bool, round: AccountRound) async throws -> (stay: Set<String>, wait: Set<String>) {
+        let defaults = AppStorageKeys.store
+        let late = GPodderUnsubscribe.waiting(in: defaults).filter {
+            $0.leftOffMs != nil && $0.goesOut(in: defaults) && listed.contains($0.feed) && !local.contains($0.feed)
+        }
+        guard !late.isEmpty, !isFirstRound else { return ([], []) }
+        guard client.answersForEveryDevice else {
+            Logger.gpodder.notice("GPODDER late unsubscribes=\(late.count) stay on the server: it does not tell who follows them elsewhere")
+            return (Set(late.map(\.feed)), [])
+        }
+        var stay: Set<String> = [], wait: Set<String> = []
+        do {
+            let clock = try await client.subscriptionChanges(since: WholeNumber.of(Date().timeIntervalSince1970) ?? 0)
+            let receivedMs = Date().timeIntervalSince1970 * 1000
+            try round.check()
+            for entry in late {
+                guard let since = GPodderLateUnsubscribe.since(leftMs: entry.leftOffMs ?? 0, serverSeconds: clock.timestamp,
+                                                               receivedMs: receivedMs) else {
+                    stay.insert(entry.feed)
+                    continue
+                }
+                let changes = try await client.subscriptionChanges(since: since)
+                try round.check()
+                let names = { (list: [String]) in
+                    list.contains { GPodderVisibleSubscriptions.form($0) == entry.feed }
+                }
+                switch GPodderLateUnsubscribe.step(added: names(changes.add), removed: names(changes.remove)) {
+                case .goesOut: break
+                case .stays: stay.insert(entry.feed)
+                case .waits: wait.insert(entry.feed)
+                }
+            }
+        } catch {
+            try round.check()
+            if error.isCancellation { throw error }
+            Logger.gpodder.notice("GPODDER late unsubscribes wait, the server did not say what changed: \(FailureReason.of(error), privacy: .public)")
+            return ([], Set(late.map(\.feed)))
+        }
+        Logger.gpodder.notice("GPODDER late unsubscribes=\(late.count) stay=\(stay.count) wait=\(wait.count)")
+        return (stay, wait)
     }
 
     // MARK: - Real-time push (single episode on play/pause)

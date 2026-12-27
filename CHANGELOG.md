@@ -652,6 +652,11 @@ on the same server.
 reach at the largest text sizes too, and when the sign-in could not be stored,
 the page says so and stays open.
 
+**A podcast you leave while gpodder is off no longer disappears for others.**
+Once gpodder is on again, Mär first asks the server whether you followed the
+podcast on another device since. If so, it stays. Otherwise it is left there
+too. On gpodder.net it always stays and comes back once.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app
