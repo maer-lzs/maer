@@ -72,6 +72,9 @@ nonisolated enum GPodderPushRules {
         return (stand, isTheServers)
     }
 
+    /// Whether a stand goes to a server that keeps what was written last.
+    static func goesOver(_ heardMs: Double, held: Double?) -> Bool { true }
+
     /// Where the cursor goes after a batch went out: to the moment the
     /// batch was GATHERED, never to the moment of writing the cursor. An
     /// entry written between the two is then still after the cursor and

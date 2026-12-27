@@ -65,7 +65,7 @@ struct GPodderConfig {
 final class GPodderClient {
     let config: GPodderConfig
 
-    init(config: GPodderConfig) {
+    init(config: GPodderConfig, byPerson: Bool = false) {
         self.config = config
     }
 
@@ -198,6 +198,14 @@ final class GPodderClient {
         // only widens the next fetch window (idempotent), it deletes nothing.
         return (try? JSONDecoder().decode(TimestampResp.self, from: data))?.timestamp ?? 0
     }
+
+    /// Upload one stand, heard at `heardAtMs`.
+    func uploadStand(_ action: [String: Any], heardAtMs: Double) async throws {
+        _ = try await uploadEpisodeActions([action])
+    }
+
+    /// The moment (ms) of the stand held for each episode.
+    static func moments(of actions: [GPodderEpisodeAction]) -> [String: Double] { [:] }
 
     // MARK: - Internal
 

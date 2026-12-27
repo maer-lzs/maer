@@ -14,5 +14,6 @@ extension GPodderSubscriptionTransport {
     func subscriptionChanges(since: Int) async throws -> GPodderSubscriptionChanges {
         GPodderSubscriptionChanges(add: [], remove: [], timestamp: Int(Date().timeIntervalSince1970))
     }
+    func notKept(add: [String], remove: [String]) async throws -> (add: Set<String>, remove: Set<String>) { ([], []) }
 }
 #endif

@@ -294,6 +294,8 @@ nonisolated enum UserChoiceCatalog {
         "gpodderPendingRemoveServer": .machine,
         "gpodderLeftOnServer": .machine,
         "gpodderDeviceRegisteredFor": .machine,
+        "gpodderNextcloudAddress": .machine,
+        "gpodderRefusedSignIn": .machine,
         "gpodderParkedActions": .machine,
         "gpodderUserRemovedFeeds": .machine,
         "gpodderUnsubscribes": .machine,

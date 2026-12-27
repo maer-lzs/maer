@@ -197,6 +197,12 @@ nonisolated enum AppStorageKeys {
     static let gpodderLeftOnServer = "gpodderLeftOnServer"
     /// The unsubscribes an earlier build left in its list were spent once.
     static let gpodderUnsubscribesSpent = "gpodderUnsubscribesSpent"
+    /// The gpodder address that turned out to be a Nextcloud, whose app has
+    /// paths of its own. Another address is asked anew.
+    static let gpodderNextcloudAddress = "gpodderNextcloudAddress"
+    /// The sign-in a Nextcloud refused: address, name and the server's word.
+    /// Nothing asks by itself with it until the person does.
+    static let gpodderRefusedSignIn = "gpodderRefusedSignIn"
 
     static var gpodderServerURLValue: String {
         get { store.string(forKey: gpodderServerURL) ?? "" }
