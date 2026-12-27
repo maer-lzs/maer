@@ -1118,12 +1118,20 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         }
     }
 
+    /// Whether a mark has somebody it goes to or waits for: the account noted
+    /// at the server, or an access, also one that cannot be read now. Without
+    /// both it would wait for whoever signs in next.
+    private func isOwedAMark(_ account: AccountStamp?) -> Bool {
+        account != nil || client.holdsAccess || client.accessUnknown
+    }
+
     /// Marks the episodes of one act. All of them stand in the queue before
     /// the first goes out: what the app does not get through goes with the
     /// next refresh, and the progress is read for all of them together.
     func setPlayed(_ items: [LibraryItem], _ played: Bool) async {
         let ids = Set(items.map(\.id).filter { Self.split($0).episode != nil })
         let (account, turn) = (AccountStamp.now(.audiobookshelf), serverTurn)
+        guard isOwedAMark(account) else { return }
         let left = LeftAccounts(defaults: AppStorageKeys.store), queue = standQueue()
         for id in ids { left.dropMarks(of: id) }
         let moments = Dictionary(uniqueKeysWithValues: ids.map { ($0, momentOfAMark($0)) })
@@ -1149,10 +1157,11 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
     func setPlayed(_ item: LibraryItem, _ played: Bool) async {
         let (showId, episodeId) = Self.split(item.id)
         guard let episodeId else { return }
-        LeftAccounts(defaults: AppStorageKeys.store).dropMarks(of: item.id)
-        let duration = item.media?.duration ?? 0
         // Whose mark it is, before the request.
         let (account, turn) = (AccountStamp.now(.audiobookshelf), serverTurn)
+        guard isOwedAMark(account) else { return }
+        LeftAccounts(defaults: AppStorageKeys.store).dropMarks(of: item.id)
+        let duration = item.media?.duration ?? 0
         // The place that waited when the mark was set; one heard while it is
         // on its way is newer and stays. Asked before, not by the moments:
         // a stand's can follow a server's clock that runs ahead.
