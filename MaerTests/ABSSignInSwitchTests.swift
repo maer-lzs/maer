@@ -670,6 +670,11 @@ struct ABSSignInSwitchTests {
                      "let library = AppSession.shared.libraryViewModel", "await library.forgetServer()"] {
             #expect(place.contains(step), "the one place does not let the server leave the device: \(step)")
         }
+        let beforeTheWait = place.components(separatedBy: "await ").first ?? ""
+        #expect(beforeTheWait.contains("library.forgetHeldUnfinished()"), "a list of the former server may land while the leaving waits")
+        let firstStep = try #require(ABSPodcastRefreshTests.body(
+            of: "func forgetHeldUnfinished(", in: FetchAnswerTests.squeezedSource("Sources/ViewModels/LibraryViewModel.swift")))
+        #expect(firstStep.contains("serverTurn += 1"), "the first step of the leaving does not end the books' turn")
         for forget in ["ServerLeaving.forget(", "SpotlightIndex.forgetInLine("] {
             #expect(auth.components(separatedBy: forget).count == 2, "\(forget) is called past the one place")
         }

@@ -174,6 +174,31 @@ struct LeftServerStockTests {
         }
     }
 
+    /// The leaving waits between its first step and the last one, and the
+    /// next server is noted by then: a list landing there would stand as the
+    /// next one's.
+    @Test("a load of the former server that ends while the leaving still waits lands nowhere, and none of its books is noted as the next server's")
+    func aListInTheMidstOfTheLeavingIsDropped() async {
+        let saved = ABSServerSwitchTests.Saved()
+        defer { saved.restore() }
+        await withoutLibraryChoice {
+            let book = "midst-\(UUID().uuidString)"
+            AppStorageKeys.set("https://former.example", for: AppStorageKeys.absSignedInServer)
+            let source = Books([book], recent: [book])
+            let model = LibraryViewModel(provider: source, database: OwnDatabase.make())
+            source.holds = true
+            let running = Task { await model.loadLibrary() }
+            #expect(await until { source.isHeld }, "the precondition: the answer is under way")
+            // The next server is noted, the first step of the leaving is done.
+            AppStorageKeys.set("https://next.example", for: AppStorageKeys.absSignedInServer)
+            model.forgetHeldUnfinished()
+            source.release()
+            await running.value
+            #expect(shown(model, among: [book]).isEmpty, "the former server's list landed in the midst of the leaving")
+            #expect(ItemOwnerShelf.app?.read().value?.owner(of: book) == nil, "the former server's book is noted as the next one's")
+        }
+    }
+
     // MARK: - The podcast shows
 
     private static let podcastsOn: [String: Any] = [AppStorageKeys.absPodcastsEnabled: true, AppStorageKeys.podcastsTabEnabled: true]

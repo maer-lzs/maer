@@ -52,7 +52,7 @@ struct ABSServerSwitchTests {
 
     /// The register of owners, a file beside the database and outside the
     /// stores of a case, put back after it.
-    private struct Saved {
+    struct Saved {
         let owners = ItemOwnerShelf.app.flatMap { try? Data(contentsOf: $0.file) }
         func restore() {
             guard let file = ItemOwnerShelf.app?.file else { return }

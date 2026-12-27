@@ -338,39 +338,44 @@ struct UserChoiceCloudSyncTests {
                 "and the sheet's speed")
     }
 
-    /// The book cleanup removes a travelling key without telling the sync.
-    /// Its stamp stays, and the entry derived from it is a tombstone with
-    /// the stamp of the value it came from. That equal stamp is why the
-    /// removal does not travel: A's tombstone is not newer than the cloud's
-    /// value, so A writes nothing. Behind it stands a second guard (a held
-    /// value against an equal-stamp tombstone is written back), which a
-    /// neighbour witness holds; this one holds that A writes nothing at all,
-    /// or the two devices would trade the key on every round.
-    @Test("A cleaned-up key does not travel as a deletion, because its tombstone carries the stamp of the value")
-    func aCleanedKeyDoesNotTravelAsARemoval() {
+    /// An earlier version cleaned the speed of a book away when the server's
+    /// list did not name it, and left the stamp. Nobody clears the speed of a
+    /// book, so a stamp without one is no choice: it neither travels nor
+    /// holds up the speed another device has.
+    @Test("a speed an earlier version cleaned away comes back from the other device, and its removal does not travel")
+    func aCleanedSpeedComesBack() {
         let cloud = UserChoiceFakeCloud()
         let a = device(cloud, now: 1000)
         let b = device(cloud, now: 2000)
         defer { cleanup(a.suite); cleanup(b.suite) }
-        let book = "gone-book-\(UUID().uuidString)"
+        let book = "cleaned-book-\(UUID().uuidString)"
         let key = AppStorageKeys.playbackRate(book)
+        func speed(_ defaults: UserDefaults) -> Float? { (defaults.object(forKey: key) as? NSNumber)?.floatValue }
+        func inTheDocument() -> UserChoiceEntry? {
+            UserChoiceEntry.from(plist: (cloud.storage[UserChoiceCloudSync.blobKey] as? [String: Any])?[key])
+        }
 
         // A sets a speed the way the player does, B takes it.
         a.defaults.set(Float(1.5), forKey: key)
         a.sync.noteScalar(key: key, value: 1.5)
         b.sync.reconcile()
-        #expect((b.defaults.object(forKey: key) as? NSNumber)?.floatValue == 1.5, "B holds the speed, or the case measures nothing")
+        #expect(speed(b.defaults) == 1.5, "the precondition: B holds the speed")
 
-        // The book is gone from A's library; the cleanup takes the key.
-        AppStorageKeys.cleanupPerBookKeys(validItemIds: [], in: a.defaults)
-        #expect(a.defaults.object(forKey: key) == nil, "the cleanup ran")
+        // What the cleanup of an earlier version left on A: the stamp alone.
+        a.defaults.removeObject(forKey: key)
         a.sync.reconcile()
-        let blob = cloud.storage[UserChoiceCloudSync.blobKey] as? [String: Any] ?? [:]
-        #expect(UserChoiceEntry.from(plist: blob[key])?.value == .double(1.5),
-                "A writes no tombstone: its stamp is the value's, not newer")
+        #expect(speed(a.defaults) == 1.5, "A does not take the speed back")
+        #expect(inTheDocument()?.value == .double(1.5), "the removal travels")
         b.sync.reconcile()
-        #expect((b.defaults.object(forKey: key) as? NSNumber)?.floatValue == 1.5, "B keeps its speed")
-        #expect(a.defaults.object(forKey: key) == nil, "and A does not take it back")
+        #expect(speed(b.defaults) == 1.5, "B lost its speed")
+
+        // Nor where the document has no word of the book.
+        a.defaults.removeObject(forKey: key)
+        var document = cloud.storage[UserChoiceCloudSync.blobKey] as? [String: Any] ?? [:]
+        document[key] = nil
+        cloud.storage[UserChoiceCloudSync.blobKey] = document
+        a.sync.reconcile()
+        #expect(inTheDocument() == nil, "a stamp without a speed went out as a removal")
     }
 
     private func cleanup(_ suite: String) {
