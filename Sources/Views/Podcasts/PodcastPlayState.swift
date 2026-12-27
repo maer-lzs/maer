@@ -190,15 +190,27 @@ func podcastSetPlayed(_ item: LibraryItem, _ played: Bool, syncCloud: Bool = tru
     if played { AppSession.shared.playerCoordinator.markPlayedAndAdvance(itemId: item.id) }
     // Mirror on the server too: the abspod: copy is self (abspod item) or the
     // server episode bridged via the feed guid (rss item).
-    let absId = ItemNamespace.isABSPodcast(item.id)
-        ? item.id
-        : server.bridgedABSId(forRSS: item.id)
-    if let absId, let absItem = router.item(absId) {
-        Task { await server.setPlayed(absItem, played) }
-    }
+    podcastMarkOnServer([item], played, router: router, server: server)
     // Targeted single-id merge. The full reconcile enumerates ALL UserDefaults
     // keys and is far too expensive per episode (see bulk callers).
     if syncCloud { PodcastCloudSync.shared.reconcile(changedId: item.id) }
+}
+
+/// Hands the marks of one act to the server that holds the episodes, which
+/// queues what gets no answer. Nil when no server is owed one.
+@MainActor
+@discardableResult
+func podcastMarkOnServer(_ items: [LibraryItem], _ played: Bool, router: ItemRouter = .live,
+                         server: ABSPodcastProvider = .shared) -> Task<Void, Never>? {
+    let held = items.compactMap { item -> LibraryItem? in
+        let absId = ItemNamespace.isABSPodcast(item.id) ? item.id : server.bridgedABSId(forRSS: item.id)
+        guard let absId else { return nil }
+        return router.item(absId)
+    }
+    guard let first = held.first else { return nil }
+    return Task {
+        if held.count == 1 { await server.setPlayed(first, played) } else { await server.setPlayed(held, played) }
+    }
 }
 
 /// Marks many episodes in one go: the clears of the import marks are written

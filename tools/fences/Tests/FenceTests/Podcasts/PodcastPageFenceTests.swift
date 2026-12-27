@@ -84,12 +84,21 @@ extension SourceFences {
         /// The rules decide nothing unless their page asks them.
         /// STOCK WITHOUT SINGLE REASONS: the form names the page that has to ask.
         static let calls: [String: [String: Int]] = [
+            "if marksServer { podcastMarkOnServer([item], played, router: router, server: server) }": ["Sources/Views/Podcasts/PodcastPlayState.swift": 1],
+            "podcastMarkOnServer(items, played)": ["Sources/Views/Podcasts/PodcastPlayState.swift": 1],
             "switch ListenHistoryScreen.face(unread: unread, loaded: loaded, isEmpty: entries.isEmpty) {": ["Sources/Views/Podcasts/PodcastHistoryView.swift": 1],
             "newLinkFailure = Self.newLinkFailure(tap)": ["Sources/Views/PodcastsView.swift": 1],
             "await PodcastAutoDownload.apart { await PodcastAutoDownload.run(shows: shows) }": ["Sources/Views/PodcastsView.swift": 1],
             "asked: askedServer, now: serverQuestion) {": ["Sources/Views/PodcastsView.swift": 1],
             ".task(id: serverQuestion) {": ["Sources/Views/PodcastsView.swift": 1],
             ".asksForAllShows($podcastGenerals)": ["Sources/Views/SettingsView.swift": 1],
+            "PodcastAutoDownload.Place.app.inPlayer = {": ["Sources/AppSession.swift": 1],
+            // The writers of a choice that travels which the fence of the switches does not see.
+            "isOn: $allowed.travelling(as: source.storageKey)": ["Sources/Views/SourcesSettingsView.swift": 1],
+            "podcastIndexConfigured: AppStorageKeys.podcastIndexConfigured, note: { AppStorageKeys.noteChoice($0, key: $1) })": ["Sources/Views/SourcesSettingsView.swift": 1],
+            "AppRows.setVisible(row, newValue, note: { AppStorageKeys.noteChoice($0, key: $1) })": ["Sources/Views/RowsSettingsView.swift": 1, "Sources/Views/SettingsView.swift": 1],
+            "AppStorageKeys.noteChoice(languages, key: AppStorageKeys.suggestionLanguages)": ["Sources/Views/SuggestionLanguagesView.swift": 1],
+            "if AppStorageKeys.setABSPodcastsEnabled(": ["Sources/Views/SourceMapCard.swift": 1, "Sources/Views/PodcastSourceView.swift": 1],
             "Self.saysNoMatch(": ["Sources/Views/PodcastsView.swift": 1],
             "adding = true": ["Sources/Views/PodcastSourceView.swift": 1],
             "Self.takesAdd(": ["Sources/Views/PodcastSourceView.swift": 2],
@@ -105,10 +114,12 @@ extension SourceFences {
 
         /// The switches on a choice that travels which note nothing, so the
         /// change loses to an older one of another device.
-        private static let mute = ["SettingsView.swift": 8, "SourceMapCard.swift": 6]
+        private static let mute: [String: Int] = [:]
 
         /// The limit: the fence sees a switch bound to a stored value of the
-        /// same file, not a picker and not a binding built by hand.
+        /// same file, not a picker, not
+        /// a state whose change is stored in `onChange` (`RuleCallersFenceTests`)
+        /// and not a binding built by hand.
         @Test("a switch on a choice that travels notes the change; the stock names the files with mute ones")
         func aTravellingSwitchNotes() throws {
             let keys = try Tree.shared.file("Sources/Models/AppStorageKeys.swift")
@@ -184,6 +195,38 @@ extension SourceFences {
             ], rule: Self.hungOnRows)
             #expect(Self.hungOnRows(.planted("Section { Button(\"x\") {}.sheet(item: $a) { Page($0) } }\nGroup { Text(\"x\") }.onAppear { load() }\nPicker(\"x\", selection: $a) { row }.onChange(of: a) { note() }")).isEmpty,
                     "a row's own sheet counts as the section's")
+        }
+
+        /// The pages of podcasts and what they draw.
+        private static func ofPodcasts() throws -> [TreeFile] {
+            try pages().filter { $0.path.hasPrefix("Sources/Views/Podcast") }
+        }
+
+        private static let fixedGlyph = Pattern(#"\.font\(\.system\(size: [0-9]"#)
+
+        @Test("no glyph of a podcast page has a size of its own that ignores the text size")
+        func everyGlyphFollowsTheTextSize() throws {
+            try Fence.eachFile(Self.ofPodcasts(), offenders: [
+                TreeFile(path: "Sources/Views/Podcasts/Planted.swift", text: "Image(systemName: name)\n    .font(.system(size: 30))"),
+            ]) { file in Self.fixedGlyph.isFound(in: file.squeezed) ? ["a glyph with a fixed size"] : [] }
+        }
+
+        @Test("what plays or opens on a podcast page is a button; only the description unfolds by a bare tap")
+        func aTapThatActsIsAButton() throws {
+            try Fence.stock(Self.ofPodcasts(), ["PodcastShowView.swift": 1], offenders: [
+                TreeFile(path: "Sources/Views/Podcasts/Planted.swift", text: "Row().onTapGesture { play() }"),
+            ]) { $0.count(of: ".onTapGesture") }
+        }
+
+        private static let inTurn = Pattern(#"\bfor \w+ in [^{}]*\{ await CoverColorLoader\.prewarm\("#)
+
+        /// The books tab still asks in turn, in a task of its own that
+        /// nothing waits for.
+        @Test("a page asks for the colours of its covers side by side, not each after the one before")
+        func noCoverWaitsForTheOneBefore() throws {
+            try Fence.stock(Self.pages(), ["LibraryView.swift": 1], offenders: [
+                .planted("for item in items {\n    await CoverColorLoader.prewarm(url: router.coverURL(item.id))\n}"),
+            ]) { Self.inTurn.count(in: $0.squeezed) }
         }
 
         private static let dropped = Pattern(#"_ = await (?:\w+\.)*\w*[sS]ubscribe\w*\("#)

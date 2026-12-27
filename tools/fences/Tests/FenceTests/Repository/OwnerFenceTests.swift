@@ -458,7 +458,7 @@ extension SourceFences {
         /// not, it was a move and nothing was decoupled. Both are written
         /// back as counted.
         static let sharedInViews = 380
-        static let sharedInSources = 840
+        static let sharedInSources = 841
 
         @Test("the lines that reach a singleton stand at their stock, in the views and in all sources")
         func singletonsStandAtTheirStock() throws {

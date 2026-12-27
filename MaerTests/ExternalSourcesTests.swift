@@ -86,7 +86,7 @@ struct ExternalSourcesTests {
         let defaults = try #require(UserDefaults(suiteName: suite))
         defer { UserDefaults.standard.removePersistentDomain(forName: suite) }
         let podcastIndex = try #require(ExternalSources.all.first { $0.key == "podcastIndex" })
-        ExternalSources.disableAll(defaults: defaults, podcastIndexConfigured: false)
+        ExternalSources.disableAll(defaults: defaults, podcastIndexConfigured: false, note: { _, _ in })
         #expect(defaults.object(forKey: podcastIndex.storageKey) == nil,
                 "die Sammel-Aktion hat einen unsichtbaren Schalter umgelegt")
         for source in ExternalSources.all where source.key != "podcastIndex" {
@@ -94,7 +94,9 @@ struct ExternalSourcesTests {
                     "\(source.key) wurde nicht abgeschaltet")
         }
 
-        ExternalSources.disableAll(defaults: defaults, podcastIndexConfigured: true)
+        var noted: [String: Bool] = [:]
+        ExternalSources.disableAll(defaults: defaults, podcastIndexConfigured: true, note: { noted[$1] = $0 })
+        #expect(noted.count == ExternalSources.all.count && !noted.values.contains(true), "the other devices hear: \(noted)")
         #expect(defaults.bool(forKey: podcastIndex.storageKey) == false,
                 "mit Schluessel gehoert PodcastIndex sehr wohl dazu")
     }
@@ -128,7 +130,7 @@ struct ExternalSourcesTests {
         let vorher = defaults.persistentDomain(forName: suite) ?? [:]
 
         ExternalSources.disableAll(defaults: defaults,
-                                   podcastIndexConfigured: podcastIndexConfigured)
+                                   podcastIndexConfigured: podcastIndexConfigured, note: { _, _ in })
 
         var nachher = defaults.persistentDomain(forName: suite) ?? [:]
         let quellenSchluessel = Set(ExternalSources.all.map(\.storageKey))

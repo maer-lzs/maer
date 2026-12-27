@@ -385,6 +385,10 @@ enum PodcastAutoDownload {
         /// A run is going: a second one started meanwhile returns at once.
         fileprivate var isRunning = false
 
+        /// The ids of the titles that stand in the player, playing or paused.
+        /// The session hands the question in when it makes the player.
+        var inPlayer: () -> Set<String> = { [] }
+
         var ownedByAutomation: Set<String> {
             get { ids(PodcastAutoDownload.ownedKey) }
             set { defaults.set(Array(newValue), forKey: PodcastAutoDownload.ownedKey) }

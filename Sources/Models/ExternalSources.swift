@@ -219,8 +219,10 @@ nonisolated enum ExternalSources {
     }
 
     /// The collective operation is an ACTION, never a state: it flips the
-    /// per-source keys and means nothing afterwards.
-    static func disableAll(defaults: UserDefaults = AppStorageKeys.store, podcastIndexConfigured: Bool) {
+    /// per-source keys and means nothing afterwards. `note` takes each change
+    /// for the other devices (`AppStorageKeys.noteChoice`).
+    static func disableAll(defaults: UserDefaults = AppStorageKeys.store, podcastIndexConfigured: Bool,
+                           note: (Bool, String) -> Void) {
         for source in switchable(podcastIndexConfigured: podcastIndexConfigured) {
             defaults.set(false, forKey: source.storageKey)
         }

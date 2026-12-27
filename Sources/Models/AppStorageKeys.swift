@@ -652,21 +652,28 @@ nonisolated enum AppStorageKeys {
     /// at a time; RSS is separate and untouched). Set the two ONLY through these
     /// so the rule lives in one place (`PodcastServerExclusivity`).
     /// Returns true when the OTHER source was just turned off (UI can note it).
+    @MainActor
     @discardableResult
-    static func setGpodderEnabled(_ on: Bool) -> Bool {
-        let absWasOn = absPodcastsEnabledValue
+    static func setGpodderEnabled(_ on: Bool, defaults: UserDefaults = store,
+                                  note: (Any?, String) -> Void = { noteChoice($0, key: $1) }) -> Bool {
+        let absWasOn = defaults.bool(forKey: absPodcastsEnabled)
         let r = PodcastServerExclusivity.resolved(gpodder: on, abs: absWasOn, changed: .gpodder)
-        gpodderEnabledValue = r.gpodder
-        absPodcastsEnabledValue = r.abs
+        writePodcastServers(gpodder: r.gpodder, abs: r.abs, defaults: defaults, note: note)
         return absWasOn && !r.abs
     }
+    @MainActor
     @discardableResult
-    static func setABSPodcastsEnabled(_ on: Bool) -> Bool {
-        let gpodderWasOn = gpodderEnabledValue
+    static func setABSPodcastsEnabled(_ on: Bool, defaults: UserDefaults = store,
+                                      note: (Any?, String) -> Void = { noteChoice($0, key: $1) }) -> Bool {
+        let gpodderWasOn = defaults.bool(forKey: gpodderEnabled)
         let r = PodcastServerExclusivity.resolved(gpodder: gpodderWasOn, abs: on, changed: .abs)
-        gpodderEnabledValue = r.gpodder
-        absPodcastsEnabledValue = r.abs
+        writePodcastServers(gpodder: r.gpodder, abs: r.abs, defaults: defaults, note: note)
         return gpodderWasOn && !r.gpodder
+    }
+
+    private static func writePodcastServers(gpodder: Bool, abs: Bool, defaults: UserDefaults, note: (Any?, String) -> Void) {
+        defaults.set(gpodder, forKey: gpodderEnabled)
+        defaults.set(abs, forKey: absPodcastsEnabled)
     }
 
     // MARK: - Library toggles: two levels, the tab and the source

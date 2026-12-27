@@ -325,10 +325,12 @@ nonisolated enum AppRows {
     /// The ONE write path for row visibility. Hiding a row runs the
     /// cleanup rule and returns the sources that went off WITH it, so the
     /// caller can say so. Showing a row never touches a source (the other
-    /// direction is explicitly forbidden).
+    /// direction is explicitly forbidden). `note` takes each change for the
+    /// other devices (`AppStorageKeys.noteChoice`).
     @discardableResult
     static func setVisible(_ row: AppRow, _ visible: Bool,
-                           defaults: UserDefaults = AppStorageKeys.store) -> [String] {
+                           defaults: UserDefaults = AppStorageKeys.store,
+                           note: (Bool, String) -> Void) -> [String] {
         guard let storageKey = row.storageKey else { return [] }
         defaults.set(visible, forKey: storageKey)
         guard !visible else { return [] }

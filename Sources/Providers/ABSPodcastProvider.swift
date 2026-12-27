@@ -1098,6 +1098,11 @@ final class ABSPodcastProvider: ObservableObject, AudioProvider {
         }
     }
 
+    /// Marks the episodes of one act.
+    func setPlayed(_ items: [LibraryItem], _ played: Bool) async {
+        for item in items { await setPlayed(item, played) }
+    }
+
     /// Mark an episode (un)played on the server and re-pull progress.
     func setPlayed(_ item: LibraryItem, _ played: Bool) async {
         let (showId, episodeId) = Self.split(item.id)

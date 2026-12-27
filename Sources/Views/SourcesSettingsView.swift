@@ -57,7 +57,8 @@ struct SourcesSettingsView: View {
         .alert("Turn off \(ExternalSources.switchable(podcastIndexConfigured: AppStorageKeys.podcastIndexConfigured).count) sources?",
                isPresented: $showTurnAllOff) {
             Button("Turn Off", role: .destructive) {
-                ExternalSources.disableAll(podcastIndexConfigured: AppStorageKeys.podcastIndexConfigured)
+                ExternalSources.disableAll(podcastIndexConfigured: AppStorageKeys.podcastIndexConfigured,
+                                           note: { AppStorageKeys.noteChoice($0, key: $1) })
                 refresh += 1
             }
             .accessibilityIdentifier("sources-all-off-confirm")

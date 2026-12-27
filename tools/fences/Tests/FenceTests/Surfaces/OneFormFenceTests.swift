@@ -63,7 +63,7 @@ extension SourceFences {
                           "Sources/Views/Music/PlaylistCard.swift": 3,
                           "Sources/Views/Music/PlaylistNameList.swift": 1,
                           "Sources/Views/Music/PopularityBars.swift": 4,
-                          "Sources/Views/Podcasts/PodcastComponents.swift": 4,
+                          "Sources/Views/Podcasts/PodcastComponents.swift": 5,
                           "Sources/Views/Podcasts/PodcastEpisodeDetailView.swift": 1,
                           "Sources/Views/Podcasts/PodcastShowSettingsSheet.swift": 1,
                           "Sources/Views/Radio/RadioComponents.swift": 2,

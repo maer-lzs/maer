@@ -266,6 +266,28 @@ struct AutoDownloadOrderTests {
         #expect(disk.asked.isEmpty, "fetched: \(disk.asked)")
     }
 
+    @Test("the episode that stands in the player keeps its file, also without a standby pointer: over the count and heard long ago")
+    @MainActor
+    func theTitleInThePlayerKeepsItsFile() async {
+        let s = AutoDownloadByHandTests.Show(keep: 1)
+        defer { s.end() }
+        let disk = AutoDownloadByHandTests.Disk()
+        disk.downloaded = [s.e[4]]
+        s.own([s.e[4]])
+        s.place.inPlayer = { [s.e[4]] }
+        await s.run(disk)
+        #expect(disk.deleted.isEmpty, "the file went under the player: \(disk.deleted)")
+
+        let now: Double = 2_000_000_000
+        let longAgo = now - PodcastAutoDownloadRules.keepAfterFinish
+        ListeningStore.store(s.e[4], entry: [60, longAgo * 1000, 60], in: s.settings.defaults)
+        PodcastAutoDownload.sweep(now: now, disk: disk, place: s.place)
+        #expect(disk.deleted.isEmpty && s.owned.contains(s.e[4]), "the clean-up took the file under the player: \(disk.deleted)")
+        s.place.inPlayer = { [] }
+        PodcastAutoDownload.sweep(now: now, disk: disk, place: s.place)
+        #expect(disk.deleted.contains(s.e[4]), "a title that left the player stays for good")
+    }
+
     @Test("the clean-up goes by this device's own mark and its time: heard over a day ago goes, heard later or without a mark stays")
     @MainActor
     func theSweepReadsTheLocalMark() {

@@ -213,7 +213,7 @@ extension SourceFences {
             Decision(call: "PlayerViewModel.chooseSkipInterval(newValue, for: .music, running: coordinator.viewModel)", callers: 1, home: "Sources/ViewModels/PlayerViewModel.swift",
                      bare: ["AppStorageKeys.musicSkipIntervalValue ="]),
             // The page of the rows and the recommendations in Settings write a row through the one path.
-            Decision(call: "AppRows.setVisible(row, newValue)", callers: 2),
+            Decision(call: "AppRows.setVisible(row, newValue, note:", callers: 2),
             Decision(call: "ForEach(PlaybackSkip.options(for: .music)", callers: 1),
             // The root and the leaf that keeps its own scheme.
             Decision(call: ".noScrollBars()", callers: 2),

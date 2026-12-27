@@ -88,7 +88,7 @@ extension SourceFences {
         func theRulesTakeTheFact() throws {
             let rules = try Tree.shared.file(Self.sources)
             let forms = ["func isSwitchable(podcastIndexConfigured: Bool)", "static func switchable(podcastIndexConfigured: Bool)",
-                         "podcastIndexConfigured: Bool) {"]
+                         "podcastIndexConfigured: Bool, note: (Bool, String) -> Void) {"]
             for form in forms { #expect(rules.squeezed.contains(form), "the rule has another form: \(form)") }
             Fence.eachFile(try Tree.shared.sources(), offenders: [
                 rules.appending("\nlet configured = AppStorageKeys.podcastIndexConfigured"),

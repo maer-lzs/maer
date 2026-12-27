@@ -914,7 +914,8 @@ struct SettingsView: View {
             AppSwitch(isOn: Binding(
                 get: { homeRecommendations },
                 set: { newValue in
-                    if let row = AppRows.row(key: "home.recommendations") { AppRows.setVisible(row, newValue) }
+                    guard let row = AppRows.row(key: "home.recommendations") else { return }
+                    AppRows.setVisible(row, newValue, note: { AppStorageKeys.noteChoice($0, key: $1) })
                 }
             )) {
                 Label("Recommendations", systemImage: "sparkles")

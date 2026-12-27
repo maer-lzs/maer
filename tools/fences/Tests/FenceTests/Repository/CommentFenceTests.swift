@@ -167,9 +167,6 @@ extension SourceFences {
         static let historyShorthandStock: [String: (count: Int, reason: String)] = [
             "PodcastWorkOrder.swift": (3, "written before the fence knew the form"),
             "PlayerView.swift": (2, "written before the fence knew the form"),
-            "PodcastNavigation.swift": (2, "written before the fence knew the form"),
-            "PodcastSections.swift": (1, "written before the fence knew the form"),
-            "PodcastsView.swift": (1, "written before the fence knew the form"),
         ]
 
         @Test("the comments of the app that name an older pass stand at their stock, file by file")

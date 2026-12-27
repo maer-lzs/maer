@@ -94,7 +94,7 @@ private struct RowToggleRow: View {
                 set: { newValue in
                     // The ONE write path: hiding runs the cleanup rule
                     // and hands back what went off with it.
-                    let turnedOff = AppRows.setVisible(row, newValue)
+                    let turnedOff = AppRows.setVisible(row, newValue, note: { AppStorageKeys.noteChoice($0, key: $1) })
                     generation += 1
                     onCleanup(turnedOff.compactMap {
                         ExternalSources.source(key: $0)?.title

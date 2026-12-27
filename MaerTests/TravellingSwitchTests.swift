@@ -15,6 +15,7 @@ struct TravellingSwitchTests {
     @MainActor
     private final class Box {
         var on = false
+        var rung = "system"
         var noted: [String] = []
     }
 
@@ -30,6 +31,16 @@ struct TravellingSwitchTests {
         travelling.wrappedValue = false
         #expect(!box.on)
         #expect(box.noted == ["choice=true stored=true", "choice=false stored=false"], "the other devices hear: \(box.noted)")
+    }
+
+    @Test("a chosen rung of a picker is noted with its value")
+    func aChosenRungIsNoted() {
+        let box = Box()
+        let rung = Binding(get: { box.rung }, set: { box.rung = $0 }).travelling(as: "rung") { value, key in
+            box.noted.append("\(key)=\(value as? String ?? "none")")
+        }
+        rung.wrappedValue = "dark"
+        #expect(box.rung == "dark" && box.noted == ["rung=dark"], "the other devices hear: \(box.noted)")
     }
 }
 #endif

@@ -71,6 +71,56 @@ struct PodcastServerSyncTests {
         }
     }
 
+    /// The setters of the pages, on a device of the case.
+    private func setGpodder(_ on: Bool, on device: (sync: UserChoiceCloudSync, defaults: UserDefaults, suite: String)) {
+        AppStorageKeys.setGpodderEnabled(on, defaults: device.defaults) { device.sync.noteScalar(key: $1, value: $0) }
+    }
+
+    private func setAudiobookshelf(_ on: Bool, on device: (sync: UserChoiceCloudSync, defaults: UserDefaults, suite: String)) {
+        AppStorageKeys.setABSPodcastsEnabled(on, defaults: device.defaults) { device.sync.noteScalar(key: $1, value: $0) }
+    }
+
+    @Test("the later choice wins through the setters: gpodder turned on after Audiobookshelf elsewhere stays on, on both")
+    func theLaterChoiceWinsThroughTheSetters() {
+        let cloudOfA = UserChoiceFakeCloud()
+        let cloudOfB = cloudOfA.anotherDevice()
+        let a = device(cloudOfA, now: 2000)
+        let b = device(cloudOfB, now: 1000)
+        defer { cleanup(a.suite); cleanup(b.suite) }
+        // The page's switch stores and notes its own side before the setter.
+        switchOn(AppStorageKeys.absPodcastsEnabled, on: b)
+        setAudiobookshelf(true, on: b)
+        b.sync.reconcile()
+        setGpodder(true, on: a)
+        a.sync.reconcile()
+        #expect(!a.defaults.bool(forKey: AppStorageKeys.absPodcastsEnabled), "the precondition: A has not heard of B")
+        for _ in 0..<2 {
+            cloudOfA.deliver()
+            a.sync.reconcile()
+            cloudOfB.deliver()
+            b.sync.reconcile()
+        }
+        for (name, d) in [("A", a), ("B", b)] {
+            #expect(d.defaults.bool(forKey: AppStorageKeys.gpodderEnabled), "\(name): the later choice lost")
+            #expect(!d.defaults.bool(forKey: AppStorageKeys.absPodcastsEnabled), "\(name): both servers are on")
+        }
+    }
+
+    @Test("a setter notes both sides it changes and nothing it leaves alone")
+    func aSetterNotesWhatItChanges() throws {
+        let suite = "podcast-servers-notes-\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suite))
+        defer { cleanup(suite) }
+        defaults.set(true, forKey: AppStorageKeys.absPodcastsEnabled)
+        var noted: [String: Bool] = [:]
+        func note(_ value: Any?, _ key: String) { noted[key] = value as? Bool }
+        #expect(AppStorageKeys.setGpodderEnabled(true, defaults: defaults, note: note), "the page is not told")
+        #expect(noted == [AppStorageKeys.gpodderEnabled: true, AppStorageKeys.absPodcastsEnabled: false], "\(noted)")
+        noted = [:]
+        #expect(!AppStorageKeys.setGpodderEnabled(true, defaults: defaults, note: note))
+        #expect(noted.isEmpty, "a choice that stands gets a new moment: \(noted)")
+    }
+
     @Test("after settling, the two devices write nothing more")
     func theDevicesComeToRest() {
         let cloud = UserChoiceFakeCloud()

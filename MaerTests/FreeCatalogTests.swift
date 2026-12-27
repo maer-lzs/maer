@@ -328,14 +328,17 @@ struct FreeCatalogTests {
         // named.
         let reihen = AppRows.rows(feeding: "jamendo").filter(\.toggleable)
         try #require(reihen.count == 2)
-        #expect(AppRows.setVisible(reihen[0], false, defaults: defaults).isEmpty)
+        #expect(AppRows.setVisible(reihen[0], false, defaults: defaults, note: { _, _ in }).isEmpty)
         #expect(ExternalSources.isAllowed(ExternalSources.jamendo, defaults: defaults))
-        let gefallen = AppRows.setVisible(reihen[1], false, defaults: defaults)
+        var noted: [String: Bool] = [:]
+        let gefallen = AppRows.setVisible(reihen[1], false, defaults: defaults, note: { noted[$1] = $0 })
         #expect(gefallen == ["jamendo"])
+        let hidden = try #require(reihen[1].storageKey)
+        #expect(noted == [hidden: false, ExternalSources.jamendo.storageKey: false], "the other devices hear: \(noted)")
         #expect(!ExternalSources.isAllowed(ExternalSources.jamendo, defaults: defaults))
 
         // Opposite direction: showing the row again does NOT switch the source on.
-        #expect(AppRows.setVisible(reihen[0], true, defaults: defaults).isEmpty)
+        #expect(AppRows.setVisible(reihen[0], true, defaults: defaults, note: { _, _ in }).isEmpty)
         #expect(!ExternalSources.isAllowed(ExternalSources.jamendo, defaults: defaults),
                 "Reihe zeigen hat die Quellen-Wahl ueberschrieben")
 
@@ -343,7 +346,7 @@ struct FreeCatalogTests {
         // hidden, and librivox stays allowed, because the search (fixed
         // entry) keeps asking.
         for reihe in AppRows.rows(feeding: "librivox").filter(\.toggleable) {
-            _ = AppRows.setVisible(reihe, false, defaults: defaults)
+            _ = AppRows.setVisible(reihe, false, defaults: defaults, note: { _, _ in })
         }
         #expect(ExternalSources.isAllowed(ExternalSources.librivox, defaults: defaults),
                 "die Aufraeum-Regel ignoriert die Nicht-Reihen-Nachfrager (Suche)")
@@ -353,7 +356,7 @@ struct FreeCatalogTests {
         // keeps radio-browser alive; otherwise a row switch would have cost
         // the recently-heard display two jumps further on.
         if let katalog = AppRows.row(key: "radio.catalog") {
-            _ = AppRows.setVisible(katalog, false, defaults: defaults)
+            _ = AppRows.setVisible(katalog, false, defaults: defaults, note: { _, _ in })
         }
         #expect(ExternalSources.isAllowed(ExternalSources.radioBrowser, defaults: defaults),
                 "die Katalog-Reihe hat die Radio-Quelle mit abgeraeumt")
