@@ -394,6 +394,13 @@ struct SurfaceStateTests {
         #expect(failed.problem(lane)?.isEmpty == false, "the lane stands empty without a word")
     }
 
+    @Test("a lane whose one source did not answer names one catalog, not all of them", .ownStores, arguments: [
+        BrowseSection.oldRecords, .charts, .librivox, .gutenberg, .archiveBooks, .oldTimeRadio,
+    ])
+    func aFailedLaneNamesOneCatalog(lane: BrowseSection) async {
+        #expect(await Self.browse(failing: true).problem(lane) == String(localized: "This catalog could not be loaded."))
+    }
+
     private static func browse(failing: Bool) async -> BrowsePage {
         var rows = FreeCatalogLoader.Rows()
         var sources = CatalogSourceLoader.SourceRows()

@@ -651,7 +651,7 @@ struct MusicSourcePageTests {
             SubsonicSourceView.whyNotAsked(reachable: reachable, hasDraft: hasDraft)
         }
         #expect(why(reachable: true, hasDraft: true) == nil, "the stored account is asked while a draft stands")
-        #expect(why(hasDraft: true) == String(localized: "Not saved yet."))
+        #expect(why(hasDraft: true) == String(localized: "Sign in first, then the libraries can be loaded."))
         #expect(why() == SourceReadiness.address.sentence, "a page without an address loads without a word")
         AppStorageKeys.subsonicServerURLValue = "https://music.example.org"
         AppStorageKeys.subsonicUsernameValue = "listener"

@@ -154,15 +154,15 @@ struct SubscriptionMirrorSeamTests {
         let missed = Server()
         missed.lastRefreshMissed = 1
         missed.shows = [show("srv", "https://feed.example/held.xml")]
-        let unread = String(localized: "The library could not be reached. Check the server and try again.")
         let held = await PodcastSubscriptionSync.reconcile(server: missed, localShows: { [show("n", "https://feed.example/new.xml")] }, reason: Self.free)
-        #expect(held.summary == [String(localized: "\(1) failed"), unread].joined(separator: "\n"))
+        #expect(held.summary == [String(localized: "\(1) not transferred"), String(localized: "Audiobookshelf did not send all of its podcasts. To avoid duplicates, Mär held some back. Try again later.")].joined(separator: "\n"))
         let synced = await PodcastSubscriptionSync.reconcile(server: missed, localShows: { [show("h", "https://feed.example/held.xml")] }, reason: Self.free)
-        #expect(synced.summary == [String(localized: "\(1) already synced"), unread].joined(separator: "\n"), "an unread server reads as compared")
+        #expect(synced.summary == [String(localized: "\(1) already synced"), String(localized: "Audiobookshelf did not send all of its podcasts. Try again later.")].joined(separator: "\n"),
+                "nothing was held back, and an unread server does not read as compared")
         let refusing = Server()
         refusing.refusal = "No (507)"
         let refused = await PodcastSubscriptionSync.reconcile(server: refusing, localShows: { [show("n", "https://feed.example/new.xml")] }, reason: Self.free)
-        #expect(refused.summary == [String(localized: "\(1) failed"), "n: No (507)"].joined(separator: "\n"))
+        #expect(refused.summary == [String(localized: "\(1) not transferred"), "n: No (507)"].joined(separator: "\n"))
     }
 
     @Test("a show the server names and could not read is not created a second time, the others are")

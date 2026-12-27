@@ -168,7 +168,7 @@ struct GPodderNextcloudTests {
         let host = try await NextcloudHost.start(.init(refusals: 10))
         defer { host.stop() }
         let error = await #expect(throws: GPodderError.self) { try await client(host).login() }
-        #expect(error.map { ErrorSentence.of($0) } == String(localized: "Too many failed attempts. Try again later.") + " (429)")
+        #expect(error.map { ErrorSentence.of($0) } == String(localized: "The server is not taking sign-ins right now. Try again in a few minutes.") + " (429)")
         #expect(host.asked.count { $0.contains("gpoddersync") } == 1)
     }
 
@@ -253,6 +253,21 @@ struct GPodderNextcloudTests {
             for _ in 0..<2 { _ = await sync.reconcile() }
             #expect(host.feeds == [Self.feed, Self.third], "what was not kept did not go out again")
             #expect(Set(subs.shows.map(\.feedURL)) == [Self.feed, Self.third])
+        }
+    }
+
+    @Test("a choice of the conflict page the server took with a yes and did not keep is said as that, not as an error it never answered with")
+    func aChoiceNotKeptIsSaid() async throws {
+        let host = try await NextcloudHost.start(.init(keeps: false))
+        defer { host.stop() }
+        try await device(host, feeds: [Self.feed]) { _, sync in
+            let form = GPodderVisibleSubscriptions.form(Self.feed)
+            let actions = GPodderConflictResolution.resolve(local: [form], server: [], choices: [:])
+            try #require(actions.addToServer == [form], "the precondition: the feed goes to the server")
+            let said = await sync.applyConflictResolution(actions, snapshot: GPodderSync.ConflictSnapshot(
+                localNorms: [form], serverNorms: [], localRaw: [form: Self.feed], serverRaw: [:]), rest: .runs)
+            #expect(host.feeds.isEmpty, "the precondition: the server kept nothing")
+            #expect(said == String(localized: "The server did not keep the change. Try again later."))
         }
     }
 

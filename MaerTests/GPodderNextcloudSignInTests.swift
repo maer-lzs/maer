@@ -215,7 +215,7 @@ struct GPodderNextcloudSignInTests {
         host.stop()
         #expect(GPodderSync().disconnect(shelf: nil) && nothingIsKept())
         #expect(await NextcloudSignIn.signedOut(with: access)
-            == String(localized: "Signed out on this device. Your Nextcloud could not be told. You can remove the access for Mär there."))
+            == String(localized: "You are signed out here. Your Nextcloud still lists Mär. You can remove Mär there under Security."))
     }
 
     @Test("a password the person typed is never given back")

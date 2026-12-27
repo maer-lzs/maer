@@ -292,14 +292,14 @@ final class GPodderSync {
     /// the converged `gpodderLastSyncedFeeds`, and CLEAR the sticky guard warning
     /// so the next `reconcile()` doesn't immediately re-fire it for feeds the
     /// user just resolved. Returns an error text or nil.
-    func applyConflictResolution(_ actions: GPodderConflictResolution.Actions,
-                                 snapshot: ConflictSnapshot) async -> String? {
+    func applyConflictResolution(_ actions: GPodderConflictResolution.Actions, snapshot: ConflictSnapshot,
+                                 rest: GPodderRest = GPodderSync.rest(on: MaerDatabase.restingShelf)) async -> String? {
         guard let config else {
             return Self.notReadySentence(address: AppStorageKeys.gpodderServerURLValue, username: AppStorageKeys.gpodderUsernameValue)
         }
         let turn = Self.accountTurn
         defer { Self.forgetLateCookies(of: config, begunIn: turn) }
-        return await applyConflictResolution(actions, snapshot: snapshot) { add, remove in
+        return await applyConflictResolution(actions, snapshot: snapshot, rest: rest) { add, remove in
             let client = GPodderClient(config: config)
             try await client.login()
             try await client.uploadSubscriptions(add: add, remove: remove)

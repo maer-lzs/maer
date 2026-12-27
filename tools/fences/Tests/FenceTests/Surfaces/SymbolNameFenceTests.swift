@@ -26,12 +26,12 @@ extension SourceFences {
         }
 
         static let buttons: [Named] = [
-            Named(path: book, button: "Task { await start() } } label: { Image(systemName: \"arrow.clockwise\")", name: "Load Missing Files", count: 1),
+            Named(path: book, button: "Task { await start() } } label: { Image(systemName: \"arrow.clockwise\")", name: "Check Download", count: 1),
             Named(path: book, button: "downloadManager.deleteDownload(itemId: itemId) } label: {", name: "Delete Download", count: 1),
-            Named(path: book, button: "downloadManager.pauseDownload(itemId: itemId) } label: {", name: "Pause", count: 1),
+            Named(path: book, button: "downloadManager.pauseDownload(itemId: itemId) } label: {", name: "Pause Download", count: 1),
             Named(path: book, button: "downloadManager.cancelDownload(itemId: itemId) } label: {", name: "Cancel Download", count: 2),
-            Named(path: "Sources/Views/PodcastSourceView.swift", button: "searchText = \"\"; searchAnswer = nil } label: {", name: "Clear", count: 1),
-            Named(path: "Sources/Views/Podcasts/PodcastShowView.swift", button: "downloadAvailable(ep, showId: show.id) } label: {", name: "Download", count: 1),
+            Named(path: "Sources/Views/PodcastSourceView.swift", button: "searchText = \"\"; searchAnswer = nil } label: {", name: "Clear search", count: 1),
+            Named(path: "Sources/Views/Podcasts/PodcastShowView.swift", button: "downloadAvailable(ep, showId: show.id) } label: {", name: "Download to Server", count: 1),
         ]
 
         /// The name must stand before the next button begins.

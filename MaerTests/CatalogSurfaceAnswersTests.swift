@@ -360,6 +360,7 @@ struct CatalogSurfaceAnswersTests {
                                 "the page offers a button")
         let sentence = try #require(FreeCatalog.SourceSwitchedOff().errorDescription)
         #expect(page.description.map(ViewParts.words(of:)) == sentence)
+        #expect(ViewParts.words(of: page.title) == ViewParts.words(of: Text("No tracks")), "nobody was asked, and the page says that something failed")
     }
 
     @Test("an album whose songs come late does not take the place of what was asked for meanwhile")

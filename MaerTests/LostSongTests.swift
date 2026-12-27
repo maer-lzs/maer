@@ -37,6 +37,12 @@ struct LostSongTests {
         #expect(NoticeRule.next(said, .expired(.songSkipped)) == NoticeRule.State(), "it stays")
     }
 
+    @Test("a song left out is said as that while the next one plays; a stop keeps the sentence of a stop")
+    func theNoticeSaysWhatHappened() {
+        #expect(PlaybackNotice.songSkipped.label == String(localized: "A song could not be reached and was skipped."))
+        #expect(PlaybackNotice.trackFailed.label == String(localized: "Playback error: track unavailable"))
+    }
+
     /// An album of songs of a minute, all on the device.
     private static func album(_ host: TitleHost, songs: Int = 4, online: Bool = true) async throws -> PlayerViewModel {
         let model = PlayerViewModel(provider: host, localTracks: { _ in [:] }, isOnline: { online }, stats: OwnStats.make())
