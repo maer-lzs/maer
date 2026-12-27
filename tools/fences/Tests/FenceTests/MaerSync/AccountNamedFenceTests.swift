@@ -78,6 +78,8 @@ extension SourceFences {
             "FileDownloader.swift downloadOnce": (1, "Where a transfer's file goes: the title's own folder."),
             "FreeCatalogProvider.swift keep": (1, "The kept titles of the catalogue: a document of the device, whose is not asked."),
             "FreeCatalogProvider.swift saveBars": (1, "What the catalogue sets out: a document of the device, whose is not asked."),
+            "GPodderClient+Nextcloud.swift read": (1, "The refusal of one sign-in stands under its address and name, and only that one takes it away."),
+            "GPodderClient+Nextcloud.swift recognisesNextcloud": (1, "What a server is, under the address it was asked at."),
             "GPodderSync.swift applyConflictResolution": (1, "The client made before the sign-in is the account."),
             "GPodderSync.swift reconcile": (1, "The round is asked right before; the wait before it was taken stands in the task of a `defer`, which runs at the end."),
             "JellyfinProvider.swift finishQuickConnect": (1, "The sign-in itself: it asks for a switch before it keeps the user."),

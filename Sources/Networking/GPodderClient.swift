@@ -6,10 +6,12 @@
 import Foundation
 import OSLog
 
-/// HTTP client for the gpodder sync API (mygpo protocol) as spoken by oPodSync,
-/// Nextcloud GPodder and gpodder.net. Auth: HTTP Basic (login also sets a
-/// session cookie, sent along by the shared cookie store). Pure transport. The
-/// reconcile logic lives in `GPodderSync`.
+/// HTTP client for the gpodder sync API (mygpo protocol) as spoken by oPodSync
+/// and gpodder.net, and for the app "GPodder Sync" of a Nextcloud, which has
+/// paths and forms of its own (`GPodderClient+Nextcloud.swift`). Auth: HTTP
+/// Basic (at the API login also sets a session cookie, sent along by the
+/// shared cookie store). Pure transport. The reconcile logic lives in
+/// `GPodderSync`.
 enum GPodderError: Error, LocalizedError, ReportedStatus {
     case badURL, network, status(Int), badPayload
     /// A 401 or 403 that survived the login retry: the credentials, or a
@@ -18,13 +20,24 @@ enum GPodderError: Error, LocalizedError, ReportedStatus {
     /// Basic auth cannot carry a colon in the user name (RFC 7617): the
     /// server would split the name there. Nothing is sent.
     case colonInUserName
+    /// A Nextcloud without the app that keeps podcasts.
+    case appMissing
+    /// A Nextcloud that switched the account off: no password helps.
+    case accountDisabled
+    /// A Nextcloud that takes no sign-in for a while, the right one neither.
+    case tooManyAttempts
+    /// A change the server answered with yes and does not show.
+    case notKept
     var errorDescription: String? {
         switch self {
         case .colonInUserName: return String(localized: "A gpodder user name cannot contain a colon.")
         case .badURL: return String(localized: "Invalid server URL.")
         case .network: return String(localized: "Cannot reach the gpodder server.")
         // The status stands behind the sentence (`ErrorSentence.with`).
-        case .status: return String(localized: "The server responded with an error.")
+        case .status, .notKept: return String(localized: "The server responded with an error.")
+        case .appMissing: return String(localized: "Your Nextcloud is missing the app GPodder Sync. Install it there, then sign in again.")
+        case .accountDisabled: return String(localized: "This account is disabled on the server.")
+        case .tooManyAttempts: return String(localized: "Too many failed attempts. Try again later.")
         case .signIn: return String(localized: "The gpodder server rejected the login.")
         // A 2xx with an unreadable body (captive portal, proxy login page)
         // is an error, never "0 subscriptions", which would arm the
@@ -36,6 +49,9 @@ enum GPodderError: Error, LocalizedError, ReportedStatus {
     var reportedCode: Int? {
         switch self {
         case .status(let code), .signIn(let code): return code
+        case .appMissing: return 404
+        case .accountDisabled: return 401
+        case .tooManyAttempts: return 429
         default: return nil
         }
     }
@@ -64,9 +80,18 @@ struct GPodderConfig {
 
 final class GPodderClient {
     let config: GPodderConfig
+    /// Whether the person started what this client asks: only then a sign-in
+    /// a Nextcloud refused is tried again.
+    let byPerson: Bool
+    /// Whether the server is a Nextcloud, as far as it was asked.
+    var isNextcloud: Bool
+    /// Whether a path of the gpodder API answered this client.
+    var answersAPI = false
 
     init(config: GPodderConfig, byPerson: Bool = false) {
         self.config = config
+        self.byPerson = byPerson
+        isNextcloud = Self.isKnownNextcloud(config.baseURL)
     }
 
     // MARK: - Public API
@@ -95,9 +120,14 @@ final class GPodderClient {
     }
 
     /// Login via Basic auth → session cookie. Throws on wrong credentials.
+    /// A Nextcloud has no way to sign in alone: its list is asked for.
     func login() async throws {
-        _ = try await send(request("api/2/auth/\(Self.segment(config.username))/login.json", method: "POST"),
-                           allowAuthRetry: false)
+        try await spoken {
+            _ = try await send(request("api/2/auth/\(Self.segment(config.username))/login.json", method: "POST"),
+                               allowAuthRetry: false)
+        } nextcloud: {
+            _ = try await nextcloudSubscriptions()
+        }
     }
 
     /// Full current subscription list of this device (URLs). An unreadable
@@ -105,38 +135,64 @@ final class GPodderClient {
     /// read as "the user has no subscriptions" (the mass-delete guard stays
     /// as the second line for the REAL empty list).
     func subscriptions() async throws -> [String] {
-        let data = try await send(request(subsPath, method: "GET"))
+        let data = try await spoken { try await send(request(subsPath, method: "GET")) } nextcloud: { try await nextcloudSubscriptions() }
         return try Self.logged(data, label: "subscriptions") { try Self.parseSubscriptions($0) }
     }
 
     /// Whether the server's answer about changes covers every device of the
     /// account. gpodder.net keeps the changes per device.
-    var answersForEveryDevice: Bool {
+    var answersForEveryDevice: Bool { config.baseURL.host() != nil && !isGpodderNet }
+
+    var isGpodderNet: Bool {
         guard let host = config.baseURL.host()?.lowercased() else { return false }
-        return host != "gpodder.net" && !host.hasSuffix(".gpodder.net")
+        return host == "gpodder.net" || host.hasSuffix(".gpodder.net")
     }
 
     /// What changed in the subscriptions since a moment of the server's
     /// clock, in seconds. An answer of another form throws.
     func subscriptionChanges(since: Int) async throws -> GPodderSubscriptionChanges {
-        let data = try await send(request(subsPath, method: "GET", query: [URLQueryItem(name: "since", value: String(since))]))
+        let data = try await spoken {
+            try await send(request(subsPath, method: "GET", query: [URLQueryItem(name: "since", value: String(since))]))
+        } nextcloud: {
+            try await nextcloudSubscriptions(since: since)
+        }
         return try Self.logged(data, label: "subscription changes") { try Self.parseChanges($0) }
     }
 
     /// Upload subscription changes (add/remove of feed URLs).
     func uploadSubscriptions(add: [String], remove: [String]) async throws {
-        let body = try JSONBody.data(["add": add, "remove": remove])
-        _ = try await send(request(subsPath, method: "POST", body: body))
+        try await spoken {
+            let body = try JSONBody.data(["add": add, "remove": remove])
+            _ = try await send(request(subsPath, method: "POST", body: body))
+        } nextcloud: {
+            try await changeNextcloudSubscriptions(add: add, remove: remove)
+        }
+    }
+
+    /// What an upload did not change at a Nextcloud, whose yes does not say
+    /// that it kept something, in the compared form: read from its list right
+    /// after. Nothing for every other server.
+    func notKept(add: [String], remove: [String]) async throws -> (add: Set<String>, remove: Set<String>) {
+        guard isNextcloud else { return ([], []) }
+        let held = Set(try await subscriptions().map(GPodderVisibleSubscriptions.form))
+        return (Set(add.map(GPodderVisibleSubscriptions.form)).subtracting(held),
+                Set(remove.map(GPodderVisibleSubscriptions.form)).intersection(held))
     }
 
     /// Episode actions since `since` (0 = everything). Returns actions + new marker.
+    /// A Nextcloud is always asked for everything and moves no marker.
     func episodeActions(since: Int) async throws -> (actions: [GPodderEpisodeAction], timestamp: Int) {
-        let data = try await send(request(
-            "api/2/episodes/\(Self.segment(config.username)).json",
-            method: "GET",
-            query: [URLQueryItem(name: "since", value: String(since))]
-        ))
-        return try Self.decodeActions(data)
+        try await spoken {
+            let data = try await send(request(
+                "api/2/episodes/\(Self.segment(config.username)).json",
+                method: "GET",
+                query: [URLQueryItem(name: "since", value: String(since))]
+            ))
+            return try Self.decodeActions(data)
+        } nextcloud: {
+            let actions = try await nextcloudActions()
+            return (actions, 0)
+        }
     }
 
     /// The answer of `GET episodes` read one action at a time: a number
@@ -188,6 +244,19 @@ final class GPodderClient {
     @discardableResult
     func uploadEpisodeActions(_ actions: [[String: Any]]) async throws -> Int {
         guard !actions.isEmpty else { return 0 }
+        return try await spoken { try await uploadToAPI(actions) } nextcloud: {
+            try await uploadNextcloudActions(actions)
+            return 0
+        }
+    }
+
+    /// Upload one stand, heard at `heardAtMs`. A Nextcloud keeps what was
+    /// written last, so it is asked first whether it holds a newer one.
+    func uploadStand(_ action: [String: Any], heardAtMs: Double) async throws {
+        try await spoken { _ = try await uploadToAPI([action]) } nextcloud: { try await uploadNextcloudStand(action, heardAtMs: heardAtMs) }
+    }
+
+    private func uploadToAPI(_ actions: [[String: Any]]) async throws -> Int {
         let body = try JSONBody.data(actions)
         // Each arrival stores the actions again: sent once after an answer
         // that leaves open whether they landed.
@@ -199,21 +268,13 @@ final class GPodderClient {
         return (try? JSONDecoder().decode(TimestampResp.self, from: data))?.timestamp ?? 0
     }
 
-    /// Upload one stand, heard at `heardAtMs`.
-    func uploadStand(_ action: [String: Any], heardAtMs: Double) async throws {
-        _ = try await uploadEpisodeActions([action])
-    }
-
-    /// The moment (ms) of the stand held for each episode.
-    static func moments(of actions: [GPodderEpisodeAction]) -> [String: Double] { [:] }
-
     // MARK: - Internal
 
     private var subsPath: String {
         "api/2/subscriptions/\(Self.segment(config.username))/\(Self.segment(config.deviceId)).json"
     }
 
-    private func request(_ path: String, method: String,
+    func request(_ path: String, method: String,
                          query: [URLQueryItem] = [], body: Data? = nil) throws -> URLRequest {
         guard let url = Self.address(base: config.baseURL, path: path, query: query) else { throw GPodderError.badURL }
         guard let authorization = Self.basicAuthorization(user: config.username, password: config.password) else {
@@ -229,22 +290,27 @@ final class GPodderClient {
         return req
     }
 
+    /// One question over the wire, whatever the server speaks.
+    func exchange(_ req: URLRequest) async throws -> (Data, HTTPURLResponse?) {
+        // Nothing goes to a public plain address without the consent: the
+        // password rides in every request (Basic).
+        guard CleartextConsent.mayReach(config.baseURL.absoluteString) else {
+            throw CleartextRefusal(host: config.baseURL.host ?? "")
+        }
+        // The cookie lane: session-based servers keep their login this way.
+        // No door-side retry: this client runs its own loop, which knows
+        // that a 401 may mean "log in first" and retries after the login.
+        return try await HTTP.data(for: req, lane: .cookies, retry: false)
+    }
+
     /// `repeatable: false` for a write the server stores each time it
     /// arrives: no second round after a dropped connection or a 5xx. The
     /// login retry after a 401 stays, nothing was stored there.
     @discardableResult
     private func send(_ req: URLRequest, allowAuthRetry: Bool = true, attempt: Int = 0,
                       repeatable: Bool = true) async throws -> Data {
-        // Nothing goes to a public plain address without the consent: the
-        // password rides in every request (Basic).
-        guard CleartextConsent.mayReach(config.baseURL.absoluteString) else {
-            throw CleartextRefusal(host: config.baseURL.host ?? "")
-        }
         let (data, resp): (Data, HTTPURLResponse?)
-        // The cookie lane: session-based servers keep their login this way.
-        // No door-side retry: this client runs its own loop, which knows
-        // that a 401 may mean "log in first" and retries after the login.
-        do { (data, resp) = try await HTTP.data(for: req, lane: .cookies, retry: false) }
+        do { (data, resp) = try await exchange(req) }
         catch {
             // Transient network errors (timeout, connection dropped) are tried
             // again by the shared policy: a brief server hiccup should not fail
@@ -258,6 +324,11 @@ final class GPodderClient {
             throw Self.doorFailure(error)
         }
         guard let http = resp else { throw GPodderError.network }
+        // A refusal in the form of a Nextcloud that is one is final: it
+        // counts refusals and locks out.
+        if http.statusCode == 401, !answersAPI, NextcloudServer.message(data) != nil, try await recognisesNextcloud() == true {
+            throw refused(with: data)
+        }
         // 401 with plain basic auth: some servers (e.g. gpodder.net) first want
         // a login → session cookie. Log in once and retry.
         if http.statusCode == 401, allowAuthRetry {
@@ -285,7 +356,7 @@ final class GPodderClient {
     }
 
     /// The wait of the shared policy before a retry.
-    private static func pause(ms: Int) async throws {
+    static func pause(ms: Int) async throws {
         try await Task.sleep(nanoseconds: UInt64(ms) * 1_000_000)
     }
 
@@ -295,7 +366,7 @@ final class GPodderClient {
     /// only the rest is `network`. Every failure used to become `network`.
     /// Pure.
     nonisolated static func doorFailure(_ error: Error) -> Error {
-        if error.isCancellation || error is EndedUnasked { return error }
+        if error.isCancellation || error is EndedUnasked || error is CleartextRefusal || error is GPodderError { return error }
         if let url = error as? URLError, Self.tlsCodes.contains(url.code) { return error }
         return GPodderError.network
     }

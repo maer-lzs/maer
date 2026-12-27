@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+**Your podcasts sync with Nextcloud.** If your Nextcloud has the app GPodder
+Sync, enter its address under gpodder Sync, also one with a folder, with your
+user name and an app password. Mär finds out by itself that it is a Nextcloud.
+Your podcasts and the places you stopped at then go both ways. A place from a
+device that was offline for a while never replaces a newer one, and the first
+sync removes no podcast. If the app is missing in your Nextcloud, Mär says so.
+A refused password is not tried again until you sign in again, because
+Nextcloud locks you out after ten failed attempts.
+
 **If your server redirects to another name, Mär needs the new address.** Say
 you entered `example.org`, and your server sends every request on to
 `www.example.org`. Until now that worked for music. Now Mär stops there and

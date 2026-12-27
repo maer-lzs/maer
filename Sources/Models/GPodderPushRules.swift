@@ -72,8 +72,14 @@ nonisolated enum GPodderPushRules {
         return (stand, isTheServers)
     }
 
-    /// Whether a stand goes to a server that keeps what was written last.
-    static func goesOver(_ heardMs: Double, held: Double?) -> Bool { true }
+    /// Whether a stand goes to a server that keeps what was written last,
+    /// whatever its moment: only one heard after the one held there (`held`,
+    /// ms), in whole seconds, as the server keeps them. Where none is held,
+    /// every one goes.
+    static func goesOver(_ heardMs: Double, held: Double?) -> Bool {
+        guard let held else { return true }
+        return (heardMs / 1000).rounded(.down) > (held / 1000).rounded(.down)
+    }
 
     /// Where the cursor goes after a batch went out: to the moment the
     /// batch was GATHERED, never to the moment of writing the cursor. An

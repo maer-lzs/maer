@@ -390,7 +390,7 @@ struct GPodderSettingsView: View {
     /// One round and its report, from the button and after going on with
     /// this account.
     private func runRound() async {
-        let r = await GPodderSync.shared.reconcile()
+        let r = await GPodderSync.shared.reconcile(byPerson: true)
         setStatus(r.summaryLine, isError: r.error != nil)
         storedReport = GPodderSync.shared.storedReport
     }

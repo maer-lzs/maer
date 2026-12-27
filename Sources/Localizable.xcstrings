@@ -40537,6 +40537,34 @@
         }
       }
     },
+    "This account is disabled on the server." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieses Konto ist auf dem Server deaktiviert."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Esta cuenta está desactivada en el servidor."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ce compte est désactivé sur le serveur."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Questo account è disattivato sul server."
+          }
+        }
+      }
+    },
     "This account needs a new password before it can sign in. Nothing was sent." : {
       "localizations" : {
         "de" : {
@@ -45739,6 +45767,34 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Il tuo servizio di sincronizzazione Mär è configurato, ma al momento non vi passa nulla. La sua pagina spiega perché."
+          }
+        }
+      }
+    },
+    "Your Nextcloud is missing the app GPodder Sync. Install it there, then sign in again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "In deiner Nextcloud fehlt die App GPodder Sync. Installiere sie dort und melde dich dann noch einmal an."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "A tu Nextcloud le falta la app GPodder Sync. Instálala allí y vuelve a iniciar sesión."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "L’app GPodder Sync manque dans votre Nextcloud. Installez-la, puis reconnectez-vous."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Nella tua Nextcloud manca l'app GPodder Sync. Installala lì, poi accedi di nuovo."
           }
         }
       }

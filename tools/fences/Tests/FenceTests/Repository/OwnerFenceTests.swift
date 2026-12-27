@@ -249,6 +249,7 @@ extension SourceFences {
                 "MusopenClient.swift": "a non-2xx answer of Commons travels with its number and Retry-After to the log line; the row and the page say only that the catalog could not be loaded",
                 "PodcastRecommendationsStore.swift": "a HEAD probe reduced to a Bool that orders tiles; a transport failure keeps the tile usable",
                 "FileDownloader.swift": "non-2xx bytes are not a track; there is no reader for a meaning on that path",
+                "GPodderClient+Nextcloud.swift": "404 is the app that is missing there, 401 counts toward a lock-out and 429 is the lock-out; the rule has no word for any of them",
                 "HTTP.swift": "the page of a non-2xx answer is no file; its number travels to the caller as the error",
                 "GutenbergRoute.swift": "only a 5xx of Gutenberg's www sends a request to its mirror; the meaning `server` would send a 400 too, and an absence stays a finding",
                 "GutenbergMirror.swift": "hands the status of www to the mirror rule and keeps the mirror's answer only when it is a 2xx",

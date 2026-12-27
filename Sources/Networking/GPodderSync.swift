@@ -14,6 +14,8 @@ protocol GPodderSubscriptionTransport: AnyObject {
     func uploadSubscriptions(add: [String], remove: [String]) async throws
     var answersForEveryDevice: Bool { get }
     func subscriptionChanges(since: Int) async throws -> GPodderSubscriptionChanges
+    /// What an upload answered with yes did not change, in the compared form.
+    func notKept(add: [String], remove: [String]) async throws -> (add: Set<String>, remove: Set<String>)
 }
 
 extension GPodderClient: GPodderSubscriptionTransport {}
@@ -132,7 +134,7 @@ final class GPodderSync {
         }
         let turn = Self.accountTurn
         defer { Self.forgetLateCookies(of: config, begunIn: turn) }
-        do { try await GPodderClient(config: config).login(); return nil }
+        do { try await GPodderClient(config: config, byPerson: true).login(); return nil }
         catch { return ErrorSentence.of(error) }
     }
 
@@ -301,6 +303,8 @@ final class GPodderSync {
             let client = GPodderClient(config: config)
             try await client.login()
             try await client.uploadSubscriptions(add: add, remove: remove)
+            let notKept = try await client.notKept(add: add, remove: remove)
+            guard notKept.add.isEmpty, notKept.remove.isEmpty else { throw GPodderError.notKept }
         }
     }
 
@@ -607,7 +611,8 @@ final class GPodderSync {
         leaveAccount(at: AppStorageKeys.gpodderServerURLValue)
         for key in [AppStorageKeys.gpodderLastSyncedFeeds, AppStorageKeys.gpodderPendingRemoveLocal,
                     AppStorageKeys.gpodderPendingRemoveServer, AppStorageKeys.gpodderLeftOnServer,
-                    AppStorageKeys.gpodderDeviceRegisteredFor] + historyPointerKeys {
+                    AppStorageKeys.gpodderDeviceRegisteredFor, AppStorageKeys.gpodderNextcloudAddress,
+                    AppStorageKeys.gpodderRefusedSignIn] + historyPointerKeys {
             AppStorageKeys.remove(key)
         }
         Logger.gpodder.notice("GPODDER account switch: the password and the round state of the stored account are forgotten")
@@ -717,7 +722,8 @@ final class GPodderSync {
         for key in [AppStorageKeys.gpodderServerURL, AppStorageKeys.gpodderUsername,
                     AppStorageKeys.gpodderLastSyncedFeeds, AppStorageKeys.gpodderPendingRemoveLocal,
                     AppStorageKeys.gpodderPendingRemoveServer, AppStorageKeys.gpodderLeftOnServer,
-                    AppStorageKeys.gpodderDeviceRegisteredFor] + Self.historyPointerKeys {
+                    AppStorageKeys.gpodderDeviceRegisteredFor, AppStorageKeys.gpodderNextcloudAddress,
+                    AppStorageKeys.gpodderRefusedSignIn] + Self.historyPointerKeys {
             AppStorageKeys.remove(key)
         }
         do {
@@ -730,8 +736,10 @@ final class GPodderSync {
     }
 
     /// Reconcile subscriptions (and history – part 2). Idempotent, never two at once.
+    /// `byPerson`: from the page of the account, where a sign-in a Nextcloud
+    /// refused is tried again.
     @discardableResult
-    func reconcile() async -> Report {
+    func reconcile(byPerson: Bool = false) async -> Report {
         var report = Report()
         if AppStorageKeys.gpodderEnabledValue { Self.takeUpHandOver() }
         guard AppStorageKeys.gpodderEnabledValue, let config else { return report }
@@ -753,14 +761,15 @@ final class GPodderSync {
         let turn = Self.accountTurn, round = AccountRound(.gpodder)
         defer { Self.forgetLateCookies(of: config, begunIn: turn) }
 
-        let client = GPodderClient(config: config)
+        let client = GPodderClient(config: config, byPerson: byPerson)
         do {
             try await client.login()
             try round.check()
-            await Self.ensureDeviceRegistered(client, config: config, round: round)
+            // A Nextcloud knows no devices.
+            if !client.isNextcloud { await Self.ensureDeviceRegistered(client, config: config, round: round) }
             do {
                 report = try await syncSubscriptions(client, round: round)
-            } catch where Self.mayBeUnknownDevice(error) {
+            } catch where !client.isNextcloud && Self.mayBeUnknownDevice(error) {
                 // A device-scoped endpoint rejecting the id (strict server,
                 // registration lost): register once and retry. Never report
                 // the sync as broken for a recoverable device state.
@@ -917,22 +926,30 @@ final class GPodderSync {
             Logger.gpodder.warning("gpodder removal BLOCKED (guard): url=\(LogAddress.of(norm), privacy: .public) side=\(merge.blockedRemoveLocally.contains(norm) ? "local" : "server", privacy: .public) inPrev=\(prev.contains(norm))")
         }
 
-        // Server side: add + remove in one request.
+        // Server side: add + remove in one request. What the server does not
+        // show afterwards counts as not sent: in the state, a feed it lost
+        // would read as one removed there, and be removed here too.
+        var added = merge.addToServer, dropped = merge.removeFromServer
         if !merge.addToServer.isEmpty || !merge.removeFromServer.isEmpty {
-            try await client.uploadSubscriptions(
-                add: merge.addToServer.compactMap { localByNorm[$0] },
-                remove: Self.spellings(of: merge.removeFromServer, in: serverSpellings, known: visibleServerByNorm)
-            )
+            let add = merge.addToServer.compactMap { localByNorm[$0] }
+            let remove = Self.spellings(of: merge.removeFromServer, in: serverSpellings, known: visibleServerByNorm)
+            try await client.uploadSubscriptions(add: add, remove: remove)
+            let notKept = try await client.notKept(add: add, remove: remove)
             try round.check()
-            report.pushedToServer = merge.addToServer.count
-            for norm in merge.removeFromServer {
+            added.subtract(notKept.add)
+            dropped.subtract(notKept.remove)
+            if !notKept.add.isEmpty || !notKept.remove.isEmpty {
+                Logger.gpodder.error("GPODDER the server did not keep added=\(notKept.add.count) removed=\(notKept.remove.count), the next round sends them again")
+            }
+            report.pushedToServer = added.count
+            for norm in dropped {
                 let raw = visibleServerByNorm[norm] ?? norm
                 report.removedFromServer += 1
                 report.removedFeeds.append(PodcastIdentity.shownFeedAddress(raw))
                 Logger.gpodder.warning("gpodder removal APPLIED (server): url=\(LogAddress.of(raw), privacy: .public) inPrev=\(prev.contains(norm))")
             }
         }
-        PodcastSubscriptions.consumeUserRemovedFeeds(merge.removeFromServer.union(
+        PodcastSubscriptions.consumeUserRemovedFeeds(dropped.union(
             GPodderSubscriptionMerge.spentUnsubscribes(userRemoved, local: local, server: server, prev: prev, unseenPrev: unseenNow,
                                                        serverIsTrusted: merge.warning == nil)))
         // The held (not yet confirmed) removals for the next run, written
@@ -984,7 +1001,8 @@ final class GPodderSync {
         // (updating it would re-push the survivors as "newly subscribed" and
         // hide the incident).
         if merge.mayUpdatePrevState {
-            let converged = local.intersection(server).union(merge.addToServer).union(addedLocallyNorms).union(unseenNow)
+            let converged = local.intersection(server).union(added).union(merge.removeFromServer.subtracting(dropped))
+                .union(addedLocallyNorms).union(unseenNow)
             AppStorageKeys.set(Array(converged), for: AppStorageKeys.gpodderLastSyncedFeeds)
         }
         return report
@@ -1071,6 +1089,8 @@ final class GPodderSync {
         // the one gpodder ran for pushes nothing to its server. Quiet, the
         // player asks on every tick.
         guard Self.followsTheSubscriptions(on: MaerDatabase.restingShelf, quietly: true) else { return }
+        // A tick is no reason to try a refused sign-in again.
+        if let config, GPodderClient.isRefused(config) { return }
         let rssId: String?
         if ItemNamespace.isRSS(itemId) {
             rssId = itemId
@@ -1143,7 +1163,7 @@ final class GPodderSync {
         let turn = Self.accountTurn
         defer { Self.forgetLateCookies(of: config, begunIn: turn) }
         do {
-            _ = try await GPodderClient(config: config).uploadEpisodeActions([action])
+            try await GPodderClient(config: config).uploadStand(action, heardAtMs: entryTs)
             if ItemNamespace.isABSPodcast(itemId), round.holds { Self.noteSentServerStands([itemId: entryTs]) }
         } catch {
             // Not silent: the position is not lost (the batch push carries
@@ -1185,10 +1205,12 @@ final class GPodderSync {
         let (fetched, newSince) = try await client.episodeActions(since: since)
         try round.check()
         // The actions parked by earlier rounds come again with the fetched
-        // ones: an episode unknown then may be known now.
         let followed = Set(subs.shows.map { PodcastIdentity.feedKey($0.feedURL) })
+        // ones: an episode unknown then may be known now. A Nextcloud brings
+        // everything each time, so nothing of it is parked.
+        let bringsAll = client.isNextcloud
         let split = GPodderParking.split(
-            GPodderParking.load() + fetched,
+            (bringsAll ? [] : GPodderParking.load()) + fetched,
             isKnownEpisode: { byEnclosure[PodcastSubscriptions.normalizeEnclosure($0)] != nil },
             isFollowedFeed: { followed.contains(PodcastIdentity.feedKey($0)) })
         let actions = split.matched
@@ -1274,8 +1296,8 @@ final class GPodderSync {
         // The marker moves on only with what it passed parked: a play of a
         // followed feed whose episode is not known yet waits for a round
         // that knows it.
-        GPodderParking.save(split.parked)
-        if !split.parked.isEmpty {
+        GPodderParking.save(bringsAll ? [] : split.parked)
+        if !bringsAll, !split.parked.isEmpty {
             Logger.gpodder.notice("GPODDER parked \(split.parked.count) plays whose episode is not known yet")
         }
         AppStorageKeys.set(newSince, for: AppStorageKeys.gpodderEpisodeSince)
@@ -1292,8 +1314,12 @@ final class GPodderSync {
         }
 
         // --- Push: local → server (only changed since the last push) ---
-        let lastPush = AppStorageKeys.double(AppStorageKeys.gpodderLastEpisodePush) ?? 0
-        let sentServerStands = Self.sentServerStands
+        // At a Nextcloud no cursor says what is there: each stand is held
+        // against the one it holds, so an older one never goes over a newer
+        // one, and what it did not keep goes out again.
+        let lastPush = bringsAll ? 0 : AppStorageKeys.double(AppStorageKeys.gpodderLastEpisodePush) ?? 0
+        let sentServerStands = bringsAll ? [:] : Self.sentServerStands
+        let held = bringsAll ? GPodderClient.moments(of: fetched) : [:]
         // The moment the batch is GATHERED is where the cursor goes after
         // the push, not the moment of writing it: a position written while
         // the batch was on its way used to fall between the two and was
@@ -1326,6 +1352,7 @@ final class GPodderSync {
                           feed: ListeningStore.backup(c.guid, in: settings()),
                           server: c.serverId.flatMap { ListeningStore.backup($0, in: settings()) },
                           feedCursor: lastPush, sentMs: c.serverId.flatMap { sentServerStands[$0] }),
+                      GPodderPushRules.goesOver(arr[1], held: held[PodcastSubscriptions.normalizeEnclosure(c.audioURL)]),
                       !GPodderVisibleSubscriptions.holdsBack(c.audioURL, premiumOptIn: premiumOptIn) else { return nil }
                 return (c.feed, c.audioURL, arr[0], arr[1],
                         GPodderPushRules.length(at: arr[0], own: ProgressMark.markedDuration(arr) ?? 0, feed: c.duration), isTheServers ? c.serverId : nil)
@@ -1351,6 +1378,15 @@ final class GPodderSync {
             try round.check()
             _ = try await client.uploadEpisodeActions(out)
             try round.check()
+            if bringsAll {
+                let kept = GPodderClient.moments(of: try await client.episodeActions(since: 0).actions)
+                try round.check()
+                let sent = changed.count { !GPodderPushRules.goesOver($0.tsMs, held: kept[PodcastSubscriptions.normalizeEnclosure($0.audioURL)]) }
+                if sent < changed.count {
+                    Logger.gpodder.error("GPODDER the server did not keep stands=\(changed.count - sent) of=\(changed.count), the next round sends them again")
+                }
+                return (pulled, sent)
+            }
             AppStorageKeys.set(GPodderPushRules.cursorAfterPush(gatheredAtSeconds: gatheredAt),
                                for: AppStorageKeys.gpodderLastEpisodePush)
             Self.noteSentServerStands(Dictionary(changed.compactMap { entry in entry.serverId.map { ($0, entry.tsMs) } },
@@ -1379,7 +1415,7 @@ final class GPodderSync {
     /// is missing or unparseable. The caller then SKIPS the action rather than
     /// assuming "now", which would wrongly beat a newer local position and clobber
     /// real progress. Also tolerates fractional seconds and explicit zone offsets.
-    private static func parseTimestamp(_ s: String?) -> Double? {
+    static func parseTimestamp(_ s: String?) -> Double? {
         guard let s, !s.isEmpty else { return nil }
         let hasZone = s.hasSuffix("Z")
             || s.range(of: #"[+-]\d\d:?\d\d$"#, options: .regularExpression) != nil
