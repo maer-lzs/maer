@@ -428,12 +428,24 @@ nonisolated enum PodcastIdentity {
     /// original guid among the followed episodes, never the id itself.
     /// The guid is the episode's own name in its feed, so two feed keys
     /// for one show (a moved host, a premium twin) meet here. A guid that
-    /// only counts (`42`, `ep-7`) names an episode within its feed alone;
-    /// the same one in another feed is another episode.
-    nonisolated static func twinEpisodeId(for id: String, among guids: [String]) -> String? {
+    /// only counts (`42`, `ep-7`) names an episode within its show alone: it
+    /// counts in the feeds known to be the same show (`feeds`, their keys),
+    /// and the same one in a strange feed is another episode.
+    nonisolated static func twinEpisodeId(for id: String, among guids: [String], ofOneShow feeds: Set<String> = []) -> String? {
         let wanted = originalGuid(id)
-        guard wanted != id, namesOneEpisodeAnywhere(wanted) else { return nil }
-        return guids.first { $0 != id && originalGuid($0) == wanted }
+        guard wanted != id, !wanted.isEmpty else { return nil }
+        let isUnique = namesOneEpisodeAnywhere(wanted)
+        return guids.first { guid in
+            guard guid != id, originalGuid(guid) == wanted else { return false }
+            return isUnique || feedKey(ofEpisode: guid).map(feeds.contains) == true
+        }
+    }
+
+    /// The key of the feed an episode id names (`rss:<feed key>:<guid>`).
+    nonisolated static func feedKey(ofEpisode id: String) -> String? {
+        let parts = id.split(separator: ":", maxSplits: 2, omittingEmptySubsequences: false)
+        guard parts.count == 3, parts[0] == "rss", !parts[1].isEmpty else { return nil }
+        return String(parts[1])
     }
 
     /// Whether a guid is made to be unique beyond its feed: an address, or

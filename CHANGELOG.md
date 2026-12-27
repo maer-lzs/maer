@@ -601,6 +601,11 @@ progress stands until the server answers.
 the library, books of the one before could stand there when the new one did
 not load. Now the page says that it could not load.
 
+**The other device's episode is found again.** You pay for a podcast on one
+device and follow its free version on another, or its feed has moved: Mär now
+goes on with the same episode there also when the podcast only numbers its
+episodes.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

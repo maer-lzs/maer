@@ -1693,7 +1693,7 @@ final class PlayerCoordinator: ObservableObject {
         let subscriptions = PodcastSubscriptions.shared
         // The same episode followed here under another feed key (the show
         // moved hosts, a premium twin): the twin is the same episode.
-        if let twin = PodcastIdentity.twinEpisodeId(for: lastId, among: subscriptions.allEpisodes().map(\.episode.guid)),
+        if let twin = subscriptions.twinEpisode(of: lastId, showTitle: PodcastShowSources.knownTitle(forShowId: PodcastIdentity.showId(ofEpisode: lastId) ?? "")),
            let item = await session.resolveItem(forId: twin) {
             return (item, "twin")
         }

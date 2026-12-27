@@ -3422,8 +3422,14 @@ final class PodcastSubscriptions: ObservableObject {
     }
 
     /// The same episode in another feed followed here (`PodcastIdentity.twinEpisodeId`).
+    /// `showTitle` is the name this device knows for the show of `id`, which
+    /// may be followed on another device alone.
     func twinEpisode(of id: String, showTitle: String?) -> String? {
-        PodcastIdentity.twinEpisodeId(for: id, among: allEpisodes().map(\.episode.guid))
+        guard let feed = PodcastIdentity.feedKey(ofEpisode: id) else { return nil }
+        let feeds = PodcastPremiumMatch.feedsOfOneShow(
+            with: feed, title: showTitle, shows: shows.map { ($0.id, $0.title, $0.feedURL) },
+            freeAddress: { defaults.string(forKey: AppStorageKeys.podcastFreeTwin($0)) })
+        return PodcastIdentity.twinEpisodeId(for: id, among: allEpisodes().map(\.episode.guid), ofOneShow: feeds)
     }
 
     /// O(1) lookup via the guid index.

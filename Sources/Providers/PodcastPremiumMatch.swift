@@ -20,6 +20,22 @@ nonisolated enum PodcastPremiumMatch {
     /// spaces. Tolerant against punctuation/casing noise between feed variants.
     static func normalizedTitle(_ raw: String) -> String { PodcastIdentity.comparableTitle(raw) }
 
+    /// The keys of the feeds in `shows` known to be the show behind the feed
+    /// `key`: one of the two is the other's remembered free address
+    /// (`freeAddress` answers it for the id of a paid show), or both have
+    /// the same title.
+    static func feedsOfOneShow(with key: String, title: String?, shows: [(id: String, title: String, feedURL: String)],
+                               freeAddress: (_ paidShowId: String) -> String?) -> Set<String> {
+        func freeKey(_ showId: String) -> String? { freeAddress(showId).map { PodcastIdentity.feedKey($0) } }
+        let freeOfTheOther = freeKey("feed:\(key)")
+        return Set(shows.compactMap { show in
+            let own = show.id.hasPrefix("feed:") ? String(show.id.dropFirst("feed:".count)) : PodcastIdentity.feedKey(show.feedURL)
+            let isOne = freeKey(show.id) == key || freeOfTheOther == own
+                || title.map { sameShow(titleA: $0, titleB: show.title) } == true
+            return isOne ? own : nil
+        })
+    }
+
     /// Conservative same-show test: equal, non-empty normalized titles. It
     /// decides whether to ask for a replacement, and whether a free feed is
     /// the twin of a held paid one and is not subscribed.
