@@ -911,6 +911,9 @@ final class LibraryViewModel: ObservableObject {
             if !error.isCancellation {
                 Logger.library.error("LIBRARY load failed: \(FailureReason.of(error), privacy: .public)")
             }
+            // Whose books stand on the screen; the read of the rows sets
+            // `stockLibrary` to the library of the rows.
+            let shownLibrary = stockLibrary
             // Only treat real network unreachability as "offline". Another
             // error (e.g. server hang, broken format) must not wrongly show the
             // offline hint when there actually is a connection.
@@ -918,10 +921,18 @@ final class LibraryViewModel: ObservableObject {
             if let stored, !isOfChosenLibrary(stored) {
                 // The books kept are those of another library: they do not
                 // stand in for the chosen one, also where they were shown
-                // until now, and the page says why it is empty.
+                // until now, and the page says why it is empty. Books of the
+                // chosen one stay on the screen: their list broke off, so it
+                // was never kept.
                 guard turn == serverTurn else { return isLoadingMore = false }
+                let standsAlready = shownLibrary.map { isChosen($0) } ?? false
+                if standsAlready {
+                    // The books on the screen are the stock again, as before the load.
+                    stockLibrary = shownLibrary
+                    booksNotShown = 0
+                }
                 isShowingOfflineCache = false
-                await rebuild(items: [], progress: lastProgress)
+                await rebuild(items: standsAlready ? cachedItems : [], progress: lastProgress)
                 guard turn == serverTurn, !error.isCancellation else { return }
                 errorMessage = ErrorSentence.of(error)
             } else if NetworkStatus.isOfflineError(error), let cache = stored {
@@ -2073,11 +2084,16 @@ final class LibraryViewModel: ObservableObject {
     /// Whether kept books may be shown for the chosen library. Those of
     /// another one are counted, so an empty answer of theirs is still held.
     private func isOfChosenLibrary(_ cache: LibraryDiskCache) -> Bool {
-        let shows = LibraryChoice.shows(booksOf: cache.libraryId, selected: AppStorageKeys.string(AppStorageKeys.selectedLibraryId),
-                                        inPlace: AppStorageKeys.stringArray(AppStorageKeys.libraryInPlaceOfChosen) ?? [])
+        let shows = isChosen(cache.libraryId)
         booksNotShown = shows ? 0 : cache.items.count
         if !shows { Logger.library.notice("LIBRARY kept books are of another library: not shown count=\(cache.items.count)") }
         return shows
+    }
+
+    /// Whether the books of `library` stand for the chosen one.
+    private func isChosen(_ library: String?) -> Bool {
+        LibraryChoice.shows(booksOf: library, selected: AppStorageKeys.string(AppStorageKeys.selectedLibraryId),
+                            inPlace: AppStorageKeys.stringArray(AppStorageKeys.libraryInPlaceOfChosen) ?? [])
     }
 
     /// Takes the stored progress for one that did not load while nothing is
