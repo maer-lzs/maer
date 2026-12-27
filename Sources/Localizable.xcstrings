@@ -3720,7 +3720,7 @@
         }
       }
     },
-    "A gpodder user name cannot contain a colon." : {
+    "A gpodder username cannot contain a colon." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -16817,7 +16817,7 @@
         }
       }
     },
-    "In Mär: Audiobooks, Audiobookshelf server. The server address, then your user name and password or an API token." : {
+    "In Mär: Audiobooks, Audiobookshelf server. The server address, then your username and password or an API token." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -16875,7 +16875,7 @@
         }
       }
     },
-    "In Mär: Music, Jellyfin Server. The server address, your user name and your password." : {
+    "In Mär: Music, Jellyfin Server. The server address, your username and your password." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -16904,7 +16904,7 @@
         }
       }
     },
-    "In Mär: Music, Music Server. The server address, your user name and the Subsonic password you request in Funkwhale's settings." : {
+    "In Mär: Music, Music Server. The server address, your username and the Subsonic password you request in Funkwhale's settings." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -16933,7 +16933,7 @@
         }
       }
     },
-    "In Mär: Music, Music Server. The server address, your user name and your password, then switch on Audiobooks for this server." : {
+    "In Mär: Music, Music Server. The server address, your username and your password, then switch on Audiobooks for this server." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -16962,7 +16962,7 @@
         }
       }
     },
-    "In Mär: Music, Music Server. The server address, your user name and your password." : {
+    "In Mär: Music, Music Server. The server address, your username and your password." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -16991,7 +16991,7 @@
         }
       }
     },
-    "In Mär: Podcasts, Podcast sources, gpodder Sync. The server address, your user name and your password." : {
+    "In Mär: Podcasts, Podcast sources, gpodder Sync. The server address, your username and your password." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -17020,7 +17020,7 @@
         }
       }
     },
-    "In Mär: Podcasts, Podcast sources. The server address and the route token from Pinchflat's settings; user name and password only if your server asks for them." : {
+    "In Mär: Podcasts, Podcast sources. The server address and the route token from Pinchflat's settings; username and password only if your server asks for them." : {
       "extractionState" : "manual",
       "localizations" : {
         "de" : {
@@ -25001,7 +25001,7 @@
         }
       }
     },
-    "Nothing was deleted. Sign in again to continue. Your address and user name are already filled in." : {
+    "Nothing was deleted. Sign in again to continue. Your address and username are already filled in." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -36609,7 +36609,7 @@
         }
       }
     },
-    "Subscriptions (and listening history) sync with this server, alongside iCloud and Audiobookshelf. Feeds with a user name and password never travel this way; they go over iCloud or Mär Sync. Whether premium feeds sync is decided under Podcasts, where this account acts." : {
+    "Subscriptions (and listening history) sync with this server, alongside iCloud and Audiobookshelf. Feeds with a username and password never travel this way; they go over iCloud or Mär Sync. Whether premium feeds sync is decided under Podcasts, where this account acts." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -36620,19 +36620,19 @@
         "es" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Subscriptions (and listening history) sync with this server, alongside iCloud and Audiobookshelf. Feeds with a user name and password never travel this way; they go over iCloud or Mär Sync. Whether premium feeds sync is decided under Podcasts, where this account acts."
+            "value" : "Subscriptions (and listening history) sync with this server, alongside iCloud and Audiobookshelf. Feeds with a username and password never travel this way; they go over iCloud or Mär Sync. Whether premium feeds sync is decided under Podcasts, where this account acts."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Subscriptions (and listening history) sync with this server, alongside iCloud and Audiobookshelf. Feeds with a user name and password never travel this way; they go over iCloud or Mär Sync. Whether premium feeds sync is decided under Podcasts, where this account acts."
+            "value" : "Subscriptions (and listening history) sync with this server, alongside iCloud and Audiobookshelf. Feeds with a username and password never travel this way; they go over iCloud or Mär Sync. Whether premium feeds sync is decided under Podcasts, where this account acts."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Subscriptions (and listening history) sync with this server, alongside iCloud and Audiobookshelf. Feeds with a user name and password never travel this way; they go over iCloud or Mär Sync. Whether premium feeds sync is decided under Podcasts, where this account acts."
+            "value" : "Subscriptions (and listening history) sync with this server, alongside iCloud and Audiobookshelf. Feeds with a username and password never travel this way; they go over iCloud or Mär Sync. Whether premium feeds sync is decided under Podcasts, where this account acts."
           }
         }
       }
@@ -46644,7 +46644,7 @@
         }
       }
     },
-    "Your address and user name are already filled in." : {
+    "Your address and username are already filled in." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -46672,7 +46672,7 @@
         }
       }
     },
-    "Your Audiobookshelf user name and password. Mär renews the sign-in by itself." : {
+    "Your Audiobookshelf username and password. Mär renews the sign-in by itself." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
@@ -46683,19 +46683,19 @@
         "es" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Your Audiobookshelf user name and password. Mär renews the sign-in by itself."
+            "value" : "Your Audiobookshelf username and password. Mär renews the sign-in by itself."
           }
         },
         "fr" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Your Audiobookshelf user name and password. Mär renews the sign-in by itself."
+            "value" : "Your Audiobookshelf username and password. Mär renews the sign-in by itself."
           }
         },
         "it" : {
           "stringUnit" : {
             "state" : "new",
-            "value" : "Your Audiobookshelf user name and password. Mär renews the sign-in by itself."
+            "value" : "Your Audiobookshelf username and password. Mär renews the sign-in by itself."
           }
         }
       }

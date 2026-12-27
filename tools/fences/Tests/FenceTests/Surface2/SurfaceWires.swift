@@ -377,11 +377,11 @@ extension SourceFences.SurfacePlaceFenceTests {
     /// What a surface says of the way data takes: each sentence was once
     /// written for a state of the app that is gone.
     private static let trueSentences: [Passage] = [
-        Passage(text: "Your Audiobookshelf user name and password. Mär renews the sign-in by itself.", places: ["Sources/Views/SetupView.swift": 1],
+        Passage(text: "Your Audiobookshelf username and password. Mär renews the sign-in by itself.", places: ["Sources/Views/SetupView.swift": 1],
                 otherwise: "the sign-in warns of an end the renewal prevents"),
         Passage(text: "Mixes everything (server music, open catalogs and local files) and travels between your devices over iCloud or Mär Sync. Another client of your server does not see it.", places: ["Sources/Views/Music/AddToPlaylistSheet.swift": 1],
                 otherwise: "a Mär playlist is said to need iCloud"),
-        Passage(text: "Subscriptions (and listening history) sync with this server, alongside iCloud and Audiobookshelf. Feeds with a user name and password never travel this way; they go over iCloud or Mär Sync. Whether premium feeds sync is decided under Podcasts, where this account acts.", places: ["Sources/Views/GPodderSettingsView.swift": 1],
+        Passage(text: "Subscriptions (and listening history) sync with this server, alongside iCloud and Audiobookshelf. Feeds with a username and password never travel this way; they go over iCloud or Mär Sync. Whether premium feeds sync is decided under Podcasts, where this account acts.", places: ["Sources/Views/GPodderSettingsView.swift": 1],
                 otherwise: "the logins of feeds are said to need iCloud"),
         Passage(text: "Premium feeds carry access data in their address. When this is off, they do not go to this server; mirrors stay out either way.", places: ["Sources/Views/PodcastAccountBehaviour.swift": 1],
                 otherwise: "a premium feed is said to stay on this device alone"),

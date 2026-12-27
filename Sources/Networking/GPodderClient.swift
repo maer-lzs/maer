@@ -39,7 +39,7 @@ enum GPodderError: Error, LocalizedError, ReportedStatus, SaysForeignRedirect {
     case redirected(ForeignRedirect)
     var errorDescription: String? {
         switch self {
-        case .colonInUserName: return String(localized: "A gpodder user name cannot contain a colon.")
+        case .colonInUserName: return String(localized: "A gpodder username cannot contain a colon.")
         case .badURL: return String(localized: "Invalid server URL.")
         case .network: return String(localized: "Cannot reach the gpodder server.")
         // The status stands behind the sentence (`ErrorSentence.with`).

@@ -60,8 +60,8 @@ struct AbsSessionStateBanner: View {
                 }
                 Text(auth.needsReauth
                      ? (auth.serverWasUpdated
-                        ? "Your address and user name are already filled in."
-                        : "Nothing was deleted. Sign in again to continue. Your address and user name are already filled in.")
+                        ? "Your address and username are already filled in."
+                        : "Nothing was deleted. Sign in again to continue. Your address and username are already filled in.")
                      : "Your saved sign-in is untouched. Downloaded titles keep playing.")
                     .font(.caption)
                     .foregroundStyle(.secondary)

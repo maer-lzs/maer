@@ -162,7 +162,7 @@ struct ABSLoginForm: View {
                 if viewModel.loginMode == .token {
                     Text("Found in the Audiobookshelf web interface under Settings → Users → open your account (or Settings → API Keys on newer versions).")
                 } else {
-                    Text("Your Audiobookshelf user name and password. Mär renews the sign-in by itself.")
+                    Text("Your Audiobookshelf username and password. Mär renews the sign-in by itself.")
                 }
             }
 

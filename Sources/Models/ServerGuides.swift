@@ -37,21 +37,21 @@ nonisolated struct ServerGuide: Equatable, Sendable, Identifiable {
         var sentence: String {
             switch self {
             case .audiobookshelf:
-                "In Mär: Audiobooks, Audiobookshelf server. The server address, then your user name and password or an API token."
+                "In Mär: Audiobooks, Audiobookshelf server. The server address, then your username and password or an API token."
             case .audiobookshelfPodcasts:
                 "In Mär: the same sign-in as for audiobooks, then Podcasts, Podcast sources, and switch on Use Audiobookshelf for podcasts."
             case .subsonic:
-                "In Mär: Music, Music Server. The server address, your user name and your password."
+                "In Mär: Music, Music Server. The server address, your username and your password."
             case .booksonic:
-                "In Mär: Music, Music Server. The server address, your user name and your password, then switch on Audiobooks for this server."
+                "In Mär: Music, Music Server. The server address, your username and your password, then switch on Audiobooks for this server."
             case .funkwhale:
-                "In Mär: Music, Music Server. The server address, your user name and the Subsonic password you request in Funkwhale's settings."
+                "In Mär: Music, Music Server. The server address, your username and the Subsonic password you request in Funkwhale's settings."
             case .jellyfin:
-                "In Mär: Music, Jellyfin Server. The server address, your user name and your password."
+                "In Mär: Music, Jellyfin Server. The server address, your username and your password."
             case .gpodder:
-                "In Mär: Podcasts, Podcast sources, gpodder Sync. The server address, your user name and your password."
+                "In Mär: Podcasts, Podcast sources, gpodder Sync. The server address, your username and your password."
             case .pinchflat:
-                "In Mär: Podcasts, Podcast sources. The server address and the route token from Pinchflat's settings; user name and password only if your server asks for them."
+                "In Mär: Podcasts, Podcast sources. The server address and the route token from Pinchflat's settings; username and password only if your server asks for them."
             case .maerSync:
                 "In Mär: Mär Sync, below the areas. The server address, your account and your password."
             }

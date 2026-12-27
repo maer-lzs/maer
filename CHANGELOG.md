@@ -5,7 +5,7 @@
 **Your podcasts sync with Nextcloud.** If your Nextcloud has the app GPodder
 Sync, enter its address under gpodder Sync, also one with a folder, and tap Sign In
 with Nextcloud. You allow the access on the page of your Nextcloud and need no
-password in Mär. Your user name and an app password work as well. When you
+password in Mär. Your username and an app password work as well. When you
 disconnect, Mär gives back the access it got in the browser.
 Your podcasts and the places you stopped at then go both ways. A place from a
 device that was offline for a while never replaces a newer one, and the first
