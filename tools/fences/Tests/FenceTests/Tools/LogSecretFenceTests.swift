@@ -226,7 +226,7 @@ extension SourceFences {
             "MaerSyncSignIn.swift: back.feedKey.rawValue": (1, "a read-back word: gone, stands or unknown"),
             "MaerSyncSignIn.swift: back.token.rawValue": (1, "a read-back word: gone, stands or unknown"),
             "MaerSyncSignIn.swift: salt.form.rawValue": (1, "the form the service reported, a word, not the salt"),
-            "PlayerViewModel.swift: index <- localTrackFiles.sorted(by: { $0.key < $1.key }) where tracks.indices.contains(index) {": (15, "the index of a track"),
+            "PlayerViewModel.swift: index <- localTrackFiles.sorted(by: { $0.key < $1.key }) where tracks.indices.contains(index) {": (17, "the index of a track"),
             "PlaylistCarrier.swift: self.blobKey": (1, "the name of a storage key, not a value"),
             "PocketCastsClient.swift: status <- try await wire(request(url, json: json, token: token))": (1, "an HTTP status"),
             "PodcastRefreshService.swift: granted <- await requestAuthorization()": (1, "whether notifications are allowed"),

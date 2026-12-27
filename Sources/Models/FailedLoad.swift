@@ -41,6 +41,9 @@ nonisolated enum FailedLoad {
         inCurrentQueue && failedIndex < currentIndex && !heard && !isMusic
     }
 
+    /// Whether playback goes on behind a song that cannot be reached.
+    static func goesPastASong(at index: Int, lost: Set<Int>, online: Bool, cause: NoticeCause) -> Bool { false }
+
     /// Whether the item that now ends the cut queue has already reached its
     /// end. Measured with a track that fails only after the one before had
     /// ended: the queue does not skip it, it waits at the end of the track

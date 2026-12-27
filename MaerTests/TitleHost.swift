@@ -17,6 +17,10 @@ final class TitleHost: AudioProvider {
     var holds: Set<String> = []
     /// The ids this source refuses, as a server with a fault does.
     var refuses: Set<String> = []
+    /// The ids whose file is not there.
+    var gone: Set<String> = []
+    /// The ids this source names no address for.
+    var unnamed: Set<String> = []
     private(set) var asked: [String] = []
     /// The places written to this source, in their order.
     private(set) var written: [Double] = []
@@ -85,7 +89,10 @@ final class TitleHost: AudioProvider {
                                  userMediaProgress: nil)
     }
     func coverURL(forItemId itemId: String) -> URL? { nil }
-    func streamURL(forContentPath contentPath: String) -> URL? { file }
+    func streamURL(forContentPath contentPath: String) -> URL? {
+        if unnamed.contains(contentPath) { return nil }
+        return gone.contains(contentPath) ? file.deletingLastPathComponent().appendingPathComponent("gone-\(UUID().uuidString).wav") : file
+    }
     func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
     func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {
         written.append(currentTime)

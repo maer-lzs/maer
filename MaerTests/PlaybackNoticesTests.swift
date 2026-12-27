@@ -39,6 +39,7 @@ struct PlaybackNoticesTests {
             .loadFailed: (true, true, true), .downloadUnreadableOffline: (true, true, true),
             .syncFailed: (true, false, true), .openFailed: (true, false, true), .cannotPlay: (true, true, true),
             .waitingForNetwork: (true, true, false),
+            .songSkipped: (true, false, false),
         ]
         #expect(Set(table.keys) == Set(PlaybackNotice.Kind.allCases), "a case without a row, or a row without a case")
         for (kind, row) in table {
@@ -431,7 +432,7 @@ struct PlaybackNoticesTests {
     func thePillTakesOnlyItsOwnCapsule() {
         let notices: [PlaybackNotice] = [.saved, .serverAdopted, .localUsed, .queued, .offline, .conflict, .trackFailed, .streamFailed,
                                          .loadFailed(.network), .downloadUnreadable, .downloadUnreadableOffline, .syncFailed,
-                                         .openFailed("x", .network), .cannotPlay("x"), .waitingForNetwork, .bookmarkRefused]
+                                         .openFailed("x", .network), .cannotPlay("x"), .waitingForNetwork, .bookmarkRefused, .songSkipped]
         #expect(Set(notices.map(\.kind)) == Set(PlaybackNotice.Kind.allCases), "a notice is missing here")
         for notice in notices {
             #expect(ResumeMessageBanner.opensQuestion(notice, canDecide: true) == (notice.kind == .conflict), "\(notice.kind)")

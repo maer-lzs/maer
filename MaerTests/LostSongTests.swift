@@ -1,0 +1,244 @@
+// Mär — an audio player for self-hosted open ecosystems
+// Copyright (C) 2026 Laurenz Schröder
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Additional terms apply — see LICENSE-ADDITIONAL-TERMS
+
+#if canImport(Testing)
+import AVFoundation
+import Foundation
+import Testing
+@testable import Maer
+
+/// A song that cannot be reached is left out, whenever that shows, and a
+/// short notice says so. Playback stops only without a network, after three
+/// songs in a row, or when nothing follows.
+@MainActor
+@Suite(.serialized, .ownStores, .ownWidgetFiles, .timeLimit(.minutes(3)))
+struct LostSongTests {
+    @Test("the rule: on behind the first and the second lost song in a row, not behind the third, and never without a network")
+    func theRule() {
+        func goesOn(_ index: Int, _ lost: Set<Int>, online: Bool = true, cause: NoticeCause = .server) -> Bool {
+            FailedLoad.goesPastASong(at: index, lost: lost, online: online, cause: cause)
+        }
+        #expect(goesOn(0, [0]))
+        #expect(goesOn(4, [3, 4]))
+        #expect(goesOn(4, [0, 1, 4]), "songs lost further back do not count")
+        #expect(!goesOn(4, [2, 3, 4]))
+        #expect(!goesOn(0, [0], online: false))
+        #expect(!goesOn(0, [0], cause: .network))
+    }
+
+    @Test("the notice about a song left out takes the place of a stopping error, and falls after its short time")
+    func theNoticeTakesTheErrorsPlace() {
+        let stopped = NoticeRule.State(shown: .cannotPlay("x"), held: .cannotPlay("x"))
+        let said = NoticeRule.next(stopped, .show(.songSkipped))
+        #expect(said == NoticeRule.State(shown: .songSkipped, held: nil), "it shows \(said)")
+        #expect(NoticeRule.next(said, .titleChanged) == said, "the next title takes the notice away")
+        #expect(NoticeRule.next(said, .expired(.songSkipped)) == NoticeRule.State(), "it stays")
+    }
+
+    /// An album of songs of a minute, all on the device.
+    private static func album(_ host: TitleHost, songs: Int = 4, online: Bool = true) async throws -> PlayerViewModel {
+        let model = PlayerViewModel(provider: host, localTracks: { _ in [:] }, isOnline: { online }, stats: OwnStats.make())
+        model.answerInOwnSettings()
+        model.takesTheSession = {}
+        model.foreignClaim = { (nil, nil) }
+        await model.load(item: LibraryItemDetail(
+            id: "sub:album:\(UUID().uuidString)",
+            media: LibraryItemMedia(metadata: nil, duration: Double(songs) * 60, chapters: nil, tracks: (0..<songs).map {
+                ABSAudioTrack(index: $0, startOffset: Double($0) * 60, duration: 60, contentUrl: "song-\($0)", metadata: nil)
+            }),
+            userMediaProgress: nil))
+        try #require(model.isMusicItem && model._testQueuedTracks() == Array(0..<songs), "the precondition: the album is queued")
+        model.player?.volume = 0
+        return model
+    }
+
+    nonisolated enum Shows: CaseIterable, Sendable {
+        /// The song that is to play now does not load.
+        case atItsTurn
+        /// It showed while the song before played.
+        case ahead
+        /// It breaks off in the middle, and its one attempt again too.
+        case inTheMiddle
+    }
+
+    @Test("a song of an album that cannot be reached is left out, whenever that shows: the next one plays and a notice says so", arguments: Shows.allCases)
+    func aLostSongOfAnAlbumIsLeftOut(_ shows: Shows) async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let model = try await Self.album(host)
+        defer { model.stop() }
+        model.play()
+        try #require(model.isPlaying, "the precondition: the album plays")
+        let next: Int
+        switch shows {
+        case .atItsTurn:
+            model._testLoadFails(at: 0)
+            next = 1
+        case .ahead:
+            model._testLoadFails(at: 1)
+            try #require(model._testQueuedTracks() == [0], "the precondition: the queue ends before the lost song")
+            model._testStopAtHeld()
+            next = 2
+        case .inTheMiddle:
+            model._testFailPlaying()
+            try #require(model.isPlaying && model.sourceHint == nil, "the precondition: the first break has its attempt again")
+            model._testFailPlaying()
+            next = 1
+        }
+        #expect(model.isPlaying, "playback stops at the lost song")
+        #expect(model.placeTrackIndex == next && model._testQueuedTracks() == Array(next..<4),
+                "it stands at song \(model.placeTrackIndex), queued are \(model._testQueuedTracks())")
+        #expect(model.sourceHint?.kind == .songSkipped, "the notice says \(String(describing: model.sourceHint?.kind))")
+    }
+
+    @Test("a song the queue ran past before its failure was heard is named as well", .needsAudio)
+    func aSongPassedInSilenceIsNamed() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let model = try await Self.album(host)
+        defer { model.stop() }
+        model.player?.advanceToNextItem()
+        await eventually("the queue stands in the second song", within: .seconds(15)) {
+            await model.clockCalled(at: .zero).value
+            return model.placeTrackIndex == 1
+        }
+        model._testLoadFails(at: 0)
+        #expect(model.sourceHint?.kind == .songSkipped, "the notice says \(String(describing: model.sourceHint?.kind))")
+        #expect(model.placeTrackIndex == 1 && model._testQueuedTracks() == [1, 2, 3], "the queue moved: \(model._testQueuedTracks())")
+    }
+
+    @Test("the third lost song in a row stops the album and says so, and the next play tries on from there")
+    func threeInARowStop() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let model = try await Self.album(host, songs: 5)
+        defer { model.stop() }
+        model.play()
+        for song in 0..<3 { model._testLoadFails(at: song) }
+        #expect(model.placeTrackIndex == 2, "it stands at song \(model.placeTrackIndex)")
+        #expect(!model.isPlaying && model.sourceHint?.kind == .loadFailed, "nothing says why it stops: \(String(describing: model.sourceHint?.kind))")
+        model.play()
+        model._testLoadFails(at: 2)
+        #expect(model.isPlaying && model.placeTrackIndex == 3, "after a new play it stands at song \(model.placeTrackIndex)")
+    }
+
+    @Test("without a network no song is left out: the album stops and names the network")
+    func withoutANetworkItStops() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let model = try await Self.album(host, online: false)
+        defer { model.stop() }
+        model.play()
+        model._testLoadFails(at: 0)
+        #expect(!model.isPlaying && model.placeTrackIndex == 0, "it stands at song \(model.placeTrackIndex)")
+        #expect(model.sourceHint == .loadFailed(.network), "the notice says \(String(describing: model.sourceHint))")
+    }
+
+    @Test("the last song of an album that nothing follows stops with its sentence")
+    func theLastSongStops() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let model = try await Self.album(host, songs: 1)
+        defer { model.stop() }
+        model.play()
+        model._testLoadFails(at: 0)
+        #expect(!model.isPlaying && model.sourceHint?.kind == .loadFailed, "the notice says \(String(describing: model.sourceHint?.kind))")
+    }
+
+    // MARK: Songs of a list, each a title of its own
+
+    nonisolated enum Lost: CaseIterable, Sendable {
+        /// Its file is not there.
+        case gone
+        /// Its source names no address for it.
+        case unnamed
+        /// Its source refuses the song itself.
+        case refused
+    }
+
+    @MainActor
+    private final class List {
+        let host: TitleHost
+        let coordinator: PlayerCoordinator
+        let notices: PlaybackNotices
+        private let folder = FileManager.default.temporaryDirectory.appendingPathComponent("lost-songs-\(UUID().uuidString)")
+        let songs: [String]
+        init(_ count: Int, lost: [Int: Lost]) throws {
+            songs = (0..<count).map { "sub:song:\($0)-\(UUID().uuidString)" }
+            host = try TitleHost()
+            for (index, kind) in lost {
+                switch kind {
+                case .gone: host.gone.insert(songs[index])
+                case .unnamed: host.unnamed.insert(songs[index])
+                case .refused: host.refuses.insert(songs[index])
+                }
+            }
+            notices = PlaybackNotices(ablage: Ablage(directory: folder))
+            coordinator = host.coordinator(notices: notices)
+            coordinator.isOnline = { true }
+        }
+        func plays() async {
+            await Reachability.$assumed.withValue(true) {
+                await coordinator.playInOrder(items: songs.map { TitleHost.item($0) })
+            }
+        }
+        /// The song that stands in the player, by its place in the list.
+        var stands: Int? { coordinator.activeItem.flatMap { songs.firstIndex(of: $0.id) } }
+        func end() {
+            coordinator.viewModel?.stop()
+            host.remove()
+            try? FileManager.default.removeItem(at: folder) // bearable, because the system clears its temporary folder
+        }
+    }
+
+    @Test("a list whose first song cannot be reached begins with the second", arguments: Lost.allCases)
+    func theFirstSongOfAList(_ lost: Lost) async throws {
+        let list = try List(3, lost: [0: lost])
+        defer { list.end() }
+        await list.plays()
+        await eventually("the second song stands in the player") { list.stands == 1 && list.coordinator.viewModel?.isPlaying == true }
+        #expect(list.stands == 1, "song \(list.stands ?? -1) stands in the player")
+        #expect(list.coordinator.context.ids == [list.songs[2]], "the rest of the list is \(list.coordinator.context.ids.count) songs")
+        let said = list.notices.log.map(\.kind)
+        #expect(said.contains(lost == .refused ? .openFailed : .songSkipped), "said was \(said)")
+    }
+
+    @Test("a song in the middle of a list that cannot be reached is left out", arguments: [Lost.gone, .unnamed])
+    func aSongInTheMiddleOfAList(_ lost: Lost) async throws {
+        let list = try List(3, lost: [1: lost])
+        defer { list.end() }
+        await list.plays()
+        try #require(list.stands == 0, "the precondition: the first song stands in the player")
+        await Reachability.$assumed.withValue(true) {
+            list.coordinator.viewModel?.onBookFinished?(list.songs[0])
+            await eventually("the third song stands in the player") { list.stands == 2 && list.coordinator.viewModel?.isPlaying == true }
+        }
+        #expect(list.stands == 2, "song \(list.stands ?? -1) stands in the player")
+    }
+
+    @Test("the third lost song in a row ends the walk through a list: it stands there and says so")
+    func threeInARowEndTheWalk() async throws {
+        let list = try List(5, lost: [0: .gone, 1: .gone, 2: .gone])
+        defer { list.end() }
+        await Reachability.$assumed.withValue(true) {
+            await list.plays()
+            await eventually("the third song stands there with its sentence") {
+                list.stands == 2 && list.notices.held?.kind == .loadFailed && list.coordinator.viewModel?.isPlaying == false
+            }
+        }
+        #expect(list.stands == 2, "song \(list.stands ?? -1) stands in the player")
+    }
+
+    @Test("without a network the list stays at its song")
+    func aListWithoutANetworkStays() async throws {
+        let list = try List(3, lost: [0: .gone])
+        defer { list.end() }
+        list.coordinator.isOnline = { false }
+        await list.plays()
+        await eventually("the song says that it did not load") { list.notices.held?.kind == .loadFailed }
+        #expect(list.stands == 0, "song \(list.stands ?? -1) stands in the player")
+    }
+}
+#endif

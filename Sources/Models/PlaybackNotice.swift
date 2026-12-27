@@ -39,13 +39,15 @@ nonisolated enum PlaybackNotice: Equatable, Sendable {
     /// The server refused a bookmark made on this device for good; it
     /// stays on the device and is not sent again.
     case bookmarkRefused
+    /// A song could not be reached and was left out; playback goes on.
+    case songSkipped
 
     /// The case without its payload, so a table can name every case and a
     /// new one without a row is caught.
     enum Kind: String, CaseIterable, Sendable, Codable {
         case saved, serverAdopted, localUsed, queued, offline, conflict
         case trackFailed, streamFailed, loadFailed, downloadUnreadable, downloadUnreadableOffline
-        case syncFailed, openFailed, cannotPlay, waitingForNetwork, bookmarkRefused
+        case syncFailed, openFailed, cannotPlay, waitingForNetwork, bookmarkRefused, songSkipped
     }
 
     var kind: Kind {
@@ -66,6 +68,7 @@ nonisolated enum PlaybackNotice: Equatable, Sendable {
         case .cannotPlay: return .cannotPlay
         case .waitingForNetwork: return .waitingForNetwork
         case .bookmarkRefused: return .bookmarkRefused
+        case .songSkipped: return .songSkipped
         }
     }
 
@@ -77,7 +80,7 @@ nonisolated enum PlaybackNotice: Equatable, Sendable {
         case .queued: return String(localized: "Offline: queued for sync")
         case .offline: return String(localized: "Offline: progress saved locally")
         case .conflict: return String(localized: "You were further along")
-        case .trackFailed: return String(localized: "Playback error: track unavailable")
+        case .trackFailed, .songSkipped: return String(localized: "Playback error: track unavailable")
         case .streamFailed: return String(localized: "Stream unavailable: the station could not be reached")
         case .loadFailed: return String(localized: "Could not load. Tap play to try again.")
         case .downloadUnreadable: return String(localized: "Download unreadable, playing from the server")
@@ -107,7 +110,7 @@ nonisolated enum PlaybackNotice: Equatable, Sendable {
         case .downloadUnreadableOffline: return String(localized: "download unreadable")
         case .cannotPlay: return String(localized: "cannot play")
         case .saved, .serverAdopted, .localUsed, .queued, .offline, .conflict, .downloadUnreadable,
-             .syncFailed, .openFailed, .waitingForNetwork, .bookmarkRefused:
+             .syncFailed, .openFailed, .waitingForNetwork, .bookmarkRefused, .songSkipped:
             return nil
         }
     }
@@ -130,6 +133,7 @@ nonisolated enum PlaybackNotice: Equatable, Sendable {
         case .cannotPlay: return "exclamationmark.triangle"
         case .waitingForNetwork: return "wifi.exclamationmark"
         case .bookmarkRefused: return "bookmark.slash"
+        case .songSkipped: return "forward.end"
         }
     }
 }
@@ -244,7 +248,7 @@ nonisolated enum NoticeRule {
 
     static func answer(_ kind: PlaybackNotice.Kind) -> Answer {
         switch kind {
-        case .saved, .queued, .offline:
+        case .saved, .queued, .offline, .songSkipped:
             return Answer(pops: false, holdsUntilPlay: false, isError: false)
         case .bookmarkRefused:
             // Said once per refusal under Notices; it is about a bookmark,
