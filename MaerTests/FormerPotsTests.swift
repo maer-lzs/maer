@@ -123,6 +123,18 @@ struct FormerPotsTests {
     }
 }
 
+/// The pot of a device under titles this device does not have yet.
+struct HeldPotTitlesTests {
+    @Test("a pot whose days this device holds whole is not added once more, whatever it calls the titles")
+    func otherTitles() {
+        let own = ListeningStatsData(secondsPerDay: ["d": 100], secondsPerItem: ["sub:song:old": 100])
+        let pot = ListeningStatsData(secondsPerDay: ["d": 100], secondsPerItem: ["sub:song:new": 100])
+        #expect(ListeningStatsSync.addedHeldPot(own: own, pot: pot) == nil)
+        let further = ListeningStatsData(secondsPerDay: ["d": 100, "e": 7], secondsPerItem: ["sub:song:new": 107])
+        #expect(ListeningStatsSync.addedHeldPot(own: own, pot: further)?.secondsPerDay == ["d": 200, "e": 7])
+    }
+}
+
 /// The pot of an id before over the two carriers that keep a version: it
 /// goes over what was seen, beside the own pot, and never over what does
 /// not read.
@@ -207,6 +219,33 @@ struct FormerPotCarrierTests {
         #expect(transport.documents[key]?.body ?? Self.later == Self.later)
         #expect(zone.records["A"]?.record.payload ?? Self.later == Self.later)
         #expect(way != "key value" || store.dictionaryRepresentation[ListeningStatsSync.key(forDeviceId: "A")] as? Data == Self.later)
+    }
+
+    /// Another phone wrote since this one last asked, and a write of this
+    /// one is on its way: with nothing there at the last asking, and with a pot.
+    @Test("CloudKit: what the old phone sent since the last asking stays", arguments: [false, true])
+    func theCloudMovedOn(stoodBefore: Bool) async throws {
+        let zone = CloudKitStatsCarrierTests.FakeZone()
+        func record(_ seconds: Int) throws -> CloudStatsRecord {
+            let pot = ListeningStatsData(secondsPerDay: ["d": seconds], secondsPerItem: ["rss:f:old": seconds])
+            return CloudStatsRecord(deviceId: "A", payload: try MaerSyncStatsWire.encode(pot), t: Double(seconds))
+        }
+        if stoodBefore { zone.foreignWrite(try record(90)) }
+        let carrier = CloudKitStatsCarrier(database: zone, fallback: KeyValueStatsCarrier(store: InMemoryCloudStore()),
+                                           defaults: AppStorageKeys.store)
+        await carrier.refresh(by: "witness")
+        zone.foreignWrite(try record(130))
+        carrier.publishFormer(Self.former, deviceId: "A", by: "witness")
+        // A round sends what waits before it asks.
+        await carrier.refresh(by: "witness")
+        #expect(zone.records["A"]?.record == (try record(130)), "thirty seconds of the old phone are gone")
+    }
+
+    @Test("the key-value store writes whole and asks nothing, so nothing goes out there under another id")
+    func theKeyValueStore() throws {
+        let store = InMemoryCloudStore()
+        KeyValueStatsCarrier(store: store).publishFormer(Self.former, deviceId: "A", by: "witness")
+        #expect(store.dictionaryRepresentation[ListeningStatsSync.key(forDeviceId: "A")] == nil)
     }
 }
 #endif

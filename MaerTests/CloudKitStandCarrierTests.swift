@@ -99,6 +99,10 @@ struct CloudKitStandCarrierTests {
             go?.resume()
         }
 
+        func create(_ value: CloudStandRecord) async throws -> Bool {
+            try await modify(save: [value], delete: [])
+            return true
+        }
         /// Deletes by record name, as the zone does: a name no record
         /// carries deletes nothing. Before, the fake took the names for
         /// item ids and so hid a deletion under the raw id.

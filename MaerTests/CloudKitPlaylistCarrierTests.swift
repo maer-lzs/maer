@@ -67,6 +67,10 @@ struct CloudKitPlaylistCarrierTests {
             morePages = max(0, morePages - 1)
             return out
         }
+        func create(_ value: CloudPlaylistRecord) async throws -> Bool {
+            try await modify(save: [value], delete: [])
+            return true
+        }
         func modify(save: [CloudPlaylistRecord], delete recordNames: [String]) async throws {
             await hold.enter()
             if let failure = refuseEveryModify { throw failure }

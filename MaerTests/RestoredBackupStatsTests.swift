@@ -329,5 +329,46 @@ struct RestoredBackupStatsTests {
         #expect(service.pots["-"]?["A"]?.secondsPerItem == ["radio:rb:restore": 40], "what has no room there went out")
         #expect(new.total == 143 && new.store.seconds(forItemId: Self.title) == 103, "total \(new.total)")
     }
+
+    @Test("a start that ends before the id could be read: what was heard in it is the new phone's, and the old phone keeps its id")
+    func theIdStaysAwayOverAStart() async throws {
+        let service = Service()
+        let (phone, backup) = try await old(service)
+        phone.store.cloudChanged()
+        let locked = try Phone.from(backup, service, id: nil)
+        await locked.listen(5)
+        let new = try Phone(service, id: "B", folder: locked.folder)
+        await new.listen(1)
+        #expect(service.pots["-"]?["A"]?.secondsPerDay.values.reduce(0, +) == 100, "the old pot holds what the new phone heard")
+        phone.store.cloudChanged()
+        #expect(!phone.who.left, "the old phone gives its id up")
+        await phone.listen(10)
+        #expect(new.total == 116 && phone.total == 116 && service.seconds() == 116,
+                "new \(new.total), old \(phone.total), pots \(service.seconds())")
+    }
+
+    @Test("the old phone holds titles the new one has moved, and sent less than the backup: its pot stays its own, and so does its id")
+    func theOldPhoneKeepsItsId() async throws {
+        let service = Service()
+        let phone = try Phone(service, id: "A")
+        await phone.listen(90, "sub:song:old")
+        syncs(false)
+        await phone.listen(10, "sub:song:old")
+        let new = try Phone.from(try await phone.backup(), service, id: "B")
+        let moved: (String) -> String = { $0 == "sub:song:old" ? "sub:song:new" : $0 }
+        new.store.titleNow = moved
+        #expect(await new.store.rekeyItems(moved) != nil, "the precondition: the move ran")
+        syncs(true)
+        phone.store.cloudChanged()
+        let before = service.writes.count
+        new.store.start()
+        await new.listen(5, "sub:song:new")
+        #expect(new.total == 105, "the time never sent is missing: \(new.total)")
+        phone.store.cloudChanged()
+        #expect(!phone.who.left, "the old phone takes its own pot for another device's")
+        #expect(!service.writes[before...].contains { $0.id == "A" }, "a pot that stands was written over")
+        await phone.listen(1, "sub:song:old")
+        #expect(service.seconds() == 106 && new.total == 106, "pots \(service.seconds()), new \(new.total)")
+    }
 }
 #endif

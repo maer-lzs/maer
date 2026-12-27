@@ -66,6 +66,11 @@ struct CloudKitStatsCarrierTests {
             morePages = max(0, morePages - 1)
             return out
         }
+        func create(_ value: CloudStatsRecord) async throws -> Bool {
+            guard records[value.deviceId] == nil else { return false }
+            try await modify(save: [value], delete: [])
+            return true
+        }
         func modify(save: [CloudStatsRecord], delete recordNames: [String]) async throws {
             await hold.enter()
             if let failure = refuseEveryModify { throw failure }

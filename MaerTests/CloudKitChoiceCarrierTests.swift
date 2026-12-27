@@ -74,6 +74,10 @@ struct CloudKitChoiceCarrierTests {
             morePages = max(0, morePages - 1)
             return out
         }
+        func create(_ value: CloudChoiceRecord) async throws -> Bool {
+            try await modify(save: [value], delete: [])
+            return true
+        }
         func modify(save: [CloudChoiceRecord], delete recordNames: [String]) async throws {
             await hold.enter()
             if let failure = refuseEveryModify { throw failure }
