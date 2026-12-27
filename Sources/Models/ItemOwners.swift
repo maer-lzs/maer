@@ -11,8 +11,8 @@ import Foundation
 ///
 /// The register lives beside the id, on this device only, never in a
 /// carrier: the ids stay as they are everywhere they are kept or travel.
-/// An id no full load named has no owner, and an id without an owner is
-/// never cleaned: not knowing is no ownership.
+/// An id no full load named has no owner. An id keeps its owner when a
+/// later list does not name it: absent is not gone.
 nonisolated struct ItemOwners: Codable, Equatable, Sendable {
     /// Library id → the server's one name (`ABSServerScope.identity`).
     private(set) var owners: [String: String] = [:]
@@ -36,22 +36,5 @@ nonisolated struct ItemOwners: Codable, Equatable, Sendable {
             changed = true
         }
         return changed
-    }
-
-    /// The ids a full load of `server` cleans on a device that knew more
-    /// than one server: those it owns that its list no longer names. An id
-    /// of another server and an id without an owner stay.
-    func cleanable(absentFrom listed: Set<String>, server: String) -> Set<String> {
-        let name = ABSServerScope.identity(of: server)
-        return Set(owners.filter { $0.value == name && !listed.contains($0.key) }.map(\.key))
-    }
-
-    /// The cleaned ids leave with their state, so the register names no
-    /// book that is gone. Answers whether anything changed.
-    @discardableResult
-    mutating func drop(where gone: (String) -> Bool) -> Bool {
-        let before = owners.count
-        owners = owners.filter { !gone($0.key) }
-        return owners.count != before
     }
 }

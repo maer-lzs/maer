@@ -592,20 +592,6 @@ enum CarrierRowStores {
     static let jumpRings = JumpRingRows(spec: .jumpRings, database: database, defaults: .standard)
     static let bookmarks = BookmarkCacheRows(spec: .bookmarks, database: database, defaults: .standard)
 
-    /// The entries of a book that left the library go with it: its jump
-    /// ring and the offline copy of its bookmarks (the copy was never
-    /// cleaned up before). Only with a FULL library list, by the rule of
-    /// `AppStorageKeys.cleanupPerBookKeys`.
-    static func cleanupPerBookRows(validItemIds: Set<String>, in defaults: UserDefaults = AppStorageKeys.store) {
-        cleanupPerBookRows(where: { AppStorageKeys.prunedByBookCleanup($0, validItemIds: validItemIds) }, in: defaults)
-    }
-
-    /// The same for the ids `gone` names (`AppStorageKeys.cleanupPerBookKeys(where:in:)`).
-    static func cleanupPerBookRows(where gone: (String) -> Bool, in defaults: UserDefaults = AppStorageKeys.store) {
-        JumpRingRows.matching(defaults).removeEntries(CarrierRowsSpec.entryOwner, where: gone)
-        BookmarkCacheRows.matching(defaults).removeEntries(CarrierRowsSpec.entryOwner, where: gone)
-    }
-
     static func matching<Value>(_ defaults: UserDefaults, spec: CarrierRowsSpec) -> CarrierRows<Value> {
         if defaults === UserDefaults.standard {
             // Only the six app stores exist for the app's own defaults.

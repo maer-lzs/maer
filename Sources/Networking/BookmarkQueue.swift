@@ -199,7 +199,7 @@ final class BookmarkQueue {
         }
     }
     /// The offline copy of the server's list, one entry per title in rows;
-    /// it leaves with its book (`CarrierRowStores.cleanupPerBookRows`).
+    /// it leaves with its user (`forgetLists`).
     private var cacheRows: BookmarkCacheRows { BookmarkCacheRows.matching(store) }
 
     /// Where the queue is kept: the app's settings, or the ones a test hands in.

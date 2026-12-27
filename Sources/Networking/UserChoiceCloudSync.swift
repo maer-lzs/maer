@@ -1384,6 +1384,10 @@ final class UserChoiceCloudSync {
         let heldBack = unknownKinds.union(notEncoded)
         for (key, _) in stamps where out[key] == nil && isTravelingCloudKey(key) && !heldBack.contains(key) {
             if key.hasPrefix(UserChoiceCatalog.subscriptionPrefix) { continue }
+            // Nor the speed of a book: nobody clears one, so a stamp alone is
+            // what an earlier version left when it cleaned the speed away. As
+            // no statement it takes the speed another device still has.
+            if UserChoiceMerge.isSpeedOfABook(key) { continue }
 
             out[key] = UserChoiceEntry(value: nil, t: stamps[key] ?? 0)
         }

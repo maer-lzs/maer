@@ -727,24 +727,6 @@ nonisolated enum ListeningStore {
         ForeignMarks.clear(itemId, in: defaults)
     }
 
-    /// Removes the backups whose ids `shouldForget` names, as the cleanup of
-    /// titles that no longer exist asks. Each removal is announced like any
-    /// other, so the row copy follows.
-    static func forgetBackups(where shouldForget: (String) -> Bool,
-                              in defaults: UserDefaults = AppStorageKeys.store) {
-        for id in withStock(defaults, { $0.backups.keys.filter(shouldForget) }) {
-            keepWhileUnread(defaults, .init(kind: .other, titles: [id])) { clearBackup(id, epoch: nil, in: $0) }
-        }
-        let gone: [String] = withStock(defaults) { stock in
-            let ids = stock.backups.keys.filter(shouldForget)
-            for id in ids {
-                stock.backups[id] = nil
-            }
-            return ids
-        }
-        for id in gone { announce(id, nil, in: defaults) }
-    }
-
     /// The titles of `held` leave the stock, after the caller laid them where
     /// they wait for their account. The epoch stays: what plays from other
     /// sources goes on writing.

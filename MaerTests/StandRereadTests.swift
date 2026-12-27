@@ -131,18 +131,14 @@ struct StandRereadTests {
 
     /// A removal over the empty stock found nothing, and the reread brought
     /// the deleted title's stand back.
-    @Test("a title deleted during the failure stays deleted after the reread, by the person and by the cleanup", arguments: [true, false])
-    func aDeletionDuringTheFailureHolds(byThePerson: Bool) {
+    @Test("a title deleted during the failure stays deleted after the reread")
+    func aDeletionDuringTheFailureHolds() {
         let table = FlakyTable(failing: 3, rows: ListeningStore.Stock(backups: ["rss:x": [500, 1_000, 3_600], "rss:y": [50, 2_000, 3_600]]))
         let (defaults, name, heard) = Self.setUp(table)
         defer { Self.tearDown(defaults, name) }
         #expect(ListeningStore.readFailed(in: defaults), "the precondition: the first read failed")
         ListeningStore.store("rss:x", entry: [510, 3_000, 3_600], in: defaults)
-        if byThePerson {
-            ListeningStore.forgetUserDeleted("rss:x", in: defaults)
-        } else {
-            ListeningStore.forgetBackups(where: { $0 == "rss:x" }, in: defaults)
-        }
+        ListeningStore.forgetUserDeleted("rss:x", in: defaults)
         #expect(ListeningStore.heldWriteCount(in: defaults) == 2, "the removal was not kept for the table")
         heard.wrote.withLock { $0 = [] }
         #expect(ListeningStore.readAgainAfterFailure(in: defaults))

@@ -23,7 +23,6 @@ extension SourceFences {
             "clearBackup": "the server took the stand over, its witness stays",
             "move": "an id moved, the stand goes with it",
             "forgetUserDeleted": "the user deleted the item",
-            "forgetBackups": "the title no longer exists in its library",
             "replaceForNewOwner": "another account owns the device; the travelling part rests on the shelf, read back",
             "takeAway": "another user signed in at the server; the books of the one before are held for them",
         ]
@@ -43,7 +42,7 @@ extension SourceFences {
         func theStockHasItsNamedRemovals() throws {
             let file = try Tree.shared.file(Self.store)
             let offenders = [file.appending("\nstatic func sweep() {\n    stock.backups[id] = nil\n}"),
-                             file.replacing("static func forgetBackups(", with: "static func dropBackups(")]
+                             file.replacing("static func forgetUserDeleted(", with: "static func dropDeleted(")]
             Fence.eachFile([file], offenders: offenders) { file in
                 Self.removingFunctions(in: file).symmetricDifference(Self.removalStock.keys).sorted().map { "\($0): not a named removal, or a name without one" }
             }

@@ -30,7 +30,6 @@ struct ABSSignInSwitchTests {
         let signedIn = AppStorageKeys.string(AppStorageKeys.absSignedInServer)
         let signedInUser = AppStorageKeys.string(AppStorageKeys.absSignedInUser)
         let switchedAt = UserDefaults.standard.object(forKey: AppStorageKeys.absServerSwitchedAt)
-        let moreThanOne = UserDefaults.standard.object(forKey: AppStorageKeys.absMoreThanOneServer)
         let known = UserDefaults.standard.data(forKey: KnownServers.storeKey)
         /// The index of the search a sign-in reaches while the stand holds.
         let search = SpotlightRecorder()
@@ -51,7 +50,6 @@ struct ABSSignInSwitchTests {
             AppStorageKeys.set(signedIn, for: AppStorageKeys.absSignedInServer)
             AppStorageKeys.set(signedInUser, for: AppStorageKeys.absSignedInUser)
             UserDefaults.standard.set(switchedAt, forKey: AppStorageKeys.absServerSwitchedAt)
-            UserDefaults.standard.set(moreThanOne, forKey: AppStorageKeys.absMoreThanOneServer)
             UserDefaults.standard.set(known, forKey: KnownServers.storeKey)
         }
     }

@@ -748,7 +748,6 @@ struct StandOwnerTests {
         "clearBackup": "the server took the stand over, its witness stays",
         "move": "an id moved, the stand goes with it",
         "forgetUserDeleted": "the user deleted the item",
-        "forgetBackups": "the title no longer exists in its library",
         "replaceForNewOwner": "another account owns the device; the travelling part rests on the shelf, read back",
     ]
 

@@ -884,7 +884,7 @@ final class LibraryViewModel: ObservableObject {
                     if let libraries, !libraries.contains(where: { $0.id == storedId }) {
                         try await resolveAndLoad(libraries: libraries, turn: turn)
                     } else {
-                        finishLoad(full: full, bookLibraries: libraries?.count)
+                        finishLoad(full: full)
                     }
                 } catch {
                     // The direct load failed. Maybe the stored library is gone
@@ -995,7 +995,7 @@ final class LibraryViewModel: ObservableObject {
         let inPlace: [String]? = if let storedId, !storedId.isEmpty, storedId != library.id { [storedId, library.id] } else { nil }
         AppStorageKeys.set(inPlace, for: AppStorageKeys.libraryInPlaceOfChosen)
         let full = try await loadContent(libraryId: library.id, turn: turn)
-        finishLoad(full: full, bookLibraries: libraries.count)
+        finishLoad(full: full)
     }
 
     /// Ends a load whose server left while it was asked.
@@ -1008,9 +1008,10 @@ final class LibraryViewModel: ObservableObject {
     /// offer; the fast way over the stored library never did. The pass reads
     /// the rows, so it is asked once the write of this list ended. A write
     /// that failed leaves the rows and with them the search as they were.
-    private func finishLoad(full: Set<String>?, bookLibraries: Int?) {
-        cleanUpPerBook(full: full, bookLibraries: bookLibraries)
-        if full != nil { askSearchOnceWritten() }
+    private func finishLoad(full: Set<String>?) {
+        guard let full else { return }
+        noteOwners(of: full)
+        askSearchOnceWritten()
     }
 
     /// The device's search reads the rows, so it is asked once the write of
@@ -1035,81 +1036,18 @@ final class LibraryViewModel: ObservableObject {
         if #available(iOS 27, *) { Task { await SpotlightIndex.reconcile() } }
     }
 
-    /// The keys and rows of books that left the library go, only with a
-    /// fully loaded list, only when that list is every book library of the
-    /// server (`AppStorageKeys.listJudgesEveryBook`), and only by the rule
-    /// of `ABSServerScope.cleanup`: on a device that knew one server every
-    /// absent id after a full load of the same server, on a device that knew
-    /// more only the absent ids this server owns (`ItemOwners`); otherwise a
-    /// line and nothing goes. Every full list names its server's ids in the
-    /// register first, also one that does not judge every book: without
-    /// that, a book from before the register would never get an owner.
-    /// A list that names no book cleans nothing, whatever the device held:
-    /// it may hold no row of the library and still have places, speeds and
-    /// bookmarks of its books, and an empty answer by mistake looks the same
-    /// as an emptied library. It is no full load either, so nothing is noted.
-    private func cleanUpPerBook(full validIds: Set<String>?, bookLibraries: Int?) {
-        #if DEBUG
-        // A load that sets off no sweep leaves none of an earlier load behind.
-        keySweep = nil
-        #endif
-        guard let validIds else { return }
-        guard !validIds.isEmpty else {
-            Logger.library.notice("CLEANUP per book skipped: the list names no book")
-            return
-        }
-        let server = AppStorageKeys.string(AppStorageKeys.absSignedInServer)
-        let scope = ABSServerScope.cleanup(
-            lastFullLoad: AppStorageKeys.string(AppStorageKeys.absLastFullLoadServer), current: server,
-            moreThanOneServer: AppStorageKeys.bool(AppStorageKeys.absMoreThanOneServer, default: false))
-        if let server { AppStorageKeys.set(server, for: AppStorageKeys.absLastFullLoadServer) }
+    /// Every full list names its server's books in the register
+    /// (`ItemOwners`), so a book is known by its server where only its id is
+    /// at hand. That is all a list says of what the person made: a book it
+    /// does not name may be out of the person's sight, and its place, speed,
+    /// jumps and bookmarks stay.
+    private func noteOwners(of ids: Set<String>) {
+        guard let server = AppStorageKeys.string(AppStorageKeys.absSignedInServer) else { return }
         let shelf = ItemOwnerShelf.app
         let read = shelf?.read() ?? .fresh
         var owners = read.value ?? ItemOwners()
-        var changed = server.map { owners.noteFullLoad(ids: validIds, server: $0) } ?? false
-        defer { if changed { shelf?.write(owners, afterCorruptRead: read.blocksEmptySave) } }
-        guard AppStorageKeys.listJudgesEveryBook(bookLibraries: bookLibraries) else {
-            Logger.library.notice("CLEANUP per book skipped: book libraries=\(bookLibraries.map(String.init) ?? "unknown", privacy: .public), the list holds one")
-            return
-        }
-        // The ids that go, decided here as a value: a load that notes its
-        // ids meanwhile changes nothing a sweep already set off cleans.
-        let gone: @Sendable (String) -> Bool
-        switch scope {
-        case .skip(let reason):
-            Logger.library.notice("CLEANUP per book skipped: \(reason, privacy: .public)")
-            return
-        case .clean:
-            gone = { AppStorageKeys.prunedByBookCleanup($0, validItemIds: validIds) }
-        case .cleanOwned:
-            let cleanable = server.map { owners.cleanable(absentFrom: validIds, server: $0) } ?? []
-            guard !cleanable.isEmpty else {
-                Logger.library.notice("CLEANUP per book skipped: more than one server signed in, none of this server's books left")
-                return
-            }
-            Logger.library.notice("CLEANUP per book of this server only: more than one server signed in, books=\(cleanable.count)")
-            gone = { cleanable.contains($0) }
-        }
-        // The rows live on the main actor; their entries leave here.
-        CarrierRowStores.cleanupPerBookRows(where: gone)
-        if owners.drop(where: gone) { changed = true }
-        let settings = AppStorageKeys.storeOfThisTask
-        // detached because a store sweep after the load must not die with the load's task; off the MainActor
-        let sweep = Task.detached(priority: .utility) {
-            AppStorageKeys.cleanupPerBookKeys(where: gone, in: settings())
-        }
-        #if DEBUG
-        keySweep = sweep
-        #else
-        _ = sweep
-        #endif
+        if owners.noteFullLoad(ids: ids, server: server) { shelf?.write(owners, afterCorruptRead: read.blocksEmptySave) }
     }
-
-    #if DEBUG
-    /// The sweep of per-book keys the last load set off, so a witness waits
-    /// for its end instead of for a clock. Nil when the last load set none off.
-    private(set) var keySweep: Task<Void, Never>?
-    #endif
 
     /// The last library id that actually loaded. The search endpoint's
     /// fallback when no explicit settings choice is stored.
@@ -1120,7 +1058,7 @@ final class LibraryViewModel: ObservableObject {
     /// only when complete. Extracted so the fast path (stored library id, no
     /// prior fetchLibraries round-trip) shares one implementation with the
     /// resolve path. Returns the ids of the fully loaded list, nil when the
-    /// list stayed partial; the caller cleans up (`cleanUpPerBook`).
+    /// list stayed partial; the caller notes whose books they are (`noteOwners`).
     private func loadContent(libraryId id: String, turn: Int) async throws -> Set<String>? {
         Self.lastKnownLibraryId = id
         // What the device held before this load, taken before a page
@@ -1228,17 +1166,16 @@ final class LibraryViewModel: ObservableObject {
             }
         } catch {
             // Abort while loading more: what came goes over what is shown
-            // (`LibraryCompleteness.shown`), and is neither kept nor handed
-            // to the cleanup.
+            // (`LibraryCompleteness.shown`), and is neither kept nor handed on.
             Logger.library.error("LIBRARY page \(page) failed, the list stays partial: \(FailureReason.of(error), privacy: .public)")
         }
         try holds(turn)
         // An empty whole answer over books the device held keeps them
-        // shown, and is neither kept nor handed to the cleanup.
+        // shown, and is neither kept nor handed on.
         if LibraryCompleteness.isWhole(step),
            LibraryCompleteness.emptyAnswerHolds(listed: distinct, heldBefore: heldBefore) {
             isLoadingMore = false
-            Logger.library.notice("LIBRARY whole list empty over held=\(heldBefore ?? -1): not kept, no cleanup")
+            Logger.library.notice("LIBRARY whole list empty over held=\(heldBefore ?? -1): not kept")
             return nil
         }
         // The final rebuild. A list that stayed partial goes over the shown
@@ -1252,10 +1189,10 @@ final class LibraryViewModel: ObservableObject {
 
         Task { await prefetchAllCovers() }
         // Only persist and hand out ids with a FULLY loaded list. Otherwise
-        // a partial list would overwrite the good offline cache, or (cleanup)
-        // wrongly delete per-book keys of not-yet-loaded books.
+        // a partial list would overwrite the good offline cache, and the
+        // device's search would drop the books that did not come.
         guard LibraryCompleteness.isWhole(step) else {
-            Logger.library.notice("LIBRARY list not whole ids=\(distinct) total=\(total == LibraryCompleteness.unknownTotal ? -1 : total): not kept, no cleanup")
+            Logger.library.notice("LIBRARY list not whole ids=\(distinct) total=\(total == LibraryCompleteness.unknownTotal ? -1 : total): not kept")
             return nil
         }
         // A progress that neither the server nor the rows gave is not
@@ -1505,10 +1442,14 @@ final class LibraryViewModel: ObservableObject {
     /// model built without it compares only within its run.
     private let heldUnfinished: HeldUnfinished?
 
-    /// The server left the device (`AuthViewModel.forgetFormerServer`): the
-    /// books it held unfinished are no baseline for the next server or
-    /// account, neither the set kept across starts nor this run's answer.
+    /// The first step of a server's leaving, before any wait
+    /// (`AuthViewModel.forgetFormerServer`): what is still on its way ends
+    /// with it, or a list landing in that wait would stand as the next
+    /// server's; and the books it held unfinished are no baseline for the
+    /// next server or account, neither the set kept across starts nor this
+    /// run's answer.
     func forgetHeldUnfinished() {
+        serverTurn += 1
         heldUnfinished?.forget()
         lastProgress = [:]
         progressNotice = nil
@@ -1517,7 +1458,7 @@ final class LibraryViewModel: ObservableObject {
         answeredProgress = [:]
     }
 
-    /// Counts the servers and accounts that left (`forgetServer`). What was
+    /// Counts the servers and accounts that left (`forgetHeldUnfinished`). What was
     /// asked for before one left names the former account's books and is
     /// neither shown nor kept.
     private var serverTurn = 0
@@ -1529,7 +1470,6 @@ final class LibraryViewModel: ObservableObject {
     /// rows and the stored stock, and with them what a rebuild would show
     /// again. The books of the other sources stay.
     func forgetServer() async {
-        serverTurn += 1
         awaitsServer = true
         let former = Set((cachedItems + librarySeed.continueListening + librarySeed.recentlyAdded).map(\.id))
         forgetHeldUnfinished()

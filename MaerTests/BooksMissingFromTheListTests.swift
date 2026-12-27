@@ -16,12 +16,9 @@ import Foundation
 struct BooksMissingFromTheListTests {
     typealias Server = ABSServerSwitchTests.Server
 
-    /// One full load of `books`, and the end of what it set off.
+    /// One full load of `books`.
     private func load(_ books: [String], database: MaerDatabase) async {
-        let model = LibraryViewModel(provider: Server(books: books), database: database)
-        await model.loadLibrary()
-        // may be nil: a load that cleans nothing sets nothing off.
-        await model.keySweep?.value
+        await LibraryViewModel(provider: Server(books: books), database: database).loadLibrary()
     }
 
     @Test("a whole list that names only some of the books, or none, takes nothing of the others: place, speed, end heard, jumps, bookmarks and the mark heard stay",
@@ -90,6 +87,134 @@ struct BooksMissingFromTheListTests {
             model.player = nil
             #expect(model.currentTime == 41, "load \(round): the download begins at \(model.currentTime)")
         }
+    }
+
+    // MARK: - An answer that names no book
+
+    /// A server with the given book libraries; each holds its own books.
+    final class Libraries: AudioProvider {
+        let libraries: [ABSLibrary]
+        let books: [String: [Maer.LibraryItem]]
+        init(_ books: [String: [String]]) {
+            libraries = books.keys.sorted().map { ABSLibrary(id: $0, name: $0, mediaType: "book") }
+            self.books = books.mapValues { ids in
+                ids.map { id in
+                    Maer.LibraryItem(id: id, media: LibraryItemMedia(
+                        metadata: LibraryItemMetadata(title: id, authorName: nil, narratorName: nil,
+                                                      seriesName: nil, genres: nil, publishedYear: nil, description: nil),
+                        duration: 100, chapters: nil, tracks: nil), addedAt: nil)
+                }
+            }
+        }
+        var providerId: String { "two-libraries" }
+        var keepsMarksOnDevice: Bool { false }
+        var capabilities: ProviderCapabilities { [] }
+        var streamAuthHeaders: [String: String] { [:] }
+        func fetchLibraries() async throws -> [ABSLibrary] { libraries }
+        func fetchLibraryItems(libraryId: String) async throws -> [Maer.LibraryItem] { books[libraryId] ?? [] }
+        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail { throw NSError(domain: "two-libraries", code: 404) }
+        func coverURL(forItemId itemId: String) -> URL? { nil }
+        func streamURL(forContentPath contentPath: String) -> URL? { nil }
+        func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
+        func updateProgress(itemId: String, currentTime: Double, duration: Double, isFinished: Bool) async throws {}
+        func fetchBookmarks(itemId: String) async throws -> [ABSBookmark] { [] }
+        func createBookmark(itemId: String, time: Double, title: String) async throws {}
+        func deleteBookmark(itemId: String, time: Double) async throws {}
+    }
+
+    @Test("through the load path: an answer of total 0 after five books keeps the grid, the rows on disk, the stand and the speed, and the two start rows; a list of four shows four")
+    func anEmptyAnswerAfterBooksKeepsEverything() async throws {
+        let saved = ABSServerSwitchTests.Saved()
+        defer { saved.restore() }
+        AppStorageKeys.set("https://one.example", for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set("mock-lib", for: AppStorageKeys.selectedLibraryId)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("maer-empty-answer-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let database = MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path)
+
+        let ids = (0..<5).map { "empty-\($0)-\(UUID().uuidString)" }
+        let started = ids[0]
+        // A started book that only the server's start rows name, on no page.
+        let seedOnly = "empty-seed-\(UUID().uuidString)"
+        let d = AppStorageKeys.store
+        func book(_ id: String, added: Double) -> Maer.LibraryItem {
+            Maer.LibraryItem(id: id, media: LibraryItemMedia(
+                metadata: LibraryItemMetadata(title: id, authorName: nil, narratorName: nil,
+                                              seriesName: nil, genres: nil, publishedYear: nil, description: nil),
+                duration: 100, chapters: nil, tracks: nil), addedAt: added)
+        }
+        let five = ids.enumerated().map { book($0.element, added: Double(1000 + $0.offset)) }
+        let provider = MockProvider()
+        provider.items = five
+        let now = Date().timeIntervalSince1970 * 1000
+        provider.progress = [started: BookProgress(fraction: 0.4, isFinished: false, lastUpdate: now),
+                             seedOnly: BookProgress(fraction: 0.3, isFinished: false, lastUpdate: now)]
+        provider.seed = LibrarySeed(continueListening: [book(seedOnly, added: 999)], recentlyAdded: [])
+        let model = LibraryViewModel(provider: provider, database: database)
+        // The start read of the rows: an empty table, read whole.
+        await model.showCachedLibraryIfAvailable()
+        await model.loadLibrary()
+        await model._testAwaitCacheWrite()
+        ListeningStore.store(started, entry: [321, Date().timeIntervalSince1970 * 1000])
+        d.set(1.5, forKey: AppStorageKeys.playbackRate(started))
+        func shown() -> Set<String> { Set(model.entries.map(\.id)).intersection(ids) }
+        func onDisk() async throws -> Set<String> {
+            let rows = try await LibraryRowStore(connection: try database.connection())
+            return Set(try await rows.loadAllCounted().cache?.items.map(\.id) ?? []).intersection(ids)
+        }
+        let keptBefore = try await onDisk()
+        #expect(shown().count == 5 && keptBefore.count == 5, "the precondition: five books shown and kept")
+        #expect(model.continueListening.contains { $0.id == started }, "the precondition: the started book continues")
+        #expect(model.continueListening.contains { $0.id == seedOnly }, "the precondition: the book of the start rows continues")
+
+        // The server answers total 0.
+        provider.items = []
+        provider.seed = LibrarySeed()
+        await model.loadLibrary()
+        await model._testAwaitCacheWrite()
+        #expect(shown().count == 5, "the grid emptied on an empty answer")
+        let keptAfter = try await onDisk()
+        #expect(keptAfter.count == 5, "the empty answer was kept as the offline copy")
+        #expect(ListeningStore.backup(started)?.first == 321, "the empty answer removed the stand")
+        #expect(d.object(forKey: AppStorageKeys.playbackRate(started)) as? Double == 1.5, "the empty answer removed the speed")
+        #expect(model.continueListening.contains { $0.id == started }, "Continue emptied with the empty seed")
+        #expect(Set(model.recentlyAdded.map(\.id)).intersection(ids).count == 5, "Recently Added emptied with the empty seed")
+        // A later rebuild reads the start rows the load kept.
+        await model.refreshContinueRows()
+        #expect(model.continueListening.contains { $0.id == seedOnly }, "a later rebuild read the empty start rows of the held answer")
+
+        // The other way: a list of four after five is whole and shows four.
+        provider.items = Array(five.dropFirst())
+        await model.loadLibrary()
+        await model._testAwaitCacheWrite()
+        #expect(shown() == Set(ids.dropFirst()), "a list of four was not shown")
+        #expect(ListeningStore.backup(started)?.first == 321, "a list without the book removed its stand")
+    }
+
+    @Test("a switch to a library that is really empty shows it empty, as the answer of another library is not held, and the stands of the other one stay")
+    func aSwitchToAnEmptyLibraryShowsItEmpty() async throws {
+        AppStorageKeys.set("https://one.example", for: AppStorageKeys.absSignedInServer)
+        AppStorageKeys.set("lib-a", for: AppStorageKeys.selectedLibraryId)
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("maer-switch-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        let database = MaerDatabase(path: folder.appendingPathComponent("maer.sqlite").path)
+        let ids = (0..<5).map { "switch-\($0)-\(UUID().uuidString)" }
+        let started = ids[0]
+        let model = LibraryViewModel(provider: Libraries(["lib-a": ids, "lib-b": []]), database: database)
+        await model.showCachedLibraryIfAvailable()
+        await model.loadLibrary()
+        await model._testAwaitCacheWrite()
+        ListeningStore.store(started, entry: [321, Date().timeIntervalSince1970 * 1000])
+        #expect(Set(model.entries.map(\.id)).intersection(ids).count == 5, "the precondition: the books of A are shown")
+
+        // The person picks the other library, which holds no book.
+        AppStorageKeys.set("lib-b", for: AppStorageKeys.selectedLibraryId)
+        await model.loadLibrary()
+        #expect(Set(model.entries.map(\.id)).intersection(ids).isEmpty, "the empty library showed the books of the other one")
+        #expect(model._testLibraryId == "lib-b", "the page kept the other library")
+        #expect(ListeningStore.backup(started)?.first == 321, "the switch removed the stand of the other library")
     }
 }
 #endif

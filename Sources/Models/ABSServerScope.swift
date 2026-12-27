@@ -6,12 +6,11 @@
 import Foundation
 
 /// Which Audiobookshelf server the per-book state of this device belongs
-/// to. A library id carries no server, so a full load of another server
-/// judges the books of the first one gone, and the progress queue hands
-/// their unsent stands to whichever server is signed in, whose absence
+/// to. A library id carries no server, so the progress queue would hand the
+/// unsent stands of one server to whichever is signed in, whose absence
 /// answer drops them. This rule keeps the two apart; a server is named by
 /// its normalized address, so the same instance under a new address counts
-/// as another server and nothing is cleaned for it.
+/// as another server.
 nonisolated enum ABSServerScope {
     /// The one name of a server: the address without a user, a password,
     /// a query or a fragment (`KnownServers.normalized` strips the
@@ -34,56 +33,6 @@ nonisolated enum ABSServerScope {
         var name = components.string ?? text
         while name.hasSuffix("/") { name.removeLast() }
         return name
-    }
-
-    /// What the one look at the mark of a second server found
-    /// (`AppStorageKeys.normalizeABSServers`); the raw value is its line.
-    enum MarkReview: String, Equatable, Sendable {
-        case noMark = "no mark set"
-        case withdrawn = "withdrawn, the register shows one server, the one signed in"
-        case secondServerShown = "kept, the register shows a second server"
-        case noAnswer = "kept, the register is empty or no server is signed in"
-    }
-
-    /// Whether a second server was ever signed in on this device, by the
-    /// register of servers that worked (`registered`, the Audiobookshelf
-    /// addresses of `KnownServers`). A build before the one name compared
-    /// raw addresses, so another spelling of the same server set the mark
-    /// `absMoreThanOneServer`. The register was there before the mark, every
-    /// sign-in that could set it wrote its address there first, and it never
-    /// empties itself: when all its entries are one server and that is the
-    /// one signed in, no second one was. A second name keeps the mark; an
-    /// empty register or no server signed in tell nothing and keep it too.
-    /// An address the person took out of the register by hand takes its
-    /// evidence with it.
-    static func reviewMark(isSet: Bool, registered: [String], signedIn: String?) -> MarkReview {
-        guard isSet else { return .noMark }
-        guard let signedIn, !registered.isEmpty else { return .noAnswer }
-        return Set(registered.map(identity(of:))) == [identity(of: signedIn)] ? .withdrawn : .secondServerShown
-    }
-
-    /// What a full library load may do with the per-book state.
-    enum Cleanup: Equatable, Sendable {
-        case clean
-        /// Only the ids `current` owns (`ItemOwners`): the device knew more
-        /// than one server.
-        case cleanOwned
-        /// Not this time, with the reason for the line.
-        case skip(String)
-    }
-
-    /// A full load of `current` cleans every absent library id only on a
-    /// device that knew one server, and only when the last full load came
-    /// from it. Once a second server was signed in, a library id of either
-    /// could be absent from the other's list, so a load cleans only the ids
-    /// the register says are its own; an id without an owner stays. No
-    /// known earlier load (the first start with this rule) skips once; the
-    /// caller then remembers `current`.
-    static func cleanup(lastFullLoad: String?, current: String?, moreThanOneServer: Bool) -> Cleanup {
-        guard let current else { return .skip("server unknown") }
-        if moreThanOneServer { return .cleanOwned }
-        guard let lastFullLoad else { return .skip("no earlier full load known") }
-        return identity(of: lastFullLoad) == identity(of: current) ? .clean : .skip("last full load from another server")
     }
 
     /// What the queue does with one waiting stand.

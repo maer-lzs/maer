@@ -107,7 +107,6 @@ struct UpdateOfOnePersonTests {
     func anotherAddressIsNobodyElse(before: String) async throws {
         Self.signedIn()
         AppStorageKeys.set(RestoreAsksFirstTests.ago(5), for: AppStorageKeys.absServerSwitchedAt)
-        AppStorageKeys.set(true, for: AppStorageKeys.absMoreThanOneServer)
         let id = Self.keep(.onAfterTheQueueSent)
         AppStorageKeys.heardLastItemIdValue = id
         AppStorageKeys.lastPlayedItemIdValue = id

@@ -64,8 +64,7 @@ struct LeftServerStockTests {
         func deleteBookmark(itemId: String, time: Double) async throws {}
     }
 
-    private static let keys = [AppStorageKeys.selectedLibraryId, AppStorageKeys.absLastFullLoadServer,
-                               AppStorageKeys.absSignedInServer, AppStorageKeys.absMoreThanOneServer]
+    private static let keys = [AppStorageKeys.selectedLibraryId, AppStorageKeys.absSignedInServer]
 
     /// Every id the model shows on any of its lists, among `ids`.
     private func shown(_ model: LibraryViewModel, among ids: [String]) -> [String] {

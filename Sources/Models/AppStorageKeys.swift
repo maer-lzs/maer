@@ -6,8 +6,8 @@
 import Foundation
 import OSLog
 
-/// Central place for all UserDefaults keys. Per-book keys are pruned via
-/// `cleanupPerBookKeys` once a book no longer exists in the (full) library.
+/// Central place for all UserDefaults keys. No list of a server removes a
+/// key of a book: a book it does not name is not known to be gone.
 // nonisolated: pure key helpers, must be callable from background tasks
 // (the project uses default MainActor isolation).
 nonisolated enum AppStorageKeys {
@@ -1079,14 +1079,7 @@ nonisolated enum AppStorageKeys {
     /// How often a sign-in at an Audiobookshelf server may have brought
     /// another account, by its name (`absAccountChanges(at:)`).
     static let absAccountChanges = "absAccountChanges"
-    static let absLastFullLoadServer = "absLastFullLoadServer"
     static let absServerSwitchedAt = "absServerSwitchedAt"
-    /// Set once a sign-in moved from one known server to another; then a
-    /// full load cleans only the ids its server owns (`ABSServerScope.cleanup`).
-    static let absMoreThanOneServer = "absMoreThanOneServer"
-    /// Set once the start looked at a mark a build before the one name may
-    /// have set (`normalizeABSServers`); it never looks again.
-    static let absSpellingMarkReviewed = "absSpellingMarkReviewed"
     /// The books of a server left are not known to be out of the device's
     /// search yet (`SpotlightIndex.Debt`).
     static let searchBooksOwed = "searchBooksOwed"
@@ -1128,14 +1121,11 @@ nonisolated enum AppStorageKeys {
 
     /// Notes a sign-in at `server`. Another server than the one signed in
     /// before is a switch, and so is the first sign-in the device
-    /// remembers: a switch only keeps queued stands, never drops one. A
-    /// move from one known server to another marks the device as having
-    /// known more than one.
+    /// remembers: a switch only keeps queued stands, never drops one.
     static func noteABSSignIn(_ address: String, nowMs: Double) {
         let server = ABSServerScope.identity(of: address)
         let before = string(absSignedInServer).map(ABSServerScope.identity(of:))
         if before != server { set(nowMs, for: absServerSwitchedAt) }
-        if let before, before != server { set(true, for: absMoreThanOneServer) }
         set(server, for: absSignedInServer)
     }
 
@@ -1157,37 +1147,14 @@ nonisolated enum AppStorageKeys {
         set(changes, for: absAccountChanges)
     }
 
-    /// Rewrites the remembered servers in their one name
+    /// Rewrites the remembered server in its one name
     /// (`ABSServerScope.identity`), once per start: a value stored before
     /// the name existed may carry a user and a password, and another
-    /// spelling of the same server would count as a second one. The mark of
-    /// a second server such a spelling set goes too, where the register
-    /// shows no second one (`ABSServerScope.reviewMark`); the moment of the
-    /// switch stays, it only keeps queued stands.
-    ///
-    /// That look happens ONCE per device, on the first start of this build,
-    /// also when it learns nothing: since the one name no spelling sets the
-    /// mark, and the register travels, so a removal by hand on another
-    /// device later would take the evidence of a mark that stands rightly.
-    /// A mark that stays only lets each full load clean its own books
-    /// (`ABSServerScope.Cleanup.cleanOwned`). Every look writes one line
-    /// with what it found and answers it; nil when this device looked
-    /// before.
-    @discardableResult
-    static func normalizeABSServers() -> ABSServerScope.MarkReview? {
-        for key in [absSignedInServer, absLastFullLoadServer] {
-            guard let stored = string(key) else { continue }
-            let name = ABSServerScope.identity(of: stored)
-            if name != stored { set(name, for: key) }
-        }
-        guard !bool(absSpellingMarkReviewed) else { return nil }
-        let registered = KnownServers.all().filter { $0.service == .audiobookshelf }.map(\.url)
-        let review = ABSServerScope.reviewMark(isSet: bool(absMoreThanOneServer), registered: registered,
-                                               signedIn: string(absSignedInServer))
-        if review == .withdrawn { set(false, for: absMoreThanOneServer) }
-        set(true, for: absSpellingMarkReviewed)
-        Logger.library.notice("ABS second server mark reviewed: \(review.rawValue, privacy: .public)")
-        return review
+    /// spelling of the same server would count as a second one.
+    static func normalizeABSServers() {
+        guard let stored = string(absSignedInServer) else { return }
+        let name = ABSServerScope.identity(of: stored)
+        if name != stored { set(name, for: absSignedInServer) }
     }
     /// Per-item markers for "don't show under Continue any more"
     /// (the listening position stays untouched).
@@ -1285,7 +1252,6 @@ nonisolated enum AppStorageKeys {
     static func flushedPosition(_ itemId: String) -> String { "flushedPosition.\(itemId)" }
     /// The last few backward jumps of this book. The diagnosis
     /// is the only window the person has, system logs are not practical.
-    /// The ring's keys go with their book (`cleanupPerBookKeys`).
     static func jumpRing(_ itemId: String) -> String { "jumpRing.\(itemId)" }
 
     /// Per-show playback speed (start rate for this show's episodes until an
@@ -1399,42 +1365,4 @@ nonisolated enum AppStorageKeys {
         guard parts.count >= 2 else { return nil }
         return parts.prefix(2).joined(separator: ":")
     }
-
-    /// Removes per-book entries for books that no longer exist. Only call with a
-    /// FULL library list (never the filtered offline list. Valid keys would be
-    /// dropped otherwise).
-    static func cleanupPerBookKeys(validItemIds: Set<String>, in defaults: UserDefaults = AppStorageKeys.store) {
-        cleanupPerBookKeys(where: { prunedByBookCleanup($0, validItemIds: validItemIds) }, in: defaults)
-    }
-
-    /// The same for the ids `gone` names: on a device that knew more than
-    /// one server, the ids the loaded server owns and no longer lists.
-    static func cleanupPerBookKeys(where gone: (String) -> Bool, in defaults: UserDefaults = AppStorageKeys.store) {
-        for prefix in [playbackRatePrefix, PlayedTail.prefix] {
-            for key in defaults.dictionaryRepresentation().keys where key.hasPrefix(prefix) {
-                if gone(String(key.dropFirst(prefix.count))) { defaults.removeObject(forKey: key) }
-            }
-        }
-        // Positions through their store, so its stock and the row copy follow.
-        ListeningStore.forgetBackups(where: gone, in: defaults)
-    }
-
-    /// Whether the audiobook cleanup may remove a title's keys: only a raw
-    /// library id, one WITHOUT a namespace, that the fully loaded library no
-    /// longer holds. `validItemIds` names audiobooks only, so an id of any
-    /// other source (a song, a catalog title, an episode, a namespace that
-    /// does not exist yet) is never the cleanup's to judge.
-    nonisolated static func prunedByBookCleanup(_ id: String, validItemIds: Set<String>) -> Bool {
-        ItemNamespace.of(id) == nil && !validItemIds.contains(id)
-    }
-
-    /// Whether a fully loaded list may judge the books at all. The list
-    /// holds ONE library; with a second book library on the server its
-    /// books are absent from the list, not gone, and their positions,
-    /// speeds and bookmarks must stay. An unknown number of libraries
-    /// knows nothing either.
-    nonisolated static func listJudgesEveryBook(bookLibraries: Int?) -> Bool {
-        bookLibraries == 1
-    }
-
 }

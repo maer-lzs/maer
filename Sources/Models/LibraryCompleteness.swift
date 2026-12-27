@@ -6,9 +6,9 @@
 import Foundation
 
 /// When the pages of a library are the whole library, and when the load
-/// asks another page. Only a whole list is kept as the offline copy and
-/// hands out its ids to the cleanup, which removes the rows of every book
-/// it does not name.
+/// asks another page. Only a whole list is kept as the offline copy, names
+/// its server's books in the register (`ItemOwners`) and sets the device's
+/// search.
 nonisolated enum LibraryCompleteness {
     /// The total of a library whose server answered none.
     static let unknownTotal = Int.max
@@ -61,14 +61,12 @@ nonisolated enum LibraryCompleteness {
     }
 
     /// A whole list that names no book holds, as a list that is not whole
-    /// does: no offline copy, no cleanup. Only when the device held books
+    /// does: no offline copy. Only when the device held books
     /// of it before, or could not read what it held (`heldBefore` nil):
     /// an unread stock is not an empty one. A server that answers empty by
-    /// mistake (rights changed, a fault) then costs nothing; a library that
-    /// really is empty cleans up once a book comes again. One rule for the
+    /// mistake (rights changed, a fault) then costs nothing. One rule for the
     /// books and the folders of a music server. Where it does not hold, the
-    /// empty list is shown and kept, and still cleans nothing
-    /// (`LibraryViewModel.cleanUpPerBook`).
+    /// empty list is shown and kept.
     static func emptyAnswerHolds(listed: Int, heldBefore: Int?) -> Bool {
         guard listed == 0 else { return false }
         guard let held = heldBefore else { return true }

@@ -326,10 +326,7 @@ nonisolated enum UserChoiceCatalog {
         "oldStands": .machine,
         "oldStandsUntil": .machine,
         "unnamedStands": .machine,
-        "absLastFullLoadServer": .machine,
         "absServerSwitchedAt": .machine,
-        "absMoreThanOneServer": .machine,
-        "absSpellingMarkReviewed": .machine,
         "searchBooksOwed": .machine,
         "searchBooksOldSignOut": .machine,
         // Machine: migration/repair markers
@@ -841,6 +838,12 @@ nonisolated enum UserChoiceMerge {
             // real action on either side resolves it.
             return .none
         }
+    }
+
+    /// The speed of a book from the library, whose id has no namespace.
+    static func isSpeedOfABook(_ key: String) -> Bool {
+        let prefix = AppStorageKeys.playbackRatePrefix
+        return key.hasPrefix(prefix) && ItemNamespace.of(String(key.dropFirst(prefix.count))) == nil
     }
 
     /// Builds the local entry for `decide` from what the stores know. A value

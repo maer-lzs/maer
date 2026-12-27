@@ -24,22 +24,6 @@ struct ItemOwnersTests {
         #expect(owners.owner(of: "never") == nil)
     }
 
-    @Test("the register: only what belongs to the loaded server and is no longer named by its list is cleared")
-    func aServerCleansOnlyItsOwn() {
-        let owners = ItemOwners(owners: ["a-left": "https://a.example", "a-here": "https://a.example",
-                                         "b-left": "https://b.example"])
-        #expect(owners.cleanable(absentFrom: ["a-here"], server: "https://a.example") == ["a-left"])
-        #expect(owners.cleanable(absentFrom: [], server: "https://B.example/") == ["b-left"])
-        #expect(owners.cleanable(absentFrom: [], server: "https://c.example").isEmpty, "a server without books cleans nothing")
-        #expect(owners.cleanable(absentFrom: ["a-here"], server: "https://a.example").contains("unowned") == false)
-        var dropped = owners
-        let removed = dropped.drop(where: { $0 == "a-left" })
-        #expect(removed)
-        #expect(dropped.owner(of: "a-left") == nil, "a cleaned id stays in the register")
-        let none = dropped.drop(where: { $0 == "gone already" })
-        #expect(!none)
-    }
-
     @Test("the file of the register: read as written, an unreadable one is not replaced by an empty one")
     func theShelfKeepsAnUnreadableRegister() throws {
         let folder = FileManager.default.temporaryDirectory.appendingPathComponent("owners-\(UUID().uuidString)", isDirectory: true)

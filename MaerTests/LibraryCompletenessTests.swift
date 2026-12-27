@@ -47,7 +47,7 @@ struct LibraryCompletenessTests {
         var asks = 0
         init() {
             let ids = (0..<59).map { "same-page-\($0)" } + ["same-page-0"]
-            books = BookCleanupTests.Libraries(["lib-same": ids]).books["lib-same"] ?? []
+            books = BooksMissingFromTheListTests.Libraries(["lib-same": ids]).books["lib-same"] ?? []
         }
         var providerId: String { "same-page-twice" }
         var keepsMarksOnDevice: Bool { false }
@@ -77,10 +77,7 @@ struct LibraryCompletenessTests {
         let provider = SamePageTwice()
         let model = LibraryViewModel(provider: provider, database: OwnDatabase.make())
         await model.loadLibrary()
-        // may be nil: the case wants no sweep and reads it right after.
-        await model.keySweep?.value
         #expect(provider.asks == 2, "the load asked the same page \(provider.asks) times")
-        #expect(model.keySweep == nil, "a list that never reached its total handed its ids to the cleanup")
         let stops = try AppLogLines.library(since: since, prefix: "LIBRARY page 1 brought no new book, loading stops ids=59")
         #expect(!stops.isEmpty, "the stop is silent")
     }
@@ -145,7 +142,6 @@ struct LibraryCompletenessTests {
     func aFailedPageShrinksNothing() async throws {
         let ids = (0..<120).map { "paging-\($0)" }
         let others = (0..<70).map { "paging-other-\($0)" }
-        // It names a second book library, so a whole list sets off no cleanup of keys.
         let provider = MockProvider()
         provider.itemsByLibrary = ["paging-a": ids.map { Self.book($0) }, "paging-b": others.map { Self.book($0) }]
         let model = LibraryViewModel(provider: provider, database: OwnDatabase.make())
@@ -160,7 +156,6 @@ struct LibraryCompletenessTests {
         AppStorageKeys.set("paging-a", for: AppStorageKeys.selectedLibraryId)
         await model.loadLibrary()
         #expect(shown() == Set(ids + ["paging-new"]), "a failed page left \(shown().count) of 121 books")
-        #expect(model.keySweep == nil, "a partial list set off the cleanup")
 
         AppStorageKeys.set("paging-b", for: AppStorageKeys.selectedLibraryId)
         await model.loadLibrary()

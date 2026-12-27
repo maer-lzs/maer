@@ -18,8 +18,7 @@ struct SpotlightAfterLoadTests {
     /// chosen by a setting the model reads from the app's own; every key a
     /// load writes is put back.
     private func passes(stored: String?, failing: Bool = false) async -> Int {
-        await Leftover.defaults([:], keeping: [AppStorageKeys.selectedLibraryId, AppStorageKeys.absSignedInServer,
-                                               AppStorageKeys.absLastFullLoadServer, AppStorageKeys.absMoreThanOneServer]) {
+        await Leftover.defaults([:], keeping: [AppStorageKeys.selectedLibraryId, AppStorageKeys.absSignedInServer]) {
             // No server: the load judges no book and writes no register.
             AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInServer)
             AppStorageKeys.set(stored, for: AppStorageKeys.selectedLibraryId)
@@ -68,8 +67,7 @@ struct SpotlightAfterLoadTests {
 
     /// Runs `body` with a library over rows of its own, without a server.
     private func library(_ body: @MainActor (LibraryViewModel, MockProvider, MaerDatabase) async throws -> Void) async throws {
-        try await Leftover.defaults([:], keeping: [AppStorageKeys.selectedLibraryId, AppStorageKeys.absSignedInServer,
-                                                   AppStorageKeys.absLastFullLoadServer, AppStorageKeys.absMoreThanOneServer]) {
+        try await Leftover.defaults([:], keeping: [AppStorageKeys.selectedLibraryId, AppStorageKeys.absSignedInServer]) {
             AppStorageKeys.set(nil, for: AppStorageKeys.absSignedInServer)
             AppStorageKeys.set("mock-lib", for: AppStorageKeys.selectedLibraryId)
             let (provider, database) = (MockProvider(), OwnDatabase.make())
