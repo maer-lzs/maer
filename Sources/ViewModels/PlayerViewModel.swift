@@ -281,6 +281,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// The tracks of this queue playback never goes back to for a failure:
     /// heard (their time grew while it played), or before a place that was chosen.
     private var settledTracks: Set<Int> = []
+    /// The songs of this title that could not be reached since the last start
+    /// (`FailedLoad.goesPastASong`); one that plays after all is none.
+    private var lostSongs: Set<Int> = []
     /// The track the clock left without a sound of it, and the place
     /// playback stood at in it.
     private var leftUnheard: (index: Int, time: Double)?
@@ -489,6 +492,9 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// take over? Answered by the coordinator (it owns queue and resolution);
     /// returns whether a next item will start.
     var onQueueSkipRequested: (() -> Bool)?
+    /// Called when a song cannot be reached and no song of this title follows
+    /// it; answers whether the title after it opens.
+    var onSongUnreachable: ((String) -> Bool)?
     /// The title button ran off the start: the song this session played
     /// before, answered by the coordinator (it keeps them). Returns whether
     /// one will start; without one the press goes to the start.
@@ -966,6 +972,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         personsJump = nil
         placeKnownAt = Date()
         skipsThatWait = []
+        lostSongs = []
         missedPlace = nil
         runningPlay?.ends()
         runningPlay = nil
@@ -2243,7 +2250,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
             pressedMeanwhile = nil
             if let tap = tappedMeanwhile { (jump, jumped) = (tap.jump, tap.landed) }
             tappedMeanwhile = nil
-            guard player != nil else { return }
+            guard player != nil else {
+                goesPastTheUnbuiltSong()
+                return
+            }
         }
         // A jump of the person names the place. Every move below would end
         // it, so it comes first; once it landed, no older stand is asked.
@@ -3257,7 +3267,10 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // Absolute book time = start of the current track + position
         // within this track.
         let newTime = self.trackAbsoluteStart(self.currentTrackIndex) + seconds
-        if self.isPlaying, newTime > reached { self.settledTracks.insert(self.currentTrackIndex) }
+        if self.isPlaying, newTime > reached {
+            self.settledTracks.insert(self.currentTrackIndex)
+            self.lostSongs.remove(self.currentTrackIndex)
+        }
         if newTime != self.currentTime { self.currentTime = newTime }
         // Single-track items (podcasts) often ship a wrong/rounded/missing
         // feed duration, so playback ran past the shown time. Trust the
@@ -3564,6 +3577,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
         // the file's way to the server for a later failure with network.
         let attempt = trackAttempts.failedWhilePlaying(index, online: isOnline())
         if attempt.spent {
+            if goesPastTheSong(at: index, cause: .unknown) { return }
             pause()
             // The hold every load failure leaves: nothing from the failed
             // track on waits in the queue, and the next play builds anew at
@@ -3690,12 +3704,16 @@ final class PlayerViewModel: NSObject, ObservableObject {
             return
         }
         guard FailedLoad.stopsPlayback(failedIndex: index, currentIndex: currentTrackIndex,
-                                       inCurrentQueue: inCurrentQueue) else { return }
+                                       inCurrentQueue: inCurrentQueue) else {
+            if inCurrentQueue { songWasPassed(index) }
+            return
+        }
         if fallback == .stream {
             rebuildAtHeldPosition(reason: "local file")
             showSourceHint(.downloadUnreadable)
             return
         }
+        if goesPastTheSong(at: index, cause: cause) { return }
         loadFailureNoted = true
         waitsOnTheStream = false
         notePlayback("stopped", from: isRadio ? "radio item failed" : "item failed to load")
@@ -3842,6 +3860,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// Playback stops at a held track: the mark, the hint, the next play
     /// builds anew from there.
     private func stopAtHeld(index: Int, then: FailedLoad.LocalFallback, cause: NoticeCause) {
+        if goesPastTheSong(at: index, cause: cause) { return }
         loadFailureNoted = true
         currentTrackIndex = index
         currentTime = trackAbsoluteStart(index)
@@ -3903,6 +3922,69 @@ final class PlayerViewModel: NSObject, ObservableObject {
     func _testPlansSettled() async { await streamPlanner?._testSettled() }
     #endif
 
+    /// The song at `index` cannot be reached: playback goes on with the one
+    /// behind it, in this title or in the next one, and a short notice says
+    /// so. Every way a failure of a song stops playback asks here first.
+    /// False where it stops (`FailedLoad.goesPastASong`), and for every title
+    /// that is no music: a part of a book is never left out.
+    private func goesPastTheSong(at index: Int, cause: NoticeCause) -> Bool {
+        guard isMusicItem, isPlaying, !isStopped, personsJump == nil, let id = item?.id else { return false }
+        lostSongs.insert(index)
+        guard FailedLoad.goesPastASong(at: index, lost: lostSongs, online: isOnline(), cause: cause) else {
+            Logger.player.notice("LOADFAIL song=\(index) is not left out, playback stops lost=\(self.lostSongs.count) online=\(self.isOnline())")
+            return false
+        }
+        let next = index + 1
+        guard tracks.indices.contains(next) else {
+            guard onSongUnreachable?(id) == true else { return false }
+            player?.pause()
+            saysTheSongIsLeftOut(index)
+            return true
+        }
+        cutQueue(from: index)
+        currentTime = trackAbsoluteStart(next)
+        saysTheSongIsLeftOut(index)
+        rebuildAfterLoadFailure(from: next, seekWithin: 0, reason: "song left out") { [weak self] rebuilt in
+            guard let self else { return }
+            guard rebuilt else {
+                self.stopAfterFailedRebuild()
+                return
+            }
+            self.updateCurrentChapter()
+            self.updateNowPlayingInfo()
+            self.updateWidgetSnapshot()
+        }
+        return true
+    }
+
+    private func saysTheSongIsLeftOut(_ index: Int) {
+        Logger.player.notice("LOADFAIL song=\(index) left out, playback goes on")
+        showSourceHint(.songSkipped)
+        forgetCatalogAnswer()
+    }
+
+    /// The queue ran past a song before its failure was heard: nothing moves,
+    /// but the person hears why it is missing.
+    private func songWasPassed(_ index: Int) {
+        guard isMusicItem, index < currentTrackIndex, !settledTracks.contains(index) else { return }
+        lostSongs.insert(index)
+        saysTheSongIsLeftOut(index)
+    }
+
+    /// The load built no queue for a song that is to play: the title after it
+    /// opens. A sign-in that cannot be read now is no lost song.
+    func goesPastTheUnbuiltSong() {
+        guard isMusicItem, needsLoadAgain, tracks.count == 1, !queueWaitedForSignIn, isOnline(), let id = item?.id,
+              onSongUnreachable?(id) == true else { return }
+        saysTheSongIsLeftOut(0)
+    }
+
+    /// The title that was to follow does not: playback stops at the song.
+    func stopsAtTheLostSong() {
+        guard isPlaying else { return }
+        stopAfterFailedRebuild()
+    }
+
     /// Before a play: a queue whose current item failed to load is built
     /// anew. The position is the one this device holds, never one fetched
     /// for the rebuild, so the rebuild itself moves nobody back.
@@ -3910,6 +3992,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     private func rebuildIfLoadFailed() -> Bool {
         let failed = player?.currentItem?.status == .failed
         guard FailedLoad.rebuildsBeforePlay(currentItemFailed: failed, noted: loadFailureNoted) else { return false }
+        lostSongs = []
         rebuildAtHeldPosition(reason: "play")
         return true
     }
@@ -3918,6 +4001,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// the path carries, without starting playback.
     func rebuildAfterPathChange(_ path: MaerSyncPath) {
         guard FailedLoad.rebuildsOnPathChange(noted: loadFailureNoted, satisfied: path.satisfied) else { return }
+        lostSongs = []
         rebuildAtHeldPosition(reason: "network back")
     }
 
@@ -3974,6 +4058,7 @@ final class PlayerViewModel: NSObject, ObservableObject {
     /// hint, and the next play builds anew. A track whose sign-in or
     /// headers cannot be read now says so, as a start says it.
     private func stopAfterFailedRebuild() {
+        if !queueWaitedForSignIn, goesPastTheSong(at: trackIndex(for: currentTime), cause: .unknown) { return }
         loadFailureNoted = true
         notePlayback("stopped", from: "queue rebuild failed")
         player?.pause()

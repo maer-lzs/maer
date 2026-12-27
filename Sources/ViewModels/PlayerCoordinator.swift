@@ -152,6 +152,14 @@ final class PlayerCoordinator: ObservableObject {
     /// stays in the list until the first progress; `byAdvance` when the end
     /// of a title opened it, which then goes on past it if it fails.
     private var pendingOrder: (id: String, byAdvance: Bool)?
+    /// The songs in a row that could not be reached and were left out.
+    private var songsLostInARow = 0
+    /// The title a failure has left already: its other failures open nothing.
+    private var goneOnFrom: String?
+    /// The starts of a collection whose context is not set yet, and the song
+    /// that was lost meanwhile: what follows it is known only then.
+    private var listsThatBegin = 0
+    private var lostAtTheBegin: String?
     /// The title a press on next goes to, from the press until its open
     /// ends: the open itself begins only after the press.
     private var hoppingTo: String?
@@ -171,6 +179,7 @@ final class PlayerCoordinator: ObservableObject {
     /// the same player on a second try (a tap on play, the network's
     /// return) leaves too: no new open took it as an order again.
     private func titleProgressed(_ id: String) {
+        songsLostInARow = 0
         unstartable.remove(id)
         let failedOrder = failedOrders.remove(id) != nil && orders.contains(id)
         guard pendingOrder?.id == id || failedOrder else { return }
@@ -183,18 +192,61 @@ final class PlayerCoordinator: ObservableObject {
     /// the advance passes it for the process, and when the end of a title
     /// opened it, the advance goes on to the next one.
     private func titleFailedBeforeProgress(_ id: String) {
-        guard let pending = pendingOrder, pending.id == id else { return }
+        guard let byAdvance = passesTheOrder(id), byAdvance, let next = resolveAdvance(after: id) else { return }
+        goneOnFrom = id
+        Task { await self.advance(to: next) }
+    }
+
+    /// The order that opened and does not play stays in Up Next, and the
+    /// advance passes it. Answers whether the end of a title opened it; nil
+    /// when `id` is no order that waits for its first progress.
+    private func passesTheOrder(_ id: String) -> Bool? {
+        guard let pending = pendingOrder, pending.id == id else { return nil }
         pendingOrder = nil
         unstartable.insert(id)
         failedOrders.insert(id)
         Logger.player.notice("ADVANCE passes item=\(id, privacy: .private(mask: .hash)): its stream failed before it played, it stays in Up Next")
-        guard pending.byAdvance, let next = resolveAdvance(after: id) else { return }
-        Task { await self.advance(to: next) }
+        return pending.byAdvance
+    }
+
+    /// The song in the player cannot be reached: the title after it opens, as
+    /// at its end, but the song is not finished and does not repeat. Answers
+    /// whether one opens; not without a network, after too many songs in a
+    /// row, or where a sleep timer ends with the title.
+    private func goesPastTheSong(_ id: String) -> Bool {
+        if goneOnFrom == id { return true }
+        guard activeItem?.id == id, let model = viewModel, isOnline(),
+              !Self.sleepEndsWithTitle(untilChapterEnd: model.sleepUntilChapterEnd, untilTrackEnd: model.sleepUntilTrackEnd) else { return false }
+        if listsThatBegin > 0 {
+            lostAtTheBegin = id
+            return true
+        }
+        songsLostInARow += 1
+        guard songsLostInARow < Self.unstartedSkipLimit else {
+            Logger.player.notice("ADVANCE stops: \(self.songsLostInARow) songs in a row could not be reached")
+            songsLostInARow = 0
+            return false
+        }
+        if passesTheOrder(id) == nil { unstartable.insert(id) }
+        guard let next = resolveAdvance(after: id, natural: false) else { return false }
+        goneOnFrom = id
+        Logger.player.notice("ADVANCE leaves out item=\(id, privacy: .private(mask: .hash)): the song cannot be reached")
+        advanceAfterFinish(finishedItemId: id, resolved: .some(next), leftLists: true)
+        return true
+    }
+
+    /// The context of a collection start stands: a song lost while it began
+    /// is left now, or playback stops at it.
+    private func goesPastTheSongLostAtTheBegin() {
+        guard listsThatBegin == 0, let lost = lostAtTheBegin else { return }
+        lostAtTheBegin = nil
+        guard activeItem?.id == lost, !goesPastTheSong(lost) else { return }
+        viewModel?.stopsAtTheLostSong()
     }
     /// A title is on its way: what shows a session holds the one it showed.
     var isChangingTitle: Bool { isLoading || isAdvancing }
     /// The titles in a row the advance skips when they do not start.
-    static let unstartedSkipLimit = 3
+    static let unstartedSkipLimit = FailedLoad.lostSongLimit
     @Published private(set) var isPlaying = false
     @Published var loadError: String?
 
@@ -710,7 +762,10 @@ final class PlayerCoordinator: ObservableObject {
         // title that follows by itself is nobody's.
         if origin == .gesture, ItemNamespace.bookOrSelf(item.id) != advancingTo { noteAsk() }
         // The person opens a passed stream: it is asked again, this one only.
-        if origin == .gesture && !isAdvancing { unstartable.remove(item.id) }
+        if origin == .gesture && !isAdvancing {
+            unstartable.remove(item.id)
+            songsLostInARow = 0
+        }
         // A chapter entry of Up Next opens its book at the chapter.
         if let entry = ItemNamespace.chapterEntry(item.id) {
             await openChapter(entryId: item.id, bookId: entry.bookId, startMs: entry.startMs,
@@ -962,8 +1017,12 @@ final class PlayerCoordinator: ObservableObject {
         sleepOnItsWay = nil
         if let carriedSleep { newViewModel.startSleepTimer(minutes: carriedSleep / 60, remember: false) }
         // A load that built no queue said its sentence; the next start loads
-        // the title again, not this one, which would ask twice in a row.
-        if newViewModel.needsLoadAgain { return }
+        // the title again, not this one, which would ask twice in a row. A
+        // song that was to play is left for the title after it.
+        if newViewModel.needsLoadAgain {
+            if autoplay || openGate.playWasAsked(generation) { newViewModel.goesPastTheUnbuiltSong() }
+            return
+        }
         // A play asked while this open ran (a tap, the widget's command)
         // plays it too, also when the open itself began without playing.
         if autoplay || openGate.playWasAsked(generation) {
@@ -1009,12 +1068,31 @@ final class PlayerCoordinator: ObservableObject {
     /// first item starts from the beginning is `restartsFirst`.
     func playInOrder(items: [LibraryItem], contextSource: String? = nil, resuming: Set<String> = []) async {
         guard let first = items.first else { return }
-        await open(item: first, restart: Self.restartsFirst(items, resuming: resuming), preservesContext: true)
-        guard Self.takesContext(opened: first.id, active: activeItem?.id) else {
-            Logger.player.notice("CONTEXT kept: the collection's open did not stand, item=\(first.id, privacy: .private(mask: .hash))")
-            return
+        listsThatBegin += 1
+        defer {
+            listsThatBegin -= 1
+            goesPastTheSongLostAtTheBegin()
         }
-        context.replace(ids: items.dropFirst().map(\.id), source: contextSource, whole: items.map(\.id))
+        await open(item: first, restart: Self.restartsFirst(items, resuming: resuming), preservesContext: true)
+        var begun = 0
+        while !Self.takesContext(opened: items[begun].id, active: activeItem?.id) {
+            guard startsWithTheNextSong(after: items[begun].id, tried: begun + 1, of: items.count) else {
+                Logger.player.notice("CONTEXT kept: the collection's open did not stand, item=\(items[begun].id, privacy: .private(mask: .hash))")
+                return
+            }
+            begun += 1
+            await open(item: items[begun], restart: Self.restartsFirst(Array(items[begun...]), resuming: resuming), preservesContext: true)
+        }
+        context.replace(ids: items.dropFirst(begun + 1).map(\.id), source: contextSource, whole: items.map(\.id))
+    }
+
+    /// Whether a collection whose song did not open begins with the one after
+    /// it: only a song is left out, only with a network, and only while its
+    /// refused open left the player empty. A title that stands or loads there
+    /// is one the person wants instead.
+    private func startsWithTheNextSong(after id: String, tried: Int, of count: Int) -> Bool {
+        nothingOpens && isOnline() && tried < min(count, Self.unstartedSkipLimit)
+            && MediaFamily.isMusicByForm(id, markedForm: ListeningStore.startedForm(id))
     }
 
     /// Whether a collection start takes its context: only when its open
@@ -1041,6 +1119,10 @@ final class PlayerCoordinator: ObservableObject {
     private func attachBookEndHandler(to viewModel: PlayerViewModel) {
         viewModel.onBookFinished = { [weak self] finishedItemId in
             self?.advanceAfterFinish(finishedItemId: finishedItemId)
+        }
+        viewModel.onSongUnreachable = { [weak self, weak viewModel] id in
+            guard let self, self.viewModel === viewModel else { return false }
+            return self.goesPastTheSong(id)
         }
         // The title button's hop to the next title. SKIPPING IS NOT FINISHING:
         // the natural-end path above finalises the item as heard. A skip must
@@ -1120,6 +1202,7 @@ final class PlayerCoordinator: ObservableObject {
     /// An order of Up Next leaves its list only at its title's first
     /// progress (`titleProgressed`): a stream that fails before it stays.
     private func takeOver(_ id: String, preservesContext: Bool) {
+        goneOnFrom = nil
         dropHeardChapters()
         if !preservesContext { context.clear() }
         if orders.contains(id) {

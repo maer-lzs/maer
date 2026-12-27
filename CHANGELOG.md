@@ -615,6 +615,10 @@ another device meanwhile, a skip back or forward now counts from there, as
 play already did. That holds in the app, on the lock screen, with headphones
 and in the car.
 
+**A song that cannot be reached no longer stops the music.** Mär goes on with
+the next one and says so in a short notice. It stops, and says why, when there
+is no network or three songs in a row cannot be reached.
+
 ## v3.11.6 (Build 78)
 
 **What you start is what plays.** When you open a title right as the app

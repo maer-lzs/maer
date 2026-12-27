@@ -41,8 +41,18 @@ nonisolated enum FailedLoad {
         inCurrentQueue && failedIndex < currentIndex && !heard && !isMusic
     }
 
-    /// Whether playback goes on behind a song that cannot be reached.
-    static func goesPastASong(at index: Int, lost: Set<Int>, online: Bool, cause: NoticeCause) -> Bool { false }
+    /// Songs in a row that are left out before playback stops, in an album as
+    /// in a list.
+    static let lostSongLimit = 3
+
+    /// Whether playback goes on behind the song at `index`, which cannot be
+    /// reached (`lost` names it and the ones left out before). Not without a
+    /// network, where no song can be reached, and not behind too many in a
+    /// row: then something else is wrong than one song.
+    static func goesPastASong(at index: Int, lost: Set<Int>, online: Bool, cause: NoticeCause) -> Bool {
+        guard online, cause != .network else { return false }
+        return (0...max(0, index)).reversed().prefix(while: lost.contains).count < lostSongLimit
+    }
 
     /// Whether the item that now ends the cut queue has already reached its
     /// end. Measured with a track that fails only after the one before had

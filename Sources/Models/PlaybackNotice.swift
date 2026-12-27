@@ -248,13 +248,13 @@ nonisolated enum NoticeRule {
 
     static func answer(_ kind: PlaybackNotice.Kind) -> Answer {
         switch kind {
-        case .saved, .queued, .offline, .songSkipped:
+        case .saved, .queued, .offline:
             return Answer(pops: false, holdsUntilPlay: false, isError: false)
         case .bookmarkRefused:
             // Said once per refusal under Notices; it is about a bookmark,
             // not about what plays now, so no pill over playback.
             return Answer(pops: false, holdsUntilPlay: false, isError: false)
-        case .serverAdopted, .localUsed:
+        case .serverAdopted, .localUsed, .songSkipped:
             return Answer(pops: true, holdsUntilPlay: false, isError: false)
         case .conflict, .downloadUnreadable, .syncFailed, .openFailed:
             return Answer(pops: true, holdsUntilPlay: false, isError: true)
@@ -293,6 +293,8 @@ nonisolated enum NoticeRule {
         case .show(let notice):
             let incoming = answer(notice.kind)
             guard incoming.pops else { return state }
+            // Playback goes on behind the song: a stopping error is over.
+            if notice == .songSkipped { state = next(state, .played) }
             // An info pushes aside no error, neither the pill nor the held
             // one whose pill is gone.
             let errorStands = [state.shown, state.held].contains { $0.map { answer($0.kind).isError } ?? false }
