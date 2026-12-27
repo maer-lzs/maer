@@ -110,6 +110,47 @@ extension SourceFences {
             }
         }
 
+        /// The flags for the compiler in one configuration, as they are
+        /// written there; a second line would win over the first unseen.
+        private static func compilerFlags(_ body: String) -> [String] {
+            CodeReader.groups(#"\bOTHER_SWIFT_FLAGS = "([^"]*)";"#, in: body).map { $0[1] }
+        }
+
+        /// The setting takes the step of the optimizer away that breaks a
+        /// task (`TaskClosureFormFenceTests`). It stands in each
+        /// configuration of each target that is shipped, never in the
+        /// project alone, whose value a target's own replaces, and it is the
+        /// one `scripts/optimizer-probe.py` measures. The tests are not
+        /// shipped and do without.
+        @Test("every configuration of the app and the widgets carries the setting against the optimizer fault")
+        func theOptimizerSettingIsIn() throws {
+            let project = try Tree.shared.file(Self.projectPath)
+            let probe = try Tree.shared.file("scripts/optimizer-probe.py")
+            let setting = "-Xllvm -dse-memoryssa-scanlimit=0"
+            let expected = ["fm.maer.app", "fm.maer.app.widgets"].flatMap { ["\($0) Debug", "\($0) Release"] }
+            let bodies = Self.configurations(project.text).filter { expected.contains($0.name) }.map(\.body)
+            try Fence.wholeSet([project, probe], offenders: [
+                probe.replacing(setting, with: "-Xllvm -dse-memoryssa-scanlimit=1"),
+                project.replacing(" " + setting, with: "").appending("OTHER_SWIFT_FLAGS = \"\(setting)\";"),
+                project.replacing("fm.maer.app.widgets", with: "fm.maer.app.other"),
+            ] + bodies.flatMap { body in
+                [body.replacingOccurrences(of: " " + setting, with: ""),
+                 body.replacingOccurrences(of: setting, with: setting + "00"),
+                 body.replacingOccurrences(of: "$(inherited) ", with: ""),
+                 body + "\n\t\t\t\tOTHER_SWIFT_FLAGS = \"$(inherited)\";"].map { project.replacing(body, with: $0) }
+            }) { files in
+                let shipped = Self.configurations(try files.at(project.path).text).filter { !$0.name.contains("tests ") }
+                let names = shipped.map(\.name).sorted()
+                return allOf(
+                    (names == expected.sorted() ? [] : ["the shipped targets read as \(names)"]),
+                    shipped.filter { target in
+                        let flags = Self.compilerFlags(target.body)
+                        return flags.count != 1 || !flags[0].hasPrefix("$(inherited) ") || !(flags[0] + " ").contains(" \(setting) ")
+                    }.map { "not with the setting: \($0.name)" },
+                    Self.broken(try files.at(probe.path).text, holds: ["SETTING = \"\(setting)\"\n"]))
+            }
+        }
+
         // MARK: The measuring app itself
 
         static let probeFolder = "tools/watch-probe/WatchProbe"
