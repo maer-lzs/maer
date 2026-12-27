@@ -788,33 +788,38 @@ nonisolated enum ListeningStore {
         var rawRows: [RawStand] = []
         /// Rows of `stand_flushed` that did not read, resting with this account.
         var rawFlushed: [RawStand] = []
+        /// The plays of the account that still wait for a further place
+        /// (`RunningPlayRow`).
+        var plays: [String: [Double]] = [:]
 
         private enum CodingKeys: String, CodingKey {
-            case backups, flushed, rawRows, rawFlushed
+            case backups, flushed, rawRows, rawFlushed, plays
         }
 
         init(backups: [String: [Double]] = [:], flushed: [String: [Double]] = [:], rawRows: [RawStand] = [],
-             rawFlushed: [RawStand] = []) {
+             rawFlushed: [RawStand] = [], plays: [String: [Double]] = [:]) {
             self.backups = backups
             self.flushed = flushed
             self.rawRows = rawRows
             self.rawFlushed = rawFlushed
+            self.plays = plays
         }
 
         init(from decoder: Decoder) throws {
             let container = try decoder.container(keyedBy: CodingKeys.self)
             backups = try container.decodeIfPresent([String: [Double]].self, forKey: .backups) ?? [:]
             flushed = try container.decodeIfPresent([String: [Double]].self, forKey: .flushed) ?? [:]
-            rawRows = Self.raw(container, .rawRows)
-            rawFlushed = Self.raw(container, .rawFlushed)
+            rawRows = Self.part(container, .rawRows) ?? []
+            rawFlushed = Self.part(container, .rawFlushed) ?? []
+            plays = Self.part(container, .plays) ?? [:]
         }
 
-        private static func raw(_ container: KeyedDecodingContainer<CodingKeys>, _ part: CodingKeys) -> [RawStand] {
+        private static func part<Part: Decodable>(_ container: KeyedDecodingContainer<CodingKeys>, _ part: CodingKeys) -> Part? {
             do {
-                return try container.decodeIfPresent([RawStand].self, forKey: part) ?? []
+                return try container.decodeIfPresent(Part.self, forKey: part)
             } catch {
                 Logger.library.error("STAND rest: \(part.stringValue, privacy: .public) not read and skipped: \(FailureReason.of(error), privacy: .public)")
-                return []
+                return nil
             }
         }
 
@@ -962,12 +967,14 @@ nonisolated enum ListeningStore {
 
     /// The part of the stock `travels` names, for the shelf.
     static func resting(where travels: (String) -> Bool, in defaults: UserDefaults = AppStorageKeys.store) -> Resting {
-        withStock(defaults) { stock in
+        var part = withStock(defaults) { stock in
             Resting(backups: stock.backups.filter { travels($0.key) },
                     flushed: stock.flushed.filter { travels($0.key) },
                     rawRows: stock.rawRows.filter { travels($0.itemId) },
                     rawFlushed: stock.rawFlushed.filter { travels($0.itemId) })
         }
+        part.plays = RunningPlayRow.resting(where: travels, in: defaults)
+        return part
     }
 
     /// A replacement of the stock that must land as one with its mark
@@ -1019,6 +1026,9 @@ nonisolated enum ListeningStore {
             ownerEpochs.withLock { $0[ObjectIdentifier(defaults), default: 0] += 1 }
             return (backups, flushed)
         }
+        // The plays go and come with the stands they began at.
+        RunningPlayRow.replace(with: incoming?.plays ?? [:], where: travels, in: defaults)
+        RunningPlay.comesBack(in: defaults)
         // With rows that take a replacement whole, it goes as one write with
         // its mark; else every change is announced as before.
         if let replacement {

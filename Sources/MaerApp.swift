@@ -315,6 +315,8 @@ struct MaerApp: App {
         // the rows. The writes, the move and the retirement of the old keys
         // run on the mirror's own chain, off the start path.
         StandMirror.shared.start()
+        // Before a carrier takes a stand in or a title is loaded.
+        RunningPlay.comesBack(in: AppStorageKeys.store)
         // Before the first page reads a position nobody can tell whose it is.
         // What an older build left waiting is of the one signed in now.
         HeldStands(defaults: AppStorageKeys.store).reviewOld(waiting: SyncQueue.shared)

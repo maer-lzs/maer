@@ -506,6 +506,7 @@ final class PodcastCloudSync {
     /// title the pot has nothing of, or whose moment is the same on both sides.
     private static func wordsOfThePlays(local: [String: [Double]], cloud: [String: [Double]], in defaults: UserDefaults) -> [String: RunningPlay.Word] {
         var words: [String: RunningPlay.Word] = [:]
+        RunningPlay.comesBack(in: defaults)
         for id in RunningPlay.titles {
             guard let arriving = cloud[id], ProgressMark.timestamp(arriving) != ProgressMark.timestamp(local[id]) else { continue }
             let word = RunningPlay.word(on: arriving, of: id, epoch: ListeningStore.ownerEpoch(in: defaults))

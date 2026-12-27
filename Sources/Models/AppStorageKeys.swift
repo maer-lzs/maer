@@ -1211,6 +1211,9 @@ nonisolated enum AppStorageKeys {
     static let syncQueueOwedForgets = "syncQueueOwedForgets"
     /// Who signed in at a server before, and until when (`SyncQueue`).
     static let syncQueueLeftAccounts = "syncQueueLeftAccounts"
+    /// The plays that still wait for a further place of another device
+    /// (`RunningPlayRow`).
+    static let runningPlays = "runningPlays"
     /// The positions of the books of people who left a server (`HeldStands`).
     static let heldStands = "heldStands"
     /// The old places that need a proof were noted once on this device.

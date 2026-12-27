@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Additional terms apply — see LICENSE-ADDITIONAL-TERMS
 
+import Foundation
 import Synchronization
 
 /// The title that plays, as whoever takes another device's stand in asks it.
@@ -13,7 +14,8 @@ import Synchronization
 /// until the title passes it, the person chooses a place, or ten minutes
 /// were heard here. A pause and a further play begin nothing anew, and a
 /// title that was left keeps its play while the app runs: what arrives only
-/// then was written no later for it. Only for a title whose stand lives in
+/// then was written no later for it. What it needs for that outlives the app
+/// on this device (`RunningPlayRow`). Only for a title whose stand lives in
 /// the pot; a server that keeps places has `MissedPlace`.
 ///
 /// Read and written under one lock, because the merge of gpodder runs off
@@ -53,6 +55,43 @@ nonisolated final class RunningPlay: Sendable {
         }
     }
 
+    /// What was heard between two writes of the row while the title plays.
+    static let rowEvery: Double = 60
+
+    /// The plays of an earlier run of the app come back as titles that were
+    /// left, each at the place of its stand in the stock, under the account
+    /// that owns the stock now. A title this run plays already keeps its
+    /// play. A row whose stand is gone or older waits for nothing and goes.
+    /// Never called under the lock of the stock, which it asks.
+    static func comesBack(in defaults: UserDefaults) {
+        let epoch = ListeningStore.ownerEpoch(in: defaults)
+        let known = plays.withLock { plays in
+            (plays.left + [plays.now].compactMap { $0 }).filter { $0.state.withLock { $0.epoch == epoch } }.map(\.itemId)
+        }
+        let rows = RunningPlayRow.all(in: defaults).filter { !known.contains($0.key) }
+        guard !rows.isEmpty else { return }
+        // A stock that did not read holds no word about any of them.
+        guard !ListeningStore.readFailed(in: defaults) else {
+            ListeningStore.onceRead(in: defaults) { comesBack(in: $0) }
+            return
+        }
+        var back: [RunningPlay] = []
+        for (itemId, row) in rows.sorted(by: { $0.value.beganMs < $1.value.beganMs }) {
+            guard let stand = SyncRules.DeviceStand(ListeningStore.backup(itemId, in: defaults)), stand.atMs >= row.beganMs else {
+                RunningPlayRow.keep(nil, of: itemId, in: defaults)
+                continue
+            }
+            back.append(RunningPlay(itemId: itemId, row: row, stand: stand, epoch: epoch))
+        }
+        let ids = Set(back.map(\.itemId))
+        plays.withLock { plays in
+            if let now = plays.now, ids.contains(now.itemId) { plays.now = nil }
+            // Beside the titles left since, which are later: the rows are few
+            // themselves (`RunningPlayRow.limit`).
+            plays.left = back + plays.left.filter { !ids.contains($0.itemId) }
+        }
+    }
+
     enum Word: Equatable, Sendable {
         /// The arriving stand goes into the stock, over a newer one.
         case takes
@@ -76,6 +115,30 @@ nonisolated final class RunningPlay: Sendable {
         var sounded: Set<Double> = []
         var held: SyncRules.DeviceStand?
         var seenMs: Double = 0
+        /// What sounded ahead of the place before the app ended.
+        var soundedBefore: [ClosedRange<Double>] = []
+        /// The seconds heard as the row names them; nil while there is none.
+        var rowHeard: Double?
+
+        /// Whether a further place that arrives later could still be held:
+        /// only then the play outlives the app.
+        var waits: Bool { beganMs != nil && clock.heard < RunningPlay.ownPlaceAfter && !holds }
+        var row: RunningPlayRow? {
+            guard waits, let beganMs else { return nil }
+            let ahead = RunningPlayRow.stretches(of: sounded, ahead: place) + soundedBefore.filter { $0.upperBound > place }
+            return RunningPlayRow(beganMs: beganMs, heard: clock.heard, sounded: Array(ahead.prefix(RunningPlayRow.stretchesKept)))
+        }
+        /// Whether the row says too little by now.
+        var owesRow: Bool {
+            waits ? abs(clock.heard - (rowHeard ?? -.infinity)) >= RunningPlay.rowEvery : rowHeard != nil
+        }
+
+        /// Whether this device played what lies at `position`.
+        func sounds(at position: Double) -> Bool {
+            let second = position.rounded(.down)
+            return stride(from: second - RunningPlay.tolerance, through: second + RunningPlay.tolerance, by: 1).contains(where: sounded.contains)
+                || soundedBefore.contains { $0.lowerBound - RunningPlay.tolerance <= second && second <= $0.upperBound + RunningPlay.tolerance }
+        }
 
         var holds: Bool { holds(at: place) }
         func holds(at place: Double) -> Bool {
@@ -90,6 +153,26 @@ nonisolated final class RunningPlay: Sendable {
     init(itemId: String, place: Double) {
         self.itemId = itemId
         state = Mutex(State(place: place))
+    }
+
+    /// A play of an earlier run of the app, left at `stand`.
+    private init(itemId: String, row: RunningPlayRow, stand: SyncRules.DeviceStand, epoch: Int) {
+        self.itemId = itemId
+        state = Mutex(State(epoch: epoch, beganMs: row.beganMs, place: stand.position, ownMs: stand.atMs,
+                            clock: HeardClock(heard: row.heard), soundedBefore: row.sounded, rowHeard: row.heard))
+    }
+
+    /// Writes what the next start of the app needs of this play, or takes it
+    /// away once nothing is waited for. Under another account nothing: its
+    /// rows are not this play's.
+    private func keepsRow() {
+        let (row, epoch) = state.withLock { state in
+            let row = state.row
+            state.rowHeard = row?.heard
+            return (row, state.epoch)
+        }
+        guard epoch == ListeningStore.ownerEpoch() else { return }
+        RunningPlayRow.keep(row, of: itemId)
     }
 
     // MARK: The player says
@@ -118,16 +201,22 @@ nonisolated final class RunningPlay: Sendable {
             plays.left.removeAll { $0.itemId == itemId }
             plays.now = self
         }
+        keepsRow()
     }
 
-    /// The player's clock names `place` at `now`.
+    /// The player's clock names `place` at `now`. The row follows once a
+    /// minute heard: an end of the app in between costs that much of the ten
+    /// minutes, never the place, which the stock keeps.
     func goes(to place: Double, now: Double, rate: Double, sounds: Bool) {
-        state.withLock {
+        let owes = state.withLock {
             $0.clock.tick(at: place, now: now, rate: rate, sounds: sounds)
-            guard place.isFinite else { return }
-            $0.place = place
-            if sounds { $0.sounded.insert(place.rounded(.down)) }
+            if place.isFinite {
+                $0.place = place
+                if sounds { $0.sounded.insert(place.rounded(.down)) }
+            }
+            return $0.owesRow
         }
+        if owes { keepsRow() }
     }
 
     /// A move that chooses no place, a key for a few seconds.
@@ -136,6 +225,7 @@ nonisolated final class RunningPlay: Sendable {
             $0.clock.moved(to: place)
             $0.place = place
         }
+        keepsRow()
     }
 
     /// The person chose `place` now: it counts at once.
@@ -146,6 +236,7 @@ nonisolated final class RunningPlay: Sendable {
             $0.beganMs = atMs
             $0.clock.restarts(at: place)
         }
+        keepsRow()
     }
 
     /// The person marked `itemId` in a list, heard or not: the mark is their
@@ -158,9 +249,16 @@ nonisolated final class RunningPlay: Sendable {
             $0.beganMs = max($0.beganMs ?? 0, atMs)
             $0.clock.restarts(at: $0.place)
         }
+        play.keepsRow()
     }
 
-    func rests() { state.withLock { $0.plays = false } }
+    func rests() {
+        let played = state.withLock { state in
+            defer { state.plays = false }
+            return state.plays
+        }
+        if played { keepsRow() }
+    }
 
     /// The player's own stand is of this moment now.
     func stands(sinceMs: Double) { state.withLock { $0.ownMs = sinceMs } }
@@ -200,30 +298,37 @@ nonisolated final class RunningPlay: Sendable {
     }
 
     private func word(on stand: SyncRules.DeviceStand, epoch: Int) -> Word {
-        state.withLock {
-            guard $0.epoch == epoch, let beganMs = $0.beganMs, stand.atMs > beganMs,
-                  $0.clock.heard < Self.ownPlaceAfter else { return .usual }
-            // The own echo, which gpodder dates by the moment of the push.
-            let second = stand.position.rounded(.down)
-            let around = stride(from: second - Self.tolerance, through: second + Self.tolerance, by: 1)
-            guard !around.contains(where: $0.sounded.contains) else { return $0.holds ? .leaves : .usual }
-            $0.seenMs = max($0.seenMs, stand.atMs)
-            let held = $0.holds ? $0.held : nil
-            if let held, stand.atMs <= held.atMs { return stand == held ? .takes : .leaves }
-            // A silent player follows what was written after its pause, and
-            // its next play begins there.
-            if !$0.plays, stand.atMs > (held?.atMs ?? $0.ownMs) {
-                $0.held = nil
-                $0.beganMs = stand.atMs
-                $0.clock.restarts(at: stand.position)
-                return .usual
-            }
-            guard stand.position > $0.place + Self.tolerance else {
-                $0.held = nil
-                return .usual
-            }
-            $0.held = stand
-            return .takes
+        let (word, owes) = state.withLock { state in
+            let began = state.beganMs
+            let word = Self.word(on: stand, epoch: epoch, to: &state)
+            return (word, state.epoch == epoch && (state.beganMs != began || state.waits != (state.rowHeard != nil)))
         }
+        // Behind the caller, which can hold the lock of the stock.
+        if owes { Task { self.keepsRow() } }
+        return word
+    }
+
+    private static func word(on stand: SyncRules.DeviceStand, epoch: Int, to state: inout State) -> Word {
+        guard state.epoch == epoch, let beganMs = state.beganMs, stand.atMs > beganMs,
+              state.clock.heard < ownPlaceAfter else { return .usual }
+        // The own echo, which gpodder dates by the moment of the push.
+        guard !state.sounds(at: stand.position) else { return state.holds ? .leaves : .usual }
+        state.seenMs = max(state.seenMs, stand.atMs)
+        let held = state.holds ? state.held : nil
+        if let held, stand.atMs <= held.atMs { return stand == held ? .takes : .leaves }
+        // A silent player follows what was written after its pause, and
+        // its next play begins there.
+        if !state.plays, stand.atMs > (held?.atMs ?? state.ownMs) {
+            state.held = nil
+            state.beganMs = stand.atMs
+            state.clock.restarts(at: stand.position)
+            return .usual
+        }
+        guard stand.position > state.place + tolerance else {
+            state.held = nil
+            return .usual
+        }
+        state.held = stand
+        return .takes
     }
 }

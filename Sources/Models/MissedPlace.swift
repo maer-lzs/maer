@@ -12,6 +12,9 @@ nonisolated struct HeardClock: Sendable {
     /// Where the clock stood last, and when.
     private var last: (place: Double, now: Double)?
 
+    /// Goes on from what was heard before the app ended.
+    init(heard: Double = 0) { self.heard = heard }
+
     /// The player's clock names `place` at `now`. A step counts for no more
     /// than the time that went by, so a place that leaps counts no more than
     /// the moment it took.

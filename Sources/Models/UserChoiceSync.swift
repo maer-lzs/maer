@@ -319,6 +319,7 @@ nonisolated enum UserChoiceCatalog {
         "absPersonOpenSince": .machine,
         "absSignInUnfinished": .machine,
         "syncQueueLeftAccounts": .machine,
+        "runningPlays": .machine,
         "heldStands": .machine,
         "heldStandsReviewed": .machine,
         "heldStandsSince": .machine,
