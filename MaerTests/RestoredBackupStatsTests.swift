@@ -313,7 +313,7 @@ struct RestoredBackupStatsTests {
                 "new \(new.store.seconds(forItemId: "sub:song:new")), old \(new.store.seconds(forItemId: "sub:song:old"))")
     }
 
-    @Test("over a carrier with little room the pot from before goes out once, as that carrier takes it, and not at every pause")
+    @Test("while the carrier has little room for the own pot, the pot from before goes out once and whole, not at every pause")
     func aCarrierWithLittleRoom() async throws {
         let service = Service()
         service.hasRoomLimit = true
@@ -326,7 +326,7 @@ struct RestoredBackupStatsTests {
         let new = try Phone.from(backup, service, id: "B")
         for _ in 0..<3 { await new.listen(1) }
         #expect(service.writes.filter { $0.id == "A" }.map(\.seconds) == [140])
-        #expect(service.pots["-"]?["A"]?.secondsPerItem == ["radio:rb:restore": 40], "what has no room there went out")
+        #expect(service.pots["-"]?["A"]?.secondsPerItem == [Self.title: 100, "radio:rb:restore": 40], "nobody sends the rest later")
         #expect(new.total == 143 && new.store.seconds(forItemId: Self.title) == 103, "total \(new.total)")
     }
 

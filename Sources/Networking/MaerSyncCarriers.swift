@@ -1890,18 +1890,16 @@ final class MaerSyncSession {
     }
 
     /// The pot of an id this device's listening was counted under before
-    /// (`FormerPots`): one write over the version seen here. A version that
-    /// moved is read, and the next publish asks again; a document in a form
-    /// this build does not read is never replaced.
+    /// (`FormerPots`), where none stands: a write that names no version is
+    /// refused by the service over any document, and the one there is read.
     func writeFormerStats(_ body: Data, deviceId scope: String, by caller: String) {
         let family = statsFamily
-        guard !halted, !unreadKinds.contains(family.kind), formatHolds[family.kind] == nil, let access, scope != deviceId() else { return }
-        let seen = family.versions[scope]
-        guard seen == nil || family.bodies[scope].flatMap(MaerSyncStatsWire.decode) != nil else { return }
+        guard !halted, !unreadKinds.contains(family.kind), formatHolds[family.kind] == nil, let access, scope != deviceId(),
+              family.versions[scope] == nil else { return }
         let generation = identityGeneration
         Task {
             do {
-                let answer = try await transport.write(kind: family.kind, scope: scope, body: body, format: family.format, ifMatch: seen,
+                let answer = try await transport.write(kind: family.kind, scope: scope, body: body, format: family.format, ifMatch: nil,
                                                        declaredShrink: family.declaredShrink, access: access)
                 guard stillAsked(generation, "\(family.kind) write", by: caller) else { return }
                 answered(on: "\(family.kind) write")

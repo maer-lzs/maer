@@ -11,16 +11,19 @@ import Foundation
 /// id, every second from before counted twice.
 ///
 /// What was counted under an id stays the pot of that id, and the new id
-/// begins at nothing. Shown and sent, the larger value per day and title of
-/// here and there counts for it, so nothing is lost where the old id never
-/// reached the carrier, and nothing counts twice where it did. One per
-/// account, beside the rows, so it travels with them.
+/// begins at nothing. Shown, the larger value per day and title of here and
+/// there counts for it. Sent it is only where nothing stands under the old
+/// id: a pot that stands is the other device's alone. One per account,
+/// beside the rows, so it travels with them.
 nonisolated struct FormerPots: Codable, Equatable {
     /// The id the rows are counted under now. Nil where nobody noted one: a
     /// stock from before this note, or an id left to another device.
     var countedUnder: String?
     /// What was counted under each id before.
     var pots: [String: ListeningStatsData] = [:]
+    /// The stock as the first start without a lasting id found it, kept until
+    /// an id comes: what is counted meanwhile is no longer of the id before.
+    var stockBeforeId: ListeningStatsData?
 
     /// All that was counted under other ids, per key the sum.
     var sum: ListeningStatsData {
@@ -38,7 +41,8 @@ nonisolated struct FormerPots: Codable, Equatable {
     func settled(stock: ListeningStatsData, under id: String) -> FormerPots {
         guard let before = countedUnder, before != id else { return FormerPots(countedUnder: id, pots: pots) }
         var next = self
-        next.pots[before] = ListeningStatsSync.combined(own(of: stock), pots[before] ?? ListeningStatsData(), max)
+        next.stockBeforeId = nil
+        next.pots[before] = ListeningStatsSync.combined(own(of: stockBeforeId ?? stock), pots[before] ?? ListeningStatsData(), max)
         next.pots[id] = nil
         next.countedUnder = id
         return next
@@ -49,19 +53,16 @@ nonisolated struct FormerPots: Codable, Equatable {
         there.merging(pots) { ListeningStatsSync.combined($0, $1, max) }
     }
 
-    /// The pots the carrier holds less of than this device: what it has to
-    /// hold for each such id. `limited` is what a pot may take there.
-    func missing(there: [String: ListeningStatsData],
-                 limited: (ListeningStatsData) -> ListeningStatsData) -> [String: ListeningStatsData] {
-        pots.reduce(into: [:]) { out, entry in
-            let held = there[entry.key] ?? ListeningStatsData()
-            let whole = limited(ListeningStatsSync.combined(held, entry.value, max))
-            if ListeningStatsSync.above(held, in: whole) != ListeningStatsData() { out[entry.key] = whole }
-        }
+    /// The pots of ids nothing stands under at the carrier. One that stands
+    /// is left alone, also where it holds less: the device it belongs to can
+    /// be in use, has sent more than was read here, and takes a pot that
+    /// grows under its id for another device's.
+    func unsent(there: [String: ListeningStatsData]) -> [String: ListeningStatsData] {
+        pots.filter { there[$0.key] == nil && $0.value != ListeningStatsData() }
     }
 
     /// Every pot in another form of its titles.
     func mapped(_ form: (ListeningStatsData) -> ListeningStatsData) -> FormerPots {
-        FormerPots(countedUnder: countedUnder, pots: pots.mapValues(form))
+        FormerPots(countedUnder: countedUnder, pots: pots.mapValues(form), stockBeforeId: stockBeforeId.map(form))
     }
 }

@@ -953,8 +953,11 @@ final class ListeningStatsStore: ObservableObject {
     private func settlesTheDeviceId() -> Bool {
         guard let shelf else { return true }
         guard rereadLedgerIfUnread() else { return false }
-        guard let id = lastingDeviceId() else { return true }
-        if former.countedUnder == id {
+        guard let id = lastingDeviceId() else {
+            notesTheStockBeforeId()
+            return true
+        }
+        if former.countedUnder == id, former.stockBeforeId == nil {
             stockBeforeId = nil
             return true
         }
@@ -973,13 +976,28 @@ final class ListeningStatsStore: ObservableObject {
             // Without a noted id the rows are this one's either way.
             return former.countedUnder == nil
         }
-        if former.countedUnder != nil {
+        if former.countedUnder != nil, former.countedUnder != id {
             Logger.library.notice("STATS another device id: the rows before stay the pot of the id before, ids=\(next.pots.count)")
         }
         former = next
         stockBeforeId = nil
         recompose()
         return true
+    }
+
+    /// While no lasting id is held, what the id before counted is laid down
+    /// once: a later start reads the rows with what was heard since, and
+    /// would give all of it to the id before.
+    private func notesTheStockBeforeId() {
+        guard former.countedUnder != nil, former.stockBeforeId == nil, tablesRead else { return }
+        var next = former
+        next.stockBeforeId = accountPart(of: stockBeforeId ?? ownData)
+        do {
+            try shelf?.lay(next, of: Self.formerFamily, owner: formerOwner)
+            former = next
+        } catch {
+            Logger.library.error("STATS stock before the device id not laid reason=\(FailureReason.of(error), privacy: .public)")
+        }
     }
 
     /// This device leaves its id: no account's rows are noted under it any
@@ -1035,12 +1053,12 @@ final class ListeningStatsStore: ObservableObject {
         ListeningStatsData(secondsPerDay: pot.secondsPerDay, secondsPerItem: NavidromeRekey.summed(names.seconds(pot).secondsPerItem, titleNow))
     }
 
-    /// The pots of the ids before, where the carrier holds less of them than
-    /// this device. Over an unread far side nobody knows that.
+    /// The pots of the ids before that nothing stands for at the carrier,
+    /// whole. Over an unread far side nobody knows that.
     private func publishFormerPots() {
         guard !former.pots.isEmpty, carrier.hasDeliveredFirst else { return }
-        let there = readPots().filter { former.pots[$0.key] != nil }.mapValues(inTitlesOfNow)
-        for (id, pot) in namedFormer.missing(there: there, limited: limited) {
+        let there = readPots()
+        for (id, pot) in namedFormer.unsent(there: there) {
             carrier.publishFormer(pot, deviceId: id, by: "stats")
         }
     }

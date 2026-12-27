@@ -154,9 +154,10 @@ nonisolated enum ListeningStatsSync {
     static func addedHeldPot(own: ListeningStatsData, pot: ListeningStatsData?) -> ListeningStatsData? {
         guard let pot, !pot.secondsPerDay.isEmpty || !pot.secondsPerItem.isEmpty else { return nil }
         let checked = plausible(pot)
-        // No more than this device holds, on every day and title: another
-        // device set up from this one's backup sent it (`FormerPots`).
-        guard above(own, in: checked) != ListeningStatsData() else { return nil }
+        // No more than this device holds on every day: another device set up
+        // from this one's backup sent it (`FormerPots`). The days alone say
+        // so, every second lies in one; the titles can go by other ids there.
+        guard !above(own, in: checked).secondsPerDay.isEmpty else { return nil }
         return combined(own, checked, adding)
     }
 

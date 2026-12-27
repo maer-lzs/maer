@@ -21,9 +21,9 @@ protocol StatsCarrier: AnyObject {
     /// `publishFormer`.
     func publish(_ pot: ListeningStatsData, deviceId: String, by caller: String)
     /// Delivers the pot of an id this device's rows were counted under
-    /// before (`FormerPots`), where the far side holds less of it. Tried
-    /// once: the next publish asks again. What stands there and does not
-    /// read is never replaced.
+    /// before (`FormerPots`), and only where nothing stands under that id at
+    /// the far side, which itself has to say so at the write. Tried once: the
+    /// next publish asks again. A carrier that cannot ask delivers nothing.
     func publishFormer(_ pot: ListeningStatsData, deviceId: String, by caller: String)
     /// Every pot the carrier holds, by device, the own one included when
     /// the carrier has it (the rule skips it).
@@ -131,10 +131,8 @@ final class KeyValueStatsCarrier: StatsCarrier {
         store.set(encoded, forKey: key)
     }
 
-    func publishFormer(_ pot: ListeningStatsData, deviceId: String, by caller: String) {
-        guard store.dictionaryRepresentation[ListeningStatsSync.key(forDeviceId: deviceId)] == nil || pots()[deviceId] != nil else { return }
-        publish(pot, deviceId: deviceId, by: caller)
-    }
+    /// The store replaces a value whole and says nothing of what stood there.
+    func publishFormer(_ pot: ListeningStatsData, deviceId: String, by caller: String) {}
 
     func pots() -> [String: ListeningStatsData] {
         var out: [String: ListeningStatsData] = [:]

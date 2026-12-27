@@ -96,6 +96,9 @@ protocol CloudZoneDatabase<Value>: AnyObject, Sendable {
     func changes(since token: Data?) async throws -> CloudZoneChanges<Value>
     /// Saves and deletes; the caller batches to at most `CloudZoneLimits.batch`.
     func modify(save: [Value], delete recordNames: [String]) async throws
+    /// Saves a record under a name nothing stands under. False when one
+    /// does: it stays as it is, whether this device has seen it or not.
+    func create(_ value: Value) async throws -> Bool
 }
 
 nonisolated enum CloudZoneLimits {
@@ -194,13 +197,29 @@ final class CKZoneDatabase<Codec: CloudRecordCodec>: CloudZoneDatabase {
         return out
     }
 
-    func modify(save: [Value], delete recordNames: [String]) async throws {
-        let records = save.map { value -> CKRecord in
-            let record = CKRecord(recordType: Codec.recordType,
-                                  recordID: CKRecord.ID(recordName: Codec.recordName(for: value), zoneID: zoneID))
-            Codec.fill(record, with: value)
-            return record
+    private func record(of value: Value) -> CKRecord {
+        let record = CKRecord(recordType: Codec.recordType,
+                              recordID: CKRecord.ID(recordName: Codec.recordName(for: value), zoneID: zoneID))
+        Codec.fill(record, with: value)
+        return record
+    }
+
+    func create(_ value: Value) async throws -> Bool {
+        do {
+            // A record made here carries no change tag, so the server refuses
+            // it wherever one stands.
+            let outcome = try await database.modifyRecords(saving: [record(of: value)], deleting: [],
+                                                           savePolicy: .ifServerRecordUnchanged, atomically: false)
+            if let refused = CloudZoneFailures.firstRefusal(outcome.saveResults.values.map { $0.map { _ in () } }) { throw refused }
+            return true
+        } catch {
+            if CloudZoneFailures.saysOneStands(error) { return false }
+            throw CloudZoneFailures.failure(from: error)
         }
+    }
+
+    func modify(save: [Value], delete recordNames: [String]) async throws {
+        let records = save.map(record)
         let deletions = recordNames.map { CKRecord.ID(recordName: $0, zoneID: zoneID) }
         do {
             // allKeys: the newest wins by the moment in the record, the
@@ -262,6 +281,11 @@ final class SwitchedZoneDatabase<Inner: CloudZoneDatabase>: CloudZoneDatabase {
         try pass()
         try await inner.modify(save: save, delete: recordNames)
     }
+
+    func create(_ value: Value) async throws -> Bool {
+        try pass()
+        return try await inner.create(value)
+    }
 }
 
 /// The one translation of CloudKit's errors into those the carriers act on.
@@ -271,6 +295,13 @@ nonisolated enum CloudZoneFailures {
             if case .failure(let error) = result { return error }
         }
         return nil
+    }
+
+    /// Whether a save that asked for an unchanged record met another one.
+    static func saysOneStands(_ error: any Error) -> Bool {
+        guard let ck = error as? CKError else { return false }
+        return ck.code == .serverRecordChanged
+            || ck.code == .partialFailure && ck.partialErrorsByItemID?.values.contains(where: saysOneStands) == true
     }
 
     /// The first record of a pull that could not be fetched. A pull with

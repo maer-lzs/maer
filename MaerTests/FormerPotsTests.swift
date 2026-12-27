@@ -42,7 +42,7 @@ struct FormerPotsTests {
         }
 
         /// The steps of a start and a publish: the id is settled, the own pot
-        /// read, then the own and the missing pots go out.
+        /// read, then the own goes out, and those nothing stands for.
         mutating func meets(_ phone: Int) {
             let id = Self.id(phone)
             var rows = phones[phone]
@@ -52,7 +52,7 @@ struct FormerPotsTests {
                     rows.stock, ListeningStatsSync.combined(own, rows.note.sum, ListeningStatsSync.adding), max)
             }
             far[id] = rows.note.own(of: rows.stock)
-            far.merge(rows.note.missing(there: far) { $0 }) { $1 }
+            far.merge(rows.note.unsent(there: far)) { there, _ in there }
             phones[phone] = rows
         }
 
@@ -110,16 +110,24 @@ struct FormerPotsTests {
         #expect(note == FormerPots(countedUnder: "B") && note.own(of: stock) == stock)
     }
 
-    @Test("a pot goes out only where the far side holds less of it than it could")
-    func onlyWhatIsMissing() {
+    @Test("a pot goes out only where nothing stands under its id, and is never empty")
+    func onlyWhereNothingStands() {
         let held = ListeningStatsData(secondsPerDay: ["d": 5], secondsPerItem: ["radio:rb:a": 3, "rss:f:e": 2])
-        let note = FormerPots(countedUnder: "B", pots: ["A": held])
-        func limited(_ pot: ListeningStatsData) -> ListeningStatsData { ListeningStatsSync.publishable(pot, itemCap: 10) }
-        #expect(note.missing(there: [:], limited: limited) == ["A": limited(held)])
-        #expect(note.missing(there: ["A": limited(held)], limited: limited).isEmpty)
-        let further = ListeningStatsData(secondsPerDay: ["d": 9], secondsPerItem: ["radio:rb:a": 3])
-        #expect(note.missing(there: ["A": further], limited: limited).isEmpty)
-        #expect(note.missing(there: ["A": further]) { $0 }["A"]?.secondsPerDay == ["d": 9], "the larger value there sank")
+        let note = FormerPots(countedUnder: "C", pots: ["A": held, "B": ListeningStatsData()])
+        #expect(note.unsent(there: [:]) == ["A": held])
+        let less = ListeningStatsData(secondsPerDay: ["d": 1])
+        #expect(note.unsent(there: ["A": less]).isEmpty, "the pot of a device that may be in use")
+        #expect(note.shown(over: ["A": less])["A"] == held)
+    }
+
+    @Test("what the first start without an id found is the pot of the id before, whatever came on top until the next one")
+    func theStockBeforeTheId() {
+        let (found, later) = (ListeningStatsData(secondsPerDay: ["d": 100]), ListeningStatsData(secondsPerDay: ["d": 105]))
+        let waits = FormerPots(countedUnder: "A", stockBeforeId: found)
+        let next = waits.settled(stock: later, under: "B")
+        #expect(next == FormerPots(countedUnder: "B", pots: ["A": found]))
+        #expect(next.own(of: later).secondsPerDay == ["d": 5])
+        #expect(waits.settled(stock: later, under: "A") == FormerPots(countedUnder: "A"), "the id came back as it was")
     }
 }
 
@@ -135,9 +143,8 @@ struct HeldPotTitlesTests {
     }
 }
 
-/// The pot of an id before over the two carriers that keep a version: it
-/// goes over what was seen, beside the own pot, and never over what does
-/// not read.
+/// The pot of an id before over the carriers: beside the own pot, only
+/// where none stands, and not at all where the far side cannot say so.
 @MainActor
 @Suite(.ownStores)
 struct FormerPotCarrierTests {
@@ -152,7 +159,7 @@ struct FormerPotCarrierTests {
         return (session, MaerSyncStatsCarrier(session: session))
     }
 
-    @Test("Mär Sync: the pot of the id before goes out beside the own one, once, and over the version that was read")
+    @Test("Mär Sync: the pot of the id before goes out beside the own one where none stands, and never over one that does")
     func theService() async throws {
         let transport = MaerSyncCarrierTests.FakeTransport()
         let (session, carrier) = service(transport, AppStorageKeys.store)
@@ -167,12 +174,28 @@ struct FormerPotCarrierTests {
         #expect(transport.documents[mine].flatMap { MaerSyncStatsWire.decode($0.body) } == Self.own)
         await eventually("the carrier holds it") { carrier.pots()["A"] == Self.former }
 
-        // The old phone writes on, and this one sends over a version it did not read.
+        // The old phone writes on, and this one asks once more, before and after it read that.
         let further = ListeningStatsData(secondsPerDay: ["d": 130], secondsPerItem: ["rss:f:old": 130])
         _ = transport.foreignWrite(kind: MaerSyncSession.statsKind, scope: "A", body: try MaerSyncStatsWire.encode(further))
         carrier.publishFormer(Self.former, deviceId: "A", by: "witness")
-        await eventually("the pot that moved is read") { carrier.pots()["A"] == further }
+        await session.refresh(by: "witness")
+        #expect(carrier.pots()["A"] == further)
+        carrier.publishFormer(Self.former, deviceId: "A", by: "witness")
+        await session.refresh(by: "witness")
         #expect(transport.documents[before].flatMap { MaerSyncStatsWire.decode($0.body) } == further, "it went over the later time")
+    }
+
+    @Test("Mär Sync: a pot that came since the listing stays, and is read")
+    func theServiceMovedOn() async throws {
+        let transport = MaerSyncCarrierTests.FakeTransport()
+        let (session, carrier) = service(transport, AppStorageKeys.store)
+        carrier.start {}
+        await session.refresh(by: "witness")
+        _ = transport.foreignWrite(kind: MaerSyncSession.statsKind, scope: "A", body: try MaerSyncStatsWire.encode(Self.own))
+        carrier.publishFormer(Self.former, deviceId: "A", by: "witness")
+        await eventually("the pot there is read") { carrier.pots()["A"] == Self.own }
+        #expect(transport.documents[MaerSyncCarrierTests.FakeTransport.key(MaerSyncSession.statsKind, "A")]
+            .flatMap { MaerSyncStatsWire.decode($0.body) } == Self.own)
     }
 
     @Test("CloudKit: the pot of the id before goes out beside the own one")
@@ -186,7 +209,8 @@ struct FormerPotCarrierTests {
         await eventually("both stand in the zone") { zone.records["A"] != nil && zone.records["B"] != nil }
         #expect(zone.records["A"].flatMap { MaerSyncStatsWire.decode($0.record.payload) } == Self.former)
         #expect(zone.records["B"].flatMap { MaerSyncStatsWire.decode($0.record.payload) } == Self.own)
-        await eventually("the carrier holds it") { carrier.pots()["A"] == Self.former }
+        await carrier.refresh(by: "witness")
+        #expect(carrier.pots()["A"] == Self.former)
     }
 
     @Test("a pot there that does not read is never replaced by the one from before", arguments: ["service", "cloud", "key value"])

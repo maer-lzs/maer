@@ -169,14 +169,10 @@ final class CloudKitStatsCarrier: StatsCarrier {
     /// Beside the queue, which holds the own record alone, and only in
     /// memory: what does not land is asked anew at the next publish.
     func publishFormer(_ pot: ListeningStatsData, deviceId: String, by caller: String) {
-        guard !stopped else { return }
-        if fellBack || !migrated { fallback.publishFormer(pot, deviceId: deviceId, by: caller) }
-        let seen = mirror[deviceId]
-        guard !fellBack, seen.map({ MaerSyncStatsWire.decode($0.payload) != nil }) ?? true else { return }
+        guard !stopped, !fellBack, mirror[deviceId] == nil else { return }
         do {
-            let record = CloudStatsRecord(deviceId: deviceId, payload: try MaerSyncStatsWire.encode(pot),
-                                          t: Date().timeIntervalSince1970 * 1000)
-            formerPots[deviceId] = (record, seen)
+            formerPots[deviceId] = CloudStatsRecord(deviceId: deviceId, payload: try MaerSyncStatsWire.encode(pot),
+                                                    t: Date().timeIntervalSince1970 * 1000)
         } catch {
             Logger.library.error("STATS cloud former pot not encodable by=\(caller, privacy: .public)")
             return
@@ -184,27 +180,24 @@ final class CloudKitStatsCarrier: StatsCarrier {
         Task { await self.flush(by: caller) }
     }
 
-    /// The pots of ids before on their way, each with the record it was made over.
-    private var formerPots: [String: (record: CloudStatsRecord, seen: CloudStatsRecord?)] = [:]
+    /// The pots of ids before on their way.
+    private var formerPots: [String: CloudStatsRecord] = [:]
 
-    /// Each goes only over the record this device saw: one that a fetch
-    /// brought meanwhile stays.
+    /// The zone takes each only where none stands (`create`). The mirror
+    /// learns of it by the next fetch, as of any other device's.
     private func flushFormer(by caller: String) async {
         guard !stopped, !fellBack, round.zoneReady else { return }
         let waits = formerPots
         formerPots = [:]
-        for (deviceId, pot) in waits where mirror[deviceId] == pot.seen {
+        for (deviceId, record) in waits where mirror[deviceId] == nil {
             do {
-                try await round.database.modify(save: [pot.record], delete: [])
+                let landed = try await round.database.create(record)
+                Logger.library.notice("STATS cloud former pot landed=\(landed) bytes=\(record.payload.count) by=\(caller, privacy: .public)")
             } catch {
                 round.noteUnsent(error, by: caller, waiting: waiting)
                 return
             }
-            guard !stopped, mirror[deviceId] == pot.seen else { continue }
-            mirror[deviceId] = pot.record
-            persist()
-            Logger.library.notice("STATS cloud former pot written bytes=\(pot.record.payload.count) by=\(caller, privacy: .public)")
-            onChange?()
+            guard !stopped, !fellBack else { return }
         }
     }
 
