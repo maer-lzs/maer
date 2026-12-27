@@ -186,6 +186,39 @@ struct UserChoiceOwnerTests {
         }
     }
 
+    @Test("the stations heard most rest with their person: the next one gets their own or none, they come back, and they never travel")
+    func theStationsHeardMostRestWithTheirPerson() {
+        let rig = rig()
+        defer { rig.cleanup() }
+        let defaults = rig.defaults
+        func plays(_ name: String) {
+            RadioStore.recordPlay(RadioStation(id: "radio:rb:\(name)", name: name, streamURL: "https://\(name).example/live"), defaults: defaults)
+        }
+        func most() -> [String] { RadioStore.mostPlayed(defaults: defaults).map(\.name) }
+        var scope: String? = "account-a"
+        var clock = 1000.0
+        let carrier = AccountCarrier(scope: { scope })
+        let sync = UserChoiceCloudSync(defaults: defaults, carrier: carrier, syncEnabled: { true },
+                                       now: { clock += 1; return clock }, identity: { scope },
+                                       serviceAddress: { nil }, shelf: rig.shelf, idFormSettled: { true })
+        sync.sourcesAdopted = {}
+        plays("heard-by-a")
+        sync.reconcile()
+
+        scope = "account-b"
+        sync.reconcile()
+        #expect(most().isEmpty, "B sees the stations A heard most: \(most())")
+        plays("heard-by-b")
+        sync.reconcile()
+
+        scope = "account-a"
+        sync.reconcile()
+        #expect(most() == ["heard-by-a"], "A's stations did not come back as they were: \(most())")
+        for (owner, pot) in carrier.pots {
+            #expect(!text(pot).contains("heard-by"), "a station of this list went into the document of \(owner)")
+        }
+    }
+
     /// The keys that travel and rest another way, each with its reason.
     private static let restElsewhere = [
         "podcastSubscriptions": "rows of their own store, which follow the account before the choices",

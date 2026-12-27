@@ -140,6 +140,46 @@ struct HeldHistoryTests {
         #expect(AppStorageKeys.store.object(forKey: AppStorageKeys.absPersonOpenSince) == nil, "a moment is noted, and a later question takes it over")
     }
 
+    /// Two people of the server can share one account of the sync: a place
+    /// that names nobody is taken by the other one's device.
+    @Test("a sign-in whose server does not say who it is and where nobody was known: the place heard then waits, and gets the name with the answer",
+          arguments: [true, false])
+    func nobodyKnownKeepsThePlaceHere(first: Bool) async throws {
+        let search = ABSSignInSwitchTests.Stand(), stock = try Stock()
+        defer { search.restore(); stock.folder.remove() }
+        let server = try await LoopbackServer.start(SignIn.answers(""))
+        defer { server.stop() }
+        let auth: AuthViewModel
+        if first {
+            // The first sign-in of this device.
+            auth = AuthViewModel(saveAddress: { KeychainStore.save($0, forKey: KeychainKey.serverURL) },
+                                 syncQueue: SyncQueue(storage: SyncQueueSwitchTests.Storage(), defaults: AppStorageKeys.store),
+                                 heldHistory: stock.held)
+            auth.serverURLString = server.url().absoluteString
+            auth.loginMode = .token
+            auth.apiToken = "token-new"
+            await auth.connect()
+        } else {
+            // The access of a build that noted nobody, entered once more.
+            let device = SignIn.Device(at: server, user: nil, access: "token-new", heldHistory: stock.held)
+            try await device.signIn(at: server)
+            auth = device.auth
+        }
+        try #require(auth.apiClient.token == "token-new", "the precondition: \(auth.errorMessage ?? "-")")
+        try #require(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == nil, "the precondition: nobody is known")
+
+        ListeningStore.store(Self.episode, entry: [100, Date().timeIntervalSince1970 * 1000 + 1, 600], epoch: nil)
+        let heard = try #require(ListeningStore.backup(Self.episode))
+        #expect(StandPerson.waits(heard, of: Self.episode), "a place that names nobody goes out")
+
+        server.reply(SignIn.answers(SignIn.anna))
+        await auth.learnUser()
+        try #require(AppStorageKeys.string(AppStorageKeys.absSignedInUser) == SignIn.anna, "the precondition: the server answered")
+        #expect(ListeningStore.backup(Self.episode).flatMap(StandPerson.number(in:)) == StandPerson.number(ofUser: SignIn.anna),
+                "the place never gets the name: \(String(describing: ListeningStore.backup(Self.episode)))")
+        #expect(!StandPerson.isOpen(for: Self.episode))
+    }
+
     @Test("one person: the start after the update, with and without the server's answer, and a sign-in again leave every row",
           arguments: [true, false], [SignIn.anna, nil])
     func onePersonLosesNothing(serverAnswers: Bool, noted: String?) async throws {
