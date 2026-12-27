@@ -362,6 +362,7 @@ struct ICloudOffTests {
         AppStorageKeys.set(false, for: AppStorageKeys.podcastICloudSync)
         sync.withdrawAtSwitchOff()
         #expect(claim()?.released == true, "the other devices see this one play on")
+        #expect(claim()?.position == nil && claim()?.duration == nil, "with the switch off the place went out once more")
     }
 
     @Test("switching off lets go of what another device said it plays: its title leaves the bar and no start goes to its place; switching on asks again",

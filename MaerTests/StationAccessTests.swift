@@ -100,6 +100,69 @@ struct StationAccessTests {
         #expect(try headers() == ["Authorization": basic])
     }
 
+    /// A store of the choices beside the key-value one: it holds what it gets.
+    private final class DocumentCarrier: ChoiceCarrier {
+        let name = "document"
+        var blob: [String: Any] = [:]
+        func loadBlob() -> [String: Any] { blob }
+        func storeBlob(_ blob: [String: Any]) { self.blob = blob }
+        func flush() {}
+        func start(onChange: @escaping @MainActor () -> Void) {}
+        func stop() {}
+    }
+
+    /// The three statements of an earlier build, with the sign-in, and the
+    /// removal of a fourth station.
+    private func earlierDocument() throws -> [String: Any] {
+        let value = UserChoiceValue.data(try JSONEncoder().encode(station(Self.withAccess)))
+        var blob: [String: Any] = [UserChoiceCatalog.manualStationPrefix + "radio:manual:gone": UserChoiceEntry(value: nil, t: 5_000).plist]
+        for prefix in [UserChoiceCatalog.manualStationPrefix, UserChoiceCatalog.favoritePrefix, UserChoiceCatalog.recentStationPrefix] {
+            blob[prefix + Self.id] = UserChoiceEntry(value: value, t: 5_000).plist
+        }
+        return blob
+    }
+
+    /// The addresses of the stations a document names.
+    private func addresses(_ blob: [String: Any]) -> [String] {
+        blob.values.compactMap { raw in
+            guard case .data(let data)? = UserChoiceEntry.from(plist: raw)?.value else { return nil }
+            return try? JSONDecoder().decode(RadioStation.self, from: data).streamURL
+        }
+    }
+
+    @Test("an update with the sync off leaves no sign-in in the document: the first round after it is switched on takes it out, whatever carries it",
+          arguments: [true, false])
+    func theDocumentLosesItLater(keyValue: Bool) throws {
+        let own = AppStorageKeys.store, cloud = UserChoiceFakeCloud(), document = DocumentCarrier()
+        for key in [RadioStore.manualKey, RadioStore.favoritesKey, RadioStore.recentsKey] { try lay(station(Self.withAccess), key) }
+        if keyValue { cloud.storage[UserChoiceCloudSync.blobKey] = try earlierDocument() } else { document.blob = try earlierDocument() }
+        var isOn = false
+        let sync = UserChoiceCloudSync(defaults: own, cloud: cloud, carrier: keyValue ? nil : document, syncEnabled: { isOn },
+                                       now: { 9_000 }, stamps: ChoiceStampRows.matching(own), idFormSettled: { true })
+        func held() -> [String: Any] { keyValue ? cloud.storage[UserChoiceCloudSync.blobKey] as? [String: Any] ?? [:] : document.blob }
+        sync.start()
+        #expect(!stored.contains("anna"), "the precondition: the lists are bare")
+        #expect(addresses(held()).contains(Self.withAccess), "the precondition: the switch is off and the document is as it was")
+        isOn = true
+        sync.reconcile()
+        #expect(addresses(held()) == [Self.bare, Self.bare, Self.bare], "the sign-in stays in the document")
+        #expect(UserChoiceEntry.from(plist: held()[UserChoiceCatalog.manualStationPrefix + "radio:manual:gone"])?.value == nil)
+        #expect(RadioStore.manualStations().map(\.streamURL) == [Self.bare] && RadioStore.favorites().map(\.streamURL) == [Self.bare])
+        #expect(try headers() == ["Authorization": basic], "the station lost its sign-in here")
+    }
+
+    @Test("the key-value blob beside another store loses the sign-ins of stations, each statement at its own time")
+    func theFoldedBlobLosesThem() throws {
+        let cloud = UserChoiceFakeCloud()
+        cloud.storage[UserChoiceCloudSync.blobKey] = try earlierDocument()
+        let carrier = KeyValueChoiceCarrier(store: cloud)
+        carrier.start(onChange: {})
+        defer { carrier.stop() }
+        let blob = carrier.loadBlob()
+        #expect(addresses(blob) == [Self.bare, Self.bare, Self.bare])
+        #expect(blob.count == 4 && blob.values.allSatisfy { UserChoiceEntry.from(plist: $0)?.t == 5_000 }, "a statement moved to another time")
+    }
+
     @Test("what another device sends takes no sign-in from here and brings none")
     func theOtherDevice() throws {
         // An earlier build sends the station with its sign-in.

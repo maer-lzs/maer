@@ -127,6 +127,19 @@ struct HeldHistoryTests {
         #expect(stock.log.entries[Self.episode]?.isPlayed == false)
     }
 
+    @Test("a sign-in of the same person whose server does not say who they are opens no question, so a later one does not begin at its moment")
+    func aKnownPersonOpensNothing() async throws {
+        let search = ABSSignInSwitchTests.Stand(), stock = try Stock()
+        defer { search.restore(); stock.folder.remove() }
+        let (server, device) = try await annasDevice(stock)
+        defer { server.stop() }
+        try await signsIn(SignIn.anna, server, device)
+        // The same access again, and the question who it is fails.
+        try await signsIn("", server, device)
+        #expect(!AppStorageKeys.bool(AppStorageKeys.absUserUnanswered), "the question is open for somebody who is known")
+        #expect(AppStorageKeys.store.object(forKey: AppStorageKeys.absPersonOpenSince) == nil, "a moment is noted, and a later question takes it over")
+    }
+
     @Test("one person: the start after the update, with and without the server's answer, and a sign-in again leave every row",
           arguments: [true, false], [SignIn.anna, nil])
     func onePersonLosesNothing(serverAnswers: Bool, noted: String?) async throws {
