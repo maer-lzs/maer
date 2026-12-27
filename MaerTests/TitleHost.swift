@@ -21,6 +21,9 @@ final class TitleHost: AudioProvider {
     var gone: Set<String> = []
     /// The ids this source names no address for.
     var unnamed: Set<String> = []
+    /// The titles of more than one file, with their number; the file at
+    /// `index` goes by "<id>/<index>".
+    var parts: [String: Int] = [:]
     private(set) var asked: [String] = []
     /// The places written to this source, in their order.
     private(set) var written: [Double] = []
@@ -84,6 +87,13 @@ final class TitleHost: AudioProvider {
             await withCheckedContinuation { waiting[itemId, default: []].append($0) }
         }
         if refuses.contains(itemId) { throw APIError.http(500, "refused") }
+        if let count = parts[itemId] {
+            let tracks = (0..<count).map {
+                ABSAudioTrack(index: $0, startOffset: Double($0) * 60, duration: 60, contentUrl: "\(itemId)/\($0)", metadata: nil)
+            }
+            return LibraryItemDetail(id: itemId, media: LibraryItemMedia(metadata: nil, duration: Double(count) * 60, chapters: nil, tracks: tracks),
+                                     userMediaProgress: nil)
+        }
         let track = ABSAudioTrack(index: 0, startOffset: 0, duration: 60, contentUrl: itemId, metadata: nil)
         return LibraryItemDetail(id: itemId, media: LibraryItemMedia(metadata: nil, duration: 60, chapters: chapters, tracks: [track]),
                                  userMediaProgress: nil)

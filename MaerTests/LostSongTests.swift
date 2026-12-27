@@ -147,6 +147,108 @@ struct LostSongTests {
         #expect(!model.isPlaying && model.sourceHint?.kind == .loadFailed, "the notice says \(String(describing: model.sourceHint?.kind))")
     }
 
+    @Test("a song that breaks off a second time without a network names the network")
+    func theSecondBreakWithoutANetwork() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let line = Line()
+        let model = PlayerViewModel(provider: host, localTracks: { _ in [:] }, isOnline: { line.isUp }, stats: OwnStats.make())
+        model.takesTheSession = {}
+        await model.load(item: Self.detail(songs: 2))
+        defer { model.stop() }
+        model.play()
+        line.isUp = false
+        model._testFailPlaying()
+        try #require(model.isPlaying, "the precondition: the first break has its attempt again")
+        model._testFailPlaying()
+        #expect(!model.isPlaying && model.placeTrackIndex == 0, "it stands at song \(model.placeTrackIndex)")
+        #expect(model.sourceHint == .loadFailed(.network), "the notice says \(String(describing: model.sourceHint))")
+    }
+
+    // MARK: An album that cannot begin with its first song
+
+    /// The network of a case.
+    @MainActor
+    private final class Line { var isUp = true }
+
+    private static func detail(songs: Int) -> LibraryItemDetail {
+        LibraryItemDetail(
+            id: "sub:album:\(UUID().uuidString)",
+            media: LibraryItemMedia(metadata: nil, duration: Double(songs) * 60, chapters: nil, tracks: (0..<songs).map {
+                ABSAudioTrack(index: $0, startOffset: Double($0) * 60, duration: 60, contentUrl: "song-\($0)", metadata: nil)
+            }),
+            userMediaProgress: nil)
+    }
+
+    /// An album of five whose first songs have no address, loaded and silent.
+    private static func unbuilt(_ host: TitleHost, lost: Int, online: Bool = true) async throws -> PlayerViewModel {
+        host.unnamed = Set((0..<lost).map { "song-\($0)" })
+        let model = PlayerViewModel(provider: host, localTracks: { _ in [:] }, isOnline: { online }, stats: OwnStats.make())
+        model.takesTheSession = {}
+        model.foreignClaim = { (nil, nil) }
+        await model.load(item: detail(songs: 5))
+        try #require(model.needsLoadAgain, "the precondition: the load built no queue")
+        return model
+    }
+
+    @Test("an album whose first songs have no address begins with the next one that has, once it is to play", arguments: [1, 2])
+    func anAlbumBeginsBehindItsLostSongs(_ lost: Int) async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let model = try await Self.unbuilt(host, lost: lost)
+        defer { model.stop() }
+        await model.playWithServerCheck(caller: "witness")
+        #expect(model.isPlaying && model.placeTrackIndex == lost, "it stands at song \(model.placeTrackIndex), playing \(model.isPlaying)")
+        #expect(model._testQueuedTracks() == Array(lost..<5), "queued are \(model._testQueuedTracks())")
+        #expect(model.sourceHint?.kind == .songSkipped, "the notice says \(String(describing: model.sourceHint?.kind))")
+    }
+
+    @Test("an album whose first three songs have no address does not begin, and says so")
+    func anAlbumStopsAtTheThirdLostSong() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let model = try await Self.unbuilt(host, lost: 3)
+        defer { model.stop() }
+        await model.playWithServerCheck(caller: "witness")
+        #expect(!model.isPlaying && model.needsLoadAgain, "the album plays")
+        #expect(model.sourceHint?.kind == .cannotPlay, "the notice says \(String(describing: model.sourceHint?.kind))")
+    }
+
+    @Test("without a network an album does not look for a song to begin with, and names the network")
+    func anAlbumWithoutANetworkDoesNotBegin() async throws {
+        let host = try TitleHost()
+        defer { host.remove() }
+        let model = try await Self.unbuilt(host, lost: 1, online: false)
+        defer { model.stop() }
+        await model.playWithServerCheck(caller: "witness")
+        #expect(!model.isPlaying && model.needsLoadAgain, "the album plays")
+        #expect(model.sourceHint == .loadFailed(.network), "the notice says \(String(describing: model.sourceHint))")
+    }
+
+    @Test("an album opened by a tap or by Up Next begins behind its first song without an address, and no later title takes its place",
+          arguments: [false, true])
+    func anOpenedAlbumBeginsBehindItsLostSong(byUpNext: Bool) async throws {
+        let list = try List(3, lost: [:])
+        defer { list.end() }
+        let album = list.songs[1]
+        list.host.parts[album] = 3
+        list.host.unnamed = ["\(album)/0"]
+        await Reachability.$assumed.withValue(true) {
+            if byUpNext {
+                list.coordinator.orders.playLast(album)
+                list.coordinator.orders.playLast(list.songs[2])
+                await list.coordinator.open(item: TitleHost.item(list.songs[0]))
+                list.coordinator.viewModel?.onBookFinished?(list.songs[0])
+            } else {
+                await list.coordinator.open(item: TitleHost.item(album))
+            }
+            await eventually("the album plays its second song") {
+                list.stands == 1 && list.coordinator.viewModel?.isPlaying == true && list.coordinator.viewModel?.placeTrackIndex == 1
+            }
+        }
+        #expect(list.stands == 1, "title \(list.stands ?? -1) stands in the player")
+    }
+
     // MARK: Songs of a list, each a title of its own
 
     nonisolated enum Lost: CaseIterable, Sendable {

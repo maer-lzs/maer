@@ -43,10 +43,10 @@ struct PlannedQueueTests {
 
     /// A title of tracks at these addresses, each a second long if nothing
     /// else is said.
-    func title(_ addresses: [String], seconds given: [Double]? = nil) -> LibraryItemDetail {
+    func title(_ addresses: [String], seconds given: [Double]? = nil, id: String = "planned-\(UUID().uuidString)") -> LibraryItemDetail {
         let seconds = given ?? addresses.map { _ in 1 }
         return LibraryItemDetail(
-            id: "planned-\(UUID().uuidString)",
+            id: id,
             media: LibraryItemMedia(metadata: nil, duration: seconds.reduce(0, +), chapters: nil,
                                     tracks: addresses.enumerated().map { index, address in
                                         ABSAudioTrack(index: index, startOffset: seconds.prefix(index).reduce(0, +), duration: seconds[index],
@@ -431,6 +431,26 @@ struct PlannedQueueTests {
         #expect(!model.isPlaying, "the later play stands at playing without a queue")
         #expect(model.sourceHint?.kind == .cannotPlay)
         model.stop()
+    }
+
+    @Test("a song whose host does not answer for its stream is left out: the one behind it plays", .needsAudio)
+    func aSongWithoutAnAnswerIsLeftOut() async throws {
+        let quick = try await host()
+        let long = try await host(seconds: 30)
+        let gone = try await host()
+        defer { quick.stop(); long.stop() }
+        let port = gone.port
+        gone.stop()
+        let model = model()
+        await model.load(item: title(["http://127.0.0.1:\(quick.port)/track-0.caf", "http://127.0.0.1:\(port)/track-1.caf",
+                                      "http://127.0.0.1:\(long.port)/track-2.caf"], seconds: [1, 1, 30], id: "sub:album:\(UUID().uuidString)"))
+        defer { model.stop() }
+        try #require(model.isMusicItem && model._testQueuedTracks().first == 0, "the precondition: the first song is queued")
+        model.player?.volume = 0
+        model.play()
+        await waitFor({ model._testQueuedTracks() == [2] || !model.isPlaying }, seconds: 30)
+        #expect(model.isPlaying && model.placeTrackIndex == 2, "it stands at song \(model.placeTrackIndex), playing \(model.isPlaying)")
+        #expect(model.sourceHint?.kind == .songSkipped, "the notice says \(String(describing: model.sourceHint?.kind))")
     }
 
     @Test("a queue waiting for the plan of the next track continues when it arrives",
