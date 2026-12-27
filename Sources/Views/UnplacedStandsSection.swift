@@ -27,7 +27,7 @@ struct UnplacedStandsSection: View {
                 Label("Remove", systemImage: "trash")
             }
             .disabled(isBusy)
-            .confirmationDialog("\(stands.moments.count) positions from an earlier sign-in are waiting", isPresented: $asksToRemove,
+            .confirmationDialog("Remove these places? They cannot be brought back.", isPresented: $asksToRemove,
                                 titleVisibility: .visible) {
                 Button("Remove", role: .destructive, action: remove)
                 Button("Cancel", role: .cancel) {}

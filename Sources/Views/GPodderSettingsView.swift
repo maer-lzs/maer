@@ -343,7 +343,8 @@ struct GPodderSettingsView: View {
                         return
                     }
                     Task {
-                        if let sentence = await NextcloudSignIn.signedOut(with: access) { setStatus(sentence, isError: true) }
+                        // The sign-out itself worked, so this is no error.
+                        if let sentence = await NextcloudSignIn.signedOut(with: access) { setStatus(sentence, isError: false) }
                     }
                     // Disconnected is off: the switch writes it, and leaving
                     // the page does not turn it on again.

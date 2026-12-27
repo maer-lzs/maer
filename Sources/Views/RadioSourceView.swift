@@ -40,7 +40,8 @@ struct RadioSourceView: View {
                                 .contentShape(Rectangle())
                         }
                         .buttonStyle(.borderless)
-                        .accessibilityLabel(Text("Sign in to \(station.name)"))
+                        .accessibilityLabel(StationAccess.isHeld(station.id)
+                                            ? Text("Change sign-in for \(station.name)") : Text("Sign in to \(station.name)"))
                         .accessibilityIdentifier("radio-manual-signin")
                     }
                 }

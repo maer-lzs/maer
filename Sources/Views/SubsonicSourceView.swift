@@ -510,7 +510,7 @@ struct SubsonicSourceView: View {
     /// server had said it. A page with a draft needs the sign-in first.
     static func whyNotAsked(reachable: Bool, hasDraft: Bool) -> String? {
         guard !reachable else { return nil }
-        if hasDraft { return String(localized: "Not saved yet.") }
+        if hasDraft { return String(localized: "Sign in first, then the libraries can be loaded.") }
         let missing = SourceReadiness.missing(active: AppStorageKeys.subsonicActive,
                                               sourceEnabled: AppStorageKeys.subsonicEnabledValue,
                                               servesAnything: !AppStorageKeys.subsonicModes.isEmpty,

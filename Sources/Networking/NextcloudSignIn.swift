@@ -144,7 +144,7 @@ enum NextcloudSignIn {
     /// could not be told, else nil.
     static func signedOut(with access: NextcloudAccess?) async -> String? {
         guard let access, await !giveBack(access) else { return nil }
-        return String(localized: "Signed out on this device. Your Nextcloud could not be told. You can remove the access for Mär there.")
+        return String(localized: "You are signed out here. Your Nextcloud still lists Mär. You can remove Mär there under Security.")
     }
 
     /// Asked after an account was stored: a fetched access that is no longer

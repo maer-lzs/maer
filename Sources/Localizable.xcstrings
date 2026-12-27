@@ -1191,34 +1191,6 @@
         }
       }
     },
-    "%lld failed" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld fehlgeschlagen"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%lld con errores"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%lld en échec"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "%lld non riusciti"
-          }
-        }
-      }
-    },
     "%lld feeds could not be followed" : {
       "localizations" : {
         "de" : {
@@ -1728,6 +1700,35 @@
         }
       }
     },
+    "%lld not transferred" : {
+      "comment" : "How many podcasts did not go to the Audiobookshelf server: refused by it, or held back by the app.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "%lld nicht übertragen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%lld not transferred"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%lld not transferred"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "%lld not transferred"
+          }
+        }
+      }
+    },
     "%lld places in books and podcasts have not been sent yet. They are from an earlier sign-in." : {
       "comment" : "Line on the page of the Audiobookshelf server: listening positions nobody can tell whose they are.",
       "localizations" : {
@@ -1815,101 +1816,6 @@
               "other" : {
                 "stringUnit" : {
                   "state" : "new",
-                  "value" : "%lld posizioni di un accesso precedente sono in attesa"
-                }
-              }
-            }
-          }
-        }
-      }
-    },
-    "%lld positions from an earlier sign-in are waiting" : {
-      "comment" : "Title of the question before listening positions nobody can place are removed.",
-      "localizations" : {
-        "de" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld Stelle einer früheren Anmeldung wartet"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld Stellen einer früheren Anmeldung warten"
-                }
-              }
-            }
-          }
-        },
-        "en" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld position from an earlier sign-in is waiting"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld positions from an earlier sign-in are waiting"
-                }
-              }
-            }
-          }
-        },
-        "es" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "needs_review",
-                  "value" : "%lld posición de un inicio de sesión anterior está en espera"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "needs_review",
-                  "value" : "%lld posiciones de un inicio de sesión anterior están en espera"
-                }
-              }
-            }
-          }
-        },
-        "fr" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld position d’une connexion précédente est en attente"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "translated",
-                  "value" : "%lld positions d’une connexion précédente sont en attente"
-                }
-              }
-            }
-          }
-        },
-        "it" : {
-          "variations" : {
-            "plural" : {
-              "one" : {
-                "stringUnit" : {
-                  "state" : "needs_review",
-                  "value" : "%lld posizione di un accesso precedente è in attesa"
-                }
-              },
-              "other" : {
-                "stringUnit" : {
-                  "state" : "needs_review",
                   "value" : "%lld posizioni di un accesso precedente sono in attesa"
                 }
               }
@@ -4208,6 +4114,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Davanti al server c'è un accesso (ad esempio Cloudflare Access). Inserisci ciò che richiede in Intestazioni personalizzate."
+          }
+        }
+      }
+    },
+    "A song could not be reached and was skipped." : {
+      "comment" : "Short notice while the next song already plays.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Ein Lied war nicht erreichbar und wurde übersprungen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A song could not be reached and was skipped."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A song could not be reached and was skipped."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "A song could not be reached and was skipped."
           }
         }
       }
@@ -7121,6 +7056,64 @@
         }
       }
     },
+    "Audiobookshelf did not send all of its podcasts. To avoid duplicates, Mär held some back. Try again later." : {
+      "comment" : "After subscriptions were sent to Audiobookshelf, when the server's own list came incomplete.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audiobookshelf hat nicht alle Podcasts geliefert. Damit nichts doppelt entsteht, hat Mär welche zurückgehalten. Versuche es später noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Audiobookshelf did not send all of its podcasts. To avoid duplicates, Mär held some back. Try again later."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Audiobookshelf did not send all of its podcasts. To avoid duplicates, Mär held some back. Try again later."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Audiobookshelf did not send all of its podcasts. To avoid duplicates, Mär held some back. Try again later."
+          }
+        }
+      }
+    },
+    "Audiobookshelf did not send all of its podcasts. Try again later." : {
+      "comment" : "As the longer sentence, when no podcast had to be held back.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Audiobookshelf hat nicht alle Podcasts geliefert. Versuche es später noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Audiobookshelf did not send all of its podcasts. Try again later."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Audiobookshelf did not send all of its podcasts. Try again later."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Audiobookshelf did not send all of its podcasts. Try again later."
+          }
+        }
+      }
+    },
     "Audiobookshelf did not take these states. Start the import again to send them." : {
       "localizations" : {
         "de" : {
@@ -8707,6 +8700,35 @@
         }
       }
     },
+    "Change sign-in for %@" : {
+      "comment" : "Read aloud by VoiceOver for the button Change sign-in of a radio station.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Anmeldung für %@ ändern"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Change sign-in for %@"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Change sign-in for %@"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Change sign-in for %@"
+          }
+        }
+      }
+    },
     "Chapter %lld" : {
       "comment" : "Titel eines Kapitels.",
       "isCommentAutoGenerated" : true,
@@ -8820,6 +8842,35 @@
           }
         }
       }
+    },
+    "Check Download" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download prüfen"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Cargar archivos que faltan"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Charger les fichiers manquants"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Carica file mancanti"
+          }
+        }
+      },
+      "comment" : "Read aloud by VoiceOver for a button with only a symbol."
     },
     "Checks your podcast subscriptions in the background and notifies you when new episodes are published. Requires notification permission." : {
       "localizations" : {
@@ -9101,6 +9152,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Svuota cache delle copertine"
+          }
+        }
+      }
+    },
+    "Clear search" : {
+      "comment" : "Read aloud by VoiceOver for a button with only a symbol.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Suche leeren"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Vaciar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Effacer"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Svuota"
           }
         }
       }
@@ -12215,6 +12295,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Scarica automaticamente il libro successivo della serie"
+          }
+        }
+      }
+    },
+    "Download to Server" : {
+      "comment" : "Read aloud by VoiceOver for a button with only a symbol.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Auf den Server laden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Descargar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Télécharger"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Scarica"
           }
         }
       }
@@ -26478,6 +26587,35 @@
         }
       }
     },
+    "Pause Download" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Download anhalten"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Pausa"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Pause"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Pausa"
+          }
+        }
+      },
+      "comment" : "Read aloud by VoiceOver for a button with only a symbol."
+    },
     "Paused" : {
       "comment" : "Rediscover section of started-then-paused books; a paused download; a11y of stopped bars.",
       "localizations" : {
@@ -30342,6 +30480,35 @@
         }
       }
     },
+    "Remove these places? They cannot be brought back." : {
+      "comment" : "The question before listening positions of an earlier sign-in, which nobody can place, are removed from this device.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Hörstände entfernen? Sie lassen sich nicht zurückholen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remove these places? They cannot be brought back."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remove these places? They cannot be brought back."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Remove these places? They cannot be brought back."
+          }
+        }
+      }
+    },
     "Rename" : {
       "localizations" : {
         "de" : {
@@ -33313,6 +33480,35 @@
         }
       }
     },
+    "Sign in first, then the libraries can be loaded." : {
+      "comment" : "Answer to a tap on the button that loads the music libraries, while the fields hold a sign-in that is not stored.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Melde dich zuerst an, dann lassen sich die Bibliotheken laden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign in first, then the libraries can be loaded."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign in first, then the libraries can be loaded."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sign in first, then the libraries can be loaded."
+          }
+        }
+      }
+    },
     "Sign in to %@" : {
       "localizations" : {
         "de" : {
@@ -33703,34 +33899,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Accesso effettuato."
-          }
-        }
-      }
-    },
-    "Signed out on this device. Your Nextcloud could not be told. You can remove the access for Mär there." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Auf diesem Gerät abgemeldet. Deine Nextcloud war nicht erreichbar. Dort kannst du den Zugriff für Mär entfernen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Sesión cerrada en este dispositivo. No se ha podido avisar a tu Nextcloud. Allí puedes quitar el acceso de Mär."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Déconnecté sur cet appareil. Votre Nextcloud n’a pas pu être prévenue. Vous pouvez y supprimer l’accès de Mär."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Disconnesso su questo dispositivo. Non è stato possibile avvisare la tua Nextcloud. Lì puoi rimuovere l'accesso di Mär."
           }
         }
       }
@@ -38642,6 +38810,35 @@
         }
       }
     },
+    "The server did not keep the change. Try again later." : {
+      "comment" : "A podcast server said yes to a change and does not show it afterwards.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server hat die Änderung nicht behalten. Versuche es später noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The server did not keep the change. Try again later."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The server did not keep the change. Try again later."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "The server did not keep the change. Try again later."
+          }
+        }
+      }
+    },
     "The server does not accept this key. Enter the key from the server's music settings as the password." : {
       "localizations" : {
         "de" : {
@@ -38910,6 +39107,34 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Il server non è raggiungibile da questa rete."
+          }
+        }
+      }
+    },
+    "The server is not taking sign-ins right now. Try again in a few minutes." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Der Server nimmt gerade keine Anmeldung an. Versuche es in ein paar Minuten noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Demasiados intentos fallidos. Vuelve a intentarlo más tarde."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Trop de tentatives échouées. Réessayez plus tard."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Troppi tentativi non riusciti. Riprova più tardi."
           }
         }
       }
@@ -40937,6 +41162,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Questo elemento non può essere aggiunto a una playlist."
+          }
+        }
+      }
+    },
+    "This catalog could not be loaded." : {
+      "comment" : "One row of a page of several catalogs, whose own source did not answer.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Katalog konnte nicht geladen werden."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This catalog could not be loaded."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This catalog could not be loaded."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "This catalog could not be loaded."
           }
         }
       }
@@ -45776,6 +46030,34 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Hai già questo programma. Le tue posizioni di ascolto sono state spostate lì."
+          }
+        }
+      }
+    },
+    "You are signed out here. Your Nextcloud still lists Mär. You can remove Mär there under Security." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Du bist hier abgemeldet. In deiner Nextcloud steht Mär noch. Dort kannst du Mär unter „Sicherheit“ entfernen."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Sesión cerrada en este dispositivo. No se ha podido avisar a tu Nextcloud. Allí puedes quitar el acceso de Mär."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Déconnecté sur cet appareil. Votre Nextcloud n’a pas pu être prévenue. Vous pouvez y supprimer l’accès de Mär."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Disconnesso su questo dispositivo. Non è stato possibile avvisare la tua Nextcloud. Lì puoi rimuovere l'accesso di Mär."
           }
         }
       }

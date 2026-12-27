@@ -49,7 +49,9 @@ enum PodcastSubscriptionSync {
         var heldBack = 0
         /// Whether the pass ended early, with the account it began for.
         var accountChanged = false
-        /// Whether the server was read whole before the comparison.
+        /// Whether the server was read whole before the comparison. It may have
+        /// answered and left out one show, so the line does not call it
+        /// unreachable.
         var serverRead = true
         /// Private feeds not transferred because the switch of this server is off.
         var keptPrivate = 0
@@ -69,7 +71,7 @@ enum PodcastSubscriptionSync {
             if reactivated > 0 { lines.append(String(localized: "\(reactivated) reactivated")) }
             if alreadySynced > 0 { lines.append(String(localized: "\(alreadySynced) already synced")) }
             let notCreated = failed.count + heldBack
-            if notCreated > 0 { lines.append(String(localized: "\(notCreated) failed")) }
+            if notCreated > 0 { lines.append(String(localized: "\(notCreated) not transferred")) }
             // Each show the server refused, with its sentence.
             lines += failed
             if keptPrivate > 0 { lines.append(String(localized: "\(keptPrivate) private feeds not transferred")) }
@@ -77,7 +79,9 @@ enum PodcastSubscriptionSync {
                 lines.append(String(localized: "\(keptLogin) feeds with a login not transferred: Audiobookshelf cannot sign in to them"))
             }
             if !serverRead {
-                lines.append(String(localized: "The library could not be reached. Check the server and try again."))
+                lines.append(heldBack > 0
+                    ? String(localized: "Audiobookshelf did not send all of its podcasts. To avoid duplicates, Mär held some back. Try again later.")
+                    : String(localized: "Audiobookshelf did not send all of its podcasts. Try again later."))
             }
             if accountChanged { lines.append(ErrorSentence.of(SignInLeft())) }
             if lines.isEmpty { lines.append(String(localized: "Nothing to sync.")) }

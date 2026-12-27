@@ -927,7 +927,7 @@ private struct BookDownloadCapsule: View {
                             .frame(width: CoverBadge.detailControl, height: CoverBadge.detailControl)
                             .contentShape(Rectangle())
                     }
-                    .accessibilityLabel(Text("Load Missing Files"))
+                    .accessibilityLabel(Text("Check Download"))
                     deleteButton
                 }
                 // ONE height source for the whole action row. Every
@@ -963,7 +963,7 @@ private struct BookDownloadCapsule: View {
                             Image(systemName: "pause.circle")
                                 .foregroundStyle(.primary)
                         }
-                        .accessibilityLabel(Text("Pause"))
+                        .accessibilityLabel(Text("Pause Download"))
                         Button { downloadManager.cancelDownload(itemId: itemId) } label: {
                             Image(systemName: "xmark.circle")
                                 .foregroundStyle(.secondary)

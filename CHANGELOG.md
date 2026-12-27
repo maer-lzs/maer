@@ -16,7 +16,14 @@ Nextcloud locks you out after ten failed attempts.
 **Messages say what you can do next.** When a source is off, Mär tells you where
 to turn it on. When a podcast, a file or a song could not be added, it says what
 to try, and when your listening history cannot be read, that nothing was
-deleted. Spanish, French and Italian follow.
+deleted. Before Mär removes places from an earlier sign-in, it says that they
+cannot be brought back. Spanish, French and Italian follow.
+
+**Messages say what really happened.** When a song is skipped, Mär no longer
+reads "Playback error" while the music goes on. When your Audiobookshelf server
+left out a single podcast, the server no longer counts as unreachable. A change
+your Nextcloud did not keep, and a sign-out it does not know of, are named as
+that. VoiceOver says "Pause Download" and "Check Download" at a download.
 
 **If your server redirects to another name, Mär needs the new address.** Say
 you entered `example.org`, and your server sends every request on to

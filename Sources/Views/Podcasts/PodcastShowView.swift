@@ -745,7 +745,7 @@ struct PodcastShowView: View {
                                             .contentShape(Rectangle())
                                     }
                                     .buttonStyle(.plain)
-                                    .accessibilityLabel(Text("Download"))
+                                    .accessibilityLabel(Text("Download to Server"))
                                 }
                             }
                             .padding(.horizontal)

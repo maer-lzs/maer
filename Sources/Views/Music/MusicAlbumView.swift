@@ -571,10 +571,11 @@ struct MusicAlbumView: View {
         }
     }
 
-    /// The title's source is switched off. Asking again cannot help, so no
-    /// button offers it; the page asks when it appears next.
+    /// The title's source is switched off. Nobody was asked, so nothing
+    /// failed, and asking again cannot help: no button offers it; the page
+    /// asks when it appears next.
     static var sourceOffPage: some View {
-        EmptyStateView("Couldn't load tracks", systemImage: "music.note",
+        EmptyStateView("No tracks", systemImage: "music.note",
                        description: Text(verbatim: FreeCatalog.SourceSwitchedOff().errorDescription ?? ""))
     }
 

@@ -258,7 +258,7 @@ struct BrowsePage: View {
     /// one does not compile before it names where its failure stands.
     func problem(_ section: BrowseSection) -> String? {
         let rows = freeCatalogStore.rows
-        func unread(_ failed: Bool) -> String? { failed ? String(localized: "The catalogs could not be loaded.") : nil }
+        func unread(_ failed: Bool) -> String? { failed ? String(localized: "This catalog could not be loaded.") : nil }
         func source(_ source: CatalogSource) -> String? { unread(freeCatalogStore.sourcesFailures[source] != nil) }
         switch section {
         case .jamendo: return AppStorageKeys.jamendoActive ? rows.freeMusicProblem : nil

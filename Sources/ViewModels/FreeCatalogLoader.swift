@@ -158,7 +158,7 @@ enum FreeCatalogLoader {
         } catch {
             guard !error.isCancellation else { return rows }
             Logger.library.error("FREECAT discover-books FAILED: \(FailureReason.of(error), privacy: .public)")
-            rows.problems[.books] = await CatalogPageFailure.sentence(for: error, at: "discover-books") ?? String(localized: "The catalogs could not be loaded.")
+            rows.problems[.books] = await CatalogPageFailure.sentence(for: error, at: "discover-books") ?? String(localized: "This catalog could not be loaded.")
         }
         return rows
     }
@@ -180,7 +180,7 @@ enum FreeCatalogLoader {
         } catch {
             guard !error.isCancellation else { return rows }
             Logger.library.error("FREECAT classical-teaser FAILED: \(FailureReason.of(error), privacy: .public)")
-            rows.problems[.classical] = await CatalogPageFailure.sentence(for: error, at: "discover-classical") ?? String(localized: "The catalogs could not be loaded.")
+            rows.problems[.classical] = await CatalogPageFailure.sentence(for: error, at: "discover-classical") ?? String(localized: "This catalog could not be loaded.")
         }
         return rows
     }
@@ -197,7 +197,7 @@ enum FreeCatalogLoader {
         } catch {
             guard !error.isCancellation else { return rows }
             Logger.library.error("FREECAT netlabels FAILED: \(FailureReason.of(error), privacy: .public)")
-            rows.problems[.netlabels] = await CatalogPageFailure.sentence(for: error, at: "discover-netlabels") ?? String(localized: "The catalogs could not be loaded.")
+            rows.problems[.netlabels] = await CatalogPageFailure.sentence(for: error, at: "discover-netlabels") ?? String(localized: "This catalog could not be loaded.")
         }
         return rows
     }
@@ -219,7 +219,7 @@ enum FreeCatalogLoader {
         } catch {
             guard !error.isCancellation else { return rows }
             Logger.library.error("FREECAT musopen FAILED: \(FailureReason.of(error), privacy: .public)")
-            rows.problems[.musopen] = await CatalogPageFailure.sentence(for: error, at: "discover-musopen") ?? String(localized: "The catalogs could not be loaded.")
+            rows.problems[.musopen] = await CatalogPageFailure.sentence(for: error, at: "discover-musopen") ?? String(localized: "This catalog could not be loaded.")
         }
         return rows
     }

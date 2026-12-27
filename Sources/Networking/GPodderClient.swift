@@ -41,13 +41,14 @@ enum GPodderError: Error, LocalizedError, ReportedStatus {
         case .badURL: return String(localized: "Invalid server URL.")
         case .network: return String(localized: "Cannot reach the gpodder server.")
         // The status stands behind the sentence (`ErrorSentence.with`).
-        case .status, .notKept: return String(localized: "The server responded with an error.")
+        case .status: return String(localized: "The server responded with an error.")
+        case .notKept: return String(localized: "The server did not keep the change. Try again later.")
         case .appMissing: return String(localized: "Your Nextcloud needs the app “GPodder Sync”. Turn it on there, then try again.")
         case .accountDisabled: return String(localized: "This account is locked on the server. Ask whoever runs the server.")
         case .noBrowserSignIn: return String(localized: "This server does not work with the browser. Enter your username and password above.")
         case .signInElsewhere: return String(localized: "Your Nextcloud sent Mär to another address, so Mär stopped. In Nextcloud, under Security, create an app password. Enter it above with your username.")
         case .signInRanOut: return String(localized: "Signing in took too long. Please start again.")
-        case .tooManyAttempts: return String(localized: "Too many failed attempts. Try again later.")
+        case .tooManyAttempts: return String(localized: "The server is not taking sign-ins right now. Try again in a few minutes.")
         case .signIn: return String(localized: "The gpodder server rejected the login.")
         // A 2xx with an unreadable body (captive portal, proxy login page)
         // is an error, never "0 subscriptions", which would arm the
