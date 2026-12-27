@@ -538,6 +538,45 @@ struct PlayFromAChosenPlaceTests {
         #expect(model.isPlaying && model.currentTime == 30, "it stands at \(model.currentTime)")
     }
 
+    /// The press has waited for the server as long as it does, and waits for
+    /// a skip that began meanwhile; then the place is tapped.
+    @Test("a place tapped while a press has gone on to wait for a skip keeps its word too: the late answer with an older place moves nothing")
+    func aTapInTheSecondWait() async throws {
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let (server, model) = try Self.atAServer(folder)
+        let engine = HeldJumpPlayer()
+        defer {
+            server.letTheAnswerArrive()
+            model.stop()
+            engine.letItLand()
+        }
+        await model.load(item: server.detail(position: 50, lastUpdate: RestoreAsksFirstTests.ago(60)))
+        try #require(model.startSourceResolved, "the precondition: the start is answered")
+        model.player = engine
+        server.anotherDevice(at: 80, minutesAgo: 5)
+        server.holdsNextAnswer = true
+        var starts: [Double] = []
+        let hearing = model.playbackStarts.sink { starts.append(model.currentTime) }
+        defer { hearing.cancel() }
+        let press = Task { await model.playWithServerCheck(caller: "witness") }
+        try #require(await eventually("the server is asked") { server.holdsAnAnswer })
+        engine.holdNextJump()
+        _ = Task { await model.seek(to: 55, by: .skip) }
+        await eventually("the skip is on its way") { model.personsJump != nil && model._testJumps }
+        try #require(!model.waitsOnTheStream, "the precondition: the press still waits for the server")
+        try #require(await eventually("the press waits for the skip") { model.waitsOnTheStream })
+
+        await model.play(from: 30, caller: "witness")
+        await press.value
+        try #require(starts == [30] && server.holdsAnAnswer, "the precondition: it began at \(starts), and the answer is still on its way")
+        server.letTheAnswerArrive()
+        await eventually("the server has answered") { model.startSourceResolved }
+        await Self.settles()
+        #expect(model.isPlaying && model.currentTime == 30, "it stands at \(model.currentTime)")
+        await eventually("the server holds the place tapped") { server.position == 30 }
+    }
+
     @Test("a place tapped late in the wait for another has its own time to land", arguments: Way.allCases)
     func aLateTapHasItsOwnTime(_ way: Way) async throws {
         try await Self.with(way) { rig in

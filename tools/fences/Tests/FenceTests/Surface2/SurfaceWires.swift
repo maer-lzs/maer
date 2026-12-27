@@ -233,6 +233,8 @@ extension SourceFences.SurfacePlaceFenceTests {
                 otherwise: "a row that is switched off counts as one that stands"),
         Passage(text: "if detail == nil { await loadDetail() } guard let detail else { return }", places: ["Sources/Views/BookDetailScreen.swift": 1],
                 otherwise: "a check without the detail does nothing"),
+        Passage(text: "guard await vm.startOver(), WaitWindow.stillStands(before, vm.waitWindow) else { return } vm.play()", places: ["Sources/Views/BookDetailScreen.swift": 1],
+                otherwise: "a beginning that cannot be loaded plays the old place"),
         Passage(text: "Button { run.start(draw) } label: {", places: ["Sources/Views/TabContentLayout.swift": 1],
                 otherwise: "the draw of a heading runs without a lock and without a sign"),
         Passage(text: "StartEmptyState(rows: filledRows)", places: ["Sources/Views/HomeView.swift": 1],

@@ -153,6 +153,31 @@ struct MarkAndPlaceTests {
         #expect(!device.queue.hasPendingUpdate(itemId: Device.episode))
     }
 
+    @Test("a mark whose answer never comes is kept from the tap on: the app that starts again sends it, and the place from before it goes out no more",
+          .timeLimit(.minutes(1)))
+    func aMarkOutlivesTheAppWithoutItsAnswer() async throws {
+        let server = try await PodcastServerStandIn.start(shows: ["one"])
+        defer { server.stop() }
+        let device = try await Device(server)
+        await device.queue.enqueue(itemId: Device.episode, currentTime: 300, duration: 600, isFinished: false,
+                                   atMs: RestoreAsksFirstTests.ago(5))
+        server.change { $0.silent = [.write] }
+        let mark = Task { await device.provider.setPlayed(device.item, true) }
+        try #require(await eventually("the mark is on its way") { device.writes.count == 1 })
+        #expect(device.marks == [Device.episode: true], "an end of the app now loses the mark")
+        #expect(!device.queue.hasPendingUpdate(itemId: Device.episode), "the older place waits to go over the mark")
+
+        // The app starts again, and nothing of the first request is known.
+        server.change { $0.silent = [] }
+        let provider = Device.provider(server, device.queue)
+        await provider.refresh()
+        await device.sendPlaces(through: provider)
+        #expect(Array(device.writes.dropFirst()) == [Write(place: 600, finished: true)], "\(device.writes)")
+        #expect(device.marks.isEmpty)
+        server.server.dropConnections()
+        await mark.value
+    }
+
     @Test("a place that reached the server while the mark waited is the later word: a mark refused after it brings no older place back",
           .timeLimit(.minutes(1)))
     func aLandedPlaceIsTheLaterWord() async throws {

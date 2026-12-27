@@ -20,6 +20,9 @@ struct ChapterEntryWayTests {
     final class ChapterBook: AudioProvider {
         let file: URL
         var stand: Double
+        /// The book lies in two files, and the one from 300 s on has no
+        /// address now.
+        var losesItsSecondFile = false
         init(file: URL, stand: Double) {
             self.file = file
             self.stand = stand
@@ -40,9 +43,17 @@ struct ChapterEntryWayTests {
         var streamAuthHeaders: [String: String] { [:] }
         func fetchLibraries() async throws -> [ABSLibrary] { [] }
         func fetchLibraryItems(libraryId: String) async throws -> [LibraryItem] { [] }
-        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail { Self.detail(itemId, stand: stand) }
+        func fetchItemDetail(itemId: String) async throws -> LibraryItemDetail {
+            let detail = Self.detail(itemId, stand: stand)
+            guard losesItsSecondFile else { return detail }
+            let files = [("book", 0.0, 300.0), ("gone", 300.0, 200.0)].enumerated().map {
+                ABSAudioTrack(index: $0.offset, startOffset: $0.element.1, duration: $0.element.2, contentUrl: $0.element.0, metadata: nil)
+            }
+            return LibraryItemDetail(id: itemId, media: LibraryItemMedia(metadata: nil, duration: 500, chapters: Self.chapters, tracks: files),
+                                     userMediaProgress: detail.userMediaProgress)
+        }
         func coverURL(forItemId itemId: String) -> URL? { nil }
-        func streamURL(forContentPath contentPath: String) -> URL? { file }
+        func streamURL(forContentPath contentPath: String) -> URL? { contentPath == "gone" ? nil : file }
         func fetchAllProgress() async throws -> [String: BookProgress] { [:] }
         /// Runs once inside the next write of a stand.
         var duringWrite: (@MainActor () async -> Void)?
@@ -147,6 +158,23 @@ struct ChapterEntryWayTests {
             #expect(rig.coordinator.orders.shownIds.isEmpty, "the entry that plays is offered as the next title")
             #expect(!rig.coordinator.context.ids.contains(entry), "the context still holds the entry that plays")
         }
+    }
+
+    @Test("a chapter whose file cannot be loaded says so and stays in Up Next, and the book does not sound at its old place")
+    func aChapterThatCannotBeReachedStays() async throws {
+        let rig = try Rig(stand: 50)
+        defer { rig.end() }
+        rig.book.losesItsSecondFile = true
+        let entry = rig.entry(3)
+        rig.coordinator.orders.playLast(entry)
+        await Reachability.$assumed.withValue(true) {
+            await rig.coordinator.open(item: Rig.title(entry), autoplay: true, preservesContext: true, origin: .mirror)
+        }
+        let model = try #require(rig.coordinator.viewModel, "the precondition: the book opened")
+        #expect(!model.isPlaying && model.currentTime == 50, "it sounds: \(model.isPlaying), stands at \(model.currentTime)")
+        #expect(!model.playsChapterEntry && rig.coordinator.orders.running == nil, "an entry nobody hears counts as running")
+        #expect(rig.coordinator.orders.shownIds == [entry], "Up Next shows \(rig.coordinator.orders.shownIds)")
+        #expect(model.sourceHint?.kind == .cannotPlay, "nothing says why it does not play")
     }
 
     @Test("a title opened while the entry's stand is written owns the session: the entry does not count as running")

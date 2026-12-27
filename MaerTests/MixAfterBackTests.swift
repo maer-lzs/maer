@@ -162,6 +162,30 @@ struct MixAfterBackTests {
         }
     }
 
+    @Test("next pressed while the way back still opens: it goes past that song, and back knows both songs before in their order",
+          .needsAudio, .ownStores)
+    func nextWhileTheWayBackOpens() async throws {
+        try await with(.inOrder) { walk in
+            let songs = walk.songs, coordinator = walk.coordinator
+            try await walk.press(forward: true, opens: songs[1])
+            var (waits, goesOn) = (true, false)
+            coordinator._testAfterNetworkQuestion = {
+                if waits {
+                    waits = false
+                    await eventually("the next song is open") { goesOn }
+                }
+            }
+            #expect(coordinator.viewModel?.handleTitleButton(forward: false) == true)
+            await eventually("the way back is under way") { !waits }
+            try await walk.press(forward: true, opens: songs[2])
+            goesOn = true
+            for _ in 0..<1_000 { await Task.yield() }
+            #expect(coordinator.activeItem?.id == songs[2], "the way back took the next song away")
+            #expect(walk.rest() == [4] && coordinator.orders.isEmpty, "waiting: \(walk.rest()), \(coordinator.orders.ids)")
+            #expect(coordinator.songsBefore.map(\.id) == [songs[0], songs[1]], "back knows \(coordinator.songsBefore.map { songs.firstIndex(of: $0.id).map { $0 + 1 } ?? 0 })")
+        }
+    }
+
     @Test("the same when the songs end by themselves", .needsAudio, .ownStores, arguments: Start.allCases)
     func byTheirEnd(start: Start) async throws {
         try await with(start) { walk in
