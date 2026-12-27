@@ -101,8 +101,36 @@ final class MaerSyncSession {
         let list = names.joined(separator: ", ")
         return String(localized: "The service holds something that cannot be read: \(list). Yours stays on this device until another of your devices renews it there.")
     }
-    var offersANewStart: Bool { false }
-    func startAnew(by caller: String) async {}
+    /// The devices of the account beside this one, by the documents each
+    /// writes for itself; nil until every listing was read.
+    private var otherDevices: Int? {
+        guard let own = deviceId(), families.allSatisfy({ $0.listed }) else { return nil }
+        return Set(families.flatMap { Array($0.versions.keys) }).subtracting([own]).count
+    }
+    /// Whether the person may begin the held kinds anew here
+    /// (`MaerSyncDocumentRule.offersANewStart`).
+    var offersANewStart: Bool { MaerSyncDocumentRule.offersANewStart(held: heldKinds, otherDevices: otherDevices) }
+    /// The kinds the person begins anew, for the round of that tap alone.
+    private var startsAnew: Set<String> = []
+    /// The stands begin anew, and the service has not taken them yet. Their
+    /// write may be smaller than what it replaces, and the version it names
+    /// counts for this run alone: a start before that reads the document
+    /// again and offers it again.
+    private var standsBeginAnew = false
+
+    /// The person begins the held kinds anew with what this device has. The
+    /// service is asked first: a document that reads again is taken, and a
+    /// device that came since ends the offer. The bytes that do not read
+    /// stay set aside here.
+    func startAnew(by caller: String) async {
+        let generation = identityGeneration
+        await refresh(by: caller)
+        guard generation == identityGeneration, offersANewStart else { return }
+        startsAnew = heldKinds
+        Logger.library.notice("MAERSYNC begins anew kinds=\(self.startsAnew.count) by=\(caller, privacy: .public)")
+        await refresh(by: caller)
+        startsAnew = []
+    }
     /// Kinds whose body here rests on a document of the service: read from
     /// it, or accepted by it. Kept per identity.
     private var readCopies: Set<String> = []
@@ -763,6 +791,8 @@ final class MaerSyncSession {
     private func loadIdentityState() {
         versionsOfUnreadForms = []
         heldKinds = []
+        startsAnew = []
+        standsBeginAnew = false
         resends = []
         if let identity { Self.adoptPlainKeys(into: identity, defaults: defaults, rows: rows, documents: documentRows) }
         stands = rows.rows(key(Self.mirrorKey))
@@ -1421,7 +1451,8 @@ final class MaerSyncSession {
     /// Sends the queue as the whole document with the version this device
     /// knows. A version that moved is taken in and the write repeated; a
     /// refusal keeps the queue and declares nothing, because a pot that
-    /// shrank is the loss the gate is there to refuse.
+    /// shrank is the loss the gate is there to refuse. Only stands the
+    /// person begins anew say that they may be smaller.
     private func flushStands(by caller: String) async {
         let previous = standsRun
         let run = Task {
@@ -1452,12 +1483,13 @@ final class MaerSyncSession {
             do {
                 let answer = try await transport.write(kind: Self.standsKind, scope: "", body: body,
                                                        format: MaerSyncStandsWire.format, ifMatch: standsVersion,
-                                                       declaredShrink: false, access: access)
+                                                       declaredShrink: standsBeginAnew, access: access)
                 guard stillAsked(generation, "stands write", by: caller) else { return }
                 answered(on: "stands write")
                 switch answer {
                 case .written(let etag):
                     standsVersion = etag
+                    standsBeginAnew = false
                     readCopies.insert(Self.standsKind)
                     for (id, entry) in sending where queue[id] == entry { queue[id] = nil }
                     queuedRemovals.subtract(removing)
@@ -1521,6 +1553,7 @@ final class MaerSyncSession {
             // them back. Nothing is lost by it: every stand of the pot lies
             // in this device's own store, and the runner hands them over.
             standsVersion = nil
+            standsBeginAnew = false
             readCopies.remove(Self.standsKind)
             stands = queue
             persist()
@@ -1543,7 +1576,10 @@ final class MaerSyncSession {
         } catch {
             // bearable, because the bytes are set aside with a line of their own
             setAside(fetched.body, kind: Self.standsKind, etag: fetched.etag, by: caller)
-            guard MaerSyncDocumentRule.step(.unreadable, copyRead: readCopies.contains(Self.standsKind), version: standsVersion) == .send else {
+            let anew = startsAnew.remove(Self.standsKind) != nil
+            standsBeginAnew = anew
+            guard MaerSyncDocumentRule.step(.unreadable, copyRead: readCopies.contains(Self.standsKind), version: standsVersion,
+                                            startsAnew: anew) == .send else {
                 hold(Self.standsKind, said: wasHeld, by: caller)
                 standsVersion = nil
                 persist()
@@ -1557,6 +1593,8 @@ final class MaerSyncSession {
             queue = stands
             resends.insert(Self.standsKind)
             persist()
+            // The runner hands over what this device holds beside the mirror.
+            if anew { onStandsChange?() }
             return true
         }
         // An episode this pot names outward waits under that name.
@@ -1575,6 +1613,7 @@ final class MaerSyncSession {
         let before = stands
         stands = merged
         standsVersion = fetched.etag
+        standsBeginAnew = false
         readCopies.insert(Self.standsKind)
         persist()
         Logger.library.notice("MAERSYNC stands fetched entries=\(served.count) version=\(fetched.etag, privacy: .public) by=\(caller, privacy: .public)")
@@ -1739,7 +1778,8 @@ final class MaerSyncSession {
         guard fetched.etag != family.version else { return false }
         guard let unread = Self.unreadEntries(of: fetched.body, kind: kind) else {
             setAside(fetched.body, kind: kind, etag: fetched.etag, by: caller)
-            if MaerSyncDocumentRule.step(.unreadable, copyRead: copyRead, version: family.version) == .send {
+            let anew = startsAnew.remove(kind) != nil
+            if MaerSyncDocumentRule.step(.unreadable, copyRead: copyRead, version: family.version, startsAnew: anew) == .send {
                 // The version is taken as for the stands, or every write of
                 // this device would be refused from now on.
                 family.version = fetched.etag
@@ -1749,7 +1789,8 @@ final class MaerSyncSession {
                 hold(kind, said: wasHeld, by: caller)
             }
             persist()
-            return false
+            // Begun anew, the runner hands over what this device holds.
+            return anew
         }
         if unread > 0 {
             Logger.library.error("MAERSYNC \(kind, privacy: .public) entries unreadable count=\(unread) version=\(fetched.etag, privacy: .public); kept as they came")
@@ -2110,7 +2151,7 @@ final class MaerSyncSession {
         rows.set(key(Self.mirrorKey), stands)
         rows.set(key(Self.queueKey), queue)
         StandMirrorStore.saveList(Array(queuedRemovals), key: key(Self.removalsKey), defaults: defaults)
-        if let standsVersion, !versionsOfUnreadForms.contains(Self.standsKind) {
+        if let standsVersion, !standsBeginAnew, !versionsOfUnreadForms.contains(Self.standsKind) {
             defaults.set(standsVersion, forKey: key(Self.versionKey))
         } else {
             defaults.removeObject(forKey: key(Self.versionKey))

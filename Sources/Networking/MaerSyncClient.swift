@@ -373,7 +373,8 @@ protocol MaerSyncTransport: AnyObject, Sendable {
     /// The document, or nil when the service holds none.
     func fetch(kind: String, scope: String, access: MaerSyncAccess) async throws -> MaerSyncDocument?
     /// `declaredShrink` says "I meant to make it smaller". The stands
-    /// never declare it: a smaller pot is the loss the service refuses.
+    /// declare it only where the person begins them anew: any other smaller
+    /// pot is the loss the service refuses.
     func write(kind: String, scope: String, body: Data, format: Int, ifMatch: String?,
                declaredShrink: Bool, access: MaerSyncAccess) async throws -> MaerSyncWriteOutcome
     func list(kind: String, access: MaerSyncAccess) async throws -> [MaerSyncListed]

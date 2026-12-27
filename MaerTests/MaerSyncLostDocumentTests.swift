@@ -282,6 +282,27 @@ struct MaerSyncLostDocumentTests {
         #expect(transport.documents[key]?.body == FakeTransport.document("own"), "the tap is forgotten")
     }
 
+    @Test("stands begun anew may be smaller than what did not read, their write alone; cut off before the service took it, the next start offers it again")
+    func theStandsBegunAnewMayBeSmaller() async throws {
+        let (defaults, name) = suite()
+        defer { defaults.removePersistentDomain(forName: name) }
+        let kind = MaerSyncSession.standsKind, transport = FakeTransport(), key = FakeTransport.key(kind, "")
+        let cutOff = try await heldAlone(kind, transport, defaults)
+        transport.refuseNextWrite = "busy"
+        await cutOff.startAnew(by: "witness")
+        let session = session(transport, defaults)
+        await session.refresh(by: "witness")
+        await session.refresh(by: "witness")
+        try #require(session.offersANewStart, "the tap that was cut off leaves the device refused for good")
+        #expect(transport.documents[key]?.version == 81, "it began anew by itself")
+        await session.startAnew(by: "witness")
+        let own = try ownState(kind)
+        #expect(transport.documents[key]?.body == own, "the service refuses a state smaller than what did not read")
+        write(session, kind, "after")
+        await session.settleStands()
+        #expect(transport.writes.filter { $0.kind == kind }.suffix(2).map(\.declared) == [true, false], "a later write may shrink the pot too")
+    }
+
     @Test("with another device known to the account it is not offered, and a tap writes nothing", arguments: [MaerSyncSession.standsKind] + whole)
     func notBesideAnotherDevice(kind: String) async throws {
         let (defaults, name) = suite()

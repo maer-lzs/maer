@@ -25,7 +25,8 @@ nonisolated enum MaerSyncDocumentRule {
         /// its own state where the account never had a document.
         case send
         /// Nothing goes out until a document reads again. A device that
-        /// still holds a copy brings it back; one alone never starts anew.
+        /// still holds a copy brings it back; one alone never starts anew by
+        /// itself.
         case hold
         /// What this device holds is laid under the document served, and
         /// both go out: a body still waits to be taken by the service, or
@@ -41,11 +42,12 @@ nonisolated enum MaerSyncDocumentRule {
     /// last known at, nil when the document went or the version was dropped.
     /// `waits` says whether a body of this device was not taken yet: it is
     /// owed until the service has it, so it joins every document served,
-    /// however often another device writes in between.
+    /// however often another device writes in between. `startsAnew` says that
+    /// the person asked for it (`offersANewStart`); no device does by itself.
     static func step(_ served: Served, copyRead: Bool, version: String?, waits: Bool = false, startsAnew: Bool = false) -> Step {
         switch served {
         case .none: return .send
-        case .unreadable: return copyRead ? .send : .hold
+        case .unreadable: return copyRead || startsAnew ? .send : .hold
         case .readable(let now):
             if waits { return .join }
             guard copyRead else { return .take }
@@ -58,7 +60,7 @@ nonisolated enum MaerSyncDocumentRule {
     /// has. Only where no other device is known to the account, for one may
     /// hold a copy; nil while that was not asked.
     static func offersANewStart(held: Set<String>, otherDevices: Int?) -> Bool {
-        false
+        !held.isEmpty && otherDevices == 0
     }
 
     /// Whether a document's version count began again: a service set up
