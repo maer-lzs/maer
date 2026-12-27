@@ -142,6 +142,63 @@ struct FeedAccessRefusedTests {
         #expect(subs.feedsNotFollowed.keys.sorted() == [PodcastIdentity.feedKey(gone)])
     }
 
+    /// The feed is noted as waiting only once its first request came back.
+    /// What arrives before that finds nothing to ask again.
+    @Test("a login that arrives while the first request of its feed is on the way asks that feed once more, and only once; one that is not there leaves it waiting",
+          .ownStores, .timeLimit(.minutes(1)), arguments: [true, false], [true, false])
+    @MainActor
+    func theLoginArrivesDuringTheRequest(arrives: Bool, helps: Bool) async throws {
+        let feed = "https://x.example/private.xml", key = PodcastIdentity.feedKey(feed)
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let subs = PodcastSubscriptions(fileURL: folder.file("podcast_subscriptions.json"), database: folder.database(),
+                                        defaults: AppStorageKeys.store, isTheApp: false)
+        subs.serverShowsRead = { true }
+        subs.serverShowsWhole = { true }
+        await subs.ensureLoaded()
+        var asked = 0
+        subs._testFeedFetcher = { url in
+            asked += 1
+            guard asked == 1 else { return helps ? .show(OwnSubscriptions.show(url, title: "Arrived")) : .status(401) }
+            if arrives { subs.retryAfterAccess(by: "witness") }
+            return .status(401)
+        }
+        await subs.adoptCloudSubscriptions(added: [(feedURL: feed, t: 1)], removed: []).value
+        if arrives { await eventually("the feed is asked again") { asked == 2 } }
+        if arrives, helps { await eventually("the feed is followed") { subs.feedsNotFollowed[key] == nil } }
+        for _ in 0..<20 { await Task.yield() }
+        #expect(asked == (arrives ? 2 : 1), "the feed was not asked once for each arrival")
+        #expect(subs.shows.map(\.feedURL) == (arrives && helps ? [feed] : []))
+        #expect(subs.feedsNotFollowed[key]?.reason == (arrives && helps ? nil : .signIn))
+    }
+
+    @Test("a feed that waits already and is being asked when access arrives is asked by that round alone, not twice",
+          .ownStores, .timeLimit(.minutes(1)))
+    @MainActor
+    func theRoundAsksAWaitingFeedAlone() async throws {
+        let feed = "https://x.example/private.xml", key = PodcastIdentity.feedKey(feed)
+        FeedAdoptionPending.mark(feedKey: key, feedURL: feed, reason: .signIn, defaults: AppStorageKeys.store)
+        let folder = try OwnFolder()
+        defer { folder.remove() }
+        let subs = PodcastSubscriptions(fileURL: folder.file("podcast_subscriptions.json"), database: folder.database(),
+                                        defaults: AppStorageKeys.store, isTheApp: false)
+        subs.serverShowsRead = { true }
+        subs.serverShowsWhole = { true }
+        await subs.ensureLoaded()
+        var asked = 0
+        subs._testFeedFetcher = { _ in
+            asked += 1
+            if asked == 1 { subs.retryAfterAccess(by: "witness") }
+            return .status(401)
+        }
+        let retry = try #require(subs.retryAdoption(feedKey: key), "the precondition: the feed waits")
+        await retry.value
+        await eventually("the round asks the feed") { asked == 2 }
+        for _ in 0..<20 { await Task.yield() }
+        #expect(asked == 2, "one arrival asked the feed twice")
+        #expect(subs.feedsNotFollowed[key]?.reason == .signIn)
+    }
+
     @Test("The measurement line never carries the token, and the same feed has the same key on both devices")
     func theMeasuringLine() {
         let upper = "https://premium-feed.zeit.de/sgh/rss-podcatcher?freebie=AbC123SecretToken"
