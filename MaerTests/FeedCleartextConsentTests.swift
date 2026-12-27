@@ -293,6 +293,27 @@ struct FeedCleartextConsentTests {
         if !folder.isEmpty { #expect(!CleartextConsent.isGiven(server), "signing out kept the consent of the server") }
     }
 
+    @Test("a server that moves to another address leaves the consent of its origin to a feed that has its login there; without a login the consent goes",
+          .ownStores, arguments: ["", "/pinchflat"], [KeychainRead.value("anna\ngeheim"), .unreadable, .missing])
+    func aFeedKeepsTheConsentOfTheServerThatMoves(folder: String, login: KeychainRead) throws {
+        let server = "http://pf.example.com:8945" + folder
+        let feed = "http://pf.example.com:8945/own/a.xml"
+        let next = try #require(URL(string: "https://new.example.com"))
+        let store = AppStorageKeys.store
+        store.set(true, forKey: AppStorageKeys.cleartextFeedConsentsSeeded)
+        let subs = PodcastSubscriptions.shared, before = subs.shows
+        defer { subs._seedForUITest(before) }
+        subs._seedForUITest([PodcastShow(id: "feed:consent", title: "A Show", author: nil, artworkURL: nil, description: nil,
+                                         feedURL: feed, episodes: [])])
+        store.set(server, forKey: AppStorageKeys.pinchflatServerURL)
+        CleartextConsent.give(server)
+        PodcastFeedAuth.$reading.withValue(FeedAccessUnknownTests.keychain(PodcastIdentity.feedKey(feed), login)) {
+            _ = PinchflatClient.setServer(url: next, routeToken: nil, user: nil, password: nil)
+        }
+        #expect(CleartextConsent.feedLoginMayGo(feed) == (login != .missing), "the consent of the feed after the move")
+        if !folder.isEmpty { #expect(!CleartextConsent.isGiven(server), "the move kept the consent of the server") }
+    }
+
     static let mirrored = ["http://pf.example.com:8945/feeds/a.xml", "http://pf.example.com:8945/feeds/b.xml",
                            "http://pf.example.com:8946/feeds/c.xml", "http://pf.example.com:8946/feeds/d.xml"]
 
