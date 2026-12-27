@@ -1,5 +1,11 @@
 # Migrating device playlist entries — the rescue-copy trap
 
+**The merge has changed since this note.** Lists are united entry by entry now
+(`MaerPlaylistMerge.unite`), and only a list that an older build emptied leaves a
+rescue copy. After a migration that rewrites entry ids, old and new entries would
+stand side by side in one list until the old ones carry a removal mark. The field
+`superseded` below was never built. The rest describes the merge of that time.
+
 Device playlists (`MaerPlaylists`) reconcile across a person's devices **per
 list, newest wins**, and the losing version is kept as a rescue copy rather
 than dropped. That combination makes any migration that REWRITES entry ids a

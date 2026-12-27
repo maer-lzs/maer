@@ -10,7 +10,7 @@ Mär is **server-first and offline-first**: your library, metadata, covers, and 
 
 > „Mär“ is an old German word for a tale or story, fitting for an audio player. The Xcode project is `Maer.xcodeproj`; “Mär” with the umlaut is the display name.
 
-Mär started as a private replacement for a client that regularly lost playback progress when switching devices. It has since grown into a universal client for the self-hosted, open-source audio ecosystem, built on a provider architecture, deliberately focused: no multi-user support, no server administration, just listening and keeping progress reliably in sync, online or off.
+Mär started as a private replacement for a client that regularly lost playback progress when switching devices. It has since grown into a universal client for the self-hosted, open-source audio ecosystem, built on a provider architecture, deliberately focused: no user management, no server administration, just listening and keeping progress reliably in sync, online or off.
 
 > **Note:** This is a private hobby project without warranty. It is not affiliated with the Audiobookshelf project.
 
@@ -79,10 +79,10 @@ One app, one player and one design for four kinds of audio. Every feature in det
 ### Everywhere
 
 - One search across all sources, a Home tab that mixes all media, and Mär playlists across sources
-- Progress that never jumps back to the start, across devices and offline
+- Progress kept in sync across devices and offline, with a question before a sudden drop overwrites your place
 - Sound effects for each output device (Original, Spoken Word, Old Recordings, Fuller) at four strengths, with a volume boost and a curve that shows what they do
 - CarPlay, widgets, Siri and Shortcuts, lock screen and Dynamic Island
-- Share a podcast, episode, station, free audiobook or Jamendo track as a link
+- Share a podcast, episode, station, free audiobook or free track as a link
 - iPhone, iPad and the iPhone Duo, Dynamic Type and VoiceOver
 - In English, German and French; Spanish and Italian reach the app once a native speaker has read them
 
@@ -99,13 +99,13 @@ Which servers were verified from the app and which only by a protocol probe: [do
 
 ## Privacy & Data Security
 
-Mär has no account, no service of its own, no tracking and no third-party code. Your library, positions and logins stay on your device and on your own servers. Listening positions, choices and playlists travel between your devices through iCloud, which you can turn off, or through a Mär sync service you host yourself. Every external service that is not your own server has its own switch in the settings.
+Mär has no account, no service of its own, no tracking and no third-party code. Your library, positions and logins stay on your device and on your own servers. Listening positions, choices and playlists travel between your devices through iCloud, which you can turn off, or through a Mär sync service you host yourself. Every external service that is not your own server has its own switch in the settings; podcast feeds and radio streams come straight from their publishers and stations.
 
 The privacy policy: [maer.fm/privacy](https://maer.fm/privacy). What leaves the device, statement by statement: [docs/privacy.md](docs/privacy.md).
 
 ## Requirements
 
-- Xcode with an iOS 26 SDK or newer (needed to build the app, which uses Apple's Liquid Glass API where the system has it)
+- Xcode with an iOS 27.1 SDK or newer (needed to build the app; it runs from iOS 18)
 - Deployment target **iOS/iPadOS 18.0** (minimum runtime version); on iOS 18 to 25 the glass surfaces fall back to the system material
 - A source of audio, but **no server is required to start**:
   - you can **begin without any server** and use radio, podcasts (RSS), the open catalogs and imported local files right away
@@ -113,7 +113,7 @@ The privacy policy: [maer.fm/privacy](https://maer.fm/privacy). What leaves the 
   - and/or a **Subsonic/OpenSubsonic**-compatible music server (Navidrome, gonic, Airsonic) or **Jellyfin** for the Music tab (Jellyfin also for audiobooks)
   - **internet radio** needs no server: the public Radio Browser catalog, plus any of your own stream URLs
   - podcast subscriptions can additionally sync through a self-hosted **gpodder/oPodSync** server (optional; iCloud, a Mär sync service and Audiobookshelf are the other backends)
-  - optionally a **Mär sync service** you host yourself ([maer-sync](https://github.com/maer-lzs/maer-sync), one SQLite file, only behind TLS on your own host; the deployed build is a single statically linked Rust binary, the Python implementation of the same contract stays in the tree beside it) so positions, statistics, playlists and choices travel between your devices without iCloud
+  - optionally a **Mär sync service** you host yourself ([maer-sync](https://github.com/maer-lzs/maer-sync), one SQLite file, one statically linked Rust binary, on your own host) so positions, statistics, playlists and choices travel between your devices without iCloud
 - An Apple ID for signing; with a free Apple ID, remove the capabilities a free team cannot sign first (see step 2 below)
 
 ## Build & install
@@ -127,7 +127,7 @@ archive, the build that goes to TestFlight and the App Store, stops when one
 of the keys is empty, so a store build never goes out without them. Mär has
 **no third-party dependencies**: no package manager step, nothing to resolve.
 
-1. Clone the repo and open **`Maer.xcodeproj`** (Xcode with an iOS 26 SDK or newer).
+1. Clone the repo and open **`Maer.xcodeproj`** (Xcode with an iOS 27.1 SDK or newer).
 2. **Signing** (target `Maer` → Signing & Capabilities):
    - **Team:** your Apple ID. `Maer.entitlements` asks for CarPlay audio, push notifications, iCloud (CloudKit container and key-value store), Associated Domains (`applinks:maer.fm`, so shared links open in the app) and an App Group. A free team cannot sign CarPlay, push, iCloud or Associated Domains: with a free Apple ID, remove those four capabilities first. The app then syncs nothing over iCloud, and shared links open in the browser.
    - **Associated Domains** (paid team): maer.fm names only this project's app, so on your own build remove the capability, or point it at a domain of your own that serves `site/.well-known/apple-app-site-association` with your app ID.
@@ -154,6 +154,7 @@ Where to find a token and how the sign-in keeps your session: [docs/sync-and-sig
 - [Features in detail](docs/features.md), including the list of servers and iPad support
 - [Privacy and data security](docs/privacy.md)
 - [Sync and sign-in](docs/sync-and-sign-in.md)
+- [A name for home and away](docs/home-and-away.md)
 - [Source layout](docs/architecture.md)
 - [Endpoints](docs/endpoints.md)
 - [Changelog](CHANGELOG.md)

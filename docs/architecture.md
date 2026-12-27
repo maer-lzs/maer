@@ -49,7 +49,7 @@ Sources/
 │   ├── PodcastSubscriptionSync.swift  Reconciled local ↔ ABS subscription mirroring
 │   ├── PodcastDirectory.swift      Discovery via PodcastIndex + iTunes charts
 │   ├── PodcastRecommendationsStore.swift  Usage-driven, themed recommendation ranking
-│   ├── ProviderSearch.swift        SearchableProvider capability + per-source search
+│   ├── ProviderSearch.swift        Per-source search behind `SearchableProvider`
 │   ├── PlayQueue.swift             Global cross-media up-next queue (one row)
 │   ├── UpNextArrivals.swift        New episodes of a show into Up Next after a refresh
 │   ├── PlaybackContext.swift       The rest of a collection start (one row), not the queue
@@ -85,8 +85,9 @@ Sources/
 │   ├── AppUserAgent.swift          THE one identity the app shows foreign servers
 │   ├── StandCarrier.swift, ClaimCarrier.swift, StatsCarrier.swift,
 │   │   PlaylistCarrier.swift, ChoiceCarrier.swift
-│   │                               The carrier seams: each with a key-value, a CloudKit and a
-│   │                               sync-service carrier behind it; the runners know none of them
+│   │                               The carrier seams: each with a key-value and a sync-service carrier
+│   │                               behind it, all but the claim also with a CloudKit one; the
+│   │                               runners know none of them
 │   ├── CloudZoneDatabase.swift, CloudStandDatabase.swift, CloudKit*Carrier.swift
 │   │                               iCloud's private database: one zone per record type
 │   ├── MaerSyncClient.swift, MaerSyncCarriers.swift, MaerSyncSignIn.swift
@@ -103,7 +104,7 @@ Sources/
 │   ├── SubsonicClient.swift        Subsonic/OpenSubsonic API (token+salt auth, streaming, lyrics)
 │   ├── JellyfinClient.swift        Jellyfin API (Authorization header, also on streams)
 │   ├── PinchflatClient.swift       Pinchflat: the channel list as an OPML mirror, feeds ride RSS
-│   ├── ServerHeaders.swift         A server's own headers in the iCloud keychain, set at the four ways out
+│   ├── ServerHeaders.swift         A server's own headers in the keychain, set at the four ways out
 │   ├── SignInStream.swift          A stream with a sign-in is asked at the end of its redirects
 │   ├── CoverArtArchive.swift       High-res album covers via MusicBrainz ID (rate-limited)
 │   ├── RadioBrowserClient.swift    Radio Browser catalog client (mirror fallback)
@@ -183,4 +184,4 @@ Sources/
     └── Radio/                      Radio tab, station rows, shared radio artwork
 ```
 
-**Mini-player architecture note:** `PlayerCoordinator` lives in `AppSession` (process-wide, shared with CarPlay) and survives navigation. Playback is not stopped when leaving the player screen or when the mini-player is temporarily hidden; it only stops when explicitly opening a different book.
+**Mini-player architecture note:** `PlayerCoordinator` lives in `AppSession` (process-wide, shared with CarPlay) and survives navigation. Playback is not stopped when leaving the player screen or when the mini-player is temporarily hidden; leaving the page never stops it.

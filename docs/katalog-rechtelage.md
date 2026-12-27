@@ -16,9 +16,9 @@ stehen, wo eine Quelle sie trägt.
 - **„frei“ ist keine Rechtsaussage der App:** die Bereiche heißen „Offene Kataloge“ und
   „Aus offenen Katalogen“, die Jamendo-Reihe „Musik (Jamendo)“.
 
-Angelegt nach `50aefa8` (05.08.2026): Der Fallback der Detail-Kapsel behauptete
+Angelegt am 05.08.2026: Der Fallback der Detail-Kapsel behauptete
 „Public Domain" für **jeden** Titel ohne Lizenzfeld. Für die Klassik-Reihe traf das alle
-**4.271** Titel. Nach der Nachschärfung `12753d8` (Schutzfristen sind ortsabhängig) lautet
+**4.271** Titel. Nach der Nachschärfung (Schutzfristen sind ortsabhängig) lautet
 die genaue Lage: für **408** Titel ist „gemeinfrei" in allen drei Rechtsräumen haltbar,
 für **1.021** hängt die Antwort vom Ort des Hörers ab, und für **2.842** wissen wir
 mangels Jahresangabe nirgends etwas. Die frühere Rahmung „782 nach US-Recht falsch" ist
@@ -29,14 +29,15 @@ der EU frei.
 |---|---|---|---|
 | **LibriVox** | `lv:` | Projekt-Prinzip: Aufnahmen sind gemeinfrei in den USA, „but not necessarily in other countries“ (LibriVox selbst) | „Gemeinfrei“, belegt |
 | **Project Gutenberg** | `gut:` | Die Pruefung vom 05.08. galt den TEXTEN (Permissions-Seite: gemeinfrei in den USA). Fuer Hoerbuecher gemessen 28.09.: die RDF je Werk nennt `dcterms:rights`, und nicht alle sagen „Public domain in the USA.“; 5884 und 3002 sagen „Copyrighted. Read the copyright notice inside this book for details.“ | **Keine pauschale Kapsel mehr.** Kacheln ohne Kapsel; die Titelseite zeigt nach dem Oeffnen, was die RDF sagt: „Gemeinfrei“, „Urheberrechtlich geschuetzt, von Project Gutenberg frei verteilt“ oder „Rechtelage nicht angegeben“ (`FreeCatalog.gutenbergRightsLabel`). Die **Marke** „Project Gutenberg" darf nicht für eigene Werke verwendet werden; Quellennennung ist erlaubt und erfolgt an der Reihe |
-| **archive.org: Hörbücher / Old Time Radio** | `lva:` | `licenseurl` **je Item vorhanden** (CC-Varianten, teils PD) | Die Lizenz aus dem Feld, wörtlich. Kein Feld ⇒ nach Erscheinungsjahr (siehe unten), ohne Siegel; eine abgelaufene US-Frist heißt „Gemeinfrei“ |
-| **archive.org — georgeblood / Alte Schallplatten** | `lva:` | **Kein Lizenzfeld** (0 von 187.034). Die Fläche besteht nur aus Themen-Fächern, „Beliebt“ ist ihre Vereinigung (29.807, gemessen 25.10.2026), nie die ganze Sammlung | Nach Erscheinungsjahr gestaffelt (siehe unten): ≤ 1925 „Gemeinfrei" · später die Fristen · ohne Jahr „nicht angegeben" + Link. **Nie** eine Lizenz behaupten |
+| **archive.org: Hörbücher / Old Time Radio** | `lva:` | `licenseurl` **je Item vorhanden** (CC-Varianten, teils PD) | Die Lizenz aus dem Feld als kurze Bezeichnung; eine Angabe Public Domain heißt „Laut Quelle gemeinfrei“. Kein Feld ⇒ nach Erscheinungsjahr (siehe unten), ohne Siegel; eine abgelaufene US-Frist heißt „Gemeinfrei“ |
+| **archive.org: georgeblood / Alte Schallplatten** | `lva:` | **Kein Lizenzfeld** (0 von 187.034). Die Fläche besteht nur aus Themen-Fächern, „Beliebt“ ist ihre Vereinigung (29.807, gemessen 25.10.2026), nie die ganze Sammlung | Nach Erscheinungsjahr gestaffelt (siehe unten): Frist abgelaufen, 2026 also bis 1925, „Gemeinfrei" · später die Fristen · ohne Jahr „nicht angegeben" + Link. **Nie** eine Lizenz behaupten |
 | **Jamendo** | `jam:` | CC-Lizenz je Titel, ausdrücklich ausgewiesen | Die Lizenz je Titel + Pflicht-Attribution (Künstler, „via Jamendo", Backlink). Freie API nur **nicht-kommerziell** |
-| **archive.org — Netlabels** | `lva:` | CC je Item | Wie Hörbücher: Feld wörtlich, kein Feld ⇒ nach Jahr, ohne Siegel |
+| **archive.org: Netlabels** | `lva:` | CC je Item | Wie Hörbücher: Feld als kurze Bezeichnung, kein Feld ⇒ nach Jahr, ohne Siegel |
+| **Musopen (Wikimedia Commons)** | `mso:` | Lizenz je Datei (`pd`, `cc0` oder die Marke des Eigentümers); eine Datei mit anderer Angabe kommt nicht in die App | „Gemeinfrei“, „CC0“ oder „Laut Quelle gemeinfrei“ (`MusopenCatalog.Licence`) |
 
 ## Schutzfristen sind ortsabhängig — deshalb Fristen statt Urteil
 
-Nachgeschärft nach `12753d8`. Für **Tonaufnahmen** gilt:
+Für **Tonaufnahmen** gilt:
 
 | Rechtsraum | Frist | 2026 frei bis |
 |---|---|---|
@@ -48,9 +49,9 @@ Eine Aufnahme von 1945 ist in Zürich frei und in New York geschützt. Eine paus
 Plakette wäre also irgendwo immer falsch. Die Regel in der App (pure
 `FreeCatalog.rightsNote`, getestet):
 
-1. **Veröffentlichung ≤ 1925** → „Gemeinfrei". Selbst die längste Frist ist abgelaufen,
+1. **US-Frist abgelaufen** (die App rechnet aus dem laufenden Jahr, `usTermExpired`; 2026: bis 1925) → „Gemeinfrei". Selbst die längste Frist ist abgelaufen,
    die Aussage hält überall. **Gemessen: 408 der 4.271 Klassik-Titel.**
-2. **1926 und später** → die **Fristen benennen**, kein Urteil über den Titel:
+2. **Später** (2026: ab 1926) → die **Fristen benennen**, kein Urteil über den Titel:
    „Aufnahme von 1945. Tonaufnahmen sind in der Schweiz nach 50 Jahren frei, in der EU
    nach 70 und in den USA nach 100." **Gemessen: 1.021 Titel.**
 3. **Kein Jahr** → „Rechtelage von der Quelle nicht angegeben" + Link.
@@ -66,7 +67,7 @@ Anzeige-Frage in eine Zugangs-Frage: **Wir beschriften, wir sperren nicht.**
 Werk und Aufnahme sind zwei Schichten — bei der Klassik ist die Komposition fast immer
 frei, offen ist die Einspielung. Die Fristzeile spricht deshalb von *Tonaufnahmen*.
 
-**Anwaltlich geprüft ist nichts davon.** Das gehört vor eine Store-Veröffentlichung.
+**Anwaltlich geprüft ist nichts davon.**
 
 ## Warum das Siegel mitentscheidet
 
@@ -92,7 +93,7 @@ Detailseite zählt sie als keine Aussage und fällt auf das Erscheinungsjahr zur
 
 ## Verfahren bei einer neuen Quelle
 
-1. Liefert sie ein Lizenzfeld **je Titel**? → Feld wörtlich auf der Detailseite zeigen.
+1. Liefert sie ein Lizenzfeld **je Titel**? → Feld auf der Detailseite zeigen, als kurze Bezeichnung.
 2. Trägt das Projekt-Prinzip die Aussage für den **gesamten** Bestand (LibriVox)?
    → dann und nur dann eine pauschale Angabe („Gemeinfrei“); der Geltungsraum steht in der
    Spalte der Quelle.

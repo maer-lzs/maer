@@ -1,6 +1,8 @@
 # A name for home and away
 
-Mär knows each server by its address. A second address for home would make it a second server, with its own sign in, downloads and listening positions. One name that reaches the server everywhere avoids that, and Mär never has to switch.
+Back to the [README](../README.md) · [Deutsch](home-and-away.de.md) · [Français](home-and-away.fr.md)
+
+Mär knows each server by its address. A second address for home would make it a second server, with its own sign-in, downloads and listening positions. One name that reaches the server everywhere avoids that, and Mär never has to switch.
 
 ## Three ways
 

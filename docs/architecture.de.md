@@ -49,7 +49,7 @@ Sources/
 │   ├── PodcastSubscriptionSync.swift  Abgeglichenes Spiegeln der Abos lokal ↔ ABS
 │   ├── PodcastDirectory.swift      Entdecken über PodcastIndex + iTunes-Charts
 │   ├── PodcastRecommendationsStore.swift  Nutzungsbasiertes, thematisches Empfehlungs-Ranking
-│   ├── ProviderSearch.swift        SearchableProvider-Fähigkeit + Suche je Quelle
+│   ├── ProviderSearch.swift        Suche je Quelle hinter `SearchableProvider`
 │   ├── PlayQueue.swift             Globale medienübergreifende Als-Nächstes-Warteschlange (eine Zeile)
 │   ├── UpNextArrivals.swift        Neue Folgen einer Sendung nach dem Aktualisieren in Als Nächstes
 │   ├── PlaybackContext.swift       Der Rest eines Sammlungs-Starts (eine Zeile), nicht die Warteschlange
@@ -85,8 +85,9 @@ Sources/
 │   ├── AppUserAgent.swift          DIE eine Kennung, mit der sich die App fremden Servern zeigt
 │   ├── StandCarrier.swift, ClaimCarrier.swift, StatsCarrier.swift,
 │   │   PlaylistCarrier.swift, ChoiceCarrier.swift
-│   │                               Die Träger-Nähte: jede mit einem Schlüsselwert-, einem CloudKit- und
-│   │                               einem Sync-Dienst-Träger dahinter; die Läufer kennen keinen davon
+│   │                               Die Träger-Nähte: jede mit einem Schlüsselwert- und einem
+│   │                               Sync-Dienst-Träger, alle außer der Markierung auch mit einem
+│   │                               CloudKit-Träger; die Läufer kennen keinen davon
 │   ├── CloudZoneDatabase.swift, CloudStandDatabase.swift, CloudKit*Carrier.swift
 │   │                               Die private Datenbank von iCloud: eine Zone je Datensatztyp
 │   ├── MaerSyncClient.swift, MaerSyncCarriers.swift, MaerSyncSignIn.swift
@@ -103,7 +104,7 @@ Sources/
 │   ├── SubsonicClient.swift        Subsonic/OpenSubsonic-API (Token+Salz-Anmeldung, Streaming, Songtexte)
 │   ├── JellyfinClient.swift        Jellyfin-API (Authorization-Kopf, auch an Streams)
 │   ├── PinchflatClient.swift       Pinchflat: die Kanalliste als OPML-Spiegel, die Feeds laufen über RSS
-│   ├── ServerHeaders.swift         Die eigenen Header eines Servers im iCloud-Schlüsselbund, gesetzt an den vier Wegen nach außen
+│   ├── ServerHeaders.swift         Die eigenen Header eines Servers im Schlüsselbund, gesetzt an den vier Wegen nach außen
 │   ├── SignInStream.swift          Ein Stream mit Anmeldung wird am Ende seiner Umleitungen gefragt
 │   ├── CoverArtArchive.swift       Hochaufgelöste Album-Cover über die MusicBrainz-ID (gedrosselt)
 │   ├── RadioBrowserClient.swift    Client für den Radio-Browser-Katalog (Rückfall über Spiegelserver)
@@ -183,4 +184,4 @@ Sources/
     └── Radio/                      Radio-Tab, Senderzeilen, gemeinsames Radio-Bild
 ```
 
-**Hinweis zur Architektur der Mini-Leiste:** `PlayerCoordinator` lebt in `AppSession` (prozessweit, geteilt mit CarPlay) und übersteht die Navigation. Die Wiedergabe stoppt nicht, wenn der Player-Bildschirm verlassen oder die Mini-Leiste kurz ausgeblendet wird; sie stoppt nur, wenn ausdrücklich ein anderes Buch geöffnet wird.
+**Hinweis zur Architektur der Mini-Leiste:** `PlayerCoordinator` lebt in `AppSession` (prozessweit, geteilt mit CarPlay) und übersteht die Navigation. Die Wiedergabe stoppt nicht, wenn der Player-Bildschirm verlassen oder die Mini-Leiste kurz ausgeblendet wird; das Verlassen der Seite hält sie nie an.

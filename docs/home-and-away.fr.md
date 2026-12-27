@@ -1,5 +1,7 @@
 # Un nom pour la maison et en déplacement
 
+Retour au [README](../README.md) (en anglais) · [English](home-and-away.md) · [Deutsch](home-and-away.de.md)
+
 Mär reconnaît chaque serveur à son adresse. Une seconde adresse pour la maison en ferait un second serveur, avec sa propre connexion, ses téléchargements et ses positions d’écoute. Un seul nom qui atteint le serveur partout l’évite, et Mär n’a jamais à basculer.
 
 ## Trois façons

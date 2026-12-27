@@ -60,13 +60,15 @@ klärt.
       Begründung für den Prüfer steht in den Review-Notes unten.
 - [ ] **Export-Kennzeichnung:** `ITSAppUsesNonExemptEncryption` steht auf
       NO. Die App verschlüsselt über HTTPS hinaus selbst, mit CryptoKit des
-      Systems: die Sitzung zum Mär-Sync-Dienst (`NoiseNK.swift`), die
+      Systems: die Sitzung zum Mär-Sync-Dienst (`NoiseNK.swift`, ab iOS 26 dazu
+      ML-KEM-768 in `NoiseHybrid.swift`), die
       versiegelten Logins von Premium-Feeds (`FeedAuthCrypto.swift`) und die
       Anmeldung beim Dienst (`SignInDerivation.swift`). Ob NO trägt, klärt
       die Rechtsfrage vor der Einreichung.
-- [x] **Keine Bezahlung:** kein In-App-Kauf; StoreKit steht nur in
+- [x] **Keine Bezahlung:** kein In-App-Kauf; StoreKit steht in
       `MetricReceiver.swift` für `AppTransaction` (ob TestFlight oder Store
-      signiert hat).
+      signiert hat) und in `ReviewPromptMoment.swift` für die Bitte um eine
+      Bewertung.
 - [x] **App-Schlüssel:** `JamendoClientId`, `PodcastIndexKey` und
       `PodcastIndexSecret` kommen aus `Config/AppKeys.local.xcconfig`; im
       geteilten Baum, aus dem archiviert wird, sind alle drei gesetzt (nur

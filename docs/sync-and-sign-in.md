@@ -8,6 +8,10 @@ This is the heart of the app. A user-triggered seek action (scrubber, chapter ju
 
 When switching devices, the app checks the server before each playback start and waits up to 1.5 seconds for its answer; a server that does not answer in time does not hold the player, and the start goes ahead from the position on the device. A chapter or song you tap in a paused title begins at its place at once, and the server is asked beside it: only a position written after the tap moves the title. The entry with the newer timestamp wins: if another device wrote last, its position is adopted, even if it is **further back** (e.g. after deliberately rewinding there). On older servers without a timestamp, only a further-ahead server position is adopted. True simultaneous listening on two devices is not covered; in that case, the last writer wins.
 
+When you start on a second device, the first one pauses by itself, as long as both sync over iCloud or a Mär sync service.
+
+If iCloud or Mär Sync brings the news of a further place while the title already plays, it goes on and the further place is kept: the title begins there the next time. Beyond two minutes Mär asks once whether to continue there.
+
 Every progress write sends the current time and the finished status together, and the duration and progress whenever the duration is known, rather than a partial update; a partial update leaves the server to guess what to do with the fields it wasn't given, which previously caused real progress loss when only the finished flag was toggled. Without a known duration (a multi-file book the server gave none for) the app leaves duration and progress out, because a progress of 0 would overwrite the server's.
 
 ## Sign-in options
@@ -17,6 +21,8 @@ The app signs in either with your Audiobookshelf **username and password** (the 
 When the server offers **single sign-on** (OpenID Connect, set up in Audiobookshelf), the sign-in form shows a button for it under Connect. It opens your provider's page in the system's sign-in window and returns to Mär with the server's token; the server must admit Mär's own return address `maer://oauth`: its administrator adds it to the allowed redirect URIs in the server's OpenID settings.
 
 Note for servers on the new JWT authentication (v2.26.0+): the password login and single sign-on can receive a short-lived access token there (from 3.0 on always), and with it a second token that renews it. The app renews the access by itself, also while a book plays. When the server cannot be reached, the app keeps you signed in and asks again later; only when the server refuses the renewal does the app offer a new sign-in, prefilled, and it deletes nothing on its own. An API key needs no renewal.
+
+If your server redirects to another name, enter that name; Mär tells you which.
 
 How to find your token:
 

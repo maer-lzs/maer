@@ -10,7 +10,7 @@ Mär ist **server-first und offline-first**: Bibliothek, Metadaten, Cover und Fo
 
 > „Mär“ ist ein altes deutsches Wort für Erzählung oder Geschichte, passend für einen Audio-Player. Das Xcode-Projekt ist `Maer.xcodeproj`; „Mär“ mit Umlaut ist der Anzeigename.
 
-Entstanden als privater Ersatz für einen Client, der beim Gerätewechsel regelmäßig den Hörfortschritt verlor. Inzwischen ist daraus ein universeller Client für das selbst gehostete, quelloffene Audio-Ökosystem geworden, auf einer Provider-Architektur, dabei bewusst fokussiert: kein Multi-User, keine Server-Verwaltung, nur hören und den Stand verlässlich synchron halten, online wie offline.
+Entstanden als privater Ersatz für einen Client, der beim Gerätewechsel regelmäßig den Hörfortschritt verlor. Inzwischen ist daraus ein universeller Client für das selbst gehostete, quelloffene Audio-Ökosystem geworden, auf einer Provider-Architektur, dabei bewusst fokussiert: keine Benutzerverwaltung, keine Server-Verwaltung, nur hören und den Stand verlässlich synchron halten, online wie offline.
 
 > **Hinweis:** Dies ist ein privates Hobby-Projekt ohne Gewähr. Es ist nicht mit dem Audiobookshelf-Projekt verbunden.
 
@@ -51,7 +51,7 @@ Eine App, ein Player und eine Gestaltung für vier Arten von Audio. Jede Funktio
 ### Hörbücher
 
 - Audiobookshelf-Bibliotheken als anpassbares Cover-Raster, mit Serien, Autoren, Filtern und Sortierung, die bleiben, wie du sie verlassen hast
-- Bücher aus mehreren Dateien spielen als eines, mit Kapiteln, Lesezeichen und Schlaftimer; einzelne Kapitel wechseln sich in Als Nächstes mit Folgen ab
+- Bücher aus mehreren Dateien spielen als eines, mit Kapiteln, Lesezeichen und Schlaftimer; einzelne Kapitel können sich in Als Nächstes mit Folgen abwechseln
 - Ganze Bücher zum Hören ohne Netz laden, von Hand oder automatisch, während du hörst, im Platz, den du wählst; die Bibliothek bleibt nutzbar, wenn der Server nicht erreichbar ist
 - Freie Hörbücher von LibriVox, Project Gutenberg und dem Internet Archive, ohne Server, ohne Netz gespeichert, wo die Quelle eine Kopie erlaubt
 - Hörbuch-Bibliotheken aus Booksonic und Jellyfin im selben Reiter
@@ -79,10 +79,10 @@ Eine App, ein Player und eine Gestaltung für vier Arten von Audio. Jede Funktio
 ### Überall
 
 - Eine Suche über alle Quellen, ein Start-Reiter über alle Medien und Mär-Playlisten über Quellen hinweg
-- Ein Fortschritt, der nie an den Anfang springt, zwischen Geräten und ohne Netz
+- Fortschritt, der zwischen Geräten und ohne Netz abgeglichen bleibt, mit einer Rückfrage, bevor ein plötzlicher Rückfall deinen Stand überschreibt
 - Klangeffekte je Ausgabegerät (Original, Gesprochenes Wort, Alte Aufnahmen, Voller Klang) in vier Stärken, mit Verstärkung und einer Kurve, die zeigt, was sie tun
 - CarPlay, Widgets, Siri und Kurzbefehle, Sperrbildschirm und Dynamic Island
-- Eine Sendung, Folge, einen Sender, ein freies Hörbuch oder einen Titel von Jamendo als Link teilen
+- Eine Sendung, Folge, einen Sender, ein freies Hörbuch oder einen freien Titel als Link teilen
 - iPhone, iPad und das iPhone Duo, Dynamic Type und VoiceOver
 - Auf Englisch, Deutsch und Französisch; Spanisch und Italienisch kommen in die App, sobald jemand, der die Sprache spricht, sie gelesen hat
 
@@ -99,13 +99,13 @@ Welche Server aus der App geprüft sind und welche nur über eine Protokoll-Prob
 
 ## Privatsphäre & Datensicherheit
 
-Mär hat kein Konto, keinen eigenen Dienst, kein Tracking und keinen fremden Code. Deine Bibliothek, Hörstände und Anmeldungen bleiben auf deinem Gerät und deinen eigenen Servern. Hörstände, Wahlen und Playlisten reisen zwischen deinen Geräten über iCloud, das du abschalten kannst, oder über einen Mär-Sync-Dienst, den du selbst betreibst. Jeder fremde Dienst, der nicht dein eigener Server ist, hat in den Einstellungen einen eigenen Schalter.
+Mär hat kein Konto, keinen eigenen Dienst, kein Tracking und keinen fremden Code. Deine Bibliothek, Hörstände und Anmeldungen bleiben auf deinem Gerät und deinen eigenen Servern. Hörstände, Wahlen und Playlisten reisen zwischen deinen Geräten über iCloud, das du abschalten kannst, oder über einen Mär-Sync-Dienst, den du selbst betreibst. Jeder fremde Dienst, der nicht dein eigener Server ist, hat in den Einstellungen einen eigenen Schalter; Podcast-Feeds und Radio-Streams kommen direkt von ihren Anbietern und Sendern.
 
 Die Datenschutzerklärung: [maer.fm/datenschutz](https://maer.fm/datenschutz). Was das Gerät verlässt, Aussage für Aussage: [docs/privacy.de.md](docs/privacy.de.md).
 
 ## Voraussetzungen
 
-- Xcode mit einem iOS-26-SDK oder neuer (nötig zum Bauen der App, die Apples Liquid-Glass-API nutzt, wo das System sie hat)
+- Xcode mit einem iOS-27.1-SDK oder neuer (nötig zum Bauen der App; sie läuft ab iOS 18)
 - Deployment-Ziel **iOS/iPadOS 18.0** (Mindest-Laufzeitversion); auf iOS 18 bis 25 fallen die Glas-Flächen auf das System-Material zurück
 - Eine Audioquelle, aber **zum Start ist kein Server nötig**:
   - du kannst **ohne jeden Server beginnen** und Radio, Podcasts (RSS), die offenen Kataloge und importierte lokale Dateien sofort nutzen
@@ -113,7 +113,7 @@ Die Datenschutzerklärung: [maer.fm/datenschutz](https://maer.fm/datenschutz). W
   - und/oder ein **Subsonic/OpenSubsonic**-kompatibler Musikserver (Navidrome, gonic, Airsonic) oder **Jellyfin** für den Musik-Tab (Jellyfin auch für Hörbücher)
   - **Internetradio** braucht keinen Server: der öffentliche Radio-Browser-Katalog, plus beliebige eigene Stream-URLs
   - Podcast-Abos können zusätzlich über einen selbst gehosteten **gpodder/oPodSync**-Server abgeglichen werden (optional; iCloud, ein Mär-Sync-Dienst und Audiobookshelf sind die anderen Backends)
-  - optional ein **Mär-Sync-Dienst**, den du selbst betreibst ([maer-sync](https://github.com/maer-lzs/maer-sync), eine SQLite-Datei, nur hinter TLS auf deinem eigenen Host; der ausgerollte Build ist eine einzelne statisch gelinkte Rust-Datei, die Python-Umsetzung desselben Vertrags bleibt daneben im Baum), damit Stände, Statistik, Playlisten und Wahlen ohne iCloud zwischen deinen Geräten reisen
+  - optional ein **Mär-Sync-Dienst**, den du selbst betreibst ([maer-sync](https://github.com/maer-lzs/maer-sync), eine SQLite-Datei, eine einzelne statisch gelinkte Rust-Datei, auf deinem eigenen Host), damit Stände, Statistik, Playlisten und Wahlen ohne iCloud zwischen deinen Geräten reisen
 - Eine Apple-ID zum Signieren; mit einer kostenlosen Apple-ID vorher die Fähigkeiten entfernen, die ein kostenloses Team nicht signieren kann (siehe Schritt 2 unten)
 
 ## Bauen & installieren
@@ -127,7 +127,7 @@ Nur ein Archiv, der Bau für TestFlight und den App Store, bricht ab, wenn einer
 Schlüssel leer ist, damit kein Store-Bau ohne sie hinausgeht. Mär hat **keine
 Abhängigkeiten von Dritten**: kein Paketmanager-Schritt, nichts aufzulösen.
 
-1. Repo klonen und **`Maer.xcodeproj`** öffnen (Xcode mit einem iOS-26-SDK oder neuer).
+1. Repo klonen und **`Maer.xcodeproj`** öffnen (Xcode mit einem iOS-27.1-SDK oder neuer).
 2. **Signieren** (Ziel `Maer` → Signing & Capabilities):
    - **Team:** deine Apple-ID. `Maer.entitlements` verlangt CarPlay-Audio, Push-Benachrichtigungen, iCloud (CloudKit-Container und Schlüsselwert-Speicher), Associated Domains (`applinks:maer.fm`, damit geteilte Links in der App öffnen) und eine App Group. Ein kostenloses Team kann CarPlay, Push, iCloud und Associated Domains nicht signieren: mit einer kostenlosen Apple-ID zuerst diese vier Fähigkeiten entfernen. Die App gleicht dann nichts über iCloud ab, und geteilte Links öffnen im Browser.
    - **Associated Domains** (bezahltes Team): maer.fm nennt nur die App dieses Projekts, also im eigenen Bau die Fähigkeit entfernen oder auf eine eigene Domain zeigen lassen, die `site/.well-known/apple-app-site-association` mit deiner App-ID ausliefert.
@@ -154,6 +154,7 @@ Wo du ein Token findest und wie die Anmeldung deine Sitzung hält: [docs/sync-an
 - [Funktionen im Einzelnen](docs/features.de.md), mit der Liste der Server und der iPad-Unterstützung
 - [Privatsphäre und Datensicherheit](docs/privacy.de.md)
 - [Abgleich und Anmeldung](docs/sync-and-sign-in.de.md)
+- [Ein Name für zu Hause und unterwegs](docs/home-and-away.de.md)
 - [Aufbau der Quellen](docs/architecture.de.md)
 - [Endpunkte](docs/endpoints.de.md)
 - [Changelog](CHANGELOG.md)

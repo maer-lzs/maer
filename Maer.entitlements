@@ -13,14 +13,14 @@
 	<array>
 		<string>group.fm.maer.app</string>
 	</array>
-	<!-- iCloud key-value storage for the sync across devices (podcast
-	     progress, playlists, choices, listening statistics, claim;
-	     NSUbiquitousKeyValueStore). Every store keeps its local truth and
+	<!-- iCloud key-value storage (NSUbiquitousKeyValueStore): the claim,
+	     and progress, playlists, choices and listening statistics while
+	     CloudKit does not carry them. Every store keeps its local truth and
 	     publishes itself into an empty pot at its first sync. -->
 	<key>com.apple.developer.ubiquity-kvstore-identifier</key>
 	<string>$(TeamIdentifierPrefix)fm.maer.app</string>
-	<!-- iCloud and CloudKit container. The code does not use it; the sync
-	     runs over the key-value storage above. -->
+	<!-- iCloud and CloudKit container: the sync across devices runs over
+	     its private database (CloudKit*Carrier.swift). -->
 	<key>com.apple.developer.icloud-container-identifiers</key>
 	<array>
 		<string>iCloud.fm.maer.app</string>

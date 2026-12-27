@@ -87,13 +87,13 @@ requires one; it does not take away any right the software's licence gives you.
    U.S. Government as a "terrorist supporting" country, and that you are not
    listed on any U.S. Government list of prohibited or restricted parties.
 
-8. LICENSOR NAME AND ADDRESS
+8. LICENSOR NAME AND CONTACT
 
    Laurenz Schröder
-   <POSTANSCHRIFT, noch einzutragen>
+   support@maer.fm
    https://maer.fm
 
-   Questions, complaints, and claims relating to Mär may be directed to this
+   Questions, complaints, and claims relating to Mär may be sent to this
    address.
 
 9. THIRD PARTY TERMS

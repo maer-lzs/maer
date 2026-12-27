@@ -1,5 +1,7 @@
 # Ein Name für zu Hause und unterwegs
 
+Zurück zur [README](../README.de.md) · [English](home-and-away.md) · [Français](home-and-away.fr.md)
+
 Mär erkennt jeden Server an seiner Adresse. Eine zweite Adresse für zu Hause machte ihn zu einem zweiten Server, mit eigener Anmeldung, eigenen Downloads und Hörständen. Ein Name, der den Server überall erreicht, vermeidet das, und Mär muss nie umschalten.
 
 ## Drei Wege
