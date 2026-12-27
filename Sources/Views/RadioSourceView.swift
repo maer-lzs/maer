@@ -144,7 +144,7 @@ struct StationSignInPage: View {
                     Text(saveError).font(.footnote).foregroundStyle(.red)
                 }
             } footer: {
-                Text(asksFirst ? CleartextSendAnyway.stationSentence : "The sign-in stays on this device.")
+                Text(asksFirst ? CleartextSendAnyway.stationSentence : "Username and password stay on this device.")
             }
         }
         .navigationTitle("Sign in")

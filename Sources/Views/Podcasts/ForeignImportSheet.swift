@@ -84,7 +84,7 @@ enum ForeignImportReading {
             Logger.rss.error("IMPORT picker failed source=\(source.rawValue, privacy: .public): \(FailureReason.of(error), privacy: .public)")
             // A picker the person closed is no failure.
             if error.isCancellation || (error as? CocoaError)?.code == .userCancelled { return (nil, nil) }
-            return (nil, ErrorSentence.with(String(localized: "Could not read this file."), code: ErrorSentence.code(of: error)))
+            return (nil, ErrorSentence.with(String(localized: "This file could not be read. Save it on this device and choose it again."), code: ErrorSentence.code(of: error)))
         }
         guard let url = urls.first else { return (nil, nil) }
         // File is outside the sandbox → request access explicitly.
@@ -97,7 +97,7 @@ enum ForeignImportReading {
         case .opml: String(localized: "Could not read this file as OPML.")
         case .applePodcasts: String(localized: "Could not read this file as an Apple Podcasts database.")
         case .antennaPod: String(localized: "Could not read this file as an AntennaPod database.")
-        case .pocketCasts: String(localized: "Could not read this file.")
+        case .pocketCasts: String(localized: "This file could not be read. Save it on this device and choose it again.")
         }
         return (nil, message)
     }

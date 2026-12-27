@@ -4,7 +4,7 @@
 
 **Your podcasts sync with Nextcloud.** If your Nextcloud has the app GPodder
 Sync, enter its address under gpodder Sync, also one with a folder, and tap Sign In
-in the Browser. You allow the access on the page of your Nextcloud and need no
+with Nextcloud. You allow the access on the page of your Nextcloud and need no
 password in Mär. Your user name and an app password work as well. When you
 disconnect, Mär gives back the access it got in the browser.
 Your podcasts and the places you stopped at then go both ways. A place from a
@@ -12,6 +12,11 @@ device that was offline for a while never replaces a newer one, and the first
 sync removes no podcast. If the app is missing in your Nextcloud, Mär says so.
 A refused password is not tried again until you sign in again, because
 Nextcloud locks you out after ten failed attempts.
+
+**Messages say what you can do next.** When a source is off, Mär tells you where
+to turn it on. When a podcast, a file or a song could not be added, it says what
+to try, and when your listening history cannot be read, that nothing was
+deleted. Spanish, French and Italian follow.
 
 **If your server redirects to another name, Mär needs the new address.** Say
 you entered `example.org`, and your server sends every request on to

@@ -38,6 +38,18 @@ public enum StringCatalog {
         }.keys.sorted()
     }
 
+    /// The keys with a text that waits for its translation: marked `new` in a
+    /// language other than English, whatever words stand there until then.
+    public static func openKeys(of file: TreeFile) throws -> [String] {
+        func isOpen(_ value: Any?) -> Bool {
+            let holder = object(value)
+            return holder["state"] as? String == "new" || holder.values.contains { isOpen($0) }
+        }
+        return try strings(of: file).filter { _, entry in
+            object(object(entry)["localizations"]).contains { $0.key != "en" && isOpen($0.value) }
+        }.keys.sorted()
+    }
+
     /// The comment of every key that has one.
     public static func comments(of file: TreeFile) throws -> [String: String] {
         try strings(of: file).compactMapValues { object($0)["comment"] as? String }

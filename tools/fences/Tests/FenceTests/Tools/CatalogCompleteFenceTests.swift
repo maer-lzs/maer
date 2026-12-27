@@ -25,5 +25,24 @@ extension SourceFences {
                 }
             }
         }
+
+        /// A new text may wait for its translation. Until then the words of
+        /// before or the English stand in its place, marked `new`, and it is
+        /// counted here, so none ships unseen.
+        static let waitingTexts = 18
+
+        @Test("the texts that wait for their translation stand at their stock")
+        func openTextsStandAtTheirStock() throws {
+            func waiting(_ state: String, in language: String = "es") -> TreeFile {
+                .planted(#"{"strings": {"New": {"localizations": {"\#(language)": {"variations": {"plural": {"one": {"stringUnit": {"state": "\#(state)", "value": "New"}}}}}}}}}"#,
+                         at: "Sources/Localizable.xcstrings")
+            }
+            try Fence.eachFile(Tree.shared.files(["Sources/Localizable.xcstrings"]), offenders: [waiting("new")]) { file in
+                [StockDrift.total(try StringCatalog.openKeys(of: file).count, stock: Self.waitingTexts)].compactMap { $0 }
+            }
+            #expect(try StringCatalog.openKeys(of: waiting("new")) == ["New"])
+            #expect(try StringCatalog.openKeys(of: waiting("needs_review")).isEmpty)
+            #expect(try StringCatalog.openKeys(of: waiting("new", in: "en")).isEmpty, "the English of a plural form is no translation")
+        }
     }
 }

@@ -16,9 +16,9 @@ struct UnplacedStandsSection: View {
 
     var body: some View {
         Section {
-            Label("\(stands.moments.count) positions from an earlier sign-in are waiting", systemImage: "clock.arrow.circlepath")
+            Label("\(stands.moments.count) places in books and podcasts have not been sent yet. They are from an earlier sign-in.", systemImage: "clock.arrow.circlepath")
             Button(action: send) {
-                Label("Send", systemImage: "paperplane")
+                Label("Send to This Account", systemImage: "paperplane")
             }
             .disabled(isBusy)
             Button(role: .destructive) {

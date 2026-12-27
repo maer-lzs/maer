@@ -281,7 +281,7 @@ struct PodcastsView: View {
         } message: {
             Text("Paste the new link from your subscription. The old one stays out of your devices.")
         }
-        .alert("The new link could not be followed", isPresented: Binding(
+        .alert("The new link does not work", isPresented: Binding(
             get: { newLinkFailure != nil }, set: { if !$0 { newLinkFailure = nil } })) {
             Button("OK", role: .cancel) { newLinkFailure = nil }
         } message: {

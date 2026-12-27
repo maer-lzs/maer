@@ -26,7 +26,7 @@ struct PodcastHistoryView: View {
             switch ListenHistoryScreen.face(unread: unread, loaded: loaded, isEmpty: entries.isEmpty) {
             case .unreadable:
                 EmptyStateView("Listening History", systemImage: "exclamationmark.triangle",
-                               description: Text("Your listening history cannot be read on this device right now."))
+                               description: Text("Your listening history cannot be read right now. It is not deleted. Open this page again later."))
             case .empty:
                 EmptyStateView("No listening history yet", systemImage: "checkmark.circle",
                                description: Text("Episodes you finish appear here, even after you unsubscribe from a show."))

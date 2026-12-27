@@ -110,7 +110,7 @@ struct PodcastSourceView: View {
         .onChange(of: absPodcastsEnabled) { _, on in
             // One podcast server at a time, by the one setter; the person hears it.
             if AppStorageKeys.setABSPodcastsEnabled(on) {
-                podcastServerNote = String(localized: "gpodder sync was turned off: only one podcast server at a time.")
+                podcastServerNote = String(localized: "gpodder is now off. Mär works with one podcast server at a time.")
             }
             Task { await absPodcast.refresh() }
         }
@@ -290,7 +290,7 @@ struct PodcastSourceView: View {
                 Task {
                     let ok = await performSubscribe(feedURL: result.feedURL)
                     // A row has no field to say it beside.
-                    if !ok, subscribeError == nil { subscribeError = String(localized: "The feed could not be loaded.") }
+                    if !ok, subscribeError == nil { subscribeError = String(localized: "This podcast could not be loaded. Try again later.") }
                     subscribingFeeds.remove(result.feedURL)
                 }
             }

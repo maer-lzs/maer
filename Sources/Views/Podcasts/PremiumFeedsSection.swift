@@ -180,7 +180,7 @@ struct PremiumFeedsSection: View {
                 .followsAppearanceChoice()
         }
         .confirmationDialog(
-            Text("Remove \(show.title)?"),
+            Text("Unsubscribe from “\(show.title)”?"),
             isPresented: Binding(get: { removeTarget?.id == show.id },
                                  set: { if !$0 { removeTarget = nil } }),
             titleVisibility: .visible

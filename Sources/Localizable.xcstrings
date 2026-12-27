@@ -1728,8 +1728,103 @@
         }
       }
     },
+    "%lld places in books and podcasts have not been sent yet. They are from an earlier sign-in." : {
+      "comment" : "Line on the page of the Audiobookshelf server: listening positions nobody can tell whose they are.",
+      "localizations" : {
+        "de" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Hörstand ist noch nicht gesendet. Er stammt von einer früheren Anmeldung."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld Hörstände sind noch nicht gesendet. Sie stammen von einer früheren Anmeldung."
+                }
+              }
+            }
+          }
+        },
+        "en" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld place in a book or podcast has not been sent yet. It is from an earlier sign-in."
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "translated",
+                  "value" : "%lld places in books and podcasts have not been sent yet. They are from an earlier sign-in."
+                }
+              }
+            }
+          }
+        },
+        "es" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld posición de un inicio de sesión anterior está en espera"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld posiciones de un inicio de sesión anterior están en espera"
+                }
+              }
+            }
+          }
+        },
+        "fr" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld position d’une connexion précédente est en attente"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld positions d’une connexion précédente sont en attente"
+                }
+              }
+            }
+          }
+        },
+        "it" : {
+          "variations" : {
+            "plural" : {
+              "one" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld posizione di un accesso precedente è in attesa"
+                }
+              },
+              "other" : {
+                "stringUnit" : {
+                  "state" : "new",
+                  "value" : "%lld posizioni di un accesso precedente sono in attesa"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "%lld positions from an earlier sign-in are waiting" : {
-      "comment" : "Line on the page of the Audiobookshelf server, and the title of the question before they are removed: listening positions nobody can tell whose they are.",
+      "comment" : "Title of the question before listening positions nobody can place are removed.",
       "localizations" : {
         "de" : {
           "variations" : {
@@ -4795,6 +4890,34 @@
         }
       }
     },
+    "Adding to the playlist did not fully work. Try again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Das Hinzufügen hat nicht ganz geklappt. Versuche es noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No se ha podido añadir a la lista."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Impossible d’ajouter à la playlist."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Impossibile aggiungere alla playlist."
+          }
+        }
+      }
+    },
     "Address" : {
       "comment" : "Label of the server address (URL) field for an Audiobookshelf server; not a postal address.",
       "localizations" : {
@@ -5427,6 +5550,34 @@
         }
       }
     },
+    "Allow access in the browser, then come back here." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Erlaube den Zugriff im Browser und komm dann hierher zurück."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Permite el acceso en el navegador y vuelve aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Autorisez l’accès dans le navigateur, puis revenez ici."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "Consenti l'accesso nel browser, poi torna qui."
+          }
+        }
+      }
+    },
     "Allow again" : {
       "localizations" : {
         "de" : {
@@ -5451,34 +5602,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Consenti di nuovo"
-          }
-        }
-      }
-    },
-    "Allow the access in the browser, then come back here." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Erlaube den Zugriff im Browser und komm dann hierher zurück."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Permite el acceso en el navegador y vuelve aquí."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Autorisez l’accès dans le navigateur, puis revenez ici."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Consenti l'accesso nel browser, poi torna qui."
           }
         }
       }
@@ -9813,34 +9936,6 @@
         }
       }
     },
-    "Could not add to the playlist." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Konnte nicht zur Playlist hinzufügen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "No se ha podido añadir a la lista."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impossible d’ajouter à la playlist."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Impossibile aggiungere alla playlist."
-          }
-        }
-      }
-    },
     "Could not be followed: %@" : {
       "localizations" : {
         "de" : {
@@ -9930,7 +10025,7 @@
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Es konnte nicht mehr geladen werden."
+            "value" : "Mehr ließ sich nicht laden."
           }
         },
         "es" : {
@@ -10173,34 +10268,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Impossibile leggere questo file come OPML."
-          }
-        }
-      }
-    },
-    "Could not read this file." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Datei ließ sich nicht lesen."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "No se ha podido leer este archivo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Impossible de lire ce fichier."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Impossibile leggere questo file."
           }
         }
       }
@@ -12921,6 +12988,34 @@
         }
       }
     },
+    "Enter the address above. The browser opens, and you need no password here." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Trage oben die Adresse ein. Dann öffnet sich der Browser, und du brauchst hier kein Passwort."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Con una Nextcloud puedes iniciar sesión en el navegador. Entonces no necesitas contraseña aquí."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Avec une Nextcloud, vous pouvez vous connecter dans le navigateur. Aucun mot de passe n’est alors nécessaire ici."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Con una Nextcloud puoi accedere nel browser. In tal caso qui non serve alcuna password."
+          }
+        }
+      }
+    },
     "Enter the address of the service without a path, such as https://sync.example.com." : {
       "localizations" : {
         "de" : {
@@ -15278,6 +15373,34 @@
         }
       }
     },
+    "gpodder is now off. Mär works with one podcast server at a time." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "gpodder ist jetzt aus. Mär arbeitet immer nur mit einem Podcast-Server."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Se ha desactivado la sincronización gpodder: solo un servidor de podcasts a la vez."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "La synchronisation gpodder a été désactivée : un seul serveur de podcasts à la fois."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "La sincronizzazione gpodder è stata disattivata: un solo server di podcast alla volta."
+          }
+        }
+      }
+    },
     "gpodder is paused: it cannot be read which account the subscriptions belong to." : {
       "localizations" : {
         "de" : {
@@ -15390,34 +15513,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Sincronizzazione gpodder"
-          }
-        }
-      }
-    },
-    "gpodder sync was turned off: only one podcast server at a time." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "gpodder-Sync wurde deaktiviert: nur ein Podcast-Server gleichzeitig."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Se ha desactivado la sincronización gpodder: solo un servidor de podcasts a la vez."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La synchronisation gpodder a été désactivée : un seul serveur de podcasts à la fois."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "La sincronizzazione gpodder è stata disattivata: un solo server di podcast alla volta."
           }
         }
       }
@@ -19195,6 +19290,34 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Mär non è riuscita a leggere l'audio di questo titolo, quindi gli effetti sonori non funzionano. Si applicano dal titolo successivo."
+          }
+        }
+      }
+    },
+    "Mär finds books and music here. Turn a source off, and Mär no longer searches there. What you started, downloaded or put in a playlist keeps playing." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Hier findet Mär Bücher und Musik. Schaltest du eine Quelle aus, sucht Mär dort nicht mehr. Was du angefangen, geladen oder in eine Playlist gelegt hast, läuft weiter."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Estas ofrecen algo que escuchar. Lo que empezaste sigue siendo tuyo: una fuente desactivada solo afecta a solicitudes nuevas, nunca a tu biblioteca."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Celles-ci fournissent de quoi écouter. Ce que vous avez commencé reste à vous : une source désactivée ne concerne que les nouvelles requêtes, jamais votre bibliothèque."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Queste forniscono contenuti da ascoltare. Ciò che hai iniziato resta tuo: una fonte disattivata riguarda solo le nuove richieste, mai la tua libreria."
           }
         }
       }
@@ -29993,34 +30116,6 @@
         }
       }
     },
-    "Remove %@?" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "%@ entfernen?"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "¿Eliminar %@?"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Retirer %@ ?"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Rimuovere %@?"
-          }
-        }
-      }
-    },
     "Remove device" : {
       "localizations" : {
         "de" : {
@@ -31467,35 +31562,6 @@
         }
       }
     },
-    "Send" : {
-      "comment" : "Button: sends the listening positions of an earlier sign-in to the account signed in now.",
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Senden"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Enviar"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Envoyer"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Invia"
-          }
-        }
-      }
-    },
     "Send Anyway" : {
       "comment" : "Button of the question before a feed's login goes over plain http: gives the consent for the feed's origin.",
       "localizations" : {
@@ -31550,6 +31616,35 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Inviare il login senza crittografia?"
+          }
+        }
+      }
+    },
+    "Send to This Account" : {
+      "comment" : "Button: sends the listening positions of an earlier sign-in to the account signed in now.",
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "An dieses Konto senden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Enviar"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Envoyer"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Invia"
           }
         }
       }
@@ -33218,34 +33313,6 @@
         }
       }
     },
-    "Sign In in the Browser" : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Im Browser anmelden"
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Iniciar sesión en el navegador"
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Se connecter dans le navigateur"
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Accedi nel browser"
-          }
-        }
-      }
-    },
     "Sign in to %@" : {
       "localizations" : {
         "de" : {
@@ -33298,6 +33365,34 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Accedi con"
+          }
+        }
+      }
+    },
+    "Sign In with Nextcloud" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Mit Nextcloud anmelden"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Iniciar sesión en el navegador"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Se connecter dans le navigateur"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Accedi nel browser"
           }
         }
       }
@@ -33664,6 +33759,34 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Disconnesso."
+          }
+        }
+      }
+    },
+    "Signing in took too long. Please start again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Die Anmeldung im Browser hat zu lange gedauert. Starte sie noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "El inicio de sesión en el navegador ha tardado demasiado. Vuelve a empezar."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "La connexion dans le navigateur a pris trop de temps. Recommencez."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "needs_review",
+            "value" : "L'accesso nel browser ha richiesto troppo tempo. Ricomincia."
           }
         }
       }
@@ -38211,29 +38334,29 @@
         }
       }
     },
-    "The new link could not be followed" : {
+    "The new link does not work" : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dem neuen Link konnte nicht gefolgt werden"
+            "value" : "Der neue Link funktioniert nicht"
           }
         },
         "es" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "new",
             "value" : "No se ha podido seguir el nuevo enlace"
           }
         },
         "fr" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "new",
             "value" : "Impossible de suivre le nouveau lien"
           }
         },
         "it" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "new",
             "value" : "Impossibile seguire il nuovo link"
           }
         }
@@ -39721,34 +39844,6 @@
         }
       }
     },
-    "The sign-in in the browser took too long. Start it again." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Anmeldung im Browser hat zu lange gedauert. Starte sie noch einmal."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "El inicio de sesión en el navegador ha tardado demasiado. Vuelve a empezar."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La connexion dans le navigateur a pris trop de temps. Recommencez."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "L'accesso nel browser ha richiesto troppo tempo. Ricomincia."
-          }
-        }
-      }
-    },
     "The sign-in page of this server's provider is not secured with HTTPS. Mär does not open it." : {
       "localizations" : {
         "de" : {
@@ -39773,34 +39868,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "La pagina di accesso del fornitore di questo server non è protetta con HTTPS. Mär non la apre."
-          }
-        }
-      }
-    },
-    "The sign-in stays on this device." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Anmeldung bleibt auf diesem Gerät."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "El inicio de sesión se queda en este dispositivo."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La connexion reste sur cet appareil."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "L’accesso resta su questo dispositivo."
           }
         }
       }
@@ -39857,34 +39924,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Impossibile aprire la finestra di accesso. Riprova."
-          }
-        }
-      }
-    },
-    "The sign-in would lead to another address. Enter your user name and an app password instead." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Die Anmeldung würde zu einer anderen Adresse führen. Gib stattdessen Benutzername und ein App-Passwort ein."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "El inicio de sesión llevaría a otra dirección. Introduce en su lugar tu nombre de usuario y una contraseña de aplicación."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "La connexion mènerait à une autre adresse. Saisissez plutôt votre nom d’utilisateur et un mot de passe d’application."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "L'accesso porterebbe a un altro indirizzo. Inserisci invece il nome utente e una password per app."
           }
         }
       }
@@ -40369,34 +40408,6 @@
         }
       }
     },
-    "These deliver something listenable. What you started stays yours: a source off affects new requests only, never your library." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Sie liefern Hörbares. Was du begonnen hast, bleibt deins: eine abgeschaltete Quelle betrifft nur neue Abfragen, nie deine Bibliothek."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Estas ofrecen algo que escuchar. Lo que empezaste sigue siendo tuyo: una fuente desactivada solo afecta a solicitudes nuevas, nunca a tu biblioteca."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Celles-ci fournissent de quoi écouter. Ce que vous avez commencé reste à vous : une source désactivée ne concerne que les nouvelles requêtes, jamais votre bibliothèque."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Queste forniscono contenuti da ascoltare. Ciò che hai iniziato resta tuo: una fonte disattivata riguarda solo le nuove richieste, mai la tua libreria."
-          }
-        }
-      }
-    },
     "These entries can only go into a Mär playlist: %@ cannot reference a catalog or local address." : {
       "localizations" : {
         "de" : {
@@ -40677,29 +40688,29 @@
         }
       }
     },
-    "This account is disabled on the server." : {
+    "This account is locked on the server. Ask whoever runs the server." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dieses Konto ist auf dem Server deaktiviert."
+            "value" : "Dieses Konto ist auf dem Server gesperrt. Frag die Person, die den Server betreibt."
           }
         },
         "es" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "new",
             "value" : "Esta cuenta está desactivada en el servidor."
           }
         },
         "fr" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "new",
             "value" : "Ce compte est désactivé sur le serveur."
           }
         },
         "it" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "new",
             "value" : "Questo account è disattivato sul server."
           }
         }
@@ -41241,6 +41252,34 @@
         }
       }
     },
+    "This file could not be read. Save it on this device and choose it again." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Datei ließ sich nicht lesen. Sichere sie auf diesem Gerät und wähle sie noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No se ha podido leer este archivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Impossible de lire ce fichier."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Impossibile leggere questo file."
+          }
+        }
+      }
+    },
     "This file is no longer on this device." : {
       "localizations" : {
         "de" : {
@@ -41465,6 +41504,34 @@
         }
       }
     },
+    "This podcast could not be loaded. Try again later." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Dieser Podcast konnte nicht geladen werden. Versuche es später noch einmal."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "No se ha podido cargar el feed."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Impossible de charger le flux."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Impossibile caricare il feed."
+          }
+        }
+      }
+    },
     "This removes the podcast and its listening history from the server for everyone." : {
       "localizations" : {
         "de" : {
@@ -41662,6 +41729,34 @@
         }
       }
     },
+    "This server does not work with the browser. Enter your username and password above." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Bei diesem Server geht es nicht über den Browser. Gib oben Benutzername und Passwort ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Este servidor no permite iniciar sesión en el navegador. Introduce tu nombre de usuario y tu contraseña."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Ce serveur ne permet pas de se connecter dans le navigateur. Saisissez votre nom d’utilisateur et votre mot de passe."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Questo server non permette di accedere nel browser. Inserisci nome utente e password."
+          }
+        }
+      }
+    },
     "This server gave an access that expires without a way to renew it. Please use an API key." : {
       "localizations" : {
         "de" : {
@@ -41714,34 +41809,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Questo server non ha una libreria di podcast."
-          }
-        }
-      }
-    },
-    "This server has no sign-in in the browser. Enter your user name and password." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Dieser Server hat keine Anmeldung im Browser. Gib Benutzername und Passwort ein."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Este servidor no permite iniciar sesión en el navegador. Introduce tu nombre de usuario y tu contraseña."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Ce serveur ne permet pas de se connecter dans le navigateur. Saisissez votre nom d’utilisateur et votre mot de passe."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Questo server non permette di accedere nel browser. Inserisci nome utente e password."
           }
         }
       }
@@ -42030,6 +42097,34 @@
         }
       }
     },
+    "This source is off. Turn it on in Settings, under External Sources & Privacy." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Diese Quelle ist aus. Einschalten kannst du sie in den Einstellungen unter „Externe Quellen & Privatsphäre“."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Esta fuente está desactivada."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Cette source est désactivée."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Questa fonte è disattivata."
+          }
+        }
+      }
+    },
     "This source is on, but it is set to serve neither music nor audiobooks." : {
       "localizations" : {
         "de" : {
@@ -42082,34 +42177,6 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Questa fonte è attiva, ma nessuna delle aree che alimenta è attivata."
-          }
-        }
-      }
-    },
-    "This source is switched off." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Diese Quelle ist ausgeschaltet."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Esta fuente está desactivada."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Cette source est désactivée."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Questa fonte è disattivata."
           }
         }
       }
@@ -43813,6 +43880,34 @@
         }
       }
     },
+    "Unsubscribe from “%@”?" : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Abo von „%@“ beenden?"
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "¿Eliminar %@?"
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Retirer %@ ?"
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "Rimuovere %@?"
+          }
+        }
+      }
+    },
     "Unsubscribe?" : {
       "localizations" : {
         "de" : {
@@ -44259,6 +44354,34 @@
           "stringUnit" : {
             "state" : "needs_review",
             "value" : "Nome utente (facoltativo)"
+          }
+        }
+      }
+    },
+    "Username and password stay on this device." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Benutzername und Passwort bleiben auf diesem Gerät."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "El inicio de sesión se queda en este dispositivo."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "La connexion reste sur cet appareil."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "L’accesso resta su questo dispositivo."
           }
         }
       }
@@ -45289,34 +45412,6 @@
         }
       }
     },
-    "With a Nextcloud you can sign in in the browser. You then need no password here." : {
-      "localizations" : {
-        "de" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Bei einer Nextcloud kannst du dich im Browser anmelden. Dann brauchst du hier kein Passwort."
-          }
-        },
-        "es" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Con una Nextcloud puedes iniciar sesión en el navegador. Entonces no necesitas contraseña aquí."
-          }
-        },
-        "fr" : {
-          "stringUnit" : {
-            "state" : "translated",
-            "value" : "Avec une Nextcloud, vous pouvez vous connecter dans le navigateur. Aucun mot de passe n’est alors nécessaire ici."
-          }
-        },
-        "it" : {
-          "stringUnit" : {
-            "state" : "needs_review",
-            "value" : "Con una Nextcloud puoi accedere nel browser. In tal caso qui non serve alcuna password."
-          }
-        }
-      }
-    },
     "With both on, the Music tab asks both servers and plays each title from its own." : {
       "localizations" : {
         "de" : {
@@ -45911,29 +46006,29 @@
         }
       }
     },
-    "Your listening history cannot be read on this device right now." : {
+    "Your listening history cannot be read right now. It is not deleted. Open this page again later." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "Dein Hörverlauf lässt sich auf diesem Gerät gerade nicht lesen."
+            "value" : "Dein Hörverlauf lässt sich gerade nicht lesen. Gelöscht ist er nicht. Öffne die Seite später noch einmal."
           }
         },
         "es" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "new",
             "value" : "Tu historial de escucha no se puede leer en este dispositivo ahora mismo."
           }
         },
         "fr" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "new",
             "value" : "Ton historique d’écoute ne peut pas être lu sur cet appareil pour le moment."
           }
         },
         "it" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "new",
             "value" : "La cronologia di ascolto non può essere letta su questo dispositivo in questo momento."
           }
         }
@@ -45967,30 +46062,58 @@
         }
       }
     },
-    "Your Nextcloud is missing the app GPodder Sync. Install it there, then sign in again." : {
+    "Your Nextcloud needs the app “GPodder Sync”. Turn it on there, then try again." : {
       "localizations" : {
         "de" : {
           "stringUnit" : {
             "state" : "translated",
-            "value" : "In deiner Nextcloud fehlt die App GPodder Sync. Installiere sie dort und melde dich dann noch einmal an."
+            "value" : "Deine Nextcloud braucht die App „GPodder Sync“. Schalte sie dort ein und versuche es dann noch einmal."
           }
         },
         "es" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "new",
             "value" : "A tu Nextcloud le falta la app GPodder Sync. Instálala allí y vuelve a iniciar sesión."
           }
         },
         "fr" : {
           "stringUnit" : {
-            "state" : "translated",
+            "state" : "new",
             "value" : "L’app GPodder Sync manque dans votre Nextcloud. Installez-la, puis reconnectez-vous."
           }
         },
         "it" : {
           "stringUnit" : {
-            "state" : "needs_review",
+            "state" : "new",
             "value" : "Nella tua Nextcloud manca l'app GPodder Sync. Installala lì, poi accedi di nuovo."
+          }
+        }
+      }
+    },
+    "Your Nextcloud sent Mär to another address, so Mär stopped. In Nextcloud, under Security, create an app password. Enter it above with your username." : {
+      "localizations" : {
+        "de" : {
+          "stringUnit" : {
+            "state" : "translated",
+            "value" : "Deine Nextcloud hat Mär an eine andere Adresse geschickt. Mär hat darum abgebrochen. Erstelle in Nextcloud unter „Sicherheit“ ein App-Passwort und gib es oben mit deinem Benutzernamen ein."
+          }
+        },
+        "es" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "El inicio de sesión llevaría a otra dirección. Introduce en su lugar tu nombre de usuario y una contraseña de aplicación."
+          }
+        },
+        "fr" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "La connexion mènerait à une autre adresse. Saisissez plutôt votre nom d’utilisateur et un mot de passe d’application."
+          }
+        },
+        "it" : {
+          "stringUnit" : {
+            "state" : "new",
+            "value" : "L'accesso porterebbe a un altro indirizzo. Inserisci invece il nome utente e una password per app."
           }
         }
       }

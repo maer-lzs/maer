@@ -79,7 +79,7 @@ struct SourcesSettingsView: View {
     private static func footer(for group: ExternalSourceGroup) -> LocalizedStringKey? {
         switch group {
         case .catalogs:
-            "These deliver something listenable. What you started stays yours: a source off affects new requests only, never your library."
+            "Mär finds books and music here. Turn a source off, and Mär no longer searches there. What you started, downloaded or put in a playlist keeps playing."
         case .directories:
             // The Apple transparency line survives the old network page
             // verbatim: what Apple sees, and what it never does.

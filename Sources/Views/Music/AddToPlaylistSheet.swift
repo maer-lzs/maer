@@ -119,7 +119,7 @@ final class PlaylistPresenter: ObservableObject {
         let expanded = await Self.expandedForDevice(ids, titles: titles, server: server)
         guard expanded.unloaded == 0 else {
             Logger.library.error("PLAYLIST device add held: \(expanded.unloaded) of \(ids.count) titles gave no songs")
-            message = String(localized: "Could not add to the playlist.")
+            message = String(localized: "Adding to the playlist did not fully work. Try again.")
             return false
         }
         guard !expanded.ids.isEmpty else {
@@ -175,7 +175,7 @@ final class PlaylistPresenter: ObservableObject {
             landed = (landed...songIds.count).last { held.suffix($0).elementsEqual(songIds.prefix($0)) } ?? 0
         }
         guard !note.failed else {
-            message = String(localized: "Could not add to the playlist.")
+            message = String(localized: "Adding to the playlist did not fully work. Try again.")
             return false
         }
         guard !songIds.isEmpty else {
@@ -186,12 +186,12 @@ final class PlaylistPresenter: ObservableObject {
         // silence: nothing is added, and the sheet says so, as for a failed add.
         guard unloaded == 0 else {
             Logger.library.error("PLAYLIST server add held: \(unloaded) of \(ids.count) titles gave no songs")
-            message = String(localized: "Could not add to the playlist.")
+            message = String(localized: "Adding to the playlist did not fully work. Try again.")
             return false
         }
         guard !MusicAccountSwitch.isLeft(account, now: MusicAccountSwitch.stored(for: playlistItemId)) else {
             Logger.library.notice("PLAYLIST server add held: the account changed on the way")
-            message = String(localized: "Could not add to the playlist.")
+            message = String(localized: "Adding to the playlist did not fully work. Try again.")
             return false
         }
         do {
@@ -205,7 +205,7 @@ final class PlaylistPresenter: ObservableObject {
                 music.librarySynced.send()
             }
             Logger.library.error("PLAYLIST server add failed reason=\(FailureReason.of(error), privacy: .public)")
-            message = String(localized: "Could not add to the playlist.")
+            message = String(localized: "Adding to the playlist did not fully work. Try again.")
             return false
         }
     }

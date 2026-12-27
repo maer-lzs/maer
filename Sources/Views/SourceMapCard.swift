@@ -286,7 +286,7 @@ struct SourceAreaPage: View {
             AppSwitch(isOn: $absPodcastsOn.travelling(as: AppStorageKeys.absPodcastsEnabled)) { Text("Audiobookshelf podcasts") }
                 .onChange(of: absPodcastsOn) {
                     if AppStorageKeys.setABSPodcastsEnabled(absPodcastsOn) {
-                        podcastServerNote = String(localized: "gpodder sync was turned off: only one podcast server at a time.")
+                        podcastServerNote = String(localized: "gpodder is now off. Mär works with one podcast server at a time.")
                     }
                     AppSession.shared.reconfigureSources()
                 }

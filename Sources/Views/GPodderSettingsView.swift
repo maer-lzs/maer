@@ -94,19 +94,19 @@ struct GPodderSettingsView: View {
 
             Section {
                 if browserTask != nil {
-                    WorkingLine("Allow the access in the browser, then come back here.")
+                    WorkingLine("Allow access in the browser, then come back here.")
                     Button("Cancel", role: .cancel) { browserTask?.cancel() }
                 } else {
                     Button {
                         signInAsking { headers.trying(at: serverURL) { signInInBrowser() } }
                     } label: {
-                        Label("Sign In in the Browser", systemImage: "safari")
+                        Label("Sign In with Nextcloud", systemImage: "safari")
                     }
                     .disabled(isTesting || SourcePageWrite.typed(serverURL).isEmpty)
                     .accessibilityIdentifier("gpodder-browser-sign-in")
                 }
             } footer: {
-                Text("With a Nextcloud you can sign in in the browser. You then need no password here.")
+                Text("Enter the address above. The browser opens, and you need no password here.")
             }
 
             CustomHeadersSection(address: serverURL, saved: { AppStorageKeys.gpodderServerURLValue }, idPrefix: "gpodder", draft: $headers)

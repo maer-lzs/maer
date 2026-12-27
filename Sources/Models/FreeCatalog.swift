@@ -684,7 +684,7 @@ nonisolated enum FreeCatalog {
     /// A title whose source the person switched off: not asked, so nothing
     /// is known about it, least of all that it is gone.
     struct SourceSwitchedOff: LocalizedError {
-        var errorDescription: String? { String(localized: "This source is switched off.") }
+        var errorDescription: String? { String(localized: "This source is off. Turn it on in Settings, under External Sources & Privacy.") }
     }
 
     /// A 200-with-HTML answer must be tellable from transport.

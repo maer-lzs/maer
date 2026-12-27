@@ -379,7 +379,7 @@ struct PodcastShowView: View {
         } message: {
             Text("Paste the new link from your subscription. Your episodes and listening positions go with it.")
         }
-        .alert("The new link could not be followed", isPresented: $newLinkFailed) {
+        .alert("The new link does not work", isPresented: $newLinkFailed) {
             Button("OK", role: .cancel) {}
         }
         .alert(Text(verbatim: SubscribeTap.failureTitle(alreadyHeld: true)),
