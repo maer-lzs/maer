@@ -133,6 +133,72 @@ struct LibraryFallbackTests {
         #expect(shown(model) == ["b2"] && model.errorMessage == nil)
     }
 
+    /// Sixty books of the library chosen second, of which the first page
+    /// stands on the screen: a list that broke off is shown and not kept, so
+    /// the rows still hold the library before.
+    private static let second = (0..<60).map { "second-\($0)" }
+
+    private static func afterABrokenLoadOfTheSecond(in database: MaerDatabase) async throws -> (model: LibraryViewModel, provider: MockProvider) {
+        AppStorageKeys.set("one", for: AppStorageKeys.selectedLibraryId)
+        let provider = MockProvider()
+        provider.itemsByLibrary = ["one": [item("b1")], "two": second.map(item)]
+        let model = LibraryViewModel(provider: provider, database: database)
+        await model.loadLibrary()
+        await model._testAwaitCacheWrite()
+        AppStorageKeys.set("two", for: AppStorageKeys.selectedLibraryId)
+        provider.failsFromPage = 1
+        await model.loadLibrary()
+        await model._testAwaitCacheWrite()
+        let rows = try await Self.kept(in: database)
+        try #require(rows?.items.map(\.id) == ["b1"], "the precondition: the rows hold the library before")
+        try #require(books(model) == Set(second.prefix(50)), "the precondition: a part of the chosen library stands")
+        return (model, provider)
+    }
+
+    private static func books(_ model: LibraryViewModel) -> Set<String> {
+        Set(model.entries.map(\.id)).intersection(second + ["b1"])
+    }
+
+    nonisolated enum End: String, CaseIterable, Sendable {
+        case refused, offline, cancelled
+    }
+
+    private static func failure(_ end: End) -> any Error {
+        switch end {
+        case .refused: ListNotRead()
+        case .offline: URLError(.notConnectedToInternet)
+        case .cancelled: CancellationError()
+        }
+    }
+
+    @Test("the books of the chosen library on the screen stay when later loads fail or are cancelled, also while the rows hold another library",
+          arguments: End.allCases)
+    func theChosenBooksOnTheScreenStay(end: End) async throws {
+        let database = OwnDatabase.make()
+        let (model, provider) = try await Self.afterABrokenLoadOfTheSecond(in: database)
+        provider.listFailure = Self.failure(end)
+        for load in 1...2 {
+            await model.loadLibrary()
+            #expect(Self.books(model) == Set(Self.second.prefix(50)), "failed load \(load) took the books of the chosen library off the page")
+            #expect((model.errorMessage == nil) == (end == .cancelled), "after failed load \(load) the page says \(model.errorMessage ?? "nothing")")
+        }
+        #expect(try await Self.kept(in: database)?.items.map(\.id) == ["b1"], "the kept books are gone")
+    }
+
+    /// The answer taken over last is the second library's, but its books
+    /// left the screen for the kept ones of the first.
+    @Test("the kept books of the first library do not stand for the second after a way back and forth without the server")
+    func theKeptBooksDoNotStandForTheSecond() async throws {
+        let (model, provider) = try await Self.afterABrokenLoadOfTheSecond(in: OwnDatabase.make())
+        provider.listFailure = ListNotRead()
+        AppStorageKeys.set("one", for: AppStorageKeys.selectedLibraryId)
+        await model.loadLibrary()
+        #expect(Self.books(model) == ["b1"], "the precondition: the kept books stand")
+        AppStorageKeys.set("two", for: AppStorageKeys.selectedLibraryId)
+        await model.loadLibrary()
+        #expect(Self.books(model).isEmpty, "the books of the first library stand under the second")
+    }
+
     /// The server no longer lists the chosen library, so the load took its
     /// first one. The choice stays, and the next start is offline.
     @Test("books loaded in place of a library the server does not have stand at the next start too")
