@@ -16,7 +16,7 @@ struct CoverGlyphsTests {
     @Test("the marks stand in the one order, each once, whatever order they arrive in")
     func theStackKeepsTheOrder() {
         let all = CoverGlyphs.stack([.count, .favourite, .finished, .availability, .lock, .kind], room: .max)
-        #expect(all.shown == [.kind, .lock, .availability, .finished, .favourite, .count], "\(all.shown)")
+        #expect(all.shown == [.count, .kind, .lock, .availability, .finished, .favourite], "\(all.shown)")
         #expect(all.hidden.isEmpty)
         let twice = CoverGlyphs.stack([.availability, .lock, .availability], room: .max)
         #expect(twice.shown == [.lock, .availability], "a mark given twice stands twice: \(twice.shown)")
@@ -43,8 +43,35 @@ struct CoverGlyphsTests {
         let two = CoverGlyphs.stack([.kind, .lock, .availability, .finished], room: 2)
         #expect(two.shown == [.kind, .availability] && two.hidden == [.lock, .finished], "\(two)")
         let fits = CoverGlyphs.stack([.kind, .availability, .count], room: 2)
-        #expect(fits.shown == [.kind, .availability], "availability is moved although it fits: \(fits)")
+        #expect(fits.shown == [.count, .availability] && fits.hidden == [.kind], "the kind gives way, never the count: \(fits)")
         #expect(CoverGlyphs.stack([.availability], room: 0) == ([], [.availability]), "no room still shows a mark")
+    }
+
+    /// The red number stands where every red number stands, whatever else
+    /// the tile says.
+    @Test("the count stands on top of each neighbour and is never the first to go",
+          arguments: CoverGlyph.allCases.filter { $0 != .count })
+    func theCountStandsOnTop(neighbour: CoverGlyph) {
+        let both = CoverGlyphs.stack([neighbour, .count], room: .max)
+        #expect(both.shown == [.count, neighbour], "\(both.shown)")
+        let one = CoverGlyphs.stack([neighbour, .count], room: 1)
+        #expect(one.shown == [.count] && one.hidden == [neighbour], "a small cover drops the count: \(one)")
+    }
+
+    /// Drawn: the red capsule lies in the first place from the top, beside
+    /// each mark a tile can carry with it.
+    @Test("the red number is drawn at the very top, over the lock, offline, the tick, the kind and the star",
+          arguments: [CoverGlyph.lock, .availability, .finished, .kind, .favourite])
+    @MainActor
+    func theCountIsDrawnOnTop(neighbour: CoverGlyph) throws {
+        let marks = StandardCoverMarks(kind: neighbour == .kind ? .podcasts : nil,
+                                       lock: neighbour == .lock ? .premium : nil,
+                                       availability: neighbour == .availability ? .offline : nil,
+                                       finished: neighbour == .finished, favourite: neighbour == .favourite,
+                                       count: 7, coverSide: 500)
+        let picture = try ViewPicture(marks.dynamicTypeSize(.large))
+        let red = try #require(picture.box { $0.red > 180 && $0.green < 40 && $0.blue < 60 }, "no red number")
+        #expect(red.maxY <= CGFloat(picture.height) / 2, "the number stands under its neighbour: \(red) of \(picture.height)")
     }
 
     @Test("a cover with nothing to say about availability takes no place, the finished check stays")

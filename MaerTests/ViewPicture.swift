@@ -73,14 +73,19 @@ struct ViewPicture {
     }
 
     /// Puts a cover of one colour where the app's views find it on their
-    /// first draw, and answers its address, which no other test uses.
-    static func cover(_ color: UIColor) async throws -> URL {
+    /// first draw, and answers its address, which no other test uses. A
+    /// `letter` on it lets a person tell the covers of a kept picture apart.
+    static func cover(_ color: UIColor, letter: String? = nil) async throws -> URL {
         let url = try #require(URL(string: "https://covers.example/\(UUID().uuidString).png"))
         let format = UIGraphicsImageRendererFormat()
         format.scale = 1
-        let data = UIGraphicsImageRenderer(size: CGSize(width: 64, height: 64), format: format).pngData { context in
+        let side: CGFloat = letter == nil ? 64 : 400
+        let data = UIGraphicsImageRenderer(size: CGSize(width: side, height: side), format: format).pngData { context in
             color.setFill()
-            context.fill(CGRect(x: 0, y: 0, width: 64, height: 64))
+            context.fill(CGRect(x: 0, y: 0, width: side, height: side))
+            (letter as NSString?)?.draw(at: CGPoint(x: side * 0.1, y: side * 0.02), withAttributes: [
+                .font: UIFont.systemFont(ofSize: side * 0.4, weight: .heavy), .foregroundColor: UIColor.white,
+            ])
         }
         try #require(ImageCache.shared.testPlaceInCache(data, for: url))
         _ = await ImageCache.shared.thumbnail(for: url)

@@ -17,20 +17,18 @@ struct PlaylistPresentationTests {
         #expect(PlaylistPresentation.mosaicTileCount(1) == 1)
         #expect(PlaylistPresentation.mosaicTileCount(2) == 2)
         #expect(PlaylistPresentation.mosaicTileCount(3) == 3)
-        #expect(PlaylistPresentation.mosaicTileCount(4) == 3)
-        #expect(PlaylistPresentation.mosaicTileCount(9) == 3)   // caps at big + two small
+        #expect(PlaylistPresentation.mosaicTileCount(4) == 4)
+        #expect(PlaylistPresentation.mosaicTileCount(9) == 4)   // caps at the square of four
         #expect(PlaylistPresentation.mosaicTileCount(-3) == 0)
     }
 
-    /// One cover fills the square (all Mär and server playlists); two and
-    /// three keep the mosaic, none keeps the glyph.
-    @Test("a playlist with exactly one cover shows the cover in the whole square, two and three stay a mosaic")
-    @MainActor func oneCoverFillsTheSquare() async throws {
-        #expect(PlaylistPresentation.coverFillsSquare(1))
-        for count in [0, 2, 3, 9] {
-            #expect(!PlaylistPresentation.coverFillsSquare(count), "\(count) covers")
-        }
+    /// Every mosaic by one rule: folders, lists of both worlds, the sources
+    /// of the Browse page. The first cover keeps the bottom, whose colour
+    /// the card below it takes.
+    @Test("one cover fills the square, two share it one above the other, three stay as they were, four stand as a grid")
+    @MainActor func everyCountFillsTheSquare() async throws {
         let red = try await ViewPicture.cover(.red), blue = try await ViewPicture.cover(.blue), green = try await ViewPicture.cover(.green)
+        let white = try await ViewPicture.cover(.white)
         func artwork(_ covers: [URL]) throws -> ViewPicture {
             try ViewPicture(PlaylistArtwork(playlistID: "x", coverURLs: covers, cornerRadius: 0), width: 200, height: 200)
         }
@@ -43,8 +41,37 @@ struct PlaylistPresentationTests {
         #expect(three[50, 50].blue > 200 && three[150, 50].green > 100 && three[150, 50].red < 60)
         #expect(three[50, 150].red > 200 && three[150, 150].red > 200)
         let two = try artwork([red, blue])
-        #expect(two[50, 50].blue > 200 && two[50, 150].red > 200)
-        #expect(two[150, 50].distance(to: two[50, 50]) > 60 && two[150, 50].distance(to: two[50, 150]) > 60, "the third square takes the tint")
+        for x in [5, 50, 150, 195] {
+            #expect(two[x, 5].blue > 200 && two[x, 95].blue > 200 && two[x, 50].red < 60, "the upper half is not the second cover at \(x)")
+            #expect(two[x, 105].red > 200 && two[x, 195].red > 200 && two[x, 150].blue < 60, "the lower half is not the first cover at \(x)")
+        }
+        // The three before a fourth came keep their places, the fourth
+        // takes the half of the wide one.
+        for covers in [[red, blue, green, white], [red, blue, green, white, blue]] {
+            let four = try artwork(covers)
+            #expect(four[50, 50].blue > 200 && four[150, 50].green > 100 && four[150, 50].red < 60)
+            #expect(four[50, 150].red > 200 && four[50, 150].blue < 60)
+            #expect(min(four[150, 150].red, four[150, 150].green, four[150, 150].blue) > 200, "the fourth cover is missing")
+        }
+    }
+
+    /// A cover known by its address but not there yet, or never to come,
+    /// keeps its field in the tint, so the mosaic does not jump as covers
+    /// land; no other field is empty.
+    @Test("a cover that is not there yet keeps its own field empty and no other", arguments: [1, 2, 3, 4])
+    @MainActor func onlyAMissingPictureLeavesAField(count: Int) async throws {
+        let red = try await ViewPicture.cover(.red)
+        let missing = try #require(URL(string: "https://covers.example/missing-\(UUID().uuidString).png"))
+        func fields(_ covers: [URL]) throws -> [Bool] {
+            let drawn = try ViewPicture(PlaylistArtwork(playlistID: "x", coverURLs: covers, cornerRadius: 0), width: 200, height: 200)
+            return [(50, 50), (150, 50), (50, 150), (150, 150)].map { drawn[$0.0, $0.1].red > 200 && drawn[$0.0, $0.1].blue < 60 }
+        }
+        #expect(try fields(Array(repeating: red, count: count)) == [true, true, true, true], "a field stays empty although no picture is missing")
+        // The first cover is the missing one: the whole square, the lower
+        // half, or the lower left quarter.
+        let empty = [1: [false, false, false, false], 2: [true, true, false, false],
+                     3: [true, true, false, false], 4: [true, true, false, true]]
+        #expect(try fields([missing] + Array(repeating: red, count: count - 1)) == empty[count])
     }
 
     @Test("duration text: the one form of a time, H:MM:SS at an hour or more, else M:SS")
@@ -129,7 +156,7 @@ struct PlaylistPresentationTests {
     @Test("the covers of a device list: one each, in order, the card up to the slots, the page all of them")
     @MainActor
     func deviceCoversStopAtTheSlots() {
-        let ids = ["sub:song:1", "sub:song:2", "sub:song:3", "sub:song:4", "sub:song:5", "sub:song:6"]
+        let ids = ["sub:song:1", "sub:song:2", "sub:song:3", "sub:song:4", "sub:song:5", "sub:song:6", "sub:song:7"]
         let list = MaerPlaylists.Playlist(id: "l2", name: "Test", updatedAt: 1, itemIds: ids)
         var router = ItemRouter.empty
         // Songs 1 and 2 share an album cover; 5 names none.
@@ -141,7 +168,8 @@ struct PlaylistPresentationTests {
             }
         }
         let every = ["https://music.example/a", "https://music.example/sub:song:3",
-                     "https://music.example/sub:song:4", "https://music.example/sub:song:6"].compactMap(URL.init(string:))
+                     "https://music.example/sub:song:4", "https://music.example/sub:song:6",
+                     "https://music.example/sub:song:7"].compactMap(URL.init(string:))
         #expect(PlaylistCardSource.deviceCovers(list, router: router, limit: .max) == every, "the page: every cover once, in order")
         #expect(PlaylistCardSource.deviceCovers(list, router: router) == Array(every.prefix(PlaylistPresentation.mosaicSlots)))
         #expect(PlaylistPresentation.mosaicTileCount(.max) == PlaylistPresentation.mosaicSlots, "the card gathers what the mosaic shows")
@@ -239,8 +267,7 @@ struct PlaylistPresentationTests {
         return try #require(picture.box { min($0.red, $0.green, $0.blue) > 200 }, "the empty glyph is gone")
     }
 
-    /// The square shows only the upper half of the mosaic's big slot, so a
-    /// glyph on that slot would sit on the square's lower edge.
+    /// The glyph lies over the whole square, never on one field of it.
     @Test("the symbol of an empty playlist sits in the middle of the visible square", arguments: [120, 200, 400])
     @MainActor func theEmptyGlyphIsCentredInTheFrame(_ side: Int) throws {
         let glyph = try glyph(side: CGFloat(side))

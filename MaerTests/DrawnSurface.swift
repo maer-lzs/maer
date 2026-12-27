@@ -76,13 +76,21 @@ enum DrawnSurface {
     }
 
     static func pixels(_ window: UIWindow) throws -> Pixels {
+        try pixels(of: try #require(image(window).cgImage))
+    }
+
+    static func image(_ window: UIWindow, scale: CGFloat = 1) -> UIImage {
         let format = UIGraphicsImageRendererFormat()
-        format.scale = 1
+        format.scale = scale
         format.preferredRange = .standard
-        let image = UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
+        return UIGraphicsImageRenderer(bounds: window.bounds, format: format).image { _ in
             window.drawHierarchy(in: window.bounds, afterScreenUpdates: true)
         }
-        return try pixels(of: try #require(image.cgImage))
+    }
+
+    /// The window kept with the result of the run, for a person to look at.
+    static func keep(_ window: UIWindow, as name: String) throws {
+        Attachment.record(try #require(image(window, scale: 2).pngData()), named: "\(name).png")
     }
 
     /// Every view of one kind below `view`.

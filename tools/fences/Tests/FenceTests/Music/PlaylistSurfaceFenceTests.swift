@@ -31,6 +31,11 @@ extension SourceFences {
                         askedIn: ["Sources/Views/Music/PlaylistCard.swift": ["PlaylistPresentation.offersShuffle(trackCount: source.songCount)"],
                                   "Sources/Views/Music/OwnListTile.swift": ["PlaylistPresentation.offersShuffle(trackCount: source.songCount)"]],
                         beside: [(#"isPlayable: \w+\.songCount"#, "isPlayable: source.songCount > 0"), (#"isPlayable: (?:true|false)\b"#, "isPlayable: true,")]),
+            // One mosaic: the app's one view and the pictures of the car.
+            OneDecision("PlaylistPresentation.mosaicRows(", in: "Sources/Models/PlaylistPresentation.swift",
+                        askedIn: ["Sources/Views/Music/PlaylistArtwork.swift": ["PlaylistPresentation.mosaicRows(coverURLs.count)"],
+                                  "Sources/CarPlay/CarPlaySceneDelegate.swift": ["PlaylistPresentation.mosaicRows(covers.count)"]],
+                        beside: [(#"covers\.count == \d"#, "guard covers.count == 4 else { return first }")]),
             OneDecision("PlaylistHome.title(", in: "Sources/Views/Music/MusicNavigation.swift",
                         askedIn: ["Sources/Views/Music/PlaylistNameList.swift": ["PlaylistHome.title(of: lists)"]],
                         beside: [(#"LocalizedStringKey = \w+\.allSatisfy"#, #"let title: LocalizedStringKey = lists.allSatisfy(\.isRoutine)"#)]),

@@ -41,7 +41,7 @@ extension SourceFences {
         /// it may stand. Everything else loads eight at once at most.
         static let uncapped: [String: String] = [
             "shown.map(\\.id)": "the pictures of the tiles of one row, which CarPlay shows a handful of",
-            "Array(addresses.prefix(4))": "the four pictures of a mosaic",
+            "asked": "the four pictures of a mosaic",
         ]
 
         /// Every load that names no cap, by its keys.

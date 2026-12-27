@@ -15,14 +15,15 @@ import SwiftUI
 struct BrowseSourceCoversTests {
     private static func url(_ n: Int) -> URL { URL(string: "https://covers.test/\(n).jpg")! }
 
-    @Test("the tile shows the first three different covers of its source, in order")
-    func theFirstThreeCovers() {
+    @Test("the tile shows the first four different covers of its source, in order")
+    func theFirstFourCovers() {
         let candidates: [BrowseSourceCovers.Candidate] = [
             .cover(Self.url(1)), .cover(nil), .cover(Self.url(1)), .cover(Self.url(2)), .cover(Self.url(3)), .cover(Self.url(4)),
+            .cover(Self.url(5)),
         ]
-        #expect(BrowseSourceCovers.covers(candidates, fetched: [:]) == [Self.url(1), Self.url(2), Self.url(3)])
+        #expect(BrowseSourceCovers.covers(candidates, fetched: [:]) == [Self.url(1), Self.url(2), Self.url(3), Self.url(4)])
         #expect(BrowseSourceCovers.covers([.cover(Self.url(5)), .cover(Self.url(6))], fetched: [:]) == [Self.url(5), Self.url(6)],
-                "two covers leave the third field to the color")
+                "two covers are two, the mosaic fills its square with them")
         #expect(BrowseSourceCovers.covers([], fetched: [:]).isEmpty)
     }
 
@@ -34,14 +35,14 @@ struct BrowseSourceCoversTests {
         #expect(BrowseSourceCovers.covers(candidates, fetched: fetched) == [Self.url(8), Self.url(7)])
     }
 
-    @Test("the page fetches only the feeds it needs for three covers, and a feed without an image only once")
+    @Test("the page fetches only the feeds it needs for four covers, and a feed without an image only once")
     func onlyTheFeedsItNeeds() {
-        let candidates: [BrowseSourceCovers.Candidate] = [.cover(Self.url(1)), .feed("a"), .feed("b"), .feed("c"), .feed("d")]
-        #expect(BrowseSourceCovers.feedsToFetch(candidates, fetched: [:]) == ["a", "b"])
-        #expect(BrowseSourceCovers.feedsToFetch(candidates, fetched: ["a": URL?.none]) == ["b", "c"],
+        let candidates: [BrowseSourceCovers.Candidate] = [.cover(Self.url(1)), .feed("a"), .feed("b"), .feed("c"), .feed("d"), .feed("e")]
+        #expect(BrowseSourceCovers.feedsToFetch(candidates, fetched: [:]) == ["a", "b", "c"])
+        #expect(BrowseSourceCovers.feedsToFetch(candidates, fetched: ["a": URL?.none]) == ["b", "c", "d"],
                 "a feed without an image is not asked again, the next one is")
-        #expect(BrowseSourceCovers.feedsToFetch(candidates, fetched: ["a": Self.url(2), "b": Self.url(3)]).isEmpty, "three covers stand")
-        #expect(BrowseSourceCovers.feedsToFetch([.cover(Self.url(1)), .cover(Self.url(2)), .cover(Self.url(3)), .feed("a")],
+        #expect(BrowseSourceCovers.feedsToFetch(candidates, fetched: ["a": Self.url(2), "b": Self.url(3), "c": Self.url(4)]).isEmpty, "four covers stand")
+        #expect(BrowseSourceCovers.feedsToFetch([.cover(Self.url(1)), .cover(Self.url(2)), .cover(Self.url(3)), .cover(Self.url(4)), .feed("a")],
                                                 fetched: [:]).isEmpty)
     }
 
@@ -116,7 +117,7 @@ struct BrowseSourceTileFenceTests {
                              problem: "no answer")
         let mosaic = try #require(ViewParts.parts(of: PlaylistArtwork.self, in: tile.card).first, "the tile draws no mosaic")
         #expect(mosaic.playlistID == "witness")
-        #expect(mosaic.coverURLs == [Self.url(1), Self.url(2), Self.url(3)])
+        #expect(mosaic.coverURLs == [Self.url(1), Self.url(2), Self.url(3), Self.url(4)])
         #expect(mosaic.glyph == "waveform.and.mic")
         let words = ViewParts.drawn(in: tile.card) { ($0 as? PlaylistArtwork).map { _ in "mosaic" } ?? ($0 as? String) }
         #expect(words == ["mosaic", "Source", "no answer"])
@@ -128,24 +129,24 @@ struct BrowseSourceTileFenceTests {
         #expect(Self.height(named, at: .accessibility5) == Self.height(named, at: .accessibility1))
     }
 
-    /// The mosaic has three fields. Of five feeds the first and the fourth
-    /// have no image, so the tile needs three rounds: the first three, then
-    /// the fourth, then the fifth. A feed forgotten between two rounds
-    /// would be asked again before the fifth.
+    /// The mosaic has four fields. Of seven feeds the first, the fourth and
+    /// the fifth have no image, so the tile needs three rounds: the first
+    /// four, then two more, then the seventh. A feed forgotten between two
+    /// rounds would be asked again before the seventh.
     @Test("the images of the feeds are asked by the tile that stands, each feed once, one without an image stays known")
     func theFeedsAreFetched() async {
         let asked = Mutex<[String]>([])
         let staying = Mutex<Bool>(true)
-        var tile = Self.tile(["a", "b", "c", "d", "e"].map { .feed($0) })
+        var tile = Self.tile(["a", "b", "c", "d", "e", "f", "g"].map { .feed($0) })
         tile.imageOf = { feed in
             asked.withLock { $0.append(feed) }
             if TileDwell.stay == nil { staying.withLock { $0 = false } }
-            return feed == "a" || feed == "d" ? nil : URL(string: "https://covers.test/\(feed).jpg")
+            return ["a", "d", "e"].contains(feed) ? nil : URL(string: "https://covers.test/\(feed).jpg")
         }
         let shown = ViewWindow(tile.frame(width: 150), size: CGSize(width: 390, height: 600))
         defer { shown.close() }
-        await eventually("the fifth feed is asked") { asked.withLock { $0.contains("e") } }
-        #expect(asked.withLock { $0.sorted() } == ["a", "b", "c", "d", "e"])
+        await eventually("the seventh feed is asked") { asked.withLock { $0.contains("g") } }
+        #expect(asked.withLock { $0.sorted() } == ["a", "b", "c", "d", "e", "f", "g"])
         #expect(staying.withLock { $0 }, "a feed is asked for a tile that only passes by")
     }
 }
