@@ -36,6 +36,12 @@ extension SourceFences {
             Wire(ask: ".contentShape(shape) .onTapGesture { if Self.opensQuestion(hint, canDecide: onDecision != nil) { onDecision?() } else { showsLog = true } }",
                  places: ["ResumeMessageBanner.swift": 1]),
             Wire(ask: ".animation(.easeInOut(duration: 0.5), value: notices.shown) .sheet(isPresented: $showsLog)", places: ["ResumeMessageBanner.swift": 1]),
+            // In the full player the pill takes the height of its sentence and
+            // is measured without a slot too, unseen and out of reach.
+            Wire(ask: "ResumeMessageBanner(notices: coordinator.notices) .fixedSize(horizontal: false, vertical: true) .onGeometryChange(",
+                 places: ["FullPlayerOverlay.swift": 1]),
+            Wire(ask: "let unseen = slot == nil", places: ["FullPlayerOverlay.swift": 1]),
+            Wire(ask: ".opacity(unseen ? 0 : 1) .takesInput(!unseen)", places: ["FullPlayerOverlay.swift": 1]),
             Wire(ask: "NoticeLogView(", places: ["ResumeMessageBanner.swift": 1, "SettingsView.swift": 1]),
             Wire(ask: "if PlayerGrabHandle.shows(besideColumn: columnPlacement != nil) { grabHandle }", places: ["FullPlayerOverlay.swift": 1]),
             // Closing the player: by the pull, by the handle, by VoiceOver.
