@@ -15,7 +15,7 @@ import Testing
 @MainActor
 @Suite(.serialized, .ownStores)
 struct ForeignRedirectTests {
-    nonisolated enum Service: CaseIterable, Sendable { case subsonic, jellyfin, audiobookshelf }
+    nonisolated enum Service: CaseIterable, Sendable { case subsonic, jellyfin, audiobookshelf, gpodder }
 
     /// Where the server sends every request that reaches it.
     nonisolated enum Way: CaseIterable, Sendable {
@@ -70,6 +70,9 @@ struct ForeignRedirectTests {
                                              accessToken: "token-7", userId: "u").albums(sortBy: "SortName")
             case .audiobookshelf:
                 _ = try await APIClient(baseURL: #require(URL(string: address)), token: "token-7").fetchLibraries()
+            case .gpodder:
+                _ = try await GPodderClient(config: GPodderConfig(baseURL: #require(URL(string: address)), username: "anna", password: "secret-7",
+                                                                  deviceId: "device")).subscriptions()
             }
             return nil
         } catch {
@@ -140,7 +143,7 @@ struct ForeignRedirectTests {
         #expect(RedirectFindings.shared.finding(at: address) == expected)
         // What waits for the server goes on waiting.
         #expect(SyncQueue.httpStatus(of: error) == nil)
-        if service != .audiobookshelf { #expect(HeldPlayRule.fate(of: error) == .waits) }
+        if [.subsonic, .jellyfin].contains(service) { #expect(HeldPlayRule.fate(of: error) == .waits) }
     }
 
     @Test("the same host at another port is followed as before")
@@ -182,13 +185,13 @@ struct ForeignRedirectTests {
     // MARK: - The forms
 
     @Test("the check of a connection says where the server moved to, and keeps its sentence for a sign-in page",
-          arguments: [Service.subsonic, .jellyfin], Way.allCases)
+          arguments: [Service.subsonic, .jellyfin, .gpodder], Way.allCases)
     func theCheckSaysIt(service: Service, way: Way) async throws {
         let server = try await Self.server(way)
         defer { server.stop() }
         let address = server.url().absoluteString, own = OwnDefaults()
         defer { own.remove() }
-        let answer = await SourceConnectionTest.run(service: service == .subsonic ? .subsonic : .jellyfin, storedAddress: address,
+        let answer = await SourceConnectionTest.run(service: service == .subsonic ? .subsonic : service == .gpodder ? .gpodder : .jellyfin, storedAddress: address,
                                                     fieldAddress: address, defaults: own.defaults) {
             await Self.ask(service, at: address).map(ErrorSentence.of)
         }

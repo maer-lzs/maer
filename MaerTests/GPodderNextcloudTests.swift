@@ -163,6 +163,56 @@ struct GPodderNextcloudTests {
         #expect(kept?.errorDescription == error?.errorDescription, "the reason was forgotten")
     }
 
+    /// Another host that answers everything with `status`; `localhost` is one
+    /// beside the server's `127.0.0.1`.
+    private func anotherHost(_ status: Int) async throws -> (server: LoopbackServer, address: String, sentence: String) {
+        let server = try await LoopbackServer.start { _ in .answer(.json(#"{"message":"","add":[],"remove":[],"timestamp":1,"actions":[]}"#, status: status)) }
+        return (server, server.url(host: "localhost").absoluteString, ForeignRedirect.moved(to: "localhost:\(server.port)").sentence)
+    }
+
+    @Test("what another host answers after a redirect says nothing about the sign-in, the app or the server: it is told as the redirect it is",
+          arguments: [401, 404, 429, 200])
+    func anotherHostSaysNothing(status: Int) async throws {
+        let host = try await NextcloudHost.start(), other = try await anotherHost(status), there = other.address
+        defer { host.stop(); other.server.stop() }
+        try await client(host).login()
+        host.change { $0.sendsOn = ("/", there) }
+        let error = await #expect(throws: GPodderError.self) { _ = try await client(host).subscriptions() }
+        #expect(error.map { ErrorSentence.of($0) } == other.sentence)
+        #expect(!GPodderClient.isRefused(client(host).config), "the refusal of another host counts as one of the server")
+        #expect(GPodderClient.isKnownNextcloud(client(host).config.baseURL), "the server is no Nextcloud any more")
+        #expect(other.server.requests.isEmpty, "the other host was asked: \(other.server.requests.map(\.path))")
+        host.change { $0.sendsOn = nil }
+        #expect(try await client(host).subscriptions().isEmpty, "nothing asks by itself any more")
+    }
+
+    @Test("the refusal of another host at the first sign-in, before the server is known as a Nextcloud, is not kept either")
+    func anotherHostAtTheFirstSignIn() async throws {
+        let host = try await NextcloudHost.start(), other = try await anotherHost(401), there = other.address
+        defer { host.stop(); other.server.stop() }
+        host.change { $0.sendsOn = ("/api/", there) }
+        let error = await #expect(throws: GPodderError.self) { try await client(host).login() }
+        #expect(error.map { ErrorSentence.of($0) } == other.sentence)
+        #expect(!GPodderClient.isRefused(client(host).config))
+        host.change { $0.sendsOn = nil }
+        try await client(host).login()
+    }
+
+    @Test("a round whose question for the places is sent to another host says so and keeps the feeds; the next one goes by itself once that is over")
+    func aRoundSentToAnotherHost() async throws {
+        let host = try await NextcloudHost.start(), other = try await anotherHost(401), there = other.address
+        defer { host.stop(); other.server.stop() }
+        try await device(host, feeds: [Self.feed]) { subs, sync in
+            try #require(await sync.reconcile().error == nil, "the precondition: the round goes")
+            host.change { $0.sendsOn = ("/episode_action", there) }
+            #expect(await sync.reconcile().error == other.sentence)
+            #expect(subs.shows.map(\.feedURL) == [Self.feed])
+            host.change { $0.sendsOn = nil }
+            let after = await sync.reconcile()
+            #expect(after.error == nil, "the round does not go by itself: \(after.error ?? "")")
+        }
+    }
+
     @Test("a lock-out has its own sentence and is not asked again at once")
     func theLockOut() async throws {
         let host = try await NextcloudHost.start(.init(refusals: 10))

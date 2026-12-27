@@ -36,6 +36,8 @@ nonisolated final class NextcloudHost: Sendable {
         /// Holds the answer to the next question for the stands until it is
         /// signalled; what comes after is answered at once.
         var holdsNextStands: DispatchSemaphore?
+        /// Every path that holds `part` is sent on to the same path at `to`.
+        var sendsOn: (part: String, to: String)?
 
         // The sign-in in the browser.
         /// How many looks come before the person allows the access.
@@ -108,6 +110,7 @@ nonisolated final class NextcloudHost: Sendable {
     static let appPath = "/index.php/apps/gpoddersync/"
 
     private static func answer(_ request: LoopbackServer.Request, folder: String, state: inout State) -> LoopbackServer.Answer {
+        if let on = state.sendsOn, request.path.contains(on.part) { return .redirect(to: on.to + request.target, status: 307) }
         guard request.path.hasPrefix(folder + "/") else { return page }
         let path = String(request.path.dropFirst(folder.count))
         if path == "/status.php" { return .json(status) }

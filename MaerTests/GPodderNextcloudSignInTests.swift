@@ -113,6 +113,17 @@ struct GPodderNextcloudSignInTests {
         #expect(nothingIsKept())
     }
 
+    @Test("a server that sends every question on to another host names that host, and nothing is opened")
+    func theServerMoved() async throws {
+        let host = try await NextcloudHost.start(), port = host.server.port
+        defer { host.stop() }
+        host.change { $0.sendsOn = ("/", "http://localhost:\(port)") }
+        let browser = Browser()
+        #expect(await signIn(at: host, browser) == .failed(ForeignRedirect.moved(to: "localhost:\(port)").sentence))
+        #expect(browser.pages.isEmpty && nothingIsKept())
+        #expect(!host.server.requests.contains { $0.header("Host")?.hasPrefix("localhost") == true }, "the other host was asked")
+    }
+
     @Test("a server that names another host for the account keeps the typed address")
     func anotherHostForTheAccount() async throws {
         let host = try await NextcloudHost.start(.init(looksBefore: 0, names: ["server": "http://other.example"]))
